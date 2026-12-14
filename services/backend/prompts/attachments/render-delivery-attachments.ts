@@ -116,15 +116,51 @@ function renderTaskAttachments(
   return lines;
 }
 
-function renderMessageAttachments(items: DeliveryAttachedMessage[]): string[] {
+function renderMessageAttachments(
+  items: DeliveryAttachedMessage[],
+  ctx: DeliveryAttachmentRenderContext
+): string[] {
   const lines: string[] = [];
   for (const item of items) {
-    lines.push(`  <attachment type="message" message-id="${escapeXmlAttribute(item._id)}">`);
+    const sessionAttribute =
+      typeof item.sessionId === 'string'
+        ? ` session-id="${escapeXmlAttribute(item.sessionId)}"`
+        : '';
+    lines.push(
+      `  <attachment type="message" message-id="${escapeXmlAttribute(item._id)}"${sessionAttribute}>`
+    );
     lines.push(...xmlTextElement('sender-role', item.senderRole, '    '));
     lines.push(...xmlTextElement('content', item.content, '    '));
+    lines.push(...renderMessageSessionContext(item, ctx));
     lines.push(`  </attachment>`);
   }
   return lines;
+}
+
+function renderMessageSessionContext(
+  item: DeliveryAttachedMessage,
+  ctx: DeliveryAttachmentRenderContext
+): string[] {
+  if (typeof item.sessionId !== 'string') {
+    return [
+      ...xmlTextElement(
+        'hint',
+        item.sessionId === null
+          ? 'This message predates the first New Session marker.'
+          : 'Conversation session context is unavailable.',
+        '    '
+      ),
+    ];
+  }
+  const command = cliCommand(
+    ctx.cli,
+    'messages',
+    `download-complete --chatroom-id="${ctx.chatroomId}" --role="${ctx.role}" --session-id="${item.sessionId}"`
+  );
+  return [
+    '    <hint>Download every timeline message in this conversation session.</hint>',
+    ...renderInteractions([{ type: 'command', text: command }], '    '),
+  ];
 }
 
 /**

@@ -1,4 +1,5 @@
 import { renderDeliveryAttachmentsBlock } from '@workspace/backend/prompts/attachments/render-delivery-attachments.js';
+import type { DeliveryAttachedMessage } from '@workspace/backend/src/domain/entities/message-attachments';
 
 /**
  * Pure renderer for task-read output.
@@ -24,7 +25,7 @@ export interface RenderTaskPromptInput {
   attachedSnippets?:
     { reference: string; fileSource: string; selectedContent: string }[] | undefined;
   attachedTasks?: { _id: string; content: string; status: string }[] | undefined;
-  attachedMessages?: { _id: string; content: string; senderRole: string }[] | undefined;
+  attachedMessages?: DeliveryAttachedMessage[] | undefined;
 }
 
 function renderAttachments(

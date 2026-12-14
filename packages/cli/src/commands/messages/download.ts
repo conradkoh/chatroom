@@ -15,9 +15,13 @@ import { isNewSessionMarker } from '@workspace/backend/src/domain/entities/conve
 import {
   MAX_SESSION_MESSAGES,
   type SessionRef,
+  type SessionSummary,
   type SessionWindow,
 } from '@workspace/backend/src/domain/entities/conversation-session';
-import type { Message } from '@workspace/backend/src/domain/entities/message';
+import {
+  isTimelineMessageType,
+  type Message,
+} from '@workspace/backend/src/domain/entities/message';
 import { serializeMessage } from '@workspace/backend/src/domain/usecase/message/serialize-message';
 import { Effect, Layer } from 'effect';
 
@@ -95,6 +99,21 @@ interface SessionMessagesBatch {
   continueCursor: string;
 }
 
+function querySessionBatch(
+  backend: BackendServiceShape,
+  args: { authSessionId: string; chatroomId: string; session: SessionSummary },
+  cursor: string | null
+): Effect.Effect<SessionMessagesBatch, Error> {
+  return backend.query<SessionMessagesBatch>(api.conversation.listSessionMessages, {
+    sessionId: args.authSessionId,
+    chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
+    sessionMarkerId: args.session.sessionId,
+    endExclusive: args.session.endExclusive,
+    paginationOpts: { numItems: FETCH_BATCH_SIZE, cursor },
+    includeDocumentBodies: true,
+  });
+}
+
 interface FetchResult {
   collected: Collected[];
   truncated: boolean;
@@ -125,18 +144,7 @@ function fetchSessionMessages(
     let cursor: string | null = null;
 
     while (collected.length < args.maxMessages && !exhausted) {
-      const batch: SessionMessagesBatch = yield* backend.query<SessionMessagesBatch>(
-        api.conversation.listSessionMessages,
-        {
-          sessionId: args.authSessionId,
-          chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
-          sessionMarkerId: args.session.sessionId,
-          endExclusive: args.session.endExclusive,
-          paginationOpts: { numItems: FETCH_BATCH_SIZE, cursor },
-          // Agent history: each document row carries its pinned excerpt.
-          includeDocumentBodies: true,
-        }
-      );
+      const batch: SessionMessagesBatch = yield* querySessionBatch(backend, args, cursor);
 
       let capped = false;
       for (const message of batch.page) {
@@ -195,33 +203,47 @@ function writeMessageFiles(args: {
 }): Effect.Effect<ManifestEntry[], DownloadMessagesError> {
   return Effect.gen(function* () {
     const entries: ManifestEntry[] = [];
-    for (const { message, startsNewSession } of args.collected) {
-      const file = messageFilename(message);
-      const content = serializeMessage(message, {
-        profile: 'linear',
-        chatroomId: args.chatroomId,
-        role: args.role,
-        startsNewSession,
-      });
-      const filePath = nodePath.join(args.outputDir, file);
-      yield* args.fs.writeFile(filePath, content).pipe(
-        Effect.mapError((cause): DownloadMessagesError => ({
-          _tag: 'WriteFailed',
-          path: filePath,
-          cause,
-        }))
-      );
-      entries.push({
-        id: message._id,
-        file,
-        createdAt: new Date(message._creationTime).toISOString(),
-        senderRole: message.senderRole,
-        targetRole: message.targetRole ?? null,
-        senderAgent: message.senderAgent,
-        startsNewSession,
-      });
+    for (const collected of args.collected) {
+      entries.push(yield* writeMessageFile({ ...args, ...collected }));
     }
     return entries;
+  });
+}
+
+function writeMessageFile(
+  args: {
+    fs: MessagesFsServiceShape;
+    outputDir: string;
+    chatroomId: string;
+    role: string;
+  } & Collected
+): Effect.Effect<ManifestEntry, DownloadMessagesError> {
+  return Effect.gen(function* () {
+    const { message, startsNewSession } = args;
+    const file = messageFilename(message);
+    const content = serializeMessage(message, {
+      profile: 'linear',
+      chatroomId: args.chatroomId,
+      role: args.role,
+      startsNewSession,
+    });
+    const filePath = nodePath.join(args.outputDir, file);
+    yield* args.fs.writeFile(filePath, content).pipe(
+      Effect.mapError((cause): DownloadMessagesError => ({
+        _tag: 'WriteFailed',
+        path: filePath,
+        cause,
+      }))
+    );
+    return {
+      id: message._id,
+      file,
+      createdAt: new Date(message._creationTime).toISOString(),
+      senderRole: message.senderRole,
+      targetRole: message.targetRole ?? null,
+      senderAgent: message.senderAgent,
+      startsNewSession,
+    };
   });
 }
 
@@ -235,8 +257,31 @@ function buildManifest(args: {
   truncated: boolean;
   messages: ManifestEntry[];
 }) {
-  const oldest = args.collected[0];
-  const newest = args.collected[args.collected.length - 1];
+  return {
+    ...buildManifestMetadata({
+      ...args,
+      count: args.collected.length,
+      oldestDownloadedAt: args.collected[0]?.message._creationTime,
+      newestDownloadedAt: args.collected.at(-1)?.message._creationTime,
+    }),
+    messages: args.messages,
+  };
+}
+
+function manifestTimestamp(time: number | undefined): string | null {
+  return time === undefined ? null : new Date(time).toISOString();
+}
+
+function buildManifestMetadata(args: {
+  chatroomId: string;
+  selection: SessionSelection;
+  window: SessionWindow;
+  session: SessionRef;
+  count: number;
+  truncated: boolean;
+  oldestDownloadedAt: number | undefined;
+  newestDownloadedAt: number | undefined;
+}) {
   return {
     chatroomId: args.chatroomId,
     downloadedAt: new Date().toISOString(),
@@ -255,12 +300,11 @@ function buildManifest(args: {
     },
     prevSessionId: args.window.prevSessionId,
     nextSessionId: args.window.nextSessionId,
-    count: args.collected.length,
+    count: args.count,
     complete: !args.truncated,
     truncated: args.truncated,
-    oldestDownloadedAt: oldest ? new Date(oldest.message._creationTime).toISOString() : null,
-    newestDownloadedAt: newest ? new Date(newest.message._creationTime).toISOString() : null,
-    messages: args.messages,
+    oldestDownloadedAt: manifestTimestamp(args.oldestDownloadedAt),
+    newestDownloadedAt: manifestTimestamp(args.newestDownloadedAt),
   };
 }
 
@@ -438,6 +482,293 @@ export async function downloadMessages(
   await Effect.runPromise(
     downloadMessagesEffect(chatroomId, options).pipe(
       Effect.catch(handler),
+      Effect.provide(Layer.mergeAll(layer, MessagesFsServiceLive))
+    )
+  );
+}
+
+export interface DownloadCompleteMessagesOptions {
+  role: string;
+  sessionId: string;
+  outputDir?: string | undefined;
+}
+
+type DownloadCompleteMessagesError =
+  | DownloadMessagesError
+  | { readonly _tag: 'PaginationStalled' }
+  | { readonly _tag: 'SessionChanged'; readonly sessionId: string }
+  | { readonly _tag: 'OutputExists'; readonly path: string };
+
+interface StreamProgress {
+  count: number;
+  oldestDownloadedAt: number | undefined;
+  newestDownloadedAt: number | undefined;
+}
+
+function writeFailure(path: string, cause: Error): DownloadMessagesError {
+  return { _tag: 'WriteFailed', path, cause };
+}
+
+function createCompleteOutputDir(fs: MessagesFsServiceShape, outputDir: string) {
+  return Effect.gen(function* () {
+    yield* fs.mkdir(nodePath.dirname(outputDir), { recursive: true }).pipe(
+      Effect.mapError((cause): DownloadCompleteMessagesError => ({
+        _tag: 'OutputDirError',
+        cause,
+      }))
+    );
+    yield* fs
+      .mkdir(outputDir, { recursive: false })
+      .pipe(
+        Effect.mapError((cause): DownloadCompleteMessagesError =>
+          'code' in cause && cause.code === 'EEXIST'
+            ? { _tag: 'OutputExists', path: outputDir }
+            : { _tag: 'OutputDirError', cause }
+        )
+      );
+  });
+}
+
+/** Write one page before the next backend request. Retain only incremental metadata. */
+function appendCompletePage(args: {
+  fs: MessagesFsServiceShape;
+  outputDir: string;
+  partialPath: string;
+  chatroomId: string;
+  role: string;
+  session: SessionSummary;
+  page: Message[];
+  progress: StreamProgress;
+}) {
+  return Effect.gen(function* () {
+    for (const message of args.page) {
+      if (isNewSessionMarker(message) && message._id !== args.session.sessionId) return true;
+      if (!isTimelineMessageType(message.type)) continue;
+      yield* appendCompleteMessage(args, message);
+    }
+    return false;
+  });
+}
+
+function isWithinSession(message: Message, session: SessionSummary): boolean {
+  return (
+    message._creationTime >= session.startedAt &&
+    message._creationTime < (session.endExclusive ?? Infinity)
+  );
+}
+
+function appendCompleteMessage(args: Parameters<typeof appendCompletePage>[0], message: Message) {
+  return Effect.gen(function* () {
+    const lastTime = args.progress.newestDownloadedAt ?? -Infinity;
+    if (!isWithinSession(message, args.session) || message._creationTime <= lastTime) {
+      return yield* Effect.fail<DownloadCompleteMessagesError>({ _tag: 'PaginationStalled' });
+    }
+    const entry = yield* writeMessageFile({
+      ...args,
+      message,
+      startsNewSession: isNewSessionMarker(message),
+    });
+    const separator = args.progress.count === 0 ? '' : ',\n';
+    yield* args.fs
+      .appendFile(args.partialPath, separator + JSON.stringify(entry))
+      .pipe(Effect.mapError((cause) => writeFailure(args.partialPath, cause)));
+    if (args.progress.count === 0) args.progress.oldestDownloadedAt = message._creationTime;
+    args.progress.count += 1;
+    args.progress.newestDownloadedAt = message._creationTime;
+  });
+}
+
+function advancingCursor(cursor: string | null, next: string) {
+  return next && next !== cursor
+    ? Effect.succeed(next)
+    : Effect.fail<DownloadCompleteMessagesError>({ _tag: 'PaginationStalled' });
+}
+
+function streamCompleteSession(args: {
+  backend: BackendServiceShape;
+  fs: MessagesFsServiceShape;
+  authSessionId: string;
+  chatroomId: string;
+  role: string;
+  session: SessionSummary;
+  outputDir: string;
+  partialPath: string;
+}) {
+  return Effect.gen(function* () {
+    const progress: StreamProgress = {
+      count: 0,
+      oldestDownloadedAt: undefined,
+      newestDownloadedAt: undefined,
+    };
+    yield* args.fs
+      .writeFile(args.partialPath, '{"messages":[\n')
+      .pipe(Effect.mapError((cause) => writeFailure(args.partialPath, cause)));
+    let cursor: string | null = null;
+    while (true) {
+      const batch: SessionMessagesBatch = yield* querySessionBatch(args.backend, args, cursor);
+      const reachedMarker = yield* appendCompletePage({ ...args, page: batch.page, progress });
+      if (reachedMarker || batch.isDone) return progress;
+      cursor = yield* advancingCursor(cursor, batch.continueCursor);
+    }
+  });
+}
+
+function finalizeCompleteManifest(args: {
+  fs: MessagesFsServiceShape;
+  chatroomId: string;
+  selection: SessionSelection;
+  window: SessionWindow;
+  session: SessionSummary;
+  progress: StreamProgress;
+  partialPath: string;
+  outputDir: string;
+}) {
+  const metadata = buildManifestMetadata({
+    ...args,
+    ...args.progress,
+    session: { ...args.session, messageCount: args.progress.count },
+    truncated: false,
+  });
+  return Effect.gen(function* () {
+    yield* args.fs
+      .appendFile(args.partialPath, `\n],${JSON.stringify(metadata).slice(1)}`)
+      .pipe(Effect.mapError((cause) => writeFailure(args.partialPath, cause)));
+    const finalPath = nodePath.join(args.outputDir, 'manifest.json');
+    yield* args.fs
+      .rename(args.partialPath, finalPath)
+      .pipe(Effect.mapError((cause) => writeFailure(finalPath, cause)));
+  });
+}
+
+function sameSessionBoundary(
+  initial: SessionSummary,
+  current: SessionSummary | undefined
+): boolean {
+  return (
+    current !== undefined &&
+    initial.sessionId === current.sessionId &&
+    initial.startedAt === current.startedAt &&
+    initial.endExclusive === current.endExclusive
+  );
+}
+
+function downloadValidatedSession(
+  args: Parameters<typeof streamCompleteSession>[0] & {
+    selection: SessionSelection;
+    window: SessionWindow;
+  }
+) {
+  return Effect.gen(function* () {
+    const progress = yield* streamCompleteSession(args);
+    const current = yield* resolveSessionRange(args.backend, { ...args, ...args.selection });
+    if (!sameSessionBoundary(args.session, current.sessions.at(0))) {
+      return yield* Effect.fail<DownloadCompleteMessagesError>({
+        _tag: 'SessionChanged',
+        sessionId: args.session.sessionId,
+      });
+    }
+    yield* finalizeCompleteManifest({ ...args, progress });
+    return progress;
+  });
+}
+
+// Public Effect entry point, matching downloadMessagesEffect for embedded command consumers.
+// fallow-ignore-next-line unused-export
+export const downloadCompleteMessagesEffect = (
+  chatroomId: string,
+  options: DownloadCompleteMessagesOptions
+) =>
+  Effect.gen(function* () {
+    const backend = yield* BackendService;
+    const fs = yield* MessagesFsService;
+    const authSessionId = yield* requireSessionForChatroomEffect({ chatroomId });
+    const selection = { sessionId: options.sessionId, before: 0, after: 0 };
+    const queryArgs = { authSessionId, chatroomId, ...selection };
+    const window = yield* resolveSessionRange(backend, queryArgs);
+    const session = window.sessions.at(0);
+    if (!session)
+      return yield* Effect.fail<DownloadCompleteMessagesError>({
+        _tag: 'SessionNotFound',
+        sessionId: options.sessionId,
+      });
+    const outputDir = nodePath.resolve(options.outputDir ?? resolveDownloadOutputDir());
+    yield* createCompleteOutputDir(fs, outputDir);
+    const partialPath = nodePath.join(outputDir, 'manifest.json.partial');
+    const progress = yield* downloadValidatedSession({
+      backend,
+      fs,
+      authSessionId,
+      chatroomId,
+      role: options.role,
+      session,
+      outputDir,
+      partialPath,
+      selection,
+      window,
+    }).pipe(
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          console.error(
+            `Incomplete download: ${outputDir}. Run again with a new output directory.`
+          );
+        })
+      )
+    );
+    yield* Effect.sync(() => {
+      console.log(
+        `Downloaded ${progress.count} messages from conversation session ${session.sessionId} to:`
+      );
+      console.log(outputDir);
+      console.log(`complete=true truncated=false messageCount=${progress.count}`);
+    });
+  });
+
+function completeDownloadErrorLine(
+  err: Error | DownloadCompleteMessagesError,
+  chatroomId: string,
+  role: string
+): string {
+  const line = messagesErrorLine(err, chatroomId, role);
+  if (line !== null) return line;
+  if (err instanceof Error) return `Download failed: ${err.message}`;
+  return completeOutputErrorLine(err);
+}
+
+function completeOutputErrorLine(err: DownloadCompleteMessagesError): string {
+  switch (err._tag) {
+    case 'OutputExists':
+      return `Output directory already exists: ${err.path}. Choose a new directory.`;
+    case 'OutputDirError':
+      return `Failed to create output directory: ${err.cause.message}`;
+    case 'WriteFailed':
+      return `Failed to write ${err.path}: ${err.cause.message}`;
+    default:
+      return completeProtocolErrorLine(err);
+  }
+}
+
+function completeProtocolErrorLine(err: DownloadCompleteMessagesError): string {
+  if (err._tag === 'PaginationStalled')
+    return 'PaginationStalled: session pagination did not advance in ascending order.';
+  if (err._tag === 'SessionChanged')
+    return `SessionChanged: ${err.sessionId}. Run again with a new output directory.`;
+  return `Download failed: ${err._tag}`;
+}
+
+export async function downloadCompleteMessages(
+  chatroomId: string,
+  options: DownloadCompleteMessagesOptions,
+  deps?: CommandServicesDeps
+): Promise<void> {
+  const layer = await messagesCommandLayer(deps);
+  await Effect.runPromise(
+    downloadCompleteMessagesEffect(chatroomId, options).pipe(
+      Effect.catch((err) =>
+        Effect.sync(() => {
+          console.error(`❌ ${completeDownloadErrorLine(err, chatroomId, options.role)}`);
+          process.exit(1);
+        })
+      ),
       Effect.provide(Layer.mergeAll(layer, MessagesFsServiceLive))
     )
   );

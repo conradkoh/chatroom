@@ -18,7 +18,7 @@
  *    per chatroom (the same assumption pages use).
  * 5. Rows before the first marker belong to no session. A queued message is not
  *    a marker until it is promoted to a `chatroom_messages` row.
- * 6. `messageCount` is the number of timeline rows a full download writes,
+ * 6. `messageCount` is the reported number of timeline rows,
  *    capped at {@link MAX_SESSION_MESSAGES}.
  *
  * Note: the harness `session` (the CLI auth session) is a different concept and
@@ -27,7 +27,7 @@
 
 import type { Id } from '../../../convex/_generated/dataModel';
 
-/** Hard ceiling for a session download and for the reported session message count. */
+/** Ceiling for bounded downloads and reported counts. Complete downloads have no total cap. */
 export const MAX_SESSION_MESSAGES = 5000;
 /** Max before/after session span for listSessions. */
 export const MAX_SESSION_SPAN = 50;

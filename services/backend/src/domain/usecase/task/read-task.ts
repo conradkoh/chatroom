@@ -22,7 +22,10 @@
  * wrappers that handle auth and delegate to the usecase.
  */
 
-import { fetchTaskSourceAttachments } from './fetch-task-source-attachments';
+import {
+  fetchTaskSourceAttachments,
+  type TaskSourceAttachments,
+} from './fetch-task-source-attachments';
 import { transitionTask } from './transition-task';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -36,6 +39,7 @@ export interface ReadTaskArgs {
   chatroomId: Id<'chatroom_rooms'>;
   role: string;
   taskId: Id<'chatroom_tasks'>;
+  backlogChatroomId?: Id<'chatroom_rooms'> | null | undefined;
 }
 
 export interface ReadTaskResult {
@@ -63,14 +67,7 @@ export interface ReadTaskResult {
         status: string;
       }[]
     | undefined;
-  attachedMessages?:
-    | {
-        _id: string;
-        content: string;
-        senderRole: string;
-        _creationTime: number;
-      }[]
-    | undefined;
+  attachedMessages?: TaskSourceAttachments['attachedMessages'];
 }
 
 // ============================================================================
@@ -114,7 +111,7 @@ export async function readTask(ctx: MutationCtx, args: ReadTaskArgs): Promise<Re
   // 4. IDEMPOTENCY: If task is already in_progress, accept it — the reader is
   //    the owner recovering or re-reading; no transition needed.
   if (task.status === 'in_progress') {
-    return buildReadTaskResult(ctx, task, taskId);
+    return buildReadTaskResult(ctx, task, taskId, args.backlogChatroomId);
   }
 
   // 5. Pending and acknowledged tasks start on read (owner verified above);
@@ -123,7 +120,7 @@ export async function readTask(ctx: MutationCtx, args: ReadTaskArgs): Promise<Re
   await transitionTask(ctx, taskId, 'in_progress', 'readTask');
 
   // 7–9. Fetch attachments and return
-  return buildReadTaskResult(ctx, task, taskId);
+  return buildReadTaskResult(ctx, task, taskId, args.backlogChatroomId);
 }
 // ============================================================================
 // HELPERS
@@ -131,10 +128,18 @@ export async function readTask(ctx: MutationCtx, args: ReadTaskArgs): Promise<Re
 
 async function buildReadTaskResult(
   ctx: MutationCtx,
-  task: { content: string; sourceMessageId?: Id<'chatroom_messages'> | undefined },
-  taskId: Id<'chatroom_tasks'>
+  task: {
+    chatroomId: Id<'chatroom_rooms'>;
+    content: string;
+    sourceMessageId?: Id<'chatroom_messages'> | undefined;
+  },
+  taskId: Id<'chatroom_tasks'>,
+  backlogChatroomId?: Id<'chatroom_rooms'> | null
 ): Promise<ReadTaskResult> {
-  const attachments = await fetchTaskSourceAttachments(ctx, task);
+  const attachments = await fetchTaskSourceAttachments(ctx, task, {
+    includeMessageSessions: true,
+    backlogChatroomId,
+  });
   return {
     taskId,
     content: normalizeMarkdownContent(task.content),

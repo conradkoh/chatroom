@@ -134,3 +134,25 @@ describe('resolve → assemble pipeline', () => {
     });
   });
 });
+
+test('preserves session identifiers, explicit absence, order, and repeated references', () => {
+  const resolved = resolvePrimaryDeliveryAssemblyInput(
+    { attachedMessageIds: ['old', 'none', 'missing', 'old', 'legacy'] },
+    new Map(),
+    new Map(),
+    new Map([
+      ['old', { id: 'old', content: 'Old', senderRole: 'prime', sessionId: 'marker' }],
+      ['none', { id: 'none', content: 'Before', senderRole: 'user', sessionId: null }],
+      ['legacy', { id: 'legacy', content: 'Legacy', senderRole: 'user' }],
+    ])
+  );
+  const messages = assemblePrimaryDeliveryAttachments(resolved)?.attachedMessages;
+  expect(messages?.map((message) => message._id)).toEqual(['old', 'none', 'old', 'legacy']);
+  expect(messages?.map((message) => message.sessionId)).toEqual([
+    'marker',
+    null,
+    'marker',
+    undefined,
+  ]);
+  expect(messages?.[3]).not.toHaveProperty('sessionId');
+});

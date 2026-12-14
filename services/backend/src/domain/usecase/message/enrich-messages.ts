@@ -50,6 +50,23 @@ type AttachmentRefs = {
   startInNewSession?: boolean | undefined;
 };
 
+/** Keep task and message references in the addressed room, and backlog references in its resolved backlog room. */
+export async function filterOwnedAttachmentIds<
+  T extends 'chatroom_tasks' | 'chatroom_backlog' | 'chatroom_messages',
+>(
+  ctx: QueryCtx,
+  table: T,
+  chatroomId: Id<'chatroom_rooms'>,
+  ids: Id<T>[] | undefined,
+  backlogChatroomId?: Id<'chatroom_rooms'> | null
+): Promise<Id<T>[] | undefined> {
+  if (!ids) return undefined;
+  const ownerChatroomId = table === 'chatroom_backlog' ? backlogChatroomId : chatroomId;
+  if (table === 'chatroom_backlog' && ownerChatroomId == null) return [];
+  const rows = await Promise.all(ids.map((id) => ctx.db.get(table, id)));
+  return ids.filter((_, index) => rows[index]?.chatroomId === ownerChatroomId);
+}
+
 /** The stored label of a document version; a pre-feature artifact falls back as decision 13 records. */
 function referenceLabel(row: Doc<'chatroom_artifacts'>): string {
   return row.description?.trim() || documentFilenameStem(row.filename) || (row.kind ?? 'note');
@@ -104,7 +121,8 @@ async function resolveDocumentReferences(
  */
 export async function enrichMessageAttachments(
   ctx: QueryCtx,
-  msg: AttachmentRefs
+  msg: AttachmentRefs,
+  backlogChatroomId?: Id<'chatroom_rooms'> | null
 ): Promise<ResolvedAttachments> {
   // Resolve attached tasks
   let attachedTasks: { _id: string; content: string; backlogStatus: string }[] | undefined;
@@ -113,18 +131,26 @@ export async function enrichMessageAttachments(
       msg.attachedTaskIds.map((taskId) => ctx.db.get('chatroom_tasks', taskId))
     );
     attachedTasks = tasks
-      .filter((t): t is NonNullable<typeof t> => t !== null)
+      .filter((t): t is NonNullable<typeof t> => t !== null && t.chatroomId === msg.chatroomId)
       .map((t) => ({ _id: t._id, content: t.content, backlogStatus: t.status }));
   }
 
   // Resolve attached backlog items
   let attachedBacklogItems: { id: string; content: string; status: string }[] | undefined;
   if (msg.attachedBacklogItemIds && msg.attachedBacklogItemIds.length > 0) {
-    const items = await Promise.all(
-      msg.attachedBacklogItemIds.map((itemId) => ctx.db.get('chatroom_backlog', itemId))
-    );
+    const items = backlogChatroomId
+      ? await Promise.all(
+          msg.attachedBacklogItemIds.map((itemId) => ctx.db.get('chatroom_backlog', itemId))
+        )
+      : [];
     attachedBacklogItems = items
-      .filter((i): i is NonNullable<typeof i> => i !== null && i.status !== 'deleted')
+      .filter(
+        (i): i is NonNullable<typeof i> =>
+          backlogChatroomId != null &&
+          i !== null &&
+          i.chatroomId === backlogChatroomId &&
+          i.status !== 'deleted'
+      )
       .map((i) => ({ id: i._id, content: i.content, status: i.status }));
   }
 
@@ -136,7 +162,7 @@ export async function enrichMessageAttachments(
       msg.attachedMessageIds.map((msgId) => ctx.db.get('chatroom_messages', msgId))
     );
     attachedMessages = msgs
-      .filter((m): m is NonNullable<typeof m> => m !== null)
+      .filter((m): m is NonNullable<typeof m> => m !== null && m.chatroomId === msg.chatroomId)
       .map((m) => ({
         _id: m._id,
         content: m.content,
@@ -219,6 +245,8 @@ function toMessage(doc: Doc<'chatroom_messages'>, attachments: ResolvedAttachmen
 export interface EnrichMessagesOptions {
   /** Resolve the pinned document body for `type: 'document'` rows (agent history surfaces only). */
   documents?: boolean | undefined;
+  /** Backlog owner already authorized by the calling endpoint; null means the parent was deleted. */
+  backlogChatroomId?: Id<'chatroom_rooms'> | null | undefined;
 }
 
 type DocumentRow = Doc<'chatroom_messages'>;
@@ -326,7 +354,10 @@ export async function enrichMessages(
   const documentBodies = options.documents ? await resolveDocumentBodies(ctx, docs) : undefined;
   return Promise.all(
     docs.map(async (doc) => {
-      const message = toMessage(doc, await enrichMessageAttachments(ctx, doc));
+      const message = toMessage(
+        doc,
+        await enrichMessageAttachments(ctx, doc, options.backlogChatroomId)
+      );
       const documentBody = documentBodies?.get(doc._id);
       return documentBody === undefined ? message : { ...message, documentBody };
     })

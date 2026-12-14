@@ -147,6 +147,13 @@ export async function createTask(
   ctx: MutationCtx,
   args: CreateTaskArgs
 ): Promise<CreateTaskResult> {
+  if (args.sourceMessageId) {
+    const sourceMessage = await ctx.db.get('chatroom_messages', args.sourceMessageId);
+    if (sourceMessage && sourceMessage.chatroomId !== args.chatroomId) {
+      throw new Error('Source message must belong to the task chatroom');
+    }
+  }
+
   const now = Date.now();
 
   // Status is always pending for direct task creation

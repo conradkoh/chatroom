@@ -24,6 +24,8 @@
     "eslint-plugin-react-you-might-not-need-an-effect",
     "globals",
     "convex-test",
+    // Backend integration proofs run real CLI Effect pipelines; test files are excluded above.
+    "effect",
     "@edge-runtime/vm",
     "@hookform/resolvers",
     "@mdx-js/loader",

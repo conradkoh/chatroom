@@ -35,6 +35,8 @@ export interface DeliverySnippet {
 }
 
 export interface DeliveryAttachedMessage {
+  /** Marker id; null means no preceding marker; absent means older payload. */
+  sessionId?: string | null | undefined;
   _id: string;
   content: string;
   senderRole: string;

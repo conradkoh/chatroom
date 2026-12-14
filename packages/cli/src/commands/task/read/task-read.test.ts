@@ -93,7 +93,7 @@ describe('taskReadEffect', () => {
       taskId: validTaskId,
       status: 'in_progress',
       content: 'Test task content',
-      attachedBacklogItems: [{ _id: 'item-1', content: 'Backlog', status: 'pending' }],
+      attachedBacklogItems: [{ id: 'item-1', content: 'Backlog', status: 'pending' }],
     };
 
     const testLayer = Layer.mergeAll(
@@ -108,6 +108,42 @@ describe('taskReadEffect', () => {
     const printed = (console.log as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]?.[0];
     expect(printed).toContain('chatroom backlog mark-for-review');
   });
+
+  test.each(['chatroom', 'bun run src/index.ts'])(
+    'preserves message session context through %s',
+    async (cli) => {
+      const layer = Layer.mergeAll(
+        makeTestBackend({
+          mutationResponse: {
+            taskId: validTaskId,
+            status: 'in_progress',
+            content: 'Resume',
+            attachedMessages: [
+              { _id: 'old', content: 'Earlier', senderRole: 'prime', sessionId: 'old-marker' },
+              { _id: 'before', content: 'Before', senderRole: 'user', sessionId: null },
+              { _id: 'legacy', content: 'Legacy', senderRole: 'user' },
+            ],
+          },
+        }),
+        makeTestSession({})
+      );
+      await Effect.runPromise(
+        taskReadEffect(validChatroomId, { ...validOptions, cli }).pipe(Effect.provide(layer))
+      );
+      const output = vi
+        .mocked(console.log)
+        .mock.calls.map((call) => call.join(' '))
+        .join('\n');
+      expect(output).toContain('message-id="old" session-id="old-marker"');
+      expect(output).toContain(
+        `${cli} messages download-complete --chatroom-id="${validChatroomId}" --role="builder" --session-id="old-marker"`
+      );
+      expect(output.match(/messages download-complete/g)).toHaveLength(1);
+      expect(output).toContain('This message predates the first New Session marker.');
+      expect(output).toContain('Conversation session context is unavailable.');
+      expect(output).not.toContain('--max-messages');
+    }
+  );
 
   test('fails with NotAuthenticated when session ID is null', async () => {
     const testLayer = Layer.mergeAll(

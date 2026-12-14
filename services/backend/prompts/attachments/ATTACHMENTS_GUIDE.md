@@ -322,3 +322,32 @@ Shared renderer: `services/backend/prompts/task-delivery/render-task-envelope.ts
 
 - Import `MessageAttachmentChips` from `../attachments`
 - Pass enriched `Message` with `attachedTasks`, `attachedBacklogItems`, `attachedMessages`, `attachedSnippets`
+
+## Conversation sessions on message attachments
+
+Primary delivery and `task read` derive each attached message's session from its nearest valid preceding New Session marker.
+A marker attachment resolves to itself. The lookup uses the attached row's room and creation time.
+It does not use the current session or store a new association.
+
+```xml
+<attachment type="message" message-id="old-message" session-id="old-marker">
+  <sender-role>builder</sender-role>
+  <content>Earlier discussion</content>
+  <hint>Download every timeline message in this conversation session.</hint>
+  <interactions>
+    <interaction type="command">chatroom messages download-complete --chatroom-id="room-id" --role="prime" --session-id="old-marker"</interaction>
+  </interactions>
+</attachment>
+```
+
+The command selects the attached message's session and uses the receiving agent's room, role, and invocation prefix.
+It downloads every timeline message without a total-message ceiling.
+
+The resolved `sessionId` field has three states:
+
+- A string identifies the preceding marker. Render the attribute and complete-download command.
+- `null` confirms no preceding marker. Render `This message predates the first New Session marker.`
+- An absent field indicates an older payload. Render `Conversation session context is unavailable.`
+
+Omit session attributes and commands for the last two states.
+Keep `listTasks` and timeline subscriptions outside this enrichment.

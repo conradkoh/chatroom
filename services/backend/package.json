@@ -25,6 +25,7 @@
   "devDependencies": {
     "@edge-runtime/vm": "^5.0.0",
     "convex-test": "^0.0.54",
+    "effect": "4.0.1",
     "typescript": "^5.9.3",
     "vite": "^6.3.5",
     "vitest": "^4.1.10"

@@ -209,3 +209,38 @@ describe('task delivery attachment snapshots — native', () => {
     `);
   });
 });
+
+test('CLI and native task envelopes share message session metadata', () => {
+  const outputs = [false, true].map((nativeIntegration) =>
+    extractTaskEnvelope(
+      generateFullCliOutput({
+        ...BASE_PARAMS,
+        nativeIntegration,
+        sourceAttachments: {
+          attachedMessages: [
+            { _id: 'old', content: 'Earlier', senderRole: 'prime', sessionId: 'old-marker' },
+          ],
+        },
+      })
+    )
+  );
+  const attachments = outputs.map((output) =>
+    output.slice(
+      output.indexOf('<attachments>'),
+      output.indexOf('</attachments>') + '</attachments>'.length
+    )
+  );
+  expect(attachments[0]).toBe(attachments[1]);
+  expect(attachments[0]).toMatchInlineSnapshot(`
+"<attachments>
+  <attachment type="message" message-id="old" session-id="old-marker">
+    <sender-role>prime</sender-role>
+    <content>Earlier</content>
+    <hint>Download every timeline message in this conversation session.</hint>
+    <interactions>
+      <interaction type="command">chatroom messages download-complete --chatroom-id="snapshot-chatroom-id" --role="builder" --session-id="old-marker"</interaction>
+    </interactions>
+  </attachment>
+</attachments>"
+`);
+});

@@ -49,6 +49,10 @@ import {
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { getAgentConfig } from '../src/domain/usecase/agent/get-agent-config';
 import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
+import {
+  requireAvailableBacklogChatroom,
+  requireBacklogChatroom,
+} from '../src/domain/usecase/backlog/resolve-backlog-chatroom';
 import { enqueueUserMessageAtFront } from '../src/domain/usecase/chatroom/enqueue-user-message-at-front';
 import { getTeamRolesFromChatroom } from '../src/domain/usecase/chatroom/get-team-roles';
 import { reorderQueuedMessage as reorderQueuedMessageUsecase } from '../src/domain/usecase/chatroom/reorder-queued-message';
@@ -62,6 +66,7 @@ import {
 import {
   enrichMessageAttachments,
   enrichMessages,
+  filterOwnedAttachmentIds,
 } from '../src/domain/usecase/message/enrich-messages';
 import {
   insertChatroomMessage,
@@ -95,6 +100,88 @@ interface TaskDeliveryPromptResponse {
 // SHARED HANDLERS - Internal functions that contain the actual logic
 // =============================================================================
 
+/** Validates attached message ids against the room before a write. */
+async function validateAttachedMessages(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  attachedMessageIds: Id<'chatroom_messages'>[] | undefined
+): Promise<void> {
+  for (const messageId of attachedMessageIds ?? []) {
+    const message = await ctx.db.get('chatroom_messages', messageId);
+    if (!message) {
+      throw new ConvexError({
+        code: 'MESSAGE_NOT_FOUND',
+        message: 'One or more attached messages no longer exist. Please refresh and try again.',
+      });
+    }
+    if (message.chatroomId !== chatroomId) {
+      throw new ConvexError({
+        code: 'INVALID_MESSAGE',
+        message: 'Invalid message reference: message belongs to different chatroom.',
+      });
+    }
+  }
+}
+
+/** Validates attached tasks before a message write. */
+async function validateAttachedTasks(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  attachedTaskIds: Id<'chatroom_tasks'>[] | undefined
+): Promise<void> {
+  for (const taskId of attachedTaskIds ?? []) {
+    const task = await ctx.db.get('chatroom_tasks', taskId);
+    if (!task) {
+      throw new ConvexError({
+        code: 'TASK_NOT_FOUND',
+        message: 'One or more attached tasks no longer exist. Please refresh and try again.',
+      });
+    }
+    if (task.chatroomId !== chatroomId) {
+      throw new ConvexError({
+        code: 'INVALID_TASK',
+        message: 'Invalid task reference: task belongs to different chatroom.',
+      });
+    }
+    if (task.status === 'completed') {
+      throw new ConvexError({
+        code: 'INVALID_TASK_STATUS',
+        message: 'Cannot attach completed tasks. Please select active items.',
+      });
+    }
+  }
+}
+
+/** Validates attached backlog items before a message write. */
+async function validateAttachedBacklogItems(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  attachedBacklogItemIds: Id<'chatroom_backlog'>[] | undefined
+): Promise<void> {
+  for (const itemId of attachedBacklogItemIds ?? []) {
+    const item = await ctx.db.get('chatroom_backlog', itemId);
+    if (!item) {
+      throw new ConvexError({
+        code: 'ITEM_NOT_FOUND',
+        message:
+          'One or more attached backlog items no longer exist. Please refresh and try again.',
+      });
+    }
+    if (item.chatroomId !== chatroomId) {
+      throw new ConvexError({
+        code: 'INVALID_ITEM',
+        message: 'Invalid backlog item reference: item belongs to different chatroom.',
+      });
+    }
+    if (item.status === 'closed' || item.status === 'deleted') {
+      throw new ConvexError({
+        code: 'INVALID_ITEM_STATUS',
+        message: 'Cannot attach closed or deleted backlog items.',
+      });
+    }
+  }
+}
+
 /** Internal handler for sending a message. */
 async function _sendMessageHandler(
   ctx: MutationCtx,
@@ -123,76 +210,16 @@ async function _sendMessageHandler(
 
   const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 
-  // Validate attached tasks if provided
-  if (args.attachedTaskIds && args.attachedTaskIds.length > 0) {
-    for (const taskId of args.attachedTaskIds) {
-      const task = await ctx.db.get('chatroom_tasks', taskId);
-      if (!task) {
-        throw new ConvexError({
-          code: 'TASK_NOT_FOUND',
-          message: 'One or more attached tasks no longer exist. Please refresh and try again.',
-        });
-      }
-      if (task.chatroomId !== args.chatroomId) {
-        throw new ConvexError({
-          code: 'INVALID_TASK',
-          message: 'Invalid task reference: task belongs to different chatroom.',
-        });
-      }
-      if (task.status === 'completed') {
-        throw new ConvexError({
-          code: 'INVALID_TASK_STATUS',
-          message: 'Cannot attach completed tasks. Please select active items.',
-        });
-      }
-    }
+  await validateAttachedTasks(ctx, args.chatroomId, args.attachedTaskIds);
+  if (args.attachedBacklogItemIds?.length) {
+    const { chatroomId: backlogChatroomId } = await requireBacklogChatroom(
+      ctx,
+      args.sessionId,
+      args.chatroomId
+    );
+    await validateAttachedBacklogItems(ctx, backlogChatroomId, args.attachedBacklogItemIds);
   }
-
-  // Validate attached backlog items if provided
-  if (args.attachedBacklogItemIds && args.attachedBacklogItemIds.length > 0) {
-    for (const itemId of args.attachedBacklogItemIds) {
-      const item = await ctx.db.get('chatroom_backlog', itemId);
-      if (!item) {
-        throw new ConvexError({
-          code: 'ITEM_NOT_FOUND',
-          message:
-            'One or more attached backlog items no longer exist. Please refresh and try again.',
-        });
-      }
-      const backlogChatroomId = authorizedChatroom._id;
-      if (item.chatroomId !== backlogChatroomId) {
-        throw new ConvexError({
-          code: 'INVALID_ITEM',
-          message: 'Invalid backlog item reference: item belongs to different chatroom.',
-        });
-      }
-      if (item.status === 'closed' || item.status === 'deleted') {
-        throw new ConvexError({
-          code: 'INVALID_ITEM_STATUS',
-          message: 'Cannot attach closed or deleted backlog items.',
-        });
-      }
-    }
-  }
-
-  // Validate attached messages if provided
-  if (args.attachedMessageIds && args.attachedMessageIds.length > 0) {
-    for (const messageId of args.attachedMessageIds) {
-      const msg = await ctx.db.get('chatroom_messages', messageId);
-      if (!msg) {
-        throw new ConvexError({
-          code: 'MESSAGE_NOT_FOUND',
-          message: 'One or more attached messages no longer exist. Please refresh and try again.',
-        });
-      }
-      if (msg.chatroomId !== args.chatroomId) {
-        throw new ConvexError({
-          code: 'INVALID_MESSAGE',
-          message: 'Invalid message reference: message belongs to different chatroom.',
-        });
-      }
-    }
-  }
+  await validateAttachedMessages(ctx, args.chatroomId, args.attachedMessageIds);
 
   // Validate attached snippets if provided
   if (args.attachedSnippets?.length) {
@@ -395,6 +422,16 @@ export const enqueueMessageAtFront = mutation({
   },
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await validateAttachedTasks(ctx, args.chatroomId, args.attachedTaskIds);
+    if (args.attachedBacklogItemIds?.length) {
+      const { chatroomId: backlogChatroomId } = await requireBacklogChatroom(
+        ctx,
+        args.sessionId,
+        args.chatroomId
+      );
+      await validateAttachedBacklogItems(ctx, backlogChatroomId, args.attachedBacklogItemIds);
+    }
+    await validateAttachedMessages(ctx, args.chatroomId, args.attachedMessageIds);
     const taskEnvelope = toWritableTaskEnvelope(args.taskEnvelope);
     const result = await enqueueUserMessageAtFront(ctx, {
       chatroomId: args.chatroomId,
@@ -1221,7 +1258,8 @@ export const listQueued = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    // Validate session and check chatroom access (chatroom not needed)
+    // Queue rows belong to the addressed chatroom. Backlog access is checked only
+    // when an attachment reference needs enrichment.
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
     // Enforce maximum limit to prevent unbounded queries
@@ -1265,10 +1303,38 @@ export const listQueued = query({
     });
 
     // Enrich queued messages with attachment details (shared helper)
+    const backlogChatroomId = transformedMessages.some(
+      (message) => message.attachedBacklogItemIds?.length
+    )
+      ? (await requireAvailableBacklogChatroom(ctx, args.sessionId, args.chatroomId)).chatroomId
+      : undefined;
     const enrichedMessages = await Promise.all(
       transformedMessages.map(async (qMsg) => {
-        const attachments = await enrichMessageAttachments(ctx, qMsg);
-        return { ...qMsg, ...attachments };
+        const [attachments, attachedTaskIds, attachedBacklogItemIds, attachedMessageIds] =
+          await Promise.all([
+            enrichMessageAttachments(ctx, qMsg, backlogChatroomId),
+            filterOwnedAttachmentIds(ctx, 'chatroom_tasks', args.chatroomId, qMsg.attachedTaskIds),
+            filterOwnedAttachmentIds(
+              ctx,
+              'chatroom_backlog',
+              qMsg.chatroomId,
+              qMsg.attachedBacklogItemIds,
+              backlogChatroomId
+            ),
+            filterOwnedAttachmentIds(
+              ctx,
+              'chatroom_messages',
+              args.chatroomId,
+              qMsg.attachedMessageIds
+            ),
+          ]);
+        return {
+          ...qMsg,
+          attachedTaskIds,
+          attachedBacklogItemIds,
+          attachedMessageIds,
+          ...attachments,
+        };
       })
     );
 
@@ -1465,6 +1531,7 @@ export const getTaskDeliveryPrompt = query({
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
     return buildTaskDeliveryPrompt(ctx, {
+      sessionId: args.sessionId,
       chatroomId: args.chatroomId,
       role: args.role,
       taskId: args.taskId,
@@ -1590,10 +1657,16 @@ export const getContextForRole = query({
       visible.push({ message, task });
     }
 
+    const hasBacklogReferences = visible.some(
+      ({ message }) => message.attachedBacklogItemIds?.length
+    );
+    const backlogChatroomId = hasBacklogReferences
+      ? (await requireAvailableBacklogChatroom(ctx, args.sessionId, args.chatroomId)).chatroomId
+      : undefined;
     const enrichedMessages = await enrichMessages(
       ctx,
       visible.map((entry) => entry.message),
-      { documents: true }
+      { documents: true, backlogChatroomId }
     );
 
     const filteredMessages: Message[] = enrichedMessages.map((wireMessage, index) => {

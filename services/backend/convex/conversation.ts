@@ -9,6 +9,7 @@ import { requireChatroomAccess } from './auth/chatroomAccess';
 import { clampPageSpan } from '../src/domain/entities/conversation-page';
 import { clampSessionSpan } from '../src/domain/entities/conversation-session';
 import { NON_TIMELINE_MESSAGE_TYPES } from '../src/domain/entities/message';
+import { requireAvailableBacklogChatroom } from '../src/domain/usecase/backlog/resolve-backlog-chatroom';
 import {
   getPageStartOrNull,
   resolvePageWindow,
@@ -33,6 +34,7 @@ const MAX_PAGE_TAIL_LIMIT = 100;
 async function readTimelineBatch(
   ctx: QueryCtx,
   args: {
+    sessionId: string;
     chatroomId: Id<'chatroom_rooms'>;
     startedAt: number;
     endExclusive: number | null;
@@ -49,10 +51,17 @@ async function readTimelineBatch(
     .filter((q) => q.and(...NON_TIMELINE_MESSAGE_TYPES.map((t) => q.neq(q.field('type'), t))))
     .order('asc')
     .paginate(args.paginationOpts);
+  const hasBacklogReferences = result.page.some(
+    (message) => message.attachedBacklogItemIds?.length
+  );
+  const backlogChatroomId = hasBacklogReferences
+    ? (await requireAvailableBacklogChatroom(ctx, args.sessionId, args.chatroomId)).chatroomId
+    : undefined;
   return {
     ...result,
     page: await enrichMessages(ctx, result.page, {
       documents: args.includeDocumentBodies,
+      backlogChatroomId,
     }),
   };
 }
@@ -119,6 +128,7 @@ export const listPageMessages = query({
     const start = await getPageStartOrNull(ctx, args.chatroomId, args.pageId);
     if (!start) return { page: [], isDone: true, continueCursor: '' };
     return readTimelineBatch(ctx, {
+      sessionId: args.sessionId,
       chatroomId: args.chatroomId,
       startedAt: start._creationTime,
       endExclusive: args.endExclusive ?? null,
@@ -213,6 +223,7 @@ export const listSessionMessages = query({
           ? derivedEndExclusive
           : Math.min(args.endExclusive, derivedEndExclusive);
     return readTimelineBatch(ctx, {
+      sessionId: args.sessionId,
       chatroomId: args.chatroomId,
       startedAt: marker._creationTime,
       endExclusive,
@@ -244,6 +255,9 @@ export const subscribePageTail = query({
       .order('asc')
       .take(MAX_PAGE_TAIL_LIMIT);
     if (rows.length === 0) return null;
-    return enrichMessages(ctx, rows);
+    const backlogChatroomId = rows.some((message) => message.attachedBacklogItemIds?.length)
+      ? (await requireAvailableBacklogChatroom(ctx, args.sessionId, args.chatroomId)).chatroomId
+      : undefined;
+    return enrichMessages(ctx, rows, { backlogChatroomId });
   },
 });

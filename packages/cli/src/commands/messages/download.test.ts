@@ -151,6 +151,8 @@ function createFakeFs() {
   return {
     files,
     writeOrder,
+    appendFile: () => Effect.void,
+    rename: () => Effect.void,
     writeFile: (path: string, data: string) =>
       Effect.sync(() => {
         files.set(path, data);

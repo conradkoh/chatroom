@@ -9,12 +9,13 @@
 import type { Doc, Id, TableNames } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import { normalizeMarkdownContent } from '../../entities/markdown-content';
+import type { DeliveryAttachedMessage } from '../../entities/message-attachments';
+import { resolveMessageSessionId } from '../conversation/resolve-session-window';
 
 export type TaskSourceAttachments = {
   attachedTasks?: { _id: string; content: string; status: string }[] | undefined;
   attachedBacklogItems?: { id: string; content: string; status: string }[] | undefined;
-  attachedMessages?:
-    { _id: string; content: string; senderRole: string; _creationTime: number }[] | undefined;
+  attachedMessages?: (DeliveryAttachedMessage & { _creationTime: number })[] | undefined;
   attachedSnippets?:
     { reference: string; fileSource: string; selectedContent: string }[] | undefined;
 };
@@ -22,14 +23,21 @@ export type TaskSourceAttachments = {
 // fallow-ignore-next-line complexity
 export async function fetchTaskSourceAttachments(
   ctx: Pick<QueryCtx, 'db'>,
-  task: { sourceMessageId?: Id<'chatroom_messages'> | undefined }
+  task: {
+    chatroomId: Id<'chatroom_rooms'>;
+    sourceMessageId?: Id<'chatroom_messages'> | undefined;
+  },
+  options?: {
+    includeMessageSessions?: boolean | undefined;
+    backlogChatroomId?: Id<'chatroom_rooms'> | null | undefined;
+  }
 ): Promise<TaskSourceAttachments> {
   const [attachedBacklogItems, attachedSnippets, attachedTasks, attachedMessages] =
     await Promise.all([
-      fetchAttachedBacklogItems(ctx, task),
+      fetchAttachedBacklogItems(ctx, task, options?.backlogChatroomId),
       fetchAttachedSnippets(ctx, task),
       fetchAttachedTasks(ctx, task),
-      fetchAttachedMessages(ctx, task),
+      fetchAttachedMessages(ctx, task, options?.includeMessageSessions),
     ]);
 
   const result: TaskSourceAttachments = {};
@@ -42,10 +50,14 @@ export async function fetchTaskSourceAttachments(
 
 async function getSourceMessage(
   ctx: Pick<QueryCtx, 'db'>,
-  task: { sourceMessageId?: Id<'chatroom_messages'> | undefined }
+  task: {
+    chatroomId: Id<'chatroom_rooms'>;
+    sourceMessageId?: Id<'chatroom_messages'> | undefined;
+  }
 ) {
   if (!task.sourceMessageId) return null;
-  return ctx.db.get('chatroom_messages', task.sourceMessageId);
+  const sourceMessage = await ctx.db.get('chatroom_messages', task.sourceMessageId);
+  return sourceMessage?.chatroomId === task.chatroomId ? sourceMessage : null;
 }
 
 // fallow-ignore-next-line complexity
@@ -53,37 +65,51 @@ async function fetchAttachedDocs<TableName extends TableNames, TResult>(
   ctx: Pick<QueryCtx, 'db'>,
   table: TableName,
   ids: Id<TableName>[] | undefined,
-  mapDoc: (doc: Doc<TableName>) => TResult
+  mapDoc: (doc: Doc<TableName>) => TResult | null | Promise<TResult | null>
 ): Promise<TResult[]> {
   if (!ids?.length) return [];
   const items: TResult[] = [];
   for (const id of ids) {
     const doc = await ctx.db.get(table, id);
-    if (doc) items.push(mapDoc(doc));
+    if (doc) {
+      const item = await mapDoc(doc);
+      if (item !== null) items.push(item);
+    }
   }
   return items;
 }
 
 async function fetchAttachedBacklogItems(
   ctx: Pick<QueryCtx, 'db'>,
-  task: { sourceMessageId?: Id<'chatroom_messages'> | undefined }
+  task: {
+    chatroomId: Id<'chatroom_rooms'>;
+    sourceMessageId?: Id<'chatroom_messages'> | undefined;
+  },
+  backlogChatroomId?: Id<'chatroom_rooms'> | null
 ): Promise<{ id: string; content: string; status: string }[]> {
   const sourceMessage = await getSourceMessage(ctx, task);
+  if (!backlogChatroomId) return [];
   return fetchAttachedDocs(
     ctx,
     'chatroom_backlog',
     sourceMessage?.attachedBacklogItemIds,
-    (item) => ({
-      id: item._id,
-      content: normalizeMarkdownContent(item.content),
-      status: item.status,
-    })
+    (item) =>
+      item.chatroomId === backlogChatroomId
+        ? {
+            id: item._id,
+            content: normalizeMarkdownContent(item.content),
+            status: item.status,
+          }
+        : null
   );
 }
 
 async function fetchAttachedSnippets(
   ctx: Pick<QueryCtx, 'db'>,
-  task: { sourceMessageId?: Id<'chatroom_messages'> | undefined }
+  task: {
+    chatroomId: Id<'chatroom_rooms'>;
+    sourceMessageId?: Id<'chatroom_messages'> | undefined;
+  }
 ): Promise<{ reference: string; fileSource: string; selectedContent: string }[]> {
   const sourceMessage = await getSourceMessage(ctx, task);
   return sourceMessage?.attachedSnippets ?? [];
@@ -91,30 +117,49 @@ async function fetchAttachedSnippets(
 
 async function fetchAttachedTasks(
   ctx: Pick<QueryCtx, 'db'>,
-  task: { sourceMessageId?: Id<'chatroom_messages'> | undefined }
+  task: {
+    chatroomId: Id<'chatroom_rooms'>;
+    sourceMessageId?: Id<'chatroom_messages'> | undefined;
+  }
 ): Promise<{ _id: string; content: string; status: string }[]> {
   const sourceMessage = await getSourceMessage(ctx, task);
-  return fetchAttachedDocs(ctx, 'chatroom_tasks', sourceMessage?.attachedTaskIds, (attached) => ({
-    _id: attached._id,
-    content: normalizeMarkdownContent(attached.content),
-    status: attached.status,
-  }));
+  return fetchAttachedDocs(ctx, 'chatroom_tasks', sourceMessage?.attachedTaskIds, (attached) =>
+    attached.chatroomId === task.chatroomId
+      ? {
+          _id: attached._id,
+          content: normalizeMarkdownContent(attached.content),
+          status: attached.status,
+        }
+      : null
+  );
 }
 
 async function fetchAttachedMessages(
   ctx: Pick<QueryCtx, 'db'>,
-  task: { sourceMessageId?: Id<'chatroom_messages'> | undefined }
-): Promise<{ _id: string; content: string; senderRole: string; _creationTime: number }[]> {
+  task: {
+    chatroomId: Id<'chatroom_rooms'>;
+    sourceMessageId?: Id<'chatroom_messages'> | undefined;
+  },
+  includeMessageSessions?: boolean
+): Promise<NonNullable<TaskSourceAttachments['attachedMessages']>> {
   const sourceMessage = await getSourceMessage(ctx, task);
+  if (!sourceMessage?.attachedMessageIds?.length) return [];
+
   return fetchAttachedDocs(
     ctx,
     'chatroom_messages',
-    sourceMessage?.attachedMessageIds,
-    (attached) => ({
-      _id: attached._id,
-      content: attached.content,
-      senderRole: attached.senderRole,
-      _creationTime: attached._creationTime,
-    })
+    sourceMessage.attachedMessageIds,
+    async (attached) => {
+      if (attached.chatroomId !== task.chatroomId) return null;
+      return {
+        _id: attached._id,
+        content: attached.content,
+        senderRole: attached.senderRole,
+        _creationTime: attached._creationTime,
+        ...(includeMessageSessions
+          ? { sessionId: await resolveMessageSessionId(ctx, attached) }
+          : {}),
+      };
+    }
   );
 }

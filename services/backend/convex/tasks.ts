@@ -35,6 +35,7 @@ import { fetchTaskSourceAttachments } from '../src/domain/usecase/task/fetch-tas
 import { promoteNextTask as promoteNextTaskUsecase } from '../src/domain/usecase/task/promote-next-task';
 import { readTask as readTaskUsecase } from '../src/domain/usecase/task/read-task';
 import { releaseTaskAfterTurnFailure as releaseTaskAfterTurnFailureUsecase } from '../src/domain/usecase/task/release-task-after-turn-failure';
+import { requireTaskBacklogChatroom } from '../src/domain/usecase/task/require-task-backlog-chatroom';
 import {
   countActiveTasksFromSource,
   hasActiveTaskFromSource,
@@ -308,10 +309,18 @@ export const readTask = mutation({
   args: singleTaskMutationArgs,
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const task = await ctx.db.get('chatroom_tasks', args.taskId);
+    const backlogChatroomId = await requireTaskBacklogChatroom(
+      ctx,
+      args.sessionId,
+      args.chatroomId,
+      task ? [task] : []
+    );
     return readTaskUsecase(ctx, {
       chatroomId: args.chatroomId,
       role: args.role,
       taskId: args.taskId,
+      backlogChatroomId,
     });
   },
 });
@@ -518,11 +527,18 @@ export const listTasks = query({
     const limit = args.limit ? Math.min(args.limit, MAX_TASK_LIST_LIMIT) : MAX_TASK_LIST_LIMIT;
     const limited = tasks.slice(0, limit);
 
+    const backlogChatroomId = await requireTaskBacklogChatroom(
+      ctx,
+      args.sessionId,
+      args.chatroomId,
+      limited
+    );
+
     // Enrich tasks with source message attachments where available
     return Promise.all(
       limited.map(async (task) => {
         if (!task.sourceMessageId) return withMarkdownContent(task);
-        const attachments = await fetchTaskSourceAttachments(ctx, task);
+        const attachments = await fetchTaskSourceAttachments(ctx, task, { backlogChatroomId });
         if (Object.keys(attachments).length === 0) return withMarkdownContent(task);
         return { ...withMarkdownContent(task), ...attachments };
       })

@@ -4,6 +4,8 @@ import { Context, Effect, Layer } from 'effect';
 
 export interface MessagesFsServiceShape {
   writeFile: (path: string, data: string) => Effect.Effect<void, Error>;
+  appendFile: (path: string, data: string) => Effect.Effect<void, Error>;
+  rename: (oldPath: string, newPath: string) => Effect.Effect<void, Error>;
   mkdir: (
     path: string,
     options?: { recursive?: boolean | undefined }
@@ -24,6 +26,16 @@ export const MessagesFsServiceLive: Layer.Layer<MessagesFsService> = Layer.succe
     writeFile: (path, data) =>
       Effect.tryPromise({
         try: () => nodeFs.writeFile(path, data, 'utf-8'),
+        catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+      }),
+    appendFile: (path, data) =>
+      Effect.tryPromise({
+        try: () => nodeFs.appendFile(path, data, 'utf-8'),
+        catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+      }),
+    rename: (oldPath, newPath) =>
+      Effect.tryPromise({
+        try: () => nodeFs.rename(oldPath, newPath),
         catch: (e) => (e instanceof Error ? e : new Error(String(e))),
       }),
     mkdir: (path, opts) =>
