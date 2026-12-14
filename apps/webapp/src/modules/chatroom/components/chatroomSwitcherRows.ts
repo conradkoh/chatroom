@@ -67,6 +67,17 @@ function scoreEphemeralChildForSearch(child: ListedEphemeralChild, search: strin
   return Math.max(fuzzyFilter(child.chatroomId, search, [name]), fuzzyFilter(name, search));
 }
 
+/** Apply the shared child ordering rule, then keep the listed rows by chatroom id. */
+function orderListedEphemeralChildren(
+  children: readonly ListedEphemeralChild[]
+): ListedEphemeralChild[] {
+  const byChatroomId = new Map(children.map((child) => [child.chatroomId, child]));
+  return orderEphemeralChildren(children).flatMap((ordered) => {
+    const listed = byChatroomId.get(ordered.chatroomId);
+    return listed ? [listed] : [];
+  });
+}
+
 interface ChildGroup {
   parent: ChatroomWithStatus;
   score: number;
@@ -124,7 +135,7 @@ function childGroup(
   const openable = (childrenByParentId.get(parent._id) ?? []).filter(
     (child) => getEphemeralChildRowModel(child, undefined).navigable
   );
-  const children = orderEphemeralChildren(openable).map((child) => ({
+  const children = orderListedEphemeralChildren(openable).map((child) => ({
     child,
     score: isSearching ? scoreEphemeralChildForSearch(child, query) : 0,
   }));
