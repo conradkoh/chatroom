@@ -38,8 +38,8 @@ test('returns empty array when no attachments', () => {
   ).toEqual([]);
 });
 
-describe('backlog attachment hint', () => {
-  test('conveys that the task must be worked on', () => {
+describe('backlog attachment', () => {
+  test('carries content only, with no hint element', () => {
     const lines = renderDeliveryAttachmentsBlock(
       {
         attachedBacklogItems: [{ _id: 'item-111', content: 'Add login page', status: 'pending' }],
@@ -47,8 +47,13 @@ describe('backlog attachment hint', () => {
       { chatroomId: 'test-chatroom-456', role: 'planner', cli: 'chatroom' }
     );
     const block = lines.join('\n');
-    const hintSection = block.slice(block.indexOf('<attachment'), block.indexOf('</attachment>'));
-    expect(hintSection).toMatch(/work on|act on/i);
+    const attachmentSection = block.slice(
+      block.indexOf('<attachment'),
+      block.indexOf('</attachment>')
+    );
+    expect(attachmentSection).toContain('<content>Add login page</content>');
+    expect(attachmentSection).not.toContain('<hint');
+    expect(attachmentSection).not.toMatch(/work on|act on/i);
   });
 
   test('includes backlog-item-id attribute and mark-for-review command', () => {
@@ -79,7 +84,7 @@ describe('backlog attachment hint', () => {
     expect(block).toContain('<content>foo &amp; bar &lt;baz&gt;</content>');
   });
 
-  test('renders a command interaction that requires verified end-to-end before mark-for-review', () => {
+  test('renders a how-to-progress interaction that states the completion condition', () => {
     const lines = renderDeliveryAttachmentsBlock(
       {
         attachedBacklogItems: [{ _id: 'item-111', content: 'Add login page', status: 'pending' }],
@@ -89,8 +94,10 @@ describe('backlog attachment hint', () => {
     const block = lines.join('\n');
     expect(block).toContain('<interactions>');
     expect(block).toContain('<interaction type="command">');
-    expect(block).toContain('Once this task is complete');
-    expect(block).toContain('verified end-to-end');
+    expect(block).toContain('How to progress after the task is done');
+    expect(block).toContain(
+      'when the item is implemented, verified end-to-end, and the PR is raised for user review'
+    );
     expect(block).toContain(
       'chatroom backlog mark-for-review --chatroom-id="test-chatroom-456" --role="planner" --backlog-item-id=item-111'
     );
@@ -107,7 +114,7 @@ describe('backlog attachment hint', () => {
     const block = lines.join('\n');
     const markForReviewIndex = block.indexOf('chatroom backlog mark-for-review');
     const activationIndex = block.indexOf(
-      'For any other backlog action, activate the backlog skill for the full command reference and lifecycle rules: chatroom skill activate backlog --chatroom-id="test-chatroom-456" --role="planner"'
+      'How to find any other backlog action: activate the backlog skill for the full command reference and lifecycle rules: chatroom skill activate backlog --chatroom-id="test-chatroom-456" --role="planner"'
     );
     expect(activationIndex).toBeGreaterThan(-1);
     expect(markForReviewIndex).toBeGreaterThan(-1);
@@ -201,7 +208,8 @@ describe('task attachments', () => {
     expect(block).toContain('type="task" task-id="task-abc123"');
     expect(block).toContain('<content>Fix login redirect</content>');
     expect(block).not.toMatch(/\[BACKLOG\]/);
-    expect(block).toContain('Referenced task attached by user');
+    expect(block).not.toContain('<hint');
+    expect(block).not.toContain('<interactions>');
   });
 });
 
@@ -343,9 +351,33 @@ test('renders the selected complete session command with one XML escaping pass',
 });
 
 test.each([
-  { sessionId: null, hint: 'This message predates the first New Session marker.' },
-  { sessionId: undefined, hint: 'Conversation session context is unavailable.' },
-])('omits session commands when context is $sessionId', ({ sessionId, hint }) => {
+  {
+    sessionId: null,
+    expected: [
+      '',
+      '<attachments>',
+      '  <attachment type="message" message-id="old">',
+      '    <sender-role>prime</sender-role>',
+      '    <content>Earlier</content>',
+      '    <session-context>This message predates the first New Session marker.</session-context>',
+      '  </attachment>',
+      '</attachments>',
+    ].join('\n'),
+  },
+  {
+    sessionId: undefined,
+    expected: [
+      '',
+      '<attachments>',
+      '  <attachment type="message" message-id="old">',
+      '    <sender-role>prime</sender-role>',
+      '    <content>Earlier</content>',
+      '    <session-context>Conversation session context is unavailable.</session-context>',
+      '  </attachment>',
+      '</attachments>',
+    ].join('\n'),
+  },
+])('renders only a session context note when context is $sessionId', ({ sessionId, expected }) => {
   const xml = renderDeliveryAttachmentsBlock(
     {
       attachedMessages: [
@@ -359,8 +391,53 @@ test.each([
     },
     { chatroomId: 'room', role: 'refine', cli: 'chatroom' }
   ).join('\n');
-  expect(xml).toContain(`<hint>${hint}</hint>`);
+  expect(xml).toBe(expected);
+  expect(xml).not.toContain('<hint');
   expect(xml).not.toContain('session-id=');
   expect(xml).not.toContain('<interactions>');
   expect(xml).not.toContain('download');
+});
+
+describe('content-only attachments', () => {
+  test('no attachment kind renders a hint element', () => {
+    const block = renderDeliveryAttachmentsBlock(
+      {
+        attachedBacklogItems: [{ _id: 'item-1', content: 'Backlog', status: 'pending' }],
+        attachedTasks: [{ _id: 'task-1', content: 'Task', status: 'backlog' }],
+        attachedMessages: [
+          {
+            _id: 'msg-marker',
+            content: 'Session marker',
+            senderRole: 'user',
+            sessionId: 'marker-1',
+          },
+          { _id: 'msg-null', content: 'No marker', senderRole: 'user', sessionId: null },
+          { _id: 'msg-absent', content: 'Old payload', senderRole: 'user' },
+        ],
+        attachedSnippets: [{ reference: 'ref-1', fileSource: 'a.ts', selectedContent: 'x' }],
+        attachedDocuments: [
+          {
+            status: 'available',
+            _id: 'doc_1',
+            kind: 'design',
+            label: 'Label',
+            authorRole: 'architect',
+            version: 1,
+            currentVersion: null,
+          },
+        ],
+      },
+      { chatroomId: 'room-1', role: 'builder', cli: 'chatroom' }
+    ).join('\n');
+    expect(block).not.toContain('<hint');
+    expect(block).not.toContain('Work on this item');
+    expect(block).not.toContain('Referenced task attached by user');
+    expect(block).not.toContain('Download every timeline message');
+    expect(block).toContain(
+      '<session-context>This message predates the first New Session marker.</session-context>'
+    );
+    expect(block).toContain(
+      '<session-context>Conversation session context is unavailable.</session-context>'
+    );
+  });
 });

@@ -86,22 +86,53 @@ describe('pinned context', () => {
 });
 
 // =========================================================================
-// Attachment hint
+// Attachment content
 // =========================================================================
 
-describe('attachment hint', () => {
-  it('conveys that the task must be worked on', () => {
+describe('attachment content', () => {
+  /** Drop the interactions blocks so an assertion can inspect the attachment body alone. */
+  function withoutInteractions(block: string): string {
+    return block.replace(/<interactions>[\s\S]*?<\/interactions>/g, '');
+  }
+
+  it('states no action outside interactions', () => {
     const output = renderTaskPrompt(ATTACHED_INPUT);
-    const hintSection = output.slice(
-      output.indexOf('<attachment'),
-      output.indexOf('</attachment>')
+    const attachments = output.slice(
+      output.indexOf('<attachments>'),
+      output.indexOf('</attachments>') + '</attachments>'.length
     );
-    expect(hintSection).toMatch(/work on|act on/i);
+    const bodyLines = withoutInteractions(attachments)
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    expect(bodyLines).toEqual([
+      '<attachments>',
+      '<attachment type="backlog" backlog-item-id="item-111">',
+      '<content>Add login page</content>',
+      '</attachment>',
+      '<attachment type="backlog" backlog-item-id="item-333">',
+      '<content>Add logout</content>',
+      '</attachment>',
+      '</attachments>',
+    ]);
+    expect(attachments).not.toContain('<hint');
   });
 
   it('includes the mark-for-review command', () => {
     const output = renderTaskPrompt(ATTACHED_INPUT);
     expect(output).toContain('mark-for-review');
+  });
+
+  it('renders no hint element for any attachment kind', () => {
+    const output = renderTaskPrompt({
+      ...MINIMAL_INPUT,
+      attachedBacklogItems: [{ _id: 'item-1', content: 'Backlog', status: 'pending' }],
+      attachedTasks: [{ _id: 'task-1', content: 'Task', status: 'backlog' }],
+      attachedMessages: [
+        { _id: 'msg-1', content: 'Msg', senderRole: 'user', sessionId: 'marker-1' },
+      ],
+    });
+    expect(output).not.toContain('<hint');
   });
 });
 
