@@ -224,8 +224,11 @@ Add a kind to \`PRIMARY_DELIVERY_ATTACHMENT_KINDS\` and \`PRIMARY_DELIVERY_INPUT
 
 ## 7. XML conventions (agent-facing)
 
-Every attachment carries content only. It does not carry an instruction.
-A follow-up action appears only as a how step inside \`<interactions>\`.
+The backlog, task and message attachments carry content only.
+They do not carry an instruction.
+A follow-up action appears as a how step inside \`<interactions>\`.
+\`type="command"\` names the command payload; the sentence states how and when to use it.
+A document attachment keeps its command in \`<read-command>\` or \`<list-command>\`.
 
 ### Backlog (primary delivery + task read)
 
