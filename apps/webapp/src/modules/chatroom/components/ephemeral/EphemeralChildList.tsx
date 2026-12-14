@@ -1,0 +1,44 @@
+'use client';
+
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { useMemo, type RefObject } from 'react';
+
+import { EphemeralChildRow, type EphemeralChildRowDensity } from './EphemeralChildRow';
+import { orderEphemeralChildren } from './ephemeralRowState';
+import type { EphemeralChild } from './types';
+import { useChatroomStatusMap } from '../../hooks/useChatroomStatus';
+
+/**
+ * The one child list for both surfaces. It owns the ordering and the per-child
+ * status read, so the sidebar group and the mobile sheet cannot diverge.
+ */
+export function EphemeralChildList({
+  children,
+  density,
+  onOpen,
+  finalFocus,
+}: {
+  children: readonly EphemeralChild[];
+  density: EphemeralChildRowDensity;
+  onOpen: (chatroomId: Id<'chatroom_rooms'>) => void;
+  finalFocus?: RefObject<HTMLElement | null> | undefined;
+}) {
+  const ordered = useMemo(() => orderEphemeralChildren(children), [children]);
+  const chatroomIds = useMemo(() => ordered.map((child) => child.chatroomId), [ordered]);
+  const { statuses } = useChatroomStatusMap(chatroomIds);
+
+  return (
+    <>
+      {ordered.map((child) => (
+        <EphemeralChildRow
+          key={child.chatroomId}
+          child={child}
+          status={statuses.get(child.chatroomId)}
+          density={density}
+          onOpen={() => onOpen(child.chatroomId)}
+          finalFocus={finalFocus}
+        />
+      ))}
+    </>
+  );
+}

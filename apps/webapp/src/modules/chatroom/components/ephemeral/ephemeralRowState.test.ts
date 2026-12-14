@@ -1,0 +1,263 @@
+import { describe, expect, it } from 'vitest';
+
+import { getEphemeralChildRowModel, orderEphemeralChildren } from './ephemeralRowState';
+import type { EphemeralChild } from './types';
+
+function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
+  return {
+    chatroomId: 'child-1' as EphemeralChild['chatroomId'],
+    name: 'Alpha copy',
+    type: 'ephemeral',
+    phase: 'preparing',
+    missingParent: false,
+    archived: false,
+    hasUnread: false,
+    createdAt: 1,
+    ...overrides,
+  };
+}
+
+describe('getEphemeralChildRowModel', () => {
+  it('maps a ready child to the activity dot and no word', () => {
+    const model = getEphemeralChildRowModel(child({ phase: 'ready' }), 'working');
+
+    expect(model.indicatorClassName).toContain('bg-chatroom-status-info');
+    expect(model.word).toBeNull();
+    expect(model.navigable).toBe(true);
+    expect(model.showAgentControls).toBe(true);
+  });
+
+  it('maps preparing and starting to the amber pulse', () => {
+    for (const phase of ['preparing', 'starting'] as const) {
+      const model = getEphemeralChildRowModel(child({ phase }), 'working');
+
+      expect(model.indicatorClassName).toContain('bg-chatroom-status-warning');
+      expect(model.indicatorClassName).toContain('animate-chatroom-status-pulse');
+      expect(model.showAgentControls).toBe(false);
+      expect(model.navigable).toBe(false);
+    }
+  });
+
+  it('shows credential warnings below starting and ready rows but keeps failures first', () => {
+    const ready = getEphemeralChildRowModel(
+      child({ phase: 'ready', credentialWarning: 'gh-unauthenticated' }),
+      undefined
+    );
+    expect(ready.note).toEqual({
+      kind: 'warning',
+      testId: 'ephemeral-child-credential-warning',
+      text: 'GitHub CLI is not signed in on the host',
+    });
+
+    const starting = getEphemeralChildRowModel(
+      child({ phase: 'starting', credentialWarning: 'git-missing' }),
+      undefined
+    );
+    expect(starting.note?.text).toBe('Git is not installed on the host');
+
+    const failed = getEphemeralChildRowModel(
+      child({
+        phase: 'failed',
+        errorCategory: 'docker-unavailable',
+        credentialWarning: 'gh-unauthenticated',
+      }),
+      undefined
+    );
+    expect(failed.note).toEqual({
+      kind: 'failure',
+      testId: 'ephemeral-child-failure',
+      text: 'Docker unavailable',
+    });
+  });
+
+  it('maps failed and delete-failed to red with their note', () => {
+    const failed = getEphemeralChildRowModel(
+      child({
+        phase: 'failed',
+        errorCategory: 'docker-unavailable',
+        failedStep: 'prepare-image',
+      }),
+      undefined
+    );
+    expect(failed.indicatorClassName).toContain('bg-chatroom-status-error');
+    expect(failed.note).toEqual({
+      kind: 'failure',
+      testId: 'ephemeral-child-failure',
+      text: 'Docker unavailable · Prepare the image',
+    });
+    expect(failed.showRetrySetup).toBe(true);
+
+    const deleteFailed = getEphemeralChildRowModel(
+      child({ phase: 'delete-failed', deleteError: 'host-offline' }),
+      undefined
+    );
+    expect(deleteFailed.indicatorClassName).toContain('bg-chatroom-status-error');
+    expect(deleteFailed.note?.text).toBe('Host is not connected. Start it, then retry.');
+    expect(deleteFailed.showRetryDelete).toBe(true);
+    expect(deleteFailed.showRetrySetup).toBe(false);
+  });
+
+  it('maps deleting to the amber pulse with no menu', () => {
+    const model = getEphemeralChildRowModel(child({ phase: 'deleting' }), undefined);
+
+    expect(model.indicatorClassName).toContain('bg-chatroom-status-warning');
+    expect(model.hasMenu).toBe(false);
+    expect(model.menu).toEqual({
+      canToggleRead: false,
+      canArchive: false,
+      canRetryCleanup: false,
+    });
+    expect(model.note).toBeNull();
+    expect(model.navigable).toBe(false);
+  });
+
+  it('lets the archived flag win over a delete phase and hides both normal menu items', () => {
+    const model = getEphemeralChildRowModel(
+      child({ phase: 'delete-failed', archived: true, deleteError: 'host-offline' }),
+      'completed'
+    );
+
+    expect(model.archived).toBe(true);
+    expect(model.navigable).toBe(true);
+    expect(model.word).toBe('Archived');
+    expect(model.indicatorClassName).toContain('bg-chatroom-text-muted');
+    expect(model.indicatorClassName).not.toContain('animate-chatroom-status-pulse');
+    expect(model.showRetryDelete).toBe(false);
+    expect(model.showAgentControls).toBe(false);
+    expect(model.menu.canToggleRead).toBe(false);
+    expect(model.menu.canArchive).toBe(false);
+  });
+
+  it('shows the pending and failed cleanup notes for an archived child', () => {
+    const pending = getEphemeralChildRowModel(
+      child({ archived: true, phase: 'deleting', cleanupState: 'pending' }),
+      undefined
+    );
+    expect(pending.note).toEqual({
+      kind: 'cleanup',
+      testId: 'ephemeral-child-cleanup',
+      cleanupState: 'pending',
+      text: 'Removing the ephemeral machine…',
+    });
+
+    const failed = getEphemeralChildRowModel(
+      child({
+        archived: true,
+        phase: 'delete-failed',
+        cleanupState: 'failed',
+        deleteError: 'host-lost',
+      }),
+      undefined
+    );
+    expect(failed.note).toEqual({
+      kind: 'cleanup',
+      testId: 'ephemeral-child-cleanup',
+      cleanupState: 'failed',
+      text: 'The machine was not removed. The host stopped responding.',
+    });
+    expect(failed.note?.text).not.toContain('host-lost');
+
+    const finished = getEphemeralChildRowModel(child({ archived: true }), undefined);
+    expect(finished.note).toBeNull();
+  });
+
+  it('offers the cleanup retry only when the archived cleanup failed', () => {
+    const failed = getEphemeralChildRowModel(
+      child({ archived: true, cleanupState: 'failed' }),
+      undefined
+    );
+    expect(failed.menu.canRetryCleanup).toBe(true);
+    expect(failed.hasMenu).toBe(true);
+
+    const pending = getEphemeralChildRowModel(
+      child({ archived: true, cleanupState: 'pending' }),
+      undefined
+    );
+    expect(pending.menu.canRetryCleanup).toBe(false);
+    expect(pending.hasMenu).toBe(false);
+  });
+
+  it('offers no agent controls outside a ready, non-archived child', () => {
+    for (const phase of ['preparing', 'starting', 'failed', 'deleting', 'delete-failed'] as const) {
+      expect(getEphemeralChildRowModel(child({ phase }), 'working').showAgentControls).toBe(false);
+    }
+    expect(
+      getEphemeralChildRowModel(child({ phase: 'ready', archived: true }), 'working')
+        .showAgentControls
+    ).toBe(false);
+  });
+
+  it('falls back to the loading dot when the status is undefined', () => {
+    const model = getEphemeralChildRowModel(child({ phase: 'ready' }), undefined);
+
+    expect(model.indicatorClassName).toContain('bg-chatroom-text-muted');
+    expect(model.indicatorClassName).toContain('opacity-40');
+  });
+
+  it('reports hasMenu true only when at least one item exists', () => {
+    for (const phase of ['preparing', 'starting', 'ready', 'failed'] as const) {
+      const model = getEphemeralChildRowModel(child({ phase }), undefined);
+      expect(model.menu.canToggleRead).toBe(true);
+      expect(model.menu.canArchive).toBe(true);
+      expect(model.hasMenu).toBe(true);
+    }
+
+    for (const phase of ['deleting', 'delete-failed'] as const) {
+      expect(getEphemeralChildRowModel(child({ phase }), undefined).hasMenu).toBe(false);
+    }
+    expect(
+      getEphemeralChildRowModel(child({ archived: true, cleanupState: 'pending' }), undefined)
+        .hasMenu
+    ).toBe(false);
+    expect(getEphemeralChildRowModel(child({ archived: true }), undefined).hasMenu).toBe(false);
+  });
+});
+
+describe('orderEphemeralChildren', () => {
+  it('keeps active children in query order and appends archived children', () => {
+    const ready = child({ chatroomId: 'ready' as EphemeralChild['chatroomId'], phase: 'ready' });
+    const archivedNew = child({
+      chatroomId: 'archived-new' as EphemeralChild['chatroomId'],
+      archived: true,
+      createdAt: 3,
+    });
+    const preparing = child({ chatroomId: 'preparing' as EphemeralChild['chatroomId'] });
+    const archivedOld = child({
+      chatroomId: 'archived-old' as EphemeralChild['chatroomId'],
+      archived: true,
+      createdAt: 2,
+    });
+
+    expect(
+      orderEphemeralChildren([archivedNew, ready, archivedOld, preparing]).map(
+        (entry) => entry.chatroomId
+      )
+    ).toEqual(['ready', 'preparing', 'archived-new', 'archived-old']);
+  });
+
+  it('keeps archived order stable', () => {
+    const archivedOne = child({
+      chatroomId: 'one' as EphemeralChild['chatroomId'],
+      archived: true,
+    });
+    const archivedTwo = child({
+      chatroomId: 'two' as EphemeralChild['chatroomId'],
+      archived: true,
+    });
+
+    expect(
+      orderEphemeralChildren([archivedTwo, archivedOne]).map((entry) => entry.chatroomId)
+    ).toEqual(['two', 'one']);
+  });
+
+  it('returns the same array contents when nothing is archived', () => {
+    const children = [
+      child({ chatroomId: 'one' as EphemeralChild['chatroomId'], phase: 'ready' }),
+      child({ chatroomId: 'two' as EphemeralChild['chatroomId'] }),
+    ];
+
+    const ordered = orderEphemeralChildren(children);
+    expect(ordered).toEqual(children);
+    expect(ordered).not.toBe(children);
+  });
+});

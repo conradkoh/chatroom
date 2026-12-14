@@ -43,9 +43,16 @@ let mockPlan: unknown = { activeTeam: null, workspaceCount: 1, offers: [] };
 
 vi.mock('convex/react', async (importOriginal) => ({
   ...(await importOriginal<typeof ConvexReact>()),
-  useQueries: (queries: Record<string, { query: { name: string } }>) =>
+  useQueries: (
+    queries: Record<string, { query: { name: string }; args?: { chatroomId?: string } }>
+  ) =>
     Object.fromEntries(
-      Object.entries(queries).map(([key, { query }]) => [key, mockQueryData[query.name]])
+      Object.entries(queries).map(([key, { query, args }]) => [
+        key,
+        query.name === 'getChatroomStatus'
+          ? mockStatuses.get(args?.chatroomId ?? key)
+          : mockQueryData[query.name],
+      ])
     ),
   useConvex: () => ({
     query: (ref: { name: string }) => {
@@ -59,32 +66,6 @@ vi.mock('convex/react', async (importOriginal) => ({
   }),
 }));
 
-vi.mock('../hooks/useChatroomAgentOperations', () => ({
-  useChatroomAgentOperations: () => ({
-    startAgents: mockRequestChatroomStart,
-    stopAgents: mockRequestChatroomStop,
-    restartAgents: mockRequestChatroomRestart,
-  }),
-}));
-
-vi.mock('./LifecycleConfirmDialog', () => ({
-  LifecycleConfirmDialog: ({ open, onOpenChange }: any) =>
-    open ? (
-      <div data-testid="archive-dialog">
-        <span>Archive this chat?</span>
-        <button onClick={() => onOpenChange(false)}>Cancel</button>
-        <button
-          onClick={() => {
-            // Simulate confirm
-            onOpenChange(false);
-          }}
-        >
-          Archive
-        </button>
-      </div>
-    ) : null,
-}));
-
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush }),
 }));
@@ -93,6 +74,9 @@ vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1', () => {}],
   useSessionQuery: (queryRef: unknown, args: unknown) => {
     const name = (queryRef as { name?: string }).name;
+    if (name === 'getChatroomStatus')
+      return mockStatuses.get((args as { chatroomId: string }).chatroomId);
+    if (name === 'getLifecycleImpacts') return { impacts: [] };
     if (name === 'listEphemeralChildren') {
       const parentChatroomId = (args as { parentChatroomId: string }).parentChatroomId;
       return mockEphemeralChildren.get(parentChatroomId);
@@ -103,6 +87,12 @@ vi.mock('convex-helpers/react/sessions', () => ({
     const ref = mutationRef as { name?: string };
     if (ref && typeof ref === 'object' && 'name' in ref) {
       const name = (ref as { name: string }).name;
+      if (name === 'requestChatroomAgentOperation')
+        return (args: { operation: string }) => {
+          if (args.operation === 'start') return mockRequestChatroomStart(args);
+          if (args.operation === 'stop') return mockRequestChatroomStop(args);
+          return mockRequestChatroomRestart(args);
+        };
       if (name === 'markAsUnread') {
         return mockMarkAsUnread;
       }
@@ -132,6 +122,9 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       markAsRead: { name: 'markAsRead' },
       listEphemeralChildren: { name: 'listEphemeralChildren' },
       getTeamStructureForChatroom: { name: 'getTeamStructureForChatroom' },
+      retryEphemeralChatroom: { name: 'retryEphemeralChatroom' },
+      deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
+      retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
     },
     workspaces: {
       listWorkspacesForChatroom: { name: 'listWorkspacesForChatroom' },
@@ -148,6 +141,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
     },
     agents: {
       requestChatroomAgentOperation: { name: 'requestChatroomAgentOperation' },
+      getChatroomStatus: { name: 'getChatroomStatus' },
       getAgentFavoritePlan: { name: 'getAgentFavoritePlan' },
       applyTopAgentFavorites: { name: 'applyTopAgentFavorites' },
       saveConfig: { name: 'saveConfig' },
@@ -162,14 +156,6 @@ vi.mock('../context/ChatroomListingContext', () => ({
 }));
 
 const mockStatuses = new Map<string, ChatroomStatus>();
-
-vi.mock('../hooks/useChatroomStatus', () => ({
-  useChatroomStatus: (chatroomId: string) => ({
-    status: mockStatuses.get(chatroomId),
-    isLoading: !mockStatuses.has(chatroomId),
-  }),
-  useChatroomStatusMap: () => ({ statuses: mockStatuses, isLoading: false }),
-}));
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -313,6 +299,38 @@ describe('ChatroomSidebar', () => {
     expect(screen.getByText('Test Chat')).toBeInTheDocument();
   });
 
+  it('shows a child activity dot, normal controls and the normal menu', () => {
+    mockEphemeralChildren.set('chr-1', [
+      {
+        chatroomId: 'child-1',
+        name: 'Child room',
+        type: 'ephemeral',
+        phase: 'ready',
+        archived: false,
+        hasUnread: true,
+        missingParent: false,
+        createdAt: 1,
+      },
+    ]);
+    mockStatuses.set('child-1', makeStatus('child-1', 'working', 'running'));
+    vi.mocked(useChatroomListing).mockReturnValue({
+      chatrooms: [makeChatroom()],
+      isLoading: false,
+    } as any);
+    render(<ChatroomSidebar />);
+    const child = screen.getByTestId('ephemeral-child-row');
+    expect(within(child).getByTestId('ephemeral-child-dot')).toHaveClass('bg-chatroom-status-info');
+    expect(
+      within(child).getByRole('button', { name: 'Stop agents and command runs' })
+    ).toBeInTheDocument();
+    expect(within(child).getByRole('button', { name: 'Restart agents' })).toBeInTheDocument();
+    expect(within(child).queryByTestId('ephemeral-child-state')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete ephemeral chatroom' })).toBeNull();
+    fireEvent.contextMenu(within(child).getByText('Child room'));
+    expect(screen.getByRole('menuitem', { name: 'Mark as Read' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+  });
+
   it('renders each parent only its own ephemeral children', () => {
     mockEphemeralChildren.set('chr-1', [
       {
@@ -320,6 +338,8 @@ describe('ChatroomSidebar', () => {
         type: 'ephemeral',
         phase: 'preparing',
         missingParent: false,
+        archived: false,
+        hasUnread: false,
         createdAt: 2,
         name: 'Child of one',
       },
@@ -414,7 +434,7 @@ describe('ChatroomSidebar', () => {
     fireEvent.click(archiveMenuItem);
 
     await waitFor(() => {
-      expect(screen.getByTestId('archive-dialog')).toBeInTheDocument();
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     });
 
     // Mutation should NOT be called on menu select — only on dialog confirm
@@ -589,7 +609,11 @@ describe('ChatroomSidebar', () => {
     fireEvent.click(playButton);
 
     await waitFor(() => {
-      expect(mockRequestChatroomStart).toHaveBeenCalledWith('chr-1', ACTIVE_TEAM);
+      expect(mockRequestChatroomStart).toHaveBeenCalledWith({
+        chatroomId: 'chr-1',
+        operation: 'start',
+        expectedTeam: ACTIVE_TEAM,
+      });
     });
     await act(async () => {});
     expect(screen.queryByTestId('sidebar-feedback')).not.toBeInTheDocument();
@@ -661,7 +685,10 @@ describe('ChatroomSidebar', () => {
     fireEvent.click(screen.getByTitle('Restart agents'));
 
     await waitFor(() => {
-      expect(mockRequestChatroomRestart).toHaveBeenCalledWith('chr-1');
+      expect(mockRequestChatroomRestart).toHaveBeenCalledWith({
+        chatroomId: 'chr-1',
+        operation: 'restart',
+      });
     });
   });
 
@@ -675,7 +702,11 @@ describe('ChatroomSidebar', () => {
     fireEvent.click(playButton);
 
     await waitFor(() => {
-      expect(mockRequestChatroomStart).toHaveBeenCalledWith('chr-1', ACTIVE_TEAM);
+      expect(mockRequestChatroomStart).toHaveBeenCalledWith({
+        chatroomId: 'chr-1',
+        operation: 'start',
+        expectedTeam: ACTIVE_TEAM,
+      });
     });
     await act(async () => {});
     expect(screen.queryByTestId('sidebar-feedback')).not.toBeInTheDocument();
@@ -701,7 +732,10 @@ describe('ChatroomSidebar', () => {
     fireEvent.click(screen.getByTitle('Stop agents and command runs'));
 
     await waitFor(() => {
-      expect(mockRequestChatroomStop).toHaveBeenCalledWith(chatroom._id);
+      expect(mockRequestChatroomStop).toHaveBeenCalledWith({
+        chatroomId: chatroom._id,
+        operation: 'stop',
+      });
       expect(mockStopAllCommandRuns).toHaveBeenCalledWith({
         chatroomId: chatroom._id,
       });
@@ -778,7 +812,11 @@ describe('ChatroomSidebar', () => {
       renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
       clickPlay();
       await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith('chr-1', ACTIVE_TEAM)
+        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
+          chatroomId: 'chr-1',
+          operation: 'start',
+          expectedTeam: ACTIVE_TEAM,
+        })
       );
       expect(screen.queryByTestId('start-favourites-dialog')).not.toBeInTheDocument();
       expect(mockApplyFavorites).not.toHaveBeenCalled();
@@ -807,7 +845,11 @@ describe('ChatroomSidebar', () => {
       clickPlay();
       fireEvent.click(await screen.findByTestId('start-favourites-current'));
       await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith('chr-1', ACTIVE_TEAM)
+        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
+          chatroomId: 'chr-1',
+          operation: 'start',
+          expectedTeam: ACTIVE_TEAM,
+        })
       );
       expect(mockApplyFavorites).not.toHaveBeenCalled();
       await act(async () => {});
@@ -820,7 +862,11 @@ describe('ChatroomSidebar', () => {
       clickPlay();
       fireEvent.click(await screen.findByTestId('start-favourites-use'));
       await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith('chr-1', ACTIVE_TEAM)
+        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
+          chatroomId: 'chr-1',
+          operation: 'start',
+          expectedTeam: ACTIVE_TEAM,
+        })
       );
       expect(mockApplyFavorites).toHaveBeenCalledWith({
         chatroomId: 'chr-1',
@@ -900,7 +946,11 @@ describe('ChatroomSidebar', () => {
       renderWithDeferredCheck();
       fireEvent.click(await screen.findByTestId('start-favourites-current'));
       await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith('chr-1', ACTIVE_TEAM)
+        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
+          chatroomId: 'chr-1',
+          operation: 'start',
+          expectedTeam: ACTIVE_TEAM,
+        })
       );
       await waitFor(() => expect(screen.getByLabelText('Start agents')).toHaveFocus());
     });
@@ -913,14 +963,22 @@ describe('ChatroomSidebar import entry point', () => {
   });
 
   it('has no import trigger in the header', () => {
-    renderSidebar([makeChatroom()]);
+    vi.mocked(useChatroomListing).mockReturnValue({
+      chatrooms: [makeChatroom()],
+      isLoading: false,
+    } as any);
+    render(<ChatroomSidebar />);
     expect(screen.queryByTestId('import-open-sidebar')).toBeNull();
   });
 
   it('mounts the interrupted import notice above the list for a stale record', async () => {
     writeInflightImport('room-1', Date.now() - 60_000);
 
-    renderSidebar([makeChatroom()]);
+    vi.mocked(useChatroomListing).mockReturnValue({
+      chatrooms: [makeChatroom()],
+      isLoading: false,
+    } as any);
+    render(<ChatroomSidebar />);
 
     expect(await screen.findByTestId('interrupted-import-notice')).toBeInTheDocument();
     expect(screen.queryByTestId('import-open-sidebar')).toBeNull();

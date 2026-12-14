@@ -6,7 +6,7 @@
  */
 
 import type { SessionId } from 'convex-helpers/server/sessions';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { api } from '../../convex/_generated/api';
 import { t } from '../../test.setup';
@@ -115,6 +115,56 @@ describe('Unread Status Tracking', () => {
     });
 
     expect(afterSecond?.updatedAt).toBe(afterFirst?.updatedAt);
+  });
+
+  test('markAsRead clears pending unread state and advances a fresh cursor', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const now = Date.now();
+      vi.setSystemTime(now);
+      const { sessionId, userId } = await createTestSession('test-unread-fresh-cursor');
+      const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
+
+      await t.mutation(api.chatrooms.markAsRead, { sessionId, chatroomId });
+      vi.setSystemTime(now + 1_000);
+      await t.mutation(api.chatrooms.markAsUnread, { sessionId, chatroomId });
+      expect(await t.query(api.chatrooms.listUnreadStatus, { sessionId })).toContainEqual({
+        chatroomId,
+        hasUnread: true,
+        hasUnreadHandoff: false,
+      });
+
+      await t.mutation(api.chatrooms.markAsRead, { sessionId, chatroomId });
+
+      expect(await t.query(api.chatrooms.listUnreadStatus, { sessionId })).toContainEqual({
+        chatroomId,
+        hasUnread: false,
+        hasUnreadHandoff: false,
+      });
+      const cursor = await t.run(async (ctx) =>
+        ctx.db
+          .query('chatroom_read_cursors')
+          .withIndex('by_userId_chatroomId', (q) =>
+            q.eq('userId', userId).eq('chatroomId', chatroomId)
+          )
+          .unique()
+      );
+      expect(cursor).toMatchObject({ lastSeenAt: now + 1_000, updatedAt: now + 1_000 });
+
+      vi.setSystemTime(now + 2_000);
+      await t.mutation(api.chatrooms.markAsRead, { sessionId, chatroomId });
+      const redundantCursor = await t.run(async (ctx) =>
+        ctx.db
+          .query('chatroom_read_cursors')
+          .withIndex('by_userId_chatroomId', (q) =>
+            q.eq('userId', userId).eq('chatroomId', chatroomId)
+          )
+          .unique()
+      );
+      expect(redundantCursor).toEqual(cursor);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('handoff-to-user with queued messages does not set hasUnreadHandoff', async () => {

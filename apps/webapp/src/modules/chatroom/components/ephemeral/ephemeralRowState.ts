@@ -1,0 +1,204 @@
+/**
+ * The one pure rule module for the ephemeral child row: dot, word, note,
+ * actions, menu and ordering. The sidebar group and the mobile sheet both read
+ * it, so the two surfaces cannot diverge.
+ */
+
+import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
+
+import {
+  EPHEMERAL_ARCHIVED_LABEL,
+  EPHEMERAL_CLEANUP_COPY,
+  EPHEMERAL_CREDENTIAL_WARNING_LABELS,
+  EPHEMERAL_ERROR_LABELS,
+  EPHEMERAL_STATE_LABELS,
+  EPHEMERAL_STEP_LABELS,
+  lookupCleanupFailure,
+  lookupDeleteFailure,
+} from './ephemeralCopy';
+import type { EphemeralChild } from './types';
+import {
+  getChatroomActivityIndicatorClasses,
+  getChatroomActivityIndicatorLoadingClasses,
+} from '../../utils/activityStatusDisplay';
+
+const AMBER_PULSE =
+  'w-1.5 h-1.5 flex-shrink-0 bg-chatroom-status-warning animate-chatroom-status-pulse';
+const RED = 'w-1.5 h-1.5 flex-shrink-0 bg-chatroom-status-error';
+const MUTED = 'w-1.5 h-1.5 flex-shrink-0 bg-chatroom-text-muted opacity-40';
+
+export type EphemeralChildNote =
+  | { kind: 'failure'; testId: 'ephemeral-child-failure'; text: string }
+  | { kind: 'warning'; testId: 'ephemeral-child-credential-warning'; text: string }
+  | {
+      kind: 'cleanup';
+      testId: 'ephemeral-child-cleanup';
+      cleanupState: 'pending' | 'failed';
+      text: string;
+    };
+
+export interface EphemeralChildRowModel {
+  archived: boolean;
+  navigable: boolean;
+  /** Full indicator classes, including the 6x6 base. */
+  indicatorClassName: string;
+  /** `null` for a ready row: the dot is the status, like a normal room. */
+  word: string | null;
+  wordClassName: string;
+  note: EphemeralChildNote | null;
+  showAgentControls: boolean;
+  showRetrySetup: boolean;
+  showRetryDelete: boolean;
+  menu: {
+    canToggleRead: boolean;
+    canArchive: boolean;
+    canRetryCleanup: boolean;
+  };
+  /** True when at least one item exists. A row with no items attaches no menu and no `aria-haspopup`. */
+  hasMenu: boolean;
+}
+
+function phaseWord(child: EphemeralChild): string | null {
+  if (child.phase === 'ready') return null;
+  return EPHEMERAL_STATE_LABELS[child.phase];
+}
+
+function phaseIndicator(
+  child: EphemeralChild,
+  activityStatus: ChatroomActivityStatus | undefined
+): string {
+  if (child.phase === 'ready') {
+    return activityStatus
+      ? getChatroomActivityIndicatorClasses(activityStatus)
+      : getChatroomActivityIndicatorLoadingClasses();
+  }
+  const indicators = {
+    preparing: AMBER_PULSE,
+    starting: AMBER_PULSE,
+    deleting: AMBER_PULSE,
+    failed: RED,
+    'delete-failed': RED,
+  };
+  return indicators[child.phase];
+}
+
+function setupFailureText(child: EphemeralChild): string {
+  return [
+    child.errorCategory && EPHEMERAL_ERROR_LABELS[child.errorCategory],
+    child.failedStep && EPHEMERAL_STEP_LABELS[child.failedStep],
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function failureNote(child: EphemeralChild): EphemeralChildNote | null {
+  if (child.phase === 'failed') {
+    return {
+      kind: 'failure',
+      testId: 'ephemeral-child-failure',
+      text: setupFailureText(child),
+    };
+  }
+  if (child.phase === 'delete-failed') {
+    return {
+      kind: 'failure',
+      testId: 'ephemeral-child-failure',
+      text: lookupDeleteFailure(child.deleteError),
+    };
+  }
+  return null;
+}
+
+function credentialWarningNote(child: EphemeralChild): EphemeralChildNote | null {
+  if (
+    (child.phase === 'starting' || child.phase === 'ready') &&
+    child.credentialWarning !== undefined
+  ) {
+    return {
+      kind: 'warning',
+      testId: 'ephemeral-child-credential-warning',
+      text: EPHEMERAL_CREDENTIAL_WARNING_LABELS[child.credentialWarning],
+    };
+  }
+  return null;
+}
+
+function phaseNote(child: EphemeralChild): EphemeralChildNote | null {
+  return failureNote(child) ?? credentialWarningNote(child);
+}
+
+function cleanupNote(child: EphemeralChild): EphemeralChildNote | null {
+  if (child.cleanupState === 'pending') {
+    return {
+      kind: 'cleanup',
+      testId: 'ephemeral-child-cleanup',
+      cleanupState: 'pending',
+      text: EPHEMERAL_CLEANUP_COPY.pending,
+    };
+  }
+  if (child.cleanupState === 'failed') {
+    return {
+      kind: 'cleanup',
+      testId: 'ephemeral-child-cleanup',
+      cleanupState: 'failed',
+      text: lookupCleanupFailure(child.deleteError),
+    };
+  }
+  return null;
+}
+
+function wordClassName(child: EphemeralChild, archived: boolean): string {
+  const classes = {
+    preparing: 'text-chatroom-text-muted',
+    starting: 'text-chatroom-text-muted',
+    ready: 'text-chatroom-text-muted',
+    failed: 'text-chatroom-status-error',
+    deleting: 'text-chatroom-status-warning',
+    'delete-failed': 'text-chatroom-status-error',
+  };
+  return archived ? 'text-chatroom-text-muted' : classes[child.phase];
+}
+
+/**
+ * The one row rule. `archived` is read first: an archived child with a queued
+ * cleanup still reports a delete phase, so a phase-first row would show
+ * `Delete failed` and offer a delete retry.
+ */
+// fallow-ignore-next-line complexity
+export function getEphemeralChildRowModel(
+  child: EphemeralChild,
+  activityStatus: ChatroomActivityStatus | undefined
+): EphemeralChildRowModel {
+  const archived = child.archived;
+  const word = archived ? EPHEMERAL_ARCHIVED_LABEL : phaseWord(child);
+  const note = archived ? cleanupNote(child) : phaseNote(child);
+  const normalItems = !archived && child.phase !== 'deleting' && child.phase !== 'delete-failed';
+  const canRetryCleanup = archived && child.cleanupState === 'failed';
+
+  return {
+    archived,
+    // An archived child keeps its history readable, so it stays openable.
+    navigable: archived || child.phase === 'ready',
+    indicatorClassName: archived ? MUTED : phaseIndicator(child, activityStatus),
+    word,
+    wordClassName: wordClassName(child, archived),
+    note,
+    showAgentControls: !archived && child.phase === 'ready',
+    showRetrySetup: !archived && child.phase === 'failed',
+    showRetryDelete: !archived && child.phase === 'delete-failed',
+    menu: {
+      canToggleRead: normalItems,
+      canArchive: normalItems,
+      canRetryCleanup,
+    },
+    hasMenu: normalItems || canRetryCleanup,
+  };
+}
+
+/** Active children come first; both groups keep their order from the query. */
+export function orderEphemeralChildren(children: readonly EphemeralChild[]): EphemeralChild[] {
+  return [
+    ...children.filter((child) => !child.archived),
+    ...children.filter((child) => child.archived),
+  ];
+}

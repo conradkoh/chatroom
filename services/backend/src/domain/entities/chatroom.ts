@@ -68,7 +68,7 @@ export const ephemeralSetupPhaseValidator = v.union(...toLiteralValidators(EPHEM
 
 /** The current start request status the phase reads. */
 export type EphemeralPhaseRequestStatus =
-  'queued' | 'claimed' | 'running' | 'ready' | 'failed' | 'timed_out';
+  'queued' | 'claimed' | 'running' | 'ready' | 'failed' | 'timed_out' | 'cancelled';
 
 const ephemeralDeleteStateSchema = z.enum(['requested', 'claimed', 'failed']);
 
@@ -79,6 +79,43 @@ export type EphemeralDeleteState = z.infer<typeof ephemeralDeleteStateSchema>;
 export const ephemeralDeleteStateValidator = v.union(
   ...toLiteralValidators(ephemeralDeleteStateSchema.options)
 );
+
+/**
+ * What the queued host cleanup must do. `delete` removes the room with its
+ * facts; `archive` keeps the completed room and removes only machine facts.
+ */
+const ephemeralCleanupKindSchema = z.enum(['delete', 'archive']);
+
+/** TS type of one queued host cleanup outcome. */
+export type EphemeralCleanupKind = z.infer<typeof ephemeralCleanupKindSchema>;
+
+/** Convex validator for `chatroom_ephemeralSetups.cleanupKind`. */
+export const ephemeralCleanupKindValidator = v.union(
+  ...toLiteralValidators(ephemeralCleanupKindSchema.options)
+);
+
+/**
+ * The cleanup state an archived row reports. A queued cleanup reads `pending`;
+ * a failed one waits for the explicit retry.
+ */
+const ephemeralCleanupStateSchema = z.enum(['pending', 'failed']);
+
+/** TS type of one derived cleanup state. */
+export type EphemeralCleanupState = z.infer<typeof ephemeralCleanupStateSchema>;
+
+/** Convex validator for a derived cleanup state. */
+export const ephemeralCleanupStateValidator = v.union(
+  ...toLiteralValidators(ephemeralCleanupStateSchema.options)
+);
+
+/** Derive the cleanup state the archived child row shows from the queue. */
+export function deriveEphemeralCleanupState(
+  deleteState: EphemeralDeleteState | undefined
+): EphemeralCleanupState | undefined {
+  if (deleteState === 'requested' || deleteState === 'claimed') return 'pending';
+  if (deleteState === 'failed') return 'failed';
+  return undefined;
+}
 
 export interface DeriveEphemeralPhaseInput {
   requestStatus?: EphemeralPhaseRequestStatus | undefined;
@@ -111,6 +148,8 @@ export function deriveEphemeralPhase(input: DeriveEphemeralPhaseInput): Ephemera
       ? 'preparing'
       : 'ready';
   }
+  // A `queued` or `cancelled` start has no setup phase left. A cancelled start
+  // also keeps the archived flag, which wins at the row.
   return 'preparing';
 }
 

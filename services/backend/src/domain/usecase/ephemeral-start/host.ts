@@ -33,6 +33,7 @@ import type {
   EphemeralStartStepState,
 } from '../../entities/ephemeral-start';
 import { MAX_MACHINE_ID_LENGTH, isValidMachineId } from '../../entities/machine';
+import { revokeMachineCredentialsForUser } from '../machine/machine-credential';
 
 /** How often an idle host refreshes its presence row. */
 const FLEET_HOST_PRESENCE_WRITE_MS = 10_000;
@@ -150,23 +151,6 @@ async function loadOwnedRow(
   const row = await ctx.db.get('chatroom_ephemeralStartRequests', requestId);
   if (row === null) return null;
   if (row.userId !== userId) throw notAuthorized('Not authorized for this start request');
-  return row;
-}
-
-/** Load a live claim for one session. Absent or terminal rows return `null`. */
-async function loadLiveClaim(
-  ctx: MutationCtx,
-  input: {
-    userId: Id<'users'>;
-    requestId: Id<'chatroom_ephemeralStartRequests'>;
-    sessionId: string;
-  }
-): Promise<StartRequestRow | null> {
-  const row = await loadOwnedRow(ctx, input.userId, input.requestId);
-  if (row === null || isTerminalStartStatus(row.status)) return null;
-  if (row.claimedBySessionId !== input.sessionId) {
-    throw notAuthorized('Another session holds this start request');
-  }
   return row;
 }
 
@@ -354,7 +338,7 @@ export async function renewStartLease(
 
 /**
  * Record one step transition from the claim holder. Late calls on a terminal
- * request return `ignored` and change nothing.
+ * request return `ignored`. A cancelled archive may retain a machine id for cleanup.
  */
 // fallow-ignore-next-line complexity
 export async function reportStartStep(
@@ -368,13 +352,21 @@ export async function reportStartStep(
     machineId?: string;
   }
 ): Promise<{ ok: true; ignored?: boolean }> {
-  const row = await loadLiveClaim(ctx, input);
+  const row = await loadOwnedRow(ctx, input.userId, input.requestId);
   if (row === null) return { ok: true, ignored: true };
-  if (input.machineId !== undefined && !isValidMachineId(input.machineId)) {
-    throw validationError(`machineId must be between 1 and ${MAX_MACHINE_ID_LENGTH} characters`, [
-      'machineId',
-    ]);
+  if (isTerminalStartStatus(row.status)) {
+    if (row.status === 'cancelled' && input.machineId !== undefined) {
+      if (row.claimedBySessionId !== input.sessionId) {
+        throw notAuthorized('Another session holds this start request');
+      }
+      await preserveCancelledArchiveMachine(ctx, row, input.userId, input.machineId);
+    }
+    return { ok: true, ignored: true };
   }
+  if (row.claimedBySessionId !== input.sessionId) {
+    throw notAuthorized('Another session holds this start request');
+  }
+  if (input.machineId !== undefined) assertValidStartMachineId(input.machineId);
 
   assertStepCanMove(row, input.step, input.state);
 
@@ -394,6 +386,47 @@ export async function reportStartStep(
   });
 
   return { ok: true };
+}
+
+/** Reject a machine identifier that cannot cross the host boundary. */
+function assertValidStartMachineId(machineId: string): void {
+  if (isValidMachineId(machineId)) return;
+  throw validationError(`machineId must be between 1 and ${MAX_MACHINE_ID_LENGTH} characters`, [
+    'machineId',
+  ]);
+}
+
+/** Return whether a setup has an active archive cleanup request. */
+function isArchiveCleanupSetup(
+  setup: Doc<'chatroom_ephemeralSetups'> | null
+): setup is Doc<'chatroom_ephemeralSetups'> {
+  return setup !== null && setup.cleanupKind === 'archive' && setup.deleteState !== undefined;
+}
+
+/** Keep a machine reported after archive available to the host cleanup queue. */
+async function preserveCancelledArchiveMachine(
+  ctx: MutationCtx,
+  row: StartRequestRow,
+  userId: Id<'users'>,
+  machineId: string
+): Promise<void> {
+  assertValidStartMachineId(machineId);
+
+  const setup = await ctx.db
+    .query('chatroom_ephemeralSetups')
+    .withIndex('by_startRequestId', (q) => q.eq('startRequestId', row._id))
+    .first();
+  if (!isArchiveCleanupSetup(setup)) return;
+  if (setup.machineId !== undefined && setup.machineId !== machineId) {
+    throw validationError('The cancelled start reported a different machineId', ['machineId']);
+  }
+  await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
+    machineId,
+    updatedAt: Date.now(),
+  });
+  // Revoke an already-issued credential now. The cleanup acknowledgement also
+  // revokes credentials, which covers a token minted after this report.
+  await revokeMachineCredentialsForUser(ctx, machineId, userId, 'machine-deleted');
 }
 
 /** Mark the failed step, when the category has one, and store the fixed copy. */
@@ -437,7 +470,7 @@ function failedPatch(
 
 /**
  * Write the terminal outcome for one claimed request. `ready` requires every
- * step succeeded and a machine id. A repeated terminal call is ignored.
+ * step succeeded and a machine id. A cancelled archive keeps a late machine id for cleanup.
  */
 // fallow-ignore-next-line complexity
 export async function completeStartRequest(
@@ -455,8 +488,21 @@ export async function completeStartRequest(
         };
   }
 ): Promise<{ ok: true; ignored?: boolean }> {
-  const row = await loadLiveClaim(ctx, input);
+  const row = await loadOwnedRow(ctx, input.userId, input.requestId);
   if (row === null) return { ok: true, ignored: true };
+
+  if (isTerminalStartStatus(row.status)) {
+    if (row.status === 'cancelled' && input.outcome.status === 'ready') {
+      if (row.claimedBySessionId !== input.sessionId) {
+        throw notAuthorized('Another session holds this start request');
+      }
+      await preserveCancelledArchiveMachine(ctx, row, input.userId, input.outcome.machineId);
+    }
+    return { ok: true, ignored: true };
+  }
+  if (row.claimedBySessionId !== input.sessionId) {
+    throw notAuthorized('Another session holds this start request');
+  }
 
   const now = Date.now();
 
@@ -490,6 +536,37 @@ export async function completeStartRequest(
   });
   await syncSetupMachineId(ctx, row._id, machineId, now);
 
+  return { ok: true };
+}
+
+/**
+ * Cancel one live start. The request becomes terminal and a recorded machine
+ * credential is revoked, so a late report and a late registration cannot
+ * resurrect the machine. The stored steps stay for audit.
+ */
+export async function cancelEphemeralStart(
+  ctx: MutationCtx,
+  input: {
+    userId: Id<'users'>;
+    requestId: Id<'chatroom_ephemeralStartRequests'>;
+    now: number;
+  }
+): Promise<{ ok: true; ignored?: boolean }> {
+  const row = await loadOwnedRow(ctx, input.userId, input.requestId);
+  if (row === null || isTerminalStartStatus(row.status)) return { ok: true, ignored: true };
+  if (row.machineId !== undefined) {
+    // Owner-scoped: a recorded id cannot revoke another user's machine token.
+    await revokeMachineCredentialsForUser(ctx, row.machineId, input.userId, 'machine-deleted');
+  }
+  await ctx.db.patch('chatroom_ephemeralStartRequests', row._id, {
+    status: 'cancelled',
+    currentStep: undefined,
+    leaseExpiresAt: undefined,
+    runDeadline: undefined,
+    completedAt: input.now,
+    expiresAt: input.now + EPHEMERAL_START_RETENTION_MS,
+    updatedAt: input.now,
+  });
   return { ok: true };
 }
 

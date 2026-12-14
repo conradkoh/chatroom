@@ -7,12 +7,12 @@ import { useRouter } from 'next/navigation';
 import type { RefObject } from 'react';
 
 import { ErrorBoundary } from '../ErrorBoundary';
-import { EphemeralChildRow } from './EphemeralChildRow';
+import { EphemeralChildList } from './EphemeralChildList';
 import { EPHEMERAL_GROUP_LABEL } from './ephemeralCopy';
 
 interface EphemeralChildrenProps {
   parentChatroomId: Id<'chatroom_rooms'>;
-  /** The element that receives focus after a confirmed child delete. */
+  /** The element that receives focus after a confirmed child archive. */
   finalFocus?: RefObject<HTMLElement | null> | undefined;
 }
 
@@ -30,14 +30,12 @@ function ChildrenList({ parentChatroomId, finalFocus }: EphemeralChildrenProps) 
       data-testid="ephemeral-children"
       className="ml-4 border-l border-chatroom-border"
     >
-      {children.map((child) => (
-        <EphemeralChildRow
-          key={child.chatroomId}
-          child={child}
-          onOpen={() => router.push(`/app/chatroom?id=${child.chatroomId}`)}
-          finalFocus={finalFocus}
-        />
-      ))}
+      <EphemeralChildList
+        children={children}
+        density="nested"
+        onOpen={(chatroomId) => router.push(`/app/chatroom?id=${chatroomId}`)}
+        finalFocus={finalFocus}
+      />
     </div>
   );
 }

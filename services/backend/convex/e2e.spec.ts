@@ -334,6 +334,56 @@ test('seedEphemeralChatroomSurfaces seeds all six child phases', async () => {
   expect(deleteFailed?.deleteError).toBe('host-offline');
 });
 
+test('seedEphemeralChatroomSurfaces exposes activity, unread and archived cleanup states', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(`e2e-child-status-${crypto.randomUUID()}`);
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+  const { childChatroomIds } = await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    children: [
+      { phase: 'ready', agentStatus: 'working', hasUnread: true },
+      { phase: 'ready', archived: true, cleanupState: 'pending' },
+      { phase: 'ready', archived: true, cleanupState: 'failed' },
+    ],
+  });
+  const [readyId, pendingId, failedId] = childChatroomIds;
+  const children = await t.query(api.chatrooms.listEphemeralChildren, {
+    sessionId,
+    parentChatroomId,
+  });
+  expect(children.find((child) => child.chatroomId === readyId)).toMatchObject({
+    archived: false,
+    hasUnread: true,
+  });
+  expect(children.find((child) => child.chatroomId === pendingId)).toMatchObject({
+    archived: true,
+    cleanupState: 'pending',
+  });
+  expect(children.find((child) => child.chatroomId === failedId)).toMatchObject({
+    archived: true,
+    cleanupState: 'failed',
+    deleteError: 'host-offline',
+  });
+  expect(
+    await t.query(api.agents.getChatroomStatus, { sessionId, chatroomId: readyId! })
+  ).toMatchObject({ activityStatus: 'working', remoteAgentStatus: 'running', canStop: true });
+  await t.mutation(api.chatrooms.retryEphemeralArchiveCleanup, {
+    sessionId,
+    chatroomId: failedId!,
+  });
+  await t.mutation(api.chatrooms.archive, { sessionId, chatroomId: readyId! });
+  const after = await t.query(api.chatrooms.listEphemeralChildren, { sessionId, parentChatroomId });
+  expect(after.find((child) => child.chatroomId === readyId)).toMatchObject({
+    archived: true,
+    cleanupState: 'pending',
+  });
+  expect(after.find((child) => child.chatroomId === failedId)).toMatchObject({
+    archived: true,
+    cleanupState: 'pending',
+  });
+});
+
 test('seedEphemeralChatroomSurfaces rejects an ephemeral parent', async () => {
   vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
   const { sessionId } = await createTestSession(
