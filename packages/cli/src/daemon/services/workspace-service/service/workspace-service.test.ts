@@ -313,10 +313,46 @@ describe('createWorkspaceService', () => {
 
     expect(h.collectLocal).toHaveBeenCalledTimes(1);
     expect(h.collectLocal).toHaveBeenCalledWith(DIR_A, new Set(LOCAL_KINDS));
-    expect(enqueuedFor(h, DIR_A).map((unit) => unit.kind)).toContain('head');
-    expect(enqueuedFor(h, DIR_A).map((unit) => unit.kind)).toContain('worktree');
+    expect(enqueuedFor(h, DIR_A).map((unit) => unit.kind)).toEqual([...LOCAL_KINDS]);
     expect(h.probeReads.get(DIR_A)).toBeUndefined();
     expect(h.remoteCalls).toEqual([]);
+  });
+
+  it('runs no second snapshot when a membership snapshot repeats the same directories', async () => {
+    const h = setup();
+    h.service.start();
+    h.members(DIR_A);
+    await h.advance(0);
+    const enqueuesOnJoin = h.outbox.enqueue.mock.calls.length;
+
+    // The Convex subscription re-emits the whole list on any unrelated change.
+    h.members(DIR_A);
+    h.members(DIR_A);
+    await h.advance(10 * 60_000);
+
+    expect(h.collectLocal).toHaveBeenCalledTimes(1);
+    expect(h.outbox.enqueue).toHaveBeenCalledTimes(enqueuesOnJoin);
+  });
+
+  it('a removed directory that joins again runs a fresh snapshot for its new monitor', async () => {
+    const h = setup();
+    h.service.start();
+    h.members(DIR_A);
+    await h.advance(0);
+    const unitsAfterFirstJoin = enqueuedFor(h, DIR_A).length;
+
+    h.members();
+    await h.advance(0);
+    h.members(DIR_A);
+    await h.advance(0);
+
+    expect(h.collectLocal).toHaveBeenCalledTimes(2);
+    expect(h.collectLocal).toHaveBeenLastCalledWith(DIR_A, new Set(LOCAL_KINDS));
+    expect(
+      enqueuedFor(h, DIR_A)
+        .slice(unitsAfterFirstJoin)
+        .map((unit) => unit.kind)
+    ).toEqual([...LOCAL_KINDS]);
   });
 
   it('emits head for each member that has a present agent', async () => {
