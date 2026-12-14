@@ -246,7 +246,12 @@ describe('copyWorkspace git metadata', () => {
         gitAvailable: true,
       });
 
-      expect(copied).toMatchObject({ ok: true, strategy: 'git', gitMetadata: 'copied' });
+      expect(copied).toMatchObject({
+        ok: true,
+        strategy: 'git',
+        gitMetadata: 'copied',
+        workingDir: target,
+      });
       expect(gitIn(target, ['rev-parse', '--is-inside-work-tree'])).toBe('true');
       expect(gitIn(target, ['remote', '-v'])).toContain(ORIGIN);
       const status = gitIn(target, ['status', '--porcelain']);
@@ -313,7 +318,12 @@ describe('copyWorkspace git metadata', () => {
         gitAvailable: true,
       });
 
-      expect(copied).toMatchObject({ ok: true, strategy: 'git', gitMetadata: 'copied' });
+      expect(copied).toMatchObject({
+        ok: true,
+        strategy: 'git',
+        gitMetadata: 'copied',
+        workingDir: join(target, 'apps', 'webapp'),
+      });
       expect(gitIn(join(target, 'apps', 'webapp'), ['log', '-1', '--format=%s'])).toBe(
         'add nested workspace'
       );

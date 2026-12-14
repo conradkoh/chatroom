@@ -21,7 +21,7 @@
 
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { workspaceDirForChatroom } from '../paths.js';
 
@@ -38,6 +38,8 @@ export type CopyResult =
       strategy: 'git' | 'plain';
       files: number;
       gitMetadata: GitMetadataOutcome;
+      /** The selected source directory inside the copied workspace. */
+      workingDir: string;
       /** Host diagnostics about a repository entry that could not travel as-is. */
       notices: string[];
     }
@@ -486,13 +488,17 @@ export async function copyWorkspace(input: CopyWorkspaceInput): Promise<CopyResu
   }
 
   let copySource = source;
+  let selectedRelativePath = '.';
   if (input.gitAvailable) {
     const root = await run('git', ['-C', source, 'rev-parse', '--show-toplevel']).catch(() => null);
     if (root?.code === 0 && root.stdout.trim().length > 0) {
       const repositoryRoot = await fs.realpath(resolve(root.stdout.trim())).catch(() => null);
       const sourceRealPath = await fs.realpath(source).catch(() => null);
       if (repositoryRoot !== null && sourceRealPath !== null) {
-        if (isPathInside(repositoryRoot, sourceRealPath)) copySource = repositoryRoot;
+        if (isPathInside(repositoryRoot, sourceRealPath)) {
+          copySource = repositoryRoot;
+          selectedRelativePath = relative(repositoryRoot, sourceRealPath) || '.';
+        }
       }
     }
   }
@@ -530,7 +536,14 @@ export async function copyWorkspace(input: CopyWorkspaceInput): Promise<CopyResu
       run,
       notices,
     });
-    return { ok: true, strategy, files, gitMetadata, notices };
+    return {
+      ok: true,
+      strategy,
+      files,
+      gitMetadata,
+      workingDir: resolve(target, selectedRelativePath),
+      notices,
+    };
   } catch (error) {
     return failure('workspace-copy-failed', (error as Error).message);
   }

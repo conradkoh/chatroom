@@ -119,10 +119,11 @@ async function reportTransition(
 async function reportCopy(
   client: StartRequestClient,
   plan: WorkspaceCopyPlan,
+  workingDir: string,
   warn: ((message: string) => void) | undefined
 ): Promise<void> {
   await writeWithRetries(
-    () => client.markWorkspaceCopied({ chatroomId: plan.chatroomId, workingDir: plan.targetDir }),
+    () => client.markWorkspaceCopied({ chatroomId: plan.chatroomId, workingDir }),
     (lastError) =>
       warn?.(
         `Could not report the workspace copy for ${plan.chatroomId}: ${(lastError as Error).message}`
@@ -199,7 +200,13 @@ export async function executeStartRequest(input: ExecuteStartRequestInput): Prom
         // fallow-ignore-next-line complexity
         onProgress: async (milestone, detail) => {
           if (milestone === 'workspace-copied' && copyPlan !== null) {
-            await reportCopy(input.client, copyPlan, warn);
+            if (detail?.workingDir === undefined) {
+              warn?.(
+                `Could not report the workspace copy for ${copyPlan.chatroomId}: missing working directory`
+              );
+              return;
+            }
+            await reportCopy(input.client, copyPlan, detail.workingDir, warn);
             return;
           }
           const machineId =
