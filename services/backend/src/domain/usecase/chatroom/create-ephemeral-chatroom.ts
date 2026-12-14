@@ -25,6 +25,7 @@ import {
   EPHEMERAL_START_MAX_IDEMPOTENCY_KEY_LENGTH,
   isValidIdempotencyKey,
 } from '../../entities/ephemeral-start';
+import { getActiveStandingInstructions } from '../../entities/standing-instructions';
 import { requestEphemeralStart } from '../ephemeral-start/request';
 import {
   inheritedTeamRoomFields,
@@ -150,6 +151,11 @@ export async function createEphemeralChatroom(
 
   const inherited = await resolveInheritedTeamAssignment(ctx, parent._id);
 
+  // The active predicate trims the content, so the child stores exactly what
+  // task delivery injects. A disabled or blank parent instruction copies nothing.
+  const inheritedStandingInstructions = getActiveStandingInstructions(parent);
+  const inheritedStandingInstructionsTitle = parent.standingInstructionsTitle?.trim();
+
   const chatroomId = await ctx.db.insert('chatroom_rooms', {
     status: 'active',
     ownerId: input.userId,
@@ -157,6 +163,15 @@ export async function createEphemeralChatroom(
     parentChatroomId: parent._id,
     name: defaultEphemeralName(parent.name, input.now),
     ...inheritedTeamRoomFields(inherited),
+    ...(inheritedStandingInstructions === null
+      ? {}
+      : {
+          standingInstructions: inheritedStandingInstructions,
+          standingInstructionsEnabled: true,
+          ...(inheritedStandingInstructionsTitle
+            ? { standingInstructionsTitle: inheritedStandingInstructionsTitle }
+            : {}),
+        }),
   });
 
   // The child starts on its parent's team. This mutation is one transaction, so
