@@ -297,7 +297,9 @@ within five minutes fails with `host-offline`; three lost claims fail it with
 `host-lost`. A failed cleanup keeps the room archived and reports
 `cleanupState: 'failed'` with the reason. The owner then retries it with
 `chatrooms.retryEphemeralArchiveCleanup({ chatroomId })`, which requeues the
-same cleanup kind to the same host.
+same cleanup kind to the same host. The retry requires an archived child. An
+active child is refused with `CONFLICT`, even when its delete is queued or
+claimed; the delete path owns that cleanup.
 
 A repeated archive returns success and repeats no destructive work. A delete on
 an archived child is refused. Archive never cascades: archiving a parent leaves

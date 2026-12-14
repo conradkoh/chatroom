@@ -656,6 +656,61 @@ describe('archive cleanup recovery', () => {
     ).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
     expect((await roomFor(child.chatroomId))?.status).toBe('active');
   });
+
+  test('a retry refuses an active child whose delete is queued or claimed', async () => {
+    const session = await owner('archive-retry-deleting');
+    const seed = await seedParent(session, 'archive-retry-deleting');
+    const child = await readyChild(session, seed, 'key-deleting', 'machine-child-deleting');
+
+    await expect(
+      t.mutation(api.chatrooms.deleteEphemeralChatroom, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).resolves.toEqual({ status: 'pending' });
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      cleanupKind: 'delete',
+      deleteState: 'requested',
+      deleteAttemptCount: 0,
+    });
+
+    // An active room has no archive to retry, even while its delete is queued.
+    await expect(
+      t.mutation(api.chatrooms.retryEphemeralArchiveCleanup, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).rejects.toMatchObject({
+      data: {
+        code: 'CONFLICT',
+        message: 'This chatroom is not archived; retry the delete instead',
+      },
+    });
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      cleanupKind: 'delete',
+      deleteState: 'requested',
+      deleteAttemptCount: 0,
+    });
+
+    expect(await claimDelete(session, seed.hostId)).toMatchObject({ attemptCount: 1 });
+    await expect(
+      t.mutation(api.chatrooms.retryEphemeralArchiveCleanup, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).rejects.toMatchObject({
+      data: {
+        code: 'CONFLICT',
+        message: 'This chatroom is not archived; retry the delete instead',
+      },
+    });
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      cleanupKind: 'delete',
+      deleteState: 'claimed',
+      deleteAttemptCount: 1,
+    });
+    expect((await roomFor(child.chatroomId))?.status).toBe('active');
+  });
 });
 
 // ─── Cancellation and late writes ───────────────────────────────────────────
