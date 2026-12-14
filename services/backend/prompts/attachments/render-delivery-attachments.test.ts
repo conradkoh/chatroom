@@ -373,3 +373,47 @@ test.each([
   expect(xml).not.toContain('<interactions>');
   expect(xml).not.toContain('download');
 });
+
+describe('content-only attachments', () => {
+  test('no attachment kind renders a hint element', () => {
+    const block = renderDeliveryAttachmentsBlock(
+      {
+        attachedBacklogItems: [{ _id: 'item-1', content: 'Backlog', status: 'pending' }],
+        attachedTasks: [{ _id: 'task-1', content: 'Task', status: 'backlog' }],
+        attachedMessages: [
+          {
+            _id: 'msg-marker',
+            content: 'Session marker',
+            senderRole: 'user',
+            sessionId: 'marker-1',
+          },
+          { _id: 'msg-null', content: 'No marker', senderRole: 'user', sessionId: null },
+          { _id: 'msg-absent', content: 'Old payload', senderRole: 'user' },
+        ],
+        attachedSnippets: [{ reference: 'ref-1', fileSource: 'a.ts', selectedContent: 'x' }],
+        attachedDocuments: [
+          {
+            status: 'available',
+            _id: 'doc_1',
+            kind: 'design',
+            label: 'Label',
+            authorRole: 'architect',
+            version: 1,
+            currentVersion: null,
+          },
+        ],
+      },
+      { chatroomId: 'room-1', role: 'builder', cli: 'chatroom' }
+    ).join('\n');
+    expect(block).not.toContain('<hint');
+    expect(block).not.toContain('Work on this item');
+    expect(block).not.toContain('Referenced task attached by user');
+    expect(block).not.toContain('Download every timeline message');
+    expect(block).toContain(
+      '<session-context>This message predates the first New Session marker.</session-context>'
+    );
+    expect(block).toContain(
+      '<session-context>Conversation session context is unavailable.</session-context>'
+    );
+  });
+});

@@ -21,6 +21,20 @@ function extractTaskEnvelope(output: string): string {
   return output.slice(start, end + '</task>'.length);
 }
 
+function extractAttachments(output: string): string {
+  const start = output.indexOf('<attachments>');
+  const end = output.indexOf('</attachments>');
+  if (start === -1 || end === -1) {
+    throw new Error('Expected <attachments> block in output');
+  }
+  return output.slice(start, end + '</attachments>'.length);
+}
+
+/** Remove the interactions blocks so only content elements remain. */
+function withoutInteractions(attachments: string): string {
+  return attachments.replace(/<interactions>[\s\S]*?<\/interactions>/g, '');
+}
+
 const BASE_PARAMS = {
   chatroomId: CHATROOM_ID,
   role: ROLE,
@@ -238,4 +252,49 @@ test('CLI and native task envelopes share message session metadata', () => {
       </attachment>
     </attachments>"
   `);
+});
+
+describe('question-only delivery', () => {
+  const QUESTION = 'What does the login flow do?';
+
+  test('states no action in the attachment block', () => {
+    const output = generateFullCliOutput({
+      ...BASE_PARAMS,
+      task: { _id: 'task-question-001', content: QUESTION },
+      message: { _id: 'msg-question-001', senderRole: 'user', content: QUESTION },
+      nativeIntegration: false,
+      sourceAttachments: {
+        attachedBacklogItems: [
+          { _id: 'backlog-item-question-001', status: 'backlog', content: 'Add login page' },
+        ],
+        attachedTasks: [
+          { _id: 'attached-task-question-001', status: 'completed', content: 'Prior login change' },
+        ],
+        attachedMessages: [{ _id: 'msg-context-001', content: 'Login notes', senderRole: 'user' }],
+      },
+    });
+
+    const attachments = extractAttachments(output);
+    expect(attachments).not.toContain('<hint');
+    expect(attachments).not.toContain('Work on this item');
+    expect(withoutInteractions(attachments)).not.toMatch(/work on|act on|start work|begin work/i);
+  });
+
+  test('renders no interactions when no backlog item is attached', () => {
+    const output = generateFullCliOutput({
+      ...BASE_PARAMS,
+      task: { _id: 'task-question-002', content: QUESTION },
+      message: { _id: 'msg-question-002', senderRole: 'user', content: QUESTION },
+      nativeIntegration: false,
+      sourceAttachments: {
+        attachedTasks: [{ _id: 'attached-task-002', status: 'completed', content: 'Prior change' }],
+        attachedMessages: [{ _id: 'msg-context-002', content: 'Notes', senderRole: 'user' }],
+      },
+    });
+
+    const attachments = extractAttachments(output);
+    expect(attachments).not.toContain('<hint');
+    expect(attachments).not.toContain('<interactions>');
+    expect(attachments).not.toMatch(/work on|act on|download every|run:/i);
+  });
 });
