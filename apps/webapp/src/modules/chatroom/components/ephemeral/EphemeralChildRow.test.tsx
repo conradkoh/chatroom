@@ -102,6 +102,7 @@ function renderRow(
     onOpen?: () => void;
     status?: ChatroomStatus | undefined;
     density?: 'nested' | 'panel';
+    activeChatroomId?: string;
   } = {}
 ) {
   const onOpen = options.onOpen ?? vi.fn();
@@ -110,6 +111,7 @@ function renderRow(
       child={child(overrides)}
       status={options.status}
       density={options.density}
+      activeChatroomId={options.activeChatroomId}
       onOpen={onOpen}
     />
   );
@@ -146,7 +148,7 @@ describe('EphemeralChildRow', () => {
         data-testid="ephemeral-child-row"
       >
         <div
-          class="group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border"
+          class="group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border border-l-2 border-l-transparent"
         >
           <span
             aria-hidden="true"
@@ -740,6 +742,26 @@ describe('EphemeralChildRow', () => {
       'text-[11px]',
       'line-clamp-2'
     );
+  });
+
+  it('marks the active nested row with the sidebar active tokens', () => {
+    renderRow({ phase: 'ready' }, { status: status(), activeChatroomId: 'child-1' });
+
+    expect(row().firstElementChild).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-2',
+      'border-l-chatroom-accent'
+    );
+  });
+
+  it('keeps the panel row unchanged when its child is open', () => {
+    renderRow(
+      { phase: 'ready' },
+      { status: status(), density: 'panel', activeChatroomId: 'child-1' }
+    );
+
+    expect(row().firstElementChild).not.toHaveClass('bg-chatroom-bg-hover');
+    expect(row().firstElementChild).not.toHaveClass('border-l-2');
   });
 
   it('defaults to the nested density', () => {

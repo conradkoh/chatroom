@@ -383,20 +383,36 @@ function RowNote({
   );
 }
 
+const ACTIVE_NESTED_ROW_CLASSES = 'bg-chatroom-bg-hover border-l-2 border-l-chatroom-accent';
+const INACTIVE_NESTED_ROW_CLASSES = 'border-l-2 border-l-transparent';
+
+function rowClassName(
+  density: EphemeralChildRowDensity,
+  styles: RowStyles,
+  isActive: boolean
+): string {
+  if (density !== 'nested') return styles.row;
+  return `${styles.row} ${isActive ? ACTIVE_NESTED_ROW_CLASSES : INACTIVE_NESTED_ROW_CLASSES}`;
+}
+
 function RowBody({
   model,
   styles,
+  isActive,
+  density,
   identity,
   controls,
   ...props
 }: {
   model: EphemeralChildRowModel;
   styles: RowStyles;
+  isActive: boolean;
+  density: EphemeralChildRowDensity;
   identity: ReactNode;
   controls: ReactNode;
 } & ComponentProps<'div'>) {
   return (
-    <div {...props} className={styles.row}>
+    <div {...props} className={rowClassName(density, styles, isActive)}>
       <span aria-hidden data-testid="ephemeral-child-dot" className={model.indicatorClassName} />
       {identity}
       <span className={styles.actions}>{controls}</span>
@@ -415,14 +431,17 @@ export function EphemeralChildRow({
   onOpen,
   finalFocus,
   density = 'nested',
+  activeChatroomId,
 }: {
   child: EphemeralChild;
   status?: ChatroomStatus | undefined;
   onOpen: () => void;
   finalFocus?: RefObject<HTMLElement | null> | undefined;
   density?: EphemeralChildRowDensity;
+  activeChatroomId?: string | undefined;
 }) {
   const styles = DENSITY[density];
+  const isActive = child.chatroomId === activeChatroomId;
   const model = getEphemeralChildRowModel(child, status?.activityStatus);
   const actions = useChildActions(child);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -463,6 +482,8 @@ export function EphemeralChildRow({
         <RowBody
           model={model}
           styles={styles}
+          isActive={isActive}
+          density={density}
           identity={
             <RowIdentity
               nameRef={nameRef}

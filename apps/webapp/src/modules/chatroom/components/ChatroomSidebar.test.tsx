@@ -358,6 +358,84 @@ describe('ChatroomSidebar', () => {
     expect(screen.getByText('Child of one')).toBeInTheDocument();
   });
 
+  it('highlights the open ephemeral child row and leaves main rows unhighlighted', () => {
+    mockEphemeralChildren.set('chr-1', [
+      {
+        chatroomId: 'child-1',
+        name: 'Child room',
+        type: 'ephemeral',
+        phase: 'ready',
+        archived: false,
+        hasUnread: false,
+        missingParent: false,
+        createdAt: 1,
+      },
+    ]);
+    renderSidebar([makeChatroom()], 'child-1');
+
+    const childRow = screen.getByTestId('ephemeral-child-row');
+    const childBody = childRow.querySelector('[class~="group/child"]');
+    expect(childBody).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
+
+    const mainRow = screen.getByText('Test Chat').closest('[role="button"]');
+    expect(mainRow).toHaveClass('border-l-transparent');
+    expect(mainRow).not.toHaveClass('border-l-chatroom-accent');
+  });
+
+  it('highlights an open ephemeral child row under a recent parent', () => {
+    mockEphemeralChildren.set('chr-1', [
+      {
+        chatroomId: 'child-1',
+        name: 'Child room',
+        type: 'ephemeral',
+        phase: 'ready',
+        archived: false,
+        hasUnread: false,
+        missingParent: false,
+        createdAt: 1,
+      },
+    ]);
+    renderSidebar(
+      [makeChatroom({ activityStatus: 'idle', lastActivityAt: Date.now() })],
+      'child-1'
+    );
+
+    expect(screen.getByText('Last Day')).toBeInTheDocument();
+    const childBody = screen
+      .getByTestId('ephemeral-child-row')
+      .querySelector('[class~="group/child"]');
+    expect(childBody).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
+
+    const mainRow = screen.getByText('Test Chat').closest('[role="button"]');
+    expect(mainRow).toHaveClass('border-l-transparent');
+    expect(mainRow).not.toHaveClass('border-l-chatroom-accent');
+  });
+
+  it('highlights the open main chatroom row and leaves child rows unhighlighted', () => {
+    mockEphemeralChildren.set('chr-1', [
+      {
+        chatroomId: 'child-1',
+        name: 'Child room',
+        type: 'ephemeral',
+        phase: 'ready',
+        archived: false,
+        hasUnread: false,
+        missingParent: false,
+        createdAt: 1,
+      },
+    ]);
+    renderSidebar([makeChatroom()], 'chr-1');
+
+    const mainRow = screen.getByText('Test Chat').closest('[role="button"]');
+    expect(mainRow).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
+
+    const childRow = screen.getByTestId('ephemeral-child-row');
+    const childBody = childRow.querySelector('[class~="group/child"]');
+    expect(childBody).toHaveClass('border-l-transparent');
+    expect(childBody).not.toHaveClass('bg-chatroom-bg-hover');
+    expect(childBody).not.toHaveClass('border-l-chatroom-accent');
+  });
+
   it('renders working status with the shared blue indicator', () => {
     const chatroom = makeChatroom({ activityStatus: 'working' });
     renderSidebar([chatroom]);

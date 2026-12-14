@@ -37,7 +37,7 @@ import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
 interface ChatroomSidebarItemProps {
   chatroom: ChatroomWithStatus;
-  isActive: boolean;
+  activeChatroomId?: string | undefined;
   onSelect: (chatroomId: string) => void;
 }
 
@@ -162,9 +162,10 @@ function ChatroomSidebarItemMenu({
 
 const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
   chatroom,
-  isActive,
+  activeChatroomId,
   onSelect,
 }: ChatroomSidebarItemProps) {
+  const isActive = chatroom._id === activeChatroomId;
   const displayName = getChatroomDisplayName(chatroom);
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
   const triggerRef = useRef<HTMLDivElement>(null);
@@ -223,6 +224,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
 
       <EphemeralChildren
         parentChatroomId={chatroom._id as Id<'chatroom_rooms'>}
+        activeChatroomId={activeChatroomId}
         finalFocus={triggerRef}
       />
 
@@ -276,7 +278,7 @@ function ActiveChatroomSection({
         <ChatroomSidebarItem
           key={chatroom._id}
           chatroom={chatroom}
-          isActive={chatroom._id === activeChatroomId}
+          activeChatroomId={activeChatroomId}
           onSelect={onSelect}
         />
       ))}
@@ -306,7 +308,7 @@ function RecentChatroomSections({
           <ChatroomSidebarItem
             key={chatroom._id}
             chatroom={chatroom}
-            isActive={chatroom._id === activeChatroomId}
+            activeChatroomId={activeChatroomId}
             onSelect={onSelect}
           />
         ))}
@@ -346,7 +348,7 @@ function CompletedChatroomSection({
           <ChatroomSidebarItem
             key={chatroom._id}
             chatroom={chatroom}
-            isActive={chatroom._id === activeChatroomId}
+            activeChatroomId={activeChatroomId}
             onSelect={onSelect}
           />
         ))}
