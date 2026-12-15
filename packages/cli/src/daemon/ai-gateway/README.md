@@ -13,12 +13,12 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 
 ## Belongs here
 
-| Subfolder  | Role                                                                                |
-| ---------- | ----------------------------------------------------------------------------------- |
-| `config/`  | Config file store, owner-only file writes, Zod schemas, token rotation, port lookup |
-| `runtime/` | Loopback HTTP proxy, protocol mapping, failure classification, cooldowns, routing   |
-| `harness/` | OpenCode child-env routing, generated Pi models file, selection pre-check           |
-| `socket/`  | Token-gated `aiGateway.*` Socket.IO handlers and Zod input validation               |
+| Subfolder  | Role                                                                              |
+| ---------- | --------------------------------------------------------------------------------- |
+| `config/`  | Config file store, owner-only file writes, Zod schemas, port lookup               |
+| `runtime/` | Loopback HTTP proxy, protocol mapping, failure classification, cooldowns, routing |
+| `harness/` | OpenCode child-env routing, generated Pi models file, selection pre-check         |
+| `socket/`  | Token-gated `aiGateway.*` Socket.IO handlers and Zod input validation             |
 
 ## Does not belong here
 
@@ -38,8 +38,8 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 - Only the `chatroom-local-ai-gateway` provider routes through the gateway. There is no cross-model fallback, pass-through upstream access, remote sync, SQLite, keychain, or persisted failover history.
 - Provider definitions are immutable for one daemon run. Configuration changes affect precedence and pins, not model definitions.
 - Raw connection keys live only in `config.json`. Connection views, snapshots, HTTP errors, failover events, and logs expose masked keys or labels only.
-- `config.json`, `ai-gateway.token`, and `pi-models.json` live under `~/.chatroom/daemon/<machineId>/` with file mode `0600` and directory mode `0700`. The generated Pi models file preserves user providers and declares `providers["chatroom-local-ai-gateway"]`; it never writes `~/.pi/agent/models.json`.
-- The proxy binds to `127.0.0.1` only and requires `x-chatroom-gateway-token` on every request.
+- `config.json` and `pi-models.json` live under `~/.chatroom/daemon/<machineId>/` with file mode `0600` and directory mode `0700`. The generated Pi models file preserves user providers and declares `providers["chatroom-local-ai-gateway"]`; it never writes `~/.pi/agent/models.json`.
+- The proxy binds to `127.0.0.1` only and accepts loopback requests without a gateway token for this POC. Local web management routes and Socket.IO still require the local web token. A stale `x-chatroom-gateway-token` header is ignored and stripped before upstream forwarding.
 - Startup failure records a sanitized error state. It does not stop the daemon, local web UI, direct `opencode-go` path, or agent spawn.
 - Session pins, connection health, cooldowns, and the 100-entry failover ring are volatile for one daemon run.
 

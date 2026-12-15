@@ -46,7 +46,7 @@ All client events are token-gated by the existing Socket.IO handshake and follow
 
 The daemon also owns a separate `node:http` proxy on `127.0.0.1:<ephemeral>` (override with `CHATROOM_AI_GATEWAY_PORT` for proof/tests only). It is not the local web server and does not accept the local web token:
 
-- **Gateway token:** rotate `~/.chatroom/daemon/<machineId>/ai-gateway.token` on each start (file mode `0600`, directory `0700`). Proxy requests must present it in `x-chatroom-gateway-token`; missing or wrong tokens return `401 { error: 'unauthorized' }`.
+- **Authentication:** the proxy port is loopback-only and unauthenticated for the POC. Any local process can call configured gateway models. A stale `x-chatroom-gateway-token` header is ignored and stripped before upstream forwarding. The local web token remains required for local web routes and Socket.IO.
 - **Config:** `~/.chatroom/daemon/<machineId>/ai-gateway/config.json` (file mode `0600`, directory `0700`). Holds connections with raw keys locally and per-model connection precedence. Only masked previews return over Socket.IO.
 - **Provider paths:** `chatroom-local-ai-gateway/<model>` routes through the gateway with precedence, session pinning, cooldowns, and failover. `opencode-go/<model>` stays direct to upstream and is never rewritten to the gateway. While the gateway is not ready, gateway-prefixed entries are hidden from harness listings; a saved gateway selection fails clearly and never falls back to `opencode-go`.
 - **Unconfigured gateway models:** a `chatroom-local-ai-gateway/<model>` request with no enabled connection returns `400` with `error.type = "gateway_unconfigured_model"` naming the model and the AI Gateway app, with zero upstream requests. No pass-through occurs. Wire ids with another provider prefix return `400` `gateway_provider_mismatch`.
@@ -70,7 +70,7 @@ Additional events: `logs.history` accepts `chatroomId`, `role`, and `harness` fi
 
 ## Authentication
 
-Every local web request except static assets and `GET /health` needs the daemon's local web token. The separate AI Gateway proxy port uses its own per-start gateway token described above.
+Every local web request except static assets and `GET /health` needs the daemon's local web token. The separate AI Gateway proxy port is loopback-only and unauthenticated for the POC, as described above.
 
 - **Token file:** `~/.chatroom/daemon/<machineId>/local-web.token` (file mode `0600`, directory
   `0700`). The daemon writes a fresh 32-byte token on every start (atomic write + rename), so a
