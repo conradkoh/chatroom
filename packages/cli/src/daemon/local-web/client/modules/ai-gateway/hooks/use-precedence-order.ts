@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { SocketAck } from '@/api/types';
+import type { PrecedenceSetAck, PrecedenceSetInput } from '../types';
 
 export type PrecedenceFeedback =
   { kind: 'saving' } | { kind: 'saved' } | { kind: 'error'; message: string } | null;
 
 export type PrecedenceFocus = { connectionId: string; preferred: 'up' | 'down' };
 
-type PrecedenceAck = SocketAck<{ model: string; connectionIds: string[] }>;
-
-type SetPrecedence = (input: { model: string; connectionIds: string[] }) => Promise<PrecedenceAck>;
+type SetPrecedence = (input: PrecedenceSetInput) => Promise<PrecedenceSetAck>;
 
 function sameOrder(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index]);
@@ -93,7 +91,7 @@ export function usePrecedenceOrder(input: {
       setFeedback({ kind: 'saving' });
       setDisplayIds(nextIds);
 
-      let ack: PrecedenceAck;
+      let ack: PrecedenceSetAck;
       try {
         ack = await onSetPrecedence({ model, connectionIds: nextIds });
       } catch (error) {

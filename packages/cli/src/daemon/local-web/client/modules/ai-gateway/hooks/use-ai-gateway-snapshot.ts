@@ -2,10 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { fetchAiGatewaySnapshot, subscribeAiGatewayEvents } from '../api';
+import { aiGatewayQueryKeys } from '../query-keys';
 import type { GatewaySnapshot } from '../types';
-
-const SNAPSHOT_QUERY_KEY = ['aiGateway', 'snapshot'] as const;
-const MODELS_QUERY_KEY = ['aiGateway', 'models'] as const;
 
 export function useAiGatewaySnapshot(): {
   snapshot: GatewaySnapshot | undefined;
@@ -17,7 +15,7 @@ export function useAiGatewaySnapshot(): {
 } {
   const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: SNAPSHOT_QUERY_KEY,
+    queryKey: aiGatewayQueryKeys.snapshot,
     queryFn: async () => {
       const ack = await fetchAiGatewaySnapshot();
       if (!ack.ok) throw new Error(ack.error.message);
@@ -30,14 +28,14 @@ export function useAiGatewaySnapshot(): {
     () =>
       subscribeAiGatewayEvents({
         onGatewayStatus: () => {
-          void queryClient.invalidateQueries({ queryKey: SNAPSHOT_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: aiGatewayQueryKeys.snapshot });
         },
         onConfigChanged: () => {
-          void queryClient.invalidateQueries({ queryKey: SNAPSHOT_QUERY_KEY });
-          void queryClient.invalidateQueries({ queryKey: MODELS_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: aiGatewayQueryKeys.snapshot });
+          void queryClient.invalidateQueries({ queryKey: aiGatewayQueryKeys.models });
         },
         onConnectionStatus: (view) => {
-          queryClient.setQueryData<GatewaySnapshot>(SNAPSHOT_QUERY_KEY, (old) => {
+          queryClient.setQueryData<GatewaySnapshot>(aiGatewayQueryKeys.snapshot, (old) => {
             if (!old) return old;
             const exists = old.statuses.some((status) => status.connectionId === view.connectionId);
             return {
@@ -51,7 +49,7 @@ export function useAiGatewaySnapshot(): {
           });
         },
         onFailover: (event) => {
-          queryClient.setQueryData<GatewaySnapshot>(SNAPSHOT_QUERY_KEY, (old) => {
+          queryClient.setQueryData<GatewaySnapshot>(aiGatewayQueryKeys.snapshot, (old) => {
             if (!old) return old;
             return {
               ...old,

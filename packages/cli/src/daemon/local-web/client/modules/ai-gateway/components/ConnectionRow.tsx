@@ -6,11 +6,13 @@ import { ConnectionStatusBadge } from './ConnectionStatusBadge';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 
+export type ConnectionToggleError = { message: string; desiredEnabled?: boolean };
+
 type Props = {
   connection: ConnectionView;
   status: ConnectionStatusView | undefined;
   pending: boolean;
-  error: { message: string; desiredEnabled?: boolean } | undefined;
+  error: ConnectionToggleError | undefined;
   onToggle: (enabled: boolean) => void;
   onRetryToggle: (enabled: boolean) => void;
   onRename: () => void;

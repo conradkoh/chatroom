@@ -1,9 +1,8 @@
 import { Loader2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
-import type { ConnectionView } from '../types';
+import type { ConnectionView, DeleteConnectionAck, DeleteConnectionInput } from '../types';
 
-import type { SocketAck } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -19,7 +18,7 @@ type Props = {
   open: boolean;
   onClose: () => void;
   onDeleted: (connection: ConnectionView) => void;
-  deleteConnection: (input: { id: string }) => Promise<SocketAck<{ deleted: true }>>;
+  deleteConnection: (input: DeleteConnectionInput) => Promise<DeleteConnectionAck>;
 };
 
 export function DeleteConnectionDialog({
@@ -36,7 +35,7 @@ export function DeleteConnectionDialog({
     if (pending) return;
     setPending(true);
     setError(null);
-    let ack: SocketAck<{ deleted: true }>;
+    let ack: DeleteConnectionAck;
     try {
       ack = await deleteConnection({ id: connection.id });
     } catch (cause) {

@@ -1,9 +1,13 @@
 import { AlertCircle } from 'lucide-react';
 
-import type { ConnectionView, ModelRoutingView } from '../types';
+import type {
+  ConnectionView,
+  ModelRoutingView,
+  PrecedenceSetAck,
+  PrecedenceSetInput,
+} from '../types';
 import { ModelPrecedenceCard } from './ModelPrecedenceCard';
 
-import type { SocketAck } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -20,10 +24,7 @@ type Props = {
   onFilterChange: (value: string) => void;
   connections: ConnectionView[];
   connectionsById: Map<string, ConnectionView>;
-  onSetPrecedence: (input: {
-    model: string;
-    connectionIds: string[];
-  }) => Promise<SocketAck<{ model: string; connectionIds: string[] }>>;
+  onSetPrecedence: (input: PrecedenceSetInput) => Promise<PrecedenceSetAck>;
 };
 
 export function ModelPrecedencePanel({

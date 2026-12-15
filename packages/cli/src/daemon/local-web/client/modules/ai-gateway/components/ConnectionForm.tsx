@@ -2,9 +2,14 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { readFieldError } from '../api';
-import type { ConnectionView } from '../types';
+import type {
+  ConnectionAck,
+  ConnectionView,
+  CreateConnectionInput,
+  RenameConnectionInput,
+  ReplaceConnectionKeyInput,
+} from '../types';
 
-import type { SocketAck } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -17,17 +22,10 @@ import {
 import { Input } from '@/components/ui/input';
 
 type CommonProps = {
-  open: true;
   connections: ConnectionView[];
-  createConnection: (input: {
-    label: string;
-    apiKey: string;
-  }) => Promise<SocketAck<ConnectionView>>;
-  renameConnection: (input: { id: string; label: string }) => Promise<SocketAck<ConnectionView>>;
-  replaceConnectionKey: (input: {
-    id: string;
-    apiKey: string;
-  }) => Promise<SocketAck<ConnectionView>>;
+  createConnection: (input: CreateConnectionInput) => Promise<ConnectionAck>;
+  renameConnection: (input: RenameConnectionInput) => Promise<ConnectionAck>;
+  replaceConnectionKey: (input: ReplaceConnectionKeyInput) => Promise<ConnectionAck>;
   onClose: () => void;
   onSaved: (connection: ConnectionView, announcement: string) => void;
 };
@@ -116,7 +114,7 @@ export function ConnectionForm(props: Props) {
     }
 
     setPending(true);
-    let ack: SocketAck<ConnectionView>;
+    let ack: ConnectionAck;
     try {
       if (props.mode === 'add') {
         ack = await createConnection({ label: trimmedLabel, apiKey: trimmedKey });
@@ -194,7 +192,7 @@ export function ConnectionForm(props: Props) {
 
   return (
     <Dialog
-      open={props.open}
+      open
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !pending) close();
       }}

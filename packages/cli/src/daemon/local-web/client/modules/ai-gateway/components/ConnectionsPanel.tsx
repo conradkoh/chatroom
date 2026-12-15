@@ -1,19 +1,17 @@
 import { useCallback, useState } from 'react';
 
-import type { ConnectionStatusView, ConnectionView } from '../types';
-import { ConnectionRow } from './ConnectionRow';
-
-import type { SocketAck } from '@/api/types';
-
-type ToggleError = { message: string; desiredEnabled?: boolean };
+import type {
+  ConnectionAck,
+  ConnectionStatusView,
+  ConnectionView,
+  SetConnectionEnabledInput,
+} from '../types';
+import { ConnectionRow, type ConnectionToggleError } from './ConnectionRow';
 
 type Props = {
   connections: ConnectionView[];
   statuses: ConnectionStatusView[];
-  setConnectionEnabled: (input: {
-    id: string;
-    enabled: boolean;
-  }) => Promise<SocketAck<ConnectionView>>;
+  setConnectionEnabled: (input: SetConnectionEnabledInput) => Promise<ConnectionAck>;
   onToggled: (connection: ConnectionView, nextEnabled: boolean, ok: boolean) => void;
   onRename: (connection: ConnectionView) => void;
   onReplaceKey: (connection: ConnectionView) => void;
@@ -30,7 +28,7 @@ export function ConnectionsPanel({
   onDelete,
 }: Props) {
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
-  const [actionErrors, setActionErrors] = useState<Map<string, ToggleError>>(new Map());
+  const [actionErrors, setActionErrors] = useState<Map<string, ConnectionToggleError>>(new Map());
 
   const toggle = useCallback(
     async (connection: ConnectionView, nextEnabled: boolean) => {
@@ -47,7 +45,7 @@ export function ConnectionsPanel({
         return next;
       });
 
-      let ack: SocketAck<ConnectionView>;
+      let ack: ConnectionAck;
       try {
         ack = await setConnectionEnabled({ id, enabled: nextEnabled });
       } catch (error) {

@@ -82,7 +82,6 @@ export function AiGatewayPage() {
   };
 
   const commonFormProps = {
-    open: true as const,
     connections,
     createConnection: mutations.createConnection,
     renameConnection: mutations.renameConnection,

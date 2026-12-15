@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRef } from 'react';
 
 import { fetchAiGatewayModels } from '../api';
+import { aiGatewayQueryKeys } from '../query-keys';
 import type { ModelRoutingView } from '../types';
 
 export function useAiGatewayModels(enabled: boolean): {
@@ -14,7 +15,7 @@ export function useAiGatewayModels(enabled: boolean): {
   refetch: () => void;
 } {
   const query = useQuery({
-    queryKey: ['aiGateway', 'models'],
+    queryKey: aiGatewayQueryKeys.models,
     queryFn: async () => {
       const ack = await fetchAiGatewayModels();
       if (!ack.ok) throw new Error(ack.error.message);

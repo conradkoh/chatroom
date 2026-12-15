@@ -4,12 +4,8 @@ import { useMemo } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { usePrecedenceOrder } from '../hooks/use-precedence-order';
-import type { ConnectionView } from '../types';
+import type { ConnectionView, PrecedenceSetAck, PrecedenceSetInput } from '../types';
 import { PrecedenceListEditor } from './PrecedenceListEditor';
-
-import type { SocketAck } from '@/api/types';
-
-type PrecedenceAck = SocketAck<{ model: string; connectionIds: string[] }>;
 
 const model = 'deepseek-v4.1-flash';
 
@@ -44,7 +40,7 @@ function Harness({
   connectionIds?: string[];
   connections?: ConnectionView[];
   availableConnections?: ConnectionView[];
-  onSetPrecedence: (input: { model: string; connectionIds: string[] }) => Promise<PrecedenceAck>;
+  onSetPrecedence: (input: PrecedenceSetInput) => Promise<PrecedenceSetAck>;
 }) {
   const connectionsById = useMemo(
     () => new Map(connections.map((connection) => [connection.id, connection])),
@@ -159,7 +155,7 @@ describe('PrecedenceListEditor', () => {
   });
 
   it('moves with keyboard immediately, shows pending, announces, restores focus, and saves', async () => {
-    const pending = deferred<PrecedenceAck>();
+    const pending = deferred<PrecedenceSetAck>();
     const onSetPrecedence = vi.fn().mockReturnValue(pending.promise);
     render(<Harness onSetPrecedence={onSetPrecedence} />);
 
@@ -318,7 +314,7 @@ describe('PrecedenceListEditor', () => {
   });
 
   it('removes a row immediately and rolls back on failure', async () => {
-    const pending = deferred<PrecedenceAck>();
+    const pending = deferred<PrecedenceSetAck>();
     const onSetPrecedence = vi.fn().mockReturnValue(pending.promise);
     render(<Harness onSetPrecedence={onSetPrecedence} />);
 

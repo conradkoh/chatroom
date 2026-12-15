@@ -1,20 +1,20 @@
 import { useMemo } from 'react';
 
 import { usePrecedenceOrder } from '../hooks/use-precedence-order';
-import type { ConnectionView, ModelRoutingView } from '../types';
+import type {
+  ConnectionView,
+  ModelRoutingView,
+  PrecedenceSetAck,
+  PrecedenceSetInput,
+} from '../types';
 import { PrecedenceAddConnectionPopover } from './PrecedenceAddConnectionPopover';
 import { PrecedenceFeedbackStrip, PrecedenceListEditor } from './PrecedenceListEditor';
-
-import type { SocketAck } from '@/api/types';
 
 type Props = {
   model: ModelRoutingView;
   connections: ConnectionView[];
   connectionsById: Map<string, ConnectionView>;
-  onSetPrecedence: (input: {
-    model: string;
-    connectionIds: string[];
-  }) => Promise<SocketAck<{ model: string; connectionIds: string[] }>>;
+  onSetPrecedence: (input: PrecedenceSetInput) => Promise<PrecedenceSetAck>;
 };
 
 export function ModelPrecedenceCard({
