@@ -14,7 +14,7 @@ import type { CLIAgentServiceDeps } from '../../infrastructure/local/harness/ser
 import { fetchOpencodeRawModelCatalog } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import { AiGatewayConfigStore, removeConnectionFromDraft } from '../config/file-store.js';
-import { aiGatewayConfigPath, aiGatewayPiModelsPath, aiGatewayTokenPath } from '../config/paths.js';
+import { aiGatewayConfigPath, aiGatewayPiModelsPath } from '../config/paths.js';
 import { resolveAiGatewayPort } from '../config/port.js';
 import {
   assertValidApiKey,
@@ -31,7 +31,6 @@ import type {
   StoredConfig,
   StoredConnection,
 } from '../config/schema.js';
-import { rotateAiGatewayToken } from '../config/token.js';
 import { AiGatewayError } from '../errors.js';
 import { loadPiGatewayModelDefinitions, writePiGatewayModels } from '../harness/pi-routing.js';
 import type { PiGatewayModelDefinition } from '../harness/pi-routing.js';
@@ -89,10 +88,8 @@ function errorMessageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function sanitizeStartError(error: unknown, token?: string): string {
-  let message = errorMessageOf(error).trim() || 'AI Gateway failed to start';
-  if (token) message = message.split(token).join('[redacted]');
-  return message;
+function sanitizeStartError(error: unknown): string {
+  return errorMessageOf(error).trim() || 'AI Gateway failed to start';
 }
 
 function gatewayStatusKey(status: GatewayStatusView): string {
@@ -109,7 +106,6 @@ const defaultCatalogDeps: Pick<CLIAgentServiceDeps, 'spawn' | 'kill'> = {
 export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRuntime {
   const homeDir = options.homeDir ?? homedir();
   const configPath = aiGatewayConfigPath(options.machineId, homeDir);
-  const tokenPath = aiGatewayTokenPath(options.machineId, homeDir);
   const piModelsPath = aiGatewayPiModelsPath(options.machineId, homeDir);
   const userPiModelsPath = options.userPiModelsPath ?? join(homeDir, '.pi', 'agent', 'models.json');
   const log = options.log ?? ((line: string) => console.log(line));
@@ -120,7 +116,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
 
   let status: GatewayStatusView = { state: 'stopped' };
   let proxyHandle: ProxyServerHandle | undefined;
-  let token: string | undefined;
+  let activeRouting: HarnessGatewayRouting | undefined;
   let startPromise: Promise<void> | undefined;
   let stopPromise: Promise<void> | undefined;
   let catalogPromise: Promise<CatalogResult> | undefined;
@@ -147,14 +143,15 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
   }
 
   function getRouting(): HarnessGatewayRouting | undefined {
-    if (status.state !== 'ready' || !token || !proxyHandle) return undefined;
-    return { baseUrl: `http://127.0.0.1:${proxyHandle.port}`, token };
+    if (status.state !== 'ready' || !proxyHandle) return undefined;
+    return { baseUrl: `http://127.0.0.1:${proxyHandle.port}` };
   }
 
-  function clearActiveRoutingIfMatches(clearedToken: string | undefined): void {
-    if (!clearedToken) return;
-    const active = getActiveAiGatewayRouting();
-    if (active?.token === clearedToken) {
+  function clearActiveRoutingIfOwned(): void {
+    if (!activeRouting) return;
+    const clearedBaseUrl = activeRouting.baseUrl;
+    activeRouting = undefined;
+    if (getActiveAiGatewayRouting()?.baseUrl === clearedBaseUrl) {
       setActiveAiGatewayRouting(undefined);
     }
   }
@@ -164,16 +161,13 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     if (startPromise) return startPromise;
     startPromise = (async () => {
       let pendingProxy: ProxyServerHandle | undefined;
-      let rotatedToken: string | undefined;
       try {
         await store.load();
         await loadCatalog();
-        rotatedToken = await rotateAiGatewayToken(tokenPath);
         const port = resolveAiGatewayPort(options.port);
         const upstream = new NodeHttpUpstream(options.upstreamBaseUrl ?? DEFAULT_UPSTREAM_BASE_URL);
         state.reset();
         pendingProxy = await createAiGatewayProxyServer({
-          token: rotatedToken,
           upstream,
           getConfig: () => store.getSnapshot(),
           state,
@@ -183,7 +177,6 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
         });
         const routing: HarnessGatewayRouting = {
           baseUrl: `http://127.0.0.1:${pendingProxy.port}`,
-          token: rotatedToken,
         };
         const loadGatewayModels =
           options.loadPiGatewayModelDefinitions ?? loadPiGatewayModelDefinitions;
@@ -197,15 +190,15 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
           routing,
           gatewayModels,
         });
-        token = rotatedToken;
         proxyHandle = pendingProxy;
+        activeRouting = routing;
         setStatus({ state: 'ready', port: pendingProxy.port });
       } catch (error) {
         if (pendingProxy) {
           await pendingProxy.stop().catch(() => undefined);
         }
-        const message = sanitizeStartError(error, rotatedToken);
-        token = undefined;
+        const message = sanitizeStartError(error);
+        activeRouting = undefined;
         proxyHandle = undefined;
         log(`[ai-gateway] start failed: ${message}`);
         setStatus({ state: 'error', message });
@@ -229,10 +222,8 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
           log(`[ai-gateway] stop failed: ${sanitizeStartError(error)}`);
         });
       }
-      const clearedToken = token;
-      token = undefined;
       state.reset();
-      clearActiveRoutingIfMatches(clearedToken);
+      clearActiveRoutingIfOwned();
       setStatus({ state: 'stopped' });
     })();
     try {

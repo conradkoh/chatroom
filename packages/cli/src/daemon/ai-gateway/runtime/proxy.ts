@@ -5,7 +5,6 @@ import type { Socket } from 'node:net';
 import { classifyGatewayResponse } from './classify-failure.js';
 import { MAX_COOLDOWN_MS, parseCooldownHint } from './cooldown.js';
 import {
-  getHeaderValue,
   hopByHopHeaderNames,
   parseProxyRequest,
   resolveProxyRoute,
@@ -16,7 +15,6 @@ import { connectionStatusEquals } from './routing-state.js';
 import type { AiGatewayRoutingState, RoutingCandidates } from './routing-state.js';
 import type { NodeHttpUpstream, UpstreamResponse } from './upstream.js';
 import type { StoredConfig, StoredConnection } from '../config/schema.js';
-import { tokensEqual } from '../config/token.js';
 import type {
   AiGatewayPushEvent,
   ConnectionStatusView,
@@ -25,7 +23,6 @@ import type {
 } from '../types.js';
 
 export interface ProxyDeps {
-  token: string;
   upstream: NodeHttpUpstream;
   getConfig: () => StoredConfig;
   state: AiGatewayRoutingState;
@@ -592,11 +589,6 @@ async function handleProxyRequest(
   deps: ProxyDeps,
   signal: AbortSignal
 ): Promise<void> {
-  if (!tokensEqual(getHeaderValue(req.headers, 'x-chatroom-gateway-token'), deps.token)) {
-    req.resume();
-    sendJson(res, 401, { error: 'unauthorized' });
-    return;
-  }
   if ((req.method ?? '').toUpperCase() !== 'POST') {
     req.resume();
     sendJson(res, 404, { error: 'not_found' });

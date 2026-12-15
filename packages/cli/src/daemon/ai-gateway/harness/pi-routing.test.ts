@@ -14,7 +14,7 @@ import {
 import { importBundledPiSdk } from '../../infrastructure/local/harness/services/pi-sdk/pi-sdk-package.js';
 import { setActiveAiGatewayRouting } from '../runtime/active-routing.js';
 
-const ROUTING = { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token-pi' };
+const ROUTING = { baseUrl: 'http://127.0.0.1:4567' };
 
 const GATEWAY_MODELS: PiGatewayModelDefinition[] = [
   {
@@ -60,12 +60,12 @@ describe('buildPiGatewayProvider', () => {
     expect(buildPiGatewayProvider([], ROUTING)).toBeUndefined();
   });
 
-  it('sets the gateway base URL, dummy key, token header, compat, and copied definitions', () => {
-    expect(buildPiGatewayProvider(GATEWAY_MODELS, ROUTING)).toEqual({
+  it('sets the gateway base URL, dummy key, compat, and copied definitions without headers', () => {
+    const provider = buildPiGatewayProvider(GATEWAY_MODELS, ROUTING);
+    expect(provider).toEqual({
       name: 'Chatroom Local AI Gateway',
       baseUrl: ROUTING.baseUrl,
       apiKey: 'chatroom-local-ai-gateway',
-      headers: { 'x-chatroom-gateway-token': ROUTING.token },
       compat: {
         sendSessionAffinityHeaders: true,
         sessionAffinityFormat: 'openai',
@@ -73,6 +73,7 @@ describe('buildPiGatewayProvider', () => {
       },
       models: GATEWAY_MODELS,
     });
+    expect(provider).not.toHaveProperty('headers');
   });
 });
 
@@ -131,7 +132,6 @@ describe('writePiGatewayModels', () => {
       name: 'Chatroom Local AI Gateway',
       baseUrl: ROUTING.baseUrl,
       apiKey: 'chatroom-local-ai-gateway',
-      headers: { 'x-chatroom-gateway-token': ROUTING.token },
       compat: {
         sendSessionAffinityHeaders: true,
         sessionAffinityFormat: 'openai',
@@ -158,7 +158,6 @@ describe('writePiGatewayModels', () => {
         name: 'Chatroom Local AI Gateway',
         baseUrl: ROUTING.baseUrl,
         apiKey: 'chatroom-local-ai-gateway',
-        headers: { 'x-chatroom-gateway-token': ROUTING.token },
         compat: {
           sendSessionAffinityHeaders: true,
           sessionAffinityFormat: 'openai',
@@ -167,6 +166,7 @@ describe('writePiGatewayModels', () => {
         models: GATEWAY_MODELS,
       },
     });
+    expect(written.providers['chatroom-local-ai-gateway']).not.toHaveProperty('headers');
   });
 
   it('rejects empty gateway definitions and leaves user config and target untouched', async () => {
@@ -284,10 +284,10 @@ describe('real Pi ModelRuntime with gateway models file', () => {
     expect(runtime.getModels('chatroom-local-ai-gateway').length).toBe(definitions.length);
     expect(runtime.getProvider('chatroom-local-ai-gateway')?.baseUrl).toBe(ROUTING.baseUrl);
     if (!gateway) throw new Error('gateway model missing');
-    const auth = await runtime.getAuth(gateway);
-    expect(auth?.auth.headers).toMatchObject({
-      'x-chatroom-gateway-token': ROUTING.token,
-    });
+    const written = JSON.parse(await fs.readFile(targetPath, 'utf8')) as {
+      providers: Record<string, Record<string, unknown>>;
+    };
+    expect(written.providers['chatroom-local-ai-gateway']).not.toHaveProperty('headers');
 
     const available = await runtime.getAvailable();
     expect(

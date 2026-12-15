@@ -183,7 +183,7 @@ describe('PiSdkHarness', () => {
 
   it('allows a gateway model when routing is ready', async () => {
     stubPiSession();
-    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
+    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
     const harness = await createHarness();
     await harness.newSession({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' });
     expect(mockCreateAgentSession).toHaveBeenCalledWith(

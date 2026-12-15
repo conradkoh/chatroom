@@ -68,7 +68,6 @@ function postProxy(
   port: number,
   path: string,
   options: {
-    token?: string | undefined;
     headers?: Record<string, string>;
     body?: string | Buffer;
   } = {}
@@ -83,7 +82,6 @@ function postProxy(
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          ...(options.token !== undefined ? { 'x-chatroom-gateway-token': options.token } : {}),
           ...options.headers,
           'content-length': String(body.length),
         },
@@ -113,7 +111,6 @@ interface SetupResult {
   fixture: FixtureServer;
   runtime: AiGatewayRuntime;
   port: number;
-  token: string;
   logs: string[];
   events: AiGatewayPushEvent[];
   cleanup(): Promise<void>;
@@ -153,13 +150,11 @@ async function setup(handler: FixtureHandler): Promise<SetupResult> {
   await runtime.start();
   const status = runtime.getStatus();
   if (status.state !== 'ready') throw new Error('gateway did not start');
-  const routing = runtime.getRouting();
-  if (!routing) throw new Error('gateway routing missing');
+  if (!runtime.getRouting()) throw new Error('gateway routing missing');
   const setupResult: SetupResult = {
     fixture,
     runtime,
     port: status.port,
-    token: routing.token,
     logs,
     events,
     async cleanup() {
@@ -180,39 +175,50 @@ afterEach(async () => {
 });
 
 describe('AI Gateway proxy', () => {
-  it('rejects missing or wrong gateway tokens with 401 unauthorized', async () => {
-    const { fixture, port, token } = await setup((_req, res) => {
+  it('accepts requests without a gateway token and strips a stale token header before upstream', async () => {
+    const { runtime, fixture, port } = await setup((_req, res) => {
       res.writeHead(200);
       res.end('ok');
     });
+    const connection = await runtime.createConnection({
+      label: 'Primary',
+      apiKey: 'key-primary-open',
+    });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [connection.id],
+    });
 
-    const missing = await postProxy(port, '/v1/chat/completions', {
+    const withoutToken = await postProxy(port, '/v1/chat/completions', {
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
-    expect(missing.status).toBe(401);
-    expect(jsonBody(missing.body)).toEqual({ error: 'unauthorized' });
+    expect(withoutToken.status).toBe(200);
+    expect(fixture.requests).toHaveLength(1);
+    expect(fixture.requests[0]?.headers.authorization).toBe('Bearer key-primary-open');
+    expect(fixture.requests[0]?.headers['x-chatroom-gateway-token']).toBeUndefined();
 
-    const wrong = await postProxy(port, '/v1/chat/completions', {
-      token: `${token}-wrong`,
+    const staleToken = 'stale-gateway-token-value';
+    const withStaleToken = await postProxy(port, '/v1/chat/completions', {
+      headers: { 'x-chatroom-gateway-token': staleToken },
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
-    expect(wrong.status).toBe(401);
-    expect(jsonBody(wrong.body)).toEqual({ error: 'unauthorized' });
-    expect(fixture.requests).toHaveLength(0);
+    expect(withStaleToken.status).toBe(200);
+    expect(fixture.requests).toHaveLength(2);
+    expect(fixture.requests[1]?.headers.authorization).toBe('Bearer key-primary-open');
+    expect(fixture.requests[1]?.headers['x-chatroom-gateway-token']).toBeUndefined();
   });
 
   it('rejects unknown paths, non-POST methods, and missing models', async () => {
-    const { port, token, fixture } = await setup((_req, res) => {
+    const { port, fixture } = await setup((_req, res) => {
       res.writeHead(200);
       res.end('ok');
     });
 
-    const unknown = await postProxy(port, '/v1/unknown', { token, body: '{}' });
+    const unknown = await postProxy(port, '/v1/unknown', { body: '{}' });
     expect(unknown.status).toBe(404);
     expect(jsonBody(unknown.body)).toEqual({ error: 'not_found' });
 
     const missingModel = await postProxy(port, '/v1/chat/completions', {
-      token,
       body: JSON.stringify({ messages: [] }),
     });
     expect(missingModel.status).toBe(400);
@@ -228,7 +234,6 @@ describe('AI Gateway proxy', () => {
           port,
           path: '/v1/chat/completions',
           method: 'GET',
-          headers: { 'x-chatroom-gateway-token': token },
         },
         (res) => {
           res.resume();
@@ -241,7 +246,6 @@ describe('AI Gateway proxy', () => {
     expect(getResult).toBe(404);
 
     const traversal = await postProxy(port, '/models/../../../../escape:generateContent', {
-      token,
       body: '{"contents":[]}',
     });
     expect(traversal.status).toBe(404);
@@ -251,7 +255,7 @@ describe('AI Gateway proxy', () => {
 
   it('pins a session, fails over on 429, stays on the new connection, and applies precedence edits to new sessions only', async () => {
     let aCalls = 0;
-    const { runtime, fixture, port, token, logs, events } = await setup((req, res) => {
+    const { runtime, fixture, port, logs, events } = await setup((req, res) => {
       if (req.method === 'GET' && req.url === '/v1/usage') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(
@@ -288,7 +292,6 @@ describe('AI Gateway proxy', () => {
       '{"model":"chatroom-local-ai-gateway/deepseek-v4.1-flash",   "messages":[{"role":"user","content":"hi"}]}';
     const request = (session: string) =>
       postProxy(port, '/v1/chat/completions', {
-        token,
         headers: { 'x-opencode-session': session, 'user-agent': 'OpenCode/2.5.1' },
         body: rawBody,
       });
@@ -355,7 +358,7 @@ describe('AI Gateway proxy', () => {
     expect(sessionThree.headers['x-fixture-connection']).toBe('B');
 
     const combinedLogs = logs.join('\n');
-    for (const secret of ['key-A-aaaaaaaa', 'key-B-bbbbbb', token, 'messages']) {
+    for (const secret of ['key-A-aaaaaaaa', 'key-B-bbbbbb', 'messages']) {
       expect(combinedLogs).not.toContain(secret);
     }
     expect(JSON.stringify(runtime.getSnapshot())).not.toContain('key-A-aaaaaaaa');
@@ -363,7 +366,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('streams SSE bytes and response headers unchanged', async () => {
-    const { runtime, fixture, port, token } = await setup(async (_req, res) => {
+    const { runtime, fixture, port } = await setup(async (_req, res) => {
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache',
@@ -394,7 +397,6 @@ describe('AI Gateway proxy', () => {
     });
 
     const response = await postProxy(port, '/openai/v1/chat/completions', {
-      token,
       body: JSON.stringify({ model: 'deepseek-v4.1-flash', stream: true }),
     });
     const expected = [
@@ -414,7 +416,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('forwards all four protocol dialects with query strings and auth replacement', async () => {
-    const { runtime, fixture, port, token } = await setup((_req, res) => {
+    const { runtime, fixture, port } = await setup((_req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end('{"ok":true}');
     });
@@ -456,7 +458,6 @@ describe('AI Gateway proxy', () => {
 
     for (const entry of requests) {
       const response = await postProxy(port, entry.path, {
-        token,
         headers: { 'x-api-key': 'caller-should-be-replaced' },
         body: entry.body,
       });
@@ -478,7 +479,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('returns 400 gateway_unconfigured_model with zero upstream requests for unconfigured or disabled models', async () => {
-    const { runtime, fixture, port, token } = await setup((_req, res) => {
+    const { runtime, fixture, port } = await setup((_req, res) => {
       res.writeHead(200, {
         'content-type': 'application/json',
         'x-fixture-auth': 'connection',
@@ -495,7 +496,6 @@ describe('AI Gateway proxy', () => {
     });
 
     const unconfigured = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { authorization: 'Bearer caller-key' },
       body: JSON.stringify({ model: 'other-model', messages: [] }),
     });
@@ -511,7 +511,6 @@ describe('AI Gateway proxy', () => {
     expect(fixture.requests).toHaveLength(0);
 
     const prefixedUnconfigured = await postProxy(port, '/v1/chat/completions', {
-      token,
       body: JSON.stringify({
         model: 'chatroom-local-ai-gateway/other-model',
         messages: [],
@@ -525,7 +524,6 @@ describe('AI Gateway proxy', () => {
 
     await runtime.setConnectionEnabled({ id: connection.id, enabled: false });
     const disabled = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { authorization: 'Bearer caller-key' },
       body: JSON.stringify({
         model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
@@ -545,7 +543,6 @@ describe('AI Gateway proxy', () => {
 
     await runtime.setConnectionEnabled({ id: connection.id, enabled: true });
     const configured = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { authorization: 'Bearer caller-key' },
       body: JSON.stringify({
         model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
@@ -559,7 +556,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('rejects opencode-go and other provider-prefixed wire model ids with 400 gateway_provider_mismatch and zero upstream requests', async () => {
-    const { runtime, fixture, port, token } = await setup((_req, res) => {
+    const { runtime, fixture, port } = await setup((_req, res) => {
       res.writeHead(200);
       res.end('{"ok":true}');
     });
@@ -580,7 +577,6 @@ describe('AI Gateway proxy', () => {
     };
     for (const model of ['opencode-go/deepseek-v4.1-flash', 'openai/gpt-4o']) {
       const response = await postProxy(port, '/v1/chat/completions', {
-        token,
         body: JSON.stringify({ model, messages: [] }),
       });
       expect(response.status).toBe(400);
@@ -590,7 +586,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('passes non-connection client errors through without failover, health changes, or pin movement', async () => {
-    const { runtime, fixture, port, token } = await setup((req, res) => {
+    const { runtime, fixture, port } = await setup((req, res) => {
       if (req.headers.authorization === 'Bearer key-A-client-error') {
         res.writeHead(400, {
           'content-type': 'application/json',
@@ -610,7 +606,6 @@ describe('AI Gateway proxy', () => {
     });
 
     const response = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { 'x-opencode-session': 'session-client-error' },
       body: JSON.stringify({ model: 'deepseek-v4.1-flash', messages: [] }),
     });
@@ -629,7 +624,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('honors retry-after cooldown hints and skips cooling connections for later requests', async () => {
-    const { runtime, fixture, port, token, events } = await setup((req, res) => {
+    const { runtime, fixture, port, events } = await setup((req, res) => {
       if (req.headers.authorization === 'Bearer key-A-cooling') {
         res.writeHead(429, {
           'content-type': 'application/json',
@@ -649,7 +644,6 @@ describe('AI Gateway proxy', () => {
     });
 
     const first = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { 'x-opencode-session': 's1' },
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
@@ -665,7 +659,6 @@ describe('AI Gateway proxy', () => {
     ).toBe(true);
 
     const second = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { 'x-opencode-session': 's2' },
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
@@ -679,7 +672,7 @@ describe('AI Gateway proxy', () => {
 
   it('resolves a cooldown from the usage probe when a rate-limit response has no hint', async () => {
     const resetsAt = new Date(Date.now() + 120_000).toISOString();
-    const { runtime, fixture, port, token } = await setup((req, res) => {
+    const { runtime, fixture, port } = await setup((req, res) => {
       if (req.method === 'GET' && req.url === '/v1/usage') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(
@@ -708,7 +701,6 @@ describe('AI Gateway proxy', () => {
     });
 
     const first = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { 'x-opencode-session': 'usage-session' },
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
@@ -720,7 +712,6 @@ describe('AI Gateway proxy', () => {
     expect(statusA?.cooldownUntil).toBeDefined();
 
     const second = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { 'x-opencode-session': 'usage-session-2' },
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
@@ -733,7 +724,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('returns a structured 503 naming the model and attempted connections when all fail', async () => {
-    const { runtime, fixture, port, token, logs } = await setup((req, res) => {
+    const { runtime, fixture, port, logs } = await setup((req, res) => {
       if (req.headers.authorization === 'Bearer key-A-allfail') {
         res.writeHead(429, {
           'content-type': 'application/json',
@@ -753,7 +744,6 @@ describe('AI Gateway proxy', () => {
     });
 
     const response = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { 'x-opencode-session': 'session-fail' },
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
@@ -785,12 +775,10 @@ describe('AI Gateway proxy', () => {
     expect(serialized).not.toContain('key-A-allfail');
     expect(serialized).not.toContain('key-B-allfail');
     expect(serialized).not.toContain('secret-body');
-    expect(serialized).not.toContain(token);
     expect(fixture.requests).toHaveLength(2);
 
     // A second request skips cooling A, retries only B, and reports A's cooldown state.
     const second = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { 'x-opencode-session': 'session-fail-2' },
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
@@ -804,19 +792,13 @@ describe('AI Gateway proxy', () => {
     expect(fixture.requests[2]?.headers.authorization).toBe('Bearer key-B-allfail');
 
     const combinedLogs = logs.join('\n');
-    for (const forbidden of [
-      'key-A-allfail',
-      'key-B-allfail',
-      token,
-      'secret-body',
-      'session-fail',
-    ]) {
+    for (const forbidden of ['key-A-allfail', 'key-B-allfail', 'secret-body', 'session-fail']) {
       expect(combinedLogs).not.toContain(forbidden);
     }
   });
 
   it('returns 503 immediately when every enabled connection is cooling down', async () => {
-    const { runtime, fixture, port, token } = await setup((_req, res) => {
+    const { runtime, fixture, port } = await setup((_req, res) => {
       res.writeHead(429, {
         'content-type': 'application/json',
         'retry-after-ms': '60000',
@@ -831,14 +813,12 @@ describe('AI Gateway proxy', () => {
     });
 
     const first = await postProxy(port, '/v1/chat/completions', {
-      token,
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
     expect(first.status).toBe(503);
     expect(fixture.requests).toHaveLength(2);
 
     const second = await postProxy(port, '/v1/chat/completions', {
-      token,
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
     expect(second.status).toBe(503);
@@ -854,7 +834,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('refuses request bodies above 32 MiB with 413', async () => {
-    const { port, token, fixture } = await setup((_req, res) => {
+    const { port, fixture } = await setup((_req, res) => {
       res.writeHead(200);
       res.end('ok');
     });
@@ -872,7 +852,6 @@ describe('AI Gateway proxy', () => {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            'x-chatroom-gateway-token': token,
             'content-length': String(32 * 1024 * 1024 + 1),
           },
         },
@@ -895,7 +874,7 @@ describe('AI Gateway proxy', () => {
     const upstreamClosed = new Promise<void>((resolve) => {
       onClosed = resolve;
     });
-    const { runtime, port, token, logs } = await setup((_req, res) => {
+    const { runtime, port, logs } = await setup((_req, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write('data: first\n\n');
       res.on('close', () => onClosed?.());
@@ -915,7 +894,6 @@ describe('AI Gateway proxy', () => {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            'x-chatroom-gateway-token': token,
           },
         },
         (res) => {
@@ -946,7 +924,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('serves concurrent sessions pinned to different connections independently', async () => {
-    const { runtime, fixture, port, token } = await setup((req, res) => {
+    const { runtime, fixture, port } = await setup((req, res) => {
       const which = req.headers.authorization === 'Bearer key-A-concurrent' ? 'A' : 'B';
       res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': which });
       res.end('{"ok":true}');
@@ -959,7 +937,6 @@ describe('AI Gateway proxy', () => {
     });
     const request = (session: string) =>
       postProxy(port, '/v1/chat/completions', {
-        token,
         headers: { 'x-opencode-session': session },
         body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
       });
@@ -1001,7 +978,7 @@ describe('AI Gateway proxy', () => {
 
   it('moves a session pin when the pinned connection cools down', async () => {
     let aCalls = 0;
-    const { runtime, fixture, port, token } = await setup((req, res) => {
+    const { runtime, fixture, port } = await setup((req, res) => {
       if (req.headers.authorization === 'Bearer key-A-pin-move') {
         aCalls += 1;
         if (aCalls === 2) {
@@ -1022,7 +999,6 @@ describe('AI Gateway proxy', () => {
     });
     const request = () =>
       postProxy(port, '/v1/chat/completions', {
-        token,
         headers: { 'x-opencode-session': 'session-pin-move' },
         body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
       });
@@ -1059,7 +1035,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('invalidates session pins after disable, delete, and precedence removal', async () => {
-    const { runtime, port, token } = await setup((req, res) => {
+    const { runtime, port } = await setup((req, res) => {
       const auth = req.headers.authorization;
       const which =
         auth === 'Bearer key-A-pin-invalidate'
@@ -1079,7 +1055,6 @@ describe('AI Gateway proxy', () => {
     });
     const request = (session: string) =>
       postProxy(port, '/v1/chat/completions', {
-        token,
         headers: { 'x-opencode-session': session },
         body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
       });
@@ -1117,7 +1092,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('fails over to the next connection on a network transport failure', async () => {
-    const { runtime, fixture, port, token, events } = await setup((req, res) => {
+    const { runtime, fixture, port, events } = await setup((req, res) => {
       if (req.headers.authorization === 'Bearer key-A-network') {
         res.destroy();
         return;
@@ -1133,7 +1108,6 @@ describe('AI Gateway proxy', () => {
     });
 
     const response = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { 'x-opencode-session': 'session-network' },
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
@@ -1159,7 +1133,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('fails over on 401 auth and 5xx overload responses through the proxy', async () => {
-    const { runtime, fixture, port, token } = await setup((req, res) => {
+    const { runtime, fixture, port } = await setup((req, res) => {
       const auth = req.headers.authorization;
       if (auth === 'Bearer key-A-status') {
         res.writeHead(401, { 'content-type': 'application/json' });
@@ -1183,7 +1157,6 @@ describe('AI Gateway proxy', () => {
     });
 
     const response = await postProxy(port, '/v1/chat/completions', {
-      token,
       headers: { 'x-opencode-session': 'session-status' },
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
@@ -1221,7 +1194,7 @@ describe('AI Gateway proxy', () => {
   });
 
   it('refuses a streamed body above 32 MiB without content-length with 413', async () => {
-    const { port, token, fixture } = await setup((_req, res) => {
+    const { port, fixture } = await setup((_req, res) => {
       res.writeHead(200);
       res.end('ok');
     });
@@ -1239,7 +1212,6 @@ describe('AI Gateway proxy', () => {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            'x-chatroom-gateway-token': token,
             'transfer-encoding': 'chunked',
           },
         },
@@ -1275,7 +1247,7 @@ describe('AI Gateway proxy', () => {
     const usageStarted = new Promise<void>((resolve) => {
       resolveUsageStarted = resolve;
     });
-    const { runtime, fixture, port, token } = await setup((req, res) => {
+    const { runtime, fixture, port } = await setup((req, res) => {
       if (req.method === 'GET' && req.url === '/v1/usage') {
         resolveUsageStarted();
         return;
@@ -1303,7 +1275,6 @@ describe('AI Gateway proxy', () => {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-chatroom-gateway-token': token,
         },
       },
       (res) => {

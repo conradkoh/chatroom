@@ -38,6 +38,7 @@ const DROPPED_REQUEST_HEADERS = new Set<string>([
   ...HOP_BY_HOP_HEADERS,
   'host',
   'content-length',
+  // Legacy gateway token from older builds; ignored for auth and never forwarded.
   'x-chatroom-gateway-token',
 ]);
 

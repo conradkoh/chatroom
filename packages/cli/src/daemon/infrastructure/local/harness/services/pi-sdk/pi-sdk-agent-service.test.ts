@@ -172,7 +172,7 @@ describe('PiSdkAgentService', () => {
   });
 
   it('allows a gateway model to spawn when routing is ready', async () => {
-    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
+    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
     mockModelRuntimeCreate.mockResolvedValue(
       makeModelRuntime([
         {

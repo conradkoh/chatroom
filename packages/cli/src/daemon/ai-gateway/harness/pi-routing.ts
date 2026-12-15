@@ -90,7 +90,6 @@ export function buildPiGatewayProvider(
     name: 'Chatroom Local AI Gateway',
     baseUrl: routing.baseUrl,
     apiKey: 'chatroom-local-ai-gateway',
-    headers: { 'x-chatroom-gateway-token': routing.token },
     compat: {
       sendSessionAffinityHeaders: true,
       sessionAffinityFormat: 'openai',

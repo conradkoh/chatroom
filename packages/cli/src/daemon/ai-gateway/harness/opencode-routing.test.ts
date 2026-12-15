@@ -8,7 +8,7 @@ import {
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import { setActiveAiGatewayRouting } from '../runtime/active-routing.js';
 
-const ROUTING = { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token-abc' };
+const ROUTING = { baseUrl: 'http://127.0.0.1:4567' };
 
 const MODELS: OpencodeProviderModel[] = [
   {
@@ -38,7 +38,6 @@ const EXPECTED_GATEWAY_PROVIDER = {
   name: 'Chatroom Local AI Gateway',
   package: '@opencode/ai/providers/openai-compatible',
   settings: { baseURL: ROUTING.baseUrl },
-  headers: { 'x-chatroom-gateway-token': ROUTING.token },
   models: {
     'deepseek-v4.1-flash': {
       name: 'DeepSeek V4.1 Flash',
@@ -65,8 +64,10 @@ describe('buildOpenCodeGatewayProvider', () => {
     expect(buildOpenCodeGatewayProvider([], ROUTING)).toBeUndefined();
   });
 
-  it('copies model definitions, strips baseURL from model settings, and applies gateway base/header', () => {
-    expect(buildOpenCodeGatewayProvider(MODELS, ROUTING)).toEqual(EXPECTED_GATEWAY_PROVIDER);
+  it('copies model definitions, strips baseURL from model settings, and omits gateway headers', () => {
+    const provider = buildOpenCodeGatewayProvider(MODELS, ROUTING);
+    expect(provider).toEqual(EXPECTED_GATEWAY_PROVIDER);
+    expect(provider).not.toHaveProperty('headers');
   });
 });
 
@@ -156,7 +157,7 @@ describe('applyActiveOpencodeGatewayEnv', () => {
       };
       expect(config.providers['chatroom-local-ai-gateway']).toEqual(EXPECTED_GATEWAY_PROVIDER);
       expect(config.providers['opencode-go']).toBeUndefined();
-      expect(routed.OPENCODE_CONFIG_CONTENT).toContain(ROUTING.token);
+      expect(routed.OPENCODE_CONFIG_CONTENT).not.toContain('x-chatroom-gateway-token');
     } finally {
       setActiveAiGatewayRouting(undefined);
     }

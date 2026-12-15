@@ -287,9 +287,7 @@ describe('OpenCodeSdkAgentService', () => {
 
     it('returns direct and gateway providers while routing is ready', async () => {
       vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
-      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'token' }, undefined, [
-        rawModel,
-      ]);
+      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [rawModel]);
       try {
         const service = new OpenCodeSdkAgentService(createMockDeps());
         expect(await service.listModels()).toEqual([
@@ -305,9 +303,7 @@ describe('OpenCodeSdkAgentService', () => {
 
     it('keeps cached gateway models when the raw catalog fetch returns empty', async () => {
       vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([]);
-      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'token' }, undefined, [
-        rawModel,
-      ]);
+      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [rawModel]);
       try {
         const service = new OpenCodeSdkAgentService(createMockDeps());
         expect(await service.listModels()).toEqual([
@@ -321,7 +317,7 @@ describe('OpenCodeSdkAgentService', () => {
 
     it('omits gateway models when active routing has no OpenCode catalog', async () => {
       vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
-      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'token' });
+      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
       try {
         const service = new OpenCodeSdkAgentService(createMockDeps());
         expect(await service.listModels()).toEqual([
@@ -671,7 +667,7 @@ describe('OpenCodeSdkAgentService', () => {
     });
 
     it('refuses a saved gateway model when the OpenCode gateway catalog is absent', async () => {
-      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
+      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
       const deps = createMockDeps({ spawn: vi.fn() });
       const service = new OpenCodeSdkAgentService(deps);
 

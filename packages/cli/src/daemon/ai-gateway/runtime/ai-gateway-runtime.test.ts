@@ -14,12 +14,7 @@ import {
 import { createAiGateway } from './ai-gateway-runtime.js';
 import type { AiGatewayRuntime } from './ai-gateway-runtime.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
-import {
-  aiGatewayConfigPath,
-  aiGatewayDir,
-  aiGatewayPiModelsPath,
-  aiGatewayTokenPath,
-} from '../config/paths.js';
+import { aiGatewayConfigPath, aiGatewayDir, aiGatewayPiModelsPath } from '../config/paths.js';
 import type { AiGatewayPushEvent } from '../types.js';
 
 const RAW_DEEPSEEK: OpencodeProviderModel = {
@@ -81,7 +76,7 @@ function trackRuntime(runtime: AiGatewayRuntime): AiGatewayRuntime {
 }
 
 describe('createAiGateway lifecycle', () => {
-  it('starts on loopback, writes token and Pi models files with user-only permissions, and stops cleanly', async () => {
+  it('starts on loopback, writes the Pi models file with user-only permissions, and stops cleanly', async () => {
     const home = await tempHome();
     const fixture = await startFixture();
     const runtime = trackRuntime(
@@ -107,16 +102,12 @@ describe('createAiGateway lifecycle', () => {
     if (status.state !== 'ready') return;
     expect(status.port).toBeGreaterThan(0);
     const routing = runtime.getRouting();
-    expect(routing).toEqual({
-      baseUrl: `http://127.0.0.1:${status.port}`,
-      token: expect.any(String),
-    });
+    expect(routing).toEqual({ baseUrl: `http://127.0.0.1:${status.port}` });
     expect(events.some((event) => event.name === 'aiGateway.gatewayStatus')).toBe(true);
 
-    const tokenPath = aiGatewayTokenPath('machine-life', home);
-    expect((await fs.stat(tokenPath)).mode & 0o777).toBe(0o600);
+    const tokenPath = join(home, '.chatroom', 'daemon', 'machine-life', 'ai-gateway.token');
+    await expect(fs.access(tokenPath)).rejects.toThrow();
     expect((await fs.stat(aiGatewayDir('machine-life', home))).mode & 0o777).toBe(0o700);
-    expect((await fs.readFile(tokenPath, 'utf8')).trim()).toBe(routing?.token);
 
     const piModelsPath = aiGatewayPiModelsPath('machine-life', home);
     expect(runtime.getPiModelsPath()).toBe(piModelsPath);
@@ -137,7 +128,7 @@ describe('createAiGateway lifecycle', () => {
     const gatewayProvider = piModels.providers['chatroom-local-ai-gateway'];
     expect(gatewayProvider?.baseUrl).toBe(routing?.baseUrl);
     expect(gatewayProvider?.apiKey).toBe('chatroom-local-ai-gateway');
-    expect(gatewayProvider?.headers?.['x-chatroom-gateway-token']).toBe(routing?.token);
+    expect(gatewayProvider).not.toHaveProperty('headers');
     expect(gatewayProvider?.compat).toEqual({
       sendSessionAffinityHeaders: true,
       sessionAffinityFormat: 'openai',
@@ -149,7 +140,6 @@ describe('createAiGateway lifecycle', () => {
     await runtime.start();
     expect(runtime.getRouting()).toEqual(routing);
 
-    const firstToken = routing?.token;
     setActiveAiGatewayRouting(
       runtime.getRouting(),
       runtime.getPiModelsPath(),
@@ -175,12 +165,10 @@ describe('createAiGateway lifecycle', () => {
     });
     expect(portClosed).toBe(true);
 
-    // A restart rotates the token while preserving config.
+    // A restart preserves config and writes no token file.
     await runtime.start();
-    const restarted = runtime.getRouting();
-    expect(restarted?.token).toBeDefined();
-    expect(restarted?.token).not.toBe(firstToken);
-    expect((await fs.stat(tokenPath)).mode & 0o777).toBe(0o600);
+    expect(runtime.getRouting()).toEqual({ baseUrl: expect.any(String) });
+    await expect(fs.access(tokenPath)).rejects.toThrow();
   });
 
   it('records a sanitized error state and rejects when the bind fails', async () => {
@@ -551,8 +539,6 @@ describe('createAiGateway models, snapshot, and mutations', () => {
     });
     const status = runtime.getStatus();
     if (status.state !== 'ready') throw new Error('not ready');
-    const routing = runtime.getRouting();
-    if (!routing) throw new Error('no routing');
     const { request } = await import('node:http');
     await new Promise<void>((resolve, reject) => {
       const req = request(
@@ -563,7 +549,6 @@ describe('createAiGateway models, snapshot, and mutations', () => {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            'x-chatroom-gateway-token': routing.token,
           },
         },
         (res) => {

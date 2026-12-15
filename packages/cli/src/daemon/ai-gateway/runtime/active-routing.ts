@@ -23,7 +23,7 @@ export function setActiveAiGatewayRouting(
     return;
   }
   active = {
-    routing: { baseUrl: routing.baseUrl, token: routing.token },
+    routing: { baseUrl: routing.baseUrl },
     ...(piModelsPath ? { piModelsPath } : {}),
     opencodeModels: [...opencodeModels],
   };
@@ -31,7 +31,7 @@ export function setActiveAiGatewayRouting(
 
 export function getActiveAiGatewayRouting(): HarnessGatewayRouting | undefined {
   if (!active) return undefined;
-  return { baseUrl: active.routing.baseUrl, token: active.routing.token };
+  return { baseUrl: active.routing.baseUrl };
 }
 
 export function getActiveAiGatewayPiModelsPath(): string | undefined {

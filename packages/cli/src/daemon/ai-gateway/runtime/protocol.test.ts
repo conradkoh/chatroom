@@ -292,7 +292,7 @@ describe('sanitizeUpstreamRequestHeaders', () => {
     connection: 'keep-alive, x-custom-hop',
     'keep-alive': 'timeout=5',
     'x-custom-hop': 'drop-me',
-    'x-chatroom-gateway-token': 'gateway-token',
+    'x-chatroom-gateway-token': 'legacy-gateway-token',
     authorization: 'Bearer caller-key',
     'x-api-key': 'caller-anthropic',
     'x-goog-api-key': 'caller-google',
@@ -305,7 +305,7 @@ describe('sanitizeUpstreamRequestHeaders', () => {
     'prompt-cache-header': 'keep',
   };
 
-  it('replaces all credential headers with the selected connection key and strips gateway-only headers', () => {
+  it('replaces all credential headers with the selected connection key and strips the legacy gateway token header', () => {
     const sanitized = sanitizeUpstreamRequestHeaders(headers, 'stored-key');
     expect(sanitized).toEqual({
       authorization: 'Bearer stored-key',

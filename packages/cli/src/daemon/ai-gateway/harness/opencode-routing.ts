@@ -69,7 +69,6 @@ export function buildOpenCodeGatewayProvider(
     name: 'Chatroom Local AI Gateway',
     package: '@opencode/ai/providers/openai-compatible',
     settings: { baseURL: routing.baseUrl },
-    headers: { 'x-chatroom-gateway-token': routing.token },
     models: modelEntries,
   };
 }

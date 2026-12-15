@@ -167,7 +167,6 @@ describe('startDaemon', () => {
     aiGatewayStop.mockResolvedValue(undefined);
     aiGatewayGetRouting.mockReturnValue({
       baseUrl: 'http://127.0.0.1:49999',
-      token: 'gateway-token',
     });
     aiGatewayGetPiModelsPath.mockReturnValue('/tmp/machine-1/ai-gateway/pi-models.json');
     aiGatewayGetOpencodeModels.mockReturnValue([
@@ -330,7 +329,7 @@ describe('startDaemon', () => {
     expect(createAiGateway).toHaveBeenCalledWith({ machineId: 'machine-1' });
     expect(aiGatewayStart).toHaveBeenCalledOnce();
     expect(setActiveAiGatewayRouting).toHaveBeenCalledWith(
-      { baseUrl: 'http://127.0.0.1:49999', token: 'gateway-token' },
+      { baseUrl: 'http://127.0.0.1:49999' },
       '/tmp/machine-1/ai-gateway/pi-models.json',
       [
         {

@@ -4,7 +4,7 @@ import { assertGatewayModelSelection } from './selection.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import { setActiveAiGatewayRouting } from '../runtime/active-routing.js';
 
-const ROUTING = { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' };
+const ROUTING = { baseUrl: 'http://127.0.0.1:4567' };
 const RAW_MODEL: OpencodeProviderModel = {
   id: 'deepseek-v4.1-flash',
   modelID: 'deepseek-v4.1-flash',
