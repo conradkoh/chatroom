@@ -22,7 +22,10 @@ import {
   importBundledPiSdk,
 } from './pi-sdk-package.js';
 import { PiSdkStreamAdapter, type PiSessionEvent } from './pi-sdk-stream-adapter.js';
-import { getActivePiModelRuntimeOptions } from '../../../../../ai-gateway/index.js';
+import {
+  assertGatewayModelSelection,
+  getActivePiModelRuntimeOptions,
+} from '../../../../../ai-gateway/index.js';
 import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
@@ -622,6 +625,7 @@ export class PiSdkAgentService extends BaseCLIAgentService {
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
     const deferInitialTurn = options.deferInitialTurn ?? false;
     const model = requireHarnessModel(options.model, 'pi-sdk spawn');
+    assertGatewayModelSelection(model, 'pi-sdk');
     return this.spawnOnHost({ options, model, deferInitialTurn });
   }
 

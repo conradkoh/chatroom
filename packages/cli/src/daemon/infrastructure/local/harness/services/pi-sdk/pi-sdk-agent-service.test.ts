@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events';
 
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PiSdkAgentService } from './pi-sdk-agent-service.js';
+import { setActiveAiGatewayRouting } from '../../../../../ai-gateway/index.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
 import type { TurnCompletionResult } from '../turn-completion.js';
 
@@ -92,6 +93,10 @@ describe('PiSdkAgentService', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
+  afterEach(() => {
+    setActiveAiGatewayRouting(undefined);
+  });
+
   it('listModels expands thinking levels per model from the model runtime', async () => {
     mockModelRuntimeCreate.mockResolvedValue(makeModelRuntime([DEEPSEEK_V41_FLASH, BIG_PICKLE]));
     const service = new PiSdkAgentService();
@@ -137,6 +142,70 @@ describe('PiSdkAgentService', () => {
     const runtime = await mockModelRuntimeCreate.mock.results[0]?.value;
     expect(mockCreateAgentSession).toHaveBeenCalledWith(
       expect.objectContaining({ modelRuntime: runtime })
+    );
+  });
+
+  it('refuses a saved gateway model before spawning when routing is absent', async () => {
+    setActiveAiGatewayRouting(undefined);
+    const spawnFn = vi.fn().mockReturnValue(makeFakeChild());
+    const service = new PiSdkAgentService({
+      execSync: vi.fn(),
+      spawn: spawnFn,
+      kill: vi.fn(),
+    });
+
+    await expect(
+      service.spawn({
+        workingDir: '/tmp',
+        systemPrompt: 'sys',
+        prompt: createSpawnPrompt('hello'),
+        model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+        context: { machineId: 'm', chatroomId: 'c', role: 'builder' },
+        resolvedConvexUrl: 'http://localhost:3210',
+      })
+    ).rejects.toThrow(
+      'AI Gateway is unavailable, so model chatroom-local-ai-gateway/deepseek-v4.1-flash cannot run. Start the AI Gateway in the daemon and try again.'
+    );
+    expect(spawnFn).not.toHaveBeenCalled();
+    expect(mockModelRuntimeCreate).not.toHaveBeenCalled();
+    expect(mockCreateAgentSession).not.toHaveBeenCalled();
+  });
+
+  it('allows a gateway model to spawn when routing is ready', async () => {
+    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
+    mockModelRuntimeCreate.mockResolvedValue(
+      makeModelRuntime([
+        {
+          provider: 'chatroom-local-ai-gateway',
+          id: 'deepseek-v4.1-flash',
+          reasoning: false,
+        },
+      ])
+    );
+    const spawnFn = vi.fn().mockReturnValue(makeFakeChild());
+    const service = new PiSdkAgentService({
+      execSync: vi.fn(),
+      spawn: spawnFn,
+      kill: vi.fn(),
+    });
+
+    await service.spawn({
+      workingDir: '/tmp',
+      systemPrompt: 'sys',
+      prompt: createSpawnPrompt('hello'),
+      model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+      context: { machineId: 'm', chatroomId: 'c', role: 'builder' },
+      resolvedConvexUrl: 'http://localhost:3210',
+    });
+
+    expect(spawnFn).toHaveBeenCalled();
+    expect(mockCreateAgentSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: expect.objectContaining({
+          provider: 'chatroom-local-ai-gateway',
+          id: 'deepseek-v4.1-flash',
+        }),
+      })
     );
   });
 
@@ -301,6 +370,10 @@ describe('pi-sdk system prompt and delivery observation', () => {
     mockModelRuntimeCreate.mockReset();
     mockModelRuntimeCreate.mockResolvedValue(makeModelRuntime([BIG_PICKLE]));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    setActiveAiGatewayRouting(undefined);
   });
 
   it('observes the host system override and the full transport prompt of the accepted turn', async () => {

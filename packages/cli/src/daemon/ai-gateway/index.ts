@@ -8,5 +8,7 @@ export {
   withOpencodeGatewayEnv,
 } from './harness/opencode-routing.js';
 export { getActivePiModelRuntimeOptions } from './harness/pi-routing.js';
+export { assertGatewayModelSelection } from './harness/selection.js';
+export type { GatewayHarness } from './harness/selection.js';
 export { toGatewayModelId, toPrecedenceModelId } from './runtime/model-catalog.js';
 export { getActiveAiGatewayRouting, setActiveAiGatewayRouting } from './runtime/active-routing.js';

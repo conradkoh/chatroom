@@ -1,6 +1,7 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PiSdkHarness, startPiSdkHarness } from './index.js';
+import { setActiveAiGatewayRouting } from '../../../../../ai-gateway/index.js';
 import { importBundledPiSdk } from '../../services/pi-sdk/pi-sdk-package.js';
 
 const mockCreateAgentSession = vi.fn();
@@ -34,7 +35,8 @@ vi.mock('../../services/pi-sdk/pi-sdk-package.js', () => ({
         getAvailable: mockGetAvailable,
         getModels: vi.fn(() => [{ provider: 'opencode', id: 'big-pickle' }]),
         getModel: vi.fn((provider: string, modelId: string) =>
-          provider === 'opencode' && modelId === 'big-pickle'
+          (provider === 'opencode' && modelId === 'big-pickle') ||
+          (provider === 'chatroom-local-ai-gateway' && modelId === 'deepseek-v4.1-flash')
             ? { provider, id: modelId }
             : undefined
         ),
@@ -81,6 +83,10 @@ describe('PiSdkHarness', () => {
     mockGetAvailable.mockResolvedValue([BIG_PICKLE]);
     mockSessionManagerCreate.mockReturnValue({});
     mockSessionManagerOpen.mockReturnValue({});
+  });
+
+  afterEach(() => {
+    setActiveAiGatewayRouting(undefined);
   });
 
   it('lists a single primary builder agent', async () => {
@@ -159,6 +165,53 @@ describe('PiSdkHarness', () => {
         thinkingLevel: 'xhigh',
       })
     );
+    await harness.close();
+  });
+
+  it('refuses a gateway model before session creation when routing is absent', async () => {
+    stubPiSession();
+    setActiveAiGatewayRouting(undefined);
+    const harness = await createHarness();
+    await expect(
+      harness.newSession({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' })
+    ).rejects.toThrow(
+      'AI Gateway is unavailable, so model chatroom-local-ai-gateway/deepseek-v4.1-flash cannot run. Start the AI Gateway in the daemon and try again.'
+    );
+    expect(mockCreateAgentSession).not.toHaveBeenCalled();
+    await harness.close();
+  });
+
+  it('allows a gateway model when routing is ready', async () => {
+    stubPiSession();
+    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
+    const harness = await createHarness();
+    await harness.newSession({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' });
+    expect(mockCreateAgentSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: expect.objectContaining({
+          provider: 'chatroom-local-ai-gateway',
+          id: 'deepseek-v4.1-flash',
+        }),
+      })
+    );
+    await harness.close();
+  });
+
+  it('resumeSession rejects a gateway model when routing is absent', async () => {
+    stubPiSession('resumed-session');
+    mockSessionManagerList.mockResolvedValue([
+      { id: 'sess-1', path: '/tmp/sess.jsonl', name: 'test' },
+    ]);
+    setActiveAiGatewayRouting(undefined);
+    const harness = await createHarness();
+    await expect(
+      harness.resumeSession('sess-1' as never, {
+        model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+      })
+    ).rejects.toThrow(
+      'AI Gateway is unavailable, so model chatroom-local-ai-gateway/deepseek-v4.1-flash cannot run. Start the AI Gateway in the daemon and try again.'
+    );
+    expect(mockCreateAgentSession).not.toHaveBeenCalled();
     await harness.close();
   });
 

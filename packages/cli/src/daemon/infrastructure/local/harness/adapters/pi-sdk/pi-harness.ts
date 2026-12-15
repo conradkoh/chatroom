@@ -5,7 +5,10 @@
 import type { AgentSession, ModelRuntime } from '@earendil-works/pi-coding-agent';
 
 import { PiSdkSession } from './pi-session.js';
-import { getActivePiModelRuntimeOptions } from '../../../../../ai-gateway/index.js';
+import {
+  assertGatewayModelSelection,
+  getActivePiModelRuntimeOptions,
+} from '../../../../../ai-gateway/index.js';
 import type {
   BoundHarness,
   BoundHarnessFactory,
@@ -189,6 +192,7 @@ export class PiSdkHarness implements BoundHarness {
     model?: string | undefined;
     requireModel: boolean;
   }): Promise<AgentSession> {
+    if (args.model) assertGatewayModelSelection(args.model, 'pi-sdk');
     const { createAgentSession, DefaultResourceLoader, getAgentDir } = await loadSdk();
 
     const parsed = args.model ? parsePiSpawnModel(args.model) : undefined;

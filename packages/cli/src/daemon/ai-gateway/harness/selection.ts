@@ -1,0 +1,27 @@
+import {
+  getActiveAiGatewayOpencodeModels,
+  getActiveAiGatewayRouting,
+} from '../runtime/active-routing.js';
+import { GATEWAY_PROVIDER_ID } from '../types.js';
+
+export type GatewayHarness = 'opencode-sdk' | 'pi-sdk';
+
+/**
+ * Refuse a saved gateway model selection before spawn or session creation when
+ * the gateway is not ready or the OpenCode catalog is unavailable. Never falls
+ * back to the direct provider.
+ */
+export function assertGatewayModelSelection(model: string, harness: GatewayHarness): void {
+  const selection = model.trim();
+  if (!selection.startsWith(`${GATEWAY_PROVIDER_ID}/`)) return;
+  if (!getActiveAiGatewayRouting()) {
+    throw new Error(
+      `AI Gateway is unavailable, so model ${selection} cannot run. Start the AI Gateway in the daemon and try again.`
+    );
+  }
+  if (harness === 'opencode-sdk' && getActiveAiGatewayOpencodeModels().length === 0) {
+    throw new Error(
+      `AI Gateway model catalog is unavailable, so model ${selection} cannot run. Retry when OpenCode is available.`
+    );
+  }
+}

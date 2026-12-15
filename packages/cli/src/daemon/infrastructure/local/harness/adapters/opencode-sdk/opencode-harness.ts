@@ -31,7 +31,10 @@ import { Effect, Fiber } from 'effect';
 
 import { OpencodeSdkSession } from './opencode-session.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
-import { applyActiveOpencodeGatewayEnv } from '../../../../../ai-gateway/index.js';
+import {
+  applyActiveOpencodeGatewayEnv,
+  assertGatewayModelSelection,
+} from '../../../../../ai-gateway/index.js';
 import type {
   BoundHarness,
   ModelInfo,
@@ -175,6 +178,7 @@ export class OpencodeSdkHarness implements BoundHarness {
   async newSession(config: NewSessionConfig): Promise<DirectHarnessSession> {
     if (this.closed) throw new Error('Harness is closed');
     requireHarnessModel(config.model, 'opencode-sdk newSession');
+    assertGatewayModelSelection(config.model, 'opencode-sdk');
 
     const created = await this.client.session.create({
       ...(config.title ? { title: config.title } : {}),
@@ -209,9 +213,10 @@ export class OpencodeSdkHarness implements BoundHarness {
   /** Resume an existing session by its session ID. */
   async resumeSession(
     sessionId: OpenCodeSessionId,
-    _options?: ResumeHarnessSessionOptions
+    options?: ResumeHarnessSessionOptions
   ): Promise<DirectHarnessSession> {
     if (this.closed) throw new Error('Harness is closed');
+    if (options?.model) assertGatewayModelSelection(options.model, 'opencode-sdk');
 
     // Verify the session still exists
     let sessionTitle = '';

@@ -57,6 +57,7 @@ import { StderrLineBuffer } from './stderr-line-buffer.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
 import {
   applyActiveOpencodeGatewayEnv,
+  assertGatewayModelSelection,
   getActiveAiGatewayRouting,
 } from '../../../../../ai-gateway/index.js';
 import {
@@ -673,6 +674,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
     const { prompt, systemPrompt, context } = options;
     const model = requireHarnessModel(options.model, 'opencode-sdk spawn');
+    assertGatewayModelSelection(model, 'opencode-sdk');
     const deferInitialTurn = options.deferInitialTurn ?? false;
     // Whitespace-only overlays are treated as absent (mirrors the V1 composer).
     const roleSystem = systemPrompt.trim().length > 0 ? systemPrompt : undefined;
