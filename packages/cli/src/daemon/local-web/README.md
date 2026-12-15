@@ -31,6 +31,8 @@ Localhost-only web UI embedded in the daemon process — **primary sink for full
 - The proxy binds to its own **`127.0.0.1` ephemeral port** and accepts loopback requests without a gateway token for the POC; management UI and Socket.IO still use the local web token.
 - Management events use the existing local web token gate and Socket.IO handshake; see [`server/README.md`](server/README.md) for the event list and file permissions.
 - The local web server receives the gateway runtime through its deps; the `aiGateway.*` Socket.IO events are available to the client for snapshots and push updates.
+- In the local-web shell, `Cmd+Shift+P` on macOS and `Ctrl+Shift+P` elsewhere switches to the AI Gateway app (`?tab=ai-gateway`) from any local-web view. The webapp command palette shortcut is separate and unchanged.
+- The AI Gateway page shows the `AI Gateway is off` empty state while zero connections are saved, enables live when the first connection is saved, returns to the disabled state live when the last connection is deleted, and hides traffic in loading, error, stopped, and disabled states. Enabled pages show current-daemon-run counters and a bounded 100-entry newest-first traffic list with metadata-only fields; see [`server/README.md`](server/README.md) and [`../ai-gateway/README.md`](../ai-gateway/README.md) for the traffic contract and redaction limits.
 
 ## Security
 
