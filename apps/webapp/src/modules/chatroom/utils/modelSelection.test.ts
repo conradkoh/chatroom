@@ -360,6 +360,42 @@ describe('selectModel', () => {
         })
       ).toBe('opencode-go/deepseek-v4.1-flash');
     });
+
+    it('keeps a visible machine config model above an unavailable gateway team config', () => {
+      expect(
+        selectModel({
+          selectedHarness: 'opencode-sdk',
+          availableModels: ['opencode-go/deepseek-v4.1-flash'],
+          visibleModels: ['opencode-go/deepseek-v4.1-flash'],
+          machineConfigModel: 'opencode-go/deepseek-v4.1-flash',
+          teamConfigModel: gatewayModel,
+        })
+      ).toBe('opencode-go/deepseek-v4.1-flash');
+    });
+
+    it('keeps a visible team config model above an unavailable gateway preference', () => {
+      expect(
+        selectModel({
+          selectedHarness: 'opencode-sdk',
+          availableModels: ['opencode-go/deepseek-v4.1-flash'],
+          visibleModels: ['opencode-go/deepseek-v4.1-flash'],
+          teamConfigModel: 'opencode-go/deepseek-v4.1-flash',
+          preferenceModel: gatewayModel,
+        })
+      ).toBe('opencode-go/deepseek-v4.1-flash');
+    });
+
+    it('keeps an unavailable gateway machine config when the team config is direct', () => {
+      expect(
+        selectModel({
+          selectedHarness: 'opencode-sdk',
+          availableModels: ['opencode-go/deepseek-v4.1-flash'],
+          visibleModels: ['opencode-go/deepseek-v4.1-flash'],
+          machineConfigModel: gatewayModel,
+          teamConfigModel: 'opencode-go/deepseek-v4.1-flash',
+        })
+      ).toBe(gatewayModel);
+    });
   });
 
   describe('priority ordering', () => {

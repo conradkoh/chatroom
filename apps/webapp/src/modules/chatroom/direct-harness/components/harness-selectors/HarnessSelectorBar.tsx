@@ -15,7 +15,7 @@ import {
 } from '../../../components/model-selection';
 import type { UseMachineModelFilterResult } from '../../../components/model-selection';
 import type { ModelGroup } from '../../../components/model-selection/types';
-import { isGatewayProviderAvailable, isLocalGatewayModel } from '../../../utils/modelProviders';
+import { isLocalGatewayModel } from '../../../utils/modelProviders';
 import type { HarnessOption, UseHarnessConfigResult } from '../../hooks/useHarnessConfig';
 
 export interface HarnessSelectorBarProps {
@@ -55,7 +55,7 @@ export function HarnessSelectorBar({
   );
 
   const selectedUnavailable =
-    isLocalGatewayModel(selectedModel) && !isGatewayProviderAvailable(providers);
+    isLocalGatewayModel(selectedModel) && getHarnessModelLabel(providers, selectedModel) === null;
 
   const getTriggerLabel = useCallback(
     (_groups: ModelGroup[], val: string) => {

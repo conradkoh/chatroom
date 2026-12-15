@@ -16,10 +16,6 @@ export function isLocalGatewayModel(value: string | null | undefined): boolean {
   );
 }
 
-export function isGatewayProviderAvailable(providers: readonly { providerID: string }[]): boolean {
-  return providers.some((provider) => provider.providerID === LOCAL_GATEWAY_PROVIDER_ID);
-}
-
 export function getGatewayUnavailableMessage(model: string): string {
   return `AI Gateway is unavailable for ${model}. Start the gateway in the daemon or choose an opencode-go model.`;
 }

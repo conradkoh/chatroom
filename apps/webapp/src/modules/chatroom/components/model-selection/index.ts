@@ -39,6 +39,5 @@ export {
   LOCAL_GATEWAY_PROVIDER_ID,
   getProviderPathLabel,
   getGatewayUnavailableMessage,
-  isGatewayProviderAvailable,
   isLocalGatewayModel,
 } from '../../utils/modelProviders';

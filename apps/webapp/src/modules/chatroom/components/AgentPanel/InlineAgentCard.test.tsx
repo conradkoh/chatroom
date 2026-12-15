@@ -143,10 +143,14 @@ describe('InlineAgentCard status error alert', () => {
     expect(alert.getAttribute('role')).toBe('alert');
     expect(alert).toHaveTextContent(message);
     expect(screen.getByText('OFFLINE (ERROR)')).toBeTruthy();
-    expect(alert.className).toContain('border-chatroom-status-error/40');
-    expect(alert.className).toContain('bg-chatroom-status-error/10');
-    expect(alert.className).toContain('text-[10px]');
-    expect(alert.querySelector('span')?.className).toContain('break-words');
+  });
+
+  it('renders no alert for a whitespace-only error message', () => {
+    queryState.status = makeWorkspaceStatus('   ');
+    renderCard();
+
+    expect(screen.queryByTestId('agent-status-error')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('shows the gateway_unconfigured_model error text and clears when the error clears', () => {

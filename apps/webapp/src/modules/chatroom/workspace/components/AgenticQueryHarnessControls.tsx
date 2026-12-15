@@ -15,10 +15,7 @@ import type { ModelGroup } from '@/modules/chatroom/components/model-selection/t
 import { HarnessHarnessSelect } from '@/modules/chatroom/direct-harness/components/harness-selectors/HarnessHarnessSelect';
 import type { ProviderOption } from '@/modules/chatroom/direct-harness/components/harness-selectors/types';
 import type { HarnessOption } from '@/modules/chatroom/direct-harness/hooks/useHarnessConfig';
-import {
-  isGatewayProviderAvailable,
-  isLocalGatewayModel,
-} from '@/modules/chatroom/utils/modelProviders';
+import { isLocalGatewayModel } from '@/modules/chatroom/utils/modelProviders';
 
 export interface AgenticQueryHarnessControlsProps {
   harnesses: HarnessOption[];
@@ -51,7 +48,7 @@ export function AgenticQueryHarnessControls({
   );
 
   const selectedUnavailable =
-    isLocalGatewayModel(selectedModel) && !isGatewayProviderAvailable(providers);
+    isLocalGatewayModel(selectedModel) && getHarnessModelLabel(providers, selectedModel) === null;
 
   const getTriggerLabel = useCallback(
     (_groups: ModelGroup[], val: string) => {
