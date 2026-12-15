@@ -79,7 +79,7 @@ export function ModelSelect({
           <AlertCircle
             size={12}
             className="text-chatroom-status-warning shrink-0"
-            aria-label="Selected model is unavailable — start the AI Gateway or choose another model"
+            aria-label="Selected model is unavailable — check the AI Gateway or choose another model"
           />
         ) : null}
         <ChevronDown size={PICKER_TRIGGER_CHEVRON_SIZE} className={pickerTriggerChevronClassName} />

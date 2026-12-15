@@ -17,5 +17,5 @@ export function isLocalGatewayModel(value: string | null | undefined): boolean {
 }
 
 export function getGatewayUnavailableMessage(model: string): string {
-  return `AI Gateway is unavailable for ${model}. Start the gateway in the daemon or choose an opencode-go model.`;
+  return `AI Gateway is not available for ${model}. Open the AI Gateway app to check its status, or choose an opencode-go model.`;
 }

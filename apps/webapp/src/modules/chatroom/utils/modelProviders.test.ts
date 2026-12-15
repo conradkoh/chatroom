@@ -37,7 +37,7 @@ describe('isLocalGatewayModel', () => {
 describe('getGatewayUnavailableMessage', () => {
   it('names the model and both recovery paths', () => {
     expect(getGatewayUnavailableMessage('chatroom-local-ai-gateway/gpt-5-mini')).toBe(
-      'AI Gateway is unavailable for chatroom-local-ai-gateway/gpt-5-mini. Start the gateway in the daemon or choose an opencode-go model.'
+      'AI Gateway is not available for chatroom-local-ai-gateway/gpt-5-mini. Open the AI Gateway app to check its status, or choose an opencode-go model.'
     );
   });
 });

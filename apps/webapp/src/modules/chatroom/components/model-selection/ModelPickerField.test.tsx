@@ -27,7 +27,7 @@ Object.defineProperty(window, 'matchMedia', {
 });
 
 const UNAVAILABLE_LABEL =
-  'Selected model is unavailable — start the AI Gateway or choose another model';
+  'Selected model is unavailable — check the AI Gateway or choose another model';
 
 function openPicker() {
   fireEvent.click(screen.getByTitle('Select model'));

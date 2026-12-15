@@ -25,7 +25,7 @@ export function ModelPickerMeta({
         <AlertCircle
           size={10}
           className="text-chatroom-status-warning flex-shrink-0"
-          aria-label="Selected model is unavailable — start the AI Gateway or choose another model"
+          aria-label="Selected model is unavailable — check the AI Gateway or choose another model"
         />
       ) : isSelectedModelHidden ? (
         <AlertCircle

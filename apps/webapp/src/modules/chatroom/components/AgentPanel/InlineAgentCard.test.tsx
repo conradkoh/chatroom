@@ -163,6 +163,18 @@ describe('InlineAgentCard status error alert', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('shows the disabled gateway daemon error in the alert', () => {
+    const message =
+      'AI Gateway is disabled because no connection is configured. Add a connection in the AI Gateway app to run model chatroom-local-ai-gateway/deepseek-v4.1-flash.';
+    queryState.status = makeWorkspaceStatus(message);
+    renderCard();
+
+    const alert = screen.getByTestId('agent-status-error');
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(screen.getByText('OFFLINE (ERROR)')).toBeTruthy();
+  });
+
   it('shows the gateway_unconfigured_model error text and clears when the error clears', () => {
     const message =
       'AI Gateway model deepseek-v4.1-flash has no enabled connection. Add a connection in the AI Gateway app to route this model.';
