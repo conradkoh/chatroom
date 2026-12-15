@@ -61,6 +61,24 @@ export function getSocket(): Socket {
   return socket;
 }
 
+export async function emitWithAck<T>(event: string, payload?: unknown): Promise<T> {
+  const s = getSocket();
+  await ensureConnected(s);
+  if (payload === undefined) {
+    return s.emitWithAck(event) as Promise<T>;
+  }
+  return s.emitWithAck(event, payload) as Promise<T>;
+}
+
+export function subscribeEvent<T>(event: string, listener: (data: T) => void): () => void {
+  const s = getSocket();
+  s.connect();
+  s.on(event, listener);
+  return () => {
+    s.off(event, listener);
+  };
+}
+
 export async function fetchHealth(): Promise<HealthGetAck> {
   const s = getSocket();
   await ensureConnected(s);
