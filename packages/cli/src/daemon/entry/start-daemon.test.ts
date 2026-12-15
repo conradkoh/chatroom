@@ -22,6 +22,7 @@ const {
   aiGatewayStop,
   aiGatewayGetRouting,
   aiGatewayGetPiModelsPath,
+  aiGatewayGetOpencodeModels,
   aiGatewayRuntime,
   order,
 } = vi.hoisted(() => {
@@ -47,6 +48,7 @@ const {
     aiGatewayStop: vi.fn(),
     aiGatewayGetRouting: vi.fn(),
     aiGatewayGetPiModelsPath: vi.fn(),
+    aiGatewayGetOpencodeModels: vi.fn(),
     aiGatewayRuntime,
     order,
   };
@@ -168,12 +170,21 @@ describe('startDaemon', () => {
       token: 'gateway-token',
     });
     aiGatewayGetPiModelsPath.mockReturnValue('/tmp/machine-1/ai-gateway/pi-models.json');
+    aiGatewayGetOpencodeModels.mockReturnValue([
+      {
+        id: 'deepseek-v4.1-flash',
+        modelID: 'deepseek-v4.1-flash',
+        providerID: 'opencode-go',
+        name: 'DeepSeek V4.1 Flash',
+      },
+    ]);
     createAiGateway.mockReturnValue({
       ...aiGatewayRuntime,
       start: aiGatewayStart,
       stop: aiGatewayStop,
       getRouting: aiGatewayGetRouting,
       getPiModelsPath: aiGatewayGetPiModelsPath,
+      getOpencodeModels: aiGatewayGetOpencodeModels,
     });
 
     startLocalWebServer.mockResolvedValue({
@@ -320,7 +331,15 @@ describe('startDaemon', () => {
     expect(aiGatewayStart).toHaveBeenCalledOnce();
     expect(setActiveAiGatewayRouting).toHaveBeenCalledWith(
       { baseUrl: 'http://127.0.0.1:49999', token: 'gateway-token' },
-      '/tmp/machine-1/ai-gateway/pi-models.json'
+      '/tmp/machine-1/ai-gateway/pi-models.json',
+      [
+        {
+          id: 'deepseek-v4.1-flash',
+          modelID: 'deepseek-v4.1-flash',
+          providerID: 'opencode-go',
+          name: 'DeepSeek V4.1 Flash',
+        },
+      ]
     );
     expect(startLocalWebServer).toHaveBeenCalledWith(
       expect.anything(),

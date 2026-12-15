@@ -190,13 +190,20 @@ async function fetchOpencodeModelList(
       detached: true,
     });
 
+    let rejectSpawnError: ((error: unknown) => void) | undefined;
+    const spawnError = new Promise<never>((_, reject) => {
+      rejectSpawnError = reject;
+    });
+    void spawnError.catch(() => undefined);
+    childProcess.once('error', (error) => rejectSpawnError?.(error));
     if (!childProcess.pid) {
       throw new Error('Failed to spawn opencode serve process');
     }
 
-    const { url, password } = await waitForListeningUrl(childProcess, {
-      timeoutMs: SERVE_STARTUP_TIMEOUT_MS,
-    });
+    const { url, password } = await Promise.race([
+      waitForListeningUrl(childProcess, { timeoutMs: SERVE_STARTUP_TIMEOUT_MS }),
+      spawnError,
+    ]);
     const headers = serverAuthHeaders(password);
     const client = OpenCode.make({ baseUrl: url, ...(headers ? { headers } : {}) });
     await ensureLocation(client, workingDir);

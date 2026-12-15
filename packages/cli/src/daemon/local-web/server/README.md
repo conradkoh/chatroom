@@ -30,7 +30,7 @@ All client events are token-gated by the existing Socket.IO handshake and follow
 | Event                             | Direction     | Ack | Description                                        |
 | --------------------------------- | ------------- | --- | -------------------------------------------------- |
 | `aiGateway.snapshot`              | client→server | yes | Gateway status, connection views, statuses, events |
-| `aiGateway.models.list`           | client→server | yes | Grouped opencode-go catalog with precedence        |
+| `aiGateway.models.list`           | client→server | yes | Grouped gateway-prefixed models with precedence    |
 | `aiGateway.connection.create`     | client→server | yes | Add a connection (`label`, `apiKey`)               |
 | `aiGateway.connection.rename`     | client→server | yes | Rename a connection                                |
 | `aiGateway.connection.replaceKey` | client→server | yes | Replace a connection key                           |
@@ -48,8 +48,10 @@ The daemon also owns a separate `node:http` proxy on `127.0.0.1:<ephemeral>` (ov
 
 - **Gateway token:** rotate `~/.chatroom/daemon/<machineId>/ai-gateway.token` on each start (file mode `0600`, directory `0700`). Proxy requests must present it in `x-chatroom-gateway-token`; missing or wrong tokens return `401 { error: 'unauthorized' }`.
 - **Config:** `~/.chatroom/daemon/<machineId>/ai-gateway/config.json` (file mode `0600`, directory `0700`). Holds connections with raw keys locally and per-model connection precedence. Only masked previews return over Socket.IO.
-- **Generated Pi models:** `~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json` (file mode `0600`). Points `opencode-go` at the loopback proxy without editing `~/.pi/agent/models.json`.
-- **Lifecycle:** starts with the daemon in `startDaemon`; a startup failure records an error state and does not stop the daemon, the local web UI, or agent spawning. The gateway stops before the local web server and persistence close.
+- **Provider paths:** `chatroom-local-ai-gateway/<model>` routes through the gateway with precedence, session pinning, cooldowns, and failover. `opencode-go/<model>` stays direct to upstream and is never rewritten to the gateway. While the gateway is not ready, gateway-prefixed entries are hidden from harness listings; a saved gateway selection fails clearly and never falls back to `opencode-go`.
+- **Unconfigured gateway models:** a `chatroom-local-ai-gateway/<model>` request with no enabled connection returns `400` with `error.type = "gateway_unconfigured_model"` naming the model and the AI Gateway app, with zero upstream requests. No pass-through occurs. Wire ids with another provider prefix return `400` `gateway_provider_mismatch`.
+- **Generated Pi models:** `~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json` (file mode `0600`). Copies user providers, leaves `providers["opencode-go"]` untouched, declares `providers["chatroom-local-ai-gateway"]` from bundled definitions, and never edits `~/.pi/agent/models.json`.
+- **Lifecycle:** starts with the daemon in `startDaemon`; a startup failure records an error state and does not stop the daemon, the local web UI, direct `opencode-go` traffic, or agent spawning. The gateway stops before the local web server and persistence close.
 - **Logs:** proxy logs contain method, normalized path, model, connection ID, outcome, status, latency, and failure kind only. They never contain keys, tokens, prompt content, or raw response bodies.
 
 ## Canonical log viewer data path

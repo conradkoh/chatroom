@@ -299,4 +299,68 @@ describe('useAgenticQueryHarnessSelection', () => {
       modelKey: 'anthropic::claude-haiku-5-5[effort=xhigh]',
     });
   });
+
+  it('uses canonical labels for both gateway paths and preserves saved gateway selections', async () => {
+    mockCapabilities = {
+      machineId: 'machine-1',
+      harnesses: [
+        {
+          name: 'opencode-sdk',
+          providers: [
+            {
+              providerID: 'opencode-go',
+              name: 'OpenCode Go',
+              models: [{ modelID: 'deepseek-v4.1-flash', name: 'Deepseek V4.1 Flash' }],
+            },
+            {
+              providerID: 'chatroom-local-ai-gateway',
+              name: 'Chatroom Local AI Gateway',
+              models: [{ modelID: 'deepseek-v4.1-flash', name: 'Deepseek V4.1 Flash' }],
+            },
+          ],
+        },
+      ],
+    };
+    const { result } = renderHook(() => useAgenticQueryHarnessSelection('ws-1'));
+    await waitFor(() => expect(result.current.selectionReady).toBe(true));
+
+    expect(result.current.modelOptions.map((option) => option.label)).toEqual([
+      'opencode-go · direct · Deepseek V4.1 Flash',
+      'chatroom-local-ai-gateway · Deepseek V4.1 Flash',
+    ]);
+
+    mockCapabilities = {
+      machineId: 'machine-1',
+      harnesses: [
+        {
+          name: 'opencode-sdk',
+          providers: [
+            {
+              providerID: 'opencode-go',
+              name: 'OpenCode Go',
+              models: [{ modelID: 'deepseek-v4.1-flash', name: 'Deepseek V4.1 Flash' }],
+            },
+          ],
+        },
+      ],
+    };
+    localStorage.setItem(
+      'agentic-query-harness:machine-1',
+      JSON.stringify({
+        harnessName: 'opencode-sdk',
+        modelKey: 'chatroom-local-ai-gateway::deepseek-v4.1-flash',
+      })
+    );
+    const { result: saved } = renderHook(() => useAgenticQueryHarnessSelection('ws-2'));
+    await waitFor(() => expect(saved.current.selectionReady).toBe(true));
+
+    expect(saved.current.toSubmitSelection()).toEqual({
+      harnessName: 'opencode-sdk',
+      model: { providerID: 'chatroom-local-ai-gateway', modelID: 'deepseek-v4.1-flash' },
+    });
+    expect(mockRecordUsage).toHaveBeenLastCalledWith({
+      harnessName: 'opencode-sdk',
+      modelKey: 'chatroom-local-ai-gateway::deepseek-v4.1-flash',
+    });
+  });
 });

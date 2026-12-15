@@ -1,6 +1,15 @@
 # AI Gateway (daemon module)
 
-Local loopback proxy and connection router for the `opencode-go` provider. The daemon starts it with `startDaemon` and stops it before the local web server.
+Local loopback proxy and connection router for the `chatroom-local-ai-gateway` provider. The daemon starts it with `startDaemon` and stops it before the local web server.
+
+## Provider paths
+
+- `chatroom-local-ai-gateway/<model>` routes through the local gateway with configured connections, precedence, session affinity, cooldowns, and failover. Variant tags stay `chatroom-local-ai-gateway/<model>[variant=...]` for `opencode-sdk` and `chatroom-local-ai-gateway/<model>[thinking=...]` for `pi-sdk`.
+- `opencode-go/<model>` stays direct to upstream with the caller's existing OpenCode and Pi configuration. The child OpenCode env and generated Pi models file never rewrite `providers["opencode-go"]`.
+- Both harness listings show `opencode-go` and `chatroom-local-ai-gateway` models while the gateway is ready. When the gateway is stopped, failed, or has no OpenCode catalog, gateway entries are omitted from listings and a saved gateway selection fails before spawn or session creation with a clear error naming the AI Gateway. It never falls back to `opencode-go`.
+- A `chatroom-local-ai-gateway/<model>` request with no enabled connection returns `400` with `error.type = "gateway_unconfigured_model"`, names the model and the AI Gateway app, and sends zero upstream requests. The gateway does not pass through unconfigured requests.
+- A wire model with another provider prefix returns `400` with `error.type = "gateway_provider_mismatch"`. Bare base model ids and gateway-prefixed ids are accepted and resolved to the base model id.
+- Precedence stays keyed by base model id (for example `deepseek-v4.1-flash`) in stored config version `1`. The AI Gateway read model carries `baseModel` and `model` (`chatroom-local-ai-gateway/<baseModel>`). Existing saved precedence loads with no migration.
 
 ## Belongs here
 
@@ -8,7 +17,7 @@ Local loopback proxy and connection router for the `opencode-go` provider. The d
 | ---------- | ----------------------------------------------------------------------------------- |
 | `config/`  | Config file store, owner-only file writes, Zod schemas, token rotation, port lookup |
 | `runtime/` | Loopback HTTP proxy, protocol mapping, failure classification, cooldowns, routing   |
-| `harness/` | OpenCode child-env routing and generated Pi models file                             |
+| `harness/` | OpenCode child-env routing, generated Pi models file, selection pre-check           |
 | `socket/`  | Token-gated `aiGateway.*` Socket.IO handlers and Zod input validation               |
 
 ## Does not belong here
@@ -22,15 +31,16 @@ Local loopback proxy and connection router for the `opencode-go` provider. The d
 
 ## Entry
 
-`index.ts` is the public slice entry. It exports the runtime factory, shared types, socket handler registration, OpenCode env helpers (`applyActiveOpencodeGatewayEnv`, `withOpencodeGatewayEnv`), the Pi runtime options helper (`getActivePiModelRuntimeOptions`), and active routing accessors (`setActiveAiGatewayRouting`, `getActiveAiGatewayRouting`).
+`index.ts` is the public slice entry. It exports the runtime factory, shared types (including `GATEWAY_PROVIDER_ID`), socket handler registration, OpenCode env helpers (`applyActiveOpencodeGatewayEnv`, `withOpencodeGatewayEnv`), the Pi runtime options helper (`getActivePiModelRuntimeOptions`), the saved-selection pre-check (`assertGatewayModelSelection`), model-id helpers (`toGatewayModelId`, `toPrecedenceModelId`), and active routing accessors (`setActiveAiGatewayRouting`, `getActiveAiGatewayRouting`).
 
 ## Boundaries
 
-- `opencode-go` only. There is no cross-model fallback, remote sync, SQLite, keychain, or persisted failover history.
+- Only the `chatroom-local-ai-gateway` provider routes through the gateway. There is no cross-model fallback, pass-through upstream access, remote sync, SQLite, keychain, or persisted failover history.
+- Provider definitions are immutable for one daemon run. Configuration changes affect precedence and pins, not model definitions.
 - Raw connection keys live only in `config.json`. Connection views, snapshots, HTTP errors, failover events, and logs expose masked keys or labels only.
-- `config.json`, `ai-gateway.token`, and `pi-models.json` live under `~/.chatroom/daemon/<machineId>/` with file mode `0600` and directory mode `0700`.
+- `config.json`, `ai-gateway.token`, and `pi-models.json` live under `~/.chatroom/daemon/<machineId>/` with file mode `0600` and directory mode `0700`. The generated Pi models file preserves user providers and declares `providers["chatroom-local-ai-gateway"]`; it never writes `~/.pi/agent/models.json`.
 - The proxy binds to `127.0.0.1` only and requires `x-chatroom-gateway-token` on every request.
-- Startup failure records a sanitized error state. It does not stop the daemon, local web UI, or agent spawn.
+- Startup failure records a sanitized error state. It does not stop the daemon, local web UI, direct `opencode-go` path, or agent spawn.
 - Session pins, connection health, cooldowns, and the 100-entry failover ring are volatile for one daemon run.
 
 ## Tests
