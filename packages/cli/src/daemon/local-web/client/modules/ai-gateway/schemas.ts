@@ -105,13 +105,13 @@ export type ReplaceConnectionKeyInput = { id: string; apiKey: string };
 export type SetConnectionEnabledInput = { id: string; enabled: boolean };
 export type DeleteConnectionInput = { id: string };
 
-export type AiGatewaySnapshotAck = SocketAck<GatewaySnapshot>;
-export type AiGatewayModelsAck = SocketAck<ModelsResult>;
+export type AIGatewaySnapshotAck = SocketAck<GatewaySnapshot>;
+export type AIGatewayModelsAck = SocketAck<ModelsResult>;
 export type ConnectionAck = SocketAck<ConnectionView>;
 export type DeleteConnectionAck = SocketAck<DeleteConnectionResult>;
 export type PrecedenceSetAck = SocketAck<PrecedenceSetResult>;
 
-export type AiGatewayEventHandlers = {
+export type AIGatewayEventHandlers = {
   onGatewayStatus?: (view: GatewayStatusView) => void;
   onConnectionStatus?: (view: ConnectionStatusView) => void;
   onConfigChanged?: () => void;

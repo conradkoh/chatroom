@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-import { fetchAiGatewaySnapshot, subscribeAiGatewayEvents } from '../api';
+import { fetchAIGatewaySnapshot, subscribeAIGatewayEvents } from '../api';
 import { aiGatewayQueryKeys } from '../query-keys';
 import type { GatewaySnapshot } from '../schemas';
 
-export function useAiGatewaySnapshot(): {
+export function useAIGatewaySnapshot(): {
   snapshot: GatewaySnapshot | undefined;
   isLoading: boolean;
   isError: boolean;
@@ -17,7 +17,7 @@ export function useAiGatewaySnapshot(): {
   const query = useQuery({
     queryKey: aiGatewayQueryKeys.snapshot,
     queryFn: async () => {
-      const ack = await fetchAiGatewaySnapshot();
+      const ack = await fetchAIGatewaySnapshot();
       if (!ack.ok) throw new Error(ack.error.message);
       return ack.data;
     },
@@ -26,7 +26,7 @@ export function useAiGatewaySnapshot(): {
 
   useEffect(
     () =>
-      subscribeAiGatewayEvents({
+      subscribeAIGatewayEvents({
         onGatewayStatus: () => {
           void queryClient.invalidateQueries({ queryKey: aiGatewayQueryKeys.snapshot });
         },

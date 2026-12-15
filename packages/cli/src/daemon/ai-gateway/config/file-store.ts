@@ -58,7 +58,7 @@ export function removeConnectionFromDraft(draft: StoredConfig, connectionId: str
  * Owns the persisted gateway config file. One promise queue serializes mutations so
  * concurrent socket calls cannot interleave read-modify-write cycles.
  */
-export class AiGatewayConfigStore {
+export class AIGatewayConfigStore {
   private current: StoredConfig = emptyStoredConfig();
   private queue: Promise<unknown> = Promise.resolve();
 

@@ -15,9 +15,9 @@ import {
 import type { AppError } from '../../domain/entities/app-error.js';
 import type { SocketAck } from '../../domain/entities/socket-ack.js';
 import { normalizeError } from '../../infrastructure/socket/normalize-error.js';
-import { AiGatewayError } from '../errors.js';
-import type { AiGatewayRuntime } from '../runtime/ai-gateway-runtime.js';
-import type { AiGatewayPushEvent, FieldName } from '../types.js';
+import { AIGatewayError } from '../errors.js';
+import type { AIGatewayRuntime } from '../runtime/ai-gateway-runtime.js';
+import type { AIGatewayPushEvent, FieldName } from '../types.js';
 
 type AckFn = (response: SocketAck<unknown>) => void;
 
@@ -50,7 +50,7 @@ function parseInput<T>(schema: z.ZodType<T>, payload: unknown): T {
           : undefined;
       if (field) {
         const message = issue?.message ?? 'Invalid value';
-        throw new AiGatewayError('validation_error', message, { field, message });
+        throw new AIGatewayError('validation_error', message, { field, message });
       }
     }
     throw error;
@@ -62,24 +62,24 @@ function parseInput<T>(schema: z.ZodType<T>, payload: unknown): T {
  * Always acks with the SocketAck envelope. Returns a cleanup function.
  */
 // fallow-ignore-next-line complexity
-export function registerAiGatewaySocketHandlers(
+export function registerAIGatewaySocketHandlers(
   socket: Socket,
-  getRuntime: () => AiGatewayRuntime | undefined
+  getRuntime: () => AIGatewayRuntime | undefined
 ): () => void {
   const cleanups: (() => void)[] = [];
   let cleaned = false;
 
-  function runtimeOrThrow(): AiGatewayRuntime {
+  function runtimeOrThrow(): AIGatewayRuntime {
     const runtime = getRuntime();
     if (!runtime) {
-      throw new AiGatewayError('internal_error', 'AI Gateway runtime is not available');
+      throw new AIGatewayError('internal_error', 'AI Gateway runtime is not available');
     }
     return runtime;
   }
 
   function registerEvent(
     event: string,
-    handler: (payload: unknown, runtime: AiGatewayRuntime) => Promise<unknown> | unknown
+    handler: (payload: unknown, runtime: AIGatewayRuntime) => Promise<unknown> | unknown
   ): void {
     const listener = async (...args: unknown[]) => {
       const { payload, ack } = extractAck(args);
@@ -144,7 +144,7 @@ export function registerAiGatewaySocketHandlers(
   });
 
   const runtime = getRuntime();
-  const unsubscribe = runtime?.subscribe((event: AiGatewayPushEvent) => {
+  const unsubscribe = runtime?.subscribe((event: AIGatewayPushEvent) => {
     socket.emit(event.name, event.data);
   });
   if (unsubscribe) {

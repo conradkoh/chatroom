@@ -7,9 +7,9 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createAiGateway } from './ai-gateway-runtime.js';
-import type { AiGatewayRuntime } from './ai-gateway-runtime.js';
-import type { AiGatewayPushEvent } from '../types.js';
+import { createAIGateway } from './ai-gateway-runtime.js';
+import type { AIGatewayRuntime } from './ai-gateway-runtime.js';
+import type { AIGatewayPushEvent } from '../types.js';
 
 interface RecordedRequest {
   method: string;
@@ -109,10 +109,10 @@ function jsonBody(buffer: Buffer): Record<string, unknown> {
 
 interface SetupResult {
   fixture: FixtureServer;
-  runtime: AiGatewayRuntime;
+  runtime: AIGatewayRuntime;
   port: number;
   logs: string[];
-  events: AiGatewayPushEvent[];
+  events: AIGatewayPushEvent[];
   cleanup(): Promise<void>;
 }
 
@@ -122,8 +122,8 @@ async function setup(handler: FixtureHandler): Promise<SetupResult> {
   const fixture = await startFixture(handler);
   const home = await fs.mkdtemp(join(tmpdir(), 'ai-gateway-proxy-test-'));
   const logs: string[] = [];
-  const events: AiGatewayPushEvent[] = [];
-  const runtime = createAiGateway({
+  const events: AIGatewayPushEvent[] = [];
+  const runtime = createAIGateway({
     machineId: 'machine-proxy',
     homeDir: home,
     upstreamBaseUrl: fixture.url,

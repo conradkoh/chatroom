@@ -2,7 +2,7 @@ import { Plus, Waypoints } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 
-export function AiGatewayEmptyState({ onAdd }: { onAdd: () => void }) {
+export function AIGatewayEmptyState({ onAdd }: { onAdd: () => void }) {
   return (
     <div
       role="status"

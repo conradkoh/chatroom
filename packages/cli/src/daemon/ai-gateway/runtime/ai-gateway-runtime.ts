@@ -3,19 +3,19 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { getActiveAiGatewayRouting, setActiveAiGatewayRouting } from './active-routing.js';
+import { getActiveAIGatewayRouting, setActiveAIGatewayRouting } from './active-routing.js';
 import { groupOpencodeGoModels, toPrecedenceModelId } from './model-catalog.js';
 import type { ModelGroup } from './model-catalog.js';
-import { createAiGatewayProxyServer } from './proxy.js';
+import { createAIGatewayProxyServer } from './proxy.js';
 import type { ProxyServerHandle } from './proxy.js';
-import { AiGatewayRoutingState, connectionStatusEquals } from './routing-state.js';
+import { AIGatewayRoutingState, connectionStatusEquals } from './routing-state.js';
 import { NodeHttpUpstream } from './upstream.js';
 import type { CLIAgentServiceDeps } from '../../infrastructure/local/harness/services/base-cli-agent-service.js';
 import { fetchOpencodeRawModelCatalog } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
-import { AiGatewayConfigStore, removeConnectionFromDraft } from '../config/file-store.js';
+import { AIGatewayConfigStore, removeConnectionFromDraft } from '../config/file-store.js';
 import { aiGatewayConfigPath, aiGatewayPiModelsPath } from '../config/paths.js';
-import { resolveAiGatewayPort } from '../config/port.js';
+import { resolveAIGatewayPort } from '../config/port.js';
 import {
   assertValidApiKey,
   assertValidLabel,
@@ -31,11 +31,11 @@ import type {
   StoredConfig,
   StoredConnection,
 } from '../config/schema.js';
-import { AiGatewayError } from '../errors.js';
+import { AIGatewayError } from '../errors.js';
 import { loadPiGatewayModelDefinitions, writePiGatewayModels } from '../harness/pi-routing.js';
 import type { PiGatewayModelDefinition } from '../harness/pi-routing.js';
 import type {
-  AiGatewayPushEvent,
+  AIGatewayPushEvent,
   ConnectionView,
   DeleteConnectionResult,
   GatewaySnapshot,
@@ -45,7 +45,7 @@ import type {
   PrecedenceSetResult,
 } from '../types.js';
 
-export interface CreateAiGatewayOptions {
+export interface CreateAIGatewayOptions {
   machineId: string;
   homeDir?: string;
   upstreamBaseUrl?: string;
@@ -58,7 +58,7 @@ export interface CreateAiGatewayOptions {
   loadPiGatewayModelDefinitions?: () => Promise<PiGatewayModelDefinition[]>;
 }
 
-export interface AiGatewayRuntime {
+export interface AIGatewayRuntime {
   start(): Promise<void>;
   stop(): Promise<void>;
   getStatus(): GatewayStatusView;
@@ -73,7 +73,7 @@ export interface AiGatewayRuntime {
   setConnectionEnabled(input: ConnectionSetEnabledInput): Promise<ConnectionView>;
   deleteConnection(input: ConnectionDeleteInput): Promise<DeleteConnectionResult>;
   setPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetResult>;
-  subscribe(listener: (event: AiGatewayPushEvent) => void): () => void;
+  subscribe(listener: (event: AIGatewayPushEvent) => void): () => void;
 }
 
 const DEFAULT_UPSTREAM_BASE_URL = 'https://opencode.ai/inference/go';
@@ -103,16 +103,16 @@ const defaultCatalogDeps: Pick<CLIAgentServiceDeps, 'spawn' | 'kill'> = {
   kill: (pid, signal) => process.kill(pid, signal),
 };
 
-export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRuntime {
+export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRuntime {
   const homeDir = options.homeDir ?? homedir();
   const configPath = aiGatewayConfigPath(options.machineId, homeDir);
   const piModelsPath = aiGatewayPiModelsPath(options.machineId, homeDir);
   const userPiModelsPath = options.userPiModelsPath ?? join(homeDir, '.pi', 'agent', 'models.json');
   const log = options.log ?? ((line: string) => console.log(line));
 
-  const store = new AiGatewayConfigStore(configPath);
-  const state = new AiGatewayRoutingState();
-  const listeners = new Set<(event: AiGatewayPushEvent) => void>();
+  const store = new AIGatewayConfigStore(configPath);
+  const state = new AIGatewayRoutingState();
+  const listeners = new Set<(event: AIGatewayPushEvent) => void>();
 
   let status: GatewayStatusView = { state: 'stopped' };
   let proxyHandle: ProxyServerHandle | undefined;
@@ -122,7 +122,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
   let catalogPromise: Promise<CatalogResult> | undefined;
   let opencodeModels: OpencodeProviderModel[] = [];
 
-  function emit(event: AiGatewayPushEvent): void {
+  function emit(event: AIGatewayPushEvent): void {
     for (const listener of [...listeners]) {
       try {
         listener(event);
@@ -151,8 +151,8 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     if (!activeRouting) return;
     const clearedBaseUrl = activeRouting.baseUrl;
     activeRouting = undefined;
-    if (getActiveAiGatewayRouting()?.baseUrl === clearedBaseUrl) {
-      setActiveAiGatewayRouting(undefined);
+    if (getActiveAIGatewayRouting()?.baseUrl === clearedBaseUrl) {
+      setActiveAIGatewayRouting(undefined);
     }
   }
 
@@ -164,10 +164,10 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
       try {
         await store.load();
         await loadCatalog();
-        const port = resolveAiGatewayPort(options.port);
+        const port = resolveAIGatewayPort(options.port);
         const upstream = new NodeHttpUpstream(options.upstreamBaseUrl ?? DEFAULT_UPSTREAM_BASE_URL);
         state.reset();
-        pendingProxy = await createAiGatewayProxyServer({
+        pendingProxy = await createAIGatewayProxyServer({
           upstream,
           getConfig: () => store.getSnapshot(),
           state,
@@ -292,7 +292,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
   function requireConnection(config: StoredConfig, id: string): StoredConnection {
     const connection = config.connections.find((entry) => entry.id === id);
     if (!connection) {
-      throw new AiGatewayError('not_found', 'Connection not found');
+      throw new AIGatewayError('not_found', 'Connection not found');
     }
     return connection;
   }
@@ -358,7 +358,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
   async function deleteConnection(input: ConnectionDeleteInput): Promise<DeleteConnectionResult> {
     await mutateAndEmit((draft) => {
       const removed = removeConnectionFromDraft(draft, input.id);
-      if (!removed) throw new AiGatewayError('not_found', 'Connection not found');
+      if (!removed) throw new AIGatewayError('not_found', 'Connection not found');
     });
     state.forgetConnection(input.id);
     return { deleted: true };
@@ -367,7 +367,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
   async function setPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetResult> {
     const baseModel = toPrecedenceModelId(input.model);
     if (!baseModel) {
-      throw new AiGatewayError('validation_error', 'Model is required');
+      throw new AIGatewayError('validation_error', 'Model is required');
     }
     let validatedIds: string[] = [];
     let removedIds: string[] = [];
@@ -383,7 +383,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     return { model: baseModel, connectionIds: [...validatedIds] };
   }
 
-  function subscribe(listener: (event: AiGatewayPushEvent) => void): () => void {
+  function subscribe(listener: (event: AIGatewayPushEvent) => void): () => void {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);

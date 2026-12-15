@@ -1,7 +1,7 @@
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import {
-  getActiveAiGatewayOpencodeModels,
-  getActiveAiGatewayRouting,
+  getActiveAIGatewayOpencodeModels,
+  getActiveAIGatewayRouting,
 } from '../runtime/active-routing.js';
 import { GATEWAY_PROVIDER_ID } from '../types.js';
 import type { HarnessGatewayRouting } from '../types.js';
@@ -112,7 +112,7 @@ export function withOpencodeGatewayEnv(
 
 /** Apply the process-wide active gateway routing to an OpenCode child env. */
 export function applyActiveOpencodeGatewayEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const routing = getActiveAiGatewayRouting();
+  const routing = getActiveAIGatewayRouting();
   if (!routing) return env;
-  return withOpencodeGatewayEnv(env, routing, getActiveAiGatewayOpencodeModels());
+  return withOpencodeGatewayEnv(env, routing, getActiveAIGatewayOpencodeModels());
 }

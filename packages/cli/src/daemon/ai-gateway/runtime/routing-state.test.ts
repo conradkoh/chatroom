@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AiGatewayRoutingState } from './routing-state.js';
+import { AIGatewayRoutingState } from './routing-state.js';
 import type { StoredConfig, StoredConnection } from '../config/schema.js';
 
 const NOW = 1_800_000_000_000;
@@ -24,9 +24,9 @@ function config(connections: StoredConnection[], precedence: string[]): StoredCo
   };
 }
 
-describe('AiGatewayRoutingState candidates and pins', () => {
+describe('AIGatewayRoutingState candidates and pins', () => {
   it('uses precedence order for new sessions and puts a valid pin first', () => {
-    const state = new AiGatewayRoutingState();
+    const state = new AIGatewayRoutingState();
     const a = connection('a');
     const b = connection('b');
     const c = connection('c');
@@ -53,7 +53,7 @@ describe('AiGatewayRoutingState candidates and pins', () => {
   });
 
   it('ignores pins for disabled, deleted, or removed connections without duplicating candidates', () => {
-    const state = new AiGatewayRoutingState();
+    const state = new AIGatewayRoutingState();
     const a = connection('a');
     const b = connection('b');
     const cfg = config([a, b], ['a', 'a', 'b']);
@@ -80,7 +80,7 @@ describe('AiGatewayRoutingState candidates and pins', () => {
   });
 
   it('keeps concurrent session pins on different connections', () => {
-    const state = new AiGatewayRoutingState();
+    const state = new AIGatewayRoutingState();
     const a = connection('a');
     const b = connection('b');
     const cfg = config([a, b], ['a', 'b']);
@@ -98,7 +98,7 @@ describe('AiGatewayRoutingState candidates and pins', () => {
   });
 
   it('invalidateConnection removes pins across all models', () => {
-    const state = new AiGatewayRoutingState();
+    const state = new AIGatewayRoutingState();
     state.setPin('model-1', 's1', 'b');
     state.setPin('model-2', 's2', 'b');
     state.setPin('model-2', 's3', 'a');
@@ -109,13 +109,13 @@ describe('AiGatewayRoutingState candidates and pins', () => {
   });
 
   it('does not pin when the session key is undefined', () => {
-    const state = new AiGatewayRoutingState();
+    const state = new AIGatewayRoutingState();
     state.setPin('model', undefined, 'a');
     expect(state.getPinnedConnection('model', undefined)).toBeUndefined();
   });
 
   it('bounds session pins per model and evicts the least recently used session', () => {
-    const state = new AiGatewayRoutingState();
+    const state = new AIGatewayRoutingState();
     state.setPin('model', 'session-0', 'a');
     for (let index = 1; index <= 1000; index += 1) {
       state.setPin('model', `session-${index}`, 'b');
@@ -133,9 +133,9 @@ describe('AiGatewayRoutingState candidates and pins', () => {
   });
 });
 
-describe('AiGatewayRoutingState health and cooldowns', () => {
+describe('AIGatewayRoutingState health and cooldowns', () => {
   it('skips cooling connections and restores them after the cooldown expires', () => {
-    const state = new AiGatewayRoutingState();
+    const state = new AIGatewayRoutingState();
     const a = connection('a');
     const b = connection('b');
     const cfg = config([a, b], ['a', 'b']);
@@ -163,7 +163,7 @@ describe('AiGatewayRoutingState health and cooldowns', () => {
   });
 
   it('reports error without a cooldown and returns to ready on success', () => {
-    const state = new AiGatewayRoutingState();
+    const state = new AIGatewayRoutingState();
     const a = connection('a');
     state.recordFailure('a', 'auth', 'HTTP 401', NOW);
     expect(state.getStatus('a', NOW)).toEqual({
@@ -181,7 +181,7 @@ describe('AiGatewayRoutingState health and cooldowns', () => {
   });
 
   it('preserves an active cooldown when a concurrent failure has no hint and keeps the later cooldown', () => {
-    const state = new AiGatewayRoutingState();
+    const state = new AIGatewayRoutingState();
     const firstCooldown = NOW + 60_000;
     state.recordFailure('a', 'rate_limit', 'HTTP 429', NOW, firstCooldown);
 
@@ -223,9 +223,9 @@ describe('AiGatewayRoutingState health and cooldowns', () => {
   });
 });
 
-describe('AiGatewayRoutingState failover ring', () => {
+describe('AIGatewayRoutingState failover ring', () => {
   it('returns newest-first events and bounds the ring to 100 entries', () => {
-    const state = new AiGatewayRoutingState();
+    const state = new AIGatewayRoutingState();
     const ids: string[] = [];
     for (let index = 0; index < 105; index += 1) {
       const event = state.recordFailover({

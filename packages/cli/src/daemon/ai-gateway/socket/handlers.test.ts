@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import type { Socket } from 'socket.io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { registerAiGatewaySocketHandlers } from './handlers.js';
+import { registerAIGatewaySocketHandlers } from './handlers.js';
 import type { SocketAck } from '../../domain/entities/socket-ack.js';
-import { createAiGateway } from '../runtime/ai-gateway-runtime.js';
-import type { AiGatewayRuntime } from '../runtime/ai-gateway-runtime.js';
-import type { AiGatewayPushEvent, FailoverEventView } from '../types.js';
+import { createAIGateway } from '../runtime/ai-gateway-runtime.js';
+import type { AIGatewayRuntime } from '../runtime/ai-gateway-runtime.js';
+import type { AIGatewayPushEvent, FailoverEventView } from '../types.js';
 
 type Handler = (...args: unknown[]) => void;
 
@@ -56,9 +56,9 @@ afterEach(async () => {
   }
 });
 
-async function createTestRuntime(): Promise<AiGatewayRuntime> {
+async function createTestRuntime(): Promise<AIGatewayRuntime> {
   const home = await fs.mkdtemp(join(tmpdir(), 'ai-gateway-socket-test-'));
-  const runtime = createAiGateway({
+  const runtime = createAIGateway({
     machineId: 'machine-socket',
     homeDir: home,
     port: 0,
@@ -80,12 +80,12 @@ async function createTestRuntime(): Promise<AiGatewayRuntime> {
   return runtime;
 }
 
-function register(runtime: AiGatewayRuntime | undefined): {
+function register(runtime: AIGatewayRuntime | undefined): {
   socket: FakeSocket;
   cleanup: () => void;
 } {
   const socket = new FakeSocket();
-  const cleanup = registerAiGatewaySocketHandlers(socket as unknown as Socket, () => runtime);
+  const cleanup = registerAIGatewaySocketHandlers(socket as unknown as Socket, () => runtime);
   return { socket, cleanup };
 }
 
@@ -94,7 +94,7 @@ function expectOk<T>(ack: SocketAck<unknown>): T {
   return ack.data as T;
 }
 
-describe('registerAiGatewaySocketHandlers', () => {
+describe('registerAIGatewaySocketHandlers', () => {
   it('acks success for every client event and never returns raw keys', async () => {
     const runtime = await createTestRuntime();
     const { socket } = register(runtime);
@@ -279,16 +279,16 @@ describe('registerAiGatewaySocketHandlers', () => {
   });
 
   it('forwards push events and unsubscribes on cleanup', () => {
-    let listener: ((event: AiGatewayPushEvent) => void) | undefined;
+    let listener: ((event: AIGatewayPushEvent) => void) | undefined;
     const unsubscribe = vi.fn(() => {
       listener = undefined;
     });
     const fakeRuntime = {
-      subscribe: vi.fn((next: (event: AiGatewayPushEvent) => void) => {
+      subscribe: vi.fn((next: (event: AIGatewayPushEvent) => void) => {
         listener = next;
         return unsubscribe;
       }),
-    } as unknown as AiGatewayRuntime;
+    } as unknown as AIGatewayRuntime;
     const { socket, cleanup } = register(fakeRuntime);
     expect(fakeRuntime.subscribe).toHaveBeenCalledTimes(1);
 

@@ -1,4 +1,4 @@
-export { AiGatewayPage } from './AiGatewayPage';
+export { AIGatewayPage } from './AIGatewayPage';
 export type {
   GatewaySnapshot,
   ConnectionView,

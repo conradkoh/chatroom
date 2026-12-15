@@ -11,7 +11,7 @@ import {
 import { startSessionEventForwarder as realStartForwarder } from './session-event-forwarder.js';
 import { InMemorySessionMetadataStore } from './session-metadata-store.js';
 import { TEST_MODEL_OPENCODE } from '../../../../../../testing/test-models.js';
-import { setActiveAiGatewayRouting } from '../../../../../ai-gateway/index.js';
+import { setActiveAIGatewayRouting } from '../../../../../ai-gateway/index.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
 import type { SpawnContext } from '../remote-agent-service.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
@@ -239,7 +239,7 @@ describe('OpenCodeSdkAgentService', () => {
 
   afterEach(() => {
     stderrWriteSpy.mockRestore();
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
   });
 
   describe('isInstalled', () => {
@@ -287,7 +287,7 @@ describe('OpenCodeSdkAgentService', () => {
 
     it('returns direct and gateway providers while routing is ready', async () => {
       vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
-      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [rawModel]);
+      setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [rawModel]);
       try {
         const service = new OpenCodeSdkAgentService(createMockDeps());
         expect(await service.listModels()).toEqual([
@@ -297,13 +297,13 @@ describe('OpenCodeSdkAgentService', () => {
           'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
         ]);
       } finally {
-        setActiveAiGatewayRouting(undefined);
+        setActiveAIGatewayRouting(undefined);
       }
     });
 
     it('keeps cached gateway models when the raw catalog fetch returns empty', async () => {
       vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([]);
-      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [rawModel]);
+      setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [rawModel]);
       try {
         const service = new OpenCodeSdkAgentService(createMockDeps());
         expect(await service.listModels()).toEqual([
@@ -311,13 +311,13 @@ describe('OpenCodeSdkAgentService', () => {
           'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
         ]);
       } finally {
-        setActiveAiGatewayRouting(undefined);
+        setActiveAIGatewayRouting(undefined);
       }
     });
 
     it('omits gateway models when active routing has no OpenCode catalog', async () => {
       vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
-      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+      setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
       try {
         const service = new OpenCodeSdkAgentService(createMockDeps());
         expect(await service.listModels()).toEqual([
@@ -325,13 +325,13 @@ describe('OpenCodeSdkAgentService', () => {
           'opencode-go/deepseek-v4.1-flash[variant=max]',
         ]);
       } finally {
-        setActiveAiGatewayRouting(undefined);
+        setActiveAIGatewayRouting(undefined);
       }
     });
 
     it('returns only direct models when gateway routing is not active', async () => {
       vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
-      setActiveAiGatewayRouting(undefined);
+      setActiveAIGatewayRouting(undefined);
       const service = new OpenCodeSdkAgentService(createMockDeps());
       expect(await service.listModels()).toEqual([
         'opencode-go/deepseek-v4.1-flash',
@@ -654,7 +654,7 @@ describe('OpenCodeSdkAgentService', () => {
     });
 
     it('refuses a saved gateway model before spawn when routing is absent', async () => {
-      setActiveAiGatewayRouting(undefined);
+      setActiveAIGatewayRouting(undefined);
       const deps = createMockDeps({ spawn: vi.fn() });
       const service = new OpenCodeSdkAgentService(deps);
 
@@ -667,7 +667,7 @@ describe('OpenCodeSdkAgentService', () => {
     });
 
     it('refuses a saved gateway model when the OpenCode gateway catalog is absent', async () => {
-      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+      setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
       const deps = createMockDeps({ spawn: vi.fn() });
       const service = new OpenCodeSdkAgentService(deps);
 

@@ -13,9 +13,9 @@ import {
   precedenceSetResultSchema,
 } from './schemas';
 import type {
-  AiGatewayEventHandlers,
-  AiGatewayModelsAck,
-  AiGatewaySnapshotAck,
+  AIGatewayEventHandlers,
+  AIGatewayModelsAck,
+  AIGatewaySnapshotAck,
   ConnectionAck,
   ConnectionStatusView,
   CreateConnectionInput,
@@ -96,45 +96,45 @@ function subscribeParsed<T>(
   });
 }
 
-export async function fetchAiGatewaySnapshot(): Promise<AiGatewaySnapshotAck> {
+export async function fetchAIGatewaySnapshot(): Promise<AIGatewaySnapshotAck> {
   return emitParsed('aiGateway.snapshot', {}, gatewaySnapshotSchema);
 }
 
-export async function fetchAiGatewayModels(): Promise<AiGatewayModelsAck> {
+export async function fetchAIGatewayModels(): Promise<AIGatewayModelsAck> {
   return emitParsed('aiGateway.models.list', {}, modelsResultSchema);
 }
 
-export async function createAiGatewayConnection(
+export async function createAIGatewayConnection(
   input: CreateConnectionInput
 ): Promise<ConnectionAck> {
   return emitParsed('aiGateway.connection.create', input, connectionViewSchema);
 }
 
-export async function renameAiGatewayConnection(
+export async function renameAIGatewayConnection(
   input: RenameConnectionInput
 ): Promise<ConnectionAck> {
   return emitParsed('aiGateway.connection.rename', input, connectionViewSchema);
 }
 
-export async function replaceAiGatewayConnectionKey(
+export async function replaceAIGatewayConnectionKey(
   input: ReplaceConnectionKeyInput
 ): Promise<ConnectionAck> {
   return emitParsed('aiGateway.connection.replaceKey', input, connectionViewSchema);
 }
 
-export async function setAiGatewayConnectionEnabled(
+export async function setAIGatewayConnectionEnabled(
   input: SetConnectionEnabledInput
 ): Promise<ConnectionAck> {
   return emitParsed('aiGateway.connection.setEnabled', input, connectionViewSchema);
 }
 
-export async function deleteAiGatewayConnection(
+export async function deleteAIGatewayConnection(
   input: DeleteConnectionInput
 ): Promise<DeleteConnectionAck> {
   return emitParsed('aiGateway.connection.delete', input, deleteConnectionResultSchema);
 }
 
-export async function setAiGatewayPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetAck> {
+export async function setAIGatewayPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetAck> {
   return emitParsed('aiGateway.precedence.set', input, precedenceSetResultSchema);
 }
 
@@ -143,7 +143,7 @@ export function readFieldError(details: unknown): FieldValidationDetails | null 
   return result.success ? result.data : null;
 }
 
-export function subscribeAiGatewayEvents(handlers: AiGatewayEventHandlers): () => void {
+export function subscribeAIGatewayEvents(handlers: AIGatewayEventHandlers): () => void {
   const unsubscribes = [
     subscribeParsed<GatewayStatusView>(
       'aiGateway.gatewayStatus',

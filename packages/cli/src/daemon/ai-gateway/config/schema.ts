@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { AiGatewayError } from '../errors.js';
+import { AIGatewayError } from '../errors.js';
 import type { FieldName } from '../types.js';
 
 const nonBlankString = (message: string) =>
@@ -105,8 +105,8 @@ export type ConnectionSetEnabledInput = z.infer<typeof connectionSetEnabledSchem
 export type ConnectionDeleteInput = z.infer<typeof connectionDeleteSchema>;
 export type PrecedenceSetInput = z.infer<typeof precedenceSetSchema>;
 
-function fieldValidationError(field: FieldName, message: string): AiGatewayError {
-  return new AiGatewayError('validation_error', message, { field, message });
+function fieldValidationError(field: FieldName, message: string): AIGatewayError {
+  return new AIGatewayError('validation_error', message, { field, message });
 }
 
 /** Mask a key preview with a fixed prefix and at most the last four characters. */

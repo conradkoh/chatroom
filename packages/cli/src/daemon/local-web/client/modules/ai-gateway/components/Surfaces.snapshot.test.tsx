@@ -2,9 +2,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-import { AiGatewayEmptyState } from './AiGatewayEmptyState';
-import { AiGatewayErrorState } from './AiGatewayErrorState';
-import { AiGatewayLoadingSkeleton } from './AiGatewayLoadingSkeleton';
+import { AIGatewayEmptyState } from './AIGatewayEmptyState';
+import { AIGatewayErrorState } from './AIGatewayErrorState';
+import { AIGatewayLoadingSkeleton } from './AIGatewayLoadingSkeleton';
 import { ConnectionStatusBadge } from './ConnectionStatusBadge';
 import { FailoverEventsList } from './FailoverEventsList';
 import { GatewayStatusBanner } from './GatewayStatusBanner';
@@ -44,14 +44,14 @@ describe('AI Gateway surface snapshots', () => {
     await expect(html).toMatchFileSnapshot('./__snapshots__/gateway-status-banner.html');
   });
 
-  it('AiGatewayEmptyState matches target markup', async () => {
-    const html = renderToStaticMarkup(<AiGatewayEmptyState onAdd={() => {}} />);
+  it('AIGatewayEmptyState matches target markup', async () => {
+    const html = renderToStaticMarkup(<AIGatewayEmptyState onAdd={() => {}} />);
     await expect(html).toMatchFileSnapshot('./__snapshots__/empty-state.html');
   });
 
-  it('AiGatewayErrorState matches target markup', async () => {
+  it('AIGatewayErrorState matches target markup', async () => {
     const html = renderToStaticMarkup(
-      <AiGatewayErrorState
+      <AIGatewayErrorState
         title="Couldn't load AI Gateway"
         message="Failed to fetch gateway snapshot."
         isRetrying={false}
@@ -61,9 +61,9 @@ describe('AI Gateway surface snapshots', () => {
     await expect(html).toMatchFileSnapshot('./__snapshots__/error-state.html');
   });
 
-  it('AiGatewayErrorState retrying matches target markup', async () => {
+  it('AIGatewayErrorState retrying matches target markup', async () => {
     const html = renderToStaticMarkup(
-      <AiGatewayErrorState
+      <AIGatewayErrorState
         title="Gateway unavailable"
         message="EADDRINUSE"
         isRetrying
@@ -73,8 +73,8 @@ describe('AI Gateway surface snapshots', () => {
     await expect(html).toMatchFileSnapshot('./__snapshots__/error-state-retrying.html');
   });
 
-  it('AiGatewayLoadingSkeleton matches target markup', async () => {
-    const html = renderToStaticMarkup(<AiGatewayLoadingSkeleton />);
+  it('AIGatewayLoadingSkeleton matches target markup', async () => {
+    const html = renderToStaticMarkup(<AIGatewayLoadingSkeleton />);
     await expect(html).toMatchFileSnapshot('./__snapshots__/loading-skeleton.html');
   });
 

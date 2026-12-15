@@ -9,7 +9,7 @@ type Props = {
   onRetry: () => void;
 };
 
-export function AiGatewayErrorState({ title, message, isRetrying, onRetry }: Props) {
+export function AIGatewayErrorState({ title, message, isRetrying, onRetry }: Props) {
   return (
     <div
       role="alert"

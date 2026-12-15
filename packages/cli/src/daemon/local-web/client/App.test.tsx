@@ -11,7 +11,7 @@ vi.mock('@/modules/event-stream/EventStreamPage', () => ({
   EventStreamPage: () => <div>Event Stream Page Placeholder</div>,
 }));
 vi.mock('@/modules/ai-gateway', () => ({
-  AiGatewayPage: () => <div>AI Gateway Page Placeholder</div>,
+  AIGatewayPage: () => <div>AI Gateway Page Placeholder</div>,
 }));
 vi.mock('@/hooks/use-daemon-health', () => ({
   useDaemonHealth: () => ({

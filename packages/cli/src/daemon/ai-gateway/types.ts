@@ -89,7 +89,7 @@ export interface HarnessGatewayRouting {
   baseUrl: string;
 }
 
-export type AiGatewayPushEvent =
+export type AIGatewayPushEvent =
   | { name: 'aiGateway.gatewayStatus'; data: GatewayStatusView }
   | { name: 'aiGateway.connectionStatus'; data: ConnectionStatusView }
   | { name: 'aiGateway.configChanged'; data: Record<string, never> }

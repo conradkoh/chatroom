@@ -7,7 +7,7 @@ import { DaemonNav, NavTab } from '@/components/layout/DaemonNav';
 import { useAppUrl } from '@/hooks/use-app-url';
 import { useDaemonHealth } from '@/hooks/use-daemon-health';
 import { buildAppUrl } from '@/lib/app-url';
-import { AiGatewayPage } from '@/modules/ai-gateway';
+import { AIGatewayPage } from '@/modules/ai-gateway';
 import { EventStreamPage } from '@/modules/event-stream/EventStreamPage';
 import { LogsPage } from '@/modules/logs/LogsPage';
 
@@ -68,7 +68,7 @@ export function App() {
       ) : activeTab === 'event-stream' ? (
         <EventStreamPage />
       ) : (
-        <AiGatewayPage />
+        <AIGatewayPage />
       )}
     </DaemonAppShell>
   );

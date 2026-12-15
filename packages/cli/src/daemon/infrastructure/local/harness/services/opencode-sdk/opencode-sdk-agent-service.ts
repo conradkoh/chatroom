@@ -58,8 +58,8 @@ import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spaw
 import {
   applyActiveOpencodeGatewayEnv,
   assertGatewayModelSelection,
-  getActiveAiGatewayOpencodeModels,
-  getActiveAiGatewayRouting,
+  getActiveAIGatewayOpencodeModels,
+  getActiveAIGatewayRouting,
 } from '../../../../../ai-gateway/index.js';
 import {
   createHarnessActivityEmitter,
@@ -166,8 +166,8 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     if (this.isCommandTerminallyMissing(OPENCODE_COMMAND)) return [];
     const raw = await fetchOpencodeRawModelCatalog(this.deps, process.cwd());
     const direct = expandOpencodeProviderCatalog(raw);
-    const gateway = getActiveAiGatewayRouting()
-      ? expandGatewayProviderCatalog(getActiveAiGatewayOpencodeModels())
+    const gateway = getActiveAIGatewayRouting()
+      ? expandGatewayProviderCatalog(getActiveAIGatewayOpencodeModels())
       : [];
     return direct.length > 0 || gateway.length > 0 ? [...direct, ...gateway] : super.listModels();
   }

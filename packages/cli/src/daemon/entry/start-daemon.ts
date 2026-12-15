@@ -16,7 +16,7 @@ import { isDaemonRunning } from '../../commands/machine/pid.js';
 import { getConvexWsClient } from '../../infrastructure/convex/client.js';
 import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
-import { createAiGateway, setActiveAiGatewayRouting } from '../ai-gateway/index.js';
+import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
 import {
   formatClaudeSdkLoadError,
@@ -72,16 +72,16 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
   // `localWebPortReady` only resolves once the server is listening, which is after this line, so
   // the first `ingestChatroomEvent` always sees the rotated token.
   localWebToken = await rotateLocalWebToken(init.machineId);
-  const aiGateway = createAiGateway({ machineId: init.machineId });
+  const aiGateway = createAIGateway({ machineId: init.machineId });
   try {
     await aiGateway.start();
-    setActiveAiGatewayRouting(
+    setActiveAIGatewayRouting(
       aiGateway.getRouting(),
       aiGateway.getPiModelsPath(),
       aiGateway.getOpencodeModels()
     );
   } catch (error) {
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
     console.warn(`[daemon] AI gateway did not start: ${errorMessageOf(error)}`);
   }
 
@@ -299,7 +299,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       }
     }
     if (subscribers) await subscribers.stopAll();
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
     try {
       await aiGateway.stop();
     } catch (error) {

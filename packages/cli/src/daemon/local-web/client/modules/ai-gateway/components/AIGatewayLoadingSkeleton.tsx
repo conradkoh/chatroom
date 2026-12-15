@@ -1,6 +1,6 @@
 import { Skeleton } from '@/components/ui/skeleton';
 
-export function AiGatewayLoadingSkeleton() {
+export function AIGatewayLoadingSkeleton() {
   return (
     <div
       aria-busy="true"

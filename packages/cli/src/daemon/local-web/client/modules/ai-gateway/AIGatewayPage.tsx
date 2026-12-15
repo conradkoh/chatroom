@@ -1,18 +1,18 @@
 import { Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { AiGatewayEmptyState } from './components/AiGatewayEmptyState';
-import { AiGatewayErrorState } from './components/AiGatewayErrorState';
-import { AiGatewayLoadingSkeleton } from './components/AiGatewayLoadingSkeleton';
+import { AIGatewayEmptyState } from './components/AIGatewayEmptyState';
+import { AIGatewayErrorState } from './components/AIGatewayErrorState';
+import { AIGatewayLoadingSkeleton } from './components/AIGatewayLoadingSkeleton';
 import { ConnectionForm } from './components/ConnectionForm';
 import { ConnectionsPanel } from './components/ConnectionsPanel';
 import { DeleteConnectionDialog } from './components/DeleteConnectionDialog';
 import { FailoverEventsList } from './components/FailoverEventsList';
 import { GatewayStatusBanner } from './components/GatewayStatusBanner';
 import { ModelPrecedencePanel } from './components/ModelPrecedencePanel';
-import { useAiGatewayModels } from './hooks/use-ai-gateway-models';
-import { useAiGatewayMutations } from './hooks/use-ai-gateway-mutations';
-import { useAiGatewaySnapshot } from './hooks/use-ai-gateway-snapshot';
+import { useAIGatewayModels } from './hooks/use-ai-gateway-models';
+import { useAIGatewayMutations } from './hooks/use-ai-gateway-mutations';
+import { useAIGatewaySnapshot } from './hooks/use-ai-gateway-snapshot';
 import type { ConnectionView } from './schemas';
 
 import { Button } from '@/components/ui/button';
@@ -24,11 +24,11 @@ type DialogState =
   | { kind: 'delete'; connection: ConnectionView }
   | null;
 
-export function AiGatewayPage() {
-  const snapshotQuery = useAiGatewaySnapshot();
+export function AIGatewayPage() {
+  const snapshotQuery = useAIGatewaySnapshot();
   const snapshot = snapshotQuery.snapshot;
-  const modelsQuery = useAiGatewayModels(snapshot?.gateway.state === 'ready');
-  const mutations = useAiGatewayMutations();
+  const modelsQuery = useAIGatewayModels(snapshot?.gateway.state === 'ready');
+  const mutations = useAIGatewayMutations();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [announcement, setAnnouncement] = useState('');
   const [modelQuery, setModelQuery] = useState('');
@@ -114,12 +114,12 @@ export function AiGatewayPage() {
 
   let body: React.ReactNode = null;
   if (initialLoading) {
-    body = <AiGatewayLoadingSkeleton />;
+    body = <AIGatewayLoadingSkeleton />;
   } else if (snapshotQuery.isError || retryingInitialError) {
     body = (
       <>
         {headingRow}
-        <AiGatewayErrorState
+        <AIGatewayErrorState
           title="Couldn't load AI Gateway"
           message={
             snapshotErrorMessage ??
@@ -135,7 +135,7 @@ export function AiGatewayPage() {
     body = (
       <>
         {headingRow}
-        <AiGatewayErrorState
+        <AIGatewayErrorState
           title="Gateway unavailable"
           message={snapshot.gateway.message}
           isRetrying={snapshotQuery.isFetching}
@@ -147,7 +147,7 @@ export function AiGatewayPage() {
     body = (
       <>
         {headingRow}
-        <AiGatewayErrorState
+        <AIGatewayErrorState
           title="Gateway stopped"
           message="The AI Gateway is not running. Restart the daemon to start it."
           isRetrying={snapshotQuery.isFetching}
@@ -160,7 +160,7 @@ export function AiGatewayPage() {
       <>
         {headingRow}
         {snapshot.connections.length === 0 ? (
-          <AiGatewayEmptyState onAdd={() => setDialog({ kind: 'add' })} />
+          <AIGatewayEmptyState onAdd={() => setDialog({ kind: 'add' })} />
         ) : (
           <>
             <GatewayStatusBanner port={snapshot.gateway.port} />
@@ -197,7 +197,7 @@ export function AiGatewayPage() {
       </>
     );
   } else {
-    body = <AiGatewayLoadingSkeleton />;
+    body = <AIGatewayLoadingSkeleton />;
   }
 
   return (

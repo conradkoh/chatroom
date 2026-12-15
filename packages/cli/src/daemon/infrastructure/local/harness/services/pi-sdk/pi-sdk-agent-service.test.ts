@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PiSdkAgentService } from './pi-sdk-agent-service.js';
-import { setActiveAiGatewayRouting } from '../../../../../ai-gateway/index.js';
+import { setActiveAIGatewayRouting } from '../../../../../ai-gateway/index.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
 import type { TurnCompletionResult } from '../turn-completion.js';
 
@@ -94,7 +94,7 @@ describe('PiSdkAgentService', () => {
   });
 
   afterEach(() => {
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
   });
 
   it('listModels expands thinking levels per model from the model runtime', async () => {
@@ -146,7 +146,7 @@ describe('PiSdkAgentService', () => {
   });
 
   it('refuses a saved gateway model before spawning when routing is absent', async () => {
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
     const spawnFn = vi.fn().mockReturnValue(makeFakeChild());
     const service = new PiSdkAgentService({
       execSync: vi.fn(),
@@ -172,7 +172,7 @@ describe('PiSdkAgentService', () => {
   });
 
   it('allows a gateway model to spawn when routing is ready', async () => {
-    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
     mockModelRuntimeCreate.mockResolvedValue(
       makeModelRuntime([
         {
@@ -373,7 +373,7 @@ describe('pi-sdk system prompt and delivery observation', () => {
   });
 
   afterEach(() => {
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
   });
 
   it('observes the host system override and the full transport prompt of the accepted turn', async () => {

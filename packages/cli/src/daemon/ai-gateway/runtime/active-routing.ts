@@ -1,19 +1,19 @@
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import type { HarnessGatewayRouting } from '../types.js';
 
-export interface ActiveAiGatewayConfig {
+export interface ActiveAIGatewayConfig {
   routing: HarnessGatewayRouting;
   piModelsPath?: string;
   opencodeModels: readonly OpencodeProviderModel[];
 }
 
-let active: ActiveAiGatewayConfig | undefined;
+let active: ActiveAIGatewayConfig | undefined;
 
 /**
  * Process composition seam for harness helpers. Only `startDaemon` sets a routing
  * descriptor; harness config builders read it without mutating user config files.
  */
-export function setActiveAiGatewayRouting(
+export function setActiveAIGatewayRouting(
   routing: HarnessGatewayRouting | undefined,
   piModelsPath?: string,
   opencodeModels: readonly OpencodeProviderModel[] = []
@@ -29,15 +29,15 @@ export function setActiveAiGatewayRouting(
   };
 }
 
-export function getActiveAiGatewayRouting(): HarnessGatewayRouting | undefined {
+export function getActiveAIGatewayRouting(): HarnessGatewayRouting | undefined {
   if (!active) return undefined;
   return { baseUrl: active.routing.baseUrl };
 }
 
-export function getActiveAiGatewayPiModelsPath(): string | undefined {
+export function getActiveAIGatewayPiModelsPath(): string | undefined {
   return active?.piModelsPath;
 }
 
-export function getActiveAiGatewayOpencodeModels(): readonly OpencodeProviderModel[] {
+export function getActiveAIGatewayOpencodeModels(): readonly OpencodeProviderModel[] {
   return active?.opencodeModels ?? [];
 }

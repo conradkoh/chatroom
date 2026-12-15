@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { AiGatewayConfigStore, removeConnectionFromDraft } from './file-store.js';
+import { AIGatewayConfigStore, removeConnectionFromDraft } from './file-store.js';
 import { assertValidLabel, maskApiKey } from './schema.js';
 import type { StoredConnection } from './schema.js';
 
@@ -31,15 +31,15 @@ function connection(id: string, label: string, apiKey: string): StoredConnection
   };
 }
 
-describe('AiGatewayConfigStore', () => {
+describe('AIGatewayConfigStore', () => {
   it('loads empty defaults when the config file is missing', async () => {
-    const store = new AiGatewayConfigStore(configPath);
+    const store = new AIGatewayConfigStore(configPath);
     await store.load();
     expect(store.getSnapshot()).toEqual({ version: 1, connections: [], precedence: {} });
   });
 
   it('persists atomically with 0600 file and 0700 directory and reloads across instances', async () => {
-    const store = new AiGatewayConfigStore(configPath);
+    const store = new AIGatewayConfigStore(configPath);
     await store.load();
     const secret = 'sk-test-secret-12345678';
     await store.mutate((draft) => {
@@ -58,7 +58,7 @@ describe('AiGatewayConfigStore', () => {
       precedence: { 'deepseek-v4.1-flash': ['c1'] },
     });
 
-    const reloaded = new AiGatewayConfigStore(configPath);
+    const reloaded = new AIGatewayConfigStore(configPath);
     await reloaded.load();
     expect(reloaded.getSnapshot()).toEqual(store.getSnapshot());
 
@@ -73,7 +73,7 @@ describe('AiGatewayConfigStore', () => {
   });
 
   it('serializes concurrent mutations and returns copies from getSnapshot', async () => {
-    const store = new AiGatewayConfigStore(configPath);
+    const store = new AIGatewayConfigStore(configPath);
     await store.load();
     await Promise.all([
       store.mutate((draft) => {
@@ -94,7 +94,7 @@ describe('AiGatewayConfigStore', () => {
   });
 
   it('leaves the file and snapshot unchanged when a mutation throws', async () => {
-    const store = new AiGatewayConfigStore(configPath);
+    const store = new AIGatewayConfigStore(configPath);
     await store.load();
     await store.mutate((draft) => {
       draft.connections.push(connection('c1', 'A', 'key-aaaa1111'));
@@ -118,11 +118,11 @@ describe('AiGatewayConfigStore', () => {
       recursive: true,
     });
     await fs.writeFile(configPath, '{ not json sk-secret-value');
-    const store = new AiGatewayConfigStore(configPath);
+    const store = new AIGatewayConfigStore(configPath);
     await expect(store.load()).rejects.toThrow('AI Gateway config file could not be parsed');
 
     await fs.writeFile(configPath, JSON.stringify({ version: 1, connections: 'nope' }));
-    const invalid = new AiGatewayConfigStore(configPath);
+    const invalid = new AIGatewayConfigStore(configPath);
     let error: Error | undefined;
     try {
       await invalid.load();
@@ -174,7 +174,7 @@ describe('AiGatewayConfigStore', () => {
     ];
     for (const config of cases) {
       await fs.writeFile(configPath, JSON.stringify(config));
-      const store = new AiGatewayConfigStore(configPath);
+      const store = new AIGatewayConfigStore(configPath);
       await expect(store.load(), JSON.stringify(config.precedence)).rejects.toThrow(
         'AI Gateway config file is invalid'
       );
@@ -188,7 +188,7 @@ describe('AiGatewayConfigStore', () => {
     expect(maskApiKey('short')).toBe('••••');
     expect(maskApiKey('')).toBe('••••');
 
-    const store = new AiGatewayConfigStore(configPath);
+    const store = new AIGatewayConfigStore(configPath);
     const view = store.toConnectionView(connection('c1', 'Primary', 'sk-live-abcdefgh'));
     expect(view.maskedKey).toBe('••••efgh');
     expect(JSON.stringify(view)).not.toContain('sk-live-abcdefgh');
@@ -212,7 +212,7 @@ describe('AiGatewayConfigStore', () => {
   });
 
   it('removes a deleted connection ID from every precedence list', async () => {
-    const store = new AiGatewayConfigStore(configPath);
+    const store = new AIGatewayConfigStore(configPath);
     await store.load();
     await store.mutate((draft) => {
       draft.connections.push(connection('c1', 'A', 'key-aaaa1111'));

@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  getActiveAiGatewayOpencodeModels,
-  getActiveAiGatewayPiModelsPath,
-  getActiveAiGatewayRouting,
-  setActiveAiGatewayRouting,
+  getActiveAIGatewayOpencodeModels,
+  getActiveAIGatewayPiModelsPath,
+  getActiveAIGatewayRouting,
+  setActiveAIGatewayRouting,
 } from './active-routing.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 
@@ -16,28 +16,28 @@ const MODEL: OpencodeProviderModel = {
 };
 
 afterEach(() => {
-  setActiveAiGatewayRouting(undefined);
+  setActiveAIGatewayRouting(undefined);
 });
 
 describe('active AI Gateway routing', () => {
   it('exposes only baseUrl, the Pi models path, and the OpenCode models', () => {
-    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, '/tmp/pi-models.json', [MODEL]);
-    const active = getActiveAiGatewayRouting();
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, '/tmp/pi-models.json', [MODEL]);
+    const active = getActiveAIGatewayRouting();
     expect(active).toEqual({ baseUrl: 'http://127.0.0.1:4567' });
     expect(Object.keys(active ?? {})).toEqual(['baseUrl']);
-    expect(getActiveAiGatewayPiModelsPath()).toBe('/tmp/pi-models.json');
-    expect(getActiveAiGatewayOpencodeModels()).toEqual([MODEL]);
+    expect(getActiveAIGatewayPiModelsPath()).toBe('/tmp/pi-models.json');
+    expect(getActiveAIGatewayOpencodeModels()).toEqual([MODEL]);
   });
 
   it('omits the Pi path when not supplied and clears all state on undefined', () => {
-    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [MODEL]);
-    expect(getActiveAiGatewayRouting()).toEqual({ baseUrl: 'http://127.0.0.1:4567' });
-    expect(getActiveAiGatewayPiModelsPath()).toBeUndefined();
-    expect(getActiveAiGatewayOpencodeModels()).toEqual([MODEL]);
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [MODEL]);
+    expect(getActiveAIGatewayRouting()).toEqual({ baseUrl: 'http://127.0.0.1:4567' });
+    expect(getActiveAIGatewayPiModelsPath()).toBeUndefined();
+    expect(getActiveAIGatewayOpencodeModels()).toEqual([MODEL]);
 
-    setActiveAiGatewayRouting(undefined);
-    expect(getActiveAiGatewayRouting()).toBeUndefined();
-    expect(getActiveAiGatewayPiModelsPath()).toBeUndefined();
-    expect(getActiveAiGatewayOpencodeModels()).toEqual([]);
+    setActiveAIGatewayRouting(undefined);
+    expect(getActiveAIGatewayRouting()).toBeUndefined();
+    expect(getActiveAIGatewayPiModelsPath()).toBeUndefined();
+    expect(getActiveAIGatewayOpencodeModels()).toEqual([]);
   });
 });

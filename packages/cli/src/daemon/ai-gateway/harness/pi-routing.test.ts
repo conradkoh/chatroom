@@ -12,7 +12,7 @@ import {
   type PiGatewayModelDefinition,
 } from './pi-routing.js';
 import { importBundledPiSdk } from '../../infrastructure/local/harness/services/pi-sdk/pi-sdk-package.js';
-import { setActiveAiGatewayRouting } from '../runtime/active-routing.js';
+import { setActiveAIGatewayRouting } from '../runtime/active-routing.js';
 
 const ROUTING = { baseUrl: 'http://127.0.0.1:4567' };
 
@@ -40,7 +40,7 @@ const GATEWAY_MODELS: PiGatewayModelDefinition[] = [
 const cleanups: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
-  setActiveAiGatewayRouting(undefined);
+  setActiveAIGatewayRouting(undefined);
   while (cleanups.length > 0) {
     const cleanup = cleanups.pop();
     if (cleanup) await cleanup();
@@ -214,11 +214,11 @@ describe('writePiGatewayModels', () => {
 describe('getActivePiModelRuntimeOptions', () => {
   it('returns modelsPath only while routing and models path are active', () => {
     expect(getActivePiModelRuntimeOptions()).toBeUndefined();
-    setActiveAiGatewayRouting(ROUTING, '/tmp/pi-models.json');
+    setActiveAIGatewayRouting(ROUTING, '/tmp/pi-models.json');
     expect(getActivePiModelRuntimeOptions()).toEqual({ modelsPath: '/tmp/pi-models.json' });
-    setActiveAiGatewayRouting(ROUTING);
+    setActiveAIGatewayRouting(ROUTING);
     expect(getActivePiModelRuntimeOptions()).toBeUndefined();
-    setActiveAiGatewayRouting(undefined, '/tmp/pi-models.json');
+    setActiveAIGatewayRouting(undefined, '/tmp/pi-models.json');
     expect(getActivePiModelRuntimeOptions()).toBeUndefined();
   });
 });

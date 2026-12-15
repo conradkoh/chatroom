@@ -6,7 +6,7 @@ import {
   withOpencodeGatewayEnv,
 } from './opencode-routing.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
-import { setActiveAiGatewayRouting } from '../runtime/active-routing.js';
+import { setActiveAIGatewayRouting } from '../runtime/active-routing.js';
 
 const ROUTING = { baseUrl: 'http://127.0.0.1:4567' };
 
@@ -149,7 +149,7 @@ describe('withOpencodeGatewayEnv', () => {
 describe('applyActiveOpencodeGatewayEnv', () => {
   it('applies the active routing descriptor and becomes a no-op when cleared', () => {
     const env: NodeJS.ProcessEnv = { PATH: '/bin' };
-    setActiveAiGatewayRouting(ROUTING, undefined, MODELS);
+    setActiveAIGatewayRouting(ROUTING, undefined, MODELS);
     try {
       const routed = applyActiveOpencodeGatewayEnv(env);
       const config = JSON.parse(routed.OPENCODE_CONFIG_CONTENT ?? '{}') as {
@@ -159,7 +159,7 @@ describe('applyActiveOpencodeGatewayEnv', () => {
       expect(config.providers['opencode-go']).toBeUndefined();
       expect(routed.OPENCODE_CONFIG_CONTENT).not.toContain('x-chatroom-gateway-token');
     } finally {
-      setActiveAiGatewayRouting(undefined);
+      setActiveAIGatewayRouting(undefined);
     }
     expect(applyActiveOpencodeGatewayEnv(env)).toBe(env);
   });

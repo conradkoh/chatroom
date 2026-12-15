@@ -40,7 +40,7 @@ export function connectionStatusEquals(
  * Volatile routing state for one daemon run: session pins, connection health,
  * cooldowns, and a bounded failover event ring. Not persisted.
  */
-export class AiGatewayRoutingState {
+export class AIGatewayRoutingState {
   private readonly pins = new Map<string, Map<string, string>>();
   private readonly failures = new Map<string, FailureRecord>();
   private failoverEvents: FailoverEventView[] = [];
@@ -56,6 +56,7 @@ export class AiGatewayRoutingState {
     return this.pins.get(model)?.get(sessionKey);
   }
 
+  // fallow-ignore-next-line unused-class-member
   setPin(model: string, sessionKey: string | undefined, connectionId: string): void {
     if (!sessionKey) return;
     let bySession = this.pins.get(model);
@@ -126,6 +127,7 @@ export class AiGatewayRoutingState {
     return status;
   }
 
+  // fallow-ignore-next-line unused-class-member
   recordFailure(
     connectionId: string,
     kind: FailureKind,
@@ -146,10 +148,12 @@ export class AiGatewayRoutingState {
     });
   }
 
+  // fallow-ignore-next-line unused-class-member
   recordSuccess(connectionId: string): void {
     this.failures.delete(connectionId);
   }
 
+  // fallow-ignore-next-line unused-class-member
   recordFailover(event: Omit<FailoverEventView, 'id'>): FailoverEventView {
     const recorded: FailoverEventView = { ...event, id: randomUUID() };
     this.failoverEvents.push(recorded);
@@ -168,6 +172,7 @@ export class AiGatewayRoutingState {
     return failure?.cooldownUntilMs !== undefined && failure.cooldownUntilMs > now;
   }
 
+  // fallow-ignore-next-line unused-class-member
   getCandidates(
     model: string,
     sessionKey: string | undefined,

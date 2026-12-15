@@ -7,15 +7,15 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  getActiveAiGatewayOpencodeModels,
-  getActiveAiGatewayRouting,
-  setActiveAiGatewayRouting,
+  getActiveAIGatewayOpencodeModels,
+  getActiveAIGatewayRouting,
+  setActiveAIGatewayRouting,
 } from './active-routing.js';
-import { createAiGateway } from './ai-gateway-runtime.js';
-import type { AiGatewayRuntime } from './ai-gateway-runtime.js';
+import { createAIGateway } from './ai-gateway-runtime.js';
+import type { AIGatewayRuntime } from './ai-gateway-runtime.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import { aiGatewayConfigPath, aiGatewayDir, aiGatewayPiModelsPath } from '../config/paths.js';
-import type { AiGatewayPushEvent } from '../types.js';
+import type { AIGatewayPushEvent } from '../types.js';
 
 const RAW_DEEPSEEK: OpencodeProviderModel = {
   id: 'deepseek-v4.1-flash',
@@ -68,19 +68,19 @@ async function startFixture(): Promise<{ server: Server; url: string; port: numb
   return { server, url: `http://127.0.0.1:${address.port}`, port: address.port };
 }
 
-function trackRuntime(runtime: AiGatewayRuntime): AiGatewayRuntime {
+function trackRuntime(runtime: AIGatewayRuntime): AIGatewayRuntime {
   cleanups.push(async () => {
     await runtime.stop();
   });
   return runtime;
 }
 
-describe('createAiGateway lifecycle', () => {
+describe('createAIGateway lifecycle', () => {
   it('starts on loopback, writes the Pi models file with user-only permissions, and stops cleanly', async () => {
     const home = await tempHome();
     const fixture = await startFixture();
     const runtime = trackRuntime(
-      createAiGateway({
+      createAIGateway({
         machineId: 'machine-life',
         homeDir: home,
         upstreamBaseUrl: fixture.url,
@@ -90,7 +90,7 @@ describe('createAiGateway lifecycle', () => {
       })
     );
 
-    const events: AiGatewayPushEvent[] = [];
+    const events: AIGatewayPushEvent[] = [];
     runtime.subscribe((event) => events.push(event));
     expect(runtime.getStatus()).toEqual({ state: 'stopped' });
     expect(runtime.getRouting()).toBeUndefined();
@@ -140,15 +140,15 @@ describe('createAiGateway lifecycle', () => {
     await runtime.start();
     expect(runtime.getRouting()).toEqual(routing);
 
-    setActiveAiGatewayRouting(
+    setActiveAIGatewayRouting(
       runtime.getRouting(),
       runtime.getPiModelsPath(),
       runtime.getOpencodeModels()
     );
-    expect(getActiveAiGatewayRouting()).toEqual(routing);
-    expect(getActiveAiGatewayOpencodeModels()).toEqual([RAW_DEEPSEEK]);
+    expect(getActiveAIGatewayRouting()).toEqual(routing);
+    expect(getActiveAIGatewayOpencodeModels()).toEqual([RAW_DEEPSEEK]);
     await runtime.stop();
-    expect(getActiveAiGatewayRouting()).toBeUndefined();
+    expect(getActiveAIGatewayRouting()).toBeUndefined();
     expect(runtime.getStatus()).toEqual({ state: 'stopped' });
     expect(runtime.getRouting()).toBeUndefined();
     await runtime.stop();
@@ -176,7 +176,7 @@ describe('createAiGateway lifecycle', () => {
     const home = await tempHome();
     const fixture = await startFixture();
     const runtime = trackRuntime(
-      createAiGateway({
+      createAIGateway({
         machineId: 'machine-owned-routing',
         homeDir: home,
         upstreamBaseUrl: fixture.url,
@@ -186,19 +186,19 @@ describe('createAiGateway lifecycle', () => {
       })
     );
     cleanups.push(async () => {
-      setActiveAiGatewayRouting(undefined);
+      setActiveAIGatewayRouting(undefined);
     });
 
     await runtime.start();
     const ownRouting = runtime.getRouting();
     if (!ownRouting) throw new Error('expected ready routing');
-    setActiveAiGatewayRouting(ownRouting, runtime.getPiModelsPath(), runtime.getOpencodeModels());
+    setActiveAIGatewayRouting(ownRouting, runtime.getPiModelsPath(), runtime.getOpencodeModels());
 
     const foreignRouting = { baseUrl: 'http://127.0.0.1:59999' };
-    setActiveAiGatewayRouting(foreignRouting);
+    setActiveAIGatewayRouting(foreignRouting);
     await runtime.stop();
 
-    expect(getActiveAiGatewayRouting()).toEqual(foreignRouting);
+    expect(getActiveAIGatewayRouting()).toEqual(foreignRouting);
   });
 
   it('records a sanitized error state and rejects when the bind fails', async () => {
@@ -218,7 +218,7 @@ describe('createAiGateway lifecycle', () => {
     );
 
     const runtime = trackRuntime(
-      createAiGateway({
+      createAIGateway({
         machineId: 'machine-bind',
         homeDir: home,
         upstreamBaseUrl: fixture.url,
@@ -246,7 +246,7 @@ describe('createAiGateway lifecycle', () => {
     const home = await tempHome();
     const fixture = await startFixture();
     const runtime = trackRuntime(
-      createAiGateway({
+      createAIGateway({
         machineId: 'machine-no-pi-models',
         homeDir: home,
         upstreamBaseUrl: fixture.url,
@@ -279,7 +279,7 @@ describe('createAiGateway lifecycle', () => {
     await fs.writeFile(configPath, '{"version":1,"apiKey":"sk-corrupt-secret"');
 
     const runtime = trackRuntime(
-      createAiGateway({
+      createAIGateway({
         machineId: 'machine-corrupt',
         homeDir: home,
         upstreamBaseUrl: fixture.url,
@@ -301,7 +301,7 @@ describe('createAiGateway lifecycle', () => {
   });
 });
 
-describe('createAiGateway models, snapshot, and mutations', () => {
+describe('createAIGateway models, snapshot, and mutations', () => {
   it('groups and caches the opencode-go catalog and reflects current precedence', async () => {
     const home = await tempHome();
     const fixture = await startFixture();
@@ -311,7 +311,7 @@ describe('createAiGateway models, snapshot, and mutations', () => {
       RAW_GPT,
     ]);
     const runtime = trackRuntime(
-      createAiGateway({
+      createAIGateway({
         machineId: 'machine-models',
         homeDir: home,
         upstreamBaseUrl: fixture.url,
@@ -375,7 +375,7 @@ describe('createAiGateway models, snapshot, and mutations', () => {
       throw new Error('catalog down');
     });
     const runtime = trackRuntime(
-      createAiGateway({
+      createAIGateway({
         machineId: 'machine-catalog-fail',
         homeDir: home,
         upstreamBaseUrl: fixture.url,
@@ -399,7 +399,7 @@ describe('createAiGateway models, snapshot, and mutations', () => {
     const home = await tempHome();
     const fixture = await startFixture();
     const runtime = trackRuntime(
-      createAiGateway({
+      createAIGateway({
         machineId: 'machine-mutations',
         homeDir: home,
         upstreamBaseUrl: fixture.url,
@@ -409,7 +409,7 @@ describe('createAiGateway models, snapshot, and mutations', () => {
       })
     );
     await runtime.start();
-    const events: AiGatewayPushEvent[] = [];
+    const events: AIGatewayPushEvent[] = [];
     runtime.subscribe((event) => events.push(event));
 
     const rawKey = 'sk-live-mutation-secret-9999';
@@ -497,7 +497,7 @@ describe('createAiGateway models, snapshot, and mutations', () => {
     const fixture = await startFixture();
     const makeRuntime = () =>
       trackRuntime(
-        createAiGateway({
+        createAIGateway({
           machineId: 'machine-persist',
           homeDir: home,
           upstreamBaseUrl: fixture.url,
@@ -549,7 +549,7 @@ describe('createAiGateway models, snapshot, and mutations', () => {
     );
 
     const runtime = trackRuntime(
-      createAiGateway({
+      createAIGateway({
         machineId: 'machine-replace',
         homeDir: home,
         upstreamBaseUrl: `http://127.0.0.1:${address.port}`,
@@ -595,7 +595,7 @@ describe('createAiGateway models, snapshot, and mutations', () => {
       lastFailureKind: 'auth',
     });
 
-    const events: AiGatewayPushEvent[] = [];
+    const events: AIGatewayPushEvent[] = [];
     runtime.subscribe((event) => events.push(event));
     await runtime.replaceConnectionKey({
       id: connection.id,

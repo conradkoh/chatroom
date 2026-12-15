@@ -7,7 +7,7 @@ import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { OpencodeSdkHarness, startOpencodeSdkHarness } from './opencode-harness.js';
 import { OpencodeSdkSession } from './opencode-session.js';
 import { TEST_MODEL_OPENCODE } from '../../../../../../testing/test-models.js';
-import { setActiveAiGatewayRouting } from '../../../../../ai-gateway/index.js';
+import { setActiveAIGatewayRouting } from '../../../../../ai-gateway/index.js';
 import type { OpenCodeSessionId } from '../../../../../domain/entities/harness-session.js';
 import { waitForListeningUrl } from '../../services/opencode-sdk/parse-listening-url.js';
 
@@ -135,7 +135,7 @@ function makeAbortableStream(signal: AbortSignal): AsyncIterable<unknown> {
 
 describe('OpencodeSdkHarness', () => {
   afterEach(async () => {
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
     for (const harness of harnesses) await harness.close();
     harnesses.clear();
     vi.useRealTimers();
@@ -328,7 +328,7 @@ describe('OpencodeSdkHarness', () => {
   });
 
   it('refuses a gateway model before session creation when routing is absent', async () => {
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
     const harness = createHarness();
     await expect(
       harness.newSession({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' })
@@ -339,7 +339,7 @@ describe('OpencodeSdkHarness', () => {
   });
 
   it('refuses a gateway model when the OpenCode gateway catalog is absent', async () => {
-    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
     const harness = createHarness();
     await expect(
       harness.newSession({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' })
@@ -350,7 +350,7 @@ describe('OpencodeSdkHarness', () => {
   });
 
   it('allows a direct opencode-go model with no gateway routing', async () => {
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
     mockCreate.mockResolvedValue({ id: 'sess-direct' });
     mockGet.mockResolvedValue({ title: 'Direct' });
     const harness = createHarness();
@@ -360,7 +360,7 @@ describe('OpencodeSdkHarness', () => {
   });
 
   it('allows a gateway model when routing and the OpenCode catalog are ready', async () => {
-    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [
       {
         id: 'deepseek-v4.1-flash',
         modelID: 'deepseek-v4.1-flash',
@@ -409,7 +409,7 @@ describe('OpencodeSdkHarness', () => {
   });
 
   it('refuses a gateway model on resumeSession when routing is absent', async () => {
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
     const harness = createHarness();
     await expect(
       harness.resumeSession('sess-existing' as OpenCodeSessionId, {
@@ -531,7 +531,7 @@ describe('OpencodeSdkHarness — SSE fan-out (Effect fiber)', () => {
   });
 
   afterEach(async () => {
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
     for (const harness of harnesses) await harness.close();
     harnesses.clear();
     vi.useRealTimers();

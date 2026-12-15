@@ -10,7 +10,7 @@ import { routeRequest } from './routes.js';
 import { resolveClientDistDir, tryServeStatic } from './serve-static.js';
 import { createStreamHub, type StreamHub } from './stream-hub.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
-import type { AiGatewayRuntime } from '../../ai-gateway/index.js';
+import type { AIGatewayRuntime } from '../../ai-gateway/index.js';
 import type { PersistenceStore } from '../../infrastructure/persistence/index.js';
 import {
   createHarnessStreamRepository,
@@ -41,7 +41,7 @@ export type LocalWebServerDeps = {
   clientDistDir?: string | undefined;
   debugState?: ((chatroomId: string) => unknown | Promise<unknown>) | undefined;
   cliGateway?: CliGatewayService | undefined;
-  aiGateway?: AiGatewayRuntime | undefined;
+  aiGateway?: AIGatewayRuntime | undefined;
 };
 
 export type LocalWebServerHandle = {

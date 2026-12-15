@@ -5,8 +5,8 @@ import { dirname } from 'node:path';
 import { parseJsonc } from '../../../infrastructure/services/workspace/jsonc.js';
 import { importBundledPiSdk } from '../../infrastructure/local/harness/services/pi-sdk/pi-sdk-package.js';
 import {
-  getActiveAiGatewayPiModelsPath,
-  getActiveAiGatewayRouting,
+  getActiveAIGatewayPiModelsPath,
+  getActiveAIGatewayRouting,
 } from '../runtime/active-routing.js';
 import { GATEWAY_PROVIDER_ID } from '../types.js';
 import type { HarnessGatewayRouting } from '../types.js';
@@ -138,7 +138,7 @@ export async function writePiGatewayModels(
 
 /** Runtime creation options for the in-process Pi SDK while the gateway is ready. */
 export function getActivePiModelRuntimeOptions(): { modelsPath: string } | undefined {
-  if (!getActiveAiGatewayRouting()) return undefined;
-  const modelsPath = getActiveAiGatewayPiModelsPath();
+  if (!getActiveAIGatewayRouting()) return undefined;
+  const modelsPath = getActiveAIGatewayPiModelsPath();
   return modelsPath ? { modelsPath } : undefined;
 }

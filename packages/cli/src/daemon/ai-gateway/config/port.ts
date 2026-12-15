@@ -8,7 +8,7 @@ function assertValidPort(port: number, message: string): number {
 }
 
 /** Resolve the gateway proxy port from an explicit option or `CHATROOM_AI_GATEWAY_PORT`. */
-export function resolveAiGatewayPort(
+export function resolveAIGatewayPort(
   explicit: number | undefined,
   env: NodeJS.ProcessEnv = process.env
 ): number {

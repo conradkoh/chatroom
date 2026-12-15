@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  createAiGatewayConnection,
-  deleteAiGatewayConnection,
-  fetchAiGatewaySnapshot,
+  createAIGatewayConnection,
+  deleteAIGatewayConnection,
+  fetchAIGatewaySnapshot,
   readFieldError,
-  subscribeAiGatewayEvents,
+  subscribeAIGatewayEvents,
 } from './api';
 import type {
-  AiGatewayEventHandlers,
+  AIGatewayEventHandlers,
   ConnectionView,
   FailoverEventView,
   GatewaySnapshot,
@@ -72,7 +72,7 @@ describe('AI Gateway socket api', () => {
   it('returns parsed snapshot data and sends the event envelope', async () => {
     socket.emitWithAck.mockResolvedValue({ ok: true, data: snapshot });
 
-    await expect(fetchAiGatewaySnapshot()).resolves.toEqual({ ok: true, data: snapshot });
+    await expect(fetchAIGatewaySnapshot()).resolves.toEqual({ ok: true, data: snapshot });
     expect(socket.emitWithAck).toHaveBeenCalledWith('aiGateway.snapshot', {});
   });
 
@@ -82,7 +82,7 @@ describe('AI Gateway socket api', () => {
       data: { gateway: { state: 'ready' }, connections: [], statuses: [], failoverEvents: [] },
     });
 
-    await expect(fetchAiGatewaySnapshot()).resolves.toEqual({
+    await expect(fetchAIGatewaySnapshot()).resolves.toEqual({
       ok: false,
       error: { code: 'internal_error', message: 'Unexpected response from AI Gateway.' },
     });
@@ -97,7 +97,7 @@ describe('AI Gateway socket api', () => {
     socket.emitWithAck.mockResolvedValue({ ok: false, error });
 
     await expect(
-      createAiGatewayConnection({ label: 'Work account', apiKey: 'sk-secret' })
+      createAIGatewayConnection({ label: 'Work account', apiKey: 'sk-secret' })
     ).resolves.toEqual({ ok: false, error });
     expect(socket.emitWithAck).toHaveBeenCalledWith('aiGateway.connection.create', {
       label: 'Work account',
@@ -108,7 +108,7 @@ describe('AI Gateway socket api', () => {
   it('turns a socket rejection into an internal error ack', async () => {
     socket.emitWithAck.mockRejectedValue(new Error('socket closed'));
 
-    await expect(deleteAiGatewayConnection({ id: 'c1' })).resolves.toEqual({
+    await expect(deleteAIGatewayConnection({ id: 'c1' })).resolves.toEqual({
       ok: false,
       error: { code: 'internal_error', message: 'socket closed' },
     });
@@ -130,13 +130,13 @@ describe('AI Gateway socket api', () => {
   });
 
   it('delivers parsed push events, ignores malformed payloads, and cleans up all listeners', () => {
-    const handlers: AiGatewayEventHandlers = {
+    const handlers: AIGatewayEventHandlers = {
       onGatewayStatus: vi.fn(),
       onConnectionStatus: vi.fn(),
       onConfigChanged: vi.fn(),
       onFailover: vi.fn(),
     };
-    const cleanup = subscribeAiGatewayEvents(handlers);
+    const cleanup = subscribeAIGatewayEvents(handlers);
 
     expect([...listeners.keys()]).toEqual([
       'aiGateway.gatewayStatus',

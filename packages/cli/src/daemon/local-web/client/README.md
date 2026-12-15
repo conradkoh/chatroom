@@ -19,7 +19,7 @@ React SPA served by `local-web/server/` — embedded daemon UI.
 
 AI Gateway model cards show `chatroom-local-ai-gateway/<baseModel>` and precedence saves stay keyed by `<baseModel>`.
 
-The shell imports only `AiGatewayPage` and public view types from `client/modules/ai-gateway/index.ts`. Socket responses and push events are parsed with the Zod schemas in `client/modules/ai-gateway/schemas.ts` before the UI uses them. This `schemas.ts` file keeps the client view types and Zod schemas together instead of a separate `types.ts` file; it is the accepted file-layout deviation from the design.
+The shell imports only `AIGatewayPage` and public view types from `client/modules/ai-gateway/index.ts`. Socket responses and push events are parsed with the Zod schemas in `client/modules/ai-gateway/schemas.ts` before the UI uses them. This `schemas.ts` file keeps the client view types and Zod schemas together instead of a separate `types.ts` file; it is the accepted file-layout deviation from the design.
 
 ## Apps URL contract
 

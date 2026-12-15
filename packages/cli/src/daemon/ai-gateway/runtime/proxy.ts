@@ -12,11 +12,11 @@ import {
 } from './protocol.js';
 import type { ParsedInboundRequest } from './protocol.js';
 import { connectionStatusEquals } from './routing-state.js';
-import type { AiGatewayRoutingState, RoutingCandidates } from './routing-state.js';
+import type { AIGatewayRoutingState, RoutingCandidates } from './routing-state.js';
 import type { NodeHttpUpstream, UpstreamResponse } from './upstream.js';
 import type { StoredConfig, StoredConnection } from '../config/schema.js';
 import type {
-  AiGatewayPushEvent,
+  AIGatewayPushEvent,
   ConnectionStatusView,
   FailureKind,
   GatewayAttemptView,
@@ -25,8 +25,8 @@ import type {
 export interface ProxyDeps {
   upstream: NodeHttpUpstream;
   getConfig: () => StoredConfig;
-  state: AiGatewayRoutingState;
-  emit: (event: AiGatewayPushEvent) => void;
+  state: AIGatewayRoutingState;
+  emit: (event: AIGatewayPushEvent) => void;
   log?: (line: string) => void;
   port?: number;
 }
@@ -654,7 +654,7 @@ async function handleProxyRequest(
 }
 
 // fallow-ignore-next-line complexity
-export async function createAiGatewayProxyServer(deps: ProxyDeps): Promise<ProxyServerHandle> {
+export async function createAIGatewayProxyServer(deps: ProxyDeps): Promise<ProxyServerHandle> {
   const activeControllers = new Set<AbortController>();
   const sockets = new Set<Socket>();
   const server = createServer((req, res) => {

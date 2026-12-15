@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PiSdkHarness, startPiSdkHarness } from './index.js';
-import { setActiveAiGatewayRouting } from '../../../../../ai-gateway/index.js';
+import { setActiveAIGatewayRouting } from '../../../../../ai-gateway/index.js';
 import { importBundledPiSdk } from '../../services/pi-sdk/pi-sdk-package.js';
 
 const mockCreateAgentSession = vi.fn();
@@ -86,7 +86,7 @@ describe('PiSdkHarness', () => {
   });
 
   afterEach(() => {
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
   });
 
   it('lists a single primary builder agent', async () => {
@@ -170,7 +170,7 @@ describe('PiSdkHarness', () => {
 
   it('refuses a gateway model before session creation when routing is absent', async () => {
     stubPiSession();
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
     const harness = await createHarness();
     await expect(
       harness.newSession({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' })
@@ -183,7 +183,7 @@ describe('PiSdkHarness', () => {
 
   it('allows a gateway model when routing is ready', async () => {
     stubPiSession();
-    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
     const harness = await createHarness();
     await harness.newSession({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' });
     expect(mockCreateAgentSession).toHaveBeenCalledWith(
@@ -202,7 +202,7 @@ describe('PiSdkHarness', () => {
     mockSessionManagerList.mockResolvedValue([
       { id: 'sess-1', path: '/tmp/sess.jsonl', name: 'test' },
     ]);
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
     const harness = await createHarness();
     await expect(
       harness.resumeSession('sess-1' as never, {

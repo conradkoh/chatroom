@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRef } from 'react';
 
-import { fetchAiGatewayModels } from '../api';
+import { fetchAIGatewayModels } from '../api';
 import { aiGatewayQueryKeys } from '../query-keys';
 import type { ModelRoutingView } from '../schemas';
 
-export function useAiGatewayModels(enabled: boolean): {
+export function useAIGatewayModels(enabled: boolean): {
   models: ModelRoutingView[];
   warning: string | undefined;
   isLoading: boolean;
@@ -17,7 +17,7 @@ export function useAiGatewayModels(enabled: boolean): {
   const query = useQuery({
     queryKey: aiGatewayQueryKeys.models,
     queryFn: async () => {
-      const ack = await fetchAiGatewayModels();
+      const ack = await fetchAIGatewayModels();
       if (!ack.ok) throw new Error(ack.error.message);
       return ack.data;
     },

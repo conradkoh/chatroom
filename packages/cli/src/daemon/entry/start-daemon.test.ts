@@ -16,8 +16,8 @@ const {
   createFleetOwnership,
   fleetStart,
   fleetStop,
-  createAiGateway,
-  setActiveAiGatewayRouting,
+  createAIGateway,
+  setActiveAIGatewayRouting,
   aiGatewayStart,
   aiGatewayStop,
   aiGatewayGetRouting,
@@ -42,8 +42,8 @@ const {
     createFleetOwnership: vi.fn(),
     fleetStart: vi.fn(),
     fleetStop: vi.fn(),
-    createAiGateway: vi.fn(),
-    setActiveAiGatewayRouting: vi.fn(),
+    createAIGateway: vi.fn(),
+    setActiveAIGatewayRouting: vi.fn(),
     aiGatewayStart: vi.fn(),
     aiGatewayStop: vi.fn(),
     aiGatewayGetRouting: vi.fn(),
@@ -118,8 +118,8 @@ vi.mock('./deps.js', () => ({
 }));
 
 vi.mock('../ai-gateway/index.js', () => ({
-  createAiGateway,
-  setActiveAiGatewayRouting,
+  createAIGateway,
+  setActiveAIGatewayRouting,
 }));
 
 describe('startDaemon', () => {
@@ -177,7 +177,7 @@ describe('startDaemon', () => {
         name: 'DeepSeek V4.1 Flash',
       },
     ]);
-    createAiGateway.mockReturnValue({
+    createAIGateway.mockReturnValue({
       ...aiGatewayRuntime,
       start: aiGatewayStart,
       stop: aiGatewayStop,
@@ -326,9 +326,9 @@ describe('startDaemon', () => {
   it('starts the AI gateway, activates routing, passes it to local web, and stops it before local web', async () => {
     await startDaemon();
 
-    expect(createAiGateway).toHaveBeenCalledWith({ machineId: 'machine-1' });
+    expect(createAIGateway).toHaveBeenCalledWith({ machineId: 'machine-1' });
     expect(aiGatewayStart).toHaveBeenCalledOnce();
-    expect(setActiveAiGatewayRouting).toHaveBeenCalledWith(
+    expect(setActiveAIGatewayRouting).toHaveBeenCalledWith(
       { baseUrl: 'http://127.0.0.1:49999' },
       '/tmp/machine-1/ai-gateway/pi-models.json',
       [
@@ -351,7 +351,7 @@ describe('startDaemon', () => {
       })
     );
     expect(aiGatewayStop).toHaveBeenCalledOnce();
-    expect(setActiveAiGatewayRouting).toHaveBeenLastCalledWith(undefined);
+    expect(setActiveAIGatewayRouting).toHaveBeenLastCalledWith(undefined);
     expect(aiGatewayStop.mock.invocationCallOrder[0]).toBeLessThan(
       localWebStop.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
     );
@@ -364,9 +364,9 @@ describe('startDaemon', () => {
       await expect(startDaemon()).resolves.toBeUndefined();
       expect(startLocalWebServer).toHaveBeenCalledOnce();
       expect(startAllSubscribers).toHaveBeenCalledOnce();
-      expect(setActiveAiGatewayRouting).toHaveBeenCalledWith(undefined);
+      expect(setActiveAIGatewayRouting).toHaveBeenCalledWith(undefined);
       expect(
-        setActiveAiGatewayRouting.mock.calls.some(
+        setActiveAIGatewayRouting.mock.calls.some(
           (call) => typeof call[0] === 'object' && call[0] !== null
         )
       ).toBe(false);
@@ -383,7 +383,7 @@ describe('startDaemon', () => {
     await expect(startDaemon()).rejects.toThrow('bind failed');
 
     expect(aiGatewayStop).toHaveBeenCalledOnce();
-    expect(setActiveAiGatewayRouting).toHaveBeenLastCalledWith(undefined);
+    expect(setActiveAIGatewayRouting).toHaveBeenLastCalledWith(undefined);
     expect(startAllSubscribers).not.toHaveBeenCalled();
     expect(localWebStop).not.toHaveBeenCalled();
     expect(persistenceClose).toHaveBeenCalledOnce();

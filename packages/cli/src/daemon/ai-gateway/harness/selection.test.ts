@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { assertGatewayModelSelection } from './selection.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
-import { setActiveAiGatewayRouting } from '../runtime/active-routing.js';
+import { setActiveAIGatewayRouting } from '../runtime/active-routing.js';
 
 const ROUTING = { baseUrl: 'http://127.0.0.1:4567' };
 const RAW_MODEL: OpencodeProviderModel = {
@@ -13,12 +13,12 @@ const RAW_MODEL: OpencodeProviderModel = {
 };
 
 afterEach(() => {
-  setActiveAiGatewayRouting(undefined);
+  setActiveAIGatewayRouting(undefined);
 });
 
 describe('assertGatewayModelSelection', () => {
   it.each(['opencode-sdk', 'pi-sdk'] as const)('is a no-op for bare models on %s', (harness) => {
-    setActiveAiGatewayRouting(undefined);
+    setActiveAIGatewayRouting(undefined);
     expect(() =>
       assertGatewayModelSelection('opencode-go/deepseek-v4.1-flash', harness)
     ).not.toThrow();
@@ -32,7 +32,7 @@ describe('assertGatewayModelSelection', () => {
   ] as const)(
     'throws the gateway-unavailable error for %s model %s when routing is absent',
     (harness, model) => {
-      setActiveAiGatewayRouting(undefined);
+      setActiveAIGatewayRouting(undefined);
       expect(() => assertGatewayModelSelection(model, harness)).toThrow(
         `AI Gateway is unavailable, so model ${model} cannot run. Start the AI Gateway in the daemon and try again.`
       );
@@ -40,7 +40,7 @@ describe('assertGatewayModelSelection', () => {
   );
 
   it('throws the catalog-unavailable error for opencode-sdk when routing exists but no catalog', () => {
-    setActiveAiGatewayRouting(ROUTING);
+    setActiveAIGatewayRouting(ROUTING);
     expect(() =>
       assertGatewayModelSelection('chatroom-local-ai-gateway/deepseek-v4.1-flash', 'opencode-sdk')
     ).toThrow(
@@ -49,7 +49,7 @@ describe('assertGatewayModelSelection', () => {
   });
 
   it('allows pi-sdk when routing exists without an OpenCode catalog', () => {
-    setActiveAiGatewayRouting(ROUTING);
+    setActiveAIGatewayRouting(ROUTING);
     expect(() =>
       assertGatewayModelSelection('chatroom-local-ai-gateway/deepseek-v4.1-flash', 'pi-sdk')
     ).not.toThrow();
@@ -58,7 +58,7 @@ describe('assertGatewayModelSelection', () => {
   it.each(['opencode-sdk', 'pi-sdk'] as const)(
     'allows both harnesses when routing and the OpenCode catalog are ready for %s',
     (harness) => {
-      setActiveAiGatewayRouting(ROUTING, undefined, [RAW_MODEL]);
+      setActiveAIGatewayRouting(ROUTING, undefined, [RAW_MODEL]);
       expect(() =>
         assertGatewayModelSelection('chatroom-local-ai-gateway/deepseek-v4.1-flash', harness)
       ).not.toThrow();

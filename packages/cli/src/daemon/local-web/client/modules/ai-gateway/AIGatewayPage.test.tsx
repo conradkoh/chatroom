@@ -3,10 +3,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AiGatewayPage } from './AiGatewayPage';
-import type * as AiGatewayApi from './api';
+import { AIGatewayPage } from './AIGatewayPage';
+import type * as AIGatewayApi from './api';
 import type {
-  AiGatewayEventHandlers,
+  AIGatewayEventHandlers,
   ConnectionStatusView,
   ConnectionView,
   FailoverEventView,
@@ -15,30 +15,30 @@ import type {
 } from './schemas';
 
 const api = vi.hoisted(() => ({
-  fetchAiGatewaySnapshot: vi.fn(),
-  fetchAiGatewayModels: vi.fn(),
-  createAiGatewayConnection: vi.fn(),
-  renameAiGatewayConnection: vi.fn(),
-  replaceAiGatewayConnectionKey: vi.fn(),
-  setAiGatewayConnectionEnabled: vi.fn(),
-  deleteAiGatewayConnection: vi.fn(),
-  setAiGatewayPrecedence: vi.fn(),
-  subscribeAiGatewayEvents: vi.fn(),
+  fetchAIGatewaySnapshot: vi.fn(),
+  fetchAIGatewayModels: vi.fn(),
+  createAIGatewayConnection: vi.fn(),
+  renameAIGatewayConnection: vi.fn(),
+  replaceAIGatewayConnectionKey: vi.fn(),
+  setAIGatewayConnectionEnabled: vi.fn(),
+  deleteAIGatewayConnection: vi.fn(),
+  setAIGatewayPrecedence: vi.fn(),
+  subscribeAIGatewayEvents: vi.fn(),
 }));
 
 vi.mock('./api', async (importOriginal) => {
-  const actual = await importOriginal<typeof AiGatewayApi>();
+  const actual = await importOriginal<typeof AIGatewayApi>();
   return {
     ...actual,
-    fetchAiGatewaySnapshot: api.fetchAiGatewaySnapshot,
-    fetchAiGatewayModels: api.fetchAiGatewayModels,
-    createAiGatewayConnection: api.createAiGatewayConnection,
-    renameAiGatewayConnection: api.renameAiGatewayConnection,
-    replaceAiGatewayConnectionKey: api.replaceAiGatewayConnectionKey,
-    setAiGatewayConnectionEnabled: api.setAiGatewayConnectionEnabled,
-    deleteAiGatewayConnection: api.deleteAiGatewayConnection,
-    setAiGatewayPrecedence: api.setAiGatewayPrecedence,
-    subscribeAiGatewayEvents: api.subscribeAiGatewayEvents,
+    fetchAIGatewaySnapshot: api.fetchAIGatewaySnapshot,
+    fetchAIGatewayModels: api.fetchAIGatewayModels,
+    createAIGatewayConnection: api.createAIGatewayConnection,
+    renameAIGatewayConnection: api.renameAIGatewayConnection,
+    replaceAIGatewayConnectionKey: api.replaceAIGatewayConnectionKey,
+    setAIGatewayConnectionEnabled: api.setAIGatewayConnectionEnabled,
+    deleteAIGatewayConnection: api.deleteAIGatewayConnection,
+    setAIGatewayPrecedence: api.setAIGatewayPrecedence,
+    subscribeAIGatewayEvents: api.subscribeAIGatewayEvents,
   };
 });
 
@@ -108,21 +108,21 @@ function renderPage() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <AiGatewayPage />
+      <AIGatewayPage />
     </QueryClientProvider>
   );
 }
 
-let latestHandlers: AiGatewayEventHandlers | undefined;
+let latestHandlers: AIGatewayEventHandlers | undefined;
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
   latestHandlers = undefined;
-  api.subscribeAiGatewayEvents.mockImplementation((handlers: AiGatewayEventHandlers) => {
+  api.subscribeAIGatewayEvents.mockImplementation((handlers: AIGatewayEventHandlers) => {
     latestHandlers = handlers;
     return () => {};
   });
-  api.fetchAiGatewayModels.mockResolvedValue({
+  api.fetchAIGatewayModels.mockResolvedValue({
     ok: true,
     data: { models: [modelDeepseek, modelGpt] },
   });
@@ -143,10 +143,10 @@ async function openDialogFromHeading() {
   return dialog;
 }
 
-describe('AiGatewayPage states', () => {
+describe('AIGatewayPage states', () => {
   it('shows the loading skeleton while the snapshot is pending', async () => {
     const pending = deferred<{ ok: true; data: GatewaySnapshot }>();
-    api.fetchAiGatewaySnapshot.mockReturnValue(pending.promise);
+    api.fetchAIGatewaySnapshot.mockReturnValue(pending.promise);
     renderPage();
 
     const loading = screen.getByLabelText('Loading AI Gateway');
@@ -162,7 +162,7 @@ describe('AiGatewayPage states', () => {
 
   it('shows snapshot error with Retry and recovers', async () => {
     const retry = deferred<{ ok: true; data: GatewaySnapshot }>();
-    api.fetchAiGatewaySnapshot
+    api.fetchAIGatewaySnapshot
       .mockResolvedValueOnce({
         ok: false,
         error: { code: 'internal_error', message: 'Socket unavailable' },
@@ -184,7 +184,7 @@ describe('AiGatewayPage states', () => {
   });
 
   it('shows the gateway error variant with cause and Retry', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
       ok: true,
       data: makeSnapshot({ gateway: { state: 'error', message: 'EADDRINUSE' } }),
     });
@@ -197,7 +197,7 @@ describe('AiGatewayPage states', () => {
   });
 
   it('shows the gateway stopped variant with the restart message', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
       ok: true,
       data: makeSnapshot({ gateway: { state: 'stopped' } }),
     });
@@ -211,7 +211,7 @@ describe('AiGatewayPage states', () => {
   });
 
   it('shows the empty state with exactly one Add action and opens the dialog', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
       ok: true,
       data: makeSnapshot({ connections: [], statuses: [] }),
     });
@@ -251,7 +251,7 @@ describe('AiGatewayPage states', () => {
       lastFailureReason: 'Invalid key',
       lastFailureAt: '2026-01-02T03:04:05.000Z',
     };
-    api.fetchAiGatewaySnapshot.mockResolvedValue({
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
       ok: true,
       data: makeSnapshot({
         connections: [personal, work, conn('c3', 'Spare account', '••••1234')],
@@ -292,9 +292,9 @@ describe('AiGatewayPage states', () => {
   });
 });
 
-describe('AiGatewayPage connection management', () => {
+describe('AIGatewayPage connection management', () => {
   it('validates add fields inline and keeps input values', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
     renderPage();
     await waitForReady();
 
@@ -320,8 +320,8 @@ describe('AiGatewayPage connection management', () => {
   });
 
   it('maps server field validation errors inline and keeps typed values', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
-    api.createAiGatewayConnection.mockResolvedValue({
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.createAIGatewayConnection.mockResolvedValue({
       ok: false,
       error: {
         code: 'validation_error',
@@ -348,8 +348,8 @@ describe('AiGatewayPage connection management', () => {
   });
 
   it('keeps the dialog and input on save failure', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
-    api.createAiGatewayConnection.mockResolvedValue({
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.createAIGatewayConnection.mockResolvedValue({
       ok: false,
       error: { code: 'internal_error', message: 'Disk full' },
     });
@@ -375,8 +375,8 @@ describe('AiGatewayPage connection management', () => {
 
   it('shows pending add state, closes on success, adds the row, and announces it', async () => {
     const pending = deferred<{ ok: true; data: ConnectionView }>();
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
-    api.createAiGatewayConnection.mockReturnValue(pending.promise);
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.createAIGatewayConnection.mockReturnValue(pending.promise);
     renderPage();
     await waitForReady();
 
@@ -393,7 +393,7 @@ describe('AiGatewayPage connection management', () => {
     expect(labelInput.disabled).toBe(true);
     expect(keyInput.disabled).toBe(true);
     expect((form.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(api.createAiGatewayConnection).toHaveBeenCalledWith({
+    expect(api.createAIGatewayConnection).toHaveBeenCalledWith({
       label: 'New account',
       apiKey: 'raw-key-123',
     });
@@ -413,8 +413,8 @@ describe('AiGatewayPage connection management', () => {
   });
 
   it('renames a connection with prefill, validation, failure preservation, and success', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
-    api.renameAiGatewayConnection
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.renameAIGatewayConnection
       .mockResolvedValueOnce({
         ok: false,
         error: { code: 'internal_error', message: 'Write failed' },
@@ -451,7 +451,7 @@ describe('AiGatewayPage connection management', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    expect(api.renameAiGatewayConnection).toHaveBeenLastCalledWith({
+    expect(api.renameAIGatewayConnection).toHaveBeenLastCalledWith({
       id: 'c1',
       label: 'Work account',
     });
@@ -460,8 +460,8 @@ describe('AiGatewayPage connection management', () => {
   });
 
   it('replaces a key with mask description, validation, no raw key, and success', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
-    api.replaceAiGatewayConnectionKey.mockResolvedValue({
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.replaceAIGatewayConnectionKey.mockResolvedValue({
       ok: true,
       data: conn('c1', 'Personal account', '••••9876'),
     });
@@ -485,7 +485,7 @@ describe('AiGatewayPage connection management', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    expect(api.replaceAiGatewayConnectionKey).toHaveBeenCalledWith({
+    expect(api.replaceAIGatewayConnectionKey).toHaveBeenCalledWith({
       id: 'c1',
       apiKey: rawKey,
     });
@@ -497,14 +497,14 @@ describe('AiGatewayPage connection management', () => {
 
   it('toggles enablement with pending state and announces success', async () => {
     const pending = deferred<{ ok: true; data: ConnectionView }>();
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
-    api.setAiGatewayConnectionEnabled.mockReturnValue(pending.promise);
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.setAIGatewayConnectionEnabled.mockReturnValue(pending.promise);
     renderPage();
     await waitForReady();
 
     const toggle = screen.getByRole('switch', { name: 'Enable connection Personal account' });
     fireEvent.click(toggle);
-    expect(api.setAiGatewayConnectionEnabled).toHaveBeenCalledWith({ id: 'c1', enabled: false });
+    expect(api.setAIGatewayConnectionEnabled).toHaveBeenCalledWith({ id: 'c1', enabled: false });
     expect(screen.getByText('Saving…')).toBeTruthy();
     const pendingToggle = screen.getByRole('switch', {
       name: 'Enable connection Personal account',
@@ -519,8 +519,8 @@ describe('AiGatewayPage connection management', () => {
   });
 
   it('reverts a failed toggle, shows a row alert, and retries', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
-    api.setAiGatewayConnectionEnabled
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.setAIGatewayConnectionEnabled
       .mockResolvedValueOnce({
         ok: false,
         error: { code: 'internal_error', message: 'Connection failed.' },
@@ -543,8 +543,8 @@ describe('AiGatewayPage connection management', () => {
     expect(screen.getAllByText('Enabled').length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(api.setAiGatewayConnectionEnabled).toHaveBeenCalledTimes(2);
-    expect(api.setAiGatewayConnectionEnabled).toHaveBeenLastCalledWith({
+    expect(api.setAIGatewayConnectionEnabled).toHaveBeenCalledTimes(2);
+    expect(api.setAIGatewayConnectionEnabled).toHaveBeenLastCalledWith({
       id: 'c1',
       enabled: false,
     });
@@ -556,12 +556,12 @@ describe('AiGatewayPage connection management', () => {
   });
 
   it('confirms delete with focus on Cancel, failure handling, last-row focus, and success', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
     const deletePending = deferred<{
       ok: false;
       error: { code: 'internal_error'; message: string };
     }>();
-    api.deleteAiGatewayConnection
+    api.deleteAIGatewayConnection
       .mockReturnValueOnce(deletePending.promise)
       .mockResolvedValueOnce({ ok: true, data: { deleted: true } });
     renderPage();
@@ -584,7 +584,7 @@ describe('AiGatewayPage connection management', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    expect(api.deleteAiGatewayConnection).not.toHaveBeenCalled();
+    expect(api.deleteAIGatewayConnection).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     dialog = await screen.findByRole('dialog');
@@ -592,7 +592,7 @@ describe('AiGatewayPage connection management', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    expect(api.deleteAiGatewayConnection).not.toHaveBeenCalled();
+    expect(api.deleteAIGatewayConnection).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     dialog = await screen.findByRole('dialog');
@@ -621,15 +621,15 @@ describe('AiGatewayPage connection management', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(heading);
     });
-    expect(api.deleteAiGatewayConnection).toHaveBeenCalledTimes(2);
+    expect(api.deleteAIGatewayConnection).toHaveBeenCalledTimes(2);
   });
 });
 
-describe('AiGatewayPage model precedence states', () => {
+describe('AIGatewayPage model precedence states', () => {
   it('shows models loading, error with retry, empty warning, and filter states', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
     const modelsPending = deferred<{ ok: true; data: { models: ModelRoutingView[] } }>();
-    api.fetchAiGatewayModels.mockReturnValueOnce(modelsPending.promise);
+    api.fetchAIGatewayModels.mockReturnValueOnce(modelsPending.promise);
     renderPage();
     await waitForReady();
 
@@ -640,9 +640,9 @@ describe('AiGatewayPage model precedence states', () => {
   });
 
   it('shows models error with retrying state and recovers on Retry', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
     const retry = deferred<{ ok: true; data: { models: ModelRoutingView[] } }>();
-    api.fetchAiGatewayModels
+    api.fetchAIGatewayModels
       .mockResolvedValueOnce({
         ok: false,
         error: { code: 'internal_error', message: 'Catalog request failed.' },
@@ -662,8 +662,8 @@ describe('AiGatewayPage model precedence states', () => {
   });
 
   it('shows empty models with warning and Retry', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
-    api.fetchAiGatewayModels.mockResolvedValue({
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.fetchAIGatewayModels.mockResolvedValue({
       ok: true,
       data: { models: [], warning: 'Catalog unavailable' },
     });
@@ -674,7 +674,7 @@ describe('AiGatewayPage model precedence states', () => {
   });
 
   it('filters models by prefixed label or base id and clears the filter', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
     renderPage();
     await screen.findByText('chatroom-local-ai-gateway/gpt-5-mini');
 
@@ -698,8 +698,8 @@ describe('AiGatewayPage model precedence states', () => {
   });
 
   it('saves precedence with the base model id and updates the matching card', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
-    api.setAiGatewayPrecedence.mockResolvedValue({
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.setAIGatewayPrecedence.mockResolvedValue({
       ok: true,
       data: { model: 'gpt-5-mini', connectionIds: ['c1'] },
     });
@@ -715,7 +715,7 @@ describe('AiGatewayPage model precedence states', () => {
     fireEvent.click(await screen.findByRole('option', { name: /Personal account/ }));
 
     await waitFor(() => {
-      expect(api.setAiGatewayPrecedence).toHaveBeenCalledWith({
+      expect(api.setAIGatewayPrecedence).toHaveBeenCalledWith({
         model: 'gpt-5-mini',
         connectionIds: ['c1'],
       });
@@ -729,9 +729,9 @@ describe('AiGatewayPage model precedence states', () => {
   });
 });
 
-describe('AiGatewayPage live updates', () => {
+describe('AIGatewayPage live updates', () => {
   it('prepends, dedupes, and caps failover events and updates connection status', async () => {
-    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
     renderPage();
     await waitForReady();
     expect(latestHandlers).toBeTruthy();
@@ -776,7 +776,7 @@ describe('AiGatewayPage live updates', () => {
   });
 
   it('refetches the snapshot on configChanged and gatewayStatus push', async () => {
-    api.fetchAiGatewaySnapshot
+    api.fetchAIGatewaySnapshot
       .mockResolvedValueOnce({ ok: true, data: makeSnapshot() })
       .mockResolvedValueOnce({
         ok: true,
@@ -790,7 +790,7 @@ describe('AiGatewayPage live updates', () => {
     });
     expect((await screen.findAllByText('Refetched account')).length).toBeGreaterThanOrEqual(1);
 
-    api.fetchAiGatewaySnapshot.mockResolvedValueOnce({
+    api.fetchAIGatewaySnapshot.mockResolvedValueOnce({
       ok: true,
       data: makeSnapshot({ gateway: { state: 'error', message: 'Bind failed' } }),
     });
