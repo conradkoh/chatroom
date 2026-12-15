@@ -1,11 +1,21 @@
+import { Activity, ScrollText, Waypoints } from 'lucide-react';
+
 import { ConnectionStatus } from '@/components/layout/ConnectionStatus';
 import { DaemonAppShell } from '@/components/layout/DaemonAppShell';
 import { DaemonHeader } from '@/components/layout/DaemonHeader';
 import { DaemonNav, NavTab } from '@/components/layout/DaemonNav';
 import { useAppUrl } from '@/hooks/use-app-url';
 import { useDaemonHealth } from '@/hooks/use-daemon-health';
+import { buildAppUrl } from '@/lib/app-url';
+import { AiGatewayPage } from '@/modules/ai-gateway';
 import { EventStreamPage } from '@/modules/event-stream/EventStreamPage';
 import { LogsPage } from '@/modules/logs/LogsPage';
+
+const APPS = [
+  { id: 'logs', label: 'Logs', icon: ScrollText },
+  { id: 'event-stream', label: 'Event Stream', icon: Activity },
+  { id: 'ai-gateway', label: 'AI Gateway', icon: Waypoints },
+] as const;
 
 export function App() {
   const { activeTab, setActiveTab } = useAppUrl();
@@ -27,19 +37,39 @@ export function App() {
       }
       nav={
         <DaemonNav>
-          <NavTab active={activeTab === 'logs'} onClick={() => setActiveTab('logs')}>
-            Logs
-          </NavTab>
-          <NavTab
-            active={activeTab === 'event-stream'}
-            onClick={() => setActiveTab('event-stream')}
-          >
-            Event Stream
-          </NavTab>
+          {APPS.map((app) => (
+            <NavTab
+              key={app.id}
+              active={activeTab === app.id}
+              href={buildAppUrl(app.id)}
+              icon={app.icon}
+              onClick={(event) => {
+                if (
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.button !== 0
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                setActiveTab(app.id);
+              }}
+            >
+              {app.label}
+            </NavTab>
+          ))}
         </DaemonNav>
       }
     >
-      {activeTab === 'logs' ? <LogsPage /> : <EventStreamPage />}
+      {activeTab === 'logs' ? (
+        <LogsPage />
+      ) : activeTab === 'event-stream' ? (
+        <EventStreamPage />
+      ) : (
+        <AiGatewayPage />
+      )}
     </DaemonAppShell>
   );
 }

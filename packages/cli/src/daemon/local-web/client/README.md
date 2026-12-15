@@ -11,9 +11,21 @@ React SPA served by `local-web/server/` — embedded daemon UI.
 
 ## Modules
 
-| Module | Path                   | Status                                               |
-| ------ | ---------------------- | ---------------------------------------------------- |
-| Logs   | `client/modules/logs/` | Implemented — thin page wiring to `components/logs/` |
+| Module       | Path                           | Status                                                                         |
+| ------------ | ------------------------------ | ------------------------------------------------------------------------------ |
+| Logs         | `client/modules/logs/`         | Implemented — thin page wiring to `components/logs/`                           |
+| Event Stream | `client/modules/event-stream/` | Implemented — thin page wiring to `components/event-stream/`                   |
+| AI Gateway   | `client/modules/ai-gateway/`   | Implemented — AI Gateway app slice; public entry `modules/ai-gateway/index.ts` |
+
+The shell imports only `AiGatewayPage` and public view types from `client/modules/ai-gateway/index.ts`.
+
+## Apps URL contract
+
+- App tabs are `?tab=logs`, `?tab=event-stream`, and `?tab=ai-gateway`.
+- An absent or unknown `tab` maps to `logs`.
+- App selection uses `history.pushState`; browser back and forward restore the app from `window.location.search`.
+- Filter changes use `history.replaceState` and preserve `chatroomId` and unrelated query params.
+- `useAppUrl` exposes `activeTab` and `setActiveTab`; selecting the active app adds no history entry.
 
 ## Components
 
@@ -24,6 +36,7 @@ React SPA served by `local-web/server/` — embedded daemon UI.
 | LogFiltersBar      | `client/components/logs/LogFiltersBar.tsx`      |
 | LogDetailPanel     | `client/components/logs/LogDetailPanel.tsx`     |
 | LogDimensionBadges | `client/components/logs/LogDimensionBadges.tsx` |
+| AI Gateway         | `client/modules/ai-gateway/components/`         |
 | UI                 | `client/components/ui/`                         |
 
 ## Build
