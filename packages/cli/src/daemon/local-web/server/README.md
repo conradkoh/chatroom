@@ -27,20 +27,21 @@ See [ERROR_CONVENTIONS.md](../ERROR_CONVENTIONS.md) for ack/error patterns.
 
 All client events are token-gated by the existing Socket.IO handshake and follow `ERROR_CONVENTIONS.md`. Inputs are Zod-validated; field errors use `error.details = { field: 'label' | 'apiKey' | 'connectionIds', message }`. Responses never contain raw connection keys.
 
-| Event                             | Direction     | Ack | Description                                        |
-| --------------------------------- | ------------- | --- | -------------------------------------------------- |
-| `aiGateway.snapshot`              | client→server | yes | Gateway status, connection views, statuses, events |
-| `aiGateway.models.list`           | client→server | yes | Grouped gateway-prefixed models with precedence    |
-| `aiGateway.connection.create`     | client→server | yes | Add a connection (`label`, `apiKey`)               |
-| `aiGateway.connection.rename`     | client→server | yes | Rename a connection                                |
-| `aiGateway.connection.replaceKey` | client→server | yes | Replace a connection key                           |
-| `aiGateway.connection.setEnabled` | client→server | yes | Enable or disable a connection                     |
-| `aiGateway.connection.delete`     | client→server | yes | Delete a connection and clean precedence           |
-| `aiGateway.precedence.set`        | client→server | yes | Save ordered connection IDs for one base model     |
-| `aiGateway.gatewayStatus`         | server→client | no  | Gateway lifecycle status push                      |
-| `aiGateway.connectionStatus`      | server→client | no  | Connection health or cooldown push                 |
-| `aiGateway.configChanged`         | server→client | no  | Config mutation push                               |
-| `aiGateway.failover`              | server→client | no  | Bounded failover event push                        |
+| Event                             | Direction     | Ack | Description                                                       |
+| --------------------------------- | ------------- | --- | ----------------------------------------------------------------- |
+| `aiGateway.snapshot`              | client→server | yes | Gateway status, `enabled`, connections, statuses, events, traffic |
+| `aiGateway.models.list`           | client→server | yes | Grouped gateway-prefixed models with precedence                   |
+| `aiGateway.connection.create`     | client→server | yes | Add a connection (`label`, `apiKey`)                              |
+| `aiGateway.connection.rename`     | client→server | yes | Rename a connection                                               |
+| `aiGateway.connection.replaceKey` | client→server | yes | Replace a connection key                                          |
+| `aiGateway.connection.setEnabled` | client→server | yes | Enable or disable a connection                                    |
+| `aiGateway.connection.delete`     | client→server | yes | Delete a connection and clean precedence                          |
+| `aiGateway.precedence.set`        | client→server | yes | Save ordered connection IDs for one base model                    |
+| `aiGateway.gatewayStatus`         | server→client | no  | Gateway lifecycle status push                                     |
+| `aiGateway.connectionStatus`      | server→client | no  | Connection health or cooldown push                                |
+| `aiGateway.configChanged`         | server→client | no  | Config mutation push                                              |
+| `aiGateway.failover`              | server→client | no  | Bounded failover event push                                       |
+| `aiGateway.traffic`               | server→client | no  | Completed request push `{ summary, entry }`                       |
 
 ## AI Gateway proxy
 
@@ -48,10 +49,13 @@ The daemon also owns a separate `node:http` proxy on `127.0.0.1:<ephemeral>` (ov
 
 - **Authentication:** the proxy port is loopback-only and unauthenticated for the POC. Any local process can call configured gateway models. A stale `x-chatroom-gateway-token` header is ignored and stripped before upstream forwarding. The local web token remains required for local web routes and Socket.IO.
 - **Config:** `~/.chatroom/daemon/<machineId>/ai-gateway/config.json` (file mode `0600`, directory `0700`). Holds connections with raw keys locally and per-model connection precedence. Only masked previews return over Socket.IO.
-- **Provider paths:** `chatroom-local-ai-gateway/<model>` routes through the gateway with precedence, session pinning, cooldowns, and failover. `opencode-go/<model>` stays direct to upstream and is never rewritten to the gateway. While the gateway is not ready, gateway-prefixed entries are hidden from harness listings; a saved gateway selection fails clearly and never falls back to `opencode-go`.
-- **Unconfigured gateway models:** a `chatroom-local-ai-gateway/<model>` request with no enabled connection returns `400` with `error.type = "gateway_unconfigured_model"` naming the model and the AI Gateway app, with zero upstream requests. No pass-through occurs. Wire ids with another provider prefix return `400` `gateway_provider_mismatch`.
-- **Generated Pi models:** `~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json` (file mode `0600`). Copies user providers, leaves `providers["opencode-go"]` untouched, declares `providers["chatroom-local-ai-gateway"]` from bundled definitions, and never edits `~/.pi/agent/models.json`.
-- **Lifecycle:** starts with the daemon in `startDaemon`; a startup failure records an error state and does not stop the daemon, the local web UI, direct `opencode-go` traffic, or agent spawning. The gateway stops before the local web server and persistence close.
+- **Default-off activation:** the gateway is disabled when stored config has zero connections and enabled when any connection exists (enabled or disabled). Stored config version `1` has no enable flag; existing configs with connections start enabled with no migration. Saving the first connection activates routing live, and deleting the last connection clears routing live. The `enabled` snapshot field reflects saved connections.
+- **Provider paths:** `chatroom-local-ai-gateway/<model>` routes through the gateway with precedence, session pinning, cooldowns, and failover. `opencode-go/<model>` stays direct to upstream and is never rewritten to the gateway. While the gateway is disabled, stopped, or not ready, gateway-prefixed entries are hidden from harness listings (including stale entries from already-spawned processes), and a saved gateway selection fails clearly and never falls back to `opencode-go`. While the gateway is ready and disabled, the error states that no connection is configured and names the model.
+- **Disabled proxy:** while disabled, every proxy request returns `503` with `error.type = "gateway_disabled"` before route or body handling, makes zero upstream requests, and records no traffic entry.
+- **Unconfigured gateway models:** while enabled, a `chatroom-local-ai-gateway/<model>` request with no enabled connection returns `400` with `error.type = "gateway_unconfigured_model"` naming the model and the AI Gateway app, with zero upstream requests. No pass-through occurs. Wire ids with another provider prefix return `400` `gateway_provider_mismatch`.
+- **Generated Pi models:** `~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json` (file mode `0600`). The runtime writes this daemon-managed file at start even while disabled, as a dormant candidate file. Copies user providers, leaves `providers["opencode-go"]` untouched, declares `providers["chatroom-local-ai-gateway"]` from bundled definitions, and never edits `~/.pi/agent/models.json`. While disabled, active routing is absent, so Pi reads only the user models file and does not consume the dormant gateway declaration.
+- **Lifecycle:** starts with the daemon in `startDaemon`; the runtime owns active routing and availability publication. A startup failure records an error state, clears active routing and availability, and does not stop the daemon, the local web UI, direct `opencode-go` traffic, or agent spawning. The gateway stops before the local web server and persistence close.
+- **Traffic observability:** `aiGateway.snapshot` includes `traffic` with four current-daemon-run counters (`total`, `firstAttemptSuccess`, `failoverSuccess`, `failed`) and a newest-first `recent` list bounded to 100 entries. Counters and entries are volatile and in-memory only; they reset on daemon restart (and start/stop) and never write to SQLite or config. They persist across disable and re-enable within one daemon run. Each valid enabled request records one metadata-only entry (`id`, `at`, base `model`, optional hashed `sessionKey`, `outcome`, ordered `attempts`, optional `failureKind`, optional `httpStatus`, `latencyMs`) and emits one `aiGateway.traffic` push with `{ summary, entry }`. Disabled `503`, invalid routes or methods, oversized bodies, body read errors, and invalid-model `400` errors are not recorded. Entries and pushes never include keys, tokens, authorization headers, prompts, request or response bodies, other headers, or raw session ids.
 - **Logs:** proxy logs contain method, normalized path, model, connection ID, outcome, status, latency, and failure kind only. They never contain keys, tokens, prompt content, or raw response bodies.
 
 ## Canonical log viewer data path
