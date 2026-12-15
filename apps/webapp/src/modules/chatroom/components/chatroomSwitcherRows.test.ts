@@ -237,6 +237,29 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
     expect(rows.map((row) => row.id)).toEqual(['chatrooms', 'c1', 'child-ready']);
   });
 
+  it('keeps an archived child out of search results when the parent matches', () => {
+    const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
+    const rows = rowsByParent(
+      chatrooms,
+      'alpha',
+      new Map([
+        [
+          'c1',
+          [
+            makeChild('child-ready', 'c1', { name: 'alpha work' }),
+            makeChild('child-archived', 'c1', {
+              name: 'alpha archived',
+              archived: true,
+              cleanupState: 'failed',
+            }),
+          ],
+        ],
+      ])
+    );
+
+    expect(rows.map((row) => row.id)).toEqual(['c1', 'child-ready']);
+  });
+
   it('returns no parent row when a search matches only an archived child', () => {
     const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
     const rows = rowsByParent(
