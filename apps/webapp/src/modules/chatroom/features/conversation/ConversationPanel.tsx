@@ -45,10 +45,10 @@ export function ConversationPanel({
     onRegisterConversationNavigation?.({ goToLatestPage });
   }, [onRegisterConversationNavigation, goToLatestPage]);
 
-  const { chatrooms } = useChatroomListing();
+  const { handoffNotificationTargets } = useChatroomListing();
   const notifyChatroom = useMemo(
-    () => chatrooms?.find((c) => c._id === chatroomId),
-    [chatrooms, chatroomId]
+    () => handoffNotificationTargets?.find((target) => target._id === chatroomId),
+    [handoffNotificationTargets, chatroomId]
   );
 
   useHandoffNotification(messages, chatroomId, notifyChatroom);
