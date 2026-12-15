@@ -639,7 +639,9 @@ async function buildHandoffTargetDelivery(
     prompt: await buildTaskDeliveryPrompt(ctx, {
       sessionId: input.sessionId,
       chatroomId: input.chatroomId,
-      role: input.targetRole,
+      // Use the stored launch-request role so the staged prompt matches the
+      // fallback getTaskDeliveryPrompt query for mixed-case or padded roles.
+      role: taskView.agentConfig.role,
       taskId: input.taskId,
       convexUrl: input.convexUrl,
     }),

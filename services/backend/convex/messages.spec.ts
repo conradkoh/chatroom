@@ -3469,7 +3469,7 @@ describe('messages.handoff — staged target delivery snapshot', () => {
       const room = await ctx.db.get('chatroom_rooms', chatroomId);
       const teamStructureId = active?.teamStructureId ?? 'duo@1';
       await ctx.db.insert('chatroom_agentLastSentLaunchRequests', {
-        requestKey: `${chatroomId}:${teamStructureId}:${role.toLowerCase()}`,
+        requestKey: `${chatroomId}:${teamStructureId}:${role.trim().toLowerCase()}`,
         requestId: `request-${role}`,
         commandId: `command-${role}`,
         chatroomId,
@@ -3530,6 +3530,39 @@ describe('messages.handoff — staged target delivery snapshot', () => {
     expect(result.targetDelivery?.prompt.fullCliOutput).toContain(
       `CHATROOM_CONVEX_URL=${DEV_CONVEX_URL}`
     );
+  });
+
+  test('staged prompt matches getTaskDeliveryPrompt for a mixed-case launch-request role', async () => {
+    const DEV_CONVEX_URL = 'http://127.0.0.1:3210';
+    const { sessionId } = await createTestSession('handoff-target-delivery-mixed-role');
+    const chatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
+    await seedSenderTask(chatroomId);
+    await seedRemoteLaunchRequest(chatroomId, ' Planner ');
+
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      targetRole: 'planner',
+      content: 'work done',
+      includeTargetDelivery: true,
+      convexUrl: DEV_CONVEX_URL,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.newTaskId).toBeTruthy();
+    expect(result.targetDelivery?.task.agentConfig.role).toBe(' Planner ');
+
+    const expectedPrompt = await t.query(api.messages.getTaskDeliveryPrompt, {
+      sessionId,
+      chatroomId,
+      role: ' Planner ',
+      taskId: result.newTaskId!,
+      convexUrl: DEV_CONVEX_URL,
+    });
+    expect(result.targetDelivery?.prompt).toEqual(expectedPrompt);
+    expect(result.targetDelivery?.prompt.fullCliOutput).toContain(' Planner ');
   });
 
   test('omits targetDelivery when the request flag is absent', async () => {
