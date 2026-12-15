@@ -1,0 +1,321 @@
+import * as fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { Socket } from 'socket.io';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { registerAiGatewaySocketHandlers } from './handlers.js';
+import type { SocketAck } from '../../domain/entities/socket-ack.js';
+import { createAiGateway } from '../runtime/ai-gateway-runtime.js';
+import type { AiGatewayRuntime } from '../runtime/ai-gateway-runtime.js';
+import type { AiGatewayPushEvent, FailoverEventView } from '../types.js';
+
+type Handler = (...args: unknown[]) => void;
+
+class FakeSocket {
+  readonly handlers = new Map<string, Handler>();
+  readonly emitted: { event: string; data: unknown }[] = [];
+
+  on(event: string, handler: Handler): this {
+    this.handlers.set(event, handler);
+    return this;
+  }
+
+  off(event: string, handler: Handler): this {
+    if (this.handlers.get(event) === handler) this.handlers.delete(event);
+    return this;
+  }
+
+  emit(event: string, data: unknown): boolean {
+    this.emitted.push({ event, data });
+    return true;
+  }
+
+  call(event: string, payload?: unknown): Promise<SocketAck<unknown>> {
+    const handler = this.handlers.get(event);
+    if (!handler) throw new Error(`No handler registered for ${event}`);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`No ack for ${event}`)), 2000);
+      const ack = (response: SocketAck<unknown>) => {
+        clearTimeout(timer);
+        resolve(response);
+      };
+      if (payload === undefined) handler(ack);
+      else handler(payload, ack);
+    });
+  }
+}
+
+const cleanups: (() => Promise<void>)[] = [];
+
+afterEach(async () => {
+  while (cleanups.length > 0) {
+    const cleanup = cleanups.pop();
+    if (cleanup) await cleanup();
+  }
+});
+
+async function createTestRuntime(): Promise<AiGatewayRuntime> {
+  const home = await fs.mkdtemp(join(tmpdir(), 'ai-gateway-socket-test-'));
+  const runtime = createAiGateway({
+    machineId: 'machine-socket',
+    homeDir: home,
+    port: 0,
+    log: () => undefined,
+    fetchModelCatalog: async () => ['opencode-go/deepseek-v4.1-flash'],
+  });
+  cleanups.push(async () => {
+    await runtime.stop();
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  return runtime;
+}
+
+function register(runtime: AiGatewayRuntime | undefined): {
+  socket: FakeSocket;
+  cleanup: () => void;
+} {
+  const socket = new FakeSocket();
+  const cleanup = registerAiGatewaySocketHandlers(socket as unknown as Socket, () => runtime);
+  return { socket, cleanup };
+}
+
+function expectOk<T>(ack: SocketAck<unknown>): T {
+  if (!ack.ok) throw new Error(`Expected ok ack, got ${JSON.stringify(ack.error)}`);
+  return ack.data as T;
+}
+
+describe('registerAiGatewaySocketHandlers', () => {
+  it('acks success for every client event and never returns raw keys', async () => {
+    const runtime = await createTestRuntime();
+    const { socket } = register(runtime);
+
+    const snapshot = expectOk<{ gateway: { state: string }; connections: unknown[] }>(
+      await socket.call('aiGateway.snapshot', {})
+    );
+    expect(snapshot.gateway.state).toBe('stopped');
+    expect(snapshot.connections).toEqual([]);
+
+    const models = expectOk<{ models: { model: string }[] }>(
+      await socket.call('aiGateway.models.list', {})
+    );
+    expect(models.models[0]?.model).toBe('deepseek-v4.1-flash');
+
+    const rawKey = 'sk-socket-create-secret-1234';
+    const created = expectOk<{ id: string; maskedKey: string; label: string }>(
+      await socket.call('aiGateway.connection.create', { label: 'Primary', apiKey: rawKey })
+    );
+    expect(created.label).toBe('Primary');
+    expect(created.maskedKey).toBe('••••1234');
+    expect(JSON.stringify(created)).not.toContain(rawKey);
+
+    const renamed = expectOk<{ label: string }>(
+      await socket.call('aiGateway.connection.rename', { id: created.id, label: 'Renamed' })
+    );
+    expect(renamed.label).toBe('Renamed');
+
+    const newKey = 'sk-socket-replace-secret-5678';
+    const replaced = expectOk<{ maskedKey: string }>(
+      await socket.call('aiGateway.connection.replaceKey', { id: created.id, apiKey: newKey })
+    );
+    expect(replaced.maskedKey).toBe('••••5678');
+    expect(JSON.stringify(replaced)).not.toContain(newKey);
+
+    const disabled = expectOk<{ enabled: boolean }>(
+      await socket.call('aiGateway.connection.setEnabled', { id: created.id, enabled: false })
+    );
+    expect(disabled.enabled).toBe(false);
+
+    const precedence = expectOk<{ model: string; connectionIds: string[] }>(
+      await socket.call('aiGateway.precedence.set', {
+        model: 'deepseek-v4.1-flash',
+        connectionIds: [created.id],
+      })
+    );
+    expect(precedence).toEqual({ model: 'deepseek-v4.1-flash', connectionIds: [created.id] });
+
+    const deleted = expectOk<{ deleted: boolean }>(
+      await socket.call('aiGateway.connection.delete', { id: created.id })
+    );
+    expect(deleted.deleted).toBe(true);
+
+    const finalSnapshot = expectOk<{ connections: unknown[]; statuses: unknown[] }>(
+      await socket.call('aiGateway.snapshot')
+    );
+    expect(finalSnapshot.connections).toEqual([]);
+    expect(finalSnapshot.statuses).toEqual([]);
+
+    const emitted = JSON.stringify(socket.emitted);
+    expect(emitted).not.toContain(rawKey);
+    expect(emitted).not.toContain(newKey);
+    expect(socket.emitted.some((entry) => entry.event === 'aiGateway.configChanged')).toBe(true);
+  });
+
+  it('returns validation_error field details for label, apiKey, and connectionIds errors', async () => {
+    const runtime = await createTestRuntime();
+    const { socket } = register(runtime);
+
+    const emptyLabel = await socket.call('aiGateway.connection.create', {
+      label: '   ',
+      apiKey: 'key-12345678',
+    });
+    expect(emptyLabel).toEqual({
+      ok: false,
+      error: {
+        code: 'validation_error',
+        message: 'Label is required',
+        details: { field: 'label', message: 'Label is required' },
+      },
+    });
+
+    const emptyKey = await socket.call('aiGateway.connection.create', {
+      label: 'Primary',
+      apiKey: '  ',
+    });
+    expect(emptyKey).toMatchObject({
+      ok: false,
+      error: {
+        code: 'validation_error',
+        details: { field: 'apiKey', message: 'API key is required' },
+      },
+    });
+
+    const first = expectOk<{ id: string }>(
+      await socket.call('aiGateway.connection.create', {
+        label: 'Primary',
+        apiKey: 'key-12345678',
+      })
+    );
+    const duplicate = await socket.call('aiGateway.connection.create', {
+      label: ' PRIMARY ',
+      apiKey: 'key-87654321',
+    });
+    expect(duplicate).toMatchObject({
+      ok: false,
+      error: {
+        code: 'validation_error',
+        details: { field: 'label', message: 'Label already exists' },
+      },
+    });
+
+    const duplicateIds = await socket.call('aiGateway.precedence.set', {
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [first.id, first.id],
+    });
+    expect(duplicateIds).toMatchObject({
+      ok: false,
+      error: {
+        code: 'validation_error',
+        details: { field: 'connectionIds', message: 'Connection IDs must be unique' },
+      },
+    });
+
+    const unknownId = await socket.call('aiGateway.precedence.set', {
+      model: 'deepseek-v4.1-flash',
+      connectionIds: ['missing'],
+    });
+    expect(unknownId).toMatchObject({
+      ok: false,
+      error: {
+        code: 'validation_error',
+        details: { field: 'connectionIds' },
+      },
+    });
+
+    const wrongType = await socket.call('aiGateway.connection.create', {
+      label: 42,
+      apiKey: 'key-12345678',
+    });
+    expect(wrongType).toMatchObject({
+      ok: false,
+      error: { code: 'validation_error', details: { field: 'label' } },
+    });
+
+    const invalidSnapshot = await socket.call('aiGateway.snapshot', { extra: true });
+    expect(invalidSnapshot).toMatchObject({ ok: false, error: { code: 'validation_error' } });
+
+    const missingId = await socket.call('aiGateway.connection.rename', {
+      id: 'missing',
+      label: 'New',
+    });
+    expect(missingId).toMatchObject({ ok: false, error: { code: 'not_found' } });
+
+    const missingDelete = await socket.call('aiGateway.connection.delete', { id: 'missing' });
+    expect(missingDelete).toMatchObject({ ok: false, error: { code: 'not_found' } });
+  });
+
+  it('returns internal_error for every event when the runtime is missing', async () => {
+    const { socket } = register(undefined);
+    for (const [event, payload] of [
+      ['aiGateway.snapshot', {}],
+      ['aiGateway.models.list', {}],
+      ['aiGateway.connection.create', { label: 'A', apiKey: 'key-12345678' }],
+      ['aiGateway.connection.rename', { id: 'x', label: 'B' }],
+      ['aiGateway.connection.replaceKey', { id: 'x', apiKey: 'key-12345678' }],
+      ['aiGateway.connection.setEnabled', { id: 'x', enabled: true }],
+      ['aiGateway.connection.delete', { id: 'x' }],
+      ['aiGateway.precedence.set', { model: 'm', connectionIds: [] }],
+    ] as const) {
+      const ack = await socket.call(event, payload);
+      expect(ack, event).toEqual({
+        ok: false,
+        error: {
+          code: 'internal_error',
+          message: 'AI Gateway runtime is not available',
+        },
+      });
+    }
+    expect(socket.emitted).toEqual([]);
+  });
+
+  it('forwards push events and unsubscribes on cleanup', () => {
+    let listener: ((event: AiGatewayPushEvent) => void) | undefined;
+    const unsubscribe = vi.fn(() => {
+      listener = undefined;
+    });
+    const fakeRuntime = {
+      subscribe: vi.fn((next: (event: AiGatewayPushEvent) => void) => {
+        listener = next;
+        return unsubscribe;
+      }),
+    } as unknown as AiGatewayRuntime;
+    const { socket, cleanup } = register(fakeRuntime);
+    expect(fakeRuntime.subscribe).toHaveBeenCalledTimes(1);
+
+    const failover: FailoverEventView = {
+      id: 'event-1',
+      at: '2026-01-01T00:00:00.000Z',
+      model: 'deepseek-v4.1-flash',
+      fromConnectionId: 'a',
+      fromLabel: 'A',
+      toConnectionId: 'b',
+      toLabel: 'B',
+      kind: 'rate_limit',
+    };
+    listener?.({ name: 'aiGateway.failover', data: failover });
+    listener?.({
+      name: 'aiGateway.connectionStatus',
+      data: { connectionId: 'a', health: 'cooling_down' },
+    });
+    listener?.({ name: 'aiGateway.gatewayStatus', data: { state: 'ready', port: 1234 } });
+    listener?.({ name: 'aiGateway.configChanged', data: {} });
+    expect(socket.emitted).toEqual([
+      { event: 'aiGateway.failover', data: failover },
+      {
+        event: 'aiGateway.connectionStatus',
+        data: { connectionId: 'a', health: 'cooling_down' },
+      },
+      { event: 'aiGateway.gatewayStatus', data: { state: 'ready', port: 1234 } },
+      { event: 'aiGateway.configChanged', data: {} },
+    ]);
+
+    cleanup();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(socket.handlers.size).toBe(0);
+    listener?.({ name: 'aiGateway.configChanged', data: {} });
+    expect(socket.emitted).toHaveLength(4);
+    cleanup();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+});

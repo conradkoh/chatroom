@@ -1,0 +1,765 @@
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import { createServer, request as httpRequest } from 'node:http';
+import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { createAiGateway } from './ai-gateway-runtime.js';
+import type { AiGatewayRuntime } from './ai-gateway-runtime.js';
+import type { AiGatewayPushEvent } from '../types.js';
+
+interface RecordedRequest {
+  method: string;
+  url: string;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+
+type FixtureHandler = (req: RecordedRequest, res: ServerResponse) => void | Promise<void>;
+
+interface FixtureServer {
+  port: number;
+  url: string;
+  requests: RecordedRequest[];
+  close(): Promise<void>;
+}
+
+async function startFixture(handler: FixtureHandler): Promise<FixtureServer> {
+  const requests: RecordedRequest[] = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const recorded: RecordedRequest = {
+      method: req.method ?? '',
+      url: req.url ?? '',
+      headers: req.headers,
+      body: Buffer.concat(chunks).toString('utf8'),
+    };
+    requests.push(recorded);
+    try {
+      await handler(recorded, res);
+    } catch {
+      if (!res.headersSent) res.writeHead(500);
+      res.end('fixture error');
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('fixture port failed');
+  return {
+    port: address.port,
+    url: `http://127.0.0.1:${address.port}`,
+    requests,
+    close() {
+      return new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections?.();
+      });
+    },
+  };
+}
+
+function postProxy(
+  port: number,
+  path: string,
+  options: {
+    token?: string | undefined;
+    headers?: Record<string, string>;
+    body?: string | Buffer;
+  } = {}
+): Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }> {
+  const body = Buffer.isBuffer(options.body) ? options.body : Buffer.from(options.body ?? '{}');
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: '127.0.0.1',
+        port,
+        path,
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(options.token !== undefined ? { 'x-chatroom-gateway-token': options.token } : {}),
+          ...options.headers,
+          'content-length': String(body.length),
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks),
+          });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+function jsonBody(buffer: Buffer): Record<string, unknown> {
+  return JSON.parse(buffer.toString('utf8')) as Record<string, unknown>;
+}
+
+interface SetupResult {
+  fixture: FixtureServer;
+  runtime: AiGatewayRuntime;
+  port: number;
+  token: string;
+  logs: string[];
+  events: AiGatewayPushEvent[];
+  cleanup(): Promise<void>;
+}
+
+const activeSetups: SetupResult[] = [];
+
+async function setup(handler: FixtureHandler): Promise<SetupResult> {
+  const fixture = await startFixture(handler);
+  const home = await fs.mkdtemp(join(tmpdir(), 'ai-gateway-proxy-test-'));
+  const logs: string[] = [];
+  const events: AiGatewayPushEvent[] = [];
+  const runtime = createAiGateway({
+    machineId: 'machine-proxy',
+    homeDir: home,
+    upstreamBaseUrl: fixture.url,
+    port: 0,
+    log: (line) => logs.push(line),
+    fetchModelCatalog: async () => [
+      'opencode-go/deepseek-v4.1-flash',
+      'opencode-go/deepseek-v4.1-flash[variant=max]',
+      'opencode-go/gemini-4-argon',
+    ],
+  });
+  runtime.subscribe((event) => events.push(event));
+  await runtime.start();
+  const status = runtime.getStatus();
+  if (status.state !== 'ready') throw new Error('gateway did not start');
+  const routing = runtime.getRouting();
+  if (!routing) throw new Error('gateway routing missing');
+  const setupResult: SetupResult = {
+    fixture,
+    runtime,
+    port: status.port,
+    token: routing.token,
+    logs,
+    events,
+    async cleanup() {
+      await runtime.stop();
+      await fixture.close();
+      await fs.rm(home, { recursive: true, force: true });
+    },
+  };
+  activeSetups.push(setupResult);
+  return setupResult;
+}
+
+afterEach(async () => {
+  while (activeSetups.length > 0) {
+    const setupResult = activeSetups.pop();
+    if (setupResult) await setupResult.cleanup();
+  }
+});
+
+describe('AI Gateway proxy', () => {
+  it('rejects missing or wrong gateway tokens with 401 unauthorized', async () => {
+    const { fixture, port, token } = await setup((_req, res) => {
+      res.writeHead(200);
+      res.end('ok');
+    });
+
+    const missing = await postProxy(port, '/v1/chat/completions', {
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(missing.status).toBe(401);
+    expect(jsonBody(missing.body)).toEqual({ error: 'unauthorized' });
+
+    const wrong = await postProxy(port, '/v1/chat/completions', {
+      token: `${token}-wrong`,
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(wrong.status).toBe(401);
+    expect(jsonBody(wrong.body)).toEqual({ error: 'unauthorized' });
+    expect(fixture.requests).toHaveLength(0);
+  });
+
+  it('rejects unknown paths, non-POST methods, and missing models', async () => {
+    const { port, token, fixture } = await setup((_req, res) => {
+      res.writeHead(200);
+      res.end('ok');
+    });
+
+    const unknown = await postProxy(port, '/v1/unknown', { token, body: '{}' });
+    expect(unknown.status).toBe(404);
+    expect(jsonBody(unknown.body)).toEqual({ error: 'not_found' });
+
+    const missingModel = await postProxy(port, '/v1/chat/completions', {
+      token,
+      body: JSON.stringify({ messages: [] }),
+    });
+    expect(missingModel.status).toBe(400);
+    expect(jsonBody(missingModel.body)).toEqual({
+      error: { message: 'AI Gateway: model is missing or invalid', type: 'invalid_request' },
+    });
+    expect(fixture.requests).toHaveLength(0);
+
+    const getResult = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/v1/chat/completions',
+          method: 'GET',
+          headers: { 'x-chatroom-gateway-token': token },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    expect(getResult).toBe(404);
+  });
+
+  it('pins a session, fails over on 429, stays on the new connection, and applies precedence edits to new sessions only', async () => {
+    let aCalls = 0;
+    const { runtime, fixture, port, token, logs, events } = await setup((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            usage: {
+              rolling: { status: 'ok' },
+              weekly: { status: 'ok' },
+              monthly: { status: 'ok' },
+            },
+          })
+        );
+        return;
+      }
+      const authorization = req.headers.authorization;
+      if (authorization === 'Bearer key-A-aaaaaaaa' && aCalls === 0) {
+        aCalls += 1;
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { type: 'rate_limit_error', message: 'slow down' } }));
+        return;
+      }
+      const which = authorization === 'Bearer key-A-aaaaaaaa' ? 'A' : 'B';
+      res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': which });
+      res.end('{"ok":true}');
+    });
+
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-aaaaaaaa' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-bbbbbb' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const rawBody =
+      '{"model":"deepseek-v4.1-flash",   "messages":[{"role":"user","content":"hi"}]}';
+    const request = (session: string) =>
+      postProxy(port, '/v1/chat/completions', {
+        token,
+        headers: { 'x-opencode-session': session, 'user-agent': 'OpenCode/2.5.1' },
+        body: rawBody,
+      });
+
+    const first = await request('session-1');
+    expect(first.status).toBe(200);
+    expect(first.headers['x-fixture-connection']).toBe('B');
+
+    const postRequests = () => fixture.requests.filter((entry) => entry.method === 'POST');
+    expect(postRequests()).toHaveLength(2);
+    expect(postRequests()[0]?.headers.authorization).toBe('Bearer key-A-aaaaaaaa');
+    expect(postRequests()[1]?.headers.authorization).toBe('Bearer key-B-bbbbbb');
+    expect(postRequests()[0]?.headers['x-opencode-session']).toBe('session-1');
+    expect(postRequests()[0]?.headers['x-chatroom-gateway-token']).toBeUndefined();
+    expect(postRequests()[0]?.body).toBe(rawBody);
+    expect(postRequests()[0]?.headers['user-agent']).toBe('OpenCode/2.5.1');
+
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.failoverEvents).toHaveLength(1);
+    expect(snapshot.failoverEvents[0]).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      fromConnectionId: a.id,
+      fromLabel: 'A',
+      toConnectionId: b.id,
+      toLabel: 'B',
+      kind: 'rate_limit',
+      sessionKey: createHash('sha256').update('session-1').digest('hex'),
+    });
+    expect(snapshot.statuses.find((entry) => entry.connectionId === a.id)).toMatchObject({
+      health: 'error',
+      lastFailureKind: 'rate_limit',
+      lastFailureReason: 'HTTP 429',
+    });
+    expect(snapshot.statuses.find((entry) => entry.connectionId === b.id)).toEqual({
+      connectionId: b.id,
+      health: 'ready',
+    });
+    expect(events.some((event) => event.name === 'aiGateway.failover')).toBe(true);
+    expect(events.some((event) => event.name === 'aiGateway.connectionStatus')).toBe(true);
+
+    // Same session stays on B and does not call A again.
+    const second = await request('session-1');
+    expect(second.headers['x-fixture-connection']).toBe('B');
+    expect(postRequests()).toHaveLength(3);
+    expect(postRequests()[2]?.headers.authorization).toBe('Bearer key-B-bbbbbb');
+
+    // A new session before a precedence edit takes the current top connection A.
+    const sessionTwoFirst = await request('session-2');
+    expect(sessionTwoFirst.headers['x-fixture-connection']).toBe('A');
+    expect(postRequests()).toHaveLength(4);
+
+    // Reorder precedence. The active session-2 pin stays on A; a new session takes B.
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [b.id, a.id],
+    });
+    const models = await runtime.listModels();
+    expect(
+      models.models.find((entry) => entry.model === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([b.id, a.id]);
+    const sessionTwoSecond = await request('session-2');
+    expect(sessionTwoSecond.headers['x-fixture-connection']).toBe('A');
+    const sessionThree = await request('session-3');
+    expect(sessionThree.headers['x-fixture-connection']).toBe('B');
+
+    const combinedLogs = logs.join('\n');
+    for (const secret of ['key-A-aaaaaaaa', 'key-B-bbbbbb', token, 'messages']) {
+      expect(combinedLogs).not.toContain(secret);
+    }
+    expect(JSON.stringify(runtime.getSnapshot())).not.toContain('key-A-aaaaaaaa');
+    expect(JSON.stringify(runtime.getSnapshot())).not.toContain('key-B-bbbbbb');
+  });
+
+  it('streams SSE bytes and response headers unchanged', async () => {
+    const { runtime, fixture, port, token } = await setup(async (_req, res) => {
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache',
+        'x-opencode-billing-source': 'go',
+        'x-ratelimit-remaining': '42',
+        connection: 'keep-alive',
+        'keep-alive': 'timeout=60',
+      });
+      const chunks = [
+        'data: {"choices":[{"delta":{"content":"héllo"}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":" wörld"}}]}\n\n',
+        'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":4}}\n\n',
+      ];
+      for (const chunk of chunks) {
+        res.write(chunk);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+      res.end();
+    });
+
+    const connection = await runtime.createConnection({
+      label: 'Primary',
+      apiKey: 'key-primary-1111',
+    });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [connection.id],
+    });
+
+    const response = await postProxy(port, '/openai/v1/chat/completions', {
+      token,
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash', stream: true }),
+    });
+    const expected = [
+      'data: {"choices":[{"delta":{"content":"héllo"}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":" wörld"}}]}\n\n',
+      'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":4}}\n\n',
+    ].join('');
+    expect(response.status).toBe(200);
+    expect(response.body.toString('utf8')).toBe(expected);
+    expect(response.headers['content-type']).toBe('text/event-stream; charset=utf-8');
+    expect(response.headers['cache-control']).toBe('no-cache');
+    expect(response.headers['x-opencode-billing-source']).toBe('go');
+    expect(response.headers['x-ratelimit-remaining']).toBe('42');
+    expect(response.headers['keep-alive']).not.toBe('timeout=60');
+    expect(response.headers['x-chatroom-gateway-token']).toBeUndefined();
+    expect(fixture.requests[0]?.headers.authorization).toBe('Bearer key-primary-1111');
+  });
+
+  it('forwards all four protocol dialects with query strings and auth replacement', async () => {
+    const { runtime, fixture, port, token } = await setup((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const connection = await runtime.createConnection({
+      label: 'Primary',
+      apiKey: 'key-primary-dialects',
+    });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [connection.id],
+    });
+    await runtime.setPrecedence({
+      model: 'gemini-4-argon',
+      connectionIds: [connection.id],
+    });
+
+    const requests: { path: string; body: string; expectedUrl: string }[] = [
+      {
+        path: '/v1/chat/completions',
+        body: JSON.stringify({ model: 'deepseek-v4.1-flash', messages: [] }),
+        expectedUrl: '/openai/v1/chat/completions',
+      },
+      {
+        path: '/v1/responses',
+        body: JSON.stringify({ model: 'deepseek-v4.1-flash', input: 'hi' }),
+        expectedUrl: '/openai/v1/responses',
+      },
+      {
+        path: '/v1/messages',
+        body: JSON.stringify({ model: 'deepseek-v4.1-flash', max_tokens: 10, messages: [] }),
+        expectedUrl: '/anthropic/v1/messages',
+      },
+      {
+        path: '/v1beta/models/gemini-4-argon:streamGenerateContent?alt=sse',
+        body: '{"contents":[]}',
+        expectedUrl: '/google/v1beta/models/gemini-4-argon:streamGenerateContent?alt=sse',
+      },
+    ];
+
+    for (const entry of requests) {
+      const response = await postProxy(port, entry.path, {
+        token,
+        headers: { 'x-api-key': 'caller-should-be-replaced' },
+        body: entry.body,
+      });
+      expect(response.status).toBe(200);
+    }
+
+    expect(fixture.requests.map((entry) => entry.url)).toEqual(
+      requests.map((entry) => entry.expectedUrl)
+    );
+    for (const recorded of fixture.requests) {
+      expect(recorded.headers.authorization).toBe('Bearer key-primary-dialects');
+      expect(recorded.headers['x-api-key']).toBeUndefined();
+      expect(recorded.headers['x-chatroom-gateway-token']).toBeUndefined();
+      expect(recorded.headers['content-type']).toBe('application/json');
+    }
+    expect(fixture.requests.map((entry) => entry.body)).toEqual(
+      requests.map((entry) => entry.body)
+    );
+  });
+
+  it('passes through unconfigured or disabled models with the caller credential', async () => {
+    const { runtime, fixture, port, token } = await setup((_req, res) => {
+      res.writeHead(200, {
+        'content-type': 'application/json',
+        'x-fixture-auth': 'caller',
+      });
+      res.end('{"passthrough":true}');
+    });
+    const connection = await runtime.createConnection({
+      label: 'Primary',
+      apiKey: 'key-primary-unconfigured',
+    });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [connection.id],
+    });
+
+    const rawBody = '{"model":"other-model","messages":[]}';
+    const response = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: {
+        authorization: 'Bearer caller-key',
+        'x-api-key': 'caller-x-api-key',
+        'x-goog-api-key': 'caller-goog-key',
+        'api-key': 'caller-azure-key',
+      },
+      body: rawBody,
+    });
+    expect(response.status).toBe(200);
+    expect(jsonBody(response.body)).toEqual({ passthrough: true });
+    expect(fixture.requests[0]?.headers.authorization).toBe('Bearer caller-key');
+    expect(fixture.requests[0]?.headers['x-api-key']).toBe('caller-x-api-key');
+    expect(fixture.requests[0]?.headers['x-goog-api-key']).toBe('caller-goog-key');
+    expect(fixture.requests[0]?.headers['api-key']).toBe('caller-azure-key');
+    expect(fixture.requests[0]?.headers['x-chatroom-gateway-token']).toBeUndefined();
+    expect(fixture.requests[0]?.body).toBe(rawBody);
+
+    await runtime.setConnectionEnabled({ id: connection.id, enabled: false });
+    const disabled = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: { authorization: 'Bearer caller-key' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash', messages: [] }),
+    });
+    expect(disabled.status).toBe(200);
+    expect(fixture.requests[1]?.headers.authorization).toBe('Bearer caller-key');
+  });
+
+  it('passes non-connection client errors through without failover, health changes, or pin movement', async () => {
+    const { runtime, fixture, port, token } = await setup((req, res) => {
+      if (req.headers.authorization === 'Bearer key-A-client-error') {
+        res.writeHead(400, {
+          'content-type': 'application/json',
+          'x-fixture-error': 'yes',
+        });
+        res.end('{"error":{"message":"invalid request field"}}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-client-error' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-client-error' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const response = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: { 'x-opencode-session': 'session-client-error' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash', messages: [] }),
+    });
+    expect(response.status).toBe(400);
+    expect(jsonBody(response.body)).toEqual({
+      error: { message: 'invalid request field' },
+    });
+    expect(response.headers['x-fixture-error']).toBe('yes');
+    expect(fixture.requests).toHaveLength(1);
+    expect(fixture.requests[0]?.headers.authorization).toBe('Bearer key-A-client-error');
+    expect(runtime.getSnapshot().failoverEvents).toHaveLength(0);
+    expect(runtime.getSnapshot().statuses).toEqual([
+      { connectionId: a.id, health: 'ready' },
+      { connectionId: b.id, health: 'ready' },
+    ]);
+  });
+
+  it('honors retry-after cooldown hints and skips cooling connections for later requests', async () => {
+    const { runtime, fixture, port, token, events } = await setup((req, res) => {
+      if (req.headers.authorization === 'Bearer key-A-cooling') {
+        res.writeHead(429, {
+          'content-type': 'application/json',
+          'retry-after-ms': '60000',
+        });
+        res.end('{"error":{"type":"rate_limit_error"}}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-cooling' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-cooling' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const first = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: { 'x-opencode-session': 's1' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(first.status).toBe(200);
+    const statusA = runtime.getSnapshot().statuses.find((entry) => entry.connectionId === a.id);
+    expect(statusA?.health).toBe('cooling_down');
+    expect(statusA?.cooldownUntil).toBeDefined();
+    expect(
+      events.some(
+        (event) =>
+          event.name === 'aiGateway.connectionStatus' && event.data.health === 'cooling_down'
+      )
+    ).toBe(true);
+
+    const second = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: { 'x-opencode-session': 's2' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(second.status).toBe(200);
+    expect(fixture.requests.map((entry) => entry.headers.authorization)).toEqual([
+      'Bearer key-A-cooling',
+      'Bearer key-B-cooling',
+      'Bearer key-B-cooling',
+    ]);
+  });
+
+  it('returns a structured 503 naming the model and attempted connections when all fail', async () => {
+    const { runtime, fixture, port, token, logs } = await setup((req, res) => {
+      if (req.headers.authorization === 'Bearer key-A-allfail') {
+        res.writeHead(429, {
+          'content-type': 'application/json',
+          'retry-after': '60',
+        });
+        res.end('{"error":{"type":"rate_limit_error"}}');
+        return;
+      }
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end('{"error":{"message":"upstream exploded secret-body"}}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-allfail' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-allfail' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const response = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: { 'x-opencode-session': 'session-fail' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(response.status).toBe(503);
+    const body = jsonBody(response.body) as {
+      error: {
+        type: string;
+        message: string;
+        model: string;
+        attempts: Record<string, unknown>[];
+      };
+    };
+    expect(body.error.type).toBe('gateway_all_connections_failed');
+    expect(body.error.model).toBe('deepseek-v4.1-flash');
+    expect(body.error.message).toContain('deepseek-v4.1-flash');
+    expect(body.error.message).toContain('A: rate_limit');
+    expect(body.error.message).toContain('B: overload');
+    expect(body.error.attempts).toEqual([
+      { connectionId: a.id, label: 'A', kind: 'rate_limit', status: 429 },
+      { connectionId: b.id, label: 'B', kind: 'overload', status: 500 },
+    ]);
+    const serialized = response.body.toString('utf8');
+    expect(serialized).not.toContain('key-A-allfail');
+    expect(serialized).not.toContain('key-B-allfail');
+    expect(serialized).not.toContain('secret-body');
+    expect(serialized).not.toContain(token);
+    expect(fixture.requests).toHaveLength(2);
+
+    // A second request skips cooling A, retries only B, and reports A's cooldown state.
+    const second = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: { 'x-opencode-session': 'session-fail-2' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(second.status).toBe(503);
+    const secondBody = jsonBody(second.body) as {
+      error: { message: string; attempts: Record<string, unknown>[] };
+    };
+    expect(secondBody.error.message).toContain('A: rate_limit (cooling down until');
+    expect(secondBody.error.message).toContain('B: overload');
+    expect(fixture.requests).toHaveLength(3);
+    expect(fixture.requests[2]?.headers.authorization).toBe('Bearer key-B-allfail');
+
+    const combinedLogs = logs.join('\n');
+    for (const forbidden of [
+      'key-A-allfail',
+      'key-B-allfail',
+      token,
+      'secret-body',
+      'session-fail',
+    ]) {
+      expect(combinedLogs).not.toContain(forbidden);
+    }
+  });
+
+  it('returns 503 immediately when every enabled connection is cooling down', async () => {
+    const { runtime, fixture, port, token } = await setup((_req, res) => {
+      res.writeHead(429, {
+        'content-type': 'application/json',
+        'retry-after-ms': '60000',
+      });
+      res.end('{"error":{"type":"rate_limit_error"}}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-cool' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-cool' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const first = await postProxy(port, '/v1/chat/completions', {
+      token,
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(first.status).toBe(503);
+    expect(fixture.requests).toHaveLength(2);
+
+    const second = await postProxy(port, '/v1/chat/completions', {
+      token,
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(second.status).toBe(503);
+    expect(fixture.requests).toHaveLength(2);
+    const body = jsonBody(second.body) as {
+      error: { message: string; attempts: Record<string, unknown>[] };
+    };
+    expect(body.error.message).toContain('deepseek-v4.1-flash');
+    expect(body.error.message).toContain('A: rate_limit');
+    expect(body.error.message).toContain('B: rate_limit');
+    expect(body.error.attempts).toHaveLength(2);
+    expect(body.error.attempts[0]).toMatchObject({ label: 'A', status: null });
+  });
+
+  it('aborts the upstream request when the client disconnects', async () => {
+    let onClosed: (() => void) | undefined;
+    const upstreamClosed = new Promise<void>((resolve) => {
+      onClosed = resolve;
+    });
+    const { runtime, port, token, logs } = await setup((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('data: first\n\n');
+      res.on('close', () => onClosed?.());
+    });
+    const connection = await runtime.createConnection({ label: 'A', apiKey: 'key-A-abort' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [connection.id],
+    });
+
+    await new Promise<void>((resolve) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/v1/chat/completions',
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-chatroom-gateway-token': token,
+          },
+        },
+        (res) => {
+          res.once('data', () => {
+            req.destroy();
+            resolve();
+          });
+        }
+      );
+      req.on('error', () => {
+        // Expected after the intentional client abort.
+      });
+      req.on('close', () => resolve());
+      req.end(JSON.stringify({ model: 'deepseek-v4.1-flash' }));
+    });
+
+    await Promise.race([
+      upstreamClosed,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('upstream was not aborted')), 3000)
+      ),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(runtime.getSnapshot().statuses).toEqual([
+      { connectionId: connection.id, health: 'ready' },
+    ]);
+    expect(logs.join('\n')).not.toContain('key-A-abort');
+  });
+});

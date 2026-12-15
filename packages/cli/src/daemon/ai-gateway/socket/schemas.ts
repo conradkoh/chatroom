@@ -1,0 +1,25 @@
+import { z } from 'zod';
+
+import {
+  connectionCreateSchema,
+  connectionDeleteSchema,
+  connectionRenameSchema,
+  connectionReplaceKeySchema,
+  connectionSetEnabledSchema,
+  precedenceSetSchema,
+} from '../config/schema.js';
+
+const emptyInputSchema = z.object({}).strict();
+
+export const aiGatewaySnapshotInputSchema: z.ZodType<Record<string, never>> = emptyInputSchema;
+
+export const aiGatewayModelsListInputSchema: z.ZodType<Record<string, never>> = emptyInputSchema;
+
+export {
+  connectionCreateSchema,
+  connectionDeleteSchema,
+  connectionRenameSchema,
+  connectionReplaceKeySchema,
+  connectionSetEnabledSchema,
+  precedenceSetSchema,
+};
