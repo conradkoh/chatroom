@@ -133,8 +133,11 @@ export class AiGatewayRoutingState {
     now: number,
     cooldownUntil?: number
   ): void {
-    const cooldownUntilMs =
-      cooldownUntil !== undefined && cooldownUntil > now ? cooldownUntil : undefined;
+    const existing = this.failures.get(connectionId)?.cooldownUntilMs;
+    const futureCooldowns = [existing, cooldownUntil].filter(
+      (value): value is number => value !== undefined && value > now
+    );
+    const cooldownUntilMs = futureCooldowns.length > 0 ? Math.max(...futureCooldowns) : undefined;
     this.failures.set(connectionId, {
       kind,
       reason,

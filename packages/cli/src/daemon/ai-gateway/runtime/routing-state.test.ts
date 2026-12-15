@@ -161,6 +161,48 @@ describe('AiGatewayRoutingState health and cooldowns', () => {
     state.recordSuccess('a');
     expect(state.getStatus('a', NOW)).toEqual({ connectionId: 'a', health: 'ready' });
   });
+
+  it('preserves an active cooldown when a concurrent failure has no hint and keeps the later cooldown', () => {
+    const state = new AiGatewayRoutingState();
+    const firstCooldown = NOW + 60_000;
+    state.recordFailure('a', 'rate_limit', 'HTTP 429', NOW, firstCooldown);
+
+    // A concurrent failure without a cooldown hint must not clear the active cooldown.
+    state.recordFailure('a', 'auth', 'HTTP 401', NOW + 1);
+    expect(state.getStatus('a', NOW + 1)).toMatchObject({
+      connectionId: 'a',
+      health: 'cooling_down',
+      lastFailureKind: 'auth',
+      lastFailureReason: 'HTTP 401',
+      cooldownUntil: new Date(firstCooldown).toISOString(),
+    });
+
+    // An earlier cooldown does not shorten the active one.
+    state.recordFailure('a', 'rate_limit', 'HTTP 429', NOW + 2, NOW + 30_000);
+    expect(state.getStatus('a', NOW + 2)).toMatchObject({
+      health: 'cooling_down',
+      cooldownUntil: new Date(firstCooldown).toISOString(),
+    });
+
+    // A later cooldown extends the active one.
+    const laterCooldown = NOW + 120_000;
+    state.recordFailure('a', 'quota', 'quota exhausted', NOW + 3, laterCooldown);
+    expect(state.getStatus('a', NOW + 3)).toMatchObject({
+      health: 'cooling_down',
+      lastFailureKind: 'quota',
+      cooldownUntil: new Date(laterCooldown).toISOString(),
+    });
+
+    // An expired cooldown is not preserved by a new failure without a hint.
+    state.recordFailure('a', 'overload', 'HTTP 503', laterCooldown + 1);
+    expect(state.getStatus('a', laterCooldown + 1)).toEqual({
+      connectionId: 'a',
+      health: 'error',
+      lastFailureKind: 'overload',
+      lastFailureReason: 'HTTP 503',
+      lastFailureAt: new Date(laterCooldown + 1).toISOString(),
+    });
+  });
 });
 
 describe('AiGatewayRoutingState failover ring', () => {
