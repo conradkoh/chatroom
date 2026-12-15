@@ -435,6 +435,15 @@ describe('AgentPanel', () => {
     );
   });
 
+  it('marks the coordinator row as work', () => {
+    render(<AgentPanel {...panelProps} teamStructure={getTeamStructure({ teamId: 'trio-v2' })} />);
+    expect(screen.getByTestId('agent-sidebar-row-coordinator')).toHaveAttribute(
+      'data-agent-class',
+      'work'
+    );
+    expect(screen.getByLabelText(/^coordinator \(Work\):/i)).toBeInTheDocument();
+  });
+
   it('renders no class glyph for an unclassified role', () => {
     render(
       <AgentPanel

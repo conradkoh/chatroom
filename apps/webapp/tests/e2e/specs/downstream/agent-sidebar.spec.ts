@@ -11,7 +11,7 @@ import { TAG_DOWNSTREAM, mainFlowTag } from '../../support/tags';
 /** Display label per builtin role, so the row's accessible name can be asserted exactly. */
 const CLASS_LABEL_BY_ROLE: Record<string, string> = {
   planner: 'Coordination',
-  coordinator: 'Coordination',
+  coordinator: 'Work',
   specifier: 'Coordination',
   architect: 'Planning',
   'product-manager': 'Planning',

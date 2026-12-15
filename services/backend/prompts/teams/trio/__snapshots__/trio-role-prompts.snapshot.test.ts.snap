@@ -1587,7 +1587,7 @@ CHATROOM_GROUNDING_END
 4. Incomplete → continue next phase or rework; **do not** hand off to user
 5. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
-**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: user, specifier, architect, prompt-engineer, product-manager, uiux-engineer, triage, researcher, reviewer, game-asset-designer, verifier
@@ -1826,7 +1826,7 @@ CHATROOM_GROUNDING_END
 4. Incomplete → continue next phase or rework; **do not** hand off to user
 5. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
-**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Commands
 
@@ -2105,7 +2105,7 @@ CHATROOM_GROUNDING_END
 4. Incomplete → continue next phase or rework; **do not** hand off to user
 5. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
-**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
