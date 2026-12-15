@@ -12,6 +12,7 @@ import type {
   FailoverEventView,
   GatewaySnapshot,
   KeyCheckEntryView,
+  KeyRotationEventView,
   ModelRoutingView,
   TrafficEntryView,
   TrafficSummaryView,
@@ -156,6 +157,38 @@ function connectionRow(label: string): HTMLElement {
   return row as HTMLElement;
 }
 
+function makeRotationEvent(
+  id: string,
+  overrides: Partial<KeyRotationEventView> = {}
+): KeyRotationEventView {
+  return {
+    id,
+    at: '2026-01-02T03:04:05.000Z',
+    model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+    sessionKey: '9f2a1c3d-aaaa-bbbb-cccc-000000000000',
+    connectionId: 'c1',
+    connectionLabel: 'Personal account',
+    failureKind: 'rate_limit',
+    retryTargetConnectionId: 'c2',
+    retryTargetLabel: 'Work account',
+    outcome: 'success',
+    ...overrides,
+  };
+}
+
+function rotationRows(): HTMLElement[] {
+  const list = screen.getByRole('list', { name: 'Recent key rotations' });
+  return within(list)
+    .getAllByRole('listitem')
+    .filter((child): child is HTMLElement => child instanceof HTMLElement);
+}
+
+function liveRegions(): HTMLElement[] {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>('section.mx-auto > p.sr-only[role="status"]')
+  );
+}
+
 function summarySection(): HTMLElement {
   const heading = screen.getByRole('heading', { name: 'Gateway traffic' });
   const section = heading.closest('section');
@@ -231,6 +264,10 @@ describe('AIGatewayPage states', () => {
     expect(screen.queryByText('Gateway traffic')).toBeNull();
     expect(screen.queryByText('Recent traffic')).toBeNull();
     expect(screen.queryByRole('list', { name: 'Recent gateway traffic' })).toBeNull();
+    expect(screen.queryByText('Key rotations')).toBeNull();
+    expect(screen.queryByText('No key rotations yet.')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Recent key rotations' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /key for/ })).toBeNull();
 
     pending.resolve({ ok: true, data: makeSnapshot() });
     await waitFor(async () => {
@@ -301,6 +338,8 @@ describe('AIGatewayPage states', () => {
     expect(screen.getByText('Socket unavailable')).toBeTruthy();
     expect(screen.queryByText('Gateway traffic')).toBeNull();
     expect(screen.queryByText('Recent traffic')).toBeNull();
+    expect(screen.queryByText('Key rotations')).toBeNull();
+    expect(screen.queryByText('No key rotations yet.')).toBeNull();
     const retryButton = screen.getByRole('button', { name: 'Retry' });
     expect(screen.getByRole('alert').textContent).toContain("Couldn't load AI Gateway");
 
@@ -325,6 +364,8 @@ describe('AIGatewayPage states', () => {
     expect(screen.queryByRole('button', { name: 'Add connection' })).toBeNull();
     expect(screen.queryByText('Gateway traffic')).toBeNull();
     expect(screen.queryByText('Recent traffic')).toBeNull();
+    expect(screen.queryByText('Key rotations')).toBeNull();
+    expect(screen.queryByText('No key rotations yet.')).toBeNull();
   });
 
   it('shows the gateway stopped variant with the restart message', async () => {
@@ -341,34 +382,50 @@ describe('AIGatewayPage states', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(screen.queryByText('Gateway traffic')).toBeNull();
     expect(screen.queryByText('Recent traffic')).toBeNull();
+    expect(screen.queryByText('Key rotations')).toBeNull();
+    expect(screen.queryByText('No key rotations yet.')).toBeNull();
   });
 
-  it('hides cached traffic in gateway error and stopped states', async () => {
+  it('hides cached traffic and rotations in gateway error and stopped states', async () => {
     const traffic = {
       summary: { total: 1, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 0 },
       recent: [makeTrafficEntry('t1')],
     };
+    const keyRotations = {
+      total: 1,
+      recent: [makeRotationEvent('r1')],
+    };
 
     api.fetchAIGatewaySnapshot.mockResolvedValueOnce({
       ok: true,
-      data: makeSnapshot({ gateway: { state: 'error', message: 'EADDRINUSE' }, traffic }),
+      data: makeSnapshot({
+        gateway: { state: 'error', message: 'EADDRINUSE' },
+        traffic,
+        keyRotations,
+      }),
     });
     const errorRender = renderPage();
     await screen.findByRole('heading', { name: 'Gateway unavailable' });
     expect(screen.queryByText('Gateway traffic')).toBeNull();
     expect(screen.queryByText('Recent traffic')).toBeNull();
     expect(screen.queryByRole('list', { name: 'Recent gateway traffic' })).toBeNull();
+    expect(screen.queryByText('Key rotations')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Recent key rotations' })).toBeNull();
+    expect(screen.queryByText('No key rotations yet.')).toBeNull();
     errorRender.unmount();
 
     api.fetchAIGatewaySnapshot.mockResolvedValueOnce({
       ok: true,
-      data: makeSnapshot({ gateway: { state: 'stopped' }, traffic }),
+      data: makeSnapshot({ gateway: { state: 'stopped' }, traffic, keyRotations }),
     });
     renderPage();
     await screen.findByRole('heading', { name: 'Gateway stopped' });
     expect(screen.queryByText('Gateway traffic')).toBeNull();
     expect(screen.queryByText('Recent traffic')).toBeNull();
     expect(screen.queryByRole('list', { name: 'Recent gateway traffic' })).toBeNull();
+    expect(screen.queryByText('Key rotations')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Recent key rotations' })).toBeNull();
+    expect(screen.queryByText('No key rotations yet.')).toBeNull();
   });
 
   it('shows the disabled empty state with exactly one Add action and hides gateway sections', async () => {
@@ -390,6 +447,9 @@ describe('AIGatewayPage states', () => {
     expect(screen.queryByText('Gateway ready')).toBeNull();
     expect(screen.queryByText('Gateway traffic')).toBeNull();
     expect(screen.queryByText('Recent traffic')).toBeNull();
+    expect(screen.queryByText('Key rotations')).toBeNull();
+    expect(screen.queryByText('No key rotations yet.')).toBeNull();
+    expect(screen.queryByRole('button', { name: /key for/ })).toBeNull();
     expect(screen.queryByText('Connections')).toBeNull();
     expect(screen.queryByText('Model precedence')).toBeNull();
     expect(screen.queryByText('Recent failover events')).toBeNull();
@@ -1761,4 +1821,248 @@ describe('AIGatewayPage connection key checks', () => {
       expect(screen.queryByText('Valid')).toBeNull();
     });
   });
+});
+
+describe('AIGatewayPage key rotations', () => {
+  it('renders the empty Key rotations panel on the enabled page', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    renderPage();
+    await waitForReady();
+
+    expect(screen.getByRole('heading', { name: 'Key rotations' })).toBeTruthy();
+    const counter = screen.getByText('0 total');
+    expect(counter.getAttribute('aria-label')).toBe('0 key rotations');
+    expect(screen.getByText('Current daemon run only. Latest 100, newest first.')).toBeTruthy();
+    expect(screen.getByText('No key rotations yet.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Rotations appear here when a connection hits a rate limit or runs out of quota and the gateway moves it to the bottom of the model's precedence list."
+      )
+    ).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Recent key rotations' })).toBeNull();
+  });
+
+  it('renders populated rotations newest first with labels, reasons, targets, and outcomes', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        keyRotations: {
+          total: 3,
+          recent: [
+            makeRotationEvent('r3', { connectionLabel: 'Spare account', outcome: 'success' }),
+            makeRotationEvent('r2', {
+              connectionLabel: 'Work account',
+              failureKind: 'quota',
+              outcome: 'failure',
+              retryTargetConnectionId: 'c3',
+              retryTargetLabel: 'Spare account',
+            }),
+            makeRotationEvent('r1', {
+              connectionLabel: 'Personal account',
+              failureKind: 'rate_limit',
+              outcome: 'no_next',
+              retryTargetConnectionId: undefined,
+              retryTargetLabel: undefined,
+            }),
+          ],
+        },
+      }),
+    });
+    renderPage();
+    await waitForReady();
+
+    expect(screen.getByText('3 total').getAttribute('aria-label')).toBe('3 key rotations');
+    const list = screen.getByRole('list', { name: 'Recent key rotations' });
+    expect(list.getAttribute('tabindex')).toBe('0');
+    const rows = rotationRows();
+    expect(rows).toHaveLength(3);
+
+    expect(rows[0]!.textContent).toContain('Spare account');
+    expect(rows[0]!.textContent).toContain('Succeeded');
+    expect(rows[0]!.textContent).toContain('Retry target: Work account');
+
+    expect(rows[1]!.textContent).toContain('Work account');
+    expect(rows[1]!.textContent).toContain('Failed');
+    expect(rows[1]!.textContent).toContain('Exhausted');
+    expect(rows[1]!.textContent).toContain('Retry target: Spare account');
+
+    expect(rows[2]!.textContent).toContain('Personal account');
+    expect(rows[2]!.textContent).toContain('No next connection');
+    expect(rows[2]!.textContent).toContain('Rate limit');
+    expect(rows[2]!.textContent).toContain('Retry target: No next connection');
+    expect(rows[2]!.textContent).toContain('Session 9f2a1c3d');
+    expect(document.body.textContent).not.toContain('9f2a1c3d-aaaa-bbbb-cccc-000000000000');
+  });
+
+  it('updates total, prepends, dedupes, and caps live rotation pushes at 100', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    renderPage();
+    await waitForReady();
+
+    const first = makeRotationEvent('r-1', { connectionLabel: 'Account 1' });
+    act(() => {
+      latestHandlers?.onKeyRotation?.({ total: 1, event: first });
+    });
+    await waitFor(() => {
+      expect(rotationRows()).toHaveLength(1);
+    });
+    expect(screen.getByText('1 total').getAttribute('aria-label')).toBe('1 key rotations');
+    expect(rotationRows()[0]!.textContent).toContain('Account 1');
+
+    act(() => {
+      latestHandlers?.onKeyRotation?.({ total: 1, event: first });
+    });
+    await waitFor(() => {
+      expect(rotationRows()).toHaveLength(1);
+    });
+
+    await act(async () => {
+      for (let i = 2; i <= 101; i += 1) {
+        latestHandlers?.onKeyRotation?.({
+          total: i,
+          event: makeRotationEvent(`r-${i}`, {
+            connectionLabel: `Account ${i}`,
+            model: `chatroom-local-ai-gateway/model-${i}-end`,
+          }),
+        });
+      }
+    });
+    await waitFor(() => {
+      expect(rotationRows()).toHaveLength(100);
+    });
+    expect(screen.getByText('101 total').getAttribute('aria-label')).toBe('101 key rotations');
+    expect(rotationRows()[0]!.textContent).toContain('Account 101');
+    expect(rotationRows()[0]!.textContent).toContain('chatroom-local-ai-gateway/model-101-end');
+    expect(screen.queryByText('Account 1')).toBeNull();
+  });
+
+  it('hides cached rotations on disable and shows them again on re-enable in the same run', async () => {
+    const keyRotations = {
+      total: 1,
+      recent: [makeRotationEvent('r1')],
+    };
+    api.fetchAIGatewaySnapshot
+      .mockResolvedValueOnce({
+        ok: true,
+        data: makeSnapshot({ enabled: true, keyRotations }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: makeSnapshot({
+          enabled: false,
+          connections: [],
+          statuses: [],
+          keyRotations,
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: makeSnapshot({ enabled: true, keyRotations }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: makeSnapshot({ enabled: true, keyRotations: { total: 0, recent: [] } }),
+      });
+    renderPage();
+    await waitForReady();
+    expect(screen.getByRole('list', { name: 'Recent key rotations' })).toBeTruthy();
+
+    act(() => {
+      latestHandlers?.onConfigChanged?.();
+    });
+    await screen.findByRole('heading', { name: 'AI Gateway is off' });
+    expect(screen.queryByText('Key rotations')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Recent key rotations' })).toBeNull();
+    expect(screen.queryByText('No key rotations yet.')).toBeNull();
+    expect(screen.queryByRole('button', { name: /key for/ })).toBeNull();
+
+    act(() => {
+      latestHandlers?.onConfigChanged?.();
+    });
+    await screen.findByText('Gateway ready');
+    expect(screen.getByRole('list', { name: 'Recent key rotations' })).toBeTruthy();
+
+    act(() => {
+      latestHandlers?.onConfigChanged?.();
+    });
+    await waitFor(() => {
+      expect(screen.getByText('No key rotations yet.')).toBeTruthy();
+    });
+    expect(screen.queryByRole('list', { name: 'Recent key rotations' })).toBeNull();
+  });
+
+  it('announces coalesced rotations separately from traffic and skips initial snapshot entries', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        keyRotations: {
+          total: 1,
+          recent: [makeRotationEvent('r0', { connectionLabel: 'Initial account' })],
+        },
+      }),
+    });
+    renderPage();
+    await waitForReady();
+
+    expect(liveRegions()).toHaveLength(3);
+    expect(liveRegions()[2]!.textContent).toBe('');
+    expect(liveRegions()[1]!.textContent).not.toContain('Key rotation:');
+
+    act(() => {
+      latestHandlers?.onKeyRotation?.({
+        total: 2,
+        event: makeRotationEvent('r1', { connectionLabel: 'Personal account' }),
+      });
+    });
+    await waitFor(
+      () => {
+        expect(liveRegions()[2]!.textContent).toBe(
+          'Key rotation: Personal account moved to the bottom for chatroom-local-ai-gateway/deepseek-v4.1-flash. Retried on Work account: Succeeded.'
+        );
+      },
+      { timeout: 3000 }
+    );
+    expect(liveRegions()[1]!.textContent).not.toContain('Key rotation:');
+
+    act(() => {
+      latestHandlers?.onKeyRotation?.({
+        total: 3,
+        event: makeRotationEvent('r2', {
+          connectionLabel: 'Work account',
+          failureKind: 'quota',
+          outcome: 'failure',
+          retryTargetConnectionId: 'c1',
+          retryTargetLabel: 'Personal account',
+        }),
+      });
+      latestHandlers?.onKeyRotation?.({
+        total: 4,
+        event: makeRotationEvent('r3', {
+          connectionLabel: 'Spare account',
+          failureKind: 'quota',
+          outcome: 'no_next',
+          retryTargetConnectionId: undefined,
+          retryTargetLabel: undefined,
+        }),
+      });
+      latestHandlers?.onTraffic?.({
+        summary: { total: 1, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 0 },
+        entry: makeTrafficEntry('t1'),
+      });
+    });
+    await waitFor(
+      () => {
+        expect(liveRegions()[2]!.textContent).toBe(
+          '2 key rotations. Latest: Spare account moved to the bottom for chatroom-local-ai-gateway/deepseek-v4.1-flash. No next connection.'
+        );
+        expect(liveRegions()[1]!.textContent).toBe(
+          'New gateway request: Success for chatroom-local-ai-gateway/deepseek-v4.1-flash. Total requests 1.'
+        );
+      },
+      { timeout: 3000 }
+    );
+    expect(liveRegions()[2]!.textContent).not.toContain('New gateway request');
+    expect(liveRegions()[2]!.textContent).not.toContain('Total requests');
+    expect(liveRegions()[1]!.textContent).not.toContain('Key rotation:');
+  }, 15000);
 });

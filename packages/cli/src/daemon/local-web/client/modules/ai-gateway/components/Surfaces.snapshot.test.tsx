@@ -9,6 +9,7 @@ import { ConnectionKeyCheckResult } from './ConnectionKeyCheckResult';
 import { ConnectionStatusBadge } from './ConnectionStatusBadge';
 import { FailoverEventsList } from './FailoverEventsList';
 import { GatewayStatusBanner } from './GatewayStatusBanner';
+import { KeyRotationsPanel } from './KeyRotationsPanel';
 import { RecentTrafficList } from './RecentTrafficList';
 import { TrafficSummary } from './TrafficSummary';
 
@@ -210,6 +211,45 @@ describe('AI Gateway surface snapshots', () => {
       />
     );
     await expect(html).toMatchFileSnapshot('./__snapshots__/failover-events-list.html');
+  });
+
+  it('KeyRotationsPanel empty matches target markup', async () => {
+    const html = renderToStaticMarkup(<KeyRotationsPanel view={{ total: 0, recent: [] }} />);
+    await expect(html).toMatchFileSnapshot('./__snapshots__/key-rotations-empty.html');
+  });
+
+  it('KeyRotationsPanel populated matches target markup', async () => {
+    const html = renderToStaticMarkup(
+      <KeyRotationsPanel
+        view={{
+          total: 3,
+          recent: [
+            {
+              id: 'r1',
+              at: '2026-01-02T03:04:05.000Z',
+              model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+              sessionKey: '9f2a1c3d-aaaa-bbbb-cccc-000000000000',
+              connectionId: 'c1',
+              connectionLabel: 'Personal account',
+              failureKind: 'rate_limit',
+              retryTargetConnectionId: 'c2',
+              retryTargetLabel: 'Work account',
+              outcome: 'success',
+            },
+            {
+              id: 'r2',
+              at: '2026-01-02T03:03:58.000Z',
+              model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+              connectionId: 'c2',
+              connectionLabel: 'Work account',
+              failureKind: 'quota',
+              outcome: 'no_next',
+            },
+          ],
+        }}
+      />
+    );
+    await expect(html).toMatchFileSnapshot('./__snapshots__/key-rotations-populated.html');
   });
 
   it('TrafficSummary zero matches target markup', async () => {

@@ -9,12 +9,14 @@ import { ConnectionsPanel } from './components/ConnectionsPanel';
 import { DeleteConnectionDialog } from './components/DeleteConnectionDialog';
 import { FailoverEventsList } from './components/FailoverEventsList';
 import { GatewayStatusBanner } from './components/GatewayStatusBanner';
+import { KeyRotationsPanel } from './components/KeyRotationsPanel';
 import { ModelPrecedencePanel } from './components/ModelPrecedencePanel';
 import { RecentTrafficList } from './components/RecentTrafficList';
 import { TrafficSummary } from './components/TrafficSummary';
 import { useAIGatewayModels } from './hooks/use-ai-gateway-models';
 import { useAIGatewayMutations } from './hooks/use-ai-gateway-mutations';
 import { useAIGatewaySnapshot } from './hooks/use-ai-gateway-snapshot';
+import { useKeyRotationAnnouncement } from './hooks/use-key-rotation-announcement';
 import { useTrafficAnnouncement } from './hooks/use-traffic-announcement';
 import type { ConnectionView } from './schemas';
 
@@ -94,6 +96,10 @@ export function AIGatewayPage({
     visible: isEnabled,
     summary: snapshot?.traffic.summary,
     recent: snapshot?.traffic.recent ?? [],
+  });
+  const keyRotationAnnouncement = useKeyRotationAnnouncement({
+    visible: isEnabled,
+    keyRotations: snapshot?.keyRotations,
   });
 
   const handleSaved = (_connection: ConnectionView, nextAnnouncement: string) => {
@@ -197,7 +203,10 @@ export function AIGatewayPage({
       <>
         {headingRow}
         <GatewayStatusBanner port={snapshot.gateway.port} />
-        <TrafficSummary summary={snapshot.traffic.summary} />
+        <div className="grid w-full grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <TrafficSummary summary={snapshot.traffic.summary} />
+          <KeyRotationsPanel view={snapshot.keyRotations} />
+        </div>
         <div className="grid w-full grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
           <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
             <ConnectionsPanel
@@ -275,6 +284,9 @@ export function AIGatewayPage({
       </p>
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {trafficAnnouncement}
+      </p>
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {keyRotationAnnouncement}
       </p>
     </section>
   );
