@@ -12,6 +12,7 @@ import type { AIGatewayRuntime } from '../runtime/ai-gateway-runtime.js';
 import type {
   AIGatewayPushEvent,
   FailoverEventView,
+  KeyCheckEntryView,
   KeyRotationEventView,
   TrafficEntryView,
   TrafficSummaryView,
@@ -111,6 +112,7 @@ describe('registerAIGatewaySocketHandlers', () => {
       connections: unknown[];
       traffic: { summary: Record<string, number>; recent: unknown[] };
       keyRotations: { total: number; recent: unknown[] };
+      keyChecks: unknown[];
     }>(await socket.call('aiGateway.snapshot', {}));
     expect(snapshot.gateway.state).toBe('stopped');
     expect(snapshot.enabled).toBe(false);
@@ -120,6 +122,7 @@ describe('registerAIGatewaySocketHandlers', () => {
       recent: [],
     });
     expect(snapshot.keyRotations).toEqual({ total: 0, recent: [] });
+    expect(snapshot.keyChecks).toEqual([]);
 
     const models = expectOk<{ models: { baseModel: string; model: string }[] }>(
       await socket.call('aiGateway.models.list', {})
@@ -275,6 +278,40 @@ describe('registerAIGatewaySocketHandlers', () => {
 
     const missingDelete = await socket.call('aiGateway.connection.delete', { id: 'missing' });
     expect(missingDelete).toMatchObject({ ok: false, error: { code: 'not_found' } });
+
+    const missingCheck = await socket.call('aiGateway.connection.checkKey', { id: 'missing' });
+    expect(missingCheck).toMatchObject({ ok: false, error: { code: 'not_found' } });
+
+    const invalidCheck = await socket.call('aiGateway.connection.checkKey', { id: 42 });
+    expect(invalidCheck).toMatchObject({ ok: false, error: { code: 'validation_error' } });
+  });
+
+  it('acks checkKey success and null through the runtime contract', async () => {
+    const entry: KeyCheckEntryView = {
+      connectionId: 'c1',
+      status: 'valid',
+      startedAt: '2026-01-01T00:00:00.000Z',
+      checkedAt: '2026-01-01T00:00:01.000Z',
+      httpStatus: 200,
+      reason: 'Key accepted',
+    };
+    const checkConnectionKey = vi.fn().mockResolvedValueOnce(entry).mockResolvedValueOnce(null);
+    const fakeRuntime = {
+      subscribe: vi.fn(() => () => undefined),
+      checkConnectionKey,
+    } as unknown as AIGatewayRuntime;
+    const { socket } = register(fakeRuntime);
+
+    expect(await socket.call('aiGateway.connection.checkKey', { id: 'c1' })).toEqual({
+      ok: true,
+      data: entry,
+    });
+    expect(checkConnectionKey).toHaveBeenNthCalledWith(1, { id: 'c1' });
+    expect(await socket.call('aiGateway.connection.checkKey', { id: 'c2' })).toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(checkConnectionKey).toHaveBeenNthCalledWith(2, { id: 'c2' });
   });
 
   it('returns internal_error for every event when the runtime is missing', async () => {
@@ -287,6 +324,7 @@ describe('registerAIGatewaySocketHandlers', () => {
       ['aiGateway.connection.replaceKey', { id: 'x', apiKey: 'key-12345678' }],
       ['aiGateway.connection.setEnabled', { id: 'x', enabled: true }],
       ['aiGateway.connection.delete', { id: 'x' }],
+      ['aiGateway.connection.checkKey', { id: 'x' }],
       ['aiGateway.precedence.set', { model: 'm', connectionIds: [] }],
     ] as const) {
       const ack = await socket.call(event, payload);
@@ -360,6 +398,16 @@ describe('registerAIGatewaySocketHandlers', () => {
       outcome: 'success',
     };
     listener?.({ name: 'aiGateway.keyRotation', data: { total: 1, event: rotation } });
+    const check: KeyCheckEntryView = {
+      connectionId: 'a',
+      status: 'valid',
+      startedAt: '2026-01-01T00:00:03.000Z',
+      checkedAt: '2026-01-01T00:00:04.000Z',
+      httpStatus: 200,
+      reason: 'Key accepted',
+    };
+    listener?.({ name: 'aiGateway.keyCheck', data: { connectionId: 'a', check } });
+    listener?.({ name: 'aiGateway.keyCheck', data: { connectionId: 'a', check: null } });
     expect(socket.emitted).toEqual([
       { event: 'aiGateway.failover', data: failover },
       {
@@ -370,13 +418,15 @@ describe('registerAIGatewaySocketHandlers', () => {
       { event: 'aiGateway.configChanged', data: {} },
       { event: 'aiGateway.traffic', data: { summary, entry } },
       { event: 'aiGateway.keyRotation', data: { total: 1, event: rotation } },
+      { event: 'aiGateway.keyCheck', data: { connectionId: 'a', check } },
+      { event: 'aiGateway.keyCheck', data: { connectionId: 'a', check: null } },
     ]);
 
     cleanup();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
     expect(socket.handlers.size).toBe(0);
     listener?.({ name: 'aiGateway.configChanged', data: {} });
-    expect(socket.emitted).toHaveLength(6);
+    expect(socket.emitted).toHaveLength(8);
     cleanup();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });

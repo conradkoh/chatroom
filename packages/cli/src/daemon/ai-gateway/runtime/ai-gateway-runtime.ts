@@ -8,6 +8,7 @@ import {
   setActiveAIGatewayAvailability,
   setActiveAIGatewayRouting,
 } from './active-routing.js';
+import { classifyKeyCheck } from './key-check.js';
 import { AIGatewayKeyRotationState } from './key-rotation-state.js';
 import { groupOpencodeGoModels, toPrecedenceModelId } from './model-catalog.js';
 import type { ModelGroup } from './model-catalog.js';
@@ -15,7 +16,7 @@ import { createAIGatewayProxyServer } from './proxy.js';
 import type { ProxyServerHandle } from './proxy.js';
 import { AIGatewayRoutingState, connectionStatusEquals } from './routing-state.js';
 import { AIGatewayTrafficState } from './traffic-state.js';
-import { NodeHttpUpstream } from './upstream.js';
+import { DEFAULT_KEY_CHECK_TIMEOUT_MS, NodeHttpUpstream } from './upstream.js';
 import type { CLIAgentServiceDeps } from '../../infrastructure/local/harness/services/base-cli-agent-service.js';
 import { fetchOpencodeRawModelCatalog } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
@@ -51,6 +52,7 @@ import type {
   GatewaySnapshot,
   GatewayStatusView,
   HarnessGatewayRouting,
+  KeyCheckEntryView,
   ModelListResult,
   PrecedenceSetResult,
 } from '../types.js';
@@ -62,6 +64,8 @@ export interface CreateAIGatewayOptions {
   port?: number;
   userPiModelsPath?: string;
   log?: (line: string) => void;
+  /** Override the default 5000 ms timeout for saved-key validation probes. */
+  keyCheckTimeoutMs?: number;
   /** Test seam for the raw opencode-go catalog source. */
   fetchRawModelCatalog?: () => Promise<OpencodeProviderModel[]>;
   /** Test seam for the bundled Pi gateway model definitions. */
@@ -83,10 +87,29 @@ export interface AIGatewayRuntime {
   setConnectionEnabled(input: ConnectionSetEnabledInput): Promise<ConnectionView>;
   deleteConnection(input: ConnectionDeleteInput): Promise<DeleteConnectionResult>;
   setPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetResult>;
+  checkConnectionKey(input: { id: string }): Promise<KeyCheckEntryView | null>;
   subscribe(listener: (event: AIGatewayPushEvent) => void): () => void;
 }
 
 const DEFAULT_UPSTREAM_BASE_URL = 'https://opencode.ai/inference/go';
+
+interface InFlightKeyCheck {
+  promise: Promise<KeyCheckEntryView | null>;
+  controller: AbortController;
+  generation: number;
+  lifecycle: number;
+  apiKey: string;
+}
+
+function normalizeKeyCheckTimeout(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_KEY_CHECK_TIMEOUT_MS;
+  if (!Number.isFinite(value) || value <= 0) return DEFAULT_KEY_CHECK_TIMEOUT_MS;
+  return value;
+}
+
+function cloneKeyCheck(entry: KeyCheckEntryView): KeyCheckEntryView {
+  return { ...entry };
+}
 
 interface CatalogResult {
   groups: ModelGroup[];
@@ -126,6 +149,11 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   const traffic = new AIGatewayTrafficState();
   const keyRotations = new AIGatewayKeyRotationState();
   const upstream = new NodeHttpUpstream(options.upstreamBaseUrl ?? DEFAULT_UPSTREAM_BASE_URL);
+  const keyCheckTimeoutMs = normalizeKeyCheckTimeout(options.keyCheckTimeoutMs);
+  const keyChecks = new Map<string, KeyCheckEntryView>();
+  const inFlightChecks = new Map<string, InFlightKeyCheck>();
+  const keyCheckGenerations = new Map<string, number>();
+  let keyCheckLifecycle = 0;
   const listeners = new Set<(event: AIGatewayPushEvent) => void>();
 
   let status: GatewayStatusView = { state: 'stopped' };
@@ -144,6 +172,124 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         log('[ai-gateway] event listener failed');
       }
     }
+  }
+
+  function emitKeyCheck(connectionId: string, check: KeyCheckEntryView | null): void {
+    emit({
+      name: 'aiGateway.keyCheck',
+      data: { connectionId, check: check ? cloneKeyCheck(check) : null },
+    });
+  }
+
+  function clearKeyCheck(connectionId: string): void {
+    keyCheckGenerations.set(connectionId, (keyCheckGenerations.get(connectionId) ?? 0) + 1);
+    const inFlight = inFlightChecks.get(connectionId);
+    if (inFlight) inFlight.controller.abort();
+    inFlightChecks.delete(connectionId);
+    keyChecks.delete(connectionId);
+    emitKeyCheck(connectionId, null);
+  }
+
+  function abortAllKeyChecks(): void {
+    keyCheckLifecycle += 1;
+    for (const inFlight of inFlightChecks.values()) {
+      inFlight.controller.abort();
+    }
+    inFlightChecks.clear();
+    keyChecks.clear();
+    keyCheckGenerations.clear();
+  }
+
+  // fallow-ignore-next-line complexity
+  async function runKeyCheck(ctx: {
+    connectionId: string;
+    apiKey: string;
+    startedAt: string;
+    generation: number;
+    lifecycle: number;
+    controller: AbortController;
+  }): Promise<KeyCheckEntryView | null> {
+    try {
+      const probe = await upstream.checkKey(ctx.apiKey, {
+        signal: ctx.controller.signal,
+        timeoutMs: keyCheckTimeoutMs,
+      });
+      if (
+        ctx.generation !== (keyCheckGenerations.get(ctx.connectionId) ?? 0) ||
+        ctx.lifecycle !== keyCheckLifecycle
+      ) {
+        return null;
+      }
+      const current = store
+        .getSnapshot()
+        .connections.find((entry) => entry.id === ctx.connectionId);
+      if (!current || current.apiKey !== ctx.apiKey) return null;
+      const result = classifyKeyCheck({ probe, timeoutMs: keyCheckTimeoutMs, now: Date.now() });
+      if (!result) return null;
+      if (
+        ctx.generation !== (keyCheckGenerations.get(ctx.connectionId) ?? 0) ||
+        ctx.lifecycle !== keyCheckLifecycle
+      ) {
+        return null;
+      }
+      const finalEntry: KeyCheckEntryView = {
+        connectionId: ctx.connectionId,
+        status: result.status,
+        startedAt: ctx.startedAt,
+        checkedAt: new Date().toISOString(),
+        ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
+        ...(result.reason !== undefined ? { reason: result.reason } : {}),
+      };
+      keyChecks.set(ctx.connectionId, finalEntry);
+      emitKeyCheck(ctx.connectionId, finalEntry);
+      return cloneKeyCheck(finalEntry);
+    } catch {
+      return null;
+    } finally {
+      const inFlight = inFlightChecks.get(ctx.connectionId);
+      if (
+        inFlight &&
+        inFlight.generation === ctx.generation &&
+        inFlight.lifecycle === ctx.lifecycle &&
+        inFlight.controller === ctx.controller
+      ) {
+        inFlightChecks.delete(ctx.connectionId);
+      }
+    }
+  }
+
+  function checkConnectionKey(input: { id: string }): Promise<KeyCheckEntryView | null> {
+    const existing = inFlightChecks.get(input.id);
+    if (existing) return existing.promise;
+    let connection: StoredConnection;
+    try {
+      connection = requireConnection(store.getSnapshot(), input.id);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const generation = (keyCheckGenerations.get(connection.id) ?? 0) + 1;
+    keyCheckGenerations.set(connection.id, generation);
+    const controller = new AbortController();
+    const startedAt = new Date().toISOString();
+    const checking: KeyCheckEntryView = {
+      connectionId: connection.id,
+      status: 'checking',
+      startedAt,
+    };
+    keyChecks.set(connection.id, checking);
+    const lifecycle = keyCheckLifecycle;
+    const apiKey = connection.apiKey;
+    const promise = runKeyCheck({
+      connectionId: connection.id,
+      apiKey,
+      startedAt,
+      generation,
+      lifecycle,
+      controller,
+    });
+    inFlightChecks.set(connection.id, { promise, controller, generation, lifecycle, apiKey });
+    emitKeyCheck(connection.id, checking);
+    return promise;
   }
 
   async function moveConnectionToBottom(
@@ -222,6 +368,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         state.reset();
         traffic.reset();
         keyRotations.reset();
+        abortAllKeyChecks();
         pendingProxy = await createAIGatewayProxyServer({
           upstream,
           getConfig: () => store.getSnapshot(),
@@ -260,6 +407,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         setActiveAIGatewayAvailability({ ready: false, enabled: false });
         traffic.reset();
         keyRotations.reset();
+        abortAllKeyChecks();
         proxyHandle = undefined;
         log(`[ai-gateway] start failed: ${message}`);
         setStatus({ state: 'error', message });
@@ -286,6 +434,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       state.reset();
       traffic.reset();
       keyRotations.reset();
+      abortAllKeyChecks();
       clearActiveRoutingIfOwned();
       setActiveAIGatewayAvailability({ ready: false, enabled: false });
       setStatus({ state: 'stopped' });
@@ -310,6 +459,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       failoverEvents: state.listFailoverEvents(),
       traffic: traffic.getView(),
       keyRotations: keyRotations.getView(),
+      keyChecks: [...keyChecks.values()].map(cloneKeyCheck),
     };
   }
 
@@ -397,6 +547,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     const existing = requireConnection(store.getSnapshot(), input.id);
     const nextApiKey = assertValidApiKey(input.apiKey);
     const before = state.getStatus(existing.id, Date.now());
+    clearKeyCheck(existing.id);
     const snapshot = await mutateAndEmit((draft) => {
       const connection = requireConnection(draft, input.id);
       connection.apiKey = nextApiKey;
@@ -425,6 +576,8 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   }
 
   async function deleteConnection(input: ConnectionDeleteInput): Promise<DeleteConnectionResult> {
+    requireConnection(store.getSnapshot(), input.id);
+    clearKeyCheck(input.id);
     await mutateAndEmit((draft) => {
       const removed = removeConnectionFromDraft(draft, input.id);
       if (!removed) throw new AIGatewayError('not_found', 'Connection not found');
@@ -474,6 +627,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     setConnectionEnabled,
     deleteConnection,
     setPrecedence,
+    checkConnectionKey,
     subscribe,
   };
 }

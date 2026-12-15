@@ -5,6 +5,7 @@ import { ZodError } from 'zod';
 import {
   aiGatewayModelsListInputSchema,
   aiGatewaySnapshotInputSchema,
+  connectionCheckKeySchema,
   connectionCreateSchema,
   connectionDeleteSchema,
   connectionRenameSchema,
@@ -136,6 +137,11 @@ export function registerAIGatewaySocketHandlers(
   registerEvent('aiGateway.connection.delete', (payload, runtime) => {
     const input = parseInput(connectionDeleteSchema, payload);
     return runtime.deleteConnection(input);
+  });
+
+  registerEvent('aiGateway.connection.checkKey', (payload, runtime) => {
+    const input = parseInput(connectionCheckKeySchema, payload);
+    return runtime.checkConnectionKey(input);
   });
 
   registerEvent('aiGateway.precedence.set', (payload, runtime) => {

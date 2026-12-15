@@ -15,6 +15,8 @@ export const aiGatewaySnapshotInputSchema: z.ZodType<Record<string, never>> = em
 
 export const aiGatewayModelsListInputSchema: z.ZodType<Record<string, never>> = emptyInputSchema;
 
+export const connectionCheckKeySchema = z.object({ id: z.string() });
+
 export {
   connectionCreateSchema,
   connectionDeleteSchema,

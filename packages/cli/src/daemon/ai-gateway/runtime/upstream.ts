@@ -18,8 +18,16 @@ export interface UpstreamRequest {
   signal: AbortSignal;
 }
 
+export type UpstreamKeyProbe =
+  | { kind: 'response'; status: number; headers: IncomingHttpHeaders; bodyText: string }
+  | { kind: 'timeout' }
+  | { kind: 'network_error'; code?: string }
+  | { kind: 'aborted' };
+
 const USAGE_TIMEOUT_MS = 1500;
 const USAGE_MAX_BODY_BYTES = 64 * 1024;
+export const DEFAULT_KEY_CHECK_TIMEOUT_MS = 5000;
+const KEY_CHECK_MAX_BODY_BYTES = 64 * 1024;
 
 function abortError(): Error {
   const error = new Error('The operation was aborted');
@@ -60,6 +68,64 @@ function readStreamBody(stream: NodeJS.ReadableStream, maxBytes: number): Promis
       resolve(Buffer.concat(chunks));
     };
     const onError = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    stream.on('data', onData);
+    stream.once('end', onEnd);
+    stream.once('error', onError);
+  });
+}
+
+// fallow-ignore-next-line complexity
+function safeNetworkErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code !== 'string') return undefined;
+  const trimmed = code.trim();
+  if (!trimmed || trimmed.length > 40 || !/^[A-Za-z0-9_-]+$/.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+function networkErrorProbe(error: unknown): UpstreamKeyProbe {
+  const code = safeNetworkErrorCode(error);
+  return code ? { kind: 'network_error', code } : { kind: 'network_error' };
+}
+
+function readStreamTextCapped(stream: NodeJS.ReadableStream, maxBytes: number): Promise<string> {
+  // fallow-ignore-next-line code-duplication
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    const cleanup = () => {
+      stream.removeListener('data', onData);
+      stream.removeListener('end', onEnd);
+      stream.removeListener('error', onError);
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(Buffer.concat(chunks).subarray(0, maxBytes).toString('utf8'));
+    };
+    const onData = (chunk: Buffer | string) => {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      if (total + buffer.length > maxBytes) {
+        const remaining = maxBytes - total;
+        if (remaining > 0) chunks.push(buffer.subarray(0, remaining));
+        total = maxBytes;
+        destroyStream(stream);
+        finish();
+        return;
+      }
+      chunks.push(buffer);
+      total += buffer.length;
+    };
+    const onEnd = () => finish();
+    const onError = (error: Error) => {
+      if (settled) return;
+      settled = true;
       cleanup();
       reject(error);
     };
@@ -156,6 +222,51 @@ export class NodeHttpUpstream {
       return parseUsageCooldown(parsed, Date.now());
     } catch {
       return undefined;
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  // fallow-ignore-next-line complexity
+  async checkKey(
+    apiKey: string,
+    input: { signal: AbortSignal; timeoutMs?: number }
+  ): Promise<UpstreamKeyProbe> {
+    const { signal } = input;
+    const timeoutMs = input.timeoutMs ?? DEFAULT_KEY_CHECK_TIMEOUT_MS;
+    if (signal.aborted) return { kind: 'aborted' };
+    const controller = new AbortController();
+    let timedOut = false;
+    const onAbort = () => controller.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    try {
+      const response = await this.send({
+        method: 'GET',
+        url: '/v1/usage',
+        headers: { authorization: `Bearer ${apiKey}`, accept: 'application/json' },
+        body: Buffer.alloc(0),
+        signal: controller.signal,
+      });
+      let bodyText: string;
+      try {
+        bodyText = await readStreamTextCapped(response.stream, KEY_CHECK_MAX_BODY_BYTES);
+      } catch (error) {
+        if (signal.aborted) return { kind: 'aborted' };
+        if (timedOut) return { kind: 'timeout' };
+        return networkErrorProbe(error);
+      }
+      if (signal.aborted) return { kind: 'aborted' };
+      if (timedOut) return { kind: 'timeout' };
+      return { kind: 'response', status: response.status, headers: response.headers, bodyText };
+    } catch (error) {
+      if (signal.aborted) return { kind: 'aborted' };
+      if (timedOut) return { kind: 'timeout' };
+      return networkErrorProbe(error);
     } finally {
       clearTimeout(timeout);
       signal.removeEventListener('abort', onAbort);

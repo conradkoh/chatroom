@@ -27,22 +27,24 @@ See [ERROR_CONVENTIONS.md](../ERROR_CONVENTIONS.md) for ack/error patterns.
 
 All client events are token-gated by the existing Socket.IO handshake and follow `ERROR_CONVENTIONS.md`. Inputs are Zod-validated; field errors use `error.details = { field: 'label' | 'apiKey' | 'connectionIds', message }`. Responses never contain raw connection keys.
 
-| Event                             | Direction     | Ack | Description                                                                  |
-| --------------------------------- | ------------- | --- | ---------------------------------------------------------------------------- |
-| `aiGateway.snapshot`              | client→server | yes | Gateway status, `enabled`, connections, statuses, events, traffic, rotations |
-| `aiGateway.models.list`           | client→server | yes | Grouped gateway-prefixed models with precedence                              |
-| `aiGateway.connection.create`     | client→server | yes | Add a connection (`label`, `apiKey`)                                         |
-| `aiGateway.connection.rename`     | client→server | yes | Rename a connection                                                          |
-| `aiGateway.connection.replaceKey` | client→server | yes | Replace a connection key                                                     |
-| `aiGateway.connection.setEnabled` | client→server | yes | Enable or disable a connection                                               |
-| `aiGateway.connection.delete`     | client→server | yes | Delete a connection and clean precedence                                     |
-| `aiGateway.precedence.set`        | client→server | yes | Save ordered connection IDs for one base model                               |
-| `aiGateway.gatewayStatus`         | server→client | no  | Gateway lifecycle status push                                                |
-| `aiGateway.connectionStatus`      | server→client | no  | Connection health or cooldown push                                           |
-| `aiGateway.configChanged`         | server→client | no  | Config mutation push                                                         |
-| `aiGateway.failover`              | server→client | no  | Bounded failover event push                                                  |
-| `aiGateway.traffic`               | server→client | no  | Completed request push `{ summary, entry }`                                  |
-| `aiGateway.keyRotation`           | server→client | no  | Key rotation push `{ total, event }`                                         |
+| Event                             | Direction     | Ack | Description                                                                              |
+| --------------------------------- | ------------- | --- | ---------------------------------------------------------------------------------------- |
+| `aiGateway.snapshot`              | client→server | yes | Gateway status, `enabled`, connections, statuses, events, traffic, rotations, key checks |
+| `aiGateway.models.list`           | client→server | yes | Grouped gateway-prefixed models with precedence                                          |
+| `aiGateway.connection.create`     | client→server | yes | Add a connection (`label`, `apiKey`)                                                     |
+| `aiGateway.connection.rename`     | client→server | yes | Rename a connection                                                                      |
+| `aiGateway.connection.replaceKey` | client→server | yes | Replace a connection key and clear its key check                                         |
+| `aiGateway.connection.setEnabled` | client→server | yes | Enable or disable a connection                                                           |
+| `aiGateway.connection.delete`     | client→server | yes | Delete a connection, clean precedence, and clear its key check                           |
+| `aiGateway.connection.checkKey`   | client→server | yes | Check one saved connection key (`id`), ack `KeyCheckEntryView` or `null`                 |
+| `aiGateway.precedence.set`        | client→server | yes | Save ordered connection IDs for one base model                                           |
+| `aiGateway.gatewayStatus`         | server→client | no  | Gateway lifecycle status push                                                            |
+| `aiGateway.connectionStatus`      | server→client | no  | Connection health or cooldown push                                                       |
+| `aiGateway.configChanged`         | server→client | no  | Config mutation push                                                                     |
+| `aiGateway.failover`              | server→client | no  | Bounded failover event push                                                              |
+| `aiGateway.traffic`               | server→client | no  | Completed request push `{ summary, entry }`                                              |
+| `aiGateway.keyRotation`           | server→client | no  | Key rotation push `{ total, event }`                                                     |
+| `aiGateway.keyCheck`              | server→client | no  | Key check push `{ connectionId, check }` (`null` clears)                                 |
 
 ## AI Gateway proxy
 
@@ -59,6 +61,7 @@ The daemon also owns a separate `node:http` proxy on `127.0.0.1:<ephemeral>` (ov
 - **Traffic observability:** `aiGateway.snapshot` includes `traffic` with four current-daemon-run counters (`total`, `firstAttemptSuccess`, `failoverSuccess`, `failed`) and a newest-first `recent` list bounded to 100 entries. Counters and entries are volatile and in-memory only; they reset on daemon restart (and start/stop) and never write to SQLite or config. They persist across disable and re-enable within one daemon run. Each valid enabled request records one metadata-only entry (`id`, `at`, base `model`, optional hashed `sessionKey`, `outcome`, ordered `attempts`, optional `failureKind`, optional `httpStatus`, `latencyMs`) and emits one `aiGateway.traffic` push with `{ summary, entry }`. Disabled `503`, invalid routes or methods, oversized bodies, body read errors, and invalid-model `400` errors are not recorded. Entries and pushes never include keys, tokens, authorization headers, prompts, request or response bodies, other headers, or raw session ids.
 - **Rate-limit rotation:** a `rate_limit` or `quota` failure moves the connection to the bottom of the requested base model's stored precedence in config version `1` with no schema change or migration. The same inbound request retries the next eligible enabled connection immediately; each eligible connection is tried once per request, cooling connections stay skipped, and abort stops retry. Bumps persist across restarts; cooldown expiry, success, and key replacement do not auto-promote, and manual precedence edits override until the next failure bump. Healthy session pins stay sticky. Auth, overload, and network failures keep existing retry/status behavior without bumping or recording rotations.
 - **Rotation observability:** `aiGateway.snapshot` includes `keyRotations` (`{ total, recent }`, newest-first list capped at 100) and `aiGateway.keyRotation` pushes `{ total, event }`. One metadata-only event is recorded per rate-limit or quota failure with time, base model, optional hashed session label, connection ID/label, failure kind (`rate_limit` or `quota`), optional retry target ID/label, and outcome (`success`, `failure`, or `no_next`), including when the connection is already last or a pending target fails or aborts. Rotation state is volatile for the current daemon run and resets on start/stop/restart. It never includes keys, tokens, headers, prompts, request or response bodies, or raw session ids.
+- **Key validation:** `aiGateway.connection.checkKey` checks one saved key, enabled or disabled, with `GET /v1/usage` on the existing upstream base URL using the saved key as Bearer. It sends no model completion request and consumes no model tokens. Default timeout is 5000 ms and the response body cap is 64 KiB. Results are `valid`, `invalid`, `rate_limited`, or `could_not_verify` with a sanitized reason, optional HTTP status, and last-checked time. Pending and final states appear in `keyChecks` and via `aiGateway.keyCheck` pushes; one check runs per connection at a time, and different connections run independently. Replacing a key or deleting a connection aborts and clears its check, discards stale completions with a `null` push, and start/stop clears all check state. Validation never changes precedence, enabled state, cooldowns, failure status, pins, traffic, failover events, or rotations, and never exposes key material.
 - **Logs:** proxy logs contain method, normalized path, model, connection ID, outcome, status, latency, and failure kind only. Sanitized rotation log lines add model, connection ID, failure kind, outcome, and target ID. Logs never contain keys, tokens, prompt content, or raw response bodies.
 
 ## Canonical log viewer data path

@@ -140,6 +140,14 @@ function postRuntimeProxy(
   });
 }
 
+async function waitForCondition(check: () => boolean, timeoutMs = 2000): Promise<void> {
+  const started = Date.now();
+  while (!check()) {
+    if (Date.now() - started > timeoutMs) throw new Error('condition timed out');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 function trackRuntime(runtime: AIGatewayRuntime): AIGatewayRuntime {
   cleanups.push(async () => {
     await runtime.stop();
@@ -981,6 +989,7 @@ describe('createAIGateway rotation persistence and key checks', () => {
     const second = runtimeFor(home, fixture, { machineId: 'machine-rotate-restart' });
     await second.start();
     expect(second.getSnapshot().keyRotations).toEqual({ total: 0, recent: [] });
+    expect(second.getSnapshot().keyChecks).toEqual([]);
     const models = await second.listModels();
     expect(
       models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
@@ -996,5 +1005,452 @@ describe('createAIGateway rotation persistence and key checks', () => {
     const postsAfter = fixture.requests.filter((entry) => entry.method === 'POST');
     expect(postsAfter).toHaveLength(postsBefore + 1);
     expect(postsAfter.at(-1)?.headers.authorization).toBe('Bearer key-B-restart');
+  });
+
+  it('emits checking then a valid result, keeps one in-flight promise per connection, and redacts keys', async () => {
+    const home = await tempHome();
+    let heldResponse: ServerResponse | undefined;
+    const fixture = await startFixture((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        heldResponse = res;
+        return;
+      }
+      res.writeHead(200);
+      res.end('ok');
+    });
+    const runtime = runtimeFor(home, fixture);
+    await runtime.start();
+    const events: AIGatewayPushEvent[] = [];
+    runtime.subscribe((event) => events.push(event));
+    const connection = await runtime.createConnection({
+      label: 'Primary',
+      apiKey: 'key-valid-hold-1234',
+    });
+
+    const first = runtime.checkConnectionKey({ id: connection.id });
+    const second = runtime.checkConnectionKey({ id: connection.id });
+    expect(second).toBe(first);
+    await waitForCondition(() => heldResponse !== undefined);
+    expect(fixture.requests.filter((entry) => entry.url === '/v1/usage')).toHaveLength(1);
+
+    const checking = runtime.getSnapshot().keyChecks;
+    expect(checking).toHaveLength(1);
+    expect(checking[0]).toMatchObject({ connectionId: connection.id, status: 'checking' });
+    expect(checking[0]).not.toHaveProperty('checkedAt');
+    const checkPushes = () =>
+      events.filter(
+        (event): event is Extract<AIGatewayPushEvent, { name: 'aiGateway.keyCheck' }> =>
+          event.name === 'aiGateway.keyCheck'
+      );
+    expect(checkPushes()).toMatchObject([
+      {
+        name: 'aiGateway.keyCheck',
+        data: {
+          connectionId: connection.id,
+          check: { connectionId: connection.id, status: 'checking' },
+        },
+      },
+    ]);
+
+    const held = heldResponse;
+    if (!held) throw new Error('expected held usage response');
+    held.writeHead(200, { 'content-type': 'application/json' });
+    held.end('{"usage":{"rolling":{"status":"ok"}}}');
+    const result = await first;
+    expect(await second).toBe(result);
+    expect(result).toMatchObject({
+      connectionId: connection.id,
+      status: 'valid',
+      httpStatus: 200,
+      reason: 'Key accepted',
+    });
+    expect(result?.startedAt).toEqual(expect.any(String));
+    expect(result?.checkedAt).toEqual(expect.any(String));
+    expect(runtime.getSnapshot().keyChecks).toEqual([result]);
+    expect(checkPushes()).toHaveLength(2);
+    expect(checkPushes()[1]?.data).toEqual({ connectionId: connection.id, check: result });
+    expect(fixture.requests.filter((entry) => entry.url === '/v1/usage')).toHaveLength(1);
+    const serialized = JSON.stringify({
+      snapshot: runtime.getSnapshot(),
+      pushes: checkPushes(),
+    });
+    expect(serialized).not.toContain('key-valid-hold-1234');
+  });
+
+  it('runs checks on different connections independently', async () => {
+    const home = await tempHome();
+    const held = new Map<string, ServerResponse>();
+    const fixture = await startFixture((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        held.set(req.headers.authorization ?? '', res);
+        return;
+      }
+      res.writeHead(200);
+      res.end('ok');
+    });
+    const runtime = runtimeFor(home, fixture);
+    await runtime.start();
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-hold-a-1111' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-hold-b-2222' });
+
+    const first = runtime.checkConnectionKey({ id: a.id });
+    const second = runtime.checkConnectionKey({ id: b.id });
+    await waitForCondition(() => held.size === 2);
+    expect(runtime.getSnapshot().keyChecks).toMatchObject([
+      { connectionId: a.id, status: 'checking' },
+      { connectionId: b.id, status: 'checking' },
+    ]);
+
+    const responseA = held.get('Bearer key-hold-a-1111');
+    if (!responseA) throw new Error('expected held response for A');
+    responseA.writeHead(401, { 'content-type': 'application/json' });
+    responseA.end('{"error":"invalid api key"}');
+    expect(await first).toMatchObject({
+      connectionId: a.id,
+      status: 'invalid',
+      httpStatus: 401,
+      reason: 'Invalid API key (HTTP 401)',
+    });
+    expect(
+      runtime.getSnapshot().keyChecks.find((entry) => entry.connectionId === b.id)?.status
+    ).toBe('checking');
+
+    const responseB = held.get('Bearer key-hold-b-2222');
+    if (!responseB) throw new Error('expected held response for B');
+    responseB.writeHead(200, { 'content-type': 'application/json' });
+    responseB.end('{"usage":{"weekly":{"status":"ok"}}}');
+    expect(await second).toMatchObject({
+      connectionId: b.id,
+      status: 'valid',
+      httpStatus: 200,
+      reason: 'Key accepted',
+    });
+    expect(fixture.requests.filter((entry) => entry.url === '/v1/usage')).toHaveLength(2);
+  });
+
+  it('classifies key check states and leaves routing, cooldown, traffic, and rotations unchanged', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        const auth = req.headers.authorization;
+        if (auth === 'Bearer key-check-rate') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              usage: {
+                rolling: { status: 'rate-limited', resetsAt: '2026-01-01T00:05:00.000Z' },
+                weekly: { status: 'ok' },
+              },
+            })
+          );
+          return;
+        }
+        if (auth === 'Bearer key-check-invalid') {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          res.end('{"error":"invalid key secret-401-body"}');
+          return;
+        }
+        if (auth === 'Bearer key-check-500') {
+          res.writeHead(500, { 'content-type': 'application/json' });
+          res.end('{"error":"upstream failed secret-500-body"}');
+          return;
+        }
+        if (auth === 'Bearer key-check-network') {
+          res.destroy();
+          return;
+        }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{"usage":{"rolling":{"status":"ok"},"weekly":{"status":"ok"}}}');
+        return;
+      }
+      if (req.headers.authorization === 'Bearer key-check-valid') {
+        res.writeHead(429, {
+          'content-type': 'application/json',
+          'retry-after-ms': '60000',
+        });
+        res.end('{"error":{"type":"rate_limit_error"}}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const runtime = runtimeFor(home, fixture);
+    await runtime.start();
+    const status = runtime.getStatus();
+    if (status.state !== 'ready') throw new Error('expected ready gateway');
+    const valid = await runtime.createConnection({
+      label: 'Valid',
+      apiKey: 'key-check-valid',
+    });
+    const fallback = await runtime.createConnection({
+      label: 'Fallback',
+      apiKey: 'key-check-fallback',
+    });
+    const rate = await runtime.createConnection({ label: 'Rate', apiKey: 'key-check-rate' });
+    const invalid = await runtime.createConnection({
+      label: 'Invalid',
+      apiKey: 'key-check-invalid',
+    });
+    const upstreamError = await runtime.createConnection({
+      label: 'Error',
+      apiKey: 'key-check-500',
+    });
+    const network = await runtime.createConnection({
+      label: 'Network',
+      apiKey: 'key-check-network',
+    });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [valid.id, fallback.id],
+    });
+    await runtime.setConnectionEnabled({ id: rate.id, enabled: false });
+
+    const proxyResponse = await postRuntimeProxy(
+      status.port,
+      { model: 'deepseek-v4.1-flash' },
+      { 'x-opencode-session': 'check-side-effects' }
+    );
+    expect(proxyResponse.status).toBe(200);
+    const before = runtime.getSnapshot();
+    const modelsBefore = await runtime.listModels();
+    expect(before.keyRotations.total).toBe(1);
+
+    const results = [
+      await runtime.checkConnectionKey({ id: valid.id }),
+      await runtime.checkConnectionKey({ id: rate.id }),
+      await runtime.checkConnectionKey({ id: invalid.id }),
+      await runtime.checkConnectionKey({ id: upstreamError.id }),
+      await runtime.checkConnectionKey({ id: network.id }),
+    ];
+    expect(results[0]).toMatchObject({
+      connectionId: valid.id,
+      status: 'valid',
+      httpStatus: 200,
+      reason: 'Key accepted',
+    });
+    expect(results[1]).toMatchObject({
+      connectionId: rate.id,
+      status: 'rate_limited',
+      httpStatus: 200,
+      reason: 'Usage limit reached on rolling (resets at 2026-01-01T00:05:00.000Z)',
+    });
+    expect(results[2]).toMatchObject({
+      connectionId: invalid.id,
+      status: 'invalid',
+      httpStatus: 401,
+      reason: 'Invalid API key (HTTP 401)',
+    });
+    expect(results[3]).toMatchObject({
+      connectionId: upstreamError.id,
+      status: 'could_not_verify',
+      httpStatus: 500,
+      reason: 'Upstream error (HTTP 500)',
+    });
+    expect(results[4]).toMatchObject({
+      connectionId: network.id,
+      status: 'could_not_verify',
+      reason: expect.stringMatching(/^Network error/),
+    });
+    for (const result of results) {
+      expect(result?.startedAt).toEqual(expect.any(String));
+      expect(result?.checkedAt).toEqual(expect.any(String));
+    }
+
+    const after = runtime.getSnapshot();
+    expect(after.connections).toEqual(before.connections);
+    expect(after.statuses).toEqual(before.statuses);
+    expect(after.failoverEvents).toEqual(before.failoverEvents);
+    expect(after.traffic).toEqual(before.traffic);
+    expect(after.keyRotations).toEqual(before.keyRotations);
+    expect(after.keyChecks).toHaveLength(5);
+    expect(after.connections.find((entry) => entry.id === rate.id)?.enabled).toBe(false);
+    expect(await runtime.listModels()).toEqual(modelsBefore);
+    expect(fixture.requests.filter((entry) => entry.method === 'POST')).toHaveLength(2);
+
+    const serialized = JSON.stringify({ checks: after.keyChecks });
+    for (const secret of [
+      'key-check-valid',
+      'key-check-fallback',
+      'key-check-rate',
+      'key-check-invalid',
+      'key-check-500',
+      'key-check-network',
+      'secret-401-body',
+      'secret-500-body',
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it('reports timeout as could_not_verify without side effects', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.on('close', () => undefined);
+      if (req.method !== 'GET') res.end('ok');
+    });
+    const runtime = runtimeFor(home, fixture, { keyCheckTimeoutMs: 25 });
+    await runtime.start();
+    const connection = await runtime.createConnection({
+      label: 'Slow',
+      apiKey: 'key-check-timeout-1234',
+    });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [connection.id],
+    });
+    const before = runtime.getSnapshot();
+    const result = await runtime.checkConnectionKey({ id: connection.id });
+    expect(result).toMatchObject({
+      connectionId: connection.id,
+      status: 'could_not_verify',
+      reason: 'Timed out after 25 ms',
+    });
+    expect(result).not.toHaveProperty('httpStatus');
+    expect(result?.checkedAt).toEqual(expect.any(String));
+    const after = runtime.getSnapshot();
+    expect(after.connections).toEqual(before.connections);
+    expect(after.statuses).toEqual(before.statuses);
+    expect(after.traffic).toEqual(before.traffic);
+    expect(after.keyRotations).toEqual(before.keyRotations);
+    expect(after.keyChecks).toEqual([result]);
+    expect(fixture.requests).toHaveLength(1);
+  });
+
+  it('discards stale results on key replacement and deletion', async () => {
+    const home = await tempHome();
+    const held = new Map<string, ServerResponse>();
+    const fixture = await startFixture((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        held.set(req.headers.authorization ?? '', res);
+        return;
+      }
+      res.writeHead(200);
+      res.end('ok');
+    });
+    const runtime = runtimeFor(home, fixture);
+    await runtime.start();
+    const events: AIGatewayPushEvent[] = [];
+    runtime.subscribe((event) => events.push(event));
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-old-discard' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-b-discard' });
+
+    const oldPromise = runtime.checkConnectionKey({ id: a.id });
+    await waitForCondition(() => held.has('Bearer key-old-discard'));
+    await runtime.replaceConnectionKey({ id: a.id, apiKey: 'key-new-discard' });
+    expect(await oldPromise).toBeNull();
+    expect(runtime.getSnapshot().keyChecks).toEqual([]);
+    const checkPushes = () =>
+      events.filter(
+        (event): event is Extract<AIGatewayPushEvent, { name: 'aiGateway.keyCheck' }> =>
+          event.name === 'aiGateway.keyCheck'
+      );
+    expect(
+      checkPushes().filter((event) => event.data.connectionId === a.id && event.data.check === null)
+    ).toHaveLength(1);
+
+    const newPromise = runtime.checkConnectionKey({ id: a.id });
+    await waitForCondition(() => held.has('Bearer key-new-discard'));
+    const newResponse = held.get('Bearer key-new-discard');
+    if (!newResponse) throw new Error('expected held response for new key');
+    newResponse.writeHead(200, { 'content-type': 'application/json' });
+    newResponse.end('{"usage":{"rolling":{"status":"ok"}}}');
+    expect(await newPromise).toMatchObject({
+      connectionId: a.id,
+      status: 'valid',
+      reason: 'Key accepted',
+    });
+    expect(runtime.getSnapshot().keyChecks).toEqual([
+      expect.objectContaining({ connectionId: a.id, status: 'valid' }),
+    ]);
+
+    const pendingDelete = runtime.checkConnectionKey({ id: b.id });
+    await waitForCondition(() => held.has('Bearer key-b-discard'));
+    await runtime.deleteConnection({ id: b.id });
+    expect(await pendingDelete).toBeNull();
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.keyChecks.some((entry) => entry.connectionId === b.id)).toBe(false);
+    expect(snapshot.connections.some((entry) => entry.id === b.id)).toBe(false);
+    expect(
+      checkPushes().filter((event) => event.data.connectionId === b.id && event.data.check === null)
+    ).toHaveLength(1);
+  });
+
+  it('clears key checks on restart and aborts pending checks on stop', async () => {
+    const home = await tempHome();
+    let hold = false;
+    let heldResponse: ServerResponse | undefined;
+    const fixture = await startFixture((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage' && hold) {
+        heldResponse = res;
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"usage":{"rolling":{"status":"ok"}}}');
+    });
+    const runtime = runtimeFor(home, fixture);
+    await runtime.start();
+    const connection = await runtime.createConnection({
+      label: 'Primary',
+      apiKey: 'key-check-restart',
+    });
+    expect(await runtime.checkConnectionKey({ id: connection.id })).toMatchObject({
+      status: 'valid',
+    });
+    expect(runtime.getSnapshot().keyChecks).toHaveLength(1);
+    await runtime.stop();
+    await runtime.start();
+    expect(runtime.getSnapshot().keyChecks).toEqual([]);
+
+    hold = true;
+    const pending = runtime.checkConnectionKey({ id: connection.id });
+    await waitForCondition(() => heldResponse !== undefined);
+    expect(runtime.getSnapshot().keyChecks).toMatchObject([{ status: 'checking' }]);
+    await runtime.stop();
+    expect(await pending).toBeNull();
+    expect(runtime.getSnapshot().keyChecks).toEqual([]);
+    expect(runtime.getSnapshot().keyRotations).toEqual({ total: 0, recent: [] });
+  });
+
+  it('rejects a key check for an unknown connection with not_found and no upstream request', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const runtime = runtimeFor(home, fixture);
+    await runtime.start();
+    const events: AIGatewayPushEvent[] = [];
+    runtime.subscribe((event) => events.push(event));
+    await expect(runtime.checkConnectionKey({ id: 'missing' })).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'Connection not found',
+    });
+    expect(runtime.getSnapshot().keyChecks).toEqual([]);
+    expect(events).toEqual([]);
+    expect(fixture.requests).toHaveLength(0);
+  });
+
+  it('aborts pending checks and clears state on start while recovering from a stopped runtime', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{"usage":{"rolling":{"status":"ok"}}}');
+        return;
+      }
+      res.writeHead(200);
+      res.end('ok');
+    });
+    const runtime = runtimeFor(home, fixture);
+    await runtime.start();
+    const connection = await runtime.createConnection({
+      label: 'Primary',
+      apiKey: 'key-check-before-stop',
+    });
+    await runtime.stop();
+    expect(await runtime.checkConnectionKey({ id: connection.id })).toMatchObject({
+      status: 'valid',
+    });
+    expect(runtime.getSnapshot().keyChecks).toHaveLength(1);
+    await runtime.start();
+    expect(runtime.getSnapshot().keyChecks).toEqual([]);
   });
 });

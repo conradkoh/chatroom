@@ -119,6 +119,17 @@ export interface KeyRotationView {
   recent: KeyRotationEventView[];
 }
 
+export type KeyCheckStatus = 'checking' | 'valid' | 'invalid' | 'rate_limited' | 'could_not_verify';
+
+export interface KeyCheckEntryView {
+  connectionId: string;
+  status: KeyCheckStatus;
+  startedAt: string;
+  checkedAt?: string;
+  httpStatus?: number;
+  reason?: string;
+}
+
 export interface GatewaySnapshot {
   gateway: GatewayStatusView;
   enabled: boolean;
@@ -127,6 +138,7 @@ export interface GatewaySnapshot {
   failoverEvents: FailoverEventView[];
   traffic: TrafficView;
   keyRotations: KeyRotationView;
+  keyChecks: KeyCheckEntryView[];
 }
 
 export interface ModelListResult {
@@ -159,4 +171,8 @@ export type AIGatewayPushEvent =
   | {
       name: 'aiGateway.keyRotation';
       data: { total: number; event: KeyRotationEventView };
+    }
+  | {
+      name: 'aiGateway.keyCheck';
+      data: { connectionId: string; check: KeyCheckEntryView | null };
     };
