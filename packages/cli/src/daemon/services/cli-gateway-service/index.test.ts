@@ -2,8 +2,8 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { createCliGatewayService, snapshotSenderAgent } from './index.js';
 import type { AssignedTask, AssignedTaskWithContent } from '../../domain/entities/assigned-task.js';
-import { createInMemoryTaskDeliverySnapshotStore } from '../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import type { HandoffWakeOutcome } from '../task-service/index.js';
+import { createInMemoryTaskDeliverySnapshotStore } from '../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 
 type ResolveSenderAgent = Parameters<typeof createCliGatewayService>[0]['resolveSenderAgent'];
 
