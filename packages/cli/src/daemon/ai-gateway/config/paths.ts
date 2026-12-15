@@ -12,6 +12,11 @@ export function aiGatewayConfigPath(machineId: string, homeDir: string = homedir
   return join(aiGatewayDir(machineId, homeDir), 'config.json');
 }
 
+/** `~/.chatroom/daemon/<machineId>/ai-gateway.token`. */
+export function aiGatewayTokenPath(machineId: string, homeDir: string = homedir()): string {
+  return join(homeDir, '.chatroom', 'daemon', machineId, 'ai-gateway.token');
+}
+
 /** `~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json`. */
 export function aiGatewayPiModelsPath(machineId: string, homeDir: string = homedir()): string {
   return join(aiGatewayDir(machineId, homeDir), 'pi-models.json');

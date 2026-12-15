@@ -9,6 +9,7 @@ import {
   setActiveAIGatewayRouting,
 } from './active-routing.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
+import type { HarnessGatewayRouting } from '../types.js';
 
 const MODEL: OpencodeProviderModel = {
   id: 'deepseek-v4.1-flash',
@@ -23,18 +24,34 @@ afterEach(() => {
 });
 
 describe('active AI Gateway routing', () => {
-  it('exposes only baseUrl, the Pi models path, and the OpenCode models', () => {
-    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, '/tmp/pi-models.json', [MODEL]);
+  it('copies only baseUrl and token, the Pi models path, and the OpenCode models', () => {
+    const routing = {
+      baseUrl: 'http://127.0.0.1:4567',
+      token: 'gateway-token',
+      extra: 'ignored',
+    } as unknown as HarnessGatewayRouting;
+    setActiveAIGatewayRouting(routing, '/tmp/pi-models.json', [MODEL]);
     const active = getActiveAIGatewayRouting();
-    expect(active).toEqual({ baseUrl: 'http://127.0.0.1:4567' });
-    expect(Object.keys(active ?? {})).toEqual(['baseUrl']);
+    expect(active).toEqual({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
+    expect(Object.keys(active ?? {}).sort()).toEqual(['baseUrl', 'token']);
     expect(getActiveAIGatewayPiModelsPath()).toBe('/tmp/pi-models.json');
     expect(getActiveAIGatewayOpencodeModels()).toEqual([MODEL]);
   });
 
-  it('omits the Pi path when not supplied and clears all state on undefined', () => {
-    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [MODEL]);
-    expect(getActiveAIGatewayRouting()).toEqual({ baseUrl: 'http://127.0.0.1:4567' });
+  it('returns defensive copies and clears all state on undefined', () => {
+    setActiveAIGatewayRouting(
+      { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' },
+      undefined,
+      [MODEL]
+    );
+    const active = getActiveAIGatewayRouting();
+    if (!active) throw new Error('expected active routing');
+    active.baseUrl = 'http://127.0.0.1:9999';
+    active.token = 'mutated';
+    expect(getActiveAIGatewayRouting()).toEqual({
+      baseUrl: 'http://127.0.0.1:4567',
+      token: 'gateway-token',
+    });
     expect(getActiveAIGatewayPiModelsPath()).toBeUndefined();
     expect(getActiveAIGatewayOpencodeModels()).toEqual([MODEL]);
 
@@ -53,7 +70,7 @@ describe('active AI Gateway routing', () => {
     expect(getActiveAIGatewayRouting()).toBeUndefined();
     expect(getActiveAIGatewayAvailability()).toEqual({ ready: true, enabled: false });
 
-    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
     setActiveAIGatewayAvailability({ ready: true, enabled: true });
     const returned = getActiveAIGatewayAvailability();
     returned.ready = false;

@@ -1,4 +1,5 @@
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
+import { GATEWAY_TOKEN_HEADER } from '../config/token.js';
 import {
   getActiveAIGatewayOpencodeModels,
   getActiveAIGatewayRouting,
@@ -69,6 +70,7 @@ export function buildOpenCodeGatewayProvider(
     name: 'Chatroom Local AI Gateway',
     package: '@opencode/ai/providers/openai-compatible',
     settings: { baseURL: routing.baseUrl },
+    headers: { [GATEWAY_TOKEN_HEADER]: routing.token },
     models: modelEntries,
   };
 }

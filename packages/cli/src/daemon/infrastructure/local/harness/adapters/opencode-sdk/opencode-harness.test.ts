@@ -286,7 +286,7 @@ describe('OpencodeSdkHarness', () => {
       },
     ]);
 
-    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
     expect((await harness.models()).map((model) => model.id)).toEqual([
       'opencode-go/deepseek-v4.1-flash',
       'chatroom-local-ai-gateway/deepseek-v4.1-flash',
@@ -414,7 +414,7 @@ describe('OpencodeSdkHarness', () => {
   });
 
   it('refuses a gateway model when the OpenCode gateway catalog is absent', async () => {
-    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
     const harness = createHarness();
     await expect(
       harness.newSession({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' })
@@ -435,14 +435,18 @@ describe('OpencodeSdkHarness', () => {
   });
 
   it('allows a gateway model when routing and the OpenCode catalog are ready', async () => {
-    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, undefined, [
-      {
-        id: 'deepseek-v4.1-flash',
-        modelID: 'deepseek-v4.1-flash',
-        providerID: 'opencode-go',
-        name: 'DeepSeek V4.1 Flash',
-      },
-    ]);
+    setActiveAIGatewayRouting(
+      { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' },
+      undefined,
+      [
+        {
+          id: 'deepseek-v4.1-flash',
+          modelID: 'deepseek-v4.1-flash',
+          providerID: 'opencode-go',
+          name: 'DeepSeek V4.1 Flash',
+        },
+      ]
+    );
     mockCreate.mockResolvedValue({ id: 'sess-gateway' });
     mockGet.mockResolvedValue({ title: 'Gateway' });
     const harness = createHarness();

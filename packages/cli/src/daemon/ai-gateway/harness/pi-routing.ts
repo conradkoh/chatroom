@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 
 import { parseJsonc } from '../../../infrastructure/services/workspace/jsonc.js';
 import { importBundledPiSdk } from '../../infrastructure/local/harness/services/pi-sdk/pi-sdk-package.js';
+import { GATEWAY_TOKEN_HEADER } from '../config/token.js';
 import {
   getActiveAIGatewayPiModelsPath,
   getActiveAIGatewayRouting,
@@ -90,6 +91,7 @@ export function buildPiGatewayProvider(
     name: 'Chatroom Local AI Gateway',
     baseUrl: routing.baseUrl,
     apiKey: 'chatroom-local-ai-gateway',
+    headers: { [GATEWAY_TOKEN_HEADER]: routing.token },
     compat: {
       sendSessionAffinityHeaders: true,
       sessionAffinityFormat: 'openai',

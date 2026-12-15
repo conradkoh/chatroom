@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createAIGateway } from './ai-gateway-runtime.js';
 import type { AIGatewayRuntime } from './ai-gateway-runtime.js';
+import { aiGatewayTokenPath } from '../config/paths.js';
 import type { AIGatewayPushEvent } from '../types.js';
 
 interface RecordedRequest {
@@ -64,15 +65,19 @@ async function startFixture(handler: FixtureHandler): Promise<FixtureServer> {
   };
 }
 
+let activeToken = '';
+
 function postProxy(
   port: number,
   path: string,
   options: {
+    token?: string | null;
     headers?: Record<string, string>;
     body?: string | Buffer;
   } = {}
 ): Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }> {
   const body = Buffer.isBuffer(options.body) ? options.body : Buffer.from(options.body ?? '{}');
+  const token = options.token === undefined ? activeToken : options.token;
   return new Promise((resolve, reject) => {
     const req = httpRequest(
       {
@@ -82,6 +87,7 @@ function postProxy(
         method: 'POST',
         headers: {
           'content-type': 'application/json',
+          ...(token ? { 'x-chatroom-gateway-token': token } : {}),
           ...options.headers,
           'content-length': String(body.length),
         },
@@ -140,6 +146,7 @@ interface SetupResult {
   fixture: FixtureServer;
   runtime: AIGatewayRuntime;
   port: number;
+  token: string;
   logs: string[];
   events: AIGatewayPushEvent[];
   cleanup(): Promise<void>;
@@ -179,16 +186,23 @@ async function setup(handler: FixtureHandler): Promise<SetupResult> {
   await runtime.start();
   const status = runtime.getStatus();
   if (status.state !== 'ready') throw new Error('gateway did not start');
+  const tokenPath = aiGatewayTokenPath('machine-proxy', home);
+  expect((await fs.stat(tokenPath)).mode & 0o777).toBe(0o600);
+  const token = (await fs.readFile(tokenPath, 'utf8')).trim();
+  expect(token.length).toBeGreaterThan(0);
+  activeToken = token;
   const setupResult: SetupResult = {
     fixture,
     runtime,
     port: status.port,
+    token,
     logs,
     events,
     async cleanup() {
       await runtime.stop();
       await fixture.close();
       await fs.rm(home, { recursive: true, force: true });
+      activeToken = '';
     },
   };
   activeSetups.push(setupResult);
@@ -203,13 +217,29 @@ afterEach(async () => {
 });
 
 describe('AI Gateway proxy', () => {
-  it('returns 503 gateway_disabled with zero upstream requests and no traffic while disabled', async () => {
-    const { runtime, fixture, port, events } = await setup((_req, res) => {
+  it('returns 401 for missing or wrong tokens first, then 503 gateway_disabled for a valid token while disabled', async () => {
+    const { runtime, fixture, port, events, token } = await setup((_req, res) => {
       res.writeHead(200);
       res.end('ok');
     });
     expect(runtime.getSnapshot().enabled).toBe(false);
     expect(runtime.getRouting()).toBeUndefined();
+
+    const missing = await postProxy(port, '/v1/chat/completions', {
+      token: null,
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash', messages: [] }),
+    });
+    expect(missing.status).toBe(401);
+    expect(jsonBody(missing.body)).toEqual({ error: 'unauthorized' });
+
+    const wrong = await postProxy(port, '/v1/chat/completions', {
+      token: `${token}-wrong`,
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash', messages: [] }),
+    });
+    expect(wrong.status).toBe(401);
+    expect(jsonBody(wrong.body)).toEqual({ error: 'unauthorized' });
+    expect(fixture.requests).toHaveLength(0);
+    expect(trafficPushes(events)).toEqual([]);
 
     const post = await postProxy(port, '/v1/chat/completions', {
       body: JSON.stringify({ model: 'deepseek-v4.1-flash', messages: [] }),
@@ -229,6 +259,7 @@ describe('AI Gateway proxy', () => {
           port,
           path: '/v1/unknown',
           method: 'GET',
+          headers: { 'x-chatroom-gateway-token': token },
         },
         (res) => {
           res.resume();
@@ -381,37 +412,74 @@ describe('AI Gateway proxy', () => {
     expect(traffic.recent.at(-1)?.model).toBe('model-1');
   });
 
-  it('accepts requests without a gateway token and strips a stale token header before upstream', async () => {
-    const { runtime, fixture, port } = await setup((_req, res) => {
+  it('rejects missing, wrong, or stale tokens with 401 before route, method, body, upstream, or traffic', async () => {
+    const { runtime, fixture, port, logs, events, token } = await setup((_req, res) => {
       res.writeHead(200);
       res.end('ok');
     });
     const connection = await runtime.createConnection({
       label: 'Primary',
-      apiKey: 'key-primary-open',
+      apiKey: 'key-primary-auth',
     });
     await runtime.setPrecedence({
       model: 'deepseek-v4.1-flash',
       connectionIds: [connection.id],
     });
 
-    const withoutToken = await postProxy(port, '/v1/chat/completions', {
-      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
-    });
-    expect(withoutToken.status).toBe(200);
-    expect(fixture.requests).toHaveLength(1);
-    expect(fixture.requests[0]?.headers.authorization).toBe('Bearer key-primary-open');
-    expect(fixture.requests[0]?.headers['x-chatroom-gateway-token']).toBeUndefined();
+    const attempts = [
+      { token: null, path: '/v1/chat/completions', body: '{"model":"deepseek-v4.1-flash"}' },
+      {
+        token: 'wrong-token',
+        path: '/v1/chat/completions',
+        body: '{"model":"deepseek-v4.1-flash"}',
+      },
+      {
+        token: null,
+        path: '/v1/unknown',
+        body: '{}',
+      },
+      { token: null, path: '/v1/chat/completions', body: '{"messages":[]}' },
+      { token: 'stale-gateway-token-value', path: '/v1/chat/completions', body: 'not json' },
+    ];
+    for (const attempt of attempts) {
+      const response = await postProxy(port, attempt.path, {
+        token: attempt.token,
+        body: attempt.body,
+      });
+      expect(response.status).toBe(401);
+      expect(jsonBody(response.body)).toEqual({ error: 'unauthorized' });
+    }
 
-    const staleToken = 'stale-gateway-token-value';
-    const withStaleToken = await postProxy(port, '/v1/chat/completions', {
-      headers: { 'x-chatroom-gateway-token': staleToken },
+    const unauthenticatedGet = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest(
+        { host: '127.0.0.1', port, path: '/v1/chat/completions', method: 'GET' },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    expect(unauthenticatedGet).toBe(401);
+
+    expect(fixture.requests).toHaveLength(0);
+    expect(runtime.getSnapshot().traffic).toEqual({
+      summary: EMPTY_TRAFFIC_SUMMARY,
+      recent: [],
+    });
+    expect(trafficPushes(events)).toEqual([]);
+
+    const accepted = await postProxy(port, '/v1/chat/completions', {
       body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
     });
-    expect(withStaleToken.status).toBe(200);
-    expect(fixture.requests).toHaveLength(2);
-    expect(fixture.requests[1]?.headers.authorization).toBe('Bearer key-primary-open');
-    expect(fixture.requests[1]?.headers['x-chatroom-gateway-token']).toBeUndefined();
+    expect(accepted.status).toBe(200);
+    expect(fixture.requests).toHaveLength(1);
+    expect(fixture.requests[0]?.headers.authorization).toBe('Bearer key-primary-auth');
+    expect(fixture.requests[0]?.headers['x-chatroom-gateway-token']).toBeUndefined();
+    expect(logs.join('\n')).not.toContain(token);
+    expect(JSON.stringify(runtime.getSnapshot())).not.toContain(token);
+    expect(JSON.stringify(events)).not.toContain(token);
   });
 
   it('rejects unknown paths, non-POST methods, and missing models', async () => {
@@ -441,6 +509,7 @@ describe('AI Gateway proxy', () => {
           port,
           path: '/v1/chat/completions',
           method: 'GET',
+          headers: { 'x-chatroom-gateway-token': activeToken },
         },
         (res) => {
           res.resume();
@@ -1164,6 +1233,7 @@ describe('AI Gateway proxy', () => {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
+            'x-chatroom-gateway-token': activeToken,
             'content-length': String(32 * 1024 * 1024 + 1),
           },
         },
@@ -1210,6 +1280,7 @@ describe('AI Gateway proxy', () => {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
+            'x-chatroom-gateway-token': activeToken,
           },
         },
         (res) => {
@@ -1541,6 +1612,7 @@ describe('AI Gateway proxy', () => {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
+            'x-chatroom-gateway-token': activeToken,
             'transfer-encoding': 'chunked',
           },
         },
@@ -1608,6 +1680,7 @@ describe('AI Gateway proxy', () => {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
+          'x-chatroom-gateway-token': activeToken,
         },
       },
       (res) => {
@@ -1998,7 +2071,10 @@ describe('AI Gateway proxy', () => {
           port,
           path: '/v1/chat/completions',
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: {
+            'content-type': 'application/json',
+            'x-chatroom-gateway-token': activeToken,
+          },
         },
         (res) => {
           res.resume();
@@ -2282,7 +2358,10 @@ describe('AI Gateway proxy', () => {
         port,
         path: '/v1/chat/completions',
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          'x-chatroom-gateway-token': activeToken,
+        },
       },
       (res) => {
         res.resume();

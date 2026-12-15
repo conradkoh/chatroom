@@ -25,7 +25,7 @@ import {
   moveConnectionToBottomInDraft,
   removeConnectionFromDraft,
 } from '../config/file-store.js';
-import { aiGatewayConfigPath, aiGatewayPiModelsPath } from '../config/paths.js';
+import { aiGatewayConfigPath, aiGatewayPiModelsPath, aiGatewayTokenPath } from '../config/paths.js';
 import { resolveAIGatewayPort } from '../config/port.js';
 import {
   assertValidApiKey,
@@ -42,6 +42,7 @@ import type {
   StoredConfig,
   StoredConnection,
 } from '../config/schema.js';
+import { rotateAIGatewayToken } from '../config/token.js';
 import { AIGatewayError } from '../errors.js';
 import { loadPiGatewayModelDefinitions, writePiGatewayModels } from '../harness/pi-routing.js';
 import type { PiGatewayModelDefinition } from '../harness/pi-routing.js';
@@ -121,8 +122,10 @@ function errorMessageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function sanitizeStartError(error: unknown): string {
-  return errorMessageOf(error).trim() || 'AI Gateway failed to start';
+function sanitizeStartError(error: unknown, token?: string): string {
+  let message = errorMessageOf(error).trim() || 'AI Gateway failed to start';
+  if (token) message = message.split(token).join('[redacted]');
+  return message;
 }
 
 function gatewayStatusKey(status: GatewayStatusView): string {
@@ -140,6 +143,7 @@ const defaultCatalogDeps: Pick<CLIAgentServiceDeps, 'spawn' | 'kill'> = {
 export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRuntime {
   const homeDir = options.homeDir ?? homedir();
   const configPath = aiGatewayConfigPath(options.machineId, homeDir);
+  const tokenPath = aiGatewayTokenPath(options.machineId, homeDir);
   const piModelsPath = aiGatewayPiModelsPath(options.machineId, homeDir);
   const userPiModelsPath = options.userPiModelsPath ?? join(homeDir, '.pi', 'agent', 'models.json');
   const log = options.log ?? ((line: string) => console.log(line));
@@ -158,6 +162,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
 
   let status: GatewayStatusView = { state: 'stopped' };
   let proxyHandle: ProxyServerHandle | undefined;
+  let token: string | undefined;
   let activeRouting: HarnessGatewayRouting | undefined;
   let startPromise: Promise<void> | undefined;
   let stopPromise: Promise<void> | undefined;
@@ -324,21 +329,21 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   }
 
   function getRouting(): HarnessGatewayRouting | undefined {
-    if (status.state !== 'ready' || !proxyHandle || !isEnabled()) return undefined;
-    return { baseUrl: `http://127.0.0.1:${proxyHandle.port}` };
+    if (status.state !== 'ready' || !proxyHandle || !token || !isEnabled()) return undefined;
+    return { baseUrl: `http://127.0.0.1:${proxyHandle.port}`, token };
   }
 
   function clearActiveRoutingIfOwned(): void {
     if (!activeRouting) return;
-    const clearedBaseUrl = activeRouting.baseUrl;
+    const clearedToken = activeRouting.token;
     activeRouting = undefined;
-    if (getActiveAIGatewayRouting()?.baseUrl === clearedBaseUrl) {
+    if (getActiveAIGatewayRouting()?.token === clearedToken) {
       setActiveAIGatewayRouting(undefined);
     }
   }
 
   function syncActivation(): void {
-    if (status.state !== 'ready' || !proxyHandle) {
+    if (status.state !== 'ready' || !proxyHandle || !token) {
       clearActiveRoutingIfOwned();
       setActiveAIGatewayAvailability({ ready: false, enabled: false });
       return;
@@ -350,6 +355,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     }
     const routing: HarnessGatewayRouting = {
       baseUrl: `http://127.0.0.1:${proxyHandle.port}`,
+      token,
     };
     activeRouting = routing;
     setActiveAIGatewayRouting(routing, piModelsPath, opencodeModels);
@@ -361,15 +367,18 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     if (startPromise) return startPromise;
     startPromise = (async () => {
       let pendingProxy: ProxyServerHandle | undefined;
+      let rotatedToken: string | undefined;
       try {
         await store.load();
         await loadCatalog();
+        rotatedToken = await rotateAIGatewayToken(tokenPath);
         const port = resolveAIGatewayPort(options.port);
         state.reset();
         traffic.reset();
         keyRotations.reset();
         abortAllKeyChecks();
         pendingProxy = await createAIGatewayProxyServer({
+          token: rotatedToken,
           upstream,
           getConfig: () => store.getSnapshot(),
           state,
@@ -382,6 +391,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         });
         const routing: HarnessGatewayRouting = {
           baseUrl: `http://127.0.0.1:${pendingProxy.port}`,
+          token: rotatedToken,
         };
         const loadGatewayModels =
           options.loadPiGatewayModelDefinitions ?? loadPiGatewayModelDefinitions;
@@ -395,6 +405,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
           routing,
           gatewayModels,
         });
+        token = rotatedToken;
         proxyHandle = pendingProxy;
         setStatus({ state: 'ready', port: pendingProxy.port });
         syncActivation();
@@ -402,7 +413,8 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         if (pendingProxy) {
           await pendingProxy.stop().catch(() => undefined);
         }
-        const message = sanitizeStartError(error);
+        const message = sanitizeStartError(error, rotatedToken);
+        token = undefined;
         clearActiveRoutingIfOwned();
         setActiveAIGatewayAvailability({ ready: false, enabled: false });
         traffic.reset();
@@ -428,7 +440,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       proxyHandle = undefined;
       if (handle) {
         await handle.stop().catch((error: unknown) => {
-          log(`[ai-gateway] stop failed: ${sanitizeStartError(error)}`);
+          log(`[ai-gateway] stop failed: ${sanitizeStartError(error, token)}`);
         });
       }
       state.reset();
@@ -436,6 +448,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       keyRotations.reset();
       abortAllKeyChecks();
       clearActiveRoutingIfOwned();
+      token = undefined;
       setActiveAIGatewayAvailability({ ready: false, enabled: false });
       setStatus({ state: 'stopped' });
     })();

@@ -157,6 +157,7 @@ export interface DeleteConnectionResult {
 
 export interface HarnessGatewayRouting {
   baseUrl: string;
+  token: string;
 }
 
 export type AIGatewayPushEvent =

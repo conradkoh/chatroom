@@ -135,7 +135,7 @@ describe('PiSdkAgentService', () => {
 
     await expect(service.listModels()).resolves.toEqual(direct);
 
-    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
     await expect(service.listModels()).resolves.toEqual([
       'opencode-go/deepseek-v4.1-flash',
       'opencode-go/deepseek-v4.1-flash[thinking=low]',
@@ -238,7 +238,7 @@ describe('PiSdkAgentService', () => {
   });
 
   it('allows a gateway model to spawn when routing is ready', async () => {
-    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
     mockModelRuntimeCreate.mockResolvedValue(
       makeModelRuntime([
         {

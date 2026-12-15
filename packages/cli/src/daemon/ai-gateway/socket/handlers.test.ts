@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { registerAIGatewaySocketHandlers } from './handlers.js';
 import type { SocketAck } from '../../domain/entities/socket-ack.js';
+import { aiGatewayTokenPath } from '../config/paths.js';
 import { createAIGateway } from '../runtime/ai-gateway-runtime.js';
 import type { AIGatewayRuntime } from '../runtime/ai-gateway-runtime.js';
 import type {
@@ -284,6 +285,40 @@ describe('registerAIGatewaySocketHandlers', () => {
 
     const invalidCheck = await socket.call('aiGateway.connection.checkKey', { id: 42 });
     expect(invalidCheck).toMatchObject({ ok: false, error: { code: 'validation_error' } });
+  });
+
+  it('never includes the gateway token in snapshots, acks, or pushes', async () => {
+    const home = await fs.mkdtemp(join(tmpdir(), 'ai-gateway-socket-token-'));
+    const runtime = createAIGateway({
+      machineId: 'machine-socket-token',
+      homeDir: home,
+      port: 0,
+      log: () => undefined,
+      fetchRawModelCatalog: async () => [],
+    });
+    cleanups.push(async () => {
+      await runtime.stop();
+      await fs.rm(home, { recursive: true, force: true });
+    });
+    await runtime.start();
+    const { socket } = register(runtime);
+    const token = (
+      await fs.readFile(aiGatewayTokenPath('machine-socket-token', home), 'utf8')
+    ).trim();
+    expect(token.length).toBeGreaterThan(0);
+
+    const created = expectOk<{ id: string }>(
+      await socket.call('aiGateway.connection.create', {
+        label: 'Primary',
+        apiKey: 'key-socket-token-1234',
+      })
+    );
+    const snapshot = await socket.call('aiGateway.snapshot', {});
+    const models = await socket.call('aiGateway.models.list', {});
+    expect(snapshot.ok).toBe(true);
+    expect(JSON.stringify({ created, snapshot, models, emitted: socket.emitted })).not.toContain(
+      token
+    );
   });
 
   it('acks checkKey success and null through the runtime contract', async () => {

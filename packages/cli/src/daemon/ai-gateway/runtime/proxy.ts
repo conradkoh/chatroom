@@ -6,6 +6,7 @@ import { classifyGatewayResponse } from './classify-failure.js';
 import { MAX_COOLDOWN_MS, parseCooldownHint } from './cooldown.js';
 import type { AIGatewayKeyRotationState } from './key-rotation-state.js';
 import {
+  getHeaderValue,
   hopByHopHeaderNames,
   parseProxyRequest,
   resolveProxyRoute,
@@ -17,6 +18,7 @@ import type { AIGatewayRoutingState, RoutingCandidates } from './routing-state.j
 import type { AIGatewayTrafficState } from './traffic-state.js';
 import type { NodeHttpUpstream, UpstreamResponse } from './upstream.js';
 import type { StoredConfig, StoredConnection } from '../config/schema.js';
+import { GATEWAY_TOKEN_HEADER, tokensEqual } from '../config/token.js';
 import type {
   AIGatewayPushEvent,
   ConnectionStatusView,
@@ -30,6 +32,7 @@ import type {
 } from '../types.js';
 
 export interface ProxyDeps {
+  token: string;
   upstream: NodeHttpUpstream;
   getConfig: () => StoredConfig;
   state: AIGatewayRoutingState;
@@ -803,6 +806,11 @@ async function handleProxyRequest(
   deps: ProxyDeps,
   signal: AbortSignal
 ): Promise<void> {
+  if (!tokensEqual(getHeaderValue(req.headers, GATEWAY_TOKEN_HEADER), deps.token)) {
+    req.resume();
+    sendJson(res, 401, { error: 'unauthorized' });
+    return;
+  }
   if (deps.getConfig().connections.length === 0) {
     req.resume();
     sendJson(res, 503, {

@@ -15,7 +15,12 @@ import { getActiveAIGatewayAvailability, setActiveAIGatewayAvailability } from '
 import { createAIGateway } from './ai-gateway-runtime.js';
 import type { AIGatewayRuntime } from './ai-gateway-runtime.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
-import { aiGatewayConfigPath, aiGatewayDir, aiGatewayPiModelsPath } from '../config/paths.js';
+import {
+  aiGatewayConfigPath,
+  aiGatewayDir,
+  aiGatewayPiModelsPath,
+  aiGatewayTokenPath,
+} from '../config/paths.js';
 import { getActivePiModelRuntimeOptions } from '../harness/pi-routing.js';
 import type { AIGatewayPushEvent } from '../types.js';
 
@@ -107,6 +112,7 @@ async function startFixture(
 function postRuntimeProxy(
   port: number,
   body: Record<string, unknown>,
+  token: string,
   headers: Record<string, string> = {}
 ): Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }> {
   const payload = Buffer.from(JSON.stringify(body));
@@ -119,6 +125,7 @@ function postRuntimeProxy(
         method: 'POST',
         headers: {
           'content-type': 'application/json',
+          'x-chatroom-gateway-token': token,
           ...headers,
           'content-length': String(payload.length),
         },
@@ -156,7 +163,7 @@ function trackRuntime(runtime: AIGatewayRuntime): AIGatewayRuntime {
 }
 
 describe('createAIGateway lifecycle', () => {
-  it('starts on loopback, writes the Pi models file with user-only permissions, and stops cleanly', async () => {
+  it('starts on loopback, writes token and Pi models files with user-only permissions, and stops cleanly', async () => {
     const home = await tempHome();
     const fixture = await startFixture();
     const runtime = trackRuntime(
@@ -188,9 +195,11 @@ describe('createAIGateway lifecycle', () => {
     expect(runtime.getSnapshot().enabled).toBe(false);
     expect(events.some((event) => event.name === 'aiGateway.gatewayStatus')).toBe(true);
 
-    const tokenPath = join(home, '.chatroom', 'daemon', 'machine-life', 'ai-gateway.token');
-    await expect(fs.access(tokenPath)).rejects.toThrow();
+    const tokenPath = aiGatewayTokenPath('machine-life', home);
+    expect((await fs.stat(tokenPath)).mode & 0o777).toBe(0o600);
     expect((await fs.stat(aiGatewayDir('machine-life', home))).mode & 0o777).toBe(0o700);
+    const initialToken = (await fs.readFile(tokenPath, 'utf8')).trim();
+    expect(initialToken.length).toBeGreaterThan(0);
 
     const piModelsPath = aiGatewayPiModelsPath('machine-life', home);
     expect(runtime.getPiModelsPath()).toBe(piModelsPath);
@@ -211,7 +220,7 @@ describe('createAIGateway lifecycle', () => {
     const gatewayProvider = piModels.providers['chatroom-local-ai-gateway'];
     expect(gatewayProvider?.baseUrl).toBe(`http://127.0.0.1:${status.port}`);
     expect(gatewayProvider?.apiKey).toBe('chatroom-local-ai-gateway');
-    expect(gatewayProvider).not.toHaveProperty('headers');
+    expect(gatewayProvider?.headers?.['x-chatroom-gateway-token']).toBe(initialToken);
     expect(gatewayProvider?.compat).toEqual({
       sendSessionAffinityHeaders: true,
       sessionAffinityFormat: 'openai',
@@ -226,7 +235,7 @@ describe('createAIGateway lifecycle', () => {
     // A first connection activates routing and the Pi runtime options live.
     await runtime.createConnection({ label: 'Primary', apiKey: 'key-life-1111' });
     const routing = runtime.getRouting();
-    expect(routing).toEqual({ baseUrl: `http://127.0.0.1:${status.port}` });
+    expect(routing).toEqual({ baseUrl: `http://127.0.0.1:${status.port}`, token: initialToken });
     expect(getActiveAIGatewayRouting()).toEqual(routing);
     expect(getActiveAIGatewayOpencodeModels()).toEqual([RAW_DEEPSEEK]);
     expect(getActiveAIGatewayAvailability()).toEqual({ ready: true, enabled: true });
@@ -253,11 +262,24 @@ describe('createAIGateway lifecycle', () => {
     });
     expect(portClosed).toBe(true);
 
-    // A restart preserves config, writes no token file, and leaves a stale token file untouched.
+    // A restart rotates the token, overwrites a stale file atomically, and preserves config.
+    const firstToken = initialToken;
     await fs.writeFile(tokenPath, 'stale-token-value', { mode: 0o600 });
     await runtime.start();
-    expect(runtime.getRouting()).toEqual({ baseUrl: expect.any(String) });
-    expect(await fs.readFile(tokenPath, 'utf8')).toBe('stale-token-value');
+    const restarted = runtime.getRouting();
+    expect(restarted).toEqual({ baseUrl: expect.any(String), token: expect.any(String) });
+    expect(restarted?.token).not.toBe(firstToken);
+    expect(restarted?.token).not.toBe('stale-token-value');
+    expect((await fs.stat(tokenPath)).mode & 0o777).toBe(0o600);
+    expect((await fs.readFile(tokenPath, 'utf8')).trim()).toBe(restarted?.token);
+    const restartedPiModels = JSON.parse(await fs.readFile(piModelsPath, 'utf8')) as {
+      providers: Record<string, { headers?: Record<string, string> }>;
+    };
+    expect(restartedPiModels.providers['chatroom-local-ai-gateway']?.headers).toEqual({
+      'x-chatroom-gateway-token': restarted?.token,
+    });
+    expect(getActiveAIGatewayRouting()).toEqual(restarted);
+    expect(runtime.getSnapshot().connections).toHaveLength(1);
   });
 
   it('keeps a different active routing when stopped', async () => {
@@ -283,7 +305,7 @@ describe('createAIGateway lifecycle', () => {
     if (!ownRouting) throw new Error('expected ready routing');
     setActiveAIGatewayRouting(ownRouting, runtime.getPiModelsPath(), runtime.getOpencodeModels());
 
-    const foreignRouting = { baseUrl: 'http://127.0.0.1:59999' };
+    const foreignRouting = { baseUrl: 'http://127.0.0.1:59999', token: 'foreign-token' };
     setActiveAIGatewayRouting(foreignRouting);
     await runtime.stop();
 
@@ -331,10 +353,12 @@ describe('createAIGateway lifecycle', () => {
     const snapshot = runtime.getSnapshot();
     expect(snapshot.enabled).toBe(true);
     expect(snapshot.connections.map((entry) => entry.label)).toEqual(['Existing']);
-    expect(runtime.getRouting()).toEqual({ baseUrl: `http://127.0.0.1:${status.port}` });
-    expect(getActiveAIGatewayRouting()).toEqual({
+    const existingRouting = runtime.getRouting();
+    expect(existingRouting).toEqual({
       baseUrl: `http://127.0.0.1:${status.port}`,
+      token: expect.any(String),
     });
+    expect(getActiveAIGatewayRouting()).toEqual(existingRouting);
     expect(getActiveAIGatewayAvailability()).toEqual({ ready: true, enabled: true });
     expect(getActivePiModelRuntimeOptions()).toEqual({ modelsPath: runtime.getPiModelsPath() });
 
@@ -364,7 +388,6 @@ describe('createAIGateway lifecycle', () => {
     await runtime.start();
     const status = runtime.getStatus();
     if (status.state !== 'ready') throw new Error('expected ready gateway');
-    const expectedRouting = { baseUrl: `http://127.0.0.1:${status.port}` };
     expect(runtime.getRouting()).toBeUndefined();
 
     const activeWhenConfigChanged: boolean[] = [];
@@ -379,7 +402,11 @@ describe('createAIGateway lifecycle', () => {
       apiKey: 'key-toggle-1111',
     });
     expect(activeWhenConfigChanged).toEqual([true]);
-    expect(runtime.getRouting()).toEqual(expectedRouting);
+    const expectedRouting = runtime.getRouting();
+    expect(expectedRouting).toEqual({
+      baseUrl: `http://127.0.0.1:${status.port}`,
+      token: expect.any(String),
+    });
     expect(getActiveAIGatewayRouting()).toEqual(expectedRouting);
     expect(getActiveAIGatewayAvailability()).toEqual({ ready: true, enabled: true });
     expect(getActivePiModelRuntimeOptions()).toEqual({ modelsPath: runtime.getPiModelsPath() });
@@ -427,7 +454,10 @@ describe('createAIGateway lifecycle', () => {
           port: status.port,
           path: '/v1/chat/completions',
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: {
+            'content-type': 'application/json',
+            'x-chatroom-gateway-token': runtime.getRouting()?.token ?? '',
+          },
         },
         (res) => {
           res.resume();
@@ -472,7 +502,6 @@ describe('createAIGateway lifecycle', () => {
     await runtime.start();
     const status = runtime.getStatus();
     if (status.state !== 'ready') throw new Error('expected ready gateway');
-    const expectedRouting = { baseUrl: `http://127.0.0.1:${status.port}` };
 
     const first = await runtime.createConnection({ label: 'A', apiKey: 'key-a-1111' });
     const second = await runtime.createConnection({ label: 'B', apiKey: 'key-b-2222' });
@@ -480,7 +509,11 @@ describe('createAIGateway lifecycle', () => {
     await runtime.setConnectionEnabled({ id: second.id, enabled: false });
 
     expect(runtime.getSnapshot().enabled).toBe(true);
-    expect(runtime.getRouting()).toEqual(expectedRouting);
+    const expectedRouting = runtime.getRouting();
+    expect(expectedRouting).toEqual({
+      baseUrl: `http://127.0.0.1:${status.port}`,
+      token: expect.any(String),
+    });
     expect(getActiveAIGatewayRouting()).toEqual(expectedRouting);
     expect(getActiveAIGatewayAvailability()).toEqual({ ready: true, enabled: true });
     expect(getActivePiModelRuntimeOptions()).toEqual({ modelsPath: runtime.getPiModelsPath() });
@@ -527,6 +560,46 @@ describe('createAIGateway lifecycle', () => {
     expect(getActiveAIGatewayAvailability()).toEqual({ ready: false, enabled: false });
     await expect(runtime.stop()).resolves.toBeUndefined();
     expect(runtime.getStatus()).toEqual({ state: 'stopped' });
+  });
+
+  it('redacts the rotated gateway token from a start failure', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const tokenPath = aiGatewayTokenPath('machine-token-redact', home);
+    const logs: string[] = [];
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId: 'machine-token-redact',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: (line) => logs.push(line),
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
+        loadPiGatewayModelDefinitions: async () => {
+          const rotated = (await fs.readFile(tokenPath, 'utf8')).trim();
+          throw new Error(`start exploded with ${rotated}`);
+        },
+      })
+    );
+
+    const error = await runtime.start().then(
+      () => new Error('expected start to reject'),
+      (err: unknown) => (err instanceof Error ? err : new Error(String(err)))
+    );
+    const token = (await fs.readFile(tokenPath, 'utf8')).trim();
+    expect(token.length).toBeGreaterThan(0);
+    expect(error.message).toBe('start exploded with [redacted]');
+    expect(error.message).not.toContain(token);
+    expect(runtime.getStatus()).toEqual({
+      state: 'error',
+      message: 'start exploded with [redacted]',
+    });
+    expect(logs.join('\n')).toContain('start exploded with [redacted]');
+    expect(logs.join('\n')).not.toContain(token);
+    expect(runtime.getRouting()).toBeUndefined();
+    expect(getActiveAIGatewayRouting()).toBeUndefined();
+    expect(getActiveAIGatewayAvailability()).toEqual({ ready: false, enabled: false });
+    await expect(runtime.stop()).resolves.toBeUndefined();
   });
 
   it('rejects start when Pi gateway model definitions are unavailable', async () => {
@@ -776,6 +849,9 @@ describe('createAIGateway models, snapshot, and mutations', () => {
     expect(serialized).not.toContain(rawKey);
     expect(serialized).not.toContain('sk-live-replacement-8888');
     expect(serialized).not.toContain('key-second-2222');
+    const tokenPath = aiGatewayTokenPath('machine-mutations', home);
+    const gatewayToken = (await fs.readFile(tokenPath, 'utf8')).trim();
+    expect(serialized).not.toContain(gatewayToken);
 
     await runtime.deleteConnection({ id: created.id });
     const models = await runtime.listModels();
@@ -816,7 +892,7 @@ describe('createAIGateway models, snapshot, and mutations', () => {
     expect(snapshot.enabled).toBe(true);
     expect(snapshot.connections.map((entry) => entry.label)).toEqual(['A', 'B']);
     expect(snapshot.connections[0]?.maskedKey).toBe('••••1111');
-    expect(second.getRouting()).toEqual({ baseUrl: expect.any(String) });
+    expect(second.getRouting()).toEqual({ baseUrl: expect.any(String), token: expect.any(String) });
     expect(getActiveAIGatewayAvailability()).toEqual({ ready: true, enabled: true });
     const models = await second.listModels();
     expect(models.models[0]?.connectionIds).toEqual([b.id, a.id]);
@@ -875,6 +951,7 @@ describe('createAIGateway models, snapshot, and mutations', () => {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
+            'x-chatroom-gateway-token': runtime.getRouting()?.token ?? '',
           },
         },
         (res) => {
@@ -961,9 +1038,12 @@ describe('createAIGateway rotation persistence and key checks', () => {
       connectionIds: [a.id, b.id],
     });
 
+    const firstRouting = first.getRouting();
+    if (!firstRouting) throw new Error('expected first routing');
     const response = await postRuntimeProxy(
       status.port,
       { model: 'deepseek-v4.1-flash' },
+      firstRouting.token,
       { 'x-opencode-session': 'rotate-restart' }
     );
     expect(response.status).toBe(200);
@@ -998,9 +1078,14 @@ describe('createAIGateway rotation persistence and key checks', () => {
     const secondStatus = second.getStatus();
     if (secondStatus.state !== 'ready') throw new Error('expected ready gateway');
     const postsBefore = fixture.requests.filter((entry) => entry.method === 'POST').length;
-    const afterRestart = await postRuntimeProxy(secondStatus.port, {
-      model: 'deepseek-v4.1-flash',
-    });
+    const secondRouting = second.getRouting();
+    if (!secondRouting) throw new Error('expected second routing');
+    expect(secondRouting.token).not.toBe(firstRouting.token);
+    const afterRestart = await postRuntimeProxy(
+      secondStatus.port,
+      { model: 'deepseek-v4.1-flash' },
+      secondRouting.token
+    );
     expect(afterRestart.status).toBe(200);
     const postsAfter = fixture.requests.filter((entry) => entry.method === 'POST');
     expect(postsAfter).toHaveLength(postsBefore + 1);
@@ -1205,9 +1290,12 @@ describe('createAIGateway rotation persistence and key checks', () => {
     });
     await runtime.setConnectionEnabled({ id: rate.id, enabled: false });
 
+    const routing = runtime.getRouting();
+    if (!routing) throw new Error('expected active routing');
     const proxyResponse = await postRuntimeProxy(
       status.port,
       { model: 'deepseek-v4.1-flash' },
+      routing.token,
       { 'x-opencode-session': 'check-side-effects' }
     );
     expect(proxyResponse.status).toBe(200);
