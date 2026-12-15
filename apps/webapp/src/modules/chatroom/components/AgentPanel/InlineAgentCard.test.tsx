@@ -78,7 +78,7 @@ const baseProps = {
   restartSummary: null,
 };
 
-function makeWorkspaceStatus(errorMessage?: string) {
+function makeWorkspaceStatus(errorMessage?: string, code = 'gateway_error') {
   return {
     role: 'builder',
     status: errorMessage ? 'error' : 'offline',
@@ -89,7 +89,7 @@ function makeWorkspaceStatus(errorMessage?: string) {
     error: errorMessage
       ? {
           source: 'runtime',
-          code: 'gateway_error',
+          code,
           message: errorMessage,
           occurredAt: Date.now(),
         }
@@ -142,6 +142,16 @@ describe('InlineAgentCard status error alert', () => {
     const alert = screen.getByTestId('agent-status-error');
     expect(alert.getAttribute('role')).toBe('alert');
     expect(alert).toHaveTextContent(message);
+    expect(alert.querySelector('span')).toHaveClass('line-clamp-5', 'xl:line-clamp-4');
+    expect(screen.getByText('OFFLINE (ERROR)')).toBeTruthy();
+  });
+
+  it('does not render the gateway alert for a non-gateway workspace error', () => {
+    queryState.status = makeWorkspaceStatus('opencode-go request failed: 429 rate limited');
+    renderCard();
+
+    expect(screen.queryByTestId('agent-status-error')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('OFFLINE (ERROR)')).toBeTruthy();
   });
 

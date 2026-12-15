@@ -402,7 +402,9 @@ function SavedGatewayWarning({ model }: { model: string }) {
       className="flex items-start gap-1.5 text-[10px] leading-snug text-chatroom-status-warning"
     >
       <AlertCircle className="mt-px size-3 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 break-words">{getGatewayUnavailableMessage(model)}</span>
+      <span className="min-w-0 break-words line-clamp-4">
+        {getGatewayUnavailableMessage(model)}
+      </span>
     </p>
   );
 }
