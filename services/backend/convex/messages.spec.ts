@@ -3436,3 +3436,225 @@ describe('messages.handoff — document references', () => {
     expect(task?.status).toBe('in_progress');
   });
 });
+
+describe('messages.handoff — staged target delivery snapshot', () => {
+  const MACHINE_ID = 'machine-handoff-target-delivery';
+
+  async function seedSenderTask(chatroomId: Id<'chatroom_rooms'>) {
+    return await t.run(async (ctx) => {
+      const now = Date.now();
+      return await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content: 'sender work',
+        status: 'in_progress',
+        assignedTo: 'builder',
+        createdAt: now,
+        updatedAt: now,
+        queuePosition: 0,
+      });
+    });
+  }
+
+  async function seedRemoteLaunchRequest(
+    chatroomId: Id<'chatroom_rooms'>,
+    role: string,
+    machineId = MACHINE_ID
+  ) {
+    await t.run(async (ctx) => {
+      const active = await ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first();
+      const room = await ctx.db.get('chatroom_rooms', chatroomId);
+      const teamStructureId = active?.teamStructureId ?? 'duo@1';
+      await ctx.db.insert('chatroom_agentLastSentLaunchRequests', {
+        requestKey: `${chatroomId}:${teamStructureId}:${role.toLowerCase()}`,
+        requestId: `request-${role}`,
+        commandId: `command-${role}`,
+        chatroomId,
+        teamStructureId,
+        role,
+        agentType: 'remote',
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: '/workspace/test',
+        reason: 'user.start',
+        wantResume: false,
+        requestedBy: room!.ownerId,
+        requestedAt: Date.now(),
+      });
+    });
+  }
+
+  test('returns targetDelivery prompt equal to getTaskDeliveryPrompt and the target task view', async () => {
+    const { sessionId } = await createTestSession('handoff-target-delivery-happy');
+    const chatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
+    await seedSenderTask(chatroomId);
+    await seedRemoteLaunchRequest(chatroomId, 'planner');
+
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      targetRole: 'planner',
+      content: 'work done',
+      includeTargetDelivery: true,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.newTaskId).toBeTruthy();
+    expect(result.targetDelivery).toBeDefined();
+    expect(result.targetDelivery?.task).toMatchObject({
+      taskId: result.newTaskId,
+      chatroomId,
+      status: 'pending',
+      assignedTo: 'planner',
+      agentConfig: { role: 'planner', machineId: MACHINE_ID },
+      taskContent: 'work done',
+    });
+
+    const expectedPrompt = await t.query(api.messages.getTaskDeliveryPrompt, {
+      sessionId,
+      chatroomId,
+      role: 'planner',
+      taskId: result.newTaskId!,
+    });
+    expect(result.targetDelivery?.prompt).toEqual(expectedPrompt);
+  });
+
+  test('omits targetDelivery when the request flag is absent', async () => {
+    const { sessionId } = await createTestSession('handoff-target-delivery-flag-off');
+    const chatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
+    await seedSenderTask(chatroomId);
+    await seedRemoteLaunchRequest(chatroomId, 'planner');
+
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      targetRole: 'planner',
+      content: 'work done',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.newTaskId).toBeTruthy();
+    expect(result).not.toHaveProperty('targetDelivery');
+  });
+
+  test('omits targetDelivery when the target role has no remote launch request', async () => {
+    const { sessionId } = await createTestSession('handoff-target-delivery-no-launch');
+    const chatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
+    await seedSenderTask(chatroomId);
+
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      targetRole: 'planner',
+      content: 'work done',
+      includeTargetDelivery: true,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.newTaskId).toBeTruthy();
+    expect(result).not.toHaveProperty('targetDelivery');
+  });
+
+  test('omits targetDelivery on handoff-to-user', async () => {
+    const { sessionId } = await createTestSession('handoff-target-delivery-user');
+    const chatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
+    await seedSenderTask(chatroomId);
+
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      targetRole: 'user',
+      content: 'done',
+      includeTargetDelivery: true,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.newTaskId).toBeNull();
+    expect(result).not.toHaveProperty('targetDelivery');
+  });
+
+  test('omits targetDelivery on a rejected handoff', async () => {
+    const { sessionId } = await createTestSession('handoff-target-delivery-rejected');
+    const chatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
+    await seedSenderTask(chatroomId);
+    await seedRemoteLaunchRequest(chatroomId, 'planner');
+
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      targetRole: 'ghost',
+      content: 'invalid target',
+      includeTargetDelivery: true,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.newTaskId).toBeNull();
+    expect(result).not.toHaveProperty('targetDelivery');
+  });
+
+  test('omits targetDelivery on a deduplicated terminal handoff retry', async () => {
+    const { sessionId } = await createTestSession('handoff-target-delivery-dedup');
+    const chatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
+    await t.run(async (ctx) => {
+      const userMessageId = await ctx.db.insert('chatroom_messages', {
+        chatroomId,
+        senderRole: 'user',
+        content: 'Build feature',
+        targetRole: 'builder',
+        type: 'message',
+        acknowledgedAt: Date.now(),
+      });
+      const now = Date.now();
+      await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content: 'Build feature',
+        status: 'in_progress',
+        assignedTo: 'builder',
+        sourceMessageId: userMessageId,
+        createdAt: now,
+        updatedAt: now,
+        queuePosition: 0,
+      });
+    });
+
+    const first = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      targetRole: 'user',
+      content: 'done',
+      includeTargetDelivery: true,
+    });
+    expect(first.success).toBe(true);
+    expect(first).not.toHaveProperty('targetDelivery');
+
+    const retry = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      targetRole: 'user',
+      content: 'done',
+      includeTargetDelivery: true,
+    });
+    expect(retry.success).toBe(true);
+    expect(retry.messageId).toBe(first.messageId);
+    expect(retry.newTaskId).toBeNull();
+    expect(retry).not.toHaveProperty('targetDelivery');
+  });
+});

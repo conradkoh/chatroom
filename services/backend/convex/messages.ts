@@ -64,11 +64,13 @@ import {
   deleteFileAttachments,
   validateHandoffAttachments,
 } from '../src/domain/usecase/file-attachment/lifecycle';
+import { buildAssignedTaskViewForAction } from '../src/domain/usecase/machine/get-assigned-task-for-action';
 import {
   enrichMessageAttachments,
   enrichMessages,
   filterOwnedAttachmentIds,
 } from '../src/domain/usecase/message/enrich-messages';
+import type { HandoffTargetDelivery } from '../src/domain/usecase/message/handoff-target-delivery';
 import {
   insertChatroomMessage,
   isMessageReadModelComplete,
@@ -465,6 +467,7 @@ type HandoffResult = {
   promotedTaskId: Id<'chatroom_tasks'> | null;
   supportsNativeIntegration: boolean;
   attachmentsDiscarded: boolean;
+  targetDelivery?: HandoffTargetDelivery | undefined;
 };
 
 /**
@@ -603,6 +606,44 @@ async function assertAttachedArtifactsInRoom(
   }
 }
 
+/**
+ * Builds the derived target delivery snapshot inside the committed handoff
+ * transaction. Returns undefined when the target role has no remote launch
+ * request, so the caller falls back to the existing delivery queries.
+ */
+async function buildHandoffTargetDelivery(
+  ctx: MutationCtx,
+  input: {
+    sessionId: string;
+    chatroomId: Id<'chatroom_rooms'>;
+    targetRole: string;
+    taskId: Id<'chatroom_tasks'>;
+  }
+): Promise<HandoffTargetDelivery | undefined> {
+  const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
+    chatroomId: input.chatroomId,
+    role: input.targetRole,
+  });
+  if (!launchRequest || launchRequest.agentType !== 'remote') return undefined;
+  const task = await ctx.db.get('chatroom_tasks', input.taskId);
+  if (!task) return undefined;
+  const taskView = buildAssignedTaskViewForAction({ task, launchRequest });
+  if (!taskView) return undefined;
+  const prompt = await buildTaskDeliveryPrompt(ctx, {
+    sessionId: input.sessionId,
+    chatroomId: input.chatroomId,
+    role: input.targetRole,
+    taskId: input.taskId,
+  });
+  return {
+    task: taskView,
+    prompt: {
+      fullCliOutput: prompt.fullCliOutput,
+      ...(prompt.promptRecord !== undefined ? { promptRecord: prompt.promptRecord } : {}),
+    },
+  };
+}
+
 /** @internal Shared handoff implementation for messages.handoff and legacy enqueueHandoff. */
 export async function runHandoffHandler(
   ctx: MutationCtx,
@@ -617,6 +658,8 @@ export async function runHandoffHandler(
     // Informational sender snapshot; same caller trust as `senderRole`. Normalized
     // before storage, and a bad value never fails the handoff.
     senderAgent?: SenderAgentInput | undefined;
+    // Additive fast-path request; omitted by old callers.
+    includeTargetDelivery?: boolean | undefined;
   }
 ): Promise<HandoffResult> {
   // Validate session and check chatroom access (returns chatroom, throws ConvexError on auth failure)
@@ -1015,6 +1058,23 @@ export async function runHandoffHandler(
     await markChatroomUnread(ctx, args.chatroomId, chatroom.ownerId, shouldFlagHandoffNotification);
   }
 
+  let targetDelivery: HandoffTargetDelivery | undefined;
+  if (args.includeTargetDelivery === true && newTaskId !== null) {
+    try {
+      targetDelivery = await buildHandoffTargetDelivery(ctx, {
+        sessionId: args.sessionId,
+        chatroomId: args.chatroomId,
+        targetRole: normalizedTargetRole,
+        taskId: newTaskId,
+      });
+    } catch (error) {
+      // Derived optional payload: a build failure must never fail a committed handoff.
+      console.warn(
+        `[handoff] target-delivery build failed task=${newTaskId}: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+
   return {
     success: true,
     error: null,
@@ -1024,6 +1084,7 @@ export async function runHandoffHandler(
     promotedTaskId,
     supportsNativeIntegration,
     attachmentsDiscarded: false,
+    ...(targetDelivery !== undefined ? { targetDelivery } : {}),
   };
 }
 
@@ -1049,6 +1110,7 @@ export const handoff = mutation({
     attachedArtifactIds: v.optional(v.array(v.id('chatroom_artifacts'))),
     attachedFileIds: v.optional(v.array(v.id('chatroom_fileAttachments'))),
     senderAgent: v.optional(senderAgentInputValidator),
+    includeTargetDelivery: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     return runHandoffHandler(ctx, args);

@@ -30,7 +30,9 @@ import { getTeamRolesFromChatroom } from '../../src/domain/usecase/chatroom/get-
 import { resolveMessageSessionId } from '../../src/domain/usecase/conversation/resolve-session-window';
 import type { TaskStatus } from '../../src/domain/usecase/task/transition-task';
 import type { Doc, Id } from '../_generated/dataModel';
-import type { QueryCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
+
+type DeliveryCtx = QueryCtx | MutationCtx;
 
 const config = getConfig();
 
@@ -72,7 +74,7 @@ async function collectAttachmentEntries<TId extends string, TDoc, TEntry>(
  * the message is absent or carries no primary-delivery attachments.
  */
 async function resolveSourceAttachmentsForDelivery(
-  ctx: QueryCtx,
+  ctx: DeliveryCtx,
   sessionId: string,
   message: SourceMessageAttachmentFields | null
 ): Promise<PrimaryDeliveryAttachments | undefined> {
@@ -146,7 +148,7 @@ interface DeliveryMessage extends SourceMessageAttachmentFields {
 }
 
 async function getChatroomMessageOrNull(
-  ctx: QueryCtx,
+  ctx: DeliveryCtx,
   messageId: Id<'chatroom_messages'>
 ): Promise<DeliveryMessage | null> {
   const message = await ctx.db.get('chatroom_messages', messageId).catch(() => null);
@@ -154,7 +156,7 @@ async function getChatroomMessageOrNull(
 }
 
 async function getQueuedMessageOrNull(
-  ctx: QueryCtx,
+  ctx: DeliveryCtx,
   messageId: Id<'chatroom_messageQueue'>
 ): Promise<DeliveryMessage | null> {
   const message = await ctx.db.get('chatroom_messageQueue', messageId).catch(() => null);
@@ -167,7 +169,7 @@ async function getQueuedMessageOrNull(
  * reachable through an explicit id, never through the task row.
  */
 async function resolveDeliverySourceMessage(
-  ctx: QueryCtx,
+  ctx: DeliveryCtx,
   task: Doc<'chatroom_tasks'>,
   messageId: BuildTaskDeliveryPromptArgs['messageId']
 ): Promise<DeliveryMessage | null> {
@@ -210,7 +212,7 @@ function resolvePromptRecordHint(input: {
  * fallback for empty-membership rooms.
  */
 async function resolveAvailableHandoffRoles(
-  ctx: QueryCtx,
+  ctx: DeliveryCtx,
   chatroom: Doc<'chatroom_rooms'>,
   role: string
 ): Promise<string[]> {
@@ -233,7 +235,7 @@ async function resolveAvailableHandoffRoles(
 }
 
 async function resolveBacklogAttachmentsForDelivery(
-  ctx: QueryCtx,
+  ctx: DeliveryCtx,
   sessionId: string,
   message: SourceMessageAttachmentFields
 ) {
@@ -258,7 +260,7 @@ async function resolveBacklogAttachmentsForDelivery(
 
 /** Native integration is decided by the role's most recent agent launch. */
 async function isNativeIntegrationDelivery(
-  ctx: QueryCtx,
+  ctx: DeliveryCtx,
   chatroomId: Id<'chatroom_rooms'>,
   role: string
 ): Promise<boolean> {
@@ -325,7 +327,7 @@ function requireMessageInChatroom(
  * `generateFullCliOutput` pipeline.
  */
 export async function buildTaskDeliveryPrompt(
-  ctx: QueryCtx,
+  ctx: DeliveryCtx,
   args: BuildTaskDeliveryPromptArgs
 ): Promise<{ fullCliOutput: string; promptRecord?: PromptRecordDeliveryHint }> {
   const task = await ctx.db.get('chatroom_tasks', args.taskId);
