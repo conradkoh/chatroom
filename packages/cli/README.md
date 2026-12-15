@@ -132,7 +132,7 @@ chatroom machine daemon stop
 CHATROOM_LOCAL_HANDOFF_WAKE=1 chatroom machine daemon start
 ```
 
-`messages.handoff` remains the authoritative commit. The local wake only starts target delivery after a committed handoff with a staged target delivery snapshot. To confirm the local wake ran, check the daemon log for `source=handoff` or `local-wake`. Unset the variable and restart the daemon to disable it.
+`messages.handoff` remains the authoritative commit. The local wake only starts target delivery after a committed handoff with a staged target delivery snapshot. The wake runs in the background, so the sender's handoff response does not wait for target delivery. To confirm the local wake ran, check the daemon log for `source=handoff` or `local-wake`. Unset the variable and restart the daemon to disable it.
 
 ---
 

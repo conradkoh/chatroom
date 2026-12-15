@@ -790,7 +790,34 @@ describe('target delivery snapshot staging', () => {
         agentConfig: { role: 'builder', machineId: 'machine-1' },
       }),
     });
-    expect(logs).toContain('[CliGateway:local-wake chatroom=room-1 role=builder task=task-next]');
+    await vi.waitFor(() =>
+      expect(logs).toContain('[CliGateway:local-wake chatroom=room-1 role=builder task=task-next]')
+    );
+  });
+
+  test('resolves the handoff without waiting for a slow local wake listener', async () => {
+    const events: string[] = [];
+    let releaseWake!: () => void;
+    const { service, logs } = createService(
+      { success: true, newTaskId: 'task-next', targetDelivery: targetDelivery() },
+      events,
+      {
+        localHandoffWake: true,
+        notifyHandoffCommitted: () =>
+          new Promise<void>((resolve) => {
+            releaseWake = resolve;
+          }),
+      }
+    );
+
+    await expect(service.handoff(args)).resolves.toMatchObject({ success: true });
+
+    expect(events).toEqual(['backend', 'task-service', 'local-wake']);
+    expect(logs.some((line) => line.includes('local-wake chatroom='))).toBe(false);
+    releaseWake();
+    await vi.waitFor(() =>
+      expect(logs).toContain('[CliGateway:local-wake chatroom=room-1 role=builder task=task-next]')
+    );
   });
 
   test('does not send the local wake without a staged snapshot', async () => {
@@ -848,8 +875,10 @@ describe('target delivery snapshot staging', () => {
 
     expect(events).toEqual(['backend', 'task-service', 'local-wake']);
     expect(recordHandoffOutcome).toHaveBeenCalledTimes(1);
-    expect(logs).toContain(
-      '[CliGateway:local-wake failure chatroom=room-1 role=builder error=listener failed]'
+    await vi.waitFor(() =>
+      expect(logs).toContain(
+        '[CliGateway:local-wake failure chatroom=room-1 role=builder error=listener failed]'
+      )
     );
   });
 

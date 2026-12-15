@@ -71,6 +71,7 @@ function createHarness(options: {
   let handoffConvexUrl: unknown;
   let handoffCalls = 0;
   let configState: 'ready' | 'syncing' = options.initialConfigState ?? 'ready';
+  const logs: string[] = [];
   const runningSlot = {
     state: 'running',
     pid: 4242,
@@ -235,7 +236,7 @@ function createHarness(options: {
     taskService,
     localHandoffWake: options.localHandoffWake,
     resolveSenderAgent: () => undefined,
-    log: () => undefined,
+    log: (line) => logs.push(line),
   });
 
   return {
@@ -244,6 +245,7 @@ function createHarness(options: {
     workManager,
     gateway,
     snapshots,
+    logs,
     order,
     setSlotPresent(present: boolean) {
       slot = present ? runningSlot : undefined;
@@ -343,7 +345,11 @@ describe('same-daemon handoff delivery fast path', () => {
       });
       expect(result.success).toBe(true);
 
-      // The local wake completed before the inbox subscription started.
+      // The local wake completes in the background before the inbox subscription starts.
+      await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
+      expect(harness.logs).toContain(
+        '[CliGateway:local-wake chatroom=room-fast-path role=builder task=task-target]'
+      );
       expect(harness.stats()).toMatchObject({
         resumeCalls: 1,
         getAssignedTaskCalls: 0,
@@ -384,6 +390,7 @@ describe('same-daemon handoff delivery fast path', () => {
       });
       expect(result.success).toBe(true);
 
+      expect(harness.logs.some((line) => line.includes('local-wake'))).toBe(false);
       expect(harness.stats()).toMatchObject({
         resumeCalls: 0,
         claimCalls: 0,
@@ -425,6 +432,11 @@ describe('same-daemon handoff delivery fast path', () => {
         targetRole: TARGET_ROLE,
         content: 'handoff content',
       });
+      await vi.waitFor(() =>
+        expect(harness.logs).toContain(
+          '[CliGateway:local-wake chatroom=room-fast-path role=builder task=task-target]'
+        )
+      );
 
       expect(harness.stats()).toMatchObject({
         resumeCalls: 0,
@@ -472,6 +484,11 @@ describe('same-daemon handoff delivery fast path', () => {
         targetRole: TARGET_ROLE,
         content: 'handoff content',
       });
+      await vi.waitFor(() =>
+        expect(harness.logs).toContain(
+          '[CliGateway:local-wake chatroom=room-fast-path role=builder task=task-target]'
+        )
+      );
 
       expect(harness.stats()).toMatchObject({
         resumeCalls: 0,
