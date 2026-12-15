@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -197,7 +197,7 @@ describe('createAIGateway lifecycle', () => {
 
     const tokenPath = aiGatewayTokenPath('machine-life', home);
     expect((await fs.stat(tokenPath)).mode & 0o777).toBe(0o600);
-    expect((await fs.stat(aiGatewayDir('machine-life', home))).mode & 0o777).toBe(0o700);
+    expect((await fs.stat(dirname(tokenPath))).mode & 0o777).toBe(0o700);
     const initialToken = (await fs.readFile(tokenPath, 'utf8')).trim();
     expect(initialToken.length).toBeGreaterThan(0);
 
@@ -264,13 +264,18 @@ describe('createAIGateway lifecycle', () => {
 
     // A restart rotates the token, overwrites a stale file atomically, and preserves config.
     const firstToken = initialToken;
-    await fs.writeFile(tokenPath, 'stale-token-value', { mode: 0o600 });
+    await fs.writeFile(tokenPath, 'stale-token-value', { mode: 0o644 });
+    await fs.chmod(tokenPath, 0o644);
+    await fs.chmod(dirname(tokenPath), 0o755);
+    expect((await fs.stat(tokenPath)).mode & 0o777).toBe(0o644);
+    expect((await fs.stat(dirname(tokenPath))).mode & 0o777).toBe(0o755);
     await runtime.start();
     const restarted = runtime.getRouting();
     expect(restarted).toEqual({ baseUrl: expect.any(String), token: expect.any(String) });
     expect(restarted?.token).not.toBe(firstToken);
     expect(restarted?.token).not.toBe('stale-token-value');
     expect((await fs.stat(tokenPath)).mode & 0o777).toBe(0o600);
+    expect((await fs.stat(dirname(tokenPath))).mode & 0o777).toBe(0o700);
     expect((await fs.readFile(tokenPath, 'utf8')).trim()).toBe(restarted?.token);
     const restartedPiModels = JSON.parse(await fs.readFile(piModelsPath, 'utf8')) as {
       providers: Record<string, { headers?: Record<string, string> }>;

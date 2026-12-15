@@ -426,8 +426,19 @@ describe('AI Gateway proxy', () => {
       connectionIds: [connection.id],
     });
 
-    const attempts = [
+    const attempts: {
+      token: string | null;
+      path: string;
+      body: string;
+      headers?: Record<string, string>;
+    }[] = [
       { token: null, path: '/v1/chat/completions', body: '{"model":"deepseek-v4.1-flash"}' },
+      {
+        token: null,
+        headers: { 'x-chatroom-gateway-token': '' },
+        path: '/v1/chat/completions',
+        body: '{"model":"deepseek-v4.1-flash"}',
+      },
       {
         token: 'wrong-token',
         path: '/v1/chat/completions',
@@ -444,6 +455,7 @@ describe('AI Gateway proxy', () => {
     for (const attempt of attempts) {
       const response = await postProxy(port, attempt.path, {
         token: attempt.token,
+        ...(attempt.headers ? { headers: attempt.headers } : {}),
         body: attempt.body,
       });
       expect(response.status).toBe(401);
