@@ -141,7 +141,7 @@ export const EPHEMERAL_ARCHIVE_CONFIRM = {
   facts: [
     'Running agents and command runs stop. In-flight work is lost.',
     'Its ephemeral machine and copied workspace are removed.',
-    'The chatroom stays in the list as archived, with its history.',
+    'The chatroom leaves the list. Its history stays readable at its direct link.',
     'It is not moved to the Completed tab.',
   ],
   cancelled: 'Cancel',
