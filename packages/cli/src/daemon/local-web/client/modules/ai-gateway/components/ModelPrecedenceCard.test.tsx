@@ -21,10 +21,11 @@ const conn = (id: string, label: string, maskedKey: string): ConnectionView => (
 
 const A = conn('a', 'Personal account', '••••aaaa');
 const B = conn('b', 'Work account', '••••bbbb');
+const C = conn('c', 'Spare account', '••••cccc');
 const baseModel = 'gpt-5-mini';
 const prefixedModel = `chatroom-local-ai-gateway/${baseModel}`;
 
-function renderCard(
+function cardElement(
   connectionIds: string[],
   connections: ConnectionView[],
   onSetPrecedence: (input: PrecedenceSetInput) => Promise<PrecedenceSetAck>
@@ -36,7 +37,7 @@ function renderCard(
     connectionIds,
   };
   const connectionsById = new Map(connections.map((connection) => [connection.id, connection]));
-  return render(
+  return (
     <ModelPrecedenceCard
       model={modelView}
       connections={connections}
@@ -44,6 +45,14 @@ function renderCard(
       onSetPrecedence={onSetPrecedence}
     />
   );
+}
+
+function renderCard(
+  connectionIds: string[],
+  connections: ConnectionView[],
+  onSetPrecedence: (input: PrecedenceSetInput) => Promise<PrecedenceSetAck>
+) {
+  return render(cardElement(connectionIds, connections, onSetPrecedence));
 }
 
 afterEach(() => {
@@ -85,6 +94,33 @@ describe('ModelPrecedenceCard', () => {
     expect(screen.getByRole('list')).toBeTruthy();
     expect(screen.getByText('All connections added')).toBeTruthy();
     expect(screen.queryByRole('button', { name: `Add connection to ${prefixedModel}` })).toBeNull();
+  });
+
+  it('syncs precedence silently when a connection is deleted without auto feedback or highlight', () => {
+    const onSetPrecedence = vi.fn();
+    const { rerender } = renderCard(['a', 'b', 'c'], [A, B, C], onSetPrecedence);
+
+    rerender(cardElement(['a', 'b', 'c'], [A, B], onSetPrecedence));
+
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Personal account'),
+      expect.stringContaining('Work account'),
+    ]);
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
+    expect(document.querySelector('[data-auto-moved="true"]')).toBeNull();
+    expect(screen.queryByText(/Precedence order updated automatically/)).toBeNull();
+  });
+
+  it('shows no auto feedback when deleting the last connection from an unconfigured card', () => {
+    const onSetPrecedence = vi.fn();
+    const { rerender } = renderCard(['a'], [A], onSetPrecedence);
+
+    rerender(cardElement(['a'], [], onSetPrecedence));
+
+    expect(screen.getByText('Unconfigured')).toBeTruthy();
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
+    expect(document.querySelector('[data-auto-moved="true"]')).toBeNull();
+    expect(screen.queryByText(/Precedence order updated automatically/)).toBeNull();
   });
 
   it('uses prefixed accessible names and base-model precedence on configured cards', async () => {

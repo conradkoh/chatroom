@@ -18,6 +18,12 @@ function sameOrder(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
+function sameIdSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const ids = new Set(a);
+  return b.every((id) => ids.has(id));
+}
+
 export function usePrecedenceOrder(input: {
   model: string;
   displayModel?: string | undefined;
@@ -80,9 +86,20 @@ export function usePrecedenceOrder(input: {
 
   useEffect(() => {
     if (pending) return;
-    const propOrderChanged = !sameOrder(previousPropOrderRef.current, connectionIds);
+    const previousPropOrder = previousPropOrderRef.current;
+    const propOrderChanged = !sameOrder(previousPropOrder, connectionIds);
     previousPropOrderRef.current = connectionIds;
     if (!propOrderChanged || sameOrder(connectionIds, displayIdsRef.current)) return;
+    if (!sameIdSet(previousPropOrder, connectionIds)) {
+      setDisplayIds(connectionIds);
+      if (autoTimerRef.current !== null) {
+        clearTimeout(autoTimerRef.current);
+        autoTimerRef.current = null;
+      }
+      setAutoMovedId(null);
+      setFeedback((prev) => (prev?.kind === 'auto' ? null : prev));
+      return;
+    }
     const movedId = connectionIds.at(-1) ?? null;
     setDisplayIds(connectionIds);
     if (savedTimerRef.current !== null) {
