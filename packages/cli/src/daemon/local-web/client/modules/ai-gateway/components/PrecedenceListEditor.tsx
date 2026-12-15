@@ -175,7 +175,7 @@ export function PrecedenceListEditor({
                 setDraggedIndex(index);
               }}
               onDragOver={(e) => {
-                if (draggedIndex === null || draggedIndex === index || pending) return;
+                if (draggedIndex === null || pending) return;
                 e.preventDefault();
                 const rect = e.currentTarget.getBoundingClientRect();
                 const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';

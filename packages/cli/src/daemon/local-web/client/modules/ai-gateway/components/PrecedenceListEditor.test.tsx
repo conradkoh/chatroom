@@ -299,9 +299,12 @@ describe('PrecedenceListEditor', () => {
     stubRowRects(items);
     fireEvent.pointerDown(items[2]!.querySelector('.cursor-grab') as HTMLElement);
     fireEvent.dragStart(items[2]!);
+    fireDragOver(items[2]!, 190);
+    expect(items[2]!.querySelector('.bg-chatroom-accent')).not.toBeNull();
     fireEvent.drop(items[2]!);
 
     expect(onSetPrecedence).not.toHaveBeenCalled();
+    expect(rows()[2]!.querySelector('.bg-chatroom-accent')).toBeNull();
   });
 
   it('supports dropping on the bottom half of a row with an after indicator', async () => {
