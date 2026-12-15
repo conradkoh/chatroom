@@ -26,6 +26,7 @@ describe('assertGatewayModelSelection', () => {
 
   it.each([
     ['opencode-sdk', 'chatroom-local-ai-gateway/deepseek-v4.1-flash'],
+    ['opencode-sdk', 'Chatroom-Local-AI-Gateway/deepseek-v4.1-flash'],
     ['pi-sdk', 'chatroom-local-ai-gateway/deepseek-v4.1-flash'],
     ['pi-sdk', 'chatroom-local-ai-gateway/deepseek-v4.1-flash[thinking=high]'],
   ] as const)(

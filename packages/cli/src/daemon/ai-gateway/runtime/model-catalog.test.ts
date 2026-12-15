@@ -84,6 +84,9 @@ describe('gateway model id helpers', () => {
     expect(toPrecedenceModelId('chatroom-local-ai-gateway/deepseek-v4.1-flash')).toBe(
       'deepseek-v4.1-flash'
     );
+    expect(toPrecedenceModelId('Chatroom-Local-AI-Gateway/deepseek-v4.1-flash')).toBe(
+      'deepseek-v4.1-flash'
+    );
     expect(toPrecedenceModelId('chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]')).toBe(
       'deepseek-v4.1-flash'
     );

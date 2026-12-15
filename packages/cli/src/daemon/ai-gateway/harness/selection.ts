@@ -13,7 +13,7 @@ export type GatewayHarness = 'opencode-sdk' | 'pi-sdk';
  */
 export function assertGatewayModelSelection(model: string, harness: GatewayHarness): void {
   const selection = model.trim();
-  if (!selection.startsWith(`${GATEWAY_PROVIDER_ID}/`)) return;
+  if (!selection.toLowerCase().startsWith(`${GATEWAY_PROVIDER_ID}/`)) return;
   if (!getActiveAiGatewayRouting()) {
     throw new Error(
       `AI Gateway is unavailable, so model ${selection} cannot run. Start the AI Gateway in the daemon and try again.`

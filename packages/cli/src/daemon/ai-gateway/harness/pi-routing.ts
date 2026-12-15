@@ -73,11 +73,10 @@ function stripPiGatewayModelDefinition(
 export async function loadPiGatewayModelDefinitions(): Promise<PiGatewayModelDefinition[]> {
   const sdk = await importBundledPiSdk();
   const runtime = await sdk.ModelRuntime.create({ modelsPath: null });
-  return runtime
-    .getModels(OPENCODE_GO_PROVIDER_ID)
-    .map((entry) =>
-      stripPiGatewayModelDefinition(entry as unknown as Record<string, unknown> & { id: string })
-    );
+  return runtime.getModels(OPENCODE_GO_PROVIDER_ID).map((entry) =>
+    // Pi model entries carry extra fields beyond the SDK type; copy them to JSON.
+    stripPiGatewayModelDefinition(entry as unknown as Record<string, unknown> & { id: string })
+  );
 }
 
 /** Build the Pi custom provider that routes gateway-prefixed models through the local proxy. */

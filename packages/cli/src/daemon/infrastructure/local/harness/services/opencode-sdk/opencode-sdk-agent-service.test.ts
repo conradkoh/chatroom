@@ -303,6 +303,20 @@ describe('OpenCodeSdkAgentService', () => {
       }
     });
 
+    it('omits gateway models when active routing has no OpenCode catalog', async () => {
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
+      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'token' });
+      try {
+        const service = new OpenCodeSdkAgentService(createMockDeps());
+        expect(await service.listModels()).toEqual([
+          'opencode-go/deepseek-v4.1-flash',
+          'opencode-go/deepseek-v4.1-flash[variant=max]',
+        ]);
+      } finally {
+        setActiveAiGatewayRouting(undefined);
+      }
+    });
+
     it('returns only direct models when gateway routing is not active', async () => {
       vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
       setActiveAiGatewayRouting(undefined);
