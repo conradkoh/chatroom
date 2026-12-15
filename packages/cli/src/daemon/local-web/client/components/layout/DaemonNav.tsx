@@ -19,12 +19,16 @@ export function NavTab({
   active = false,
   href,
   icon: Icon,
+  title,
+  ariaKeyshortcuts,
   children,
   onClick,
 }: {
   active?: boolean;
   href: string;
   icon?: LucideIcon;
+  title?: string | undefined;
+  ariaKeyshortcuts?: string | undefined;
   children: ReactNode;
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
@@ -33,6 +37,8 @@ export function NavTab({
   return (
     <a
       href={href}
+      title={title}
+      aria-keyshortcuts={ariaKeyshortcuts}
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
       className={
