@@ -20,6 +20,10 @@ Local loopback proxy and connection router for the `opencode-go` provider. The d
 | Daemon composition and shutdown ordering                    | `../entry/start-daemon.ts`         |
 | User config edits (`~/.config/opencode/*`, `~/.pi/agent/*`) | Forbidden; never mutate them       |
 
+## Entry
+
+`index.ts` is the public slice entry. It exports the runtime factory, shared types, socket handler registration, OpenCode env helpers (`applyActiveOpencodeGatewayEnv`, `withOpencodeGatewayEnv`), the Pi runtime options helper (`getActivePiModelRuntimeOptions`), and active routing accessors (`setActiveAiGatewayRouting`, `getActiveAiGatewayRouting`).
+
 ## Boundaries
 
 - `opencode-go` only. There is no cross-model fallback, remote sync, SQLite, keychain, or persisted failover history.

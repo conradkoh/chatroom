@@ -3,6 +3,9 @@ export * from './types.js';
 export { createAiGateway } from './runtime/ai-gateway-runtime.js';
 export type { AiGatewayRuntime } from './runtime/ai-gateway-runtime.js';
 export { registerAiGatewaySocketHandlers } from './socket/handlers.js';
-export { applyActiveOpencodeGatewayEnv } from './harness/opencode-routing.js';
+export {
+  applyActiveOpencodeGatewayEnv,
+  withOpencodeGatewayEnv,
+} from './harness/opencode-routing.js';
 export { getActivePiModelRuntimeOptions } from './harness/pi-routing.js';
-export { setActiveAiGatewayRouting } from './runtime/active-routing.js';
+export { getActiveAiGatewayRouting, setActiveAiGatewayRouting } from './runtime/active-routing.js';
