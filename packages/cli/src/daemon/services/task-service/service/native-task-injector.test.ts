@@ -2,7 +2,7 @@ import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_l
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import { getFunctionName } from 'convex/server';
-import { Effect } from 'effect';
+import { Effect, Fiber } from 'effect';
 import { describe, expect, test, vi } from 'vitest';
 
 import { runNativeInjectionEffect, type NativeInjectorDeps } from './native-task-injector.js';
@@ -789,6 +789,47 @@ describe('staged delivery prompt', () => {
     expect(
       store.get({ chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId })
     ).toBeUndefined();
+  });
+
+  test('evicts the snapshot when delivery is cancelled by a defect before claim', async () => {
+    const store = createInMemoryTaskDeliverySnapshotStore();
+    const task = makeTask();
+    stage(store, task);
+    const deps = stagedDeps(store);
+    deps.isCurrent = () => false;
+
+    await expect(
+      Effect.runPromise(runNativeInjectionEffect(task, HARNESS_SESSION_ID, deps))
+    ).rejects.toThrow('cancelled');
+
+    const key = { chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId };
+    expect(store.stats()).toMatchObject({ evictions: 1, size: 0 });
+    expect(store.peek(key)).toBeUndefined();
+  });
+
+  test('evicts the snapshot when the delivery fiber is interrupted', async () => {
+    const store = createInMemoryTaskDeliverySnapshotStore();
+    const task = makeTask();
+    stage(store, task);
+    const deps = stagedDeps(store);
+    let markResumeStarted!: () => void;
+    const resumeStarted = new Promise<void>((resolve) => {
+      markResumeStarted = resolve;
+    });
+    deps.agentMgr = createAgentMgrMocks({
+      resumeTurnForSlot: vi.fn(async () => {
+        markResumeStarted();
+        await new Promise<void>(() => {});
+      }),
+    });
+
+    const fiber = Effect.runFork(runNativeInjectionEffect(task, HARNESS_SESSION_ID, deps));
+    await resumeStarted;
+    await Effect.runPromise(Fiber.interrupt(fiber));
+
+    const key = { chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId };
+    expect(store.stats()).toMatchObject({ evictions: 1, size: 0 });
+    expect(store.peek(key)).toBeUndefined();
   });
 
   test('evicts the snapshot after a failed injection', async () => {

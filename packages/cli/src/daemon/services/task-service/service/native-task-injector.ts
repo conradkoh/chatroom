@@ -516,6 +516,19 @@ export function runNativeInjectionEffect(
   initialHarnessSessionId: string | undefined,
   deps: NativeInjectorDeps
 ): Effect.Effect<void, unknown, never> {
+  // Every terminal delivery outcome (success, failure, defect or interruption)
+  // evicts the snapshot so retries read fresh Convex data.
+  const evictSnapshot = Effect.sync(() => {
+    try {
+      deps.deliveryReader?.evictSnapshot?.({
+        chatroomId: task.chatroomId,
+        role: task.agentConfig.role,
+        taskId: task.taskId,
+      });
+    } catch {
+      // Cache cleanup must never change delivery behavior.
+    }
+  });
   return Effect.gen(function* () {
     const outcome = yield* Effect.result(
       Effect.gen(function* () {
@@ -529,18 +542,8 @@ export function runNativeInjectionEffect(
           session.harnessSessionId,
           session.sessionAugmentationEmitted
         );
-      })
+      }).pipe(Effect.ensuring(evictSnapshot))
     );
-    // Terminal delivery outcome (success or failure): evict so retries read fresh Convex data.
-    try {
-      deps.deliveryReader?.evictSnapshot?.({
-        chatroomId: task.chatroomId,
-        role: task.agentConfig.role,
-        taskId: task.taskId,
-      });
-    } catch {
-      // Cache cleanup must never change delivery behavior.
-    }
     if (outcome._tag === 'Failure') {
       return yield* Effect.fail(outcome.failure);
     }
