@@ -40,7 +40,7 @@ const roleMetadata = {
     teams: [{ teamId: 'duo', order: 10 }],
   },
   coordinator: {
-    roleClass: AgentRoleClass.Coordination,
+    roleClass: AgentRoleClass.Work,
     tags: [AgentRoleLifecycleTag.Permanent],
     teams: [
       { teamId: 'trio', order: 10 },

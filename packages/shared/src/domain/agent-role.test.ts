@@ -359,7 +359,7 @@ describe('agent-role lifecycle tags', () => {
 
 describe('agent-role classes', () => {
   const EXPECTED_CLASSES: Readonly<Record<string, AgentRoleClass>> = {
-    coordinator: AgentRoleClass.Coordination,
+    coordinator: AgentRoleClass.Work,
     specifier: AgentRoleClass.Coordination,
     planner: AgentRoleClass.Coordination,
     researcher: AgentRoleClass.Exploration,
@@ -411,9 +411,11 @@ describe('agent-role classes', () => {
     expect(getAgentRoleFileEditException('triage')).toBe(
       'Exception: the single regression test your own guidance permits as evidence.'
     );
+    expect(AGENT_ROLE_DEFINITIONS.coordinator).not.toHaveProperty('fileEditException');
     for (const role of [
       'researcher',
       'builder',
+      'coordinator',
       'prompt-engineer',
       'game-asset-designer',
       'tester',
@@ -445,7 +447,7 @@ describe('agent-role classes', () => {
         'coordinator',
         'reviewer',
       ])
-    ).toEqual(['coordinator', 'architect', 'researcher', 'reviewer', 'builder', 'tester']);
+    ).toEqual(['architect', 'researcher', 'reviewer', 'builder', 'coordinator', 'tester']);
     expect(sortAgentRolesByClass([])).toEqual([]);
   });
 
