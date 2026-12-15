@@ -17,7 +17,11 @@ import {
   type AgentLifecycleFact,
 } from '../../../domain/entities/agent-lifecycle-fact.js';
 import { AGENT_SLOT_STATE } from '../../../domain/entities/agent-slot.js';
-import { ACTIVE_TASK_STATUSES, type AssignedTask } from '../../../domain/entities/assigned-task.js';
+import {
+  ACTIVE_TASK_STATUSES,
+  isDeliverableTaskStatus,
+  type AssignedTask,
+} from '../../../domain/entities/assigned-task.js';
 import { isSlotRunning, isTurnPhaseIdle } from '../../../domain/usecase/check-agent-slot.js';
 import {
   computeBackoffDelay,
@@ -186,6 +190,12 @@ function toExpectedRevision(
   if (typeof task?.status !== 'string' || typeof task?.updatedAt !== 'number') return undefined;
   return { status: task.status, updatedAt: task.updatedAt };
 }
+
+/** Why a local task was dropped because its authoritative record is gone. */
+type StaleTaskReason =
+  | 'periodic_authoritative_task_missing'
+  | 'inbox_authoritative_task_missing'
+  | 'handoff_authoritative_task_missing';
 
 /**
  * Per-daemon native delivery application service.
@@ -371,6 +381,16 @@ export class AgentWorkManager {
       slot?.state === AGENT_SLOT_STATE.SPAWNING ||
       (slot?.state === AGENT_SLOT_STATE.RUNNING && slot.pid !== undefined)
     );
+  }
+
+  /**
+   * True when the role can reconcile and is not already delivering this task.
+   * The inbox event and local handoff wake paths share this guard so they cannot
+   * drift apart and inject the same task twice.
+   */
+  private canDeliverTask(chatroomId: string, role: string, taskId: string): boolean {
+    if (!this.canReconcileRole(chatroomId, role)) return false;
+    return this.deps.agentTaskState.get({ chatroomId, role })?.taskId !== taskId;
   }
 
   handleAgentSessionLost(event: AgentSessionLostEvent): void {
@@ -1287,23 +1307,18 @@ export class AgentWorkManager {
       notification.event.role,
       notification.event.taskId
     );
-    if (
-      !currentTask ||
-      (currentTask.status !== 'pending' && currentTask.status !== 'acknowledged')
-    ) {
+    if (!currentTask || !isDeliverableTaskStatus(currentTask.status)) {
       if (currentTask) {
         await this.clearExpectedTaskDeliveryFailure(currentTask.taskId);
       }
       return { handledEventIds: [notification.event.eventId] };
     }
-    if (!this.canReconcileRole(notification.event.chatroomId, notification.event.role)) {
-      return { handledEventIds: [notification.event.eventId] };
-    }
     if (
-      this.deps.agentTaskState.get({
-        chatroomId: notification.event.chatroomId,
-        role: notification.event.role,
-      })?.taskId === notification.event.taskId
+      !this.canDeliverTask(
+        notification.event.chatroomId,
+        notification.event.role,
+        notification.event.taskId
+      )
     ) {
       return { handledEventIds: [notification.event.eventId] };
     }
@@ -1329,7 +1344,7 @@ export class AgentWorkManager {
    * Local wake path after a committed handoff. Reuses the inbox event guards:
    * task status, role active, agent task state, authoritative task revision,
    * then requests the same serialized reconcile and delivery mutex. It never
-   * acknowledges a Convex inbox event.
+   * acknowledges a Convex inbox event or clears a delivery failure.
    */
   private async handleHandoffCommitted(
     task: AssignedTask
@@ -1337,16 +1352,10 @@ export class AgentWorkManager {
     const chatroomId = task.chatroomId;
     const role = task.agentConfig.role;
     const taskId = task.taskId;
-    if (task.status !== 'pending' && task.status !== 'acknowledged') return {};
+    if (!isDeliverableTaskStatus(task.status)) return {};
     const currentTask = this.deps.taskInboxState.getForRole(chatroomId, role, taskId);
-    if (
-      !currentTask ||
-      (currentTask.status !== 'pending' && currentTask.status !== 'acknowledged')
-    ) {
-      return {};
-    }
-    if (!this.canReconcileRole(chatroomId, role)) return {};
-    if (this.deps.agentTaskState.get({ chatroomId, role })?.taskId === taskId) return {};
+    if (!currentTask || !isDeliverableTaskStatus(currentTask.status)) return {};
+    if (!this.canDeliverTask(chatroomId, role, taskId)) return {};
     const hydrated = await this.hydrateAuthoritativeTask({
       chatroomId,
       role,
@@ -1372,7 +1381,7 @@ export class AgentWorkManager {
     role: string;
     taskId: string;
     expectedTask: { status?: unknown; updatedAt?: unknown } | undefined;
-    staleReason: string;
+    staleReason: StaleTaskReason;
   }): Promise<boolean> {
     const taskLookup = {
       chatroomId: args.chatroomId,
