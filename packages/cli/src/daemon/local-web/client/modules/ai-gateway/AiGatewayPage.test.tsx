@@ -225,6 +225,9 @@ describe('AiGatewayPage states', () => {
     ).toBeTruthy();
     expect(within(dialog).getByLabelText('Label')).toBeTruthy();
     expect(within(dialog).getByLabelText('API key')).toBeTruthy();
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]');
+    expect(overlay?.className).toContain('bg-chatroom-bg-primary/60');
+    expect(overlay?.className).not.toContain('bg-black');
   });
 
   it('renders the ready layout with connections, statuses, models, and events', async () => {
