@@ -74,7 +74,10 @@ import {
   createAgentProcessService,
 } from '../services/agent-process-service/index.js';
 import { createAgentConfigRegistry } from '../services/chatroom-workspace-configuration-service/index.js';
-import { createTaskService } from '../services/service-interfaces.js';
+import {
+  createInMemoryTaskDeliverySnapshotStore,
+  createTaskService,
+} from '../services/service-interfaces.js';
 import { createTaskHandoffRepository } from '../services/task-service/index.js';
 import {
   createWorkspaceMembershipSource,
@@ -594,6 +597,7 @@ function assembleDaemonSessionInit(args: {
     machineId,
     backend: deps.backend,
   });
+  const snapshots = createInMemoryTaskDeliverySnapshotStore();
   const taskService = createTaskService({
     sessionId: typedSessionId,
     machineId,
@@ -601,6 +605,7 @@ function assembleDaemonSessionInit(args: {
     backend: deps.backend,
     configurationService: agentConfigRegistry,
     handoffRepository: createTaskHandoffRepository(resolveTaskHandoffRepositoryPath(machineId)),
+    snapshots,
     logEvent: activeLogEvent ?? (async () => undefined),
   });
   const { workspaceService, workspaceStateOutbox } = createWorkspaceSync({
@@ -624,6 +629,7 @@ function assembleDaemonSessionInit(args: {
     agentProcessManager: deps.agentProcessManager,
     agentProcessManagerService,
     taskService,
+    snapshots,
     agentConfigRegistry,
     agentLifecycleOutbox,
     workspaceService,

@@ -8,6 +8,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { createTaskService } from './task-service.js';
 import { api } from '../../../../api.js';
 import { TaskAssigneeType } from '../../../domain/entities/assigned-task.js';
+import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
 
 function backendRow() {
@@ -1647,5 +1648,146 @@ describe('TaskService turn-progress confirmation', () => {
       warn.mockRestore();
       service.stopTaskInbox();
     }
+  });
+});
+
+describe('TaskService delivery snapshot eviction', () => {
+  function snapshotFor(taskId: string) {
+    return {
+      task: {
+        taskId,
+        chatroomId: 'room-1',
+        status: 'pending' as const,
+        assignedTo: 'builder',
+        updatedAt: 1,
+        createdAt: 1,
+        agentConfig: { role: 'builder', machineId: 'machine-1' },
+        taskContent: `task ${taskId}`,
+      },
+      prompt: { fullCliOutput: 'STAGED PROMPT' },
+      stagedAt: Date.now(),
+    };
+  }
+
+  test('forgetStaleTask evicts the task snapshot and debugState reports snapshot stats', async () => {
+    const snapshots = createInMemoryTaskDeliverySnapshotStore();
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      snapshots,
+      backend: { mutation: vi.fn(), query: vi.fn().mockResolvedValue([]) },
+    } as never);
+    const key = { chatroomId: 'room-1', role: 'builder', taskId: 'task-stale' };
+    snapshots.put({ ...key, snapshot: snapshotFor('task-stale') });
+
+    service.forgetStaleTask(key);
+
+    expect(snapshots.take(key)).toBeUndefined();
+    expect(service.debugState('room-1').deliverySnapshots).toMatchObject({
+      evictions: 1,
+      size: 0,
+    });
+    service.stopTaskInbox();
+  });
+
+  test('a terminal TaskDeleted inbox event evicts the task snapshot', async () => {
+    const snapshots = createInMemoryTaskDeliverySnapshotStore();
+    const key = { chatroomId: 'room-1', role: 'builder', taskId: 'task-deleted' };
+    snapshots.put({ ...key, snapshot: snapshotFor('task-deleted') });
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      snapshots,
+      backend: {
+        mutation: vi.fn().mockResolvedValue({ processed: true, cleared: true }),
+        query: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              _id: 'event-deleted',
+              machineId: 'machine-1',
+              chatroomId: 'room-1',
+              taskId: 'task-deleted',
+              role: 'builder',
+              assignee: { type: 'permanent' },
+              eventType: WorkspaceTaskInboxEventType.TaskDeleted,
+              status: WorkspaceTaskInboxEventStatus.Pending,
+              createdAt: 1_000,
+              task: {
+                taskId: 'task-deleted',
+                chatroomId: 'room-1',
+                status: 'pending',
+                assignedTo: 'builder',
+                createdAt: 1_000,
+                updatedAt: 1_000,
+              },
+            },
+          ]),
+      },
+    } as never);
+
+    await service.startTaskInbox();
+
+    expect(snapshots.take(key)).toBeUndefined();
+    expect(service.debugState('room-1').deliverySnapshots).toMatchObject({
+      evictions: 1,
+      size: 0,
+    });
+    service.stopTaskInbox();
+  });
+
+  test('a completed task inbox update evicts the task snapshot', async () => {
+    const snapshots = createInMemoryTaskDeliverySnapshotStore();
+    const key = { chatroomId: 'room-1', role: 'builder', taskId: 'task-completed' };
+    snapshots.put({ ...key, snapshot: snapshotFor('task-completed') });
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      snapshots,
+      backend: {
+        mutation: vi.fn().mockResolvedValue({ processed: true, cleared: true }),
+        query: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              _id: 'event-completed',
+              machineId: 'machine-1',
+              chatroomId: 'room-1',
+              taskId: 'task-completed',
+              role: 'builder',
+              assignee: { type: 'permanent' },
+              eventType: WorkspaceTaskInboxEventType.TaskUpdated,
+              status: WorkspaceTaskInboxEventStatus.Pending,
+              createdAt: 1_000,
+              task: {
+                taskId: 'task-completed',
+                chatroomId: 'room-1',
+                status: 'completed',
+                assignedTo: 'builder',
+                createdAt: 1_000,
+                updatedAt: 1_000,
+              },
+            },
+          ]),
+      },
+    } as never);
+
+    await service.startTaskInbox();
+
+    expect(snapshots.take(key)).toBeUndefined();
+    service.stopTaskInbox();
   });
 });

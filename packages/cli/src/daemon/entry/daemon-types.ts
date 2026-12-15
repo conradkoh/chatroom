@@ -20,6 +20,7 @@ import type { AgentConfigRegistry } from '../services/chatroom-workspace-configu
 import type {
   AgentProcessManager,
   AgentProcessManagerService,
+  TaskDeliverySnapshotStore,
   TaskService,
 } from '../services/service-interfaces.js';
 import type { WorkspaceService } from '../services/workspace-service/index.js';
@@ -129,6 +130,8 @@ export interface DaemonSessionInit {
   agentProcessManager: AgentProcessManager;
   agentProcessManagerService: AgentProcessManagerService;
   taskService: TaskService;
+  /** Shared in-memory delivery snapshots staged by the CLI gateway. */
+  snapshots: TaskDeliverySnapshotStore;
   agentConfigRegistry: AgentConfigRegistry;
   agentLifecycleOutbox: AgentLifecycleOutboxRegistry;
   /** Sole owner of per-directory monitoring and workspace state sync. */

@@ -101,6 +101,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     const cliGateway = createCliGatewayService({
       backend: init.backend,
       port: localWebPort,
+      machineId: init.machineId,
+      snapshots: init.snapshots,
       taskService: init.taskService,
       resolveSenderAgent: (chatroomId, role) =>
         snapshotSenderAgent(init.agentProcessManager.getSlot(chatroomId, role)),

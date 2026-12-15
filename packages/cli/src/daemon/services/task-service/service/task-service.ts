@@ -7,6 +7,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import type { NativeDeliverySessionHandles } from './native-task-injector.js';
 import type { TaskDeliveryOperations } from './ports/task-delivery-operations.js';
+import type { TaskDeliverySnapshotStore } from './ports/task-delivery-snapshot.js';
 import {
   buildTaskServiceDebugState,
   type TaskServiceDebugState,
@@ -37,6 +38,8 @@ import {
   mapPendingTaskInboxRows,
   createConvexNativeTaskDeliveryGateway,
 } from '../infrastructure/adapters/convex-native-task-delivery-gateway.js';
+import { createStagedTaskDeliveryReader } from '../infrastructure/adapters/staged-task-delivery-reader.js';
+import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import {
   type TaskHandoffRepository,
   type TaskHandoffRecord,
@@ -175,11 +178,20 @@ export interface TaskServiceCompositionDependencies extends NativeDeliverySessio
   configurationService: AgentConfigRegistry;
   /** Durable latest-handoff repository owned by this task service. */
   handoffRepository: TaskHandoffRepository;
+  /** Shared in-memory delivery snapshots staged by the CLI gateway. */
+  snapshots?: TaskDeliverySnapshotStore | undefined;
 }
 
 export function createTaskService(deps: TaskServiceCompositionDependencies): TaskService {
   const gateway = createConvexNativeTaskDeliveryGateway(deps.backend);
   const handoffRepository = deps.handoffRepository;
+  const snapshots = deps.snapshots ?? createInMemoryTaskDeliverySnapshotStore();
+  const stagedReader = createStagedTaskDeliveryReader({
+    gateway,
+    snapshots,
+    sessionId: deps.sessionId,
+    machineId: deps.machineId,
+  });
 
   const taskInboxState = new TaskInboxState();
   const listeners = new Set<TaskServiceListener>();
@@ -434,6 +446,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     taskInboxState.remove(chatroomId, role, taskId, Date.now());
     pendingTaskReconciliationWatcher.clear(chatroomId, role, taskId);
     clearRedeliveryTrackingForTask(chatroomId, role, taskId);
+    snapshots.evict({ chatroomId, role, taskId });
   };
 
   /** Releases a single task back to `pending` via the backend, then patches
@@ -532,6 +545,11 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     ) {
       taskInboxState.remove(event.chatroomId, event.role, event.taskId, event.task.updatedAt);
       clearRedeliveryTrackingForTask(event.chatroomId, event.role, event.taskId);
+      snapshots.evict({
+        chatroomId: event.chatroomId,
+        role: event.role,
+        taskId: event.taskId,
+      });
       return 'handled';
     }
 
@@ -784,7 +802,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         ),
       ];
     },
-    debugState: (chatroomId) => buildTaskServiceDebugState({ taskInboxState, chatroomId }),
+    debugState: (chatroomId) =>
+      buildTaskServiceDebugState({
+        taskInboxState,
+        chatroomId,
+        snapshotStats: snapshots.stats(),
+      }),
     taskInboxState,
     recordHandoffOutcome: async ({
       chatroomId,
@@ -808,7 +831,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         handedOffAt: Date.now(),
       });
       const now = Date.now();
-      for (const taskId of taskIds) taskInboxState.remove(chatroomId, role, taskId, now);
+      for (const taskId of taskIds) {
+        taskInboxState.remove(chatroomId, role, taskId, now);
+        snapshots.evict({ chatroomId, role, taskId });
+      }
       if (nextTask) taskInboxState.upsert([nextTask]);
     },
     getLatestHandoff: (chatroomId, role) => handoffRepository.getLatest(chatroomId, role),
@@ -912,15 +938,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       return { released, skipped };
     },
     releaseTaskAfterTurnFailure: (args) => releaseTask(args),
-    loadAssignedTaskForAction: async ({ chatroomId, role, taskId }) => {
-      const task = await gateway.loadAssignedTaskForAction({
-        sessionId: deps.sessionId,
-        machineId: deps.machineId,
-        taskId,
-        role,
-      });
-      return task?.chatroomId === chatroomId ? task : null;
-    },
+    loadAssignedTaskForAction: ({ chatroomId, role, taskId }) =>
+      stagedReader.loadAssignedTaskForAction({ chatroomId, role, taskId }),
     handleAgentTurnProgress: async ({ chatroomId, role, taskId }) => {
       const task = taskInboxState.getForRole(chatroomId, role, taskId);
       if (!task) return;

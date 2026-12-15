@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { createCliGatewayService, snapshotSenderAgent } from './index.js';
 import type { AssignedTask, AssignedTaskWithContent } from '../../domain/entities/assigned-task.js';
+import { createInMemoryTaskDeliverySnapshotStore } from '../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 
 type ResolveSenderAgent = Parameters<typeof createCliGatewayService>[0]['resolveSenderAgent'];
 
@@ -29,7 +30,10 @@ const nextTask: AssignedTaskWithContent = {
 function createService(
   result: Record<string, unknown>,
   events: string[],
-  overrides: { resolveSenderAgent?: ResolveSenderAgent } = {}
+  overrides: {
+    resolveSenderAgent?: ResolveSenderAgent;
+    snapshots?: ReturnType<typeof createInMemoryTaskDeliverySnapshotStore>;
+  } = {}
 ) {
   const listTasksForRole = vi.fn((): readonly AssignedTask[] => [inProgressTask]);
   const mutation = vi.fn(async (_endpoint: unknown, _args: unknown) => {
@@ -44,9 +48,12 @@ function createService(
     events.push('task-service');
   });
   const logs: string[] = [];
+  const snapshots = overrides.snapshots ?? createInMemoryTaskDeliverySnapshotStore();
   const service = createCliGatewayService({
     backend: { mutation } as never,
     port: 18765,
+    machineId: 'machine-1',
+    snapshots,
     taskService: { loadAssignedTaskForAction, recordHandoffOutcome, listTasksForRole },
     resolveSenderAgent: overrides.resolveSenderAgent ?? (() => undefined),
     log: (line) => logs.push(line),
@@ -58,6 +65,7 @@ function createService(
     recordHandoffOutcome,
     listTasksForRole,
     logs,
+    snapshots,
   };
 }
 
@@ -153,6 +161,8 @@ describe('CLI gateway service', () => {
         mutation: vi.fn(async () => ({ success: true, newTaskId: 'task-next' })),
       } as never,
       port: 18765,
+      machineId: 'machine-1',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         loadAssignedTaskForAction: vi.fn(async () => {
           events.push('load');
@@ -185,6 +195,8 @@ describe('CLI gateway service', () => {
     const service = createCliGatewayService({
       backend: { mutation: vi.fn(async () => ({ success: true, newTaskId: null })) } as never,
       port: 18765,
+      machineId: 'machine-1',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => [inProgressTask]),
         loadAssignedTaskForAction: vi.fn(),
@@ -218,6 +230,8 @@ describe('CLI gateway service', () => {
     const service = createCliGatewayService({
       backend: { mutation: vi.fn(async () => ({ success: true, newTaskId: null })) } as never,
       port: 18765,
+      machineId: 'machine-1',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => [inProgressTask]),
         loadAssignedTaskForAction: vi.fn(),
@@ -244,6 +258,8 @@ describe('CLI gateway service', () => {
     const service = createCliGatewayService({
       backend: { mutation: vi.fn(async () => Promise.reject(error)) } as never,
       port: 18765,
+      machineId: 'machine-1',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(),
@@ -330,6 +346,8 @@ describe('sender agent snapshot', () => {
     const service = createCliGatewayService({
       backend: { mutation } as never,
       port: 18765,
+      machineId: 'machine-1',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
@@ -362,6 +380,8 @@ describe('sender agent snapshot', () => {
     const service = createCliGatewayService({
       backend: { mutation } as never,
       port: 18765,
+      machineId: 'machine-1',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
@@ -394,6 +414,8 @@ describe('sender agent snapshot', () => {
     const service = createCliGatewayService({
       backend: { mutation } as never,
       port: 18765,
+      machineId: 'machine-1',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
@@ -415,6 +437,8 @@ describe('sender agent snapshot', () => {
     const service = createCliGatewayService({
       backend: { mutation } as never,
       port: 18765,
+      machineId: 'machine-1',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
@@ -470,5 +494,255 @@ describe('snapshotSenderAgent', () => {
   test('returns undefined when the slot has no harness (idle or never started)', () => {
     expect(snapshotSenderAgent({ harness: undefined, model: 'm' })).toBeUndefined();
     expect(snapshotSenderAgent(undefined)).toBeUndefined();
+  });
+});
+
+describe('target delivery snapshot staging', () => {
+  function targetDeliveryTask(overrides: Record<string, unknown> = {}) {
+    return {
+      taskId: 'task-next',
+      chatroomId: 'room-1',
+      status: 'pending',
+      assignedTo: 'builder',
+      updatedAt: 2,
+      createdAt: 1,
+      agentConfig: { role: 'builder', machineId: 'machine-1' },
+      taskContent: 'next task',
+      ...overrides,
+    };
+  }
+
+  function targetDelivery(
+    taskOverrides: Record<string, unknown> = {},
+    promptOverrides: Record<string, unknown> = {}
+  ) {
+    return {
+      task: targetDeliveryTask(taskOverrides),
+      prompt: {
+        fullCliOutput: 'STAGED PROMPT',
+        promptRecord: { messageId: 'msg-1' },
+        ...promptOverrides,
+      },
+    };
+  }
+
+  test('sends includeTargetDelivery on the first backend call', async () => {
+    const events: string[] = [];
+    const { service, mutation } = createService({ success: true, newTaskId: null }, events);
+
+    await service.handoff({ ...args, targetRole: 'user' });
+
+    expect(mutation.mock.calls[0]?.[1]).toMatchObject({
+      targetRole: 'user',
+      includeTargetDelivery: true,
+    });
+  });
+
+  test('stages a validated targetDelivery and skips loadAssignedTaskForAction', async () => {
+    const events: string[] = [];
+    const { service, mutation, loadAssignedTaskForAction, recordHandoffOutcome, snapshots } =
+      createService(
+        {
+          success: true,
+          newTaskId: 'task-next',
+          targetDelivery: targetDelivery(),
+        },
+        events
+      );
+
+    await expect(service.handoff(args)).resolves.toMatchObject({ success: true });
+
+    expect(events).toEqual(['backend', 'task-service']);
+    expect(loadAssignedTaskForAction).not.toHaveBeenCalled();
+    expect(recordHandoffOutcome).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatroomId: 'room-1',
+        role: 'planner',
+        targetRole: 'builder',
+        taskIds: ['task-before'],
+        nextTask: expect.objectContaining({
+          taskId: 'task-next',
+          taskContent: 'next task',
+          agentConfig: { role: 'builder', machineId: 'machine-1' },
+        }),
+      })
+    );
+    expect(
+      snapshots.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-next' })?.prompt
+    ).toEqual({
+      fullCliOutput: 'STAGED PROMPT',
+      promptRecord: { messageId: 'msg-1' },
+    });
+    expect(mutation.mock.calls[0]?.[1]).toMatchObject({ includeTargetDelivery: true });
+  });
+
+  test('falls back to the existing query when targetDelivery is absent', async () => {
+    const events: string[] = [];
+    const { service, loadAssignedTaskForAction, recordHandoffOutcome, snapshots } = createService(
+      { success: true, newTaskId: 'task-next' },
+      events
+    );
+
+    await service.handoff(args);
+
+    expect(events).toEqual(['backend', 'load', 'task-service']);
+    expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-next',
+    });
+    expect(recordHandoffOutcome).toHaveBeenCalledWith(expect.objectContaining({ nextTask }));
+    expect(
+      snapshots.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-next' })
+    ).toBeUndefined();
+  });
+
+  test.each([
+    [
+      'foreign machine',
+      { task: targetDeliveryTask({ agentConfig: { role: 'builder', machineId: 'machine-2' } }) },
+    ],
+    ['wrong chatroom', { task: targetDeliveryTask({ chatroomId: 'room-2' }) }],
+    [
+      'wrong role',
+      { task: targetDeliveryTask({ agentConfig: { role: 'reviewer', machineId: 'machine-1' } }) },
+    ],
+    ['wrong assigned role', { task: targetDeliveryTask({ assignedTo: 'reviewer' }) }],
+    ['terminal status', { task: targetDeliveryTask({ status: 'completed' }) }],
+    ['invalid prompt shape', { prompt: { fullCliOutput: 123 } }],
+    ['missing prompt', { prompt: undefined }],
+    ['malformed payload', 'not-an-object'],
+  ])('ignores an invalid payload: %s', async (_label, override) => {
+    const events: string[] = [];
+    const payload =
+      typeof override === 'string'
+        ? override
+        : {
+            ...targetDelivery(),
+            ...override,
+          };
+    const { service, loadAssignedTaskForAction, snapshots } = createService(
+      { success: true, newTaskId: 'task-next', targetDelivery: payload },
+      events
+    );
+
+    await service.handoff(args);
+
+    expect(events).toEqual(['backend', 'load', 'task-service']);
+    expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-next',
+    });
+    expect(
+      snapshots.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-next' })
+    ).toBeUndefined();
+  });
+
+  test('ignores a payload for a different task than result.newTaskId', async () => {
+    const events: string[] = [];
+    const { service, loadAssignedTaskForAction } = createService(
+      {
+        success: true,
+        newTaskId: 'task-other',
+        targetDelivery: targetDelivery({ taskId: 'task-next' }),
+      },
+      events
+    );
+
+    await service.handoff(args);
+
+    expect(events).toEqual(['backend', 'load', 'task-service']);
+    expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-other',
+    });
+  });
+
+  test('retries without includeTargetDelivery when an older backend rejects the flag', async () => {
+    const rejection =
+      'ArgumentValidationError: Object contains extra field `includeTargetDelivery` that is not in the validator.';
+    const mutation = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(rejection))
+      .mockResolvedValueOnce({ success: true, newTaskId: 'task-next' });
+    const logs: string[] = [];
+    const loadAssignedTaskForAction = vi.fn(async () => nextTask);
+    const service = createCliGatewayService({
+      backend: { mutation } as never,
+      port: 18765,
+      machineId: 'machine-1',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
+      taskService: {
+        loadAssignedTaskForAction,
+        recordHandoffOutcome: vi.fn(async () => undefined),
+      },
+      resolveSenderAgent: () => ({ harness: 'claude-sdk', model: 'm' }),
+      log: (line) => logs.push(line),
+    });
+
+    await expect(service.handoff(args)).resolves.toMatchObject({ success: true });
+
+    expect(mutation).toHaveBeenCalledTimes(2);
+    expect(mutation.mock.calls[0]?.[1]).toMatchObject({
+      includeTargetDelivery: true,
+      senderAgent: { harness: 'claude-sdk', model: 'm' },
+    });
+    expect(mutation.mock.calls[1]?.[1]).toMatchObject({
+      senderAgent: { harness: 'claude-sdk', model: 'm' },
+    });
+    expect(mutation.mock.calls[1]?.[1]).not.toHaveProperty('includeTargetDelivery');
+    expect(loadAssignedTaskForAction).toHaveBeenCalledOnce();
+    expect(logs).toContain(
+      `[CliGateway:target-delivery fallback chatroom=room-1 role=planner error=${rejection}]`
+    );
+  });
+
+  test('preserves senderAgent retry and drops both unknown fields when an older backend rejects both', async () => {
+    const mutation = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          'ArgumentValidationError: Object contains extra field `includeTargetDelivery` that is not in the validator.'
+        )
+      )
+      .mockRejectedValueOnce(
+        new Error(
+          'ArgumentValidationError: Object contains extra field `senderAgent` that is not in the validator.'
+        )
+      )
+      .mockResolvedValueOnce({ success: true, newTaskId: null });
+    const logs: string[] = [];
+    const service = createCliGatewayService({
+      backend: { mutation } as never,
+      port: 18765,
+      machineId: 'machine-1',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
+      taskService: {
+        loadAssignedTaskForAction: vi.fn(),
+        recordHandoffOutcome: vi.fn(async () => undefined),
+      },
+      resolveSenderAgent: () => ({ harness: 'claude-sdk', model: 'm' }),
+      log: (line) => logs.push(line),
+    });
+
+    await expect(service.handoff({ ...args, targetRole: 'user' })).resolves.toMatchObject({
+      success: true,
+    });
+
+    expect(mutation).toHaveBeenCalledTimes(3);
+    expect(mutation.mock.calls[0]?.[1]).toMatchObject({
+      includeTargetDelivery: true,
+      senderAgent: { harness: 'claude-sdk', model: 'm' },
+    });
+    expect(mutation.mock.calls[1]?.[1]).toMatchObject({
+      senderAgent: { harness: 'claude-sdk', model: 'm' },
+    });
+    expect(mutation.mock.calls[1]?.[1]).not.toHaveProperty('includeTargetDelivery');
+    expect(mutation.mock.calls[2]?.[1]).not.toHaveProperty('includeTargetDelivery');
+    expect(mutation.mock.calls[2]?.[1]).not.toHaveProperty('senderAgent');
+    expect(logs.some((line) => line.includes('target-delivery fallback'))).toBe(true);
+    expect(logs.some((line) => line.includes('sender-agent fallback'))).toBe(true);
   });
 });

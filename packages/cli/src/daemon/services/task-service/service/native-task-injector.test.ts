@@ -24,6 +24,8 @@ import {
 } from '../../agent-process-service/index.js';
 import { createConvexNativeTaskDeliveryGateway } from '../infrastructure/adapters/convex-native-task-delivery-gateway.js';
 import { createDaemonAuditPort } from '../infrastructure/adapters/daemon-audit-port.js';
+import { createStagedTaskDeliveryReader } from '../infrastructure/adapters/staged-task-delivery-reader.js';
+import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 
 const HARNESS_SESSION_ID = 'sess_1';
 
@@ -676,5 +678,135 @@ describe('prompt capture across the daemon boundary', () => {
       systemKey,
     });
     expect(deliveryWrites[0].text).toBe(harness.capturedPrompt);
+  });
+});
+
+describe('staged delivery prompt', () => {
+  function stagedDeps(store: ReturnType<typeof createInMemoryTaskDeliverySnapshotStore>) {
+    const deps = createDeps();
+    deps.deliveryReader = createStagedTaskDeliveryReader({
+      gateway: deps.taskGateway,
+      snapshots: store,
+      sessionId: deps.sessionId,
+      machineId: deps.machineId,
+    });
+    return deps;
+  }
+
+  function stage(
+    store: ReturnType<typeof createInMemoryTaskDeliverySnapshotStore>,
+    task: AssignedTaskWithContent,
+    overrides: Record<string, unknown> = {}
+  ) {
+    store.put({
+      chatroomId: task.chatroomId,
+      role: task.agentConfig.role,
+      taskId: task.taskId,
+      snapshot: {
+        task: { ...task, ...overrides } as AssignedTaskWithContent,
+        prompt: {
+          fullCliOutput: 'STAGED OUTPUT',
+          promptRecord: { messageId: 'msg_staged' },
+        },
+        stagedAt: Date.now(),
+      },
+    });
+  }
+
+  test('uses the staged prompt without a Convex prompt query and keeps claim/receipt/observation order', async () => {
+    const store = createInMemoryTaskDeliverySnapshotStore();
+    const task = makeTask();
+    stage(store, task);
+    const deps = stagedDeps(store);
+    const order: string[] = [];
+    (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation(async (fn: unknown) => {
+      const name = getFunctionName(fn as never);
+      if (name === 'tasks:claimTask') order.push('claim');
+      else if (name === 'taskDeliveryReceipts:record') order.push('receipt');
+      else if (name === 'promptRecords:writeDeliveredPrompt') order.push('observation');
+      return undefined;
+    });
+    (deps.agentMgr.resumeTurnForSlot as ReturnType<typeof vi.fn>).mockImplementation(
+      async (args: { prompt: string; onAcceptedDelivery?: (o: unknown) => void }) => {
+        order.push('resume');
+        args.onAcceptedDelivery?.({ text: args.prompt, observedAt: 777 });
+      }
+    );
+
+    await Effect.runPromise(runNativeInjectionEffect(task, HARNESS_SESSION_ID, deps));
+
+    const queryNames = (deps.backend.query as ReturnType<typeof vi.fn>).mock.calls.map(([fn]) =>
+      getFunctionName(fn as never)
+    );
+    expect(queryNames).not.toContain('messages:getTaskDeliveryPrompt');
+    const resumeArgs = (deps.agentMgr.resumeTurnForSlot as ReturnType<typeof vi.fn>).mock
+      .calls[0][0] as { prompt: string };
+    expect(resumeArgs.prompt).toContain('STAGED OUTPUT');
+    expect(promptWriteCalls(deps)).toHaveLength(1);
+    expect(promptWriteCalls(deps)[0]).toMatchObject({ messageId: 'msg_staged' });
+    expect(order).toEqual(['claim', 'receipt', 'resume', 'observation']);
+    expect(store.stats()).toMatchObject({ hits: 1, misses: 0, evictions: 1, size: 0 });
+    expect(
+      store.take({ chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId })
+    ).toBeUndefined();
+  });
+
+  test('falls back to the Convex prompt query when no snapshot is staged', async () => {
+    const store = createInMemoryTaskDeliverySnapshotStore();
+    const deps = stagedDeps(store);
+
+    await Effect.runPromise(runNativeInjectionEffect(makeTask(), HARNESS_SESSION_ID, deps));
+
+    const queryNames = (deps.backend.query as ReturnType<typeof vi.fn>).mock.calls.map(([fn]) =>
+      getFunctionName(fn as never)
+    );
+    expect(queryNames).toContain('messages:getTaskDeliveryPrompt');
+    const resumeArgs = (deps.agentMgr.resumeTurnForSlot as ReturnType<typeof vi.fn>).mock
+      .calls[0][0] as { prompt: string };
+    expect(resumeArgs.prompt).toContain('DELIVERY OUTPUT');
+    expect(store.stats()).toMatchObject({ hits: 0, misses: 1, size: 0 });
+  });
+
+  test.each([
+    ['foreign machine', { agentConfig: { role: 'builder', machineId: 'machine_other' } }],
+    ['terminal status', { status: 'completed' }],
+  ])('ignores a stale or foreign snapshot: %s', async (_label, overrides) => {
+    const store = createInMemoryTaskDeliverySnapshotStore();
+    const task = makeTask();
+    stage(store, task, overrides);
+    const deps = stagedDeps(store);
+
+    await Effect.runPromise(runNativeInjectionEffect(task, HARNESS_SESSION_ID, deps));
+
+    const queryNames = (deps.backend.query as ReturnType<typeof vi.fn>).mock.calls.map(([fn]) =>
+      getFunctionName(fn as never)
+    );
+    expect(queryNames).toContain('messages:getTaskDeliveryPrompt');
+    const resumeArgs = (deps.agentMgr.resumeTurnForSlot as ReturnType<typeof vi.fn>).mock
+      .calls[0][0] as { prompt: string };
+    expect(resumeArgs.prompt).toContain('DELIVERY OUTPUT');
+    expect(store.stats().evictions).toBeGreaterThanOrEqual(1);
+    expect(
+      store.take({ chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId })
+    ).toBeUndefined();
+  });
+
+  test('evicts the snapshot after a failed injection', async () => {
+    const store = createInMemoryTaskDeliverySnapshotStore();
+    const task = makeTask();
+    stage(store, task);
+    const deps = stagedDeps(store);
+    deps.agentMgr = createAgentMgrMocks({
+      resumeTurnForSlot: vi.fn().mockRejectedValue(new Error('resume failed')),
+    });
+
+    await expect(
+      Effect.runPromise(runNativeInjectionEffect(task, HARNESS_SESSION_ID, deps))
+    ).rejects.toThrow('resume failed');
+
+    expect(store.stats()).toMatchObject({ evictions: 1, size: 0 });
+    expect(
+      store.take({ chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId })
+    ).toBeUndefined();
   });
 });

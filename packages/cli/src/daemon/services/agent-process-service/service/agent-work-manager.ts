@@ -50,6 +50,8 @@ import type {
 } from '../../task-service/index.js';
 import { createConvexNativeTaskDeliveryGateway } from '../../task-service/infrastructure/adapters/convex-native-task-delivery-gateway.js';
 import { createDaemonAuditPort } from '../../task-service/infrastructure/adapters/daemon-audit-port.js';
+import { createStagedTaskDeliveryReader } from '../../task-service/infrastructure/adapters/staged-task-delivery-reader.js';
+import { createInMemoryTaskDeliverySnapshotStore } from '../../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { getRoleDeliveryState } from '../../task-service/service/native-delivery/role-delivery-state.js';
 import {
   processTasksUpdate,
@@ -58,6 +60,7 @@ import {
 import type { TaskDeliveryService } from '../../task-service/service/native-delivery/task-delivery-service.js';
 import { NativeTaskDeliveryQueue } from '../../task-service/service/native-task-delivery-queue.js';
 import { runNativeInjectionEffect } from '../../task-service/service/native-task-injector.js';
+import type { TaskDeliverySnapshotStore } from '../../task-service/service/ports/task-delivery-snapshot.js';
 
 /** Upper bound for the wait between respawn start retries. Retries are unbounded; the interval is capped here. */
 const RESPAWN_RETRY_MAX_INTERVAL_MS = 10 * 60_000;
@@ -145,6 +148,8 @@ export interface AgentWorkManagerDependencies {
   readonly agentTaskState: AgentTaskStateService;
   readonly lifecycleOutbox: { enqueue: (fact: AgentLifecycleFact) => Promise<unknown> };
   readonly taskService: AgentWorkManagerTaskService;
+  /** Shared in-memory delivery snapshots staged by the CLI gateway. */
+  readonly snapshots?: TaskDeliverySnapshotStore | undefined;
 }
 
 type RoleRecoveryGate = {
@@ -214,6 +219,13 @@ export class AgentWorkManager {
 
   constructor(private readonly deps: AgentWorkManagerDependencies) {
     const gateway = createConvexNativeTaskDeliveryGateway(deps.sessionDeps.backend);
+    const snapshots = deps.snapshots ?? createInMemoryTaskDeliverySnapshotStore();
+    const deliveryReader = createStagedTaskDeliveryReader({
+      gateway,
+      snapshots,
+      sessionId: deps.sessionDeps.sessionId ?? '',
+      machineId: deps.machineId,
+    });
     const audit = createDaemonAuditPort(deps.sessionDeps.logEvent ?? (async () => undefined));
     this.nativeTaskDeliveryQueue = new NativeTaskDeliveryQueue(async (entry) => {
       await Effect.runPromise(
@@ -228,6 +240,7 @@ export class AgentWorkManager {
             isStopRequested: (chatroomId, role) => deps.agentMgr.isStopRequested(chatroomId, role),
           },
           taskGateway: gateway,
+          deliveryReader,
           audit,
           runSerializedForAgent: deps.runSerializedForAgent,
           lifecycleOutbox: deps.lifecycleOutbox,

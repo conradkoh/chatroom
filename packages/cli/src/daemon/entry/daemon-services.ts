@@ -39,7 +39,11 @@ import type {
   StopOpts,
 } from '../services/agent-process-service/index.js';
 import type { AgentConfigRegistry } from '../services/chatroom-workspace-configuration-service/index.js';
-import type { AgentProcessManagerService, TaskService } from '../services/service-interfaces.js';
+import type {
+  AgentProcessManagerService,
+  TaskDeliverySnapshotStore,
+  TaskService,
+} from '../services/service-interfaces.js';
 import type { WorkspaceService } from '../services/workspace-service/index.js';
 
 export type { TaskService } from '../services/service-interfaces.js';
@@ -258,6 +262,8 @@ export interface DaemonSessionServiceShape {
   config: MachineConfig | null;
   /** Constructed once by the daemon composition root. */
   taskService: TaskService;
+  /** Shared in-memory delivery snapshots staged by the CLI gateway. */
+  snapshots?: TaskDeliverySnapshotStore | undefined;
   /** Daemon-local agent config read model fed by the agent config inbox. */
   agentConfigRegistry: AgentConfigRegistry;
   /** Sole owner of per-directory monitoring and workspace state sync. */

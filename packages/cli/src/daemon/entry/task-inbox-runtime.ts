@@ -56,6 +56,7 @@ export const startTaskInboxEffect = (
       agentTaskState,
       lifecycleOutbox,
       taskService: session.taskService,
+      snapshots: session.snapshots,
     });
     yield* Effect.tryPromise(() => session.taskService.startTaskInbox(wsClient)).pipe(
       Effect.catch((error) => {

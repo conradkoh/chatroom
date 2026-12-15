@@ -11,6 +11,7 @@
  * are reported separately, keyed by table name.
  */
 
+import type { TaskDeliverySnapshotStats } from './ports/task-delivery-snapshot.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import type { TaskInboxStateReader } from '../../../infrastructure/inbox/task-inbox-state.js';
 
@@ -22,16 +23,20 @@ export interface TaskServiceDebugState {
    * missing this task" from "inbox never received anything".
    */
   readonly knownTaskCount: number;
+  /** In-memory delivery snapshot cache counters for fast-path rollout checks. */
+  readonly deliverySnapshots?: TaskDeliverySnapshotStats | undefined;
 }
 
 /** Pure projection of an already-loaded read model. */
 export function buildTaskServiceDebugState(input: {
   taskInboxState: TaskInboxStateReader;
   chatroomId: string;
+  snapshotStats?: TaskDeliverySnapshotStats | undefined;
 }): TaskServiceDebugState {
   const allTasks = input.taskInboxState.listAll();
   return {
     tasks: allTasks.filter((task) => task.chatroomId === input.chatroomId),
     knownTaskCount: allTasks.length,
+    ...(input.snapshotStats !== undefined ? { deliverySnapshots: input.snapshotStats } : {}),
   };
 }
