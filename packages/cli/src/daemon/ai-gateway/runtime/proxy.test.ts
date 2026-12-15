@@ -107,6 +107,19 @@ function jsonBody(buffer: Buffer): Record<string, unknown> {
   return JSON.parse(buffer.toString('utf8')) as Record<string, unknown>;
 }
 
+type TrafficPushEvent = Extract<AIGatewayPushEvent, { name: 'aiGateway.traffic' }>;
+
+function trafficPushes(events: AIGatewayPushEvent[]): TrafficPushEvent[] {
+  return events.filter((event): event is TrafficPushEvent => event.name === 'aiGateway.traffic');
+}
+
+const EMPTY_TRAFFIC_SUMMARY = {
+  total: 0,
+  firstAttemptSuccess: 0,
+  failoverSuccess: 0,
+  failed: 0,
+};
+
 interface SetupResult {
   fixture: FixtureServer;
   runtime: AIGatewayRuntime;
@@ -175,7 +188,7 @@ afterEach(async () => {
 
 describe('AI Gateway proxy', () => {
   it('returns 503 gateway_disabled with zero upstream requests and no traffic while disabled', async () => {
-    const { runtime, fixture, port } = await setup((_req, res) => {
+    const { runtime, fixture, port, events } = await setup((_req, res) => {
       res.writeHead(200);
       res.end('ok');
     });
@@ -212,6 +225,144 @@ describe('AI Gateway proxy', () => {
     expect(getResult).toBe(503);
     expect(fixture.requests).toHaveLength(0);
     expect(runtime.getSnapshot().failoverEvents).toEqual([]);
+    expect(runtime.getSnapshot().traffic).toEqual({
+      summary: EMPTY_TRAFFIC_SUMMARY,
+      recent: [],
+    });
+    expect(trafficPushes(events)).toEqual([]);
+  });
+
+  it('records metadata-only traffic for a successful request and emits one push', async () => {
+    const { runtime, fixture, port, logs, events } = await setup((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"answer":"secret-response-body"}');
+    });
+    const rawKey = 'key-success-secret-1234';
+    const prompt = 'distinct prompt secret value 42';
+    const rawSession = 'raw-session-id-abc';
+    const callerHeader = 'Bearer caller-secret-header';
+    const connection = await runtime.createConnection({ label: 'Primary', apiKey: rawKey });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [connection.id],
+    });
+
+    const response = await postProxy(port, '/v1/chat/completions', {
+      headers: {
+        'x-opencode-session': rawSession,
+        authorization: callerHeader,
+      },
+      body: JSON.stringify({
+        model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+        messages: [{ role: 'user', content: prompt }],
+      }),
+    });
+    expect(response.status).toBe(200);
+    expect(fixture.requests).toHaveLength(1);
+
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.traffic.summary).toEqual({
+      total: 1,
+      firstAttemptSuccess: 1,
+      failoverSuccess: 0,
+      failed: 0,
+    });
+    expect(snapshot.traffic.recent).toHaveLength(1);
+    const entry = snapshot.traffic.recent[0]!;
+    expect(entry).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      sessionKey: createHash('sha256').update(rawSession).digest('hex'),
+      outcome: 'success',
+      attempts: [{ connectionId: connection.id, label: 'Primary', status: 200 }],
+      httpStatus: 200,
+    });
+    expect(entry.id).toEqual(expect.any(String));
+    expect(entry.at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(entry.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(entry).not.toHaveProperty('failureKind');
+
+    const pushes = trafficPushes(events);
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]?.data).toEqual({ summary: snapshot.traffic.summary, entry });
+
+    const serialized = JSON.stringify({ snapshot, events: pushes });
+    for (const secret of [rawKey, prompt, rawSession, 'secret-response-body', callerHeader]) {
+      expect(serialized).not.toContain(secret);
+    }
+    const combinedLogs = logs.join('\n');
+    for (const forbidden of [rawKey, prompt, rawSession, 'secret-response-body']) {
+      expect(combinedLogs).not.toContain(forbidden);
+    }
+  });
+
+  it('records failover_success with attempted connections in order', async () => {
+    const { runtime, port } = await setup((req, res) => {
+      if (req.headers.authorization === 'Bearer key-A-traffic-failover') {
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end('{"error":{"type":"rate_limit_error"}}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-traffic-failover' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-traffic-failover' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const response = await postProxy(port, '/v1/chat/completions', {
+      headers: { 'x-opencode-session': 'session-failover-traffic' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(response.status).toBe(200);
+
+    const traffic = runtime.getSnapshot().traffic;
+    expect(traffic.summary).toEqual({
+      total: 1,
+      firstAttemptSuccess: 0,
+      failoverSuccess: 1,
+      failed: 0,
+    });
+    const entry = traffic.recent[0]!;
+    expect(entry).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      sessionKey: createHash('sha256').update('session-failover-traffic').digest('hex'),
+      outcome: 'failover_success',
+      attempts: [
+        { connectionId: a.id, label: 'A', kind: 'rate_limit', status: 429 },
+        { connectionId: b.id, label: 'B', status: 200 },
+      ],
+      httpStatus: 200,
+    });
+    expect(entry).not.toHaveProperty('failureKind');
+  });
+
+  it('records the newest 100 valid requests and keeps counting beyond the bound', async () => {
+    const { runtime, port } = await setup((_req, res) => {
+      res.writeHead(200);
+      res.end('ok');
+    });
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-cap-1111' });
+
+    for (let index = 0; index < 101; index += 1) {
+      const response = await postProxy(port, '/v1/chat/completions', {
+        body: JSON.stringify({ model: `model-${index}` }),
+      });
+      expect(response.status).toBe(400);
+    }
+
+    const traffic = runtime.getSnapshot().traffic;
+    expect(traffic.summary).toEqual({
+      total: 101,
+      firstAttemptSuccess: 0,
+      failoverSuccess: 0,
+      failed: 101,
+    });
+    expect(traffic.recent).toHaveLength(100);
+    expect(traffic.recent[0]?.model).toBe('model-100');
+    expect(traffic.recent.at(-1)?.model).toBe('model-1');
   });
 
   it('accepts requests without a gateway token and strips a stale token header before upstream', async () => {
@@ -291,6 +442,10 @@ describe('AI Gateway proxy', () => {
     expect(traversal.status).toBe(404);
     expect(jsonBody(traversal.body)).toEqual({ error: 'not_found' });
     expect(fixture.requests).toHaveLength(0);
+    expect(runtime.getSnapshot().traffic).toEqual({
+      summary: EMPTY_TRAFFIC_SUMMARY,
+      recent: [],
+    });
   });
 
   it('pins a session, fails over on 429, stays on the new connection, and applies precedence edits to new sessions only', async () => {
@@ -581,6 +736,19 @@ describe('AI Gateway proxy', () => {
     });
     expect(fixture.requests).toHaveLength(0);
 
+    const unconfiguredTraffic = runtime.getSnapshot().traffic;
+    expect(unconfiguredTraffic.summary).toEqual({
+      total: 3,
+      firstAttemptSuccess: 0,
+      failoverSuccess: 0,
+      failed: 3,
+    });
+    expect(unconfiguredTraffic.recent).toHaveLength(3);
+    for (const entry of unconfiguredTraffic.recent) {
+      expect(entry).toMatchObject({ outcome: 'unconfigured', attempts: [], httpStatus: 400 });
+      expect(entry).not.toHaveProperty('failureKind');
+    }
+
     await runtime.setConnectionEnabled({ id: connection.id, enabled: true });
     const configured = await postProxy(port, '/v1/chat/completions', {
       headers: { authorization: 'Bearer caller-key' },
@@ -593,6 +761,20 @@ describe('AI Gateway proxy', () => {
     expect(jsonBody(configured.body)).toEqual({ configured: true });
     expect(fixture.requests).toHaveLength(1);
     expect(fixture.requests[0]?.headers.authorization).toBe('Bearer key-primary-unconfigured');
+
+    const configuredTraffic = runtime.getSnapshot().traffic;
+    expect(configuredTraffic.summary).toEqual({
+      total: 4,
+      firstAttemptSuccess: 1,
+      failoverSuccess: 0,
+      failed: 3,
+    });
+    expect(configuredTraffic.recent[0]).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      outcome: 'success',
+      attempts: [{ connectionId: connection.id, label: 'Primary', status: 200 }],
+      httpStatus: 200,
+    });
   });
 
   it('rejects opencode-go and other provider-prefixed wire model ids with 400 gateway_provider_mismatch and zero upstream requests', async () => {
@@ -623,6 +805,10 @@ describe('AI Gateway proxy', () => {
       expect(jsonBody(response.body)).toEqual(expected);
     }
     expect(fixture.requests).toHaveLength(0);
+    expect(runtime.getSnapshot().traffic).toEqual({
+      summary: EMPTY_TRAFFIC_SUMMARY,
+      recent: [],
+    });
   });
 
   it('passes non-connection client errors through without failover, health changes, or pin movement', async () => {
@@ -661,6 +847,21 @@ describe('AI Gateway proxy', () => {
       { connectionId: a.id, health: 'ready' },
       { connectionId: b.id, health: 'ready' },
     ]);
+    const traffic = runtime.getSnapshot().traffic;
+    expect(traffic.summary).toEqual({
+      total: 1,
+      firstAttemptSuccess: 0,
+      failoverSuccess: 0,
+      failed: 1,
+    });
+    expect(traffic.recent[0]).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      sessionKey: createHash('sha256').update('session-client-error').digest('hex'),
+      outcome: 'client_error',
+      attempts: [{ connectionId: a.id, label: 'A', status: 400 }],
+      httpStatus: 400,
+    });
+    expect(traffic.recent[0]).not.toHaveProperty('failureKind');
   });
 
   it('honors retry-after cooldown hints and skips cooling connections for later requests', async () => {
@@ -817,6 +1018,25 @@ describe('AI Gateway proxy', () => {
     expect(serialized).not.toContain('secret-body');
     expect(fixture.requests).toHaveLength(2);
 
+    const firstTraffic = runtime.getSnapshot().traffic;
+    expect(firstTraffic.summary).toEqual({
+      total: 1,
+      firstAttemptSuccess: 0,
+      failoverSuccess: 0,
+      failed: 1,
+    });
+    expect(firstTraffic.recent[0]).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      sessionKey: createHash('sha256').update('session-fail').digest('hex'),
+      outcome: 'all_failed',
+      attempts: [
+        { connectionId: a.id, label: 'A', kind: 'rate_limit', status: 429 },
+        { connectionId: b.id, label: 'B', kind: 'overload', status: 500 },
+      ],
+      failureKind: 'overload',
+      httpStatus: 503,
+    });
+
     // A second request skips cooling A, retries only B, and reports A's cooldown state.
     const second = await postProxy(port, '/v1/chat/completions', {
       headers: { 'x-opencode-session': 'session-fail-2' },
@@ -830,6 +1050,22 @@ describe('AI Gateway proxy', () => {
     expect(secondBody.error.message).toContain('B: overload');
     expect(fixture.requests).toHaveLength(3);
     expect(fixture.requests[2]?.headers.authorization).toBe('Bearer key-B-allfail');
+
+    const secondTraffic = runtime.getSnapshot().traffic;
+    expect(secondTraffic.summary).toEqual({
+      total: 2,
+      firstAttemptSuccess: 0,
+      failoverSuccess: 0,
+      failed: 2,
+    });
+    expect(secondTraffic.recent).toHaveLength(2);
+    expect(secondTraffic.recent[0]).toMatchObject({
+      outcome: 'all_failed',
+      attempts: [{ connectionId: b.id, label: 'B', kind: 'overload', status: 500 }],
+      failureKind: 'overload',
+      httpStatus: 503,
+    });
+    expect(secondTraffic.recent[1]?.id).toBe(firstTraffic.recent[0]?.id);
 
     const combinedLogs = logs.join('\n');
     for (const forbidden of ['key-A-allfail', 'key-B-allfail', 'secret-body', 'session-fail']) {
@@ -908,6 +1144,10 @@ describe('AI Gateway proxy', () => {
     });
     expect(result).toBe(413);
     expect(fixture.requests).toHaveLength(0);
+    expect(runtime.getSnapshot().traffic).toEqual({
+      summary: EMPTY_TRAFFIC_SUMMARY,
+      recent: [],
+    });
   });
 
   it('aborts the upstream request when the client disconnects', async () => {
@@ -961,6 +1201,18 @@ describe('AI Gateway proxy', () => {
     expect(runtime.getSnapshot().statuses).toEqual([
       { connectionId: connection.id, health: 'ready' },
     ]);
+    const traffic = runtime.getSnapshot().traffic;
+    expect(traffic.summary).toEqual({
+      total: 1,
+      firstAttemptSuccess: 1,
+      failoverSuccess: 0,
+      failed: 0,
+    });
+    expect(traffic.recent[0]).toMatchObject({
+      outcome: 'success',
+      attempts: [{ connectionId: connection.id, label: 'A', status: 200 }],
+      httpStatus: 200,
+    });
     expect(logs.join('\n')).not.toContain('key-A-abort');
   });
 
@@ -1282,6 +1534,10 @@ describe('AI Gateway proxy', () => {
     });
     expect(result).toBe(413);
     expect(fixture.requests).toHaveLength(0);
+    expect(runtime.getSnapshot().traffic).toEqual({
+      summary: EMPTY_TRAFFIC_SUMMARY,
+      recent: [],
+    });
   });
 
   it('stops before the next failover attempt when the client aborts during cooldown resolution', async () => {
@@ -1341,5 +1597,18 @@ describe('AI Gateway proxy', () => {
       { connectionId: a.id, health: 'ready' },
       { connectionId: b.id, health: 'ready' },
     ]);
+    expect(snapshot.traffic.summary).toEqual({
+      total: 1,
+      firstAttemptSuccess: 0,
+      failoverSuccess: 0,
+      failed: 1,
+    });
+    const entry = snapshot.traffic.recent[0]!;
+    expect(entry).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      outcome: 'aborted',
+      attempts: [{ connectionId: a.id, label: 'A', kind: 'rate_limit', status: 429 }],
+    });
+    expect(entry).not.toHaveProperty('httpStatus');
   });
 });

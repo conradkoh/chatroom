@@ -251,9 +251,14 @@ describe('startLocalWebServer', () => {
     let listener: ((event: { name: string; data: unknown }) => void) | undefined;
     const snapshot = {
       gateway: { state: 'ready' as const, port: 4100 },
+      enabled: false,
       connections: [],
       statuses: [],
       failoverEvents: [],
+      traffic: {
+        summary: { total: 0, firstAttemptSuccess: 0, failoverSuccess: 0, failed: 0 },
+        recent: [],
+      },
     };
     const aiGateway = {
       getSnapshot: () => snapshot,
@@ -283,6 +288,24 @@ describe('startLocalWebServer', () => {
       });
       listener?.({ name: 'aiGateway.configChanged', data: {} });
       await expect(pushed).resolves.toEqual({});
+
+      const traffic = {
+        summary: { total: 1, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 0 },
+        entry: {
+          id: 'traffic-1',
+          at: '2026-01-01T00:00:01.000Z',
+          model: 'deepseek-v4.1-flash',
+          outcome: 'success',
+          attempts: [{ connectionId: 'a', label: 'A', status: 200 }],
+          httpStatus: 200,
+          latencyMs: 12,
+        },
+      };
+      const pushedTraffic = new Promise<unknown>((resolve) => {
+        client.once('aiGateway.traffic', resolve);
+      });
+      listener?.({ name: 'aiGateway.traffic', data: traffic });
+      await expect(pushedTraffic).resolves.toEqual(traffic);
     } finally {
       client.close();
       await server.stop();

@@ -13,6 +13,7 @@ import type { ModelGroup } from './model-catalog.js';
 import { createAIGatewayProxyServer } from './proxy.js';
 import type { ProxyServerHandle } from './proxy.js';
 import { AIGatewayRoutingState, connectionStatusEquals } from './routing-state.js';
+import { AIGatewayTrafficState } from './traffic-state.js';
 import { NodeHttpUpstream } from './upstream.js';
 import type { CLIAgentServiceDeps } from '../../infrastructure/local/harness/services/base-cli-agent-service.js';
 import { fetchOpencodeRawModelCatalog } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
@@ -116,6 +117,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
 
   const store = new AIGatewayConfigStore(configPath);
   const state = new AIGatewayRoutingState();
+  const traffic = new AIGatewayTrafficState();
   const listeners = new Set<(event: AIGatewayPushEvent) => void>();
 
   let status: GatewayStatusView = { state: 'stopped' };
@@ -194,10 +196,12 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         const port = resolveAIGatewayPort(options.port);
         const upstream = new NodeHttpUpstream(options.upstreamBaseUrl ?? DEFAULT_UPSTREAM_BASE_URL);
         state.reset();
+        traffic.reset();
         pendingProxy = await createAIGatewayProxyServer({
           upstream,
           getConfig: () => store.getSnapshot(),
           state,
+          traffic,
           emit,
           log,
           port,
@@ -227,6 +231,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         const message = sanitizeStartError(error);
         clearActiveRoutingIfOwned();
         setActiveAIGatewayAvailability({ ready: false, enabled: false });
+        traffic.reset();
         proxyHandle = undefined;
         log(`[ai-gateway] start failed: ${message}`);
         setStatus({ state: 'error', message });
@@ -251,6 +256,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         });
       }
       state.reset();
+      traffic.reset();
       clearActiveRoutingIfOwned();
       setActiveAIGatewayAvailability({ ready: false, enabled: false });
       setStatus({ state: 'stopped' });
@@ -273,6 +279,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       connections,
       statuses,
       failoverEvents: state.listFailoverEvents(),
+      traffic: traffic.getView(),
     };
   }
 

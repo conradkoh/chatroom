@@ -318,6 +318,68 @@ describe('createAIGateway lifecycle', () => {
     expect(runtime.getSnapshot().enabled).toBe(false);
   });
 
+  it('resets traffic and counters on stop and restart while keeping config', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId: 'machine-traffic-reset',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
+      })
+    );
+    await runtime.start();
+    const connection = await runtime.createConnection({
+      label: 'Primary',
+      apiKey: 'key-traffic-reset-1111',
+    });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [connection.id],
+    });
+    const status = runtime.getStatus();
+    if (status.state !== 'ready') throw new Error('expected ready gateway');
+
+    const { request } = await import('node:http');
+    await new Promise<void>((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: status.port,
+          path: '/v1/chat/completions',
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve());
+        }
+      );
+      req.on('error', reject);
+      req.end(JSON.stringify({ model: 'deepseek-v4.1-flash', messages: [] }));
+    });
+
+    const beforeRestart = runtime.getSnapshot().traffic;
+    expect(beforeRestart.summary).toEqual({
+      total: 1,
+      firstAttemptSuccess: 1,
+      failoverSuccess: 0,
+      failed: 0,
+    });
+    expect(beforeRestart.recent).toHaveLength(1);
+
+    await runtime.stop();
+    await runtime.start();
+    expect(runtime.getSnapshot().enabled).toBe(true);
+    expect(runtime.getSnapshot().traffic).toEqual({
+      summary: { total: 0, firstAttemptSuccess: 0, failoverSuccess: 0, failed: 0 },
+      recent: [],
+    });
+  });
+
   it('keeps enabled and published while every saved connection is disabled', async () => {
     const home = await tempHome();
     const fixture = await startFixture();
@@ -630,6 +692,10 @@ describe('createAIGateway models, snapshot, and mutations', () => {
       { connectionId: second.id, health: 'ready' },
     ]);
     expect(snapshot.failoverEvents).toEqual([]);
+    expect(snapshot.traffic).toEqual({
+      summary: { total: 0, firstAttemptSuccess: 0, failoverSuccess: 0, failed: 0 },
+      recent: [],
+    });
     const serialized = JSON.stringify(snapshot);
     expect(serialized).not.toContain(rawKey);
     expect(serialized).not.toContain('sk-live-replacement-8888');

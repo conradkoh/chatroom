@@ -64,12 +64,47 @@ export interface GatewayAttemptView {
   cooldownUntil?: string;
 }
 
+export type TrafficOutcome =
+  'success' | 'failover_success' | 'all_failed' | 'unconfigured' | 'client_error' | 'aborted';
+
+export interface TrafficAttemptView {
+  connectionId: string;
+  label: string;
+  kind?: FailureKind;
+  status?: number;
+}
+
+export interface TrafficEntryView {
+  id: string;
+  at: string;
+  model: string;
+  sessionKey?: string;
+  outcome: TrafficOutcome;
+  attempts: TrafficAttemptView[];
+  failureKind?: FailureKind;
+  httpStatus?: number;
+  latencyMs: number;
+}
+
+export interface TrafficSummaryView {
+  total: number;
+  firstAttemptSuccess: number;
+  failoverSuccess: number;
+  failed: number;
+}
+
+export interface TrafficView {
+  summary: TrafficSummaryView;
+  recent: TrafficEntryView[];
+}
+
 export interface GatewaySnapshot {
   gateway: GatewayStatusView;
   enabled: boolean;
   connections: ConnectionView[];
   statuses: ConnectionStatusView[];
   failoverEvents: FailoverEventView[];
+  traffic: TrafficView;
 }
 
 export interface ModelListResult {
@@ -94,4 +129,8 @@ export type AIGatewayPushEvent =
   | { name: 'aiGateway.gatewayStatus'; data: GatewayStatusView }
   | { name: 'aiGateway.connectionStatus'; data: ConnectionStatusView }
   | { name: 'aiGateway.configChanged'; data: Record<string, never> }
-  | { name: 'aiGateway.failover'; data: FailoverEventView };
+  | { name: 'aiGateway.failover'; data: FailoverEventView }
+  | {
+      name: 'aiGateway.traffic';
+      data: { summary: TrafficSummaryView; entry: TrafficEntryView };
+    };

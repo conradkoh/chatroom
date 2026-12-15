@@ -13,6 +13,7 @@ import {
 import type { ParsedInboundRequest } from './protocol.js';
 import { connectionStatusEquals } from './routing-state.js';
 import type { AIGatewayRoutingState, RoutingCandidates } from './routing-state.js';
+import type { AIGatewayTrafficState } from './traffic-state.js';
 import type { NodeHttpUpstream, UpstreamResponse } from './upstream.js';
 import type { StoredConfig, StoredConnection } from '../config/schema.js';
 import type {
@@ -20,12 +21,16 @@ import type {
   ConnectionStatusView,
   FailureKind,
   GatewayAttemptView,
+  TrafficAttemptView,
+  TrafficEntryView,
+  TrafficOutcome,
 } from '../types.js';
 
 export interface ProxyDeps {
   upstream: NodeHttpUpstream;
   getConfig: () => StoredConfig;
   state: AIGatewayRoutingState;
+  traffic: AIGatewayTrafficState;
   emit: (event: AIGatewayPushEvent) => void;
   log?: (line: string) => void;
   port?: number;
@@ -112,6 +117,56 @@ function emitConnectionStatus(
 
 function logLine(deps: ProxyDeps, line: string): void {
   deps.log?.(`[ai-gateway] ${line}`);
+}
+
+interface TrafficRecorder {
+  parsed: ParsedInboundRequest;
+  startedAt: number;
+  attempts: TrafficAttemptView[];
+  recorded: boolean;
+}
+
+function createTrafficRecorder(parsed: ParsedInboundRequest, startedAt: number): TrafficRecorder {
+  return { parsed, startedAt, attempts: [], recorded: false };
+}
+
+function buildTrafficEntry(
+  recorder: TrafficRecorder,
+  outcome: TrafficOutcome,
+  extra: { failureKind?: FailureKind; httpStatus?: number }
+): Omit<TrafficEntryView, 'id'> {
+  const entry: Omit<TrafficEntryView, 'id'> = {
+    at: new Date().toISOString(),
+    model: recorder.parsed.model,
+    outcome,
+    attempts: recorder.attempts.map((attempt) => ({ ...attempt })),
+    latencyMs: Math.max(0, Date.now() - recorder.startedAt),
+  };
+  if (recorder.parsed.sessionKey) entry.sessionKey = recorder.parsed.sessionKey;
+  if (extra.failureKind) entry.failureKind = extra.failureKind;
+  if (extra.httpStatus !== undefined) entry.httpStatus = extra.httpStatus;
+  return entry;
+}
+
+function recordTraffic(
+  deps: ProxyDeps,
+  recorder: TrafficRecorder,
+  outcome: TrafficOutcome,
+  extra: { failureKind?: FailureKind; httpStatus?: number } = {}
+): void {
+  if (recorder.recorded) return;
+  recorder.recorded = true;
+  const recorded = deps.traffic.record(buildTrafficEntry(recorder, outcome, extra));
+  deps.emit({ name: 'aiGateway.traffic', data: recorded });
+}
+
+function applyFailedTrafficAttempt(
+  attempt: TrafficAttemptView,
+  kind: FailureKind,
+  status: number | null
+): void {
+  attempt.kind = kind;
+  if (status !== null) attempt.status = status;
 }
 
 function normalizedLogPath(upstreamPath: string): string {
@@ -414,6 +469,8 @@ interface FailedAttemptContext {
   connection: StoredConnection;
   nextConnection: StoredConnection | undefined;
   attempts: AttemptRecord[];
+  traffic: TrafficRecorder;
+  trafficAttempt: TrafficAttemptView;
   kind: FailureKind;
   reason: string;
   status: number | null;
@@ -430,6 +487,8 @@ function completeFailedAttempt(ctx: FailedAttemptContext): 'continue' | 'done' {
     connection,
     nextConnection,
     attempts,
+    traffic,
+    trafficAttempt,
     kind,
     reason,
     status,
@@ -448,6 +507,7 @@ function completeFailedAttempt(ctx: FailedAttemptContext): 'continue' | 'done' {
     status,
     ...(recordedCooldown ? { cooldownUntil: recordedCooldown } : {}),
   });
+  applyFailedTrafficAttempt(trafficAttempt, kind, status);
   logAttempt(
     deps,
     parsed,
@@ -460,6 +520,7 @@ function completeFailedAttempt(ctx: FailedAttemptContext): 'continue' | 'done' {
     emitFailover(deps, parsed.model, parsed.sessionKey, connection, nextConnection, kind);
     return 'continue';
   }
+  recordTraffic(deps, traffic, 'all_failed', { failureKind: kind, httpStatus: 503 });
   sendJson(res, 503, buildAllFailedBody(parsed.model, attempts));
   return 'done';
 }
@@ -467,6 +528,7 @@ function completeFailedAttempt(ctx: FailedAttemptContext): 'continue' | 'done' {
 // fallow-ignore-next-line complexity
 async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<void> {
   const { req, res, deps, parsed, signal, candidates, startedAt } = ctx;
+  const traffic = createTrafficRecorder(parsed, startedAt);
   const attempts: AttemptRecord[] = candidates.cooling.map((connection) => {
     const status = deps.state.getStatus(connection.id, Date.now());
     return {
@@ -480,6 +542,19 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
 
   const { eligible } = candidates;
   if (eligible.length === 0) {
+    for (const attempt of attempts) {
+      const skipped: TrafficAttemptView = {
+        connectionId: attempt.connectionId,
+        label: attempt.label,
+        kind: attempt.kind,
+      };
+      traffic.attempts.push(skipped);
+    }
+    const failureKind = traffic.attempts.at(-1)?.kind;
+    recordTraffic(deps, traffic, 'all_failed', {
+      ...(failureKind ? { failureKind } : {}),
+      httpStatus: 503,
+    });
     logAttempt(deps, parsed, 'none', 'all_failed', startedAt, 503);
     sendJson(res, 503, buildAllFailedBody(parsed.model, attempts));
     return;
@@ -489,8 +564,16 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
     const connection = eligible[index];
     if (!connection) continue;
     const nextConnection = eligible[index + 1];
-    if (signal.aborted) return;
+    if (signal.aborted) {
+      recordTraffic(deps, traffic, 'aborted');
+      return;
+    }
 
+    const trafficAttempt: TrafficAttemptView = {
+      connectionId: connection.id,
+      label: connection.label,
+    };
+    traffic.attempts.push(trafficAttempt);
     const headers = sanitizeUpstreamRequestHeaders(req.headers, connection.apiKey);
     let upstream: UpstreamResponse;
     try {
@@ -498,6 +581,7 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
     } catch (error) {
       if (isAbortLike(error, signal)) {
         logAttempt(deps, parsed, connection.id, 'aborted', startedAt);
+        recordTraffic(deps, traffic, 'aborted');
         return;
       }
       const result = completeFailedAttempt({
@@ -507,6 +591,8 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
         connection,
         nextConnection,
         attempts,
+        traffic,
+        trafficAttempt,
         kind: 'network',
         reason: describeNetworkFailure(error),
         status: null,
@@ -516,9 +602,13 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
       continue;
     }
 
+    trafficAttempt.status = upstream.status;
     if (upstream.status >= 200 && upstream.status < 300) {
       recordSuccessAndPin(deps, connection, parsed, Date.now());
       logAttempt(deps, parsed, connection.id, 'success', startedAt, upstream.status);
+      recordTraffic(deps, traffic, index === 0 ? 'success' : 'failover_success', {
+        httpStatus: upstream.status,
+      });
       await pipeUpstreamResponse(res, upstream, undefined, signal);
       return;
     }
@@ -529,6 +619,7 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
     } catch (error) {
       if (isAbortLike(error, signal)) {
         destroyStream(upstream.stream);
+        recordTraffic(deps, traffic, 'aborted');
         return;
       }
       const result = completeFailedAttempt({
@@ -538,6 +629,8 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
         connection,
         nextConnection,
         attempts,
+        traffic,
+        trafficAttempt,
         kind: 'network',
         reason: describeNetworkFailure(error),
         status: upstream.status,
@@ -552,18 +645,23 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
     const outcome = classifyGatewayResponse(upstream.status, upstream.headers, bodyText);
     if (outcome.kind === 'client_error' || outcome.kind === 'success') {
       logAttempt(deps, parsed, connection.id, 'client_error', startedAt, upstream.status);
+      recordTraffic(deps, traffic, 'client_error', { httpStatus: upstream.status });
       await pipeUpstreamResponse(res, upstream, prefix, signal);
       return;
     }
 
     destroyStream(upstream.stream);
     const failureKind = outcome.failureKind;
+    trafficAttempt.kind = failureKind;
     const hint = parseCooldownHint(upstream.headers, bodyText, Date.now());
     let cooldownUntil = hint.until;
     if (cooldownUntil === undefined && (failureKind === 'quota' || failureKind === 'rate_limit')) {
       cooldownUntil = await safeUsageCooldown(deps, connection.apiKey, signal);
     }
-    if (signal.aborted) return;
+    if (signal.aborted) {
+      recordTraffic(deps, traffic, 'aborted');
+      return;
+    }
 
     const result = completeFailedAttempt({
       res,
@@ -572,6 +670,8 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
       connection,
       nextConnection,
       attempts,
+      traffic,
+      trafficAttempt,
       kind: failureKind,
       reason: outcome.detail ?? `HTTP ${upstream.status}`,
       status: upstream.status,
@@ -599,6 +699,7 @@ async function handleProxyRequest(
     });
     return;
   }
+  const startedAt = Date.now();
   if ((req.method ?? '').toUpperCase() !== 'POST') {
     req.resume();
     sendJson(res, 404, { error: 'not_found' });
@@ -639,7 +740,6 @@ async function handleProxyRequest(
     return;
   }
 
-  const startedAt = Date.now();
   const config = deps.getConfig();
   const candidates = deps.state.getCandidates(
     parsedResult.value.model,
@@ -648,6 +748,8 @@ async function handleProxyRequest(
     startedAt
   );
   if (candidates.eligible.length === 0 && candidates.cooling.length === 0) {
+    const traffic = createTrafficRecorder(parsedResult.value, startedAt);
+    recordTraffic(deps, traffic, 'unconfigured', { httpStatus: 400 });
     logAttempt(deps, parsedResult.value, 'none', 'unconfigured_model', startedAt, 400);
     sendUnconfiguredModel(res, parsedResult.value.model);
     return;
