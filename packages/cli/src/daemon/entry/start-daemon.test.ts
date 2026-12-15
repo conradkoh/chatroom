@@ -16,9 +16,17 @@ const {
   createFleetOwnership,
   fleetStart,
   fleetStop,
+  createAiGateway,
+  setActiveAiGatewayRouting,
+  aiGatewayStart,
+  aiGatewayStop,
+  aiGatewayGetRouting,
+  aiGatewayGetPiModelsPath,
+  aiGatewayRuntime,
   order,
 } = vi.hoisted(() => {
   const order: string[] = [];
+  const aiGatewayRuntime = { marker: 'ai-gateway-runtime' };
   return {
     getConvexWsClient: vi.fn(),
     getConvexUrl: vi.fn(),
@@ -33,6 +41,13 @@ const {
     createFleetOwnership: vi.fn(),
     fleetStart: vi.fn(),
     fleetStop: vi.fn(),
+    createAiGateway: vi.fn(),
+    setActiveAiGatewayRouting: vi.fn(),
+    aiGatewayStart: vi.fn(),
+    aiGatewayStop: vi.fn(),
+    aiGatewayGetRouting: vi.fn(),
+    aiGatewayGetPiModelsPath: vi.fn(),
+    aiGatewayRuntime,
     order,
   };
 });
@@ -100,6 +115,11 @@ vi.mock('./deps.js', () => ({
   createDaemonDeps,
 }));
 
+vi.mock('../ai-gateway/index.js', () => ({
+  createAiGateway,
+  setActiveAiGatewayRouting,
+}));
+
 describe('startDaemon', () => {
   const originalConvexUrl = process.env.CHATROOM_CONVEX_URL;
   const originalLocalWebPort = process.env.CHATROOM_LOCAL_WEB_PORT;
@@ -140,6 +160,21 @@ describe('startDaemon', () => {
 
     createPersistenceStore.mockReturnValue({ close: persistenceClose });
     createDaemonDeps.mockReturnValue({ streamHub: { publish: vi.fn(), subscribe: vi.fn() } });
+
+    aiGatewayStart.mockResolvedValue(undefined);
+    aiGatewayStop.mockResolvedValue(undefined);
+    aiGatewayGetRouting.mockReturnValue({
+      baseUrl: 'http://127.0.0.1:49999',
+      token: 'gateway-token',
+    });
+    aiGatewayGetPiModelsPath.mockReturnValue('/tmp/machine-1/ai-gateway/pi-models.json');
+    createAiGateway.mockReturnValue({
+      ...aiGatewayRuntime,
+      start: aiGatewayStart,
+      stop: aiGatewayStop,
+      getRouting: aiGatewayGetRouting,
+      getPiModelsPath: aiGatewayGetPiModelsPath,
+    });
 
     startLocalWebServer.mockResolvedValue({
       port: 18765,
@@ -276,5 +311,51 @@ describe('startDaemon', () => {
       expect.anything(),
       expect.objectContaining({ token: 'test-token' })
     );
+  });
+
+  it('starts the AI gateway, activates routing, passes it to local web, and stops it before local web', async () => {
+    await startDaemon();
+
+    expect(createAiGateway).toHaveBeenCalledWith({ machineId: 'machine-1' });
+    expect(aiGatewayStart).toHaveBeenCalledOnce();
+    expect(setActiveAiGatewayRouting).toHaveBeenCalledWith(
+      { baseUrl: 'http://127.0.0.1:49999', token: 'gateway-token' },
+      '/tmp/machine-1/ai-gateway/pi-models.json'
+    );
+    expect(startLocalWebServer).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        token: 'test-token',
+        aiGateway: expect.objectContaining({
+          start: aiGatewayStart,
+          stop: aiGatewayStop,
+        }),
+      })
+    );
+    expect(aiGatewayStop).toHaveBeenCalledOnce();
+    expect(setActiveAiGatewayRouting).toHaveBeenLastCalledWith(undefined);
+    expect(aiGatewayStop.mock.invocationCallOrder[0]).toBeLessThan(
+      localWebStop.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
+    );
+  });
+
+  it('keeps the daemon running when the AI gateway fails to start', async () => {
+    aiGatewayStart.mockRejectedValueOnce(new Error('bind failed'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      await expect(startDaemon()).resolves.toBeUndefined();
+      expect(startLocalWebServer).toHaveBeenCalledOnce();
+      expect(startAllSubscribers).toHaveBeenCalledOnce();
+      expect(setActiveAiGatewayRouting).toHaveBeenCalledWith(undefined);
+      expect(
+        setActiveAiGatewayRouting.mock.calls.some(
+          (call) => typeof call[0] === 'object' && call[0] !== null
+        )
+      ).toBe(false);
+      expect(warn).toHaveBeenCalledWith('[daemon] AI gateway did not start: bind failed');
+      expect(aiGatewayStop).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

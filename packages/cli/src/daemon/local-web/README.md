@@ -4,10 +4,10 @@ Localhost-only web UI embedded in the daemon process — **primary sink for full
 
 ## Belongs here
 
-| Subfolder | Role                                                   |
-| --------- | ------------------------------------------------------ |
-| `server/` | HTTP server (`127.0.0.1` only) — REST + SSE            |
-| `client/` | React SPA (future) — harness log viewer, daemon status |
+| Subfolder | Role                                                      |
+| --------- | --------------------------------------------------------- |
+| `server/` | HTTP server (`127.0.0.1` only) — REST, SSE, and Socket.IO |
+| `client/` | React SPA — logs, event stream, and app surfaces          |
 
 ## Does not belong here
 
@@ -20,10 +20,17 @@ Localhost-only web UI embedded in the daemon process — **primary sink for full
 ## Architecture
 
 - Binds to **`127.0.0.1` only** — never `0.0.0.0`
-- Server runs inside the daemon process (not wired in `start-daemon.ts` yet)
-- **Live stream:** SSE at `/events/harness-stream` via `stream-hub` fan-out
+- Wired into `packages/cli/src/daemon/entry/start-daemon.ts`; the local web token rotates on every daemon start
+- **Live stream:** SSE at `/events/harness-stream` via `stream-hub` fan-out, plus Socket.IO events
 - **History:** `GET /api/harness/history` reads from `PersistenceStore.listHarnessStreamLines`
 - Domain event for harness output: `OutboundEvent` type **`harness.stream`**
+
+## AI Gateway boundary
+
+- The gateway server slice lives in `packages/cli/src/daemon/ai-gateway/` and starts and stops with the daemon.
+- The proxy binds to its own **`127.0.0.1` ephemeral port** and requires the per-start gateway token in `x-chatroom-gateway-token`.
+- Management events use the existing local web token gate and Socket.IO handshake; see [`server/README.md`](server/README.md) for the event list and file permissions.
+- The local web server receives the gateway runtime through its deps; the client reads snapshots and pushes over the `aiGateway.*` socket events.
 
 ## Security
 

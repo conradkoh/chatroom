@@ -13,6 +13,8 @@ import {
 import { api } from '../../../api.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
 import type { EventStreamEntry } from '../../../infrastructure/log-server/log-store.js';
+import type { AiGatewayRuntime } from '../../ai-gateway/index.js';
+import { registerAiGatewaySocketHandlers } from '../../ai-gateway/index.js';
 import type { SocketAck } from '../../domain/entities/socket-ack.js';
 import { createEventStreamHistoryUseCase } from '../../domain/usecase/event-stream-history.js';
 import { getLocalWebHealth } from '../../domain/usecase/get-local-web-health.js';
@@ -42,6 +44,7 @@ export type RegisterSocketHandlersDeps = {
   sessionId?: string | undefined;
   debugState?: ((chatroomId: string) => unknown | Promise<unknown>) | undefined;
   cliGateway?: CliGatewayService | undefined;
+  aiGateway?: AiGatewayRuntime | undefined;
 };
 
 type AckFn = (response: SocketAck<unknown>) => void;
@@ -97,6 +100,7 @@ export function registerSocketHandlers(io: Server, deps: RegisterSocketHandlersD
     : undefined;
   io.on('connection', (socket: Socket) => {
     const streamUnsubs: (() => void)[] = [];
+    const aiGatewayCleanup = registerAiGatewaySocketHandlers(socket, () => deps.aiGateway);
 
     socket.on('health.get', (...args) => {
       const { ack } = extractAck(args);
@@ -258,6 +262,7 @@ export function registerSocketHandlers(io: Server, deps: RegisterSocketHandlersD
     });
 
     socket.on('disconnect', () => {
+      aiGatewayCleanup();
       for (const unsub of streamUnsubs) unsub();
     });
   });

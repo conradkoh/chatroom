@@ -164,3 +164,16 @@ export function subscribeLogStream(onLine: (line: LogLine) => void): () => void 
   s.on('logs.stream', onLine);
   return () => s.off('logs.stream', onLine);
 }
+export async function emitWithAck<T>(event: string, payload?: unknown): Promise<T> {
+  const s = getSocket();
+  await ensureConnected(s);
+  return s.emitWithAck(event, payload) as Promise<T>;
+}
+export function subscribeEvent<T>(event: string, listener: (data: T) => void): () => void {
+  const s = getSocket();
+  s.connect();
+  s.on(event, listener);
+  return () => {
+    s.off(event, listener);
+  };
+}

@@ -16,6 +16,7 @@ import { isDaemonRunning } from '../../commands/machine/pid.js';
 import { getConvexWsClient } from '../../infrastructure/convex/client.js';
 import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
+import { createAiGateway, setActiveAiGatewayRouting } from '../ai-gateway/index.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
 import {
   formatClaudeSdkLoadError,
@@ -71,6 +72,14 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
   // `localWebPortReady` only resolves once the server is listening, which is after this line, so
   // the first `ingestChatroomEvent` always sees the rotated token.
   localWebToken = await rotateLocalWebToken(init.machineId);
+  const aiGateway = createAiGateway({ machineId: init.machineId });
+  try {
+    await aiGateway.start();
+    setActiveAiGatewayRouting(aiGateway.getRouting(), aiGateway.getPiModelsPath());
+  } catch (error) {
+    setActiveAiGatewayRouting(undefined);
+    console.warn(`[daemon] AI gateway did not start: ${errorMessageOf(error)}`);
+  }
   const wsClient = await getConvexWsClient();
   let nativeDelivery: AgentWorkManager | null = null;
 
@@ -178,6 +187,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       sessionId: init.sessionId,
       debugState,
       cliGateway,
+      aiGateway,
     }
   );
   resolveBoundPort(localWeb.port);
@@ -271,6 +281,12 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       console.warn(`[daemon] The fleet supervisor did not stop: ${errorMessageOf(error)}`);
     }
     await subscribers.stopAll();
+    setActiveAiGatewayRouting(undefined);
+    try {
+      await aiGateway.stop();
+    } catch (error) {
+      console.warn(`[daemon] AI gateway did not stop: ${errorMessageOf(error)}`);
+    }
     await localWeb.stop();
     persistence.close();
     logServer.flush();

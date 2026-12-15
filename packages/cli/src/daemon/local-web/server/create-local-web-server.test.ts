@@ -247,6 +247,48 @@ describe('startLocalWebServer', () => {
     }
   });
 
+  it('routes aiGateway snapshot and push events over Socket.IO', async () => {
+    let listener: ((event: { name: string; data: unknown }) => void) | undefined;
+    const snapshot = {
+      gateway: { state: 'ready' as const, port: 4100 },
+      connections: [],
+      statuses: [],
+      failoverEvents: [],
+    };
+    const aiGateway = {
+      getSnapshot: () => snapshot,
+      subscribe: (next: (event: { name: string; data: unknown }) => void) => {
+        listener = next;
+        return () => {
+          listener = undefined;
+        };
+      },
+    };
+    const server = await startLocalWebServer(
+      { host: '127.0.0.1', port: 0 },
+      { token: TOKEN, aiGateway: aiGateway as never }
+    );
+    const client = ioClient(`http://127.0.0.1:${server.port}`, {
+      transports: ['websocket'],
+      auth: { token: TOKEN },
+    });
+    try {
+      await connectSocket(client);
+      await expect(client.emitWithAck('aiGateway.snapshot', {})).resolves.toEqual({
+        ok: true,
+        data: snapshot,
+      });
+      const pushed = new Promise<unknown>((resolve) => {
+        client.once('aiGateway.configChanged', resolve);
+      });
+      listener?.({ name: 'aiGateway.configChanged', data: {} });
+      await expect(pushed).resolves.toEqual({});
+    } finally {
+      client.close();
+      await server.stop();
+    }
+  });
+
   it('routes cli handoff and includes gateway debug state over Socket.IO', async () => {
     const gateway = {
       handoff: vi.fn(async (args: unknown) => ({ success: true, args })),

@@ -23,6 +23,35 @@ HTTP server for the embedded daemon UI — **127.0.0.1 only**, `node:http` (no `
 
 See [ERROR_CONVENTIONS.md](../ERROR_CONVENTIONS.md) for ack/error patterns.
 
+### AI Gateway events
+
+All client events are token-gated by the existing Socket.IO handshake and follow `ERROR_CONVENTIONS.md`. Inputs are Zod-validated; field errors use `error.details = { field: 'label' | 'apiKey' | 'connectionIds', message }`. Responses never contain raw connection keys.
+
+| Event                             | Direction     | Ack | Description                                        |
+| --------------------------------- | ------------- | --- | -------------------------------------------------- |
+| `aiGateway.snapshot`              | client→server | yes | Gateway status, connection views, statuses, events |
+| `aiGateway.models.list`           | client→server | yes | Grouped opencode-go catalog with precedence        |
+| `aiGateway.connection.create`     | client→server | yes | Add a connection (`label`, `apiKey`)               |
+| `aiGateway.connection.rename`     | client→server | yes | Rename a connection                                |
+| `aiGateway.connection.replaceKey` | client→server | yes | Replace a connection key                           |
+| `aiGateway.connection.setEnabled` | client→server | yes | Enable or disable a connection                     |
+| `aiGateway.connection.delete`     | client→server | yes | Delete a connection and clean precedence           |
+| `aiGateway.precedence.set`        | client→server | yes | Save ordered connection IDs for one base model     |
+| `aiGateway.gatewayStatus`         | server→client | no  | Gateway lifecycle status push                      |
+| `aiGateway.connectionStatus`      | server→client | no  | Connection health or cooldown push                 |
+| `aiGateway.configChanged`         | server→client | no  | Config mutation push                               |
+| `aiGateway.failover`              | server→client | no  | Bounded failover event push                        |
+
+## AI Gateway proxy
+
+The daemon also owns a separate `node:http` proxy on `127.0.0.1:<ephemeral>` (override with `CHATROOM_AI_GATEWAY_PORT` for proof/tests only). It is not the local web server and does not accept the local web token:
+
+- **Gateway token:** rotate `~/.chatroom/daemon/<machineId>/ai-gateway.token` on each start (file mode `0600`, directory `0700`). Proxy requests must present it in `x-chatroom-gateway-token`; missing or wrong tokens return `401 { error: 'unauthorized' }`.
+- **Config:** `~/.chatroom/daemon/<machineId>/ai-gateway/config.json` (file mode `0600`, directory `0700`). Holds connections with raw keys locally and per-model connection precedence. Only masked previews return over Socket.IO.
+- **Generated Pi models:** `~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json` (file mode `0600`). Points `opencode-go` at the loopback proxy without editing `~/.pi/agent/models.json`.
+- **Lifecycle:** starts with the daemon in `startDaemon`; a startup failure records an error state and does not stop the daemon, the local web UI, or agent spawning. The gateway stops before the local web server and persistence close.
+- **Logs:** proxy logs contain method, normalized path, model, connection ID, outcome, status, latency, and failure kind only. They never contain keys, tokens, prompt content, or raw response bodies.
+
 ## Canonical log viewer data path
 
 The Logs module uses SQLite-backed `logs.history`, `logs.stream`, `logs.dimensions`, and `chatrooms.list` socket events. Harness output flows through `onLogLine` → `AgentProcessManager.logSink` → `createLogServer` → SQLite. The older `harness.stream` stack remains legacy and has no current producers feeding the log viewer.
@@ -39,7 +68,7 @@ Additional events: `logs.history` accepts `chatroomId`, `role`, and `harness` fi
 
 ## Authentication
 
-Every request except static assets and `GET /health` needs the daemon's local web token.
+Every local web request except static assets and `GET /health` needs the daemon's local web token. The separate AI Gateway proxy port uses its own per-start gateway token described above.
 
 - **Token file:** `~/.chatroom/daemon/<machineId>/local-web.token` (file mode `0600`, directory
   `0700`). The daemon writes a fresh 32-byte token on every start (atomic write + rename), so a
