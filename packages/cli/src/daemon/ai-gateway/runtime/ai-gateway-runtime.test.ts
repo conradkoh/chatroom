@@ -172,6 +172,35 @@ describe('createAiGateway lifecycle', () => {
     expect(await fs.readFile(tokenPath, 'utf8')).toBe('stale-token-value');
   });
 
+  it('keeps a different active routing when stopped', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const runtime = trackRuntime(
+      createAiGateway({
+        machineId: 'machine-owned-routing',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
+      })
+    );
+    cleanups.push(async () => {
+      setActiveAiGatewayRouting(undefined);
+    });
+
+    await runtime.start();
+    const ownRouting = runtime.getRouting();
+    if (!ownRouting) throw new Error('expected ready routing');
+    setActiveAiGatewayRouting(ownRouting, runtime.getPiModelsPath(), runtime.getOpencodeModels());
+
+    const foreignRouting = { baseUrl: 'http://127.0.0.1:59999' };
+    setActiveAiGatewayRouting(foreignRouting);
+    await runtime.stop();
+
+    expect(getActiveAiGatewayRouting()).toEqual(foreignRouting);
+  });
+
   it('records a sanitized error state and rejects when the bind fails', async () => {
     const home = await tempHome();
     const fixture = await startFixture();
