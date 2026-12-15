@@ -228,6 +228,14 @@ describe('AI Gateway proxy', () => {
       req.end();
     });
     expect(getResult).toBe(404);
+
+    const traversal = await postProxy(port, '/models/../../../../escape:generateContent', {
+      token,
+      body: '{"contents":[]}',
+    });
+    expect(traversal.status).toBe(404);
+    expect(jsonBody(traversal.body)).toEqual({ error: 'not_found' });
+    expect(fixture.requests).toHaveLength(0);
   });
 
   it('pins a session, fails over on 429, stays on the new connection, and applies precedence edits to new sessions only', async () => {

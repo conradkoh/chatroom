@@ -79,6 +79,13 @@ function splitUrlPath(urlPath: string): { pathname: string; search: string } {
   return { pathname: urlPath.slice(0, queryIndex), search: urlPath.slice(queryIndex) };
 }
 
+function isSafeGoogleModelSegment(model: string): boolean {
+  // A model is one path segment: reject dot segments, separators, and control
+  // characters so the upstream URL cannot escape `/google/v1beta/models/<model>`.
+  if (model === '.' || model === '..') return false;
+  return !/[/\\\u0000-\u001f\u007f]/.test(model);
+}
+
 function decodeGoogleModel(rawModel: string): string | undefined {
   let decoded: string;
   try {
@@ -87,7 +94,7 @@ function decodeGoogleModel(rawModel: string): string | undefined {
     return undefined;
   }
   const trimmed = decoded.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  return trimmed && isSafeGoogleModelSegment(trimmed) ? trimmed : undefined;
 }
 
 function googleRoute(
@@ -104,9 +111,10 @@ function googleRoute(
   if (!GOOGLE_ACTIONS.has(action)) return undefined;
   const pathModel = decodeGoogleModel(rawModel);
   if (!pathModel) return undefined;
+  const encodedModel = encodeURIComponent(pathModel);
   return {
     dialect: 'google-generative',
-    upstreamPath: `/google/v1beta/models/${rawModel}:${action}${search}`,
+    upstreamPath: `/google/v1beta/models/${encodedModel}:${action}${search}`,
     pathModel,
   };
 }

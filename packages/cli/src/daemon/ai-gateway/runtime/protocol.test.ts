@@ -91,6 +91,27 @@ describe('parseProxyRequest routes', () => {
     });
   });
 
+  it('rejects Gemini model path segments that could escape the upstream route', () => {
+    for (const path of [
+      '/models/../../../../other:generateContent',
+      '/v1beta/models/%2e%2e%2fevil:generateContent',
+      '/models/%2e%2e:generateContent',
+      '/models/..:generateContent',
+      '/models/gemini\\..\\evil:generateContent',
+    ]) {
+      expect(parse(path, '{"contents":[]}'), path).toEqual({
+        ok: false,
+        status: 404,
+        error: { error: 'not_found' },
+      });
+    }
+
+    const encoded = parse('/models/gemini%2D4:generateContent', '{"contents":[]}');
+    expect(encoded.ok).toBe(true);
+    if (!encoded.ok) return;
+    expect(encoded.value.upstreamPath).toBe('/google/v1beta/models/gemini-4:generateContent');
+  });
+
   it('rejects a missing or invalid model with 400 invalid_request', () => {
     const expected = {
       ok: false,
