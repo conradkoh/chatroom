@@ -285,7 +285,7 @@ describe('AI Gateway proxy', () => {
     });
 
     const rawBody =
-      '{"model":"deepseek-v4.1-flash",   "messages":[{"role":"user","content":"hi"}]}';
+      '{"model":"chatroom-local-ai-gateway/deepseek-v4.1-flash",   "messages":[{"role":"user","content":"hi"}]}';
     const request = (session: string) =>
       postProxy(port, '/v1/chat/completions', {
         token,
@@ -477,13 +477,13 @@ describe('AI Gateway proxy', () => {
     );
   });
 
-  it('passes through unconfigured or disabled models with the caller credential', async () => {
+  it('returns 400 gateway_unconfigured_model with zero upstream requests for unconfigured or disabled models', async () => {
     const { runtime, fixture, port, token } = await setup((_req, res) => {
       res.writeHead(200, {
         'content-type': 'application/json',
-        'x-fixture-auth': 'caller',
+        'x-fixture-auth': 'connection',
       });
-      res.end('{"passthrough":true}');
+      res.end('{"configured":true}');
     });
     const connection = await runtime.createConnection({
       label: 'Primary',
@@ -494,34 +494,99 @@ describe('AI Gateway proxy', () => {
       connectionIds: [connection.id],
     });
 
-    const rawBody = '{"model":"other-model","messages":[]}';
-    const response = await postProxy(port, '/v1/chat/completions', {
+    const unconfigured = await postProxy(port, '/v1/chat/completions', {
       token,
-      headers: {
-        authorization: 'Bearer caller-key',
-        'x-api-key': 'caller-x-api-key',
-        'x-goog-api-key': 'caller-goog-key',
-        'api-key': 'caller-azure-key',
-      },
-      body: rawBody,
+      headers: { authorization: 'Bearer caller-key' },
+      body: JSON.stringify({ model: 'other-model', messages: [] }),
     });
-    expect(response.status).toBe(200);
-    expect(jsonBody(response.body)).toEqual({ passthrough: true });
-    expect(fixture.requests[0]?.headers.authorization).toBe('Bearer caller-key');
-    expect(fixture.requests[0]?.headers['x-api-key']).toBe('caller-x-api-key');
-    expect(fixture.requests[0]?.headers['x-goog-api-key']).toBe('caller-goog-key');
-    expect(fixture.requests[0]?.headers['api-key']).toBe('caller-azure-key');
-    expect(fixture.requests[0]?.headers['x-chatroom-gateway-token']).toBeUndefined();
-    expect(fixture.requests[0]?.body).toBe(rawBody);
+    expect(unconfigured.status).toBe(400);
+    expect(jsonBody(unconfigured.body)).toEqual({
+      error: {
+        type: 'gateway_unconfigured_model',
+        message:
+          'AI Gateway model other-model has no enabled connection. Add a connection in the AI Gateway app to route this model.',
+        model: 'other-model',
+      },
+    });
+    expect(fixture.requests).toHaveLength(0);
+
+    const prefixedUnconfigured = await postProxy(port, '/v1/chat/completions', {
+      token,
+      body: JSON.stringify({
+        model: 'chatroom-local-ai-gateway/other-model',
+        messages: [],
+      }),
+    });
+    expect(prefixedUnconfigured.status).toBe(400);
+    expect(jsonBody(prefixedUnconfigured.body)).toMatchObject({
+      error: { type: 'gateway_unconfigured_model', model: 'other-model' },
+    });
+    expect(fixture.requests).toHaveLength(0);
 
     await runtime.setConnectionEnabled({ id: connection.id, enabled: false });
     const disabled = await postProxy(port, '/v1/chat/completions', {
       token,
       headers: { authorization: 'Bearer caller-key' },
-      body: JSON.stringify({ model: 'deepseek-v4.1-flash', messages: [] }),
+      body: JSON.stringify({
+        model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+        messages: [],
+      }),
     });
-    expect(disabled.status).toBe(200);
-    expect(fixture.requests[1]?.headers.authorization).toBe('Bearer caller-key');
+    expect(disabled.status).toBe(400);
+    expect(jsonBody(disabled.body)).toEqual({
+      error: {
+        type: 'gateway_unconfigured_model',
+        message:
+          'AI Gateway model deepseek-v4.1-flash has no enabled connection. Add a connection in the AI Gateway app to route this model.',
+        model: 'deepseek-v4.1-flash',
+      },
+    });
+    expect(fixture.requests).toHaveLength(0);
+
+    await runtime.setConnectionEnabled({ id: connection.id, enabled: true });
+    const configured = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: { authorization: 'Bearer caller-key' },
+      body: JSON.stringify({
+        model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+        messages: [],
+      }),
+    });
+    expect(configured.status).toBe(200);
+    expect(jsonBody(configured.body)).toEqual({ configured: true });
+    expect(fixture.requests).toHaveLength(1);
+    expect(fixture.requests[0]?.headers.authorization).toBe('Bearer key-primary-unconfigured');
+  });
+
+  it('rejects opencode-go and other provider-prefixed wire model ids with 400 gateway_provider_mismatch and zero upstream requests', async () => {
+    const { runtime, fixture, port, token } = await setup((_req, res) => {
+      res.writeHead(200);
+      res.end('{"ok":true}');
+    });
+    const connection = await runtime.createConnection({
+      label: 'Primary',
+      apiKey: 'key-primary-mismatch',
+    });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [connection.id],
+    });
+
+    const expected = {
+      error: {
+        type: 'gateway_provider_mismatch',
+        message: 'AI Gateway routes only chatroom-local-ai-gateway models.',
+      },
+    };
+    for (const model of ['opencode-go/deepseek-v4.1-flash', 'openai/gpt-4o']) {
+      const response = await postProxy(port, '/v1/chat/completions', {
+        token,
+        body: JSON.stringify({ model, messages: [] }),
+      });
+      expect(response.status).toBe(400);
+      expect(jsonBody(response.body)).toEqual(expected);
+    }
+    expect(fixture.requests).toHaveLength(0);
   });
 
   it('passes non-connection client errors through without failover, health changes, or pin movement', async () => {

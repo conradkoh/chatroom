@@ -61,6 +61,16 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(payload);
 }
 
+function sendUnconfiguredModel(res: ServerResponse, model: string): void {
+  sendJson(res, 400, {
+    error: {
+      type: 'gateway_unconfigured_model',
+      message: `AI Gateway model ${model} has no enabled connection. Add a connection in the AI Gateway app to route this model.`,
+      model,
+    },
+  });
+}
+
 function abortError(): Error {
   const error = new Error('The operation was aborted');
   error.name = 'AbortError';
@@ -375,42 +385,6 @@ function sendUpstream(
   });
 }
 
-async function handlePassThrough(
-  req: IncomingMessage,
-  res: ServerResponse,
-  deps: ProxyDeps,
-  parsed: ParsedInboundRequest,
-  signal: AbortSignal,
-  startedAt: number
-): Promise<void> {
-  const headers = sanitizeUpstreamRequestHeaders(req.headers, { kind: 'passthrough' });
-  let upstream: UpstreamResponse;
-  try {
-    upstream = await sendUpstream(deps, headers, parsed, signal);
-  } catch (error) {
-    if (isAbortLike(error, signal)) {
-      logLine(
-        deps,
-        `POST ${normalizedLogPath(parsed.upstreamPath)} model=${parsed.model} connection=passthrough outcome=aborted ms=${Date.now() - startedAt}`
-      );
-      return;
-    }
-    logLine(
-      deps,
-      `POST ${normalizedLogPath(parsed.upstreamPath)} model=${parsed.model} connection=passthrough outcome=network_error ms=${Date.now() - startedAt}`
-    );
-    sendJson(res, 502, {
-      error: { message: 'AI Gateway: upstream request failed', type: 'upstream_error' },
-    });
-    return;
-  }
-  logLine(
-    deps,
-    `POST ${normalizedLogPath(parsed.upstreamPath)} model=${parsed.model} connection=passthrough outcome=success status=${upstream.status} ms=${Date.now() - startedAt}`
-  );
-  await pipeUpstreamResponse(res, upstream, undefined, signal);
-}
-
 interface ConfiguredRequestContext {
   req: IncomingMessage;
   res: ServerResponse;
@@ -520,10 +494,7 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
     const nextConnection = eligible[index + 1];
     if (signal.aborted) return;
 
-    const headers = sanitizeUpstreamRequestHeaders(req.headers, {
-      kind: 'replace',
-      apiKey: connection.apiKey,
-    });
+    const headers = sanitizeUpstreamRequestHeaders(req.headers, connection.apiKey);
     let upstream: UpstreamResponse;
     try {
       upstream = await sendUpstream(deps, headers, parsed, signal);
@@ -675,7 +646,8 @@ async function handleProxyRequest(
     startedAt
   );
   if (candidates.eligible.length === 0 && candidates.cooling.length === 0) {
-    await handlePassThrough(req, res, deps, parsedResult.value, signal, startedAt);
+    logAttempt(deps, parsedResult.value, 'none', 'unconfigured_model', startedAt, 400);
+    sendUnconfiguredModel(res, parsedResult.value.model);
     return;
   }
   await handleConfiguredRequest({

@@ -3,6 +3,8 @@ import type { IncomingHttpHeaders } from 'node:http';
 
 import { decodeModelVariant } from '@workspace/backend/src/domain/entities/harness/model-variant.js';
 
+import { GATEWAY_PROVIDER_ID } from '../types.js';
+
 export type ProtocolDialect =
   'openai-chat' | 'openai-responses' | 'anthropic-messages' | 'google-generative';
 
@@ -51,6 +53,8 @@ const SESSION_HEADER_NAMES = [
   'x-opencode-session-id',
   'x-session-affinity',
   'x-session-id',
+  'x-client-request-id',
+  'session-id',
 ] as const;
 
 const GOOGLE_ACTIONS = new Set(['generateContent', 'streamGenerateContent']);
@@ -147,10 +151,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function normalizeModelId(rawModel: string): string | undefined {
+type NormalizedModel = { ok: true; model: string } | { ok: false; providerMismatch?: boolean };
+
+function normalizeModelId(rawModel: string): NormalizedModel {
   let model = rawModel.trim();
-  if (model.toLowerCase().startsWith('opencode-go/')) {
-    model = model.slice('opencode-go/'.length);
+  const gatewayPrefix = `${GATEWAY_PROVIDER_ID}/`;
+  if (model.toLowerCase().startsWith(gatewayPrefix)) {
+    model = model.slice(gatewayPrefix.length);
+  }
+  if (model.includes('/')) {
+    return { ok: false, providerMismatch: true };
   }
   try {
     model = decodeModelVariant(model).model;
@@ -159,7 +169,20 @@ function normalizeModelId(rawModel: string): string | undefined {
     if (bracket !== -1) model = model.slice(0, bracket);
   }
   const trimmed = model.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  return trimmed.length > 0 ? { ok: true, model: trimmed } : { ok: false };
+}
+
+function providerMismatchRequest(): { ok: false; status: number; error: unknown } {
+  return {
+    ok: false,
+    status: 400,
+    error: {
+      error: {
+        type: 'gateway_provider_mismatch',
+        message: 'AI Gateway routes only chatroom-local-ai-gateway models.',
+      },
+    },
+  };
 }
 
 export function getHeaderValue(headers: IncomingHttpHeaders, name: string): string | undefined {
@@ -251,14 +274,16 @@ export function parseProxyRequest(input: {
   }
 
   if (!rawModel) return invalidRequest();
-  const model = normalizeModelId(rawModel);
-  if (!model) return invalidRequest();
+  const normalized = normalizeModelId(rawModel);
+  if (!normalized.ok) {
+    return normalized.providerMismatch ? providerMismatchRequest() : invalidRequest();
+  }
 
   const sessionKey = hashSession(extractSessionValue(input.headers, bodyJson));
   const value: ParsedInboundRequest = {
     dialect: route.dialect,
     upstreamPath: route.upstreamPath,
-    model,
+    model: normalized.model,
     body: input.body,
     ...(sessionKey ? { sessionKey } : {}),
   };
@@ -267,7 +292,7 @@ export function parseProxyRequest(input: {
 
 export function sanitizeUpstreamRequestHeaders(
   headers: IncomingHttpHeaders,
-  auth: { kind: 'replace'; apiKey: string } | { kind: 'passthrough' }
+  apiKey: string
 ): Record<string, string> {
   const dropped = new Set(DROPPED_REQUEST_HEADERS);
   for (const name of hopByHopHeaderNames(headers)) dropped.add(name);
@@ -277,11 +302,9 @@ export function sanitizeUpstreamRequestHeaders(
     if (value === undefined) continue;
     const lower = key.toLowerCase();
     if (dropped.has(lower)) continue;
-    if (auth.kind === 'replace' && CREDENTIAL_HEADERS.has(lower)) continue;
+    if (CREDENTIAL_HEADERS.has(lower)) continue;
     result[lower] = Array.isArray(value) ? value.join(', ') : String(value);
   }
-  if (auth.kind === 'replace') {
-    result.authorization = `Bearer ${auth.apiKey}`;
-  }
+  result.authorization = `Bearer ${apiKey}`;
   return result;
 }

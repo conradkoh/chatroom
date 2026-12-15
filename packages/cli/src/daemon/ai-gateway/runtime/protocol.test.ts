@@ -126,9 +126,19 @@ describe('parseProxyRequest routes', () => {
     expect(parse('/v1/chat/completions', { model: '   ' })).toEqual(expected);
   });
 
-  it('normalizes provider-prefixed and variant model ids for routing while forwarding raw bytes', () => {
+  it('accepts a bare base model id for gateway routing', () => {
+    const result = parse('/v1/chat/completions', { model: 'deepseek-v4.1-flash' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.model).toBe('deepseek-v4.1-flash');
+  });
+
+  it('strips the gateway provider prefix and variant tag while forwarding raw bytes', () => {
     const rawBody = Buffer.from(
-      JSON.stringify({ model: 'opencode-go/deepseek-v4.1-flash[variant=max]', stream: true })
+      JSON.stringify({
+        model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
+        stream: true,
+      })
     );
     const result = parseProxyRequest({
       method: 'POST',
@@ -140,6 +150,29 @@ describe('parseProxyRequest routes', () => {
     if (!result.ok) return;
     expect(result.value.model).toBe('deepseek-v4.1-flash');
     expect(result.value.body.equals(rawBody)).toBe(true);
+  });
+
+  it('rejects opencode-go and other provider-prefixed wire model ids with 400 gateway_provider_mismatch', () => {
+    const expected = {
+      ok: false,
+      status: 400,
+      error: {
+        error: {
+          type: 'gateway_provider_mismatch',
+          message: 'AI Gateway routes only chatroom-local-ai-gateway models.',
+        },
+      },
+    };
+    expect(parse('/v1/chat/completions', { model: 'opencode-go/deepseek-v4.1-flash' })).toEqual(
+      expected
+    );
+    expect(
+      parse('/v1/chat/completions', { model: 'opencode-go/deepseek-v4.1-flash[variant=max]' })
+    ).toEqual(expected);
+    expect(parse('/v1/chat/completions', { model: 'openai/gpt-4o' })).toEqual(expected);
+    expect(
+      parse('/v1/chat/completions', { model: 'chatroom-local-ai-gateway/opencode-go/model' })
+    ).toEqual(expected);
   });
 });
 
@@ -187,6 +220,38 @@ describe('parseProxyRequest session extraction', () => {
     if (fromCacheKey.ok) expect(fromCacheKey.value.sessionKey).toBe(expectedHash('cache-key'));
   });
 
+  it('uses Pi session headers before body keys', () => {
+    const viaRequestId = parse(
+      '/v1/chat/completions',
+      { model: 'deepseek-v4.1-flash' },
+      { ...jsonHeaders, 'x-client-request-id': 'pi-request-1' }
+    );
+    expect(viaRequestId.ok).toBe(true);
+    if (viaRequestId.ok) {
+      expect(viaRequestId.value.sessionKey).toBe(expectedHash('pi-request-1'));
+    }
+
+    const viaSessionId = parse(
+      '/v1/chat/completions',
+      { model: 'deepseek-v4.1-flash' },
+      { ...jsonHeaders, 'session-id': 'pi-session-9' }
+    );
+    expect(viaSessionId.ok).toBe(true);
+    if (viaSessionId.ok) {
+      expect(viaSessionId.value.sessionKey).toBe(expectedHash('pi-session-9'));
+    }
+
+    const viaAffinity = parse(
+      '/v1/chat/completions',
+      { model: 'deepseek-v4.1-flash' },
+      { ...jsonHeaders, 'x-session-affinity': 'pi-affinity-2' }
+    );
+    expect(viaAffinity.ok).toBe(true);
+    if (viaAffinity.ok) {
+      expect(viaAffinity.value.sessionKey).toBe(expectedHash('pi-affinity-2'));
+    }
+  });
+
   it('leaves sessionKey undefined when no session value exists', () => {
     const result = parse('/v1/chat/completions', { model: 'deepseek-v4.1-flash' });
     expect(result.ok).toBe(true);
@@ -216,28 +281,9 @@ describe('sanitizeUpstreamRequestHeaders', () => {
   };
 
   it('replaces all credential headers with the selected connection key and strips gateway-only headers', () => {
-    const sanitized = sanitizeUpstreamRequestHeaders(headers, {
-      kind: 'replace',
-      apiKey: 'stored-key',
-    });
+    const sanitized = sanitizeUpstreamRequestHeaders(headers, 'stored-key');
     expect(sanitized).toEqual({
       authorization: 'Bearer stored-key',
-      'content-type': 'application/json',
-      accept: 'text/event-stream',
-      'user-agent': 'OpenCode/2.5.1',
-      'x-opencode-session': 'sess-1',
-      'x-opencode-project': 'proj',
-      'prompt-cache-header': 'keep',
-    });
-  });
-
-  it('preserves caller credentials for pass-through and removes only the gateway token', () => {
-    const sanitized = sanitizeUpstreamRequestHeaders(headers, { kind: 'passthrough' });
-    expect(sanitized).toEqual({
-      authorization: 'Bearer caller-key',
-      'x-api-key': 'caller-anthropic',
-      'x-goog-api-key': 'caller-google',
-      'api-key': 'caller-azure',
       'content-type': 'application/json',
       accept: 'text/event-stream',
       'user-agent': 'OpenCode/2.5.1',
