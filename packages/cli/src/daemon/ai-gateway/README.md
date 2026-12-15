@@ -8,7 +8,16 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 - While disabled, the runtime is `ready` with `enabled: false`. It does not publish active routing or provider declarations to OpenCode or Pi. The dedicated Pi models file stays dormant at its daemon-managed path: Pi reads the user models file when active routing is absent, so it never consumes the gateway provider.
 - `AIGatewayRuntime` is the only publisher of active routing and availability. It publishes routing on start when connections exist, updates it after every config mutation, and clears it on stop, start failure, or the last deletion.
 - Saving the first connection activates routing live without a daemon restart. Deleting the last connection disables the gateway live and clears routing. Disabling one or all saved connections keeps `enabled: true` and keeps the provider listed; requests then use the existing all-connections-unavailable behavior.
-- The loopback proxy listener stays bound while disabled. It rejects every request with `503` and `error.type = "gateway_disabled"` before route or body handling. It makes zero upstream requests and records no traffic entry.
+- The loopback proxy listener stays bound while disabled. Every request still requires the per-start gateway token first; an authenticated request while disabled returns `503` with `error.type = "gateway_disabled"` before route or body handling. It makes zero upstream requests and records no traffic entry.
+- The runtime rotates the gateway token and holds it while ready, including while disabled. Saving the first connection publishes active routing with the same held token; no new token write or rotation is needed.
+
+## Proxy authentication
+
+- `AIGatewayRuntime` writes a fresh per-start token to `~/.chatroom/daemon/<machineId>/ai-gateway.token` (file mode `0600`, directory mode `0700`, atomic write and rename). A restart rotates the token and overwrites the file. The token has 32 random bytes encoded as base64url.
+- Every proxy request must send `x-chatroom-gateway-token` with the current token. Missing, empty, wrong, or stale tokens return `401 { "error": "unauthorized" }` before method, route, body, disabled, or unconfigured handling. Rejected requests make zero upstream requests and record no traffic entry or rotation.
+- Generated OpenCode `OPENCODE_CONFIG_CONTENT` and Pi gateway provider declarations include `headers: { "x-chatroom-gateway-token": <token> }` for `chatroom-local-ai-gateway` only. `providers["opencode-go"]` stays untouched. Active routing carries `{ baseUrl, token }` only while the gateway is ready and enabled.
+- The proxy strips `x-chatroom-gateway-token` before upstream forwarding. Tokens never appear in logs, traffic entries, rotation events, key-check results, connection views, snapshots, or error messages. A start failure replaces the token with `[redacted]` and clears runtime token state.
+- The dormant Pi models file written while disabled carries the gateway token header at its daemon-managed path. Pi does not read it until active routing is published.
 
 ## Provider paths
 
@@ -59,7 +68,7 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 | `config/`  | Config file store, owner-only file writes, Zod schemas, port lookup               |
 | `runtime/` | Loopback HTTP proxy, protocol mapping, failure classification, cooldowns, routing |
 | `harness/` | OpenCode child-env routing, generated Pi models file, selection pre-check         |
-| `socket/`  | Token-gated `aiGateway.*` Socket.IO handlers and Zod input validation             |
+| `socket/`  | `aiGateway.*` Socket.IO handlers and Zod input validation                         |
 
 ## Does not belong here
 
@@ -79,9 +88,9 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 - Only the `chatroom-local-ai-gateway` provider routes through the gateway. There is no cross-model fallback, pass-through upstream access, remote sync, SQLite, keychain, or persisted failover history.
 - Provider definitions are immutable for one daemon run. Configuration changes affect activation, precedence, and pins, not model definitions.
 - Raw connection keys live only in `config.json`. Connection views, snapshots, HTTP errors, failover events, traffic entries, key rotation events, key check entries, push events, and logs expose masked keys or labels only.
-- `config.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/config.json`) and `pi-models.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json`) use file mode `0600` and directory mode `0700`. The runtime writes the Pi models file with a loopback provider declaration at start even while disabled; active routing stays absent so Pi reads only the user models file until activation. The generated Pi models file preserves user providers and declares `providers["chatroom-local-ai-gateway"]`; it never writes `~/.pi/agent/models.json`.
-- The proxy binds to `127.0.0.1` only and accepts loopback requests without a gateway token for this POC. Local web management routes and Socket.IO still require the local web token. A stale `x-chatroom-gateway-token` header is ignored and stripped before upstream forwarding.
-- Startup failure records a sanitized error state, clears active routing and availability, and resets traffic. It does not stop the daemon, local web UI, direct `opencode-go` path, or agent spawn.
+- `config.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/config.json`), `pi-models.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json`), and `ai-gateway.token` (`~/.chatroom/daemon/<machineId>/ai-gateway.token`) use file mode `0600` and directory mode `0700`. The runtime writes the Pi models file with a loopback provider declaration and gateway token header at start even while disabled; active routing stays absent so Pi reads only the user models file until activation. The generated Pi models file preserves user providers and declares `providers["chatroom-local-ai-gateway"]`; it never writes `~/.pi/agent/models.json`.
+- The proxy binds to `127.0.0.1` only and requires `x-chatroom-gateway-token` matching the per-start token file. The local web management surface (UI, `/api/*`, `/events/*`, and Socket.IO) is open on loopback by POC decision and requires no token.
+- Startup failure records a sanitized error state with the token redacted, clears runtime token state, active routing, and availability, and resets traffic. It does not stop the daemon, local web UI, direct `opencode-go` path, or agent spawn.
 - Session pins, connection health, cooldowns, the 100-entry failover ring, traffic counters, the 100-entry recent traffic list, key rotation counter and list, and key check results are volatile for one daemon run. Automatic precedence bumps are the only request-failure mutation persisted to `config.json`.
 
 ## Tests

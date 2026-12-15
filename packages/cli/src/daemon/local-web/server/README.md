@@ -25,7 +25,7 @@ See [ERROR_CONVENTIONS.md](../ERROR_CONVENTIONS.md) for ack/error patterns.
 
 ### AI Gateway events
 
-All client events are token-gated by the existing Socket.IO handshake and follow `ERROR_CONVENTIONS.md`. Inputs are Zod-validated; field errors use `error.details = { field: 'label' | 'apiKey' | 'connectionIds', message }`. Responses never contain raw connection keys.
+All client events use the open loopback Socket.IO handshake and follow `ERROR_CONVENTIONS.md`. Inputs are Zod-validated; field errors use `error.details = { field: 'label' | 'apiKey' | 'connectionIds', message }`. Responses never contain raw connection keys.
 
 | Event                             | Direction     | Ack | Description                                                                              |
 | --------------------------------- | ------------- | --- | ---------------------------------------------------------------------------------------- |
@@ -48,16 +48,16 @@ All client events are token-gated by the existing Socket.IO handshake and follow
 
 ## AI Gateway proxy
 
-The daemon also owns a separate `node:http` proxy on `127.0.0.1:<ephemeral>` (override with `CHATROOM_AI_GATEWAY_PORT` for proof/tests only). It is not the local web server and does not accept the local web token:
+The daemon also owns a separate `node:http` proxy on `127.0.0.1:<ephemeral>` (override with `CHATROOM_AI_GATEWAY_PORT` for proof/tests only). It is not the local web server and uses its own per-start gateway token:
 
-- **Authentication:** the proxy port is loopback-only and unauthenticated for the POC. Any local process can call configured gateway models. A stale `x-chatroom-gateway-token` header is ignored and stripped before upstream forwarding. The local web token remains required for local web routes and Socket.IO.
+- **Authentication:** the proxy requires `x-chatroom-gateway-token` matching `~/.chatroom/daemon/<machineId>/ai-gateway.token` (file mode `0600`, directory `0700`, rotated each daemon start). Missing or wrong tokens return `401 { "error": "unauthorized" }` before method, route, body, disabled, or unconfigured handling. Generated OpenCode and Pi gateway providers carry the header; `providers["opencode-go"]` stays untouched. The proxy strips the header before upstream forwarding, and tokens never appear in logs, traffic, snapshots, or views.
 - **Config:** `~/.chatroom/daemon/<machineId>/ai-gateway/config.json` (file mode `0600`, directory `0700`). Holds connections with raw keys locally and per-model connection precedence. Only masked previews return over Socket.IO.
 - **Default-off activation:** the gateway is disabled when stored config has zero connections and enabled when any connection exists (enabled or disabled). Stored config version `1` has no enable flag; existing configs with connections start enabled with no migration. Saving the first connection activates routing live, and deleting the last connection clears routing live. The `enabled` snapshot field reflects saved connections.
 - **Provider paths:** `chatroom-local-ai-gateway/<model>` routes through the gateway with precedence, session pinning, cooldowns, and failover. `opencode-go/<model>` stays direct to upstream and is never rewritten to the gateway. While the gateway is disabled, stopped, or not ready, gateway-prefixed entries are hidden from harness listings (including stale entries from already-spawned processes), and a saved gateway selection fails clearly and never falls back to `opencode-go`. While the gateway is ready and disabled, the error states that no connection is configured and names the model.
-- **Disabled proxy:** while disabled, every proxy request returns `503` with `error.type = "gateway_disabled"` before route or body handling, makes zero upstream requests, and records no traffic entry.
+- **Disabled proxy:** while disabled, an authenticated proxy request returns `503` with `error.type = "gateway_disabled"` before route or body handling; a request without the valid gateway token returns `401` first. Rejected requests make zero upstream requests and record no traffic entry.
 - **Unconfigured gateway models:** while enabled, a `chatroom-local-ai-gateway/<model>` request with no enabled connection returns `400` with `error.type = "gateway_unconfigured_model"` naming the model and the AI Gateway app, with zero upstream requests. No pass-through occurs. Wire ids with another provider prefix return `400` `gateway_provider_mismatch`.
-- **Generated Pi models:** `~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json` (file mode `0600`). The runtime writes this daemon-managed file at start even while disabled, as a dormant candidate file. Copies user providers, leaves `providers["opencode-go"]` untouched, declares `providers["chatroom-local-ai-gateway"]` from bundled definitions, and never edits `~/.pi/agent/models.json`. While disabled, active routing is absent, so Pi reads only the user models file and does not consume the dormant gateway declaration.
-- **Lifecycle:** starts with the daemon in `startDaemon`; the runtime owns active routing and availability publication. A startup failure records an error state, clears active routing and availability, and does not stop the daemon, the local web UI, direct `opencode-go` traffic, or agent spawning. The gateway stops before the local web server and persistence close.
+- **Generated Pi models:** `~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json` (file mode `0600`). The runtime writes this daemon-managed file at start even while disabled, as a dormant candidate file holding the current gateway token header. Copies user providers, leaves `providers["opencode-go"]` untouched, declares `providers["chatroom-local-ai-gateway"]` from bundled definitions with `headers: { "x-chatroom-gateway-token": <token> }`, and never edits `~/.pi/agent/models.json`. While disabled, active routing is absent, so Pi reads only the user models file and does not consume the dormant gateway declaration.
+- **Lifecycle:** starts with the daemon in `startDaemon`; the runtime rotates the per-start gateway token and owns active routing and availability publication. A startup failure records a sanitized error state with the token redacted, clears runtime token state, active routing, and availability, and does not stop the daemon, the local web UI, direct `opencode-go` traffic, or agent spawning. The gateway stops before the local web server and persistence close.
 - **Traffic observability:** `aiGateway.snapshot` includes `traffic` with four current-daemon-run counters (`total`, `firstAttemptSuccess`, `failoverSuccess`, `failed`) and a newest-first `recent` list bounded to 100 entries. Counters and entries are volatile and in-memory only; they reset on daemon restart (and start/stop) and never write to SQLite or config. They persist across disable and re-enable within one daemon run. Each valid enabled request records one metadata-only entry (`id`, `at`, base `model`, optional hashed `sessionKey`, `outcome`, ordered `attempts`, optional `failureKind`, optional `httpStatus`, `latencyMs`) and emits one `aiGateway.traffic` push with `{ summary, entry }`. Disabled `503`, invalid routes or methods, oversized bodies, body read errors, and invalid-model `400` errors are not recorded. Entries and pushes never include keys, tokens, authorization headers, prompts, request or response bodies, other headers, or raw session ids.
 - **Rate-limit rotation:** a `rate_limit` or `quota` failure moves the connection to the bottom of the requested base model's stored precedence in config version `1` with no schema change or migration. The same inbound request retries the next eligible enabled connection immediately; each eligible connection is tried once per request, cooling connections stay skipped, and abort stops retry. Bumps persist across restarts; cooldown expiry, success, and key replacement do not auto-promote, and manual precedence edits override until the next failure bump. Healthy session pins stay sticky. Auth, overload, and network failures keep existing retry/status behavior without bumping or recording rotations.
 - **Rotation observability:** `aiGateway.snapshot` includes `keyRotations` (`{ total, recent }`, newest-first list capped at 100) and `aiGateway.keyRotation` pushes `{ total, event }`. One metadata-only event is recorded per rate-limit or quota failure with time, base model, optional hashed session label, connection ID/label, failure kind (`rate_limit` or `quota`), optional retry target ID/label, and outcome (`success`, `failure`, or `no_next`), including when the connection is already last or a pending target fails or aborts. Rotation state is volatile for the current daemon run and resets on start/stop/restart. It never includes keys, tokens, headers, prompts, request or response bodies, or raw session ids.
@@ -78,29 +78,12 @@ Additional events: `logs.history` accepts `chatroomId`, `role`, and `harness` fi
 | `GET`  | `/api/harness/history?harness=&limit=` | Historical `harness.stream` lines from `PersistenceStore` |
 | `GET`  | `/events/harness-stream`               | SSE live stream (EventSource-compatible)                  |
 
-## Authentication
+The local web server is open on `127.0.0.1` by POC decision. Static assets, `GET /health`, `/api/*`, `/events/*`, and every Socket.IO handshake work with no token header, query parameter, `auth.token`, or URL fragment.
 
-Every local web request except static assets and `GET /health` needs the daemon's local web token. The separate AI Gateway proxy port is loopback-only and unauthenticated for the POC, as described above.
-
-- **Token file:** `~/.chatroom/daemon/<machineId>/local-web.token` (file mode `0600`, directory
-  `0700`). The daemon writes a fresh 32-byte token on every start (atomic write + rename), so a
-  token from a previous daemon start no longer works. Only processes running as this user can read
-  `~/.chatroom`.
-- **Socket.IO:** every handshake must send the token in `auth`, i.e. `io({ auth: { token } })`.
-  A missing or wrong token fails the connection with `LOCAL_WEB_UNAUTHORIZED`.
-- **HTTP:** `/api/*` and `/events/*` require `Authorization: Bearer <token>`, or `?token=<token>`
-  for `EventSource`, which cannot set headers. Without either they answer
-  `401 { error: 'unauthorized' }`.
-- **Open surface:** static assets and `GET /health` stay open so the SPA can load before it
-  presents its token. They hold no secrets.
-- **Getting the token:** the daemon prints the UI URL with the token in the fragment at startup —
-  `Local web UI: http://127.0.0.1:<port>/#token=<token>`. The client stores it in
-  `sessionStorage` and removes the fragment from the address bar. Host-side readers
-  (`chatroom debug`, the `open-daemon-logs` action) read the token file above; `chatroom logs`
-  reads the SQLite log database directly and does not use this server.
-
-The token exists because any process that reaches host loopback can call this API. The daemon keeps
-the token in a `0600` file that only this user's processes can read.
+- **No token file:** the daemon creates and reads no `local-web.token` file. Stale token files from older builds are ignored and left untouched.
+- **Printed URL:** the daemon prints `Local web UI: http://127.0.0.1:<port>/` with no fragment. `chatroom debug` and the `open-daemon-logs` action use the fragmentless loopback URL.
+- **Loopback only:** the server still rejects any bind host other than `127.0.0.1`.
+- **Accepted risk:** any local process that can reach loopback can call the local web API and management events. The separate AI Gateway inference proxy keeps its per-start token, as described above.
 
 ## Does not belong here
 
