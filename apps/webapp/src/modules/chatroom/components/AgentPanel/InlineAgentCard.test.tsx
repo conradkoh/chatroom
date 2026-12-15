@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentControlDataProvider } from './AgentControlDataContext';
 import { InlineAgentCard } from './InlineAgentCard';
@@ -19,9 +19,14 @@ vi.mock('../../context/ChatroomWorkspaceContext', () => ({
   }),
 }));
 
+const queryState = vi.hoisted(() => ({ status: null as unknown }));
+
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionMutation: () => vi.fn(),
-  useSessionQuery: () => null,
+  useSessionQuery: (query: unknown) => {
+    if (query === 'agentWorkspaces:getAgentStatusForWorkspaceRole') return queryState.status;
+    return null;
+  },
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
@@ -73,6 +78,27 @@ const baseProps = {
   restartSummary: null,
 };
 
+function makeWorkspaceStatus(errorMessage?: string) {
+  return {
+    role: 'builder',
+    status: errorMessage ? 'error' : 'offline',
+    isRunning: false,
+    lastSeenAt: Date.now() - 120_000,
+    lastSeenAction: null,
+    activeWork: null,
+    error: errorMessage
+      ? {
+          source: 'runtime',
+          code: 'gateway_error',
+          message: errorMessage,
+          occurredAt: Date.now(),
+        }
+      : null,
+    projectedAt: Date.now(),
+    workingDir: '/tmp/workspace',
+  };
+}
+
 function renderCard() {
   return render(
     <AgentControlDataProvider
@@ -84,10 +110,14 @@ function renderCard() {
         sendCommand: vi.fn(),
       }}
     >
-      <InlineAgentCard {...baseProps} />
+      <InlineAgentCard {...baseProps} workspaceId="ws-status" />
     </AgentControlDataProvider>
   );
 }
+
+beforeEach(() => {
+  queryState.status = null;
+});
 
 describe('InlineAgentCard header layout', () => {
   it('renders status and last seen in header', () => {
@@ -99,5 +129,56 @@ describe('InlineAgentCard header layout', () => {
   it('does not render duplicate model line below controls', () => {
     renderCard();
     expect(screen.queryByText('big-pickle')).toBeNull();
+  });
+});
+
+describe('InlineAgentCard status error alert', () => {
+  it('shows the gateway-unavailable daemon error alert and keeps OFFLINE (ERROR)', () => {
+    const message =
+      'AI Gateway is unavailable, so model chatroom-local-ai-gateway/deepseek-v4.1-flash cannot run. Start the AI Gateway in the daemon and try again.';
+    queryState.status = makeWorkspaceStatus(message);
+    renderCard();
+
+    const alert = screen.getByTestId('agent-status-error');
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(screen.getByText('OFFLINE (ERROR)')).toBeTruthy();
+    expect(alert.className).toContain('border-chatroom-status-error/40');
+    expect(alert.className).toContain('bg-chatroom-status-error/10');
+    expect(alert.className).toContain('text-[10px]');
+    expect(alert.querySelector('span')?.className).toContain('break-words');
+  });
+
+  it('shows the gateway_unconfigured_model error text and clears when the error clears', () => {
+    const message =
+      'AI Gateway model deepseek-v4.1-flash has no enabled connection. Add a connection in the AI Gateway app to route this model.';
+    queryState.status = makeWorkspaceStatus(message);
+    const { rerender } = renderCard();
+
+    expect(screen.getByTestId('agent-status-error')).toHaveTextContent(message);
+    expect(screen.getByText('OFFLINE (ERROR)')).toBeTruthy();
+
+    queryState.status = makeWorkspaceStatus();
+    rerender(
+      <AgentControlDataProvider
+        value={{
+          machines: [],
+          daemonConnectivity: new Map(),
+          isLoadingMachines: false,
+          agentConfigs: [],
+          sendCommand: vi.fn(),
+        }}
+      >
+        <InlineAgentCard {...baseProps} workspaceId="ws-status" />
+      </AgentControlDataProvider>
+    );
+    expect(screen.queryByTestId('agent-status-error')).toBeNull();
+  });
+
+  it('renders no alert when workspaceStatus has no error', () => {
+    queryState.status = makeWorkspaceStatus();
+    renderCard();
+    expect(screen.queryByTestId('agent-status-error')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

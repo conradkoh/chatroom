@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react';
 
 import { getProviderModelLabel } from '../../components/model-selection/modelKeys';
 import type { HarnessVersionInfo } from '../../types/machine';
+import { getProviderPathLabel, isLocalGatewayModel } from '../../utils/modelProviders';
 import type { AgentOption, ProviderOption } from '../components/harness-selectors/types';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -93,7 +94,7 @@ export function useHarnessConfig({
         if (isModelHiddenFn?.(key)) continue; // exclude filtered models
         list.push({
           value: key,
-          label: `${provider.name} · ${getProviderModelLabel(provider, model)}`,
+          label: `${getProviderPathLabel(provider.providerID, provider.name)} · ${getProviderModelLabel(provider, model)}`,
         });
       }
     }
@@ -118,6 +119,7 @@ export function useHarnessConfig({
     : undefined;
   const resolvedModel =
     modelOptions.find((m) => m.value === selectedModel)?.value ??
+    (isLocalGatewayModel(selectedModel) ? selectedModel : undefined) ??
     (agentDefaultModelKey && modelOptions.find((m) => m.value === agentDefaultModelKey)?.value) ??
     modelOptions[0]?.value ??
     '';

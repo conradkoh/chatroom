@@ -5,6 +5,8 @@
  * Model visibility (filter/blacklist) is defined in the backend domain and re-exported here.
  */
 
+import { isLocalGatewayModel } from './modelProviders';
+
 export {
   UNPREFIXED_PROVIDER_KEY,
   getBaseModelId,
@@ -45,6 +47,20 @@ export interface ModelSelectionInput {
  *   4. Saved user preference model — must be in visibleModels
  *   5. First visible model (fallback to first available if all hidden)
  */
+function savedGatewayModel(input: ModelSelectionInput): string | undefined {
+  if (input.userChoice && isLocalGatewayModel(input.userChoice)) return input.userChoice;
+  if (input.machineConfigModel && isLocalGatewayModel(input.machineConfigModel)) {
+    return input.machineConfigModel;
+  }
+  if (input.teamConfigModel && isLocalGatewayModel(input.teamConfigModel)) {
+    return input.teamConfigModel;
+  }
+  if (input.preferenceModel && isLocalGatewayModel(input.preferenceModel)) {
+    return input.preferenceModel;
+  }
+  return undefined;
+}
+
 export function selectModel(input: ModelSelectionInput): string | null {
   const {
     selectedHarness,
@@ -56,13 +72,23 @@ export function selectModel(input: ModelSelectionInput): string | null {
     preferenceModel,
   } = input;
 
-  if (!selectedHarness || availableModels.length === 0) {
+  if (!selectedHarness) {
     return null;
   }
 
   // 1. Explicit user choice — validated against full list
   if (userChoice && availableModels.includes(userChoice)) {
     return userChoice;
+  }
+
+  // 2. Saved gateway model absent from the current catalog — preserve it, never fall back
+  const gateway = savedGatewayModel(input);
+  if (gateway && !availableModels.includes(gateway)) {
+    return gateway;
+  }
+
+  if (availableModels.length === 0) {
+    return null;
   }
 
   // 2. Machine config model — must be visible

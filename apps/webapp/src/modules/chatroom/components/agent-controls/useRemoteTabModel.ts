@@ -19,6 +19,7 @@ import {
   type HarnessVersionInfo,
   type MachineInfo,
 } from '../../types/machine';
+import { isLocalGatewayModel } from '../../utils/modelProviders';
 import { useChatroomWorkspaces } from '../../workspace/hooks/useChatroomWorkspaces';
 import type { useAgentControls } from '../AgentControls';
 import { useHarnessModelPicker } from '../model-selection';
@@ -202,6 +203,8 @@ export function useRemoteTabModel({
     selectedModel: displayModel,
   });
   const modelUnavailable = deriveModelUnavailable(displayMachineId, displayHarness, hasModels);
+  const savedGatewayUnavailable =
+    isLocalGatewayModel(display.model) && !availableModelsForHarness.includes(display.model ?? '');
 
   return {
     isAgentRunning,
@@ -234,6 +237,7 @@ export function useRemoteTabModel({
     modelFilter,
     isSelectedModelHidden,
     modelUnavailable,
+    savedGatewayUnavailable,
   };
 }
 

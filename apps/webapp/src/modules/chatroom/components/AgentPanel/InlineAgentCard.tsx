@@ -6,6 +6,7 @@ import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import type { ChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
 import { deriveChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
+import { AlertCircle } from 'lucide-react';
 import React, { memo, useState, useMemo, useEffect, useRef } from 'react';
 
 import type { AgentConfig, AgentHarness, MachineInfo } from '../../types/machine';
@@ -201,6 +202,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
     ? statusLabelForWorkspaceStatus(statusValue)
     : (statusLabel ?? 'OFFLINE');
   const resolvedLastSeenAt = workspaceStatus?.lastSeenAt ?? lastSeenAt;
+  const statusErrorMessage = workspaceStatus?.error?.message?.trim();
 
   const roleConfig = agentConfigs.find((c) => c.role.toLowerCase() === role.toLowerCase());
   const defaultHarnessAllowed = isDefaultHarnessAllowed(role, setupMode);
@@ -291,6 +293,16 @@ export const InlineAgentCard = memo(function InlineAgentCard({
               </span>
             </div>
           </div>
+          {statusErrorMessage ? (
+            <div
+              role="alert"
+              data-testid="agent-status-error"
+              className="mt-2 flex items-start gap-1.5 border border-chatroom-status-error/40 bg-chatroom-status-error/10 px-2 py-1.5 text-[10px] leading-snug text-chatroom-status-error"
+            >
+              <AlertCircle className="mt-px size-3 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-words">{statusErrorMessage}</span>
+            </div>
+          ) : null}
         </div>
 
         <AgentControlsSection

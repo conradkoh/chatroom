@@ -2,6 +2,11 @@ import { stripProviderPrefix } from '@workspace/backend/src/domain/entities/harn
 
 import type { ProviderOption } from '../../direct-harness/components/harness-selectors/types';
 import { getModelDisplayLabel } from '../../types/machine';
+import {
+  DIRECT_OPENCODE_PROVIDER_ID,
+  LOCAL_GATEWAY_PROVIDER_ID,
+  getProviderPathLabel,
+} from '../../utils/modelProviders';
 
 export function harnessModelKey(providerID: string, modelID: string): string {
   return `${providerID}::${modelID}`;
@@ -38,9 +43,27 @@ export function getProviderModelLabel(
  * (e.g. a stale saved config). Formats the key the same way as catalog models.
  */
 export function getUnresolvedHarnessModelLabel(value: string): string {
-  const [providerID, modelID] = value.split('::');
+  if (!value) return value;
+  const usesHarnessSeparator = value.includes('::');
+  let providerID: string | undefined;
+  let modelID: string | undefined;
+  if (usesHarnessSeparator) {
+    [providerID, modelID] = value.split('::');
+  } else {
+    const slash = value.indexOf('/');
+    if (slash !== -1) {
+      providerID = value.slice(0, slash);
+      modelID = value.slice(slash + 1);
+    }
+  }
   if (!providerID || !modelID) return value;
-  return getModelDisplayLabel(`${providerID}/${stripProviderPrefix(providerID, modelID)}`);
+  if (providerID !== DIRECT_OPENCODE_PROVIDER_ID && providerID !== LOCAL_GATEWAY_PROVIDER_ID) {
+    return usesHarnessSeparator
+      ? getModelDisplayLabel(`${providerID}/${stripProviderPrefix(providerID, modelID)}`)
+      : getModelDisplayLabel(value);
+  }
+  const providerLabel = getProviderPathLabel(providerID, providerID);
+  return `${providerLabel} / ${getModelDisplayLabel(stripProviderPrefix(providerID, modelID))}`;
 }
 
 export function getHarnessModelLabel(providers: ProviderOption[], value: string): string | null {
@@ -49,5 +72,5 @@ export function getHarnessModelLabel(providers: ProviderOption[], value: string)
   const provider = providers.find((p) => p.providerID === providerID);
   const model = provider?.models.find((m) => m.modelID === modelID);
   if (!provider || !model) return null;
-  return `${provider.name} / ${getProviderModelLabel(provider, model)}`;
+  return `${getProviderPathLabel(provider.providerID, provider.name)} / ${getProviderModelLabel(provider, model)}`;
 }

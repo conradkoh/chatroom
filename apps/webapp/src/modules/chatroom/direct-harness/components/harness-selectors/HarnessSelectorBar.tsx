@@ -10,10 +10,12 @@ import {
   groupProviderOptions,
   harnessModelKey,
   getHarnessModelLabel,
+  getUnresolvedHarnessModelLabel,
   findModelLabel,
 } from '../../../components/model-selection';
 import type { UseMachineModelFilterResult } from '../../../components/model-selection';
 import type { ModelGroup } from '../../../components/model-selection/types';
+import { isGatewayProviderAvailable, isLocalGatewayModel } from '../../../utils/modelProviders';
 import type { HarnessOption, UseHarnessConfigResult } from '../../hooks/useHarnessConfig';
 
 export interface HarnessSelectorBarProps {
@@ -52,9 +54,18 @@ export function HarnessSelectorBar({
     [providers]
   );
 
+  const selectedUnavailable =
+    isLocalGatewayModel(selectedModel) && !isGatewayProviderAvailable(providers);
+
   const getTriggerLabel = useCallback(
-    (_groups: ModelGroup[], val: string) =>
-      getHarnessModelLabel(providers, val) ?? findModelLabel(_groups, val),
+    (_groups: ModelGroup[], val: string) => {
+      if (!val) return undefined;
+      return (
+        getHarnessModelLabel(providers, val) ??
+        findModelLabel(_groups, val) ??
+        getUnresolvedHarnessModelLabel(val)
+      );
+    },
     [providers]
   );
 
@@ -82,6 +93,7 @@ export function HarnessSelectorBar({
           value={selectedModel}
           onValueChange={setSelectedModel}
           isHidden={filter?.isHidden}
+          selectedUnavailable={selectedUnavailable}
           getTriggerLabel={getTriggerLabel}
           triggerVariant="harness"
           contentClassName="w-72"

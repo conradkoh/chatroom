@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown } from 'lucide-react';
+import { AlertCircle, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 
 import { MODEL_PICKER_SCROLL_MAX_H } from './constants';
@@ -31,6 +31,7 @@ export interface ModelSelectProps {
   contentClassName?: string;
   triggerVariant?: ModelSelectTriggerVariant;
   selectedHidden?: boolean;
+  selectedUnavailable?: boolean;
   filter?: ModelFilterState | null;
   allowDeselect?: boolean;
   emptyLabel?: string;
@@ -49,6 +50,7 @@ export function ModelSelect({
   contentClassName,
   triggerVariant = 'harness',
   selectedHidden = false,
+  selectedUnavailable = false,
   filter,
   allowDeselect = true,
   emptyLabel,
@@ -73,6 +75,13 @@ export function ModelSelect({
         aria-label={anyVisible ? 'Select model' : 'No models available yet'}
       >
         <span className="truncate">{triggerLabel}</span>
+        {selectedUnavailable ? (
+          <AlertCircle
+            size={12}
+            className="text-chatroom-status-warning shrink-0"
+            aria-label="Selected model is unavailable — start the AI Gateway or choose another model"
+          />
+        ) : null}
         <ChevronDown size={PICKER_TRIGGER_CHEVRON_SIZE} className={pickerTriggerChevronClassName} />
       </button>
     ) : (
@@ -86,6 +95,7 @@ export function ModelSelect({
         <span className="truncate">{triggerLabel}</span>
         <ModelPickerMeta
           isSelectedModelHidden={selectedHidden}
+          isSelectedModelUnavailable={selectedUnavailable}
           filter={filter}
           showChevron
           chevronSize={10}

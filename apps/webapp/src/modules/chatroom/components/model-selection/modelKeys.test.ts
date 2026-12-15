@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 
-import { getProviderModelLabel, harnessModelKey, getHarnessModelLabel } from './modelKeys';
+import {
+  getProviderModelLabel,
+  harnessModelKey,
+  getHarnessModelLabel,
+  getUnresolvedHarnessModelLabel,
+} from './modelKeys';
 import type { ProviderOption } from '../../direct-harness/components/harness-selectors/types';
 
 describe('harnessModelKey', () => {
@@ -126,5 +131,53 @@ describe('getProviderModelLabel', () => {
     [{ providerID: 'opencode' }, { modelID: 'big-pickle', name: 'Big Pickle' }, 'Big Pickle'],
   ] as const)('formats raw names or preserves friendly names: %s', (provider, model, expected) => {
     expect(getProviderModelLabel(provider, model)).toBe(expected);
+  });
+});
+
+describe('canonical provider path labels', () => {
+  const providers: ProviderOption[] = [
+    {
+      providerID: 'opencode-go',
+      name: 'OpenCode Go',
+      models: [{ modelID: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }],
+    },
+    {
+      providerID: 'chatroom-local-ai-gateway',
+      name: 'Chatroom Local AI Gateway',
+      models: [{ modelID: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }],
+    },
+  ];
+
+  it('labels the direct and gateway provider paths distinctly', () => {
+    expect(getHarnessModelLabel(providers, 'opencode-go::deepseek-v4.1-flash')).toBe(
+      'opencode-go · direct / Deepseek V4.1 Flash'
+    );
+    expect(getHarnessModelLabel(providers, 'chatroom-local-ai-gateway::deepseek-v4.1-flash')).toBe(
+      'chatroom-local-ai-gateway / Deepseek V4.1 Flash'
+    );
+  });
+
+  it('formats unresolved gateway harness keys with variant tags and canonical provider labels', () => {
+    expect(
+      getUnresolvedHarnessModelLabel(
+        'chatroom-local-ai-gateway::deepseek-v4.1-flash[thinking=high]'
+      )
+    ).toBe('chatroom-local-ai-gateway / Deepseek V4.1 Flash [thinking=high]');
+    expect(getUnresolvedHarnessModelLabel('opencode-go::deepseek-v4.1-flash')).toBe(
+      'opencode-go · direct / Deepseek V4.1 Flash'
+    );
+  });
+
+  it('formats unresolved flat model values with gateway-aware labels', () => {
+    expect(getUnresolvedHarnessModelLabel('chatroom-local-ai-gateway/deepseek-v4.1-flash')).toBe(
+      'chatroom-local-ai-gateway / Deepseek V4.1 Flash'
+    );
+    expect(getUnresolvedHarnessModelLabel('opencode-go/deepseek-v4.1-flash')).toBe(
+      'opencode-go · direct / Deepseek V4.1 Flash'
+    );
+  });
+
+  it('keeps existing unresolved labels for other providers', () => {
+    expect(getUnresolvedHarnessModelLabel('foo::bar')).toBe('Foo / Bar');
   });
 });

@@ -34,3 +34,11 @@ export type { ProviderGroupSource } from './modelGroupAdapter';
 export { ModelFilterProviderHeader } from './ModelFilterProviderHeader';
 export type { ModelFilterProviderHeaderProps } from './ModelFilterProviderHeader';
 export { harnessModelKey, getHarnessModelLabel, getUnresolvedHarnessModelLabel } from './modelKeys';
+export {
+  DIRECT_OPENCODE_PROVIDER_ID,
+  LOCAL_GATEWAY_PROVIDER_ID,
+  getProviderPathLabel,
+  getGatewayUnavailableMessage,
+  isGatewayProviderAvailable,
+  isLocalGatewayModel,
+} from '../../utils/modelProviders';

@@ -8,6 +8,7 @@ import { getProviderModelLabel } from './modelKeys';
 import type { ModelGroup } from './types';
 import type { ProviderOption } from '../../direct-harness/components/harness-selectors/types';
 import { getModelDisplayLabel } from '../../types/machine';
+import { getProviderPathLabel } from '../../utils/modelProviders';
 import { getModelProviderKey, UNPREFIXED_PROVIDER_KEY } from '../../utils/modelSelection';
 
 export function titleCaseProvider(provider: string): string {
@@ -30,7 +31,7 @@ export function groupFlatModels(models: string[]): ModelGroup[] {
       const providerKey = getModelProviderKey(model);
       return {
         providerKey,
-        providerLabel: getProviderDisplayName(providerKey),
+        providerLabel: getProviderPathLabel(providerKey, getProviderDisplayName(providerKey)),
         value: model,
         label: getModelDisplayLabel(model),
       };
@@ -53,7 +54,7 @@ export function groupProviderOptions(
   return adaptProviderGroupsToModelGroups(
     providers.map((provider) => ({
       providerKey: provider.providerID,
-      providerLabel: provider.name,
+      providerLabel: getProviderPathLabel(provider.providerID, provider.name),
       options: provider.models.map((model) => ({
         value: modelKey(provider.providerID, model.modelID),
         label: modelLabel(provider, model),
