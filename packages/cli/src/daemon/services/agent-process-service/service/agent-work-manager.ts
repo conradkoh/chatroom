@@ -223,7 +223,7 @@ export class AgentWorkManager {
     const deliveryReader = createStagedTaskDeliveryReader({
       gateway,
       snapshots,
-      sessionId: deps.sessionDeps.sessionId ?? '',
+      sessionId: deps.sessionDeps.sessionId,
       machineId: deps.machineId,
     });
     const audit = createDaemonAuditPort(deps.sessionDeps.logEvent ?? (async () => undefined));

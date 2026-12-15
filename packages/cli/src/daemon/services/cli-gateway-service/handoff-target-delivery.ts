@@ -1,3 +1,4 @@
+import { convexIdSchema } from '@workspace/backend/src/domain/entities/_shared/convex-id.js';
 import {
   activeTaskStatusSchema,
   assignedTaskAgentConfigSchema,
@@ -5,25 +6,41 @@ import {
   assignedTaskParticipantSchema,
 } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
 import type { AssignedTaskView as BackendAssignedTaskView } from '@workspace/backend/src/domain/usecase/machine/assigned-tasks-types.js';
+import { CONVERSATION_MODES } from '@workspace/shared/domain/conversation-mode';
+import {
+  HANDOFF_WORKFLOW_PHASES,
+  HANDOFF_WORKFLOW_PRESETS,
+  TASK_ENVELOPE_VERSION,
+  TASK_SESSION_POLICIES,
+} from '@workspace/shared/domain/task-envelope';
 import { z } from 'zod';
 
 import { mapAssignedTaskView } from '../../../infrastructure/mappers/map-assigned-task-view.js';
 import type { TaskDeliverySnapshot } from '../task-service/service/ports/task-delivery-snapshot.js';
 
+/**
+ * Task envelope derived from the shared contract constants, so a new mode,
+ * preset, phase or session policy cannot drift from the wire check.
+ */
 const taskEnvelopeSchema = z.object({
-  version: z.literal(1),
-  conversationMode: z.enum(['chat', 'code']),
-  sessionPolicy: z.enum(['continue', 'new']),
+  version: z.literal(TASK_ENVELOPE_VERSION),
+  conversationMode: z.enum(CONVERSATION_MODES),
+  sessionPolicy: z.enum(TASK_SESSION_POLICIES),
   handoffWorkflow: z.object({
-    preset: z.enum(['direct', 'team']),
-    phase: z.enum(['entry', 'implementation', 'delivery']),
+    preset: z.enum(HANDOFF_WORKFLOW_PRESETS),
+    phase: z.enum(HANDOFF_WORKFLOW_PHASES),
   }),
 });
 
-const targetDeliverySchema = z.object({
-  task: z.object({
-    taskId: z.string().min(1),
-    chatroomId: z.string().min(1),
+/**
+ * Backend view of one staged task. Typed against `AssignedTaskView`, so a field
+ * change on the wire contract breaks this parse at compile time instead of
+ * silently staging an incomplete task.
+ */
+const targetDeliveryTaskSchema: z.ZodType<BackendAssignedTaskView> = z
+  .object({
+    taskId: convexIdSchema('chatroom_tasks'),
+    chatroomId: convexIdSchema('chatroom_rooms'),
     status: activeTaskStatusSchema,
     assignedTo: z.string().optional(),
     updatedAt: z.number(),
@@ -35,7 +52,12 @@ const targetDeliverySchema = z.object({
     taskContent: z.string(),
     taskEnvelope: taskEnvelopeSchema.optional(),
     startInNewSession: z.boolean().optional(),
-  }),
+  })
+  // The wire type declares `assignedTo` as a present-but-possibly-undefined key.
+  .transform((row) => ({ ...row, assignedTo: row.assignedTo }));
+
+const targetDeliverySchema = z.object({
+  task: targetDeliveryTaskSchema,
   prompt: z.object({
     fullCliOutput: z.string(),
     promptRecord: z.object({ messageId: z.string().min(1) }).optional(),
@@ -51,12 +73,6 @@ export interface ValidatedTargetDelivery {
 
 function normalizeRole(role: string): string {
   return role.trim().toLowerCase();
-}
-
-function matchesExpectedTaskId(taskId: string, expectedTaskId: string | null | undefined): boolean {
-  if (expectedTaskId === null) return false;
-  if (expectedTaskId === undefined) return true;
-  return typeof expectedTaskId === 'string' && taskId === expectedTaskId;
 }
 
 // fallow-ignore-next-line complexity
@@ -92,14 +108,15 @@ export function validateTargetDelivery(
     chatroomId: string;
     targetRole: string;
     machineId: string;
-    expectedTaskId?: string | null | undefined;
+    /** The task id the backend reported; `null` means the handoff created no task. */
+    expectedTaskId: string | null;
   },
   now: () => number = Date.now
 ): ValidatedTargetDelivery | undefined {
   const parsed = targetDeliverySchema.safeParse(raw);
   if (!parsed.success) return undefined;
   const { task, prompt } = parsed.data;
-  if (!matchesExpectedTaskId(task.taskId, expected.expectedTaskId)) return undefined;
+  if (task.taskId !== expected.expectedTaskId) return undefined;
   if (!matchesLocalOwnership(task, expected)) return undefined;
 
   return {
@@ -107,7 +124,7 @@ export function validateTargetDelivery(
     role: normalizeRole(expected.targetRole),
     taskId: task.taskId,
     snapshot: {
-      task: mapAssignedTaskView(task as unknown as BackendAssignedTaskView),
+      task: mapAssignedTaskView(task),
       prompt: {
         fullCliOutput: prompt.fullCliOutput,
         ...(prompt.promptRecord !== undefined ? { promptRecord: prompt.promptRecord } : {}),

@@ -53,6 +53,7 @@ function createService(
     backend: { mutation } as never,
     port: 18765,
     machineId: 'machine-1',
+    convexUrl: 'http://dev.test:3210',
     snapshots,
     taskService: { loadAssignedTaskForAction, recordHandoffOutcome, listTasksForRole },
     resolveSenderAgent: overrides.resolveSenderAgent ?? (() => undefined),
@@ -162,6 +163,7 @@ describe('CLI gateway service', () => {
       } as never,
       port: 18765,
       machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         loadAssignedTaskForAction: vi.fn(async () => {
@@ -196,6 +198,7 @@ describe('CLI gateway service', () => {
       backend: { mutation: vi.fn(async () => ({ success: true, newTaskId: null })) } as never,
       port: 18765,
       machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => [inProgressTask]),
@@ -231,6 +234,7 @@ describe('CLI gateway service', () => {
       backend: { mutation: vi.fn(async () => ({ success: true, newTaskId: null })) } as never,
       port: 18765,
       machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => [inProgressTask]),
@@ -259,6 +263,7 @@ describe('CLI gateway service', () => {
       backend: { mutation: vi.fn(async () => Promise.reject(error)) } as never,
       port: 18765,
       machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         loadAssignedTaskForAction: vi.fn(),
@@ -347,6 +352,7 @@ describe('sender agent snapshot', () => {
       backend: { mutation } as never,
       port: 18765,
       machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
@@ -381,6 +387,7 @@ describe('sender agent snapshot', () => {
       backend: { mutation } as never,
       port: 18765,
       machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
@@ -415,6 +422,7 @@ describe('sender agent snapshot', () => {
       backend: { mutation } as never,
       port: 18765,
       machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
@@ -438,6 +446,7 @@ describe('sender agent snapshot', () => {
       backend: { mutation } as never,
       port: 18765,
       machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
@@ -535,7 +544,29 @@ describe('target delivery snapshot staging', () => {
     expect(mutation.mock.calls[0]?.[1]).toMatchObject({
       targetRole: 'user',
       includeTargetDelivery: true,
+      convexUrl: 'http://dev.test:3210',
     });
+  });
+
+  test('drops client-supplied daemon-owned handoff fields', async () => {
+    const events: string[] = [];
+    const { service, mutation } = createService({ success: true, newTaskId: null }, events);
+    const clientArgs = {
+      ...args,
+      targetRole: 'user',
+      includeTargetDelivery: false,
+      convexUrl: 'http://attacker.test:3210',
+      targetDelivery: { task: { taskId: 'task-forged' }, prompt: { fullCliOutput: 'forged' } },
+    } as Parameters<typeof service.handoff>[0];
+
+    await service.handoff(clientArgs);
+
+    const committed = mutation.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(committed).toMatchObject({
+      includeTargetDelivery: true,
+      convexUrl: 'http://dev.test:3210',
+    });
+    expect(committed).not.toHaveProperty('targetDelivery');
   });
 
   test('stages a validated targetDelivery and skips loadAssignedTaskForAction', async () => {
@@ -568,12 +599,37 @@ describe('target delivery snapshot staging', () => {
       })
     );
     expect(
-      snapshots.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-next' })?.prompt
+      snapshots.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-next' })?.prompt
     ).toEqual({
       fullCliOutput: 'STAGED PROMPT',
       promptRecord: { messageId: 'msg-1' },
     });
     expect(mutation.mock.calls[0]?.[1]).toMatchObject({ includeTargetDelivery: true });
+  });
+
+  test('stages a task envelope that matches the shared contract', async () => {
+    const events: string[] = [];
+    const taskEnvelope = {
+      version: 1,
+      conversationMode: 'code',
+      sessionPolicy: 'new',
+      handoffWorkflow: { preset: 'team', phase: 'entry' },
+    };
+    const { service, snapshots } = createService(
+      {
+        success: true,
+        newTaskId: 'task-next',
+        targetDelivery: targetDelivery({ taskEnvelope }),
+      },
+      events
+    );
+
+    await service.handoff(args);
+
+    expect(
+      snapshots.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-next' })?.task
+        .taskEnvelope
+    ).toEqual(taskEnvelope);
   });
 
   test('falls back to the existing query when targetDelivery is absent', async () => {
@@ -593,7 +649,7 @@ describe('target delivery snapshot staging', () => {
     });
     expect(recordHandoffOutcome).toHaveBeenCalledWith(expect.objectContaining({ nextTask }));
     expect(
-      snapshots.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-next' })
+      snapshots.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-next' })
     ).toBeUndefined();
   });
 
@@ -609,6 +665,32 @@ describe('target delivery snapshot staging', () => {
     ],
     ['wrong assigned role', { task: targetDeliveryTask({ assignedTo: 'reviewer' }) }],
     ['terminal status', { task: targetDeliveryTask({ status: 'completed' }) }],
+    [
+      'unknown envelope phase',
+      {
+        task: targetDeliveryTask({
+          taskEnvelope: {
+            version: 1,
+            conversationMode: 'code',
+            sessionPolicy: 'new',
+            handoffWorkflow: { preset: 'team', phase: 'archived' },
+          },
+        }),
+      },
+    ],
+    [
+      'retired enhanced conversation mode',
+      {
+        task: targetDeliveryTask({
+          taskEnvelope: {
+            version: 1,
+            conversationMode: 'code:enhanced',
+            sessionPolicy: 'new',
+            handoffWorkflow: { preset: 'team', phase: 'entry' },
+          },
+        }),
+      },
+    ],
     ['invalid prompt shape', { prompt: { fullCliOutput: 123 } }],
     ['missing prompt', { prompt: undefined }],
     ['malformed payload', 'not-an-object'],
@@ -635,7 +717,7 @@ describe('target delivery snapshot staging', () => {
       taskId: 'task-next',
     });
     expect(
-      snapshots.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-next' })
+      snapshots.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-next' })
     ).toBeUndefined();
   });
 
@@ -673,6 +755,7 @@ describe('target delivery snapshot staging', () => {
       backend: { mutation } as never,
       port: 18765,
       machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         loadAssignedTaskForAction,
@@ -699,6 +782,41 @@ describe('target delivery snapshot staging', () => {
     );
   });
 
+  test('retries without convexUrl when an older backend rejects the field', async () => {
+    const rejection =
+      'ArgumentValidationError: Object contains extra field `convexUrl` that is not in the validator.';
+    const mutation = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(rejection))
+      .mockResolvedValueOnce({ success: true, newTaskId: null });
+    const logs: string[] = [];
+    const service = createCliGatewayService({
+      backend: { mutation } as never,
+      port: 18765,
+      machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
+      taskService: {
+        loadAssignedTaskForAction: vi.fn(),
+        recordHandoffOutcome: vi.fn(async () => undefined),
+      },
+      resolveSenderAgent: () => undefined,
+      log: (line) => logs.push(line),
+    });
+
+    await expect(service.handoff({ ...args, targetRole: 'user' })).resolves.toMatchObject({
+      success: true,
+    });
+
+    expect(mutation).toHaveBeenCalledTimes(2);
+    expect(mutation.mock.calls[0]?.[1]).toMatchObject({ convexUrl: 'http://dev.test:3210' });
+    expect(mutation.mock.calls[1]?.[1]).not.toHaveProperty('convexUrl');
+    expect(mutation.mock.calls[1]?.[1]).toMatchObject({ includeTargetDelivery: true });
+    expect(logs).toContain(
+      `[CliGateway:convex-url fallback chatroom=room-1 role=planner error=${rejection}]`
+    );
+  });
+
   test('preserves senderAgent retry and drops both unknown fields when an older backend rejects both', async () => {
     const mutation = vi
       .fn()
@@ -718,6 +836,7 @@ describe('target delivery snapshot staging', () => {
       backend: { mutation } as never,
       port: 18765,
       machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
         loadAssignedTaskForAction: vi.fn(),

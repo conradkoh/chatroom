@@ -10,6 +10,7 @@ import { Effect } from 'effect';
 import { ensureColdSessionBeforeNativeInject } from './native-cold-session-before-inject.js';
 import type {
   NativeDeliveryPromptRecordHint,
+  NativeDeliveryPromptSource,
   NativeTaskDeliveryAgentPort,
   NativeTaskDeliveryAuditPort,
   NativeTaskDeliveryGateway,
@@ -59,13 +60,7 @@ export interface NativeInjectorDeps extends NativeDeliverySessionHandles {
   convexUrl?: string | undefined;
   taskGateway: NativeTaskDeliveryGateway;
   /** Optional staged prompt source around `taskGateway`; absent uses the gateway directly. */
-  deliveryReader?:
-    | {
-        loadDeliveryPrompt: NativeTaskDeliveryGateway['loadDeliveryPrompt'];
-        evictSnapshot?:
-          ((args: { chatroomId: string; role: string; taskId: string }) => void) | undefined;
-      }
-    | undefined;
+  deliveryReader?: NativeDeliveryPromptSource | undefined;
   audit: NativeTaskDeliveryAuditPort;
   onTaskDelivered?:
     | ((args: {

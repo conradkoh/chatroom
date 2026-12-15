@@ -747,7 +747,7 @@ describe('staged delivery prompt', () => {
     expect(order).toEqual(['claim', 'receipt', 'resume', 'observation']);
     expect(store.stats()).toMatchObject({ hits: 1, misses: 0, evictions: 1, size: 0 });
     expect(
-      store.take({ chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId })
+      store.get({ chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId })
     ).toBeUndefined();
   });
 
@@ -787,7 +787,7 @@ describe('staged delivery prompt', () => {
     expect(resumeArgs.prompt).toContain('DELIVERY OUTPUT');
     expect(store.stats().evictions).toBeGreaterThanOrEqual(1);
     expect(
-      store.take({ chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId })
+      store.get({ chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId })
     ).toBeUndefined();
   });
 
@@ -806,7 +806,7 @@ describe('staged delivery prompt', () => {
 
     expect(store.stats()).toMatchObject({ evictions: 1, size: 0 });
     expect(
-      store.take({ chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId })
+      store.get({ chatroomId: task.chatroomId, role: task.agentConfig.role, taskId: task.taskId })
     ).toBeUndefined();
   });
 });

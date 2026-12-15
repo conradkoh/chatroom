@@ -56,7 +56,7 @@ export function createInMemoryTaskDeliverySnapshotStore(
       }
       entries.set(key, snapshot);
     },
-    take(args) {
+    get(args) {
       const key = snapshotKey(args);
       const snapshot = entries.get(key);
       if (snapshot === undefined) {

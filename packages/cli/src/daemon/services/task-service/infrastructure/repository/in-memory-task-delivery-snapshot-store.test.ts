@@ -32,8 +32,8 @@ describe('createInMemoryTaskDeliverySnapshotStore', () => {
 
     store.put({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1', snapshot: staged });
 
-    expect(store.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBe(staged);
-    expect(store.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBe(staged);
+    expect(store.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBe(staged);
+    expect(store.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBe(staged);
     expect(store.stats()).toEqual({ hits: 2, misses: 0, evictions: 0, size: 1 });
   });
 
@@ -47,12 +47,10 @@ describe('createInMemoryTaskDeliverySnapshotStore', () => {
       snapshot: snapshot('task-1', now),
     });
 
-    expect(store.take({ chatroomId: 'room-1', role: 'BUILDER', taskId: 'task-1' })).toBeDefined();
-    expect(store.take({ chatroomId: 'room-2', role: 'builder', taskId: 'task-1' })).toBeUndefined();
-    expect(
-      store.take({ chatroomId: 'room-1', role: 'reviewer', taskId: 'task-1' })
-    ).toBeUndefined();
-    expect(store.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-2' })).toBeUndefined();
+    expect(store.get({ chatroomId: 'room-1', role: 'BUILDER', taskId: 'task-1' })).toBeDefined();
+    expect(store.get({ chatroomId: 'room-2', role: 'builder', taskId: 'task-1' })).toBeUndefined();
+    expect(store.get({ chatroomId: 'room-1', role: 'reviewer', taskId: 'task-1' })).toBeUndefined();
+    expect(store.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-2' })).toBeUndefined();
     expect(store.stats()).toEqual({ hits: 1, misses: 3, evictions: 0, size: 1 });
   });
 
@@ -67,9 +65,9 @@ describe('createInMemoryTaskDeliverySnapshotStore', () => {
     });
 
     now = 1_499;
-    expect(store.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBeDefined();
+    expect(store.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBeDefined();
     now = 1_500;
-    expect(store.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBeUndefined();
+    expect(store.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBeUndefined();
     expect(store.stats()).toEqual({ hits: 1, misses: 1, evictions: 1, size: 0 });
   });
 
@@ -88,7 +86,7 @@ describe('createInMemoryTaskDeliverySnapshotStore', () => {
       });
     }
     // task-1 becomes the most recently used; task-2 is now the oldest.
-    expect(store.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBeDefined();
+    expect(store.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBeDefined();
     store.put({
       chatroomId: 'room-1',
       role: 'builder',
@@ -96,9 +94,9 @@ describe('createInMemoryTaskDeliverySnapshotStore', () => {
       snapshot: snapshot('task-3', now),
     });
 
-    expect(store.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-2' })).toBeUndefined();
-    expect(store.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBeDefined();
-    expect(store.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-3' })).toBeDefined();
+    expect(store.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-2' })).toBeUndefined();
+    expect(store.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBeDefined();
+    expect(store.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-3' })).toBeDefined();
     expect(store.stats()).toEqual({ hits: 3, misses: 1, evictions: 1, size: 2 });
   });
 
@@ -115,7 +113,7 @@ describe('createInMemoryTaskDeliverySnapshotStore', () => {
     store.evict({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
     store.evict({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
 
-    expect(store.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBeUndefined();
+    expect(store.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBeUndefined();
     expect(store.stats()).toEqual({ hits: 0, misses: 1, evictions: 1, size: 0 });
   });
 
@@ -127,7 +125,7 @@ describe('createInMemoryTaskDeliverySnapshotStore', () => {
     store.put({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1', snapshot: first });
     store.put({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1', snapshot: second });
 
-    expect(store.take({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBe(second);
+    expect(store.get({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBe(second);
     expect(store.stats()).toEqual({ hits: 1, misses: 0, evictions: 0, size: 1 });
   });
 });

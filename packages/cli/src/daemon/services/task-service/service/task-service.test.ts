@@ -1685,7 +1685,7 @@ describe('TaskService delivery snapshot eviction', () => {
 
     service.forgetStaleTask(key);
 
-    expect(snapshots.take(key)).toBeUndefined();
+    expect(snapshots.get(key)).toBeUndefined();
     expect(service.debugState('room-1').deliverySnapshots).toMatchObject({
       evictions: 1,
       size: 0,
@@ -1736,7 +1736,7 @@ describe('TaskService delivery snapshot eviction', () => {
 
     await service.startTaskInbox();
 
-    expect(snapshots.take(key)).toBeUndefined();
+    expect(snapshots.get(key)).toBeUndefined();
     expect(service.debugState('room-1').deliverySnapshots).toMatchObject({
       evictions: 1,
       size: 0,
@@ -1787,7 +1787,7 @@ describe('TaskService delivery snapshot eviction', () => {
 
     await service.startTaskInbox();
 
-    expect(snapshots.take(key)).toBeUndefined();
+    expect(snapshots.get(key)).toBeUndefined();
     service.stopTaskInbox();
   });
 });

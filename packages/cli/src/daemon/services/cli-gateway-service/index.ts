@@ -21,6 +21,7 @@ type HandoffArgs = Parameters<HandoffGatewayOps['handoff']>[0];
 type CommitHandoffArgs = HandoffArgs & {
   senderAgent?: SenderAgentSnapshot | undefined;
   includeTargetDelivery?: boolean | undefined;
+  convexUrl?: string | undefined;
 };
 
 export interface CliGatewayService {
@@ -32,6 +33,8 @@ export function createCliGatewayService(deps: {
   backend: BackendOps;
   port: number;
   machineId: string;
+  /** Deployment this daemon reads; the staged prompt names the same backend. */
+  convexUrl: string;
   snapshots: TaskDeliverySnapshotStore;
   taskService: Pick<TaskService, 'recordHandoffOutcome' | 'loadAssignedTaskForAction'> &
     Partial<Pick<TaskService, 'listTasksForRole'>>;
@@ -56,8 +59,10 @@ export function createCliGatewayService(deps: {
       const result = await commitHandoffMutation(
         deps,
         {
-          ...withDaemonSenderAgent(args, senderAgent),
+          ...withoutClientOwnedFields(args),
+          ...(senderAgent ? { senderAgent } : {}),
           includeTargetDelivery: true,
+          convexUrl: deps.convexUrl,
         },
         writeLog
       );
@@ -99,25 +104,25 @@ function captureSenderAgent(
 }
 
 /**
- * The daemon owns sender identity and delivery hints. Any `senderAgent`,
- * `includeTargetDelivery` or `targetDelivery` the client put in the socket
- * payload is dropped; only the daemon-resolved snapshot (if any) is committed.
+ * The daemon owns sender identity, the fast-path request and the deployment
+ * URL. Any `senderAgent`, `includeTargetDelivery`, `targetDelivery` or
+ * `convexUrl` the client put in the socket payload is dropped, so only
+ * daemon-resolved values reach the backend.
  */
-function withDaemonSenderAgent(
-  args: HandoffArgs,
-  senderAgent: SenderAgentSnapshot | undefined
-): CommitHandoffArgs {
+function withoutClientOwnedFields(args: HandoffArgs): CommitHandoffArgs {
   const {
     senderAgent: _clientSupplied,
     includeTargetDelivery: _clientFlag,
     targetDelivery: _clientDelivery,
+    convexUrl: _clientConvexUrl,
     ...trusted
   } = args as HandoffArgs & {
     senderAgent?: unknown;
     includeTargetDelivery?: unknown;
     targetDelivery?: unknown;
+    convexUrl?: unknown;
   };
-  return senderAgent ? { ...trusted, senderAgent } : trusted;
+  return trusted;
 }
 
 /**
@@ -183,6 +188,13 @@ function retryArgsAfterUnknownArg(
     );
     const { includeTargetDelivery: _flag, ...withoutTargetDelivery } = args;
     return withoutTargetDelivery;
+  }
+  if (args.convexUrl !== undefined && isUnknownHandoffArgError(error, 'convexUrl')) {
+    writeLog(
+      `convex-url fallback chatroom=${args.chatroomId} role=${args.senderRole} error=${errorMessage(error)}`
+    );
+    const { convexUrl: _url, ...withoutConvexUrl } = args;
+    return withoutConvexUrl;
   }
   return undefined;
 }

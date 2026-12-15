@@ -1,6 +1,10 @@
 import { ACTIVE_TASK_STATUSES } from '../../../../domain/entities/assigned-task.js';
 import type { AssignedTaskWithContent } from '../../../../domain/entities/assigned-task.js';
-import type { NativeTaskDeliveryGateway } from '../../service/ports/native-task-delivery.js';
+import type {
+  NativeDeliveryPromptSource,
+  NativeTaskDeliveryGateway,
+} from '../../service/ports/native-task-delivery.js';
+import type { TaskDeliveryOperations } from '../../service/ports/task-delivery-operations.js';
 import type {
   TaskDeliverySnapshot,
   TaskDeliverySnapshotStats,
@@ -11,19 +15,12 @@ function normalizeRole(role: string): string {
   return role.trim().toLowerCase();
 }
 
-export interface StagedTaskDeliveryReader {
-  loadAssignedTaskForAction(args: {
-    chatroomId: string;
-    role: string;
-    taskId: string;
-  }): Promise<AssignedTaskWithContent | null>;
-  loadDeliveryPrompt(args: {
-    sessionId: string;
-    chatroomId: string;
-    role: string;
-    taskId: string;
-    convexUrl?: string;
-  }): Promise<{ fullCliOutput: string; promptRecord?: { messageId: string } | undefined }>;
+/**
+ * Fast-path reader around the Convex delivery gateway. Both reads consult the
+ * staged snapshot first, then fall through to the unchanged gateway calls.
+ */
+export interface StagedTaskDeliveryReader extends NativeDeliveryPromptSource {
+  loadAssignedTaskForAction: TaskDeliveryOperations['loadAssignedTaskForAction'];
   evictSnapshot(args: { chatroomId: string; role: string; taskId: string }): void;
   stats(): TaskDeliverySnapshotStats;
 }
@@ -54,25 +51,21 @@ export function createStagedTaskDeliveryReader(deps: {
     );
   };
 
-  // fallow-ignore-next-line complexity
   const isUsableSnapshot = (
     snapshot: TaskDeliverySnapshot,
     expected: { chatroomId: string; role: string; taskId: string }
   ): boolean => {
-    const { task, prompt } = snapshot;
-    if (!task || !prompt) return false;
-    if (typeof task.taskContent !== 'string') return false;
-    if (typeof prompt.fullCliOutput !== 'string') return false;
-    if (!matchesOwnership(task, expected)) return false;
-    return (ACTIVE_TASK_STATUSES as readonly string[]).includes(task.status);
+    if (!matchesOwnership(snapshot.task, expected)) return false;
+    if (!(ACTIVE_TASK_STATUSES as readonly string[]).includes(snapshot.task.status)) return false;
+    return true;
   };
 
-  const takeSnapshot = (expected: {
+  const readSnapshot = (expected: {
     chatroomId: string;
     role: string;
     taskId: string;
   }): TaskDeliverySnapshot | undefined => {
-    const snapshot = deps.snapshots.take(expected);
+    const snapshot = deps.snapshots.get(expected);
     if (!snapshot) return undefined;
     if (isUsableSnapshot(snapshot, expected)) return snapshot;
     deps.snapshots.evict(expected);
@@ -81,7 +74,7 @@ export function createStagedTaskDeliveryReader(deps: {
 
   return {
     async loadAssignedTaskForAction({ chatroomId, role, taskId }) {
-      const snapshot = takeSnapshot({ chatroomId, role, taskId });
+      const snapshot = readSnapshot({ chatroomId, role, taskId });
       if (snapshot) return snapshot.task;
       const task = await deps.gateway.loadAssignedTaskForAction({
         sessionId: deps.sessionId,
@@ -92,19 +85,12 @@ export function createStagedTaskDeliveryReader(deps: {
       return task?.chatroomId === chatroomId ? task : null;
     },
     async loadDeliveryPrompt(args) {
-      const snapshot = takeSnapshot({
+      const snapshot = readSnapshot({
         chatroomId: args.chatroomId,
         role: args.role,
         taskId: args.taskId,
       });
-      if (snapshot) {
-        return {
-          fullCliOutput: snapshot.prompt.fullCliOutput,
-          ...(snapshot.prompt.promptRecord !== undefined
-            ? { promptRecord: snapshot.prompt.promptRecord }
-            : {}),
-        };
-      }
+      if (snapshot) return snapshot.prompt;
       return deps.gateway.loadDeliveryPrompt(args);
     },
     evictSnapshot(args) {

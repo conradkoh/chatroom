@@ -28,6 +28,7 @@ const SENDER_ROLE = 'planner';
 const TARGET_ROLE = 'builder';
 const TARGET_TASK_ID = 'task-target';
 const CONFIG = { agentHarness: 'cursor-sdk', model: 'model-1', workingDir: '/workspace/test' };
+const CONVEX_URL = 'http://test:3210';
 
 const endpoint = (fn: unknown): string => getFunctionName(fn as never);
 
@@ -58,6 +59,7 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
   let claimCalls = 0;
   let receiptCalls = 0;
   let handoffIncludeTargetDelivery: unknown;
+  let handoffConvexUrl: unknown;
   let handoffCalls = 0;
 
   const backend = {
@@ -66,6 +68,7 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
       if (name === endpoint(api.messages.handoff)) {
         handoffCalls += 1;
         handoffIncludeTargetDelivery = args.includeTargetDelivery;
+        handoffConvexUrl = args.convexUrl;
         inboxEvents.push({
           _id: 'event-target',
           machineId: MACHINE_ID,
@@ -199,6 +202,7 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
     backend: backend as never,
     port: 18765,
     machineId: MACHINE_ID,
+    convexUrl: CONVEX_URL,
     snapshots,
     taskService,
     resolveSenderAgent: () => undefined,
@@ -221,6 +225,7 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
       receiptCalls,
       handoffCalls,
       handoffIncludeTargetDelivery,
+      handoffConvexUrl,
     }),
     async stop() {
       await workManager.disposeAndDrain();
@@ -242,6 +247,7 @@ describe('same-daemon handoff delivery fast path', () => {
       });
       expect(result.success).toBe(true);
       expect(harness.stats().handoffIncludeTargetDelivery).toBe(true);
+      expect(harness.stats().handoffConvexUrl).toBe(CONVEX_URL);
 
       await harness.taskService.startTaskInbox();
       await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
@@ -254,9 +260,7 @@ describe('same-daemon handoff delivery fast path', () => {
         resumeCalls: 1,
       });
       expect(harness.stats().injectedPrompt).toContain('STAGED DELIVERY PROMPT task-target');
-      expect(harness.order.indexOf('claim')).toBeGreaterThanOrEqual(0);
-      expect(harness.order.indexOf('receipt')).toBeGreaterThan(harness.order.indexOf('claim'));
-      expect(harness.order.indexOf('resume')).toBeGreaterThan(harness.order.indexOf('receipt'));
+      expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
       expect(harness.snapshots.stats()).toMatchObject({ size: 0 });
     } finally {
       await harness.stop();
@@ -286,8 +290,7 @@ describe('same-daemon handoff delivery fast path', () => {
       });
       expect(harness.stats().getAssignedTaskCalls).toBeGreaterThan(0);
       expect(harness.stats().injectedPrompt).toContain('CONVEX DELIVERY PROMPT task-target');
-      expect(harness.order.indexOf('receipt')).toBeGreaterThan(harness.order.indexOf('claim'));
-      expect(harness.order.indexOf('resume')).toBeGreaterThan(harness.order.indexOf('receipt'));
+      expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
     } finally {
       await harness.stop();
     }
