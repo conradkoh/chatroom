@@ -144,29 +144,105 @@ async function expectReadyControls(ready: Locator) {
   await expect(ready.getByRole('button', { name: 'Restart agents' })).toBeVisible();
 }
 
-async function expectArchivedLast(surface: Locator, chatroomId: string) {
-  const archived = surface.locator(
-    `[data-testid="ephemeral-child-row"][data-chatroom-id="${chatroomId}"]`
-  );
-  await expect(archived).toHaveAttribute('data-archived', 'true', { timeout: 15_000 });
-  await expect(archived.getByTestId('ephemeral-child-state')).toHaveText('Archived');
-  await expect(archived.getByTestId('ephemeral-child-dot')).toHaveClass(
-    /bg-chatroom-text-muted.*opacity-40/
-  );
-  await expect(archived.getByTestId('ephemeral-child-cleanup')).toHaveText(
-    'Removing the ephemeral machine…'
-  );
+const RECOVERY_NAMES = {
+  active: 'Active child',
+  failedNew: 'Failed new child',
+  failedOld: 'Failed old child',
+} as const;
+
+async function seedRecoveryScenario(room: SeededRoom): Promise<void> {
+  await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId: room.sessionId,
+    parentChatroomId: room.parentChatroomId,
+    eligibility: 'eligible',
+    children: [
+      { phase: 'ready', name: RECOVERY_NAMES.active },
+      {
+        phase: 'ready',
+        name: RECOVERY_NAMES.failedOld,
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      },
+      {
+        phase: 'ready',
+        name: RECOVERY_NAMES.failedNew,
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      },
+    ],
+  });
+}
+
+async function seedSingleReadyChild(room: SeededRoom, name: string): Promise<void> {
+  await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId: room.sessionId,
+    parentChatroomId: room.parentChatroomId,
+    eligibility: 'eligible',
+    children: [{ phase: 'ready', name }],
+  });
+}
+
+/** Force the next cleanup retry mutation to reject in the browser, then succeed. */
+async function forceNextRetryCleanupFailure(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const OriginalWebSocket = window.WebSocket;
+    if (!OriginalWebSocket) return;
+    const state = window as unknown as { __failNextRetryCleanup?: boolean };
+    class FailingRetryWebSocket extends OriginalWebSocket {
+      send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void {
+        try {
+          const message = typeof data === 'string' ? JSON.parse(data) : null;
+          if (
+            message?.type === 'Mutation' &&
+            typeof message.udfPath === 'string' &&
+            message.udfPath.includes('retryEphemeralArchiveCleanup') &&
+            state.__failNextRetryCleanup
+          ) {
+            state.__failNextRetryCleanup = false;
+            const response = {
+              type: 'MutationResponse',
+              requestId: message.requestId,
+              success: false,
+              result: 'forced retry failure',
+              logLines: [],
+            };
+            queueMicrotask(() => {
+              this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(response) }));
+            });
+            return;
+          }
+        } catch {
+          // Fall through to the real socket for non-JSON frames.
+        }
+        super.send(data);
+      }
+    }
+    window.WebSocket = FailingRetryWebSocket as typeof WebSocket;
+  });
+}
+
+async function enableNextRetryCleanupFailure(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    (window as unknown as { __failNextRetryCleanup?: boolean }).__failNextRetryCleanup = true;
+  });
+}
+
+async function expectArchivedHidden(
+  surface: Locator,
+  chatroomId: string,
+  expectedRowCount: number
+): Promise<void> {
   await expect(
-    archived.getByRole('button', {
-      name: /^(Stop agents and command runs|Start agents|Restart agents|Chatroom actions)$/,
-    })
+    surface.locator(`[data-testid="ephemeral-child-row"][data-chatroom-id="${chatroomId}"]`)
+  ).toHaveCount(0, { timeout: 15_000 });
+  await expect(
+    surface.locator(
+      `[data-testid="ephemeral-cleanup-recovery-item"][data-chatroom-id="${chatroomId}"]`
+    )
   ).toHaveCount(0);
-  await expect(surface.getByTestId('ephemeral-child-row').last()).toHaveAttribute(
-    'data-chatroom-id',
-    chatroomId
-  );
-  await expect(surface.getByTestId('ephemeral-child-row')).toHaveCount(6);
-  return archived;
+  await expect(surface.getByTestId('ephemeral-child-row')).toHaveCount(expectedRowCount);
 }
 
 async function expectNoHorizontalScroll(page: Page): Promise<void> {
@@ -397,19 +473,31 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expect(page.getByRole('menuitem', { name: 'Mark as Unread' })).toBeVisible();
     await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
     await expect(
-      page.getByText('Its ephemeral machine and copied workspace are removed.')
+      page.getByText('The chatroom leaves the list. Its history stays readable at its direct link.')
     ).toBeVisible();
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(ready).not.toHaveAttribute('data-archived', 'true');
     await ready.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
     await page.getByRole('button', { name: 'Archive', exact: true }).click();
-    const archived = await expectArchivedLast(group, readyId);
-    await archived.click({ button: 'right' });
-    await expect(page.getByRole('menuitem')).toHaveCount(0);
-    await archived.getByRole('button', { name: CHILD_NAMES.ready }).click();
-    await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
+    await expect(page.getByText('Archive this ephemeral chatroom?')).toHaveCount(0);
+    const parentRow = group.locator('xpath=preceding-sibling::*[@role="button"][1]');
+    await expect(parentRow).toBeFocused();
+    await expectArchivedHidden(group, readyId, 5);
+    await expect(group.locator('[data-phase="ready"]')).toHaveCount(0);
+
+    // The archived history stays readable at its direct route.
+    await page.goto(`/app/chatroom?id=${readyId}`);
     await dismissSetupChecklistIfShown(page);
+    await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
+    await expect(page.getByRole('button', { name: /Chatroom:.*Open menu/i })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // The archived child does not enter the /app Complete tab.
+    await page.goto('/app');
+    await page.getByRole('button', { name: 'Complete', exact: true }).click();
+    await expect(page.getByText(CHILD_NAMES.ready, { exact: true })).toHaveCount(0);
     await openParent(page, room.parentChatroomId);
 
     await group
@@ -433,22 +521,121 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
       sessionId: room.sessionId,
       parentChatroomId: room.parentChatroomId,
       children: [
-        { phase: 'ready', name: 'Archived child', archived: true, cleanupState: 'failed' },
+        {
+          phase: 'ready',
+          name: 'Archived child',
+          archived: true,
+          cleanupState: 'failed',
+          deleteError: 'host-offline',
+        },
       ],
     });
     await openParent(page, room.parentChatroomId);
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
-    const archived = group.getByTestId('ephemeral-child-row');
-    await expect(archived.getByTestId('ephemeral-child-state')).toHaveText('Archived');
-    await expect(archived.getByTestId('ephemeral-child-cleanup')).toHaveText(
+    await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(0);
+    const recovery = group.getByRole('group', { name: 'Failed machine cleanup' });
+    await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText('Archived child');
+    await expect(recovery.getByTestId('ephemeral-cleanup-reason')).toHaveText(
       'The machine was not removed. The host is offline.'
     );
-    await archived.click({ button: 'right' });
-    await expect(page.getByRole('menuitem')).toHaveCount(1);
-    await page.getByRole('menuitem', { name: 'Retry machine cleanup' }).click();
-    await expect(archived.getByTestId('ephemeral-child-cleanup')).toHaveText(
-      'Removing the ephemeral machine…'
+    const retry = recovery.getByRole('button', {
+      name: 'Retry machine cleanup for Archived child',
+    });
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('group', { name: 'Ephemeral chatrooms' })).toHaveCount(0, {
+      timeout: 15_000,
+    });
+    await expect(page.getByRole('group', { name: 'Failed machine cleanup' })).toHaveCount(0);
+  });
+
+  test('shows failed cleanup recovery, rejected retry feedback, and parent focus in the sidebar', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await seedRecoveryScenario(room);
+    await forceNextRetryCleanupFailure(page);
+    await openParent(page, room.parentChatroomId);
+
+    const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
+    await expect(group).toBeVisible({ timeout: 15_000 });
+    const rows = group.getByTestId('ephemeral-child-row');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText(RECOVERY_NAMES.active);
+
+    const recovery = group.getByRole('group', { name: 'Failed machine cleanup' });
+    await expect(recovery).toBeVisible();
+    await expect(recovery.getByText('Machine cleanup failed')).toBeVisible();
+    await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(2);
+    await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText([
+      RECOVERY_NAMES.failedNew,
+      RECOVERY_NAMES.failedOld,
+    ]);
+    await expect(recovery.getByTestId('ephemeral-cleanup-reason').first()).toHaveText(
+      'The machine was not removed. The host is offline.'
     );
+    const firstRetry = recovery.getByRole('button', {
+      name: `Retry machine cleanup for ${RECOVERY_NAMES.failedNew}`,
+    });
+    await expect(firstRetry).toBeVisible();
+    await expect(
+      group.locator(`[data-testid="ephemeral-child-row"]:has-text("${RECOVERY_NAMES.failedNew}")`)
+    ).toHaveCount(0);
+    await expect(
+      group.locator(`[data-testid="ephemeral-child-row"]:has-text("${RECOVERY_NAMES.failedOld}")`)
+    ).toHaveCount(0);
+
+    await enableNextRetryCleanupFailure(page);
+    await firstRetry.focus();
+    await page.keyboard.press('Enter');
+    await expect(recovery.getByTestId('ephemeral-cleanup-feedback')).toHaveText(
+      'Could not retry the machine cleanup. Try again.',
+      { timeout: 15_000 }
+    );
+    await expect(recovery.getByRole('alert')).toHaveCount(1);
+    await expect(firstRetry).toBeFocused();
+    await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(2);
+
+    await page.keyboard.press('Enter');
+    await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(1, {
+      timeout: 15_000,
+    });
+    await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText(
+      RECOVERY_NAMES.failedOld
+    );
+    const parentRow = group.locator('xpath=preceding-sibling::*[@role="button"][1]');
+    await expect(parentRow).toBeFocused();
+
+    const secondRetry = recovery.getByRole('button', {
+      name: `Retry machine cleanup for ${RECOVERY_NAMES.failedOld}`,
+    });
+    await secondRetry.focus();
+    await page.keyboard.press('Enter');
+    await expect(recovery).toHaveCount(0, { timeout: 15_000 });
+    await expect(parentRow).toBeFocused();
+    await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(1);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('hides archived children from the Cmd K switcher and its search', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await seedRecoveryScenario(room);
+    await page.goto('/app');
+
+    await page.keyboard.press(`${paletteModifier()}+K`);
+    const dialog = page.getByRole('dialog');
+    const search = dialog.getByPlaceholder('Search chatrooms...');
+    await expect(search).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByText(RECOVERY_NAMES.active, { exact: true })).toHaveCount(1);
+    await expect(dialog.getByText(RECOVERY_NAMES.failedNew, { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText(RECOVERY_NAMES.failedOld, { exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('group', { name: 'Failed machine cleanup' })).toHaveCount(0);
+
+    await search.fill(RECOVERY_NAMES.failedNew);
+    await expect(dialog.getByRole('option')).toHaveCount(0);
+    await page.keyboard.press('Escape');
   });
 
   test('hides the mobile listing entry and sheet at 1024px and wider', async ({
@@ -618,12 +805,56 @@ for (const viewport of MOBILE_VIEWPORTS) {
         await page.getByRole('button', { name: 'Archive', exact: true }).click();
         await expect(page.getByText('Archive this ephemeral chatroom?')).toHaveCount(0);
         await expect(reopened.sheet.getByRole('button', { name: 'Close' })).toBeFocused();
-        const archived = await expectArchivedLast(reopened.sheet, readyChatroomId!);
+        await expectArchivedHidden(reopened.sheet, readyChatroomId!, 5);
+        await expect(
+          reopened.sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]')
+        ).toHaveCount(0);
         await expect(
           reopened.sheet.getByRole('button', { name: 'Delete ephemeral chatroom' })
         ).toHaveCount(0);
-        await archived.getByRole('button', { name: CHILD_NAMES.ready }).click();
+
+        // The archived history stays readable at its direct route.
+        await page.goto(`/app/chatroom?id=${readyChatroomId}`);
+        await dismissSetupChecklistIfShown(page);
         await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
+        await expect(page.getByRole('button', { name: /Chatroom:.*Open menu/i })).toBeVisible({
+          timeout: 15_000,
+        });
+        await expectNoHorizontalScroll(page);
+      });
+
+      test('shows failed cleanup recovery in the sheet and focuses Close after retry', async ({
+        authenticatedPage: page,
+      }) => {
+        const room = await createParent(page);
+        await seedRecoveryScenario(room);
+        const { sheet } = await openSheet(page, room.parentChatroomId);
+
+        await expect(sheet.getByTestId('ephemeral-child-row')).toHaveCount(1);
+        await expect(sheet.getByTestId('ephemeral-child-row')).toContainText(RECOVERY_NAMES.active);
+        const recovery = sheet.getByRole('group', { name: 'Failed machine cleanup' });
+        await expect(recovery).toBeVisible();
+        await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText([
+          RECOVERY_NAMES.failedNew,
+          RECOVERY_NAMES.failedOld,
+        ]);
+        await expect(sheet.getByTestId('ephemeral-sheet-empty')).toHaveCount(0);
+        const retry = recovery.getByRole('button', {
+          name: `Retry machine cleanup for ${RECOVERY_NAMES.failedNew}`,
+        });
+        const box = await retry.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+
+        await retry.focus();
+        await page.keyboard.press('Enter');
+        await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(1, {
+          timeout: 15_000,
+        });
+        await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText(
+          RECOVERY_NAMES.failedOld
+        );
+        await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused();
         await expectNoHorizontalScroll(page);
       });
 
@@ -742,9 +973,186 @@ for (const viewport of APP_LISTING_VIEWPORTS) {
           expect(rowBoxes[`dark-${view}`]).toEqual(rowBoxes[`light-${view}`]);
         }
       });
+
+      test('renders failed cleanup recovery in grid and table views in both themes', async ({
+        authenticatedPage: page,
+      }) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const room = await createParent(page);
+        await seedRecoveryScenario(room);
+        await page.goto('/app');
+
+        const sizes: Record<string, { width: number; height: number }> = {};
+        for (const theme of ['light', 'dark'] as const) {
+          await setTheme(page, theme);
+          for (const view of ['grid', 'table'] as const) {
+            await page.getByTitle(view === 'grid' ? 'Grid view' : 'Table view').click();
+            const group = page.locator(
+              `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.parentChatroomId}"]`
+            );
+            await expect(group).toBeVisible({ timeout: 15_000 });
+            await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(1);
+            await expect(group.getByTestId('ephemeral-child-row')).toContainText(
+              RECOVERY_NAMES.active
+            );
+            await expect(
+              group.locator(
+                `[data-testid="ephemeral-child-row"]:has-text("${RECOVERY_NAMES.failedNew}")`
+              )
+            ).toHaveCount(0);
+            const recovery = group.getByRole('group', { name: 'Failed machine cleanup' });
+            await expect(recovery).toBeVisible();
+            await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(2);
+            await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText([
+              RECOVERY_NAMES.failedNew,
+              RECOVERY_NAMES.failedOld,
+            ]);
+            const retry = recovery.getByRole('button', {
+              name: `Retry machine cleanup for ${RECOVERY_NAMES.failedNew}`,
+            });
+            const retryBox = await retry.boundingBox();
+            expect(retryBox).not.toBeNull();
+            expect(retryBox!.height).toBeGreaterThanOrEqual(44);
+            const groupBox = await group.boundingBox();
+            expect(groupBox).not.toBeNull();
+            expect(retryBox!.x + retryBox!.width).toBeLessThanOrEqual(
+              groupBox!.x + groupBox!.width + 0.5
+            );
+            const box = await recovery.boundingBox();
+            expect(box).not.toBeNull();
+            sizes[`${theme}-${view}`] = {
+              width: Math.round(box!.width),
+              height: Math.round(box!.height),
+            };
+            await expectNoHorizontalScroll(page);
+          }
+        }
+
+        expect(sizes['dark-grid']).toEqual(sizes['light-grid']);
+        expect(sizes['dark-table']).toEqual(sizes['light-table']);
+      });
     }
   );
 }
+
+test.describe(
+  'ephemeral chatroom /app cleanup recovery actions',
+  { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
+  () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+    test.describe.configure({ timeout: 120_000 });
+
+    test('reports a rejected retry and moves focus to the parent card after an accepted retry', async ({
+      authenticatedPage: page,
+    }) => {
+      const room = await createParent(page);
+      await seedRecoveryScenario(room);
+      await forceNextRetryCleanupFailure(page);
+      await page.goto('/app');
+
+      const group = page.locator(
+        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.parentChatroomId}"]`
+      );
+      const recovery = group.getByRole('group', { name: 'Failed machine cleanup' });
+      await expect(recovery).toBeVisible({ timeout: 15_000 });
+      const firstRetry = recovery.getByRole('button', {
+        name: `Retry machine cleanup for ${RECOVERY_NAMES.failedNew}`,
+      });
+
+      await enableNextRetryCleanupFailure(page);
+      await firstRetry.focus();
+      await page.keyboard.press('Enter');
+      await expect(recovery.getByTestId('ephemeral-cleanup-feedback')).toHaveText(
+        'Could not retry the machine cleanup. Try again.',
+        { timeout: 15_000 }
+      );
+      await expect(recovery.getByRole('alert')).toHaveCount(1);
+      await expect(firstRetry).toBeFocused();
+      await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(2);
+
+      await page.keyboard.press('Enter');
+      await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(1, {
+        timeout: 15_000,
+      });
+      await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText(
+        RECOVERY_NAMES.failedOld
+      );
+      const parentCardButton = page.locator(
+        `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.parentChatroomId}"] [role="button"][data-chat-status]`
+      );
+      await expect(parentCardButton).toBeFocused();
+      await expectNoHorizontalScroll(page);
+    });
+
+    test('moves focus to the parent table row after an accepted retry', async ({
+      authenticatedPage: page,
+    }) => {
+      const room = await createParent(page);
+      await seedRecoveryScenario(room);
+      await page.goto('/app');
+      await page.getByTitle('Table view').click();
+
+      const group = page.locator(
+        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.parentChatroomId}"]`
+      );
+      await expect(group).toBeVisible({ timeout: 15_000 });
+      await expect(group).toHaveAttribute('data-surface', 'table');
+      const recovery = group.getByRole('group', { name: 'Failed machine cleanup' });
+      const firstRetry = recovery.getByRole('button', {
+        name: `Retry machine cleanup for ${RECOVERY_NAMES.failedNew}`,
+      });
+      await firstRetry.focus();
+      await page.keyboard.press('Enter');
+      await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(1, {
+        timeout: 15_000,
+      });
+      await expect(page.locator('div[role="button"][aria-busy]')).toBeFocused();
+      await expectNoHorizontalScroll(page);
+    });
+
+    test('hides archived children from /app card and table groups after archive', async ({
+      authenticatedPage: page,
+    }) => {
+      const room = await createParent(page);
+      await seedSingleReadyChild(room, 'Card child');
+      await page.goto('/app');
+
+      const cardGroup = page.locator(
+        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.parentChatroomId}"]`
+      );
+      await expect(cardGroup).toBeVisible({ timeout: 15_000 });
+      await expect(cardGroup.getByTestId('ephemeral-child-row')).toHaveCount(1);
+      await cardGroup.getByRole('button', { name: 'Chatroom actions' }).click();
+      await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
+      await expect(
+        page.getByText(
+          'The chatroom leaves the list. Its history stays readable at its direct link.'
+        )
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Archive', exact: true }).click();
+      await expect(cardGroup).toHaveCount(0, { timeout: 15_000 });
+      const parentCardButton = page.locator(
+        `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.parentChatroomId}"] [role="button"][data-chat-status]`
+      );
+      await expect(parentCardButton).toBeFocused();
+
+      await seedSingleReadyChild(room, 'Table child');
+      await expect(cardGroup).toBeVisible({ timeout: 15_000 });
+      await page.getByTitle('Table view').click();
+      const tableGroup = page.locator(
+        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.parentChatroomId}"]`
+      );
+      await expect(tableGroup).toBeVisible({ timeout: 15_000 });
+      await expect(tableGroup).toHaveAttribute('data-surface', 'table');
+      await tableGroup.getByRole('button', { name: 'Chatroom actions' }).click();
+      await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
+      await page.getByRole('button', { name: 'Archive', exact: true }).click();
+      await expect(tableGroup).toHaveCount(0, { timeout: 15_000 });
+      await expect(page.locator('div[role="button"][aria-busy]')).toBeFocused();
+      await expectNoHorizontalScroll(page);
+    });
+  }
+);
 
 test.describe(
   'ephemeral chatroom /app listing breakpoint',
@@ -771,6 +1179,26 @@ test.describe(
       await expect(page.getByText('Name', { exact: true })).toBeVisible();
       await expect(page.getByTestId('listing-ephemeral-children')).toHaveCount(0);
       await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(0);
+      await expectNoHorizontalScroll(page);
+    });
+
+    test('renders no cleanup recovery group at 1024px in either view', async ({
+      authenticatedPage: page,
+    }) => {
+      const room = await createParent(page);
+      await seedRecoveryScenario(room);
+      await page.goto('/app');
+
+      await expect(page.locator('[data-testid="chatroom-card-cell"]').first()).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(page.getByTestId('listing-ephemeral-children')).toHaveCount(0);
+      await expect(page.getByRole('group', { name: 'Failed machine cleanup' })).toHaveCount(0);
+
+      await page.getByTitle('Table view').click();
+      await expect(page.getByText('Name', { exact: true })).toBeVisible();
+      await expect(page.getByTestId('listing-ephemeral-children')).toHaveCount(0);
+      await expect(page.getByRole('group', { name: 'Failed machine cleanup' })).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     });
   }
