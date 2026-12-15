@@ -18,6 +18,13 @@ function normalizeRole(role: string): string {
   return role.trim().toLowerCase();
 }
 
+function belongsToChatroom(
+  task: AssignedTaskWithContent | null,
+  chatroomId: string
+): task is AssignedTaskWithContent {
+  return task !== null && task.chatroomId === chatroomId;
+}
+
 /**
  * Fast-path reader around the Convex delivery gateway. Both reads consult the
  * staged snapshot first, then fall through to the unchanged gateway calls.
@@ -64,15 +71,11 @@ export function createStagedTaskDeliveryReader(deps: {
   };
 
   const matchesRevision = (
-    snapshot: TaskDeliverySnapshot,
+    task: { readonly status: string; readonly updatedAt: number },
     expectedRevision: TaskDeliveryExpectedRevision | undefined
-  ): boolean => {
-    if (expectedRevision === undefined) return true;
-    return (
-      snapshot.task.status === expectedRevision.status &&
-      snapshot.task.updatedAt === expectedRevision.updatedAt
-    );
-  };
+  ): boolean =>
+    expectedRevision === undefined ||
+    (task.status === expectedRevision.status && task.updatedAt === expectedRevision.updatedAt);
 
   const readSnapshot = (expected: {
     chatroomId: string;
@@ -84,7 +87,7 @@ export function createStagedTaskDeliveryReader(deps: {
     if (!snapshot) return undefined;
     if (
       isUsableSnapshot(snapshot, expected) &&
-      matchesRevision(snapshot, expected.expectedRevision)
+      matchesRevision(snapshot.task, expected.expectedRevision)
     ) {
       return snapshot;
     }
@@ -106,15 +109,10 @@ export function createStagedTaskDeliveryReader(deps: {
         taskId,
         role,
       });
-      if (!task || task.chatroomId !== chatroomId) return null;
+      if (!belongsToChatroom(task, chatroomId)) return null;
       // The authoritative record has moved past the notification revision, so
       // the notification is stale. Skip it; a later event carries the new revision.
-      if (
-        expectedRevision !== undefined &&
-        (task.status !== expectedRevision.status || task.updatedAt !== expectedRevision.updatedAt)
-      ) {
-        return null;
-      }
+      if (!matchesRevision(task, expectedRevision)) return null;
       return task;
     },
     async loadDeliveryPrompt(args) {
