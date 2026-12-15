@@ -5,7 +5,9 @@ import {
   formatFailureKind,
   formatGatewayDateTime,
   formatGatewayTime,
+  formatLatency,
   formatSessionLabel,
+  formatTrafficOutcome,
 } from './format';
 
 vi.mock('@/lib/format-local-timestamp', () => ({
@@ -44,5 +46,21 @@ describe('AI Gateway formatting', () => {
     expect(formatCooldownLabel(at)).toBe(`Cooling down until TIME(${atMs})`);
     expect(formatCooldownLabel(undefined)).toBe('Cooling down');
     expect(formatCooldownLabel('not-a-date')).toBe('Cooling down');
+  });
+
+  it('maps every traffic outcome to its exact label', () => {
+    expect(formatTrafficOutcome('success')).toBe('Success');
+    expect(formatTrafficOutcome('failover_success')).toBe('Failover success');
+    expect(formatTrafficOutcome('all_failed')).toBe('Failed');
+    expect(formatTrafficOutcome('unconfigured')).toBe('Unconfigured');
+    expect(formatTrafficOutcome('client_error')).toBe('Client error');
+    expect(formatTrafficOutcome('aborted')).toBe('Client cancelled');
+  });
+
+  it('formats latency in milliseconds and clamps negatives', () => {
+    expect(formatLatency(0)).toBe('0 ms');
+    expect(formatLatency(842)).toBe('842 ms');
+    expect(formatLatency(-1)).toBe('0 ms');
+    expect(formatLatency(12.6)).toBe('13 ms');
   });
 });

@@ -10,7 +10,7 @@ import type { FailoverEventView } from '../schemas';
 
 export function FailoverEventsList({ events }: { events: FailoverEventView[] }) {
   return (
-    <section className="flex min-w-0 flex-col border border-chatroom-border bg-chatroom-bg-secondary xl:sticky xl:top-6 xl:self-start">
+    <section className="flex min-w-0 flex-col border border-chatroom-border bg-chatroom-bg-secondary">
       <div className="border-b border-chatroom-border px-3 py-2.5 sm:px-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold uppercase tracking-wider">Recent failover events</h3>
@@ -32,7 +32,7 @@ export function FailoverEventsList({ events }: { events: FailoverEventView[] }) 
         <ul
           tabIndex={0}
           aria-label="Recent failover events"
-          className="max-h-[360px] divide-y divide-chatroom-border overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 sm:max-h-[420px]"
+          className="max-h-[360px] divide-y divide-chatroom-border overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 sm:max-h-[420px] xl:max-h-[280px]"
         >
           {events.map((event) => (
             <li key={event.id} className="flex flex-col gap-1 px-3 py-2 text-xs sm:px-4">

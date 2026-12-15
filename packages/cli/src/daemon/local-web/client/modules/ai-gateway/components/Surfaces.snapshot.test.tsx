@@ -8,6 +8,8 @@ import { AIGatewayLoadingSkeleton } from './AIGatewayLoadingSkeleton';
 import { ConnectionStatusBadge } from './ConnectionStatusBadge';
 import { FailoverEventsList } from './FailoverEventsList';
 import { GatewayStatusBanner } from './GatewayStatusBanner';
+import { RecentTrafficList } from './RecentTrafficList';
+import { TrafficSummary } from './TrafficSummary';
 
 vi.mock('lucide-react', () => {
   const makeIcon = (name: string) => {
@@ -138,5 +140,79 @@ describe('AI Gateway surface snapshots', () => {
       />
     );
     await expect(html).toMatchFileSnapshot('./__snapshots__/failover-events-list.html');
+  });
+
+  it('TrafficSummary zero matches target markup', async () => {
+    const html = renderToStaticMarkup(
+      <TrafficSummary
+        summary={{ total: 0, firstAttemptSuccess: 0, failoverSuccess: 0, failed: 0 }}
+      />
+    );
+    await expect(html).toMatchFileSnapshot('./__snapshots__/traffic-summary-zero.html');
+  });
+
+  it('TrafficSummary populated matches target markup', async () => {
+    const html = renderToStaticMarkup(
+      <TrafficSummary
+        summary={{ total: 12, firstAttemptSuccess: 9, failoverSuccess: 1, failed: 2 }}
+      />
+    );
+    await expect(html).toMatchFileSnapshot('./__snapshots__/traffic-summary-populated.html');
+  });
+
+  it('RecentTrafficList empty matches target markup', async () => {
+    const html = renderToStaticMarkup(<RecentTrafficList entries={[]} />);
+    await expect(html).toMatchFileSnapshot('./__snapshots__/recent-traffic-empty.html');
+  });
+
+  it('RecentTrafficList populated matches target markup', async () => {
+    const html = renderToStaticMarkup(
+      <RecentTrafficList
+        entries={[
+          {
+            id: 't1',
+            at: '2026-01-02T03:04:05.000Z',
+            model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+            sessionKey: '9f2a1c3d-aaaa-bbbb-cccc-000000000000',
+            outcome: 'success',
+            attempts: [
+              {
+                connectionId: 'c1',
+                label: 'Personal account',
+                kind: 'rate_limit',
+                status: 429,
+              },
+              { connectionId: 'c2', label: 'Work account', status: 200 },
+            ],
+            httpStatus: 200,
+            latencyMs: 842,
+          },
+          {
+            id: 't2',
+            at: '2026-01-02T03:03:58.000Z',
+            model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+            outcome: 'all_failed',
+            attempts: [
+              {
+                connectionId: 'c1',
+                label: 'Personal account',
+                kind: 'rate_limit',
+                status: 429,
+              },
+              {
+                connectionId: 'c2',
+                label: 'Work account',
+                kind: 'quota',
+                status: 429,
+              },
+            ],
+            failureKind: 'quota',
+            httpStatus: 503,
+            latencyMs: 405,
+          },
+        ]}
+      />
+    );
+    await expect(html).toMatchFileSnapshot('./__snapshots__/recent-traffic-populated.html');
   });
 });

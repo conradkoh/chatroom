@@ -12,6 +12,7 @@ import type {
   ConnectionView,
   FailoverEventView,
   GatewaySnapshot,
+  TrafficPushPayload,
 } from './schemas';
 
 const socket = vi.hoisted(() => ({
@@ -35,9 +36,14 @@ const connection: ConnectionView = {
 
 const snapshot: GatewaySnapshot = {
   gateway: { state: 'ready', port: 41234 },
+  enabled: true,
   connections: [connection],
   statuses: [{ connectionId: 'c1', health: 'ready' }],
   failoverEvents: [],
+  traffic: {
+    summary: { total: 0, firstAttemptSuccess: 0, failoverSuccess: 0, failed: 0 },
+    recent: [],
+  },
 };
 
 const failoverEvent: FailoverEventView = {
@@ -79,7 +85,13 @@ describe('AI Gateway socket api', () => {
   it('rejects a malformed snapshot with one clear error', async () => {
     socket.emitWithAck.mockResolvedValue({
       ok: true,
-      data: { gateway: { state: 'ready' }, connections: [], statuses: [], failoverEvents: [] },
+      data: {
+        gateway: { state: 'ready' },
+        enabled: true,
+        connections: [],
+        statuses: [],
+        failoverEvents: [],
+      },
     });
 
     await expect(fetchAIGatewaySnapshot()).resolves.toEqual({
@@ -135,6 +147,7 @@ describe('AI Gateway socket api', () => {
       onConnectionStatus: vi.fn(),
       onConfigChanged: vi.fn(),
       onFailover: vi.fn(),
+      onTraffic: vi.fn(),
     };
     const cleanup = subscribeAIGatewayEvents(handlers);
 
@@ -143,6 +156,7 @@ describe('AI Gateway socket api', () => {
       'aiGateway.connectionStatus',
       'aiGateway.configChanged',
       'aiGateway.failover',
+      'aiGateway.traffic',
     ]);
 
     listeners.get('aiGateway.failover')?.(failoverEvent);
@@ -169,8 +183,28 @@ describe('AI Gateway socket api', () => {
     listeners.get('aiGateway.configChanged')?.({});
     expect(handlers.onConfigChanged).toHaveBeenCalledTimes(1);
 
+    const trafficPayload: TrafficPushPayload = {
+      summary: { total: 1, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 0 },
+      entry: {
+        id: 't1',
+        at: '2026-01-02T03:04:05.000Z',
+        model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+        outcome: 'success',
+        attempts: [{ connectionId: 'c1', label: 'Personal account', status: 200 }],
+        httpStatus: 200,
+        latencyMs: 842,
+      },
+    };
+    listeners.get('aiGateway.traffic')?.(trafficPayload);
+    expect(handlers.onTraffic).toHaveBeenCalledWith(trafficPayload);
+    listeners.get('aiGateway.traffic')?.({
+      summary: trafficPayload.summary,
+      entry: { ...trafficPayload.entry, outcome: 'unknown' },
+    });
+    expect(handlers.onTraffic).toHaveBeenCalledTimes(1);
+
     cleanup();
-    expect(unsubscribes).toHaveLength(4);
+    expect(unsubscribes).toHaveLength(5);
     for (const unsubscribe of unsubscribes) {
       expect(unsubscribe).toHaveBeenCalledTimes(1);
     }

@@ -11,6 +11,7 @@ import {
   gatewayStatusViewSchema,
   modelsResultSchema,
   precedenceSetResultSchema,
+  trafficPushPayloadSchema,
 } from './schemas';
 import type {
   AIGatewayEventHandlers,
@@ -29,6 +30,7 @@ import type {
   RenameConnectionInput,
   ReplaceConnectionKeyInput,
   SetConnectionEnabledInput,
+  TrafficPushPayload,
 } from './schemas';
 
 import type { AppError, SocketAck, SocketAckFailure } from '@/api/types';
@@ -165,6 +167,13 @@ export function subscribeAIGatewayEvents(handlers: AIGatewayEventHandlers): () =
     subscribeParsed<FailoverEventView>('aiGateway.failover', failoverEventViewSchema, (event) => {
       handlers.onFailover?.(event);
     }),
+    subscribeParsed<TrafficPushPayload>(
+      'aiGateway.traffic',
+      trafficPushPayloadSchema,
+      (payload) => {
+        handlers.onTraffic?.(payload);
+      }
+    ),
   ];
   return () => {
     for (const unsubscribe of unsubscribes) unsubscribe();

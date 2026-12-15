@@ -47,10 +47,23 @@ export function useAIGatewayMutations() {
   const createConnection = useCallback(
     async (input: CreateConnectionInput): Promise<ConnectionAck> => {
       const ack = await createAIGatewayConnection(input);
-      if (ack.ok) patchConnection(ack.data);
+      if (ack.ok) {
+        queryClient.setQueryData<GatewaySnapshot>(aiGatewayQueryKeys.snapshot, (old) => {
+          if (!old) return old;
+          const exists = old.connections.some((entry) => entry.id === ack.data.id);
+          return {
+            ...old,
+            enabled: true,
+            connections: exists
+              ? old.connections.map((entry) => (entry.id === ack.data.id ? ack.data : entry))
+              : [...old.connections, ack.data],
+          };
+        });
+        void queryClient.invalidateQueries({ queryKey: aiGatewayQueryKeys.models });
+      }
       return ack;
     },
-    [patchConnection]
+    [queryClient]
   );
 
   const renameConnection = useCallback(
@@ -86,9 +99,11 @@ export function useAIGatewayMutations() {
       if (ack.ok) {
         queryClient.setQueryData<GatewaySnapshot>(aiGatewayQueryKeys.snapshot, (old) => {
           if (!old) return old;
+          const connections = old.connections.filter((entry) => entry.id !== input.id);
           return {
             ...old,
-            connections: old.connections.filter((entry) => entry.id !== input.id),
+            enabled: connections.length > 0,
+            connections,
             statuses: old.statuses.filter((entry) => entry.connectionId !== input.id),
           };
         });

@@ -1,4 +1,4 @@
-import type { FailureKind } from './schemas';
+import type { FailureKind, TrafficOutcome } from './schemas';
 
 import { formatLocalLogDateTime, formatLocalLogTime } from '@/lib/format-local-timestamp';
 
@@ -9,6 +9,23 @@ const FAILURE_KIND_LABELS: Record<FailureKind, string> = {
   overload: 'Provider overload',
   network: 'Network error',
 };
+
+const TRAFFIC_OUTCOME_LABELS: Record<TrafficOutcome, string> = {
+  success: 'Success',
+  failover_success: 'Failover success',
+  all_failed: 'Failed',
+  unconfigured: 'Unconfigured',
+  client_error: 'Client error',
+  aborted: 'Client cancelled',
+};
+
+export function formatTrafficOutcome(outcome: TrafficOutcome): string {
+  return TRAFFIC_OUTCOME_LABELS[outcome];
+}
+
+export function formatLatency(ms: number): string {
+  return `${Math.max(0, Math.round(ms))} ms`;
+}
 
 export function formatFailureKind(kind: FailureKind | undefined): string {
   if (!kind) return 'Failure';

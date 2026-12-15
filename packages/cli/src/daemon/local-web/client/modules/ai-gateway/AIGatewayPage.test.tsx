@@ -12,6 +12,8 @@ import type {
   FailoverEventView,
   GatewaySnapshot,
   ModelRoutingView,
+  TrafficEntryView,
+  TrafficSummaryView,
 } from './schemas';
 
 const api = vi.hoisted(() => ({
@@ -92,14 +94,55 @@ const eventOne: FailoverEventView = {
   kind: 'rate_limit',
 };
 
+const zeroTrafficSummary: TrafficSummaryView = {
+  total: 0,
+  firstAttemptSuccess: 0,
+  failoverSuccess: 0,
+  failed: 0,
+};
+
+function makeTrafficEntry(id: string, overrides: Partial<TrafficEntryView> = {}): TrafficEntryView {
+  return {
+    id,
+    at: '2026-01-02T03:04:05.000Z',
+    model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+    outcome: 'success',
+    attempts: [],
+    httpStatus: 200,
+    latencyMs: 842,
+    ...overrides,
+  };
+}
+
 function makeSnapshot(overrides: Partial<GatewaySnapshot> = {}): GatewaySnapshot {
   return {
     gateway: { state: 'ready', port: 41234 },
+    enabled: true,
     connections: [personal],
     statuses: [{ connectionId: 'c1', health: 'ready' }],
     failoverEvents: [],
+    traffic: {
+      summary: zeroTrafficSummary,
+      recent: [],
+    },
     ...overrides,
   };
+}
+
+function summarySection(): HTMLElement {
+  const heading = screen.getByRole('heading', { name: 'Gateway traffic' });
+  const section = heading.closest('section');
+  if (!section) throw new Error('Traffic summary section not found');
+  return section;
+}
+
+function counterValue(label: string): string | null {
+  const term = within(summarySection()).getByText(label, { selector: 'dt' });
+  return term.nextElementSibling?.textContent ?? null;
+}
+
+function trafficRows(list: HTMLElement): HTMLElement[] {
+  return Array.from(list.children).filter((child): child is HTMLElement => child.tagName === 'LI');
 }
 
 function renderPage() {
@@ -153,6 +196,9 @@ describe('AIGatewayPage states', () => {
     expect(loading.getAttribute('aria-busy')).toBe('true');
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add connection' })).toBeNull();
+    expect(screen.queryByText('Gateway traffic')).toBeNull();
+    expect(screen.queryByText('Recent traffic')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Recent gateway traffic' })).toBeNull();
 
     pending.resolve({ ok: true, data: makeSnapshot() });
     await waitFor(async () => {
@@ -172,6 +218,8 @@ describe('AIGatewayPage states', () => {
 
     await screen.findByText("Couldn't load AI Gateway");
     expect(screen.getByText('Socket unavailable')).toBeTruthy();
+    expect(screen.queryByText('Gateway traffic')).toBeNull();
+    expect(screen.queryByText('Recent traffic')).toBeNull();
     const retryButton = screen.getByRole('button', { name: 'Retry' });
     expect(screen.getByRole('alert').textContent).toContain("Couldn't load AI Gateway");
 
@@ -194,6 +242,8 @@ describe('AIGatewayPage states', () => {
     expect(screen.getByText('EADDRINUSE')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add connection' })).toBeNull();
+    expect(screen.queryByText('Gateway traffic')).toBeNull();
+    expect(screen.queryByText('Recent traffic')).toBeNull();
   });
 
   it('shows the gateway stopped variant with the restart message', async () => {
@@ -208,20 +258,61 @@ describe('AIGatewayPage states', () => {
       screen.getByText('The AI Gateway is not running. Restart the daemon to start it.')
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(screen.queryByText('Gateway traffic')).toBeNull();
+    expect(screen.queryByText('Recent traffic')).toBeNull();
   });
 
-  it('shows the empty state with exactly one Add action and opens the dialog', async () => {
+  it('hides cached traffic in gateway error and stopped states', async () => {
+    const traffic = {
+      summary: { total: 1, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 0 },
+      recent: [makeTrafficEntry('t1')],
+    };
+
+    api.fetchAIGatewaySnapshot.mockResolvedValueOnce({
+      ok: true,
+      data: makeSnapshot({ gateway: { state: 'error', message: 'EADDRINUSE' }, traffic }),
+    });
+    const errorRender = renderPage();
+    await screen.findByRole('heading', { name: 'Gateway unavailable' });
+    expect(screen.queryByText('Gateway traffic')).toBeNull();
+    expect(screen.queryByText('Recent traffic')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Recent gateway traffic' })).toBeNull();
+    errorRender.unmount();
+
+    api.fetchAIGatewaySnapshot.mockResolvedValueOnce({
+      ok: true,
+      data: makeSnapshot({ gateway: { state: 'stopped' }, traffic }),
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Gateway stopped' });
+    expect(screen.queryByText('Gateway traffic')).toBeNull();
+    expect(screen.queryByText('Recent traffic')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Recent gateway traffic' })).toBeNull();
+  });
+
+  it('shows the disabled empty state with exactly one Add action and hides gateway sections', async () => {
     api.fetchAIGatewaySnapshot.mockResolvedValue({
       ok: true,
-      data: makeSnapshot({ connections: [], statuses: [] }),
+      data: makeSnapshot({ enabled: false, connections: [], statuses: [] }),
     });
     renderPage();
 
-    await screen.findByText('No connections yet');
+    await screen.findByRole('heading', { name: 'AI Gateway is off' });
+    expect(screen.getByRole('heading', { name: 'AI Gateway' })).toBeTruthy();
+    expect(
+      screen.getByText(
+        'No connections yet. The AI Gateway turns on when you save your first opencode-go connection. Add a connection to enable chatroom-local-ai-gateway models; opencode-go models stay direct.'
+      )
+    ).toBeTruthy();
     const addButtons = screen.getAllByRole('button', { name: 'Add connection' });
     expect(addButtons).toHaveLength(1);
+    expect(screen.queryByText('Gateway ready')).toBeNull();
+    expect(screen.queryByText('Gateway traffic')).toBeNull();
+    expect(screen.queryByText('Recent traffic')).toBeNull();
+    expect(screen.queryByText('Connections')).toBeNull();
     expect(screen.queryByText('Model precedence')).toBeNull();
     expect(screen.queryByText('Recent failover events')).toBeNull();
+    expect(api.fetchAIGatewayModels).not.toHaveBeenCalled();
 
     fireEvent.click(addButtons[0]!);
     const dialog = await screen.findByRole('dialog');
@@ -233,6 +324,123 @@ describe('AIGatewayPage states', () => {
     const overlay = document.querySelector('[data-slot="dialog-overlay"]');
     expect(overlay?.className).toContain('bg-chatroom-bg-primary/60');
     expect(overlay?.className).not.toContain('bg-black');
+  });
+
+  it('renders zero traffic counters and the empty recent traffic state', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    renderPage();
+    await waitForReady();
+
+    const section = summarySection();
+    expect(section.querySelector('dl')).toBeTruthy();
+    expect(counterValue('Total requests')).toBe('0');
+    expect(counterValue('First-attempt success')).toBe('0');
+    expect(counterValue('Failover success')).toBe('0');
+    expect(counterValue('Failed requests')).toBe('0');
+    expect(
+      within(section).getByText('Current daemon run only. Direct opencode-go traffic is not shown.')
+    ).toBeTruthy();
+
+    expect(screen.getByText('Recent traffic')).toBeTruthy();
+    expect(screen.getByText('Latest 100 requests, newest first.')).toBeTruthy();
+    expect(screen.getByText('No gateway requests yet.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Requests appear here when a session uses a chatroom-local-ai-gateway/<model> model. Direct opencode-go traffic does not go through the gateway and is not shown.'
+      )
+    ).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Recent gateway traffic' })).toBeNull();
+  });
+
+  it('renders populated traffic newest first with fields, outcomes, attempts, and failure kind', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        traffic: {
+          summary: { total: 5, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 4 },
+          recent: [
+            makeTrafficEntry('t1', {
+              sessionKey: '9f2a1c3d-aaaa-bbbb-cccc-000000000000',
+              attempts: [
+                {
+                  connectionId: 'c1',
+                  label: 'Personal account',
+                  kind: 'rate_limit',
+                  status: 429,
+                },
+                { connectionId: 'c2', label: 'Work account', status: 200 },
+              ],
+            }),
+            makeTrafficEntry('t2', {
+              outcome: 'all_failed',
+              failureKind: 'quota',
+              httpStatus: 503,
+              latencyMs: 405,
+              attempts: [
+                {
+                  connectionId: 'c1',
+                  label: 'Personal account',
+                  kind: 'rate_limit',
+                  status: 429,
+                },
+                { connectionId: 'c2', label: 'Work account', kind: 'quota', status: 429 },
+              ],
+            }),
+            makeTrafficEntry('t3', {
+              outcome: 'unconfigured',
+              httpStatus: 400,
+              latencyMs: 12,
+            }),
+            makeTrafficEntry('t4', {
+              outcome: 'client_error',
+              httpStatus: 422,
+              latencyMs: 50,
+            }),
+            makeTrafficEntry('t5', {
+              outcome: 'aborted',
+              httpStatus: undefined,
+              latencyMs: 30,
+            }),
+          ],
+        },
+      }),
+    });
+    renderPage();
+    await waitForReady();
+
+    expect(counterValue('Total requests')).toBe('5');
+    expect(counterValue('First-attempt success')).toBe('1');
+    expect(counterValue('Failover success')).toBe('0');
+    expect(counterValue('Failed requests')).toBe('4');
+
+    const list = screen.getByRole('list', { name: 'Recent gateway traffic' });
+    expect(list.getAttribute('tabindex')).toBe('0');
+    const rows = trafficRows(list);
+    expect(rows).toHaveLength(5);
+
+    const first = rows[0]!;
+    expect(first.textContent).toContain('842 ms');
+    expect(first.textContent).toContain('HTTP 200');
+    expect(first.textContent).toContain('Success');
+    expect(first.textContent).toContain('chatroom-local-ai-gateway/deepseek-v4.1-flash');
+    expect(first.textContent).toContain('Session 9f2a1c3d');
+    expect(first.textContent).toContain('1. Personal account');
+    expect(first.textContent).toContain('Rate limit');
+    expect(first.textContent).toContain('HTTP 429');
+    expect(first.textContent).toContain('2. Work account');
+    expect(document.body.textContent).not.toContain('9f2a1c3d-aaaa-bbbb-cccc-000000000000');
+
+    const second = rows[1]!;
+    expect(second.textContent).toContain('Failed');
+    expect(second.textContent).toContain('Failure: Quota exhausted');
+    expect(second.textContent).toContain('HTTP 503');
+
+    const third = rows[2]!;
+    expect(third.textContent).toContain('Unconfigured');
+    expect(third.querySelector('ol')).toBeNull();
+
+    expect(rows[3]?.textContent).toContain('Client error');
+    expect(rows[4]?.textContent).toContain('Client cancelled');
   });
 
   it('renders the ready layout with connections, statuses, models, and events', async () => {
@@ -282,6 +490,8 @@ describe('AIGatewayPage states', () => {
     expect(screen.getByRole('button', { name: 'Add connection' })).toBeTruthy();
     expect(screen.getByText('Connections')).toBeTruthy();
     expect(screen.getByText('Model precedence')).toBeTruthy();
+    expect(screen.getByText('Gateway traffic')).toBeTruthy();
+    expect(screen.getByText('Recent traffic')).toBeTruthy();
     expect(screen.getByText('Recent failover events')).toBeTruthy();
 
     const eventsList = screen.getByRole('list', { name: 'Recent failover events' });
@@ -516,6 +726,9 @@ describe('AIGatewayPage connection management', () => {
       expect(screen.getAllByText('Disabled').length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getByText('Personal account disabled.')).toBeTruthy();
+    expect(screen.getByText('Gateway ready')).toBeTruthy();
+    expect(screen.getByText('Gateway traffic')).toBeTruthy();
+    expect(screen.queryByText('AI Gateway is off')).toBeNull();
   });
 
   it('reverts a failed toggle, shows a row alert, and retries', async () => {
@@ -572,7 +785,7 @@ describe('AIGatewayPage connection management', () => {
     expect(within(dialog).getByText('Delete "Personal account"?')).toBeTruthy();
     expect(
       within(dialog).getByText(
-        'This removes the connection from every model precedence list and deletes the stored key. This cannot be undone.'
+        'This removes the connection from every model precedence list, deletes the stored key, and turns off the AI Gateway. chatroom-local-ai-gateway models will be hidden and saved gateway selections will fail. opencode-go models stay direct. This cannot be undone.'
       )
     ).toBeTruthy();
     const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
@@ -612,16 +825,104 @@ describe('AIGatewayPage connection management', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete connection' }));
-    await screen.findByText('No connections yet');
+    await screen.findByRole('heading', { name: 'AI Gateway is off' });
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+    expect(screen.queryByText('Gateway ready')).toBeNull();
+    expect(screen.queryByText('Gateway traffic')).toBeNull();
+    expect(screen.queryByText('Recent traffic')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Recent gateway traffic' })).toBeNull();
     expect(screen.getByText('Personal account deleted.')).toBeTruthy();
     const heading = screen.getByRole('heading', { name: 'AI Gateway' });
     await waitFor(() => {
       expect(document.activeElement).toBe(heading);
     });
     expect(api.deleteAIGatewayConnection).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the gateway enabled when deleting a non-last connection', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        connections: [personal, work],
+        statuses: [
+          { connectionId: 'c1', health: 'ready' },
+          { connectionId: 'c2', health: 'ready' },
+        ],
+      }),
+    });
+    api.deleteAIGatewayConnection.mockResolvedValue({ ok: true, data: { deleted: true } });
+    renderPage();
+    await waitForReady();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText(/turns off the AI Gateway/)).toBeNull();
+    expect(
+      within(dialog).getByText(
+        'This removes the connection from every model precedence list and deletes the stored key. This cannot be undone.'
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete connection' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(api.deleteAIGatewayConnection).toHaveBeenCalledWith({ id: 'c1' });
+    expect(screen.getByText('Gateway ready')).toBeTruthy();
+    expect(screen.getByText('Gateway traffic')).toBeTruthy();
+    expect(screen.queryByText('AI Gateway is off')).toBeNull();
+    expect(screen.queryAllByText('Personal account')).toHaveLength(0);
+  });
+
+  it('enables the page live after saving the first connection', async () => {
+    const newConnection = conn('c1', 'Personal account', '••••abcd');
+    api.fetchAIGatewaySnapshot
+      .mockResolvedValueOnce({
+        ok: true,
+        data: makeSnapshot({ enabled: false, connections: [], statuses: [] }),
+      })
+      .mockResolvedValue({
+        ok: true,
+        data: makeSnapshot({
+          enabled: true,
+          connections: [newConnection],
+          statuses: [{ connectionId: 'c1', health: 'ready' }],
+        }),
+      });
+    api.createAIGatewayConnection.mockResolvedValue({ ok: true, data: newConnection });
+    renderPage();
+    await screen.findByRole('heading', { name: 'AI Gateway is off' });
+    expect(api.fetchAIGatewayModels).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add connection' }));
+    const dialog = await screen.findByRole('dialog');
+    const form = within(dialog);
+    fireEvent.change(form.getByLabelText('Label'), { target: { value: 'Personal account' } });
+    fireEvent.change(form.getByLabelText('API key'), { target: { value: 'sk-first-key' } });
+    fireEvent.click(form.getByRole('button', { name: 'Add connection' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await screen.findByText('Gateway ready');
+    expect(screen.queryByText('AI Gateway is off')).toBeNull();
+    expect(screen.getByText('Gateway traffic')).toBeTruthy();
+    expect(screen.getByText('Recent traffic')).toBeTruthy();
+    expect(screen.getByText('No gateway requests yet.')).toBeTruthy();
+    await waitFor(() => {
+      expect(api.fetchAIGatewayModels).toHaveBeenCalled();
+    });
+
+    act(() => {
+      latestHandlers?.onConfigChanged?.();
+    });
+    await waitFor(() => {
+      expect(api.fetchAIGatewaySnapshot).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByText('Gateway ready')).toBeTruthy();
+    expect(screen.getByText('Connections')).toBeTruthy();
   });
 });
 
@@ -799,5 +1100,155 @@ describe('AIGatewayPage live updates', () => {
     });
     await screen.findByRole('heading', { name: 'Gateway unavailable' });
     expect(screen.getByText('Bind failed')).toBeTruthy();
+  });
+
+  it('updates traffic summary, prepends, dedupes, and caps live traffic pushes', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    renderPage();
+    await waitForReady();
+
+    const first = makeTrafficEntry('t1', { model: 'chatroom-local-ai-gateway/first-model' });
+    act(() => {
+      latestHandlers?.onTraffic?.({
+        summary: { total: 1, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 0 },
+        entry: first,
+      });
+    });
+    const list = await screen.findByRole('list', { name: 'Recent gateway traffic' });
+    expect(trafficRows(list)).toHaveLength(1);
+    expect(trafficRows(list)[0]?.textContent).toContain('chatroom-local-ai-gateway/first-model');
+    expect(counterValue('Total requests')).toBe('1');
+    expect(counterValue('First-attempt success')).toBe('1');
+
+    act(() => {
+      latestHandlers?.onTraffic?.({
+        summary: { total: 1, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 0 },
+        entry: first,
+      });
+    });
+    expect(trafficRows(list)).toHaveLength(1);
+
+    await act(async () => {
+      for (let i = 2; i <= 101; i += 1) {
+        const failoverSuccess = i >= 50 ? 5 : 0;
+        const failed = i >= 50 ? 2 : 0;
+        const firstAttemptSuccess = i - failoverSuccess - failed;
+        latestHandlers?.onTraffic?.({
+          summary: { total: i, firstAttemptSuccess, failoverSuccess, failed },
+          entry: makeTrafficEntry(`t-${i}`, {
+            model: `chatroom-local-ai-gateway/model-${i}-end`,
+          }),
+        });
+      }
+    });
+    await waitFor(() => {
+      expect(trafficRows(list)).toHaveLength(100);
+    });
+    const rows = trafficRows(list);
+    expect(rows[0]?.textContent).toContain('chatroom-local-ai-gateway/model-101-end');
+    expect(within(list).queryByText('chatroom-local-ai-gateway/first-model')).toBeNull();
+    expect(counterValue('Total requests')).toBe('101');
+    expect(counterValue('First-attempt success')).toBe('94');
+    expect(counterValue('Failover success')).toBe('5');
+    expect(counterValue('Failed requests')).toBe('2');
+  });
+
+  it('announces coalesced live traffic after the delay and not initial entries', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        traffic: {
+          summary: { total: 1, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 0 },
+          recent: [makeTrafficEntry('t0')],
+        },
+      }),
+    });
+    renderPage();
+    await waitForReady();
+    expect(screen.queryByText(/New gateway request:/)).toBeNull();
+
+    act(() => {
+      latestHandlers?.onTraffic?.({
+        summary: { total: 2, firstAttemptSuccess: 1, failoverSuccess: 1, failed: 0 },
+        entry: makeTrafficEntry('t1', { outcome: 'failover_success' }),
+      });
+    });
+    await waitFor(
+      () => {
+        expect(
+          screen.getByText(
+            'New gateway request: Failover success for chatroom-local-ai-gateway/deepseek-v4.1-flash. Total requests 2.'
+          )
+        ).toBeTruthy();
+      },
+      { timeout: 3000 }
+    );
+  });
+
+  it('coalesces multiple live traffic pushes into one announcement', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    renderPage();
+    await waitForReady();
+
+    act(() => {
+      latestHandlers?.onTraffic?.({
+        summary: { total: 1, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 0 },
+        entry: makeTrafficEntry('t1'),
+      });
+      latestHandlers?.onTraffic?.({
+        summary: { total: 2, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 1 },
+        entry: makeTrafficEntry('t2', { outcome: 'all_failed' }),
+      });
+    });
+    await waitFor(
+      () => {
+        expect(
+          screen.getByText(
+            '2 new gateway requests. Latest: Failed for chatroom-local-ai-gateway/deepseek-v4.1-flash. Total requests 2.'
+          )
+        ).toBeTruthy();
+      },
+      { timeout: 3000 }
+    );
+  });
+
+  it('shows cached traffic again on re-enable and replaces it after a restart refetch', async () => {
+    const traffic = {
+      summary: { total: 1, firstAttemptSuccess: 1, failoverSuccess: 0, failed: 0 },
+      recent: [makeTrafficEntry('t1')],
+    };
+    api.fetchAIGatewaySnapshot
+      .mockResolvedValueOnce({ ok: true, data: makeSnapshot({ enabled: true, traffic }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: makeSnapshot({ enabled: false, connections: [], statuses: [], traffic }),
+      })
+      .mockResolvedValueOnce({ ok: true, data: makeSnapshot({ enabled: true, traffic }) })
+      .mockResolvedValueOnce({ ok: true, data: makeSnapshot({ enabled: true }) })
+      .mockResolvedValue({ ok: true, data: makeSnapshot() });
+    renderPage();
+    await waitForReady();
+    expect(screen.getByRole('list', { name: 'Recent gateway traffic' })).toBeTruthy();
+
+    act(() => {
+      latestHandlers?.onConfigChanged?.();
+    });
+    await screen.findByRole('heading', { name: 'AI Gateway is off' });
+    expect(screen.queryByRole('list', { name: 'Recent gateway traffic' })).toBeNull();
+    expect(screen.queryByText('Gateway traffic')).toBeNull();
+
+    act(() => {
+      latestHandlers?.onConfigChanged?.();
+    });
+    await screen.findByText('Gateway ready');
+    expect(screen.getByRole('list', { name: 'Recent gateway traffic' })).toBeTruthy();
+
+    act(() => {
+      latestHandlers?.onConfigChanged?.();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('list', { name: 'Recent gateway traffic' })).toBeNull();
+    });
+    expect(screen.getByText('No gateway requests yet.')).toBeTruthy();
   });
 });

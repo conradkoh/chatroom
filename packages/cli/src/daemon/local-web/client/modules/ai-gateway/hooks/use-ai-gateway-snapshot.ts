@@ -60,6 +60,21 @@ export function useAIGatewaySnapshot(): {
             };
           });
         },
+        onTraffic: ({ summary, entry }) => {
+          queryClient.setQueryData<GatewaySnapshot>(aiGatewayQueryKeys.snapshot, (old) => {
+            if (!old) return old;
+            return {
+              ...old,
+              traffic: {
+                summary,
+                recent: [entry, ...old.traffic.recent.filter((item) => item.id !== entry.id)].slice(
+                  0,
+                  100
+                ),
+              },
+            };
+          });
+        },
       }),
     [queryClient]
   );

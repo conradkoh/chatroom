@@ -17,6 +17,7 @@ import {
 type Props = {
   connection: ConnectionView;
   open: boolean;
+  isLastConnection: boolean;
   onClose: () => void;
   onDeleted: (connection: ConnectionView) => void;
   deleteConnection: (input: DeleteConnectionInput) => Promise<DeleteConnectionAck>;
@@ -25,6 +26,7 @@ type Props = {
 export function DeleteConnectionDialog({
   connection,
   open,
+  isLastConnection,
   onClose,
   onDeleted,
   deleteConnection,
@@ -61,8 +63,9 @@ export function DeleteConnectionDialog({
         <DialogHeader>
           <DialogTitle>Delete &quot;{connection.label}&quot;?</DialogTitle>
           <DialogDescription>
-            This removes the connection from every model precedence list and deletes the stored key.
-            This cannot be undone.
+            {isLastConnection
+              ? 'This removes the connection from every model precedence list, deletes the stored key, and turns off the AI Gateway. chatroom-local-ai-gateway models will be hidden and saved gateway selections will fail. opencode-go models stay direct. This cannot be undone.'
+              : 'This removes the connection from every model precedence list and deletes the stored key. This cannot be undone.'}
           </DialogDescription>
         </DialogHeader>
         {error ? (

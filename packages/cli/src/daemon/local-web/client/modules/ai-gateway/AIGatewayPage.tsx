@@ -10,9 +10,12 @@ import { DeleteConnectionDialog } from './components/DeleteConnectionDialog';
 import { FailoverEventsList } from './components/FailoverEventsList';
 import { GatewayStatusBanner } from './components/GatewayStatusBanner';
 import { ModelPrecedencePanel } from './components/ModelPrecedencePanel';
+import { RecentTrafficList } from './components/RecentTrafficList';
+import { TrafficSummary } from './components/TrafficSummary';
 import { useAIGatewayModels } from './hooks/use-ai-gateway-models';
 import { useAIGatewayMutations } from './hooks/use-ai-gateway-mutations';
 import { useAIGatewaySnapshot } from './hooks/use-ai-gateway-snapshot';
+import { useTrafficAnnouncement } from './hooks/use-traffic-announcement';
 import type { ConnectionView } from './schemas';
 
 import { Button } from '@/components/ui/button';
@@ -27,7 +30,9 @@ type DialogState =
 export function AIGatewayPage() {
   const snapshotQuery = useAIGatewaySnapshot();
   const snapshot = snapshotQuery.snapshot;
-  const modelsQuery = useAIGatewayModels(snapshot?.gateway.state === 'ready');
+  const isReady = snapshot?.gateway.state === 'ready';
+  const isEnabled = isReady && snapshot?.enabled === true;
+  const modelsQuery = useAIGatewayModels(isEnabled);
   const mutations = useAIGatewayMutations();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [announcement, setAnnouncement] = useState('');
@@ -64,8 +69,13 @@ export function AIGatewayPage() {
     lastSnapshotErrorMessageRef.current !== null &&
     (snapshotQuery.isError || snapshotQuery.isFetching);
   const initialLoading = snapshotQuery.isLoading && !snapshot && !retryingInitialError;
-  const showAddButton = snapshot?.gateway.state === 'ready' && snapshot.connections.length > 0;
+  const showAddButton = isEnabled && (snapshot?.connections.length ?? 0) > 0;
   const connections = snapshot?.connections ?? [];
+  const trafficAnnouncement = useTrafficAnnouncement({
+    visible: isEnabled,
+    summary: snapshot?.traffic.summary,
+    recent: snapshot?.traffic.recent ?? [],
+  });
 
   const handleSaved = (_connection: ConnectionView, nextAnnouncement: string) => {
     setDialog(null);
@@ -97,6 +107,7 @@ export function AIGatewayPage() {
   const headingRow = (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2
+        id="ai-gateway-heading"
         ref={headingRef}
         tabIndex={-1}
         className="text-lg font-medium tracking-tight outline-none"
@@ -155,45 +166,50 @@ export function AIGatewayPage() {
         />
       </>
     );
-  } else if (snapshot && snapshot.gateway.state === 'ready') {
+  } else if (snapshot && snapshot.gateway.state === 'ready' && !snapshot.enabled) {
     body = (
       <>
         {headingRow}
-        {snapshot.connections.length === 0 ? (
-          <AIGatewayEmptyState onAdd={() => setDialog({ kind: 'add' })} />
-        ) : (
-          <>
-            <GatewayStatusBanner port={snapshot.gateway.port} />
-            <div className="grid w-full grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-              <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
-                <ConnectionsPanel
-                  connections={snapshot.connections}
-                  statuses={snapshot.statuses}
-                  setConnectionEnabled={mutations.setConnectionEnabled}
-                  onToggled={handleToggled}
-                  onRename={(connection) => setDialog({ kind: 'rename', connection })}
-                  onReplaceKey={(connection) => setDialog({ kind: 'replace-key', connection })}
-                  onDelete={(connection) => setDialog({ kind: 'delete', connection })}
-                />
-                <ModelPrecedencePanel
-                  models={modelsQuery.models}
-                  warning={modelsQuery.warning}
-                  isLoading={modelsQuery.isLoading}
-                  isError={modelsQuery.isError}
-                  error={modelsQuery.error}
-                  isFetching={modelsQuery.isFetching}
-                  onRetryModels={modelsQuery.refetch}
-                  filter={modelQuery}
-                  onFilterChange={setModelQuery}
-                  connections={snapshot.connections}
-                  connectionsById={connectionsById}
-                  onSetPrecedence={mutations.setPrecedence}
-                />
-              </div>
-              <FailoverEventsList events={snapshot.failoverEvents} />
-            </div>
-          </>
-        )}
+        <AIGatewayEmptyState onAdd={() => setDialog({ kind: 'add' })} />
+      </>
+    );
+  } else if (snapshot && snapshot.gateway.state === 'ready' && snapshot.enabled) {
+    body = (
+      <>
+        {headingRow}
+        <GatewayStatusBanner port={snapshot.gateway.port} />
+        <TrafficSummary summary={snapshot.traffic.summary} />
+        <div className="grid w-full grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
+            <ConnectionsPanel
+              connections={snapshot.connections}
+              statuses={snapshot.statuses}
+              setConnectionEnabled={mutations.setConnectionEnabled}
+              onToggled={handleToggled}
+              onRename={(connection) => setDialog({ kind: 'rename', connection })}
+              onReplaceKey={(connection) => setDialog({ kind: 'replace-key', connection })}
+              onDelete={(connection) => setDialog({ kind: 'delete', connection })}
+            />
+            <ModelPrecedencePanel
+              models={modelsQuery.models}
+              warning={modelsQuery.warning}
+              isLoading={modelsQuery.isLoading}
+              isError={modelsQuery.isError}
+              error={modelsQuery.error}
+              isFetching={modelsQuery.isFetching}
+              onRetryModels={modelsQuery.refetch}
+              filter={modelQuery}
+              onFilterChange={setModelQuery}
+              connections={snapshot.connections}
+              connectionsById={connectionsById}
+              onSetPrecedence={mutations.setPrecedence}
+            />
+          </div>
+          <div className="flex min-w-0 flex-col gap-4 sm:gap-6 xl:sticky xl:top-6 xl:self-start">
+            <RecentTrafficList entries={snapshot.traffic.recent} />
+            <FailoverEventsList events={snapshot.failoverEvents} />
+          </div>
+        </div>
       </>
     );
   } else {
@@ -227,6 +243,7 @@ export function AIGatewayPage() {
           key={`delete:${dialog.connection.id}`}
           connection={dialog.connection}
           open
+          isLastConnection={connections.length <= 1}
           onClose={() => setDialog(null)}
           onDeleted={handleDeleted}
           deleteConnection={mutations.deleteConnection}
@@ -234,6 +251,9 @@ export function AIGatewayPage() {
       ) : null}
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
+      </p>
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {trafficAnnouncement}
       </p>
     </section>
   );

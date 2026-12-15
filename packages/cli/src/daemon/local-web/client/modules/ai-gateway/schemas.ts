@@ -65,11 +65,58 @@ export const failoverEventViewSchema = z.object({
   kind: failureKindSchema,
 });
 
+export const trafficOutcomeSchema = z.enum([
+  'success',
+  'failover_success',
+  'all_failed',
+  'unconfigured',
+  'client_error',
+  'aborted',
+]);
+
+export const trafficAttemptViewSchema = z.object({
+  connectionId: z.string(),
+  label: z.string(),
+  kind: failureKindSchema.optional(),
+  status: z.number().optional(),
+});
+
+export const trafficEntryViewSchema = z.object({
+  id: z.string(),
+  at: z.string(),
+  model: z.string(),
+  sessionKey: z.string().optional(),
+  outcome: trafficOutcomeSchema,
+  attempts: z.array(trafficAttemptViewSchema),
+  failureKind: failureKindSchema.optional(),
+  httpStatus: z.number().optional(),
+  latencyMs: z.number(),
+});
+
+export const trafficSummaryViewSchema = z.object({
+  total: z.number(),
+  firstAttemptSuccess: z.number(),
+  failoverSuccess: z.number(),
+  failed: z.number(),
+});
+
+export const trafficViewSchema = z.object({
+  summary: trafficSummaryViewSchema,
+  recent: z.array(trafficEntryViewSchema),
+});
+
+export const trafficPushPayloadSchema = z.object({
+  summary: trafficSummaryViewSchema,
+  entry: trafficEntryViewSchema,
+});
+
 export const gatewaySnapshotSchema = z.object({
   gateway: gatewayStatusViewSchema,
+  enabled: z.boolean(),
   connections: z.array(connectionViewSchema),
   statuses: z.array(connectionStatusViewSchema),
   failoverEvents: z.array(failoverEventViewSchema),
+  traffic: trafficViewSchema,
 });
 
 export const modelsResultSchema = z.object({
@@ -93,6 +140,12 @@ export type ConnectionStatusView = z.infer<typeof connectionStatusViewSchema>;
 export type GatewayStatusView = z.infer<typeof gatewayStatusViewSchema>;
 export type ModelRoutingView = z.infer<typeof modelRoutingViewSchema>;
 export type FailoverEventView = z.infer<typeof failoverEventViewSchema>;
+export type TrafficOutcome = z.infer<typeof trafficOutcomeSchema>;
+export type TrafficAttemptView = z.infer<typeof trafficAttemptViewSchema>;
+export type TrafficEntryView = z.infer<typeof trafficEntryViewSchema>;
+export type TrafficSummaryView = z.infer<typeof trafficSummaryViewSchema>;
+export type TrafficView = z.infer<typeof trafficViewSchema>;
+export type TrafficPushPayload = z.infer<typeof trafficPushPayloadSchema>;
 export type GatewaySnapshot = z.infer<typeof gatewaySnapshotSchema>;
 export type ModelsResult = z.infer<typeof modelsResultSchema>;
 export type PrecedenceSetResult = z.infer<typeof precedenceSetResultSchema>;
@@ -116,4 +169,5 @@ export type AIGatewayEventHandlers = {
   onConnectionStatus?: (view: ConnectionStatusView) => void;
   onConfigChanged?: () => void;
   onFailover?: (event: FailoverEventView) => void;
+  onTraffic?: (data: TrafficPushPayload) => void;
 };
