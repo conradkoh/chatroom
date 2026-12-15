@@ -1777,6 +1777,49 @@ describe('AIGatewayPage connection key checks', () => {
     expect(screen.queryByText('Valid')).toBeNull();
   });
 
+  it('clears a check error alert after Replace key succeeds so new results can display', async () => {
+    api.checkAIGatewayConnectionKey.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'internal_error', message: 'Socket unavailable' },
+    });
+    api.replaceAIGatewayConnectionKey.mockResolvedValue({
+      ok: true,
+      data: conn('c1', 'Personal account', '••••9876'),
+    });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    renderPage();
+    await waitForReady();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check key for Personal account' }));
+    const initialRow = connectionRow('Personal account');
+    const alert = await within(initialRow).findByRole('alert');
+    expect(alert.textContent).toContain('Could not check key. Socket unavailable');
+    expect(within(initialRow).getByRole('button', { name: 'Retry' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace key' }));
+    const dialog = await screen.findByRole('dialog');
+    const form = within(dialog);
+    fireEvent.change(form.getByLabelText('API key'), {
+      target: { value: 'sk-replacement-secret-9876' },
+    });
+    fireEvent.click(form.getByRole('button', { name: 'Replace key' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    const replacedRow = connectionRow('Personal account');
+    expect(within(replacedRow).queryByRole('alert')).toBeNull();
+    expect(within(replacedRow).queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(within(replacedRow).queryByText(/Could not check key/)).toBeNull();
+
+    act(() => {
+      latestHandlers?.onKeyCheck?.({ connectionId: 'c1', check: makeKeyCheck('c1') });
+    });
+    await waitFor(() => {
+      expect(within(connectionRow('Personal account')).getByText('Valid')).toBeTruthy();
+    });
+  });
+
   it('clears the cached result on delete, ignores pushes for absent connections, and clears on null push', async () => {
     api.deleteAIGatewayConnection.mockResolvedValue({ ok: true, data: { deleted: true } });
     api.fetchAIGatewaySnapshot.mockResolvedValue({

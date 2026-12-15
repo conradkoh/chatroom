@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { toSocketFailure } from '../api';
 import type {
@@ -18,6 +18,7 @@ type Props = {
   keyChecks: KeyCheckEntryView[];
   setConnectionEnabled: (input: SetConnectionEnabledInput) => Promise<ConnectionAck>;
   checkConnectionKey: (input: { id: string }) => Promise<SocketAck<KeyCheckEntryView | null>>;
+  keyReplacementReset?: { connectionId: string; version: number } | null;
   onToggled: (connection: ConnectionView, nextEnabled: boolean, ok: boolean) => void;
   onRename: (connection: ConnectionView) => void;
   onReplaceKey: (connection: ConnectionView) => void;
@@ -30,6 +31,7 @@ export function ConnectionsPanel({
   keyChecks,
   setConnectionEnabled,
   checkConnectionKey,
+  keyReplacementReset = null,
   onToggled,
   onRename,
   onReplaceKey,
@@ -38,6 +40,17 @@ export function ConnectionsPanel({
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [checkPendingIds, setCheckPendingIds] = useState<Set<string>>(new Set());
   const [actionErrors, setActionErrors] = useState<Map<string, ConnectionRowError>>(new Map());
+
+  useEffect(() => {
+    if (!keyReplacementReset) return;
+    const connectionId = keyReplacementReset.connectionId;
+    setActionErrors((prev) => {
+      if (prev.get(connectionId)?.kind !== 'check') return prev;
+      const next = new Map(prev);
+      next.delete(connectionId);
+      return next;
+    });
+  }, [keyReplacementReset]);
 
   const toggle = useCallback(
     async (connection: ConnectionView, nextEnabled: boolean) => {

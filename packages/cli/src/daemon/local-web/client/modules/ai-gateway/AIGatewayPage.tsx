@@ -44,6 +44,10 @@ export function AIGatewayPage({
   const mutations = useAIGatewayMutations();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [keyReplacementReset, setKeyReplacementReset] = useState<{
+    connectionId: string;
+    version: number;
+  } | null>(null);
   const [modelQuery, setModelQuery] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusHeadingRef = useRef(false);
@@ -102,7 +106,13 @@ export function AIGatewayPage({
     keyRotations: snapshot?.keyRotations,
   });
 
-  const handleSaved = (_connection: ConnectionView, nextAnnouncement: string) => {
+  const handleSaved = (connection: ConnectionView, nextAnnouncement: string) => {
+    if (dialog?.kind === 'replace-key' && dialog.connection.id === connection.id) {
+      setKeyReplacementReset((prev) => ({
+        connectionId: connection.id,
+        version: (prev?.version ?? 0) + 1,
+      }));
+    }
     setDialog(null);
     setAnnouncement(nextAnnouncement);
   };
@@ -215,6 +225,7 @@ export function AIGatewayPage({
               keyChecks={snapshot.keyChecks}
               setConnectionEnabled={mutations.setConnectionEnabled}
               checkConnectionKey={mutations.checkConnectionKey}
+              keyReplacementReset={keyReplacementReset}
               onToggled={handleToggled}
               onRename={(connection) => setDialog({ kind: 'rename', connection })}
               onReplaceKey={(connection) => setDialog({ kind: 'replace-key', connection })}
