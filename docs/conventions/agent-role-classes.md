@@ -22,13 +22,13 @@ field and no runtime gate: the constraint is audited, not enforced at write time
 
 <!-- role-classes:start -->
 
-| class          | roles                                                                          | file edits  | document kinds                             |
-| -------------- | ------------------------------------------------------------------------------ | ----------- | ------------------------------------------ |
-| `coordination` | `coordinator`, `specifier`, `planner`                                          | `forbidden` | `note`                                     |
-| `planning`     | `architect`, `product-manager`, `uiux-engineer`                                | `forbidden` | `prd`, `design`, `ux-design`, `note`       |
-| `exploration`  | `researcher`, `triage`                                                         | `forbidden` | `research`, `note`                         |
-| `review`       | `reviewer`, `verifier`                                                         | `forbidden` | `review`, `coding-standards-audit`, `note` |
-| `work`         | `builder`, `game-asset-designer`, `prime`, `prompt-engineer`, `refine`, `solo` | `allowed`   | `design`, `note`                           |
+| class          | roles                                                                                         | file edits  | document kinds                             |
+| -------------- | --------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------ |
+| `coordination` | `specifier`, `planner`                                                                        | `forbidden` | `note`                                     |
+| `planning`     | `architect`, `product-manager`, `uiux-engineer`                                               | `forbidden` | `prd`, `design`, `ux-design`, `note`       |
+| `exploration`  | `researcher`, `triage`                                                                        | `forbidden` | `research`, `note`                         |
+| `review`       | `reviewer`, `verifier`                                                                        | `forbidden` | `review`, `coding-standards-audit`, `note` |
+| `work`         | `builder`, `coordinator`, `game-asset-designer`, `prime`, `prompt-engineer`, `refine`, `solo` | `allowed`   | `design`, `note`                           |
 
 <!-- role-classes:end -->
 
@@ -65,11 +65,14 @@ may be given narrower guidance by its own role file. Every `work` prompt therefo
 `Your own role guidance may be stricter; where it is, follow it.` (the class policy's
 `fileEditCeilingNote`). That note comes immediately after the class rule. The rendered class sentence therefore states
 the permission and its tiebreaker in one line. The last line an agent reads resolves the tension
-rather than repeating the contradiction. `prompt-engineer` is the one recorded narrowing: it is `work`
+rather than repeating the contradiction. `prompt-engineer` is one recorded narrowing: it is `work`
 by classification and its guidance is advisory. Its prompt keeps "do not edit files, run builds,
 tests, or snapshot updates, publish plans". The ceiling note settles it in favour of that stance.
 Do not reclassify it to make the guidance and the class look aligned, and do not widen its guidance to
-match the class. `game-asset-designer` keeps a scope limit on _what_ it edits, not an edit
+match the class. `coordinator` is the other narrowing: it is `work` and handles administrative tasks
+and small edits itself. Its guidance sends changes outside that boundary to `prime` and
+existing-change rework to `refine`. The ceiling note settles those limits in favour of the
+coordinator's guidance. `game-asset-designer` keeps a scope limit on _what_ it edits, not an edit
 prohibition, so it needs no narrowing; the same note covers it.
 
 Class and document kind are separate axes. `DOCUMENT_AUTHORS` in

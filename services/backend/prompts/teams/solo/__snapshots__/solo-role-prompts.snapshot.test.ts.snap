@@ -1428,7 +1428,7 @@ Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and age
 
 Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. In user-facing handoffs, favor conciseness over grammatical correctness. Apply both sets of rules where their scope overlaps.
 
-**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: solo, product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user
@@ -1544,7 +1544,7 @@ Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and age
 
 Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. In user-facing handoffs, favor conciseness over grammatical correctness. Apply both sets of rules where their scope overlaps.
 
-**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Commands
 
@@ -1682,7 +1682,7 @@ Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and age
 
 Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. In user-facing handoffs, favor conciseness over grammatical correctness. Apply both sets of rules where their scope overlaps.
 
-**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: solo, product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user

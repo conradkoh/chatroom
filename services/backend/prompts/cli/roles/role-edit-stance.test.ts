@@ -28,6 +28,8 @@ import { composeRoleGuidance } from '../../role-guidance';
 interface EditStanceRow {
   /** Builtin role whose composed guidance is checked. */
   readonly role: string;
+  /** Team preset that authors the role's surviving stance; defaults to duo. */
+  readonly teamId?: keyof typeof TEAM_PRESETS;
   /** The role's declared class; its policy sentence must render exactly. */
   readonly roleClass: AgentRoleClass;
   /** The stance the role body keeps now that the class rule carries the file-edit prohibition. */
@@ -80,6 +82,12 @@ const ROWS: readonly EditStanceRow[] = [
     roleClass: AgentRoleClass.Work,
     survives: 'do not implement application logic outside the asset-integration paths',
   },
+  {
+    role: 'coordinator',
+    teamId: 'trio-v2',
+    roleClass: AgentRoleClass.Work,
+    survives: 'Make small edits yourself without a `prime` handoff.',
+  },
 ];
 
 /** The duplicated file-edit phrases this change removed from every non-`work` role body. */
@@ -101,8 +109,15 @@ const BASE_INPUT = {
 };
 
 describe("each builtin role's edit stance resolves against its class rule", () => {
-  test.each(ROWS)('$role', ({ role, roleClass, survives }) => {
-    const guidance = composeRoleGuidance({ ...BASE_INPUT, role });
+  test.each(ROWS)('$role', ({ role, roleClass, survives, teamId = 'duo' }) => {
+    const teamPreset = TEAM_PRESETS[teamId];
+    const guidance = composeRoleGuidance({
+      ...BASE_INPUT,
+      role,
+      teamId,
+      teamName: teamPreset.name,
+      teamRoles: [...teamPreset.roles],
+    });
     const policy = AGENT_ROLE_CLASS_POLICIES[roleClass];
 
     expect(guidance).toContain(`**Role class constraint:** ${policy.fileEditRule}`);

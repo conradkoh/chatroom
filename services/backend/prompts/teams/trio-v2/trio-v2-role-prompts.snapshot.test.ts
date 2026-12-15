@@ -71,6 +71,42 @@ describe('trio-v2 role routing', () => {
     );
   });
 
+  test('coordinator handles direct tasks and small edits within the boundary', () => {
+    const workClassLine =
+      '**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.';
+
+    expect(coordinator).toContain('**Direct Tasks and Small Edits:**');
+    expect(coordinator).toContain(
+      'Apply this section instead of the routing rules and specialist gates for administrative tasks and small edits.'
+    );
+    expect(coordinator).toContain(
+      '**Handle administrative tasks yourself.** Administrative tasks include repository housekeeping, mechanical prompt or documentation edits, configuration or metadata updates, and backlog or chatroom administration. Apply the small-edit boundary below to any repository edit these tasks need.'
+    );
+    expect(coordinator).toContain(
+      '**Make small edits yourself without a `prime` handoff.** A small edit touches at most one file and 20 changed lines, and changes no application or agent behavior. Commit and push your small edits. Leave the working tree clean before you hand off to `user`.'
+    );
+    expect(coordinator).toContain(
+      '**Send any change outside that boundary to `prime`.** Send any change that alters application behavior, a shared contract, schema, or public API to `prime`. Route prompt changes that alter agent behavior to `prompt-engineer` first.'
+    );
+    expect(coordinator).toContain(
+      '**Send existing-change rework to `refine` even when it is a small edit.**'
+    );
+    expect(coordinator).toContain(
+      "**Name each direct edit that affects a later work package in that package's `## Summary`.**"
+    );
+    expect(coordinator).toContain(workClassLine);
+    expect(coordinator).not.toContain('Role class: coordination.');
+    expect(coordinator).not.toContain('Editing repository files is forbidden for this role class.');
+
+    const indexes = markerIndexes(coordinator, [
+      '**Only you can hand off to `user`.**',
+      '**Read each cited document before you act on it:**',
+      '**Direct Tasks and Small Edits:**',
+      '**Team composition:**',
+    ]);
+    expect(indexes).toEqual([...indexes].sort((a, b) => a - b));
+  });
+
   test('prime validates the idea and hands the change range to refine', () => {
     expect(prime).toContain('validate the proposed idea');
     expect(prime).toContain('Hand the change range');
