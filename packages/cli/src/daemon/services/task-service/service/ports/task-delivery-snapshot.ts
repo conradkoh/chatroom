@@ -1,0 +1,39 @@
+import type { NativeDeliveryPromptRecordHint } from './native-task-delivery.js';
+import type { AssignedTaskWithContent } from '../../../../domain/entities/assigned-task.js';
+
+/**
+ * Derived target delivery data staged by the authoritative handoff mutation.
+ * Never authoritative for task existence or ownership: expiry, eviction and
+ * Convex fallback keep the existing delivery path safe.
+ */
+export interface TaskDeliverySnapshot {
+  readonly task: AssignedTaskWithContent;
+  readonly prompt: {
+    fullCliOutput: string;
+    promptRecord?: NativeDeliveryPromptRecordHint | undefined;
+  };
+  readonly stagedAt: number;
+}
+
+export interface TaskDeliverySnapshotStats {
+  readonly hits: number;
+  readonly misses: number;
+  readonly evictions: number;
+  readonly size: number;
+}
+
+export interface TaskDeliverySnapshotStore {
+  put(args: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    snapshot: TaskDeliverySnapshot;
+  }): void;
+  take(args: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+  }): TaskDeliverySnapshot | undefined;
+  evict(args: { chatroomId: string; role: string; taskId: string }): void;
+  stats(): TaskDeliverySnapshotStats;
+}

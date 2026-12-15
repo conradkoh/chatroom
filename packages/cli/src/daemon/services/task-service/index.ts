@@ -29,6 +29,19 @@ export {
 } from './service/task-service.js';
 export { createConvexNativeTaskDeliveryGateway } from './infrastructure/adapters/convex-native-task-delivery-gateway.js';
 export {
+  createStagedTaskDeliveryReader,
+  type StagedTaskDeliveryReader,
+} from './infrastructure/adapters/staged-task-delivery-reader.js';
+export {
+  createInMemoryTaskDeliverySnapshotStore,
+  type InMemoryTaskDeliverySnapshotStoreOptions,
+} from './infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
+export type {
+  TaskDeliverySnapshot,
+  TaskDeliverySnapshotStats,
+  TaskDeliverySnapshotStore,
+} from './service/ports/task-delivery-snapshot.js';
+export {
   createTaskHandoffRepository,
   createInMemoryTaskHandoffRepository,
   type TaskHandoffRecord,
