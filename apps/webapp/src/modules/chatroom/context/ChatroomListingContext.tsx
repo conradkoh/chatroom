@@ -38,19 +38,34 @@ export interface ChatroomListingItem {
 /** @deprecated Use ChatroomListingItem. */
 export type ChatroomWithStatus = ChatroomListingItem;
 
+/** Narrow shared shape for notification consumers of main rooms and owned children. */
+export interface HandoffNotificationTarget {
+  _id: string;
+  name?: string;
+  teamName?: string;
+  hasUnreadHandoff: boolean;
+}
+
 /** The main-room listing. The owned-child read never adds to these fields. */
 interface MainListingValue {
   /** Main chatrooms only. */
   chatrooms: ChatroomWithStatus[] | undefined;
   isLoading: boolean;
+  /** Internal join input from listUnreadStatus. */
+  unreadHandoffByChatroomId: ReadonlyMap<string, boolean> | undefined;
 }
 
-interface ChatroomListingContextValue extends MainListingValue {
+interface ChatroomListingContextValue {
+  /** Main chatrooms only. */
+  chatrooms: ChatroomWithStatus[] | undefined;
+  isLoading: boolean;
   /** Every ephemeral child the caller owns, newest first. */
   ephemeralChildren: ListedEphemeralChild[] | undefined;
   /** The same rows grouped by parent id. */
   ephemeralChildrenByParentId: ReadonlyMap<string, ListedEphemeralChild[]>;
   isEphemeralChildrenLoading: boolean;
+  /** Combined main + owned-child target list. Undefined while sources load. */
+  handoffNotificationTargets: HandoffNotificationTarget[] | undefined;
 }
 
 // ─── Context ──────────────────────────────────────────────────────────────────
@@ -72,6 +87,26 @@ function groupByParent(
   return byParent;
 }
 
+function toMainTarget(room: ChatroomWithStatus): HandoffNotificationTarget {
+  return {
+    _id: room._id,
+    hasUnreadHandoff: room.hasUnreadHandoff,
+    ...(room.name === undefined ? {} : { name: room.name }),
+    ...(room.teamName === undefined ? {} : { teamName: room.teamName }),
+  };
+}
+
+function toChildTarget(
+  child: ListedEphemeralChild,
+  unreadHandoffByChatroomId: ReadonlyMap<string, boolean>
+): HandoffNotificationTarget {
+  return {
+    _id: child.chatroomId,
+    hasUnreadHandoff: unreadHandoffByChatroomId.get(child.chatroomId) ?? false,
+    ...(child.name === undefined ? {} : { name: child.name }),
+  };
+}
+
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
 /**
@@ -84,7 +119,8 @@ function groupByParent(
  *
  * Status updates are delivered by the chatroom-scoped useChatroomStatus hook.
  * Children stay separate from `chatrooms`, so no consumer treats a child as a
- * main room.
+ * main room. `handoffNotificationTargets` is the single combined projection for
+ * notification consumers.
  */
 export function ChatroomListingProvider({ children }: { children: ReactNode }) {
   const value = useMainListingValue();
@@ -113,34 +149,43 @@ function useMainListingValue(): MainListingValue {
   // 3. Unread status — re-fires when messages or read cursors change
   const unreadStatus = useSessionQuery(api.chatrooms.listUnreadStatus);
 
+  // Compute the unread handoff map once and reuse it for main rows and child targets.
+  const unreadHandoffByChatroomId = useMemo<Map<string, boolean> | undefined>(() => {
+    if (unreadStatus === undefined) return undefined;
+    return new Map(unreadStatus.map((u) => [u.chatroomId, u.hasUnreadHandoff ?? false]));
+  }, [unreadStatus]);
+
   // Merge listing subscriptions. Chatroom status is intentionally separate so one status change
   // does not rebuild every listing item.
   const chatrooms = useMemo<ChatroomWithStatus[] | undefined>(() => {
-    if (baseChatrooms === undefined || favoriteIds === undefined || unreadStatus === undefined) {
+    if (
+      baseChatrooms === undefined ||
+      favoriteIds === undefined ||
+      unreadStatus === undefined ||
+      unreadHandoffByChatroomId === undefined
+    ) {
       return undefined;
     }
 
     const favoriteSet = new Set(favoriteIds);
     const unreadMap = new Map(unreadStatus.map((u) => [u.chatroomId, u.hasUnread]));
-    const unreadHandoffMap = new Map(
-      unreadStatus.map((u) => [u.chatroomId, u.hasUnreadHandoff ?? false])
-    );
     return baseChatrooms.map((chatroom) => {
       return {
         ...chatroom,
         isFavorite: favoriteSet.has(chatroom._id),
         hasUnread: unreadMap.get(chatroom._id) ?? false,
-        hasUnreadHandoff: unreadHandoffMap.get(chatroom._id) ?? false,
+        hasUnreadHandoff: unreadHandoffByChatroomId.get(chatroom._id) ?? false,
       };
     });
-  }, [baseChatrooms, favoriteIds, unreadStatus]);
+  }, [baseChatrooms, favoriteIds, unreadStatus, unreadHandoffByChatroomId]);
 
   return useMemo(
     () => ({
       chatrooms,
       isLoading: chatrooms === undefined,
+      unreadHandoffByChatroomId,
     }),
-    [chatrooms]
+    [chatrooms, unreadHandoffByChatroomId]
   );
 }
 
@@ -160,14 +205,37 @@ function ListingWithChildren({
     [ephemeralChildren]
   );
 
+  const handoffNotificationTargets = useMemo<HandoffNotificationTarget[] | undefined>(() => {
+    if (
+      value.chatrooms === undefined ||
+      value.unreadHandoffByChatroomId === undefined ||
+      ephemeralChildren === undefined
+    ) {
+      return undefined;
+    }
+    const unreadHandoff = value.unreadHandoffByChatroomId;
+    return [
+      ...value.chatrooms.map(toMainTarget),
+      ...ephemeralChildren.map((child) => toChildTarget(child, unreadHandoff)),
+    ];
+  }, [value.chatrooms, value.unreadHandoffByChatroomId, ephemeralChildren]);
+
   const contextValue = useMemo<ChatroomListingContextValue>(
     () => ({
-      ...value,
+      chatrooms: value.chatrooms,
+      isLoading: value.isLoading,
       ephemeralChildren,
       ephemeralChildrenByParentId,
       isEphemeralChildrenLoading: ephemeralChildren === undefined,
+      handoffNotificationTargets,
     }),
-    [value, ephemeralChildren, ephemeralChildrenByParentId]
+    [
+      value.chatrooms,
+      value.isLoading,
+      ephemeralChildren,
+      ephemeralChildrenByParentId,
+      handoffNotificationTargets,
+    ]
   );
 
   return (
@@ -179,14 +247,21 @@ function ListingWithChildren({
 
 /** The degraded drawing when the owned-child read throws: main rooms only. */
 function MainOnlyProvider({ value, children }: { value: MainListingValue; children: ReactNode }) {
+  const handoffNotificationTargets = useMemo(
+    () => value.chatrooms?.map(toMainTarget),
+    [value.chatrooms]
+  );
+
   const contextValue = useMemo<ChatroomListingContextValue>(
     () => ({
-      ...value,
+      chatrooms: value.chatrooms,
+      isLoading: value.isLoading,
       ephemeralChildren: undefined,
       ephemeralChildrenByParentId: EMPTY_CHILDREN,
       isEphemeralChildrenLoading: true,
+      handoffNotificationTargets,
     }),
-    [value]
+    [value.chatrooms, value.isLoading, handoffNotificationTargets]
   );
 
   return (
@@ -208,6 +283,7 @@ function MainOnlyProvider({ value, children }: { value: MainListingValue; childr
  * - ephemeralChildrenByParentId: The same rows grouped by parent id
  * - isLoading: True while any main-listing subscription is still loading
  * - isEphemeralChildrenLoading: True while the owned-child read has no result
+ * - handoffNotificationTargets: Combined main + owned-child target list, or undefined while sources load
  */
 export function useChatroomListing() {
   const context = useContext(ChatroomListingContext);

@@ -60,6 +60,17 @@ The phase is derived at read time and never stored:
 Setup churn stays in `chatroom_ephemeralSetups`. Creating, archiving, or deleting
 a chatroom changes the room row.
 
+## Task-completion notifications
+
+Ephemeral children use the same task-completion browser notification and sound
+as main chatrooms. The listing context joins `hasUnreadHandoff` from
+`chatrooms.listUnreadStatus` onto owned children and exposes one combined
+handoff target list to the global listener and the conversation panel. It waits
+for the main and owned-child reads before taking the first baseline, so an
+already-unread child on page load does not notify. A later handoff in a main or
+ephemeral chatroom does. If the owned-child read fails, main-room notifications
+continue.
+
 ## Where children appear
 
 Below 1024px the `/app` listing nests each parent's active children under its

@@ -1,7 +1,7 @@
-import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
+import type { HandoffNotificationTarget } from '../context/ChatroomListingContext';
 
 export function buildHandoffNotificationContent(
-  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName'>
+  chatroom: Pick<HandoffNotificationTarget, 'name' | 'teamName'>
 ): { title: string; body: string } {
   const name = chatroom.name?.trim();
   const teamName = chatroom.teamName?.trim();
