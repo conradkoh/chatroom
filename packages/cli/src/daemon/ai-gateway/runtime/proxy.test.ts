@@ -113,6 +113,22 @@ function trafficPushes(events: AIGatewayPushEvent[]): TrafficPushEvent[] {
   return events.filter((event): event is TrafficPushEvent => event.name === 'aiGateway.traffic');
 }
 
+type KeyRotationPushEvent = Extract<AIGatewayPushEvent, { name: 'aiGateway.keyRotation' }>;
+
+function keyRotationPushes(events: AIGatewayPushEvent[]): KeyRotationPushEvent[] {
+  return events.filter(
+    (event): event is KeyRotationPushEvent => event.name === 'aiGateway.keyRotation'
+  );
+}
+
+async function waitForCondition(check: () => boolean, timeoutMs = 2000): Promise<void> {
+  const started = Date.now();
+  while (!check()) {
+    if (Date.now() - started > timeoutMs) throw new Error('condition timed out');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 const EMPTY_TRAFFIC_SUMMARY = {
   total: 0,
   firstAttemptSuccess: 0,
@@ -448,7 +464,7 @@ describe('AI Gateway proxy', () => {
     });
   });
 
-  it('pins a session, fails over on 429, stays on the new connection, and applies precedence edits to new sessions only', async () => {
+  it('pins a session, fails over on 429, rotates the failed connection to the bottom, and applies manual precedence edits to new sessions only', async () => {
     let aCalls = 0;
     const { runtime, fixture, port, logs, events } = await setup((req, res) => {
       if (req.method === 'GET' && req.url === '/v1/usage') {
@@ -526,6 +542,25 @@ describe('AI Gateway proxy', () => {
     });
     expect(events.some((event) => event.name === 'aiGateway.failover')).toBe(true);
     expect(events.some((event) => event.name === 'aiGateway.connectionStatus')).toBe(true);
+    expect(events.some((event) => event.name === 'aiGateway.keyRotation')).toBe(true);
+    expect(events.some((event) => event.name === 'aiGateway.configChanged')).toBe(true);
+    expect(snapshot.keyRotations.total).toBe(1);
+    expect(snapshot.keyRotations.recent[0]).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      connectionId: a.id,
+      connectionLabel: 'A',
+      failureKind: 'rate_limit',
+      retryTargetConnectionId: b.id,
+      retryTargetLabel: 'B',
+      outcome: 'success',
+      sessionKey: createHash('sha256').update('session-1').digest('hex'),
+    });
+
+    // The 429 moved A to the bottom of this model's stored precedence.
+    const rotatedModels = await runtime.listModels();
+    expect(
+      rotatedModels.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([b.id, a.id]);
 
     // Same session stays on B and does not call A again.
     const second = await request('session-1');
@@ -533,24 +568,24 @@ describe('AI Gateway proxy', () => {
     expect(postRequests()).toHaveLength(3);
     expect(postRequests()[2]?.headers.authorization).toBe('Bearer key-B-bbbbbb');
 
-    // A new session before a precedence edit takes the current top connection A.
+    // A new session follows the rotated precedence and takes B.
     const sessionTwoFirst = await request('session-2');
-    expect(sessionTwoFirst.headers['x-fixture-connection']).toBe('A');
+    expect(sessionTwoFirst.headers['x-fixture-connection']).toBe('B');
     expect(postRequests()).toHaveLength(4);
 
-    // Reorder precedence. The active session-2 pin stays on A; a new session takes B.
+    // Manual reorder restores A to the top. The active session-2 pin stays on B; a new session takes A.
     await runtime.setPrecedence({
       model: 'deepseek-v4.1-flash',
-      connectionIds: [b.id, a.id],
+      connectionIds: [a.id, b.id],
     });
     const models = await runtime.listModels();
     expect(
       models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
-    ).toEqual([b.id, a.id]);
+    ).toEqual([a.id, b.id]);
     const sessionTwoSecond = await request('session-2');
-    expect(sessionTwoSecond.headers['x-fixture-connection']).toBe('A');
+    expect(sessionTwoSecond.headers['x-fixture-connection']).toBe('B');
     const sessionThree = await request('session-3');
-    expect(sessionThree.headers['x-fixture-connection']).toBe('B');
+    expect(sessionThree.headers['x-fixture-connection']).toBe('A');
 
     const combinedLogs = logs.join('\n');
     for (const secret of ['key-A-aaaaaaaa', 'key-B-bbbbbb', 'messages']) {
@@ -1610,5 +1645,688 @@ describe('AI Gateway proxy', () => {
       attempts: [{ connectionId: a.id, label: 'A', kind: 'rate_limit', status: 429 }],
     });
     expect(entry).not.toHaveProperty('httpStatus');
+  });
+
+  it('rotates a rate-limited connection to the bottom of the requested model and retries immediately', async () => {
+    const { runtime, fixture, port, logs, events } = await setup((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{"usage":{"rolling":{"status":"ok"},"weekly":{"status":"ok"}}}');
+        return;
+      }
+      if (req.headers.authorization === 'Bearer key-A-rotate-rate') {
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end('{"error":{"type":"rate_limit_error","message":"secret-rate-body"}}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': 'B' });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-rotate-rate' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-rotate-rate' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    await runtime.setPrecedence({
+      model: 'gemini-4-argon',
+      connectionIds: [a.id, b.id],
+    });
+
+    const rawSession = 'raw-rotation-session-77';
+    const response = await postProxy(port, '/v1/chat/completions', {
+      headers: { 'x-opencode-session': rawSession },
+      body: JSON.stringify({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers['x-fixture-connection']).toBe('B');
+
+    const posts = fixture.requests.filter((entry) => entry.method === 'POST');
+    expect(posts.map((entry) => entry.headers.authorization)).toEqual([
+      'Bearer key-A-rotate-rate',
+      'Bearer key-B-rotate-rate',
+    ]);
+
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.keyRotations.total).toBe(1);
+    const rotation = snapshot.keyRotations.recent[0]!;
+    expect(rotation).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      sessionKey: createHash('sha256').update(rawSession).digest('hex'),
+      connectionId: a.id,
+      connectionLabel: 'A',
+      failureKind: 'rate_limit',
+      retryTargetConnectionId: b.id,
+      retryTargetLabel: 'B',
+      outcome: 'success',
+    });
+    expect(rotation.id).toEqual(expect.any(String));
+    expect(rotation.at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+
+    const pushes = keyRotationPushes(events);
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]?.data).toEqual({ total: 1, event: rotation });
+
+    const models = await runtime.listModels();
+    expect(
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([b.id, a.id]);
+    expect(
+      models.models.find((entry) => entry.baseModel === 'gemini-4-argon')?.connectionIds
+    ).toEqual([a.id, b.id]);
+
+    expect(snapshot.statuses.find((entry) => entry.connectionId === a.id)?.health).toBe('error');
+    const second = await postProxy(port, '/v1/chat/completions', {
+      headers: { 'x-opencode-session': 'fresh-session' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(second.status).toBe(200);
+    const postsAfter = fixture.requests.filter((entry) => entry.method === 'POST');
+    expect(postsAfter).toHaveLength(3);
+    expect(postsAfter[2]?.headers.authorization).toBe('Bearer key-B-rotate-rate');
+
+    expect(snapshot.traffic.recent[0]).toMatchObject({
+      outcome: 'failover_success',
+      attempts: [
+        { connectionId: a.id, kind: 'rate_limit', status: 429 },
+        { connectionId: b.id, status: 200 },
+      ],
+    });
+    expect(snapshot.failoverEvents[0]).toMatchObject({
+      fromConnectionId: a.id,
+      toConnectionId: b.id,
+      kind: 'rate_limit',
+    });
+
+    const serialized = JSON.stringify({ snapshot, rotationPushes: pushes });
+    const combinedLogs = logs.join('\n');
+    for (const secret of [
+      'key-A-rotate-rate',
+      'key-B-rotate-rate',
+      rawSession,
+      'secret-rate-body',
+    ]) {
+      expect(serialized).not.toContain(secret);
+      expect(combinedLogs).not.toContain(secret);
+    }
+    expect(combinedLogs).toContain('key_rotation');
+  });
+
+  it('rotates a quota-exhausted connection and records the quota failure kind', async () => {
+    const { runtime, fixture, port } = await setup((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{"usage":{"weekly":{"status":"ok"}}}');
+        return;
+      }
+      if (req.headers.authorization === 'Bearer key-A-quota') {
+        res.writeHead(402, { 'content-type': 'application/json' });
+        res.end('{"error":{"type":"insufficient_quota"}}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-quota' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-quota' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const response = await postProxy(port, '/v1/chat/completions', {
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(response.status).toBe(200);
+    expect(
+      fixture.requests
+        .filter((entry) => entry.method === 'POST')
+        .map((entry) => entry.headers.authorization)
+    ).toEqual(['Bearer key-A-quota', 'Bearer key-B-quota']);
+
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.keyRotations.total).toBe(1);
+    expect(snapshot.keyRotations.recent[0]).toMatchObject({
+      connectionId: a.id,
+      failureKind: 'quota',
+      retryTargetConnectionId: b.id,
+      outcome: 'success',
+    });
+    const models = await runtime.listModels();
+    expect(
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([b.id, a.id]);
+    expect(snapshot.traffic.recent[0]?.outcome).toBe('failover_success');
+  });
+
+  it('keeps a rotated connection at the bottom after cooldown expiry and honors manual reorder until the next bump', async () => {
+    let aCalls = 0;
+    const { runtime, fixture, port } = await setup((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{"usage":{"rolling":{"status":"ok"}}}');
+        return;
+      }
+      if (req.headers.authorization === 'Bearer key-A-manual') {
+        aCalls += 1;
+        if (aCalls === 1) {
+          res.writeHead(429, {
+            'content-type': 'application/json',
+            'retry-after-ms': '15',
+          });
+          res.end('{"error":{"type":"rate_limit_error"}}');
+          return;
+        }
+        if (aCalls === 3) {
+          res.writeHead(429, { 'content-type': 'application/json' });
+          res.end('{"error":{"type":"rate_limit_error"}}');
+          return;
+        }
+      }
+      const which = req.headers.authorization === 'Bearer key-A-manual' ? 'A' : 'B';
+      res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': which });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-manual' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-manual' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    const request = (session: string) =>
+      postProxy(port, '/v1/chat/completions', {
+        headers: { 'x-opencode-session': session },
+        body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+      });
+
+    const first = await request('session-1');
+    expect(first.status).toBe(200);
+    expect(first.headers['x-fixture-connection']).toBe('B');
+
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    const afterCooldown = await request('session-2');
+    expect(afterCooldown.headers['x-fixture-connection']).toBe('B');
+
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    const manual = await request('session-3');
+    expect(manual.headers['x-fixture-connection']).toBe('A');
+    let models = await runtime.listModels();
+    expect(
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([a.id, b.id]);
+    expect(runtime.getSnapshot().keyRotations.total).toBe(1);
+
+    const bumpedAgain = await request('session-4');
+    expect(bumpedAgain.headers['x-fixture-connection']).toBe('B');
+    models = await runtime.listModels();
+    expect(
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([b.id, a.id]);
+    const rotations = runtime.getSnapshot().keyRotations;
+    expect(rotations.total).toBe(2);
+    expect(rotations.recent[0]).toMatchObject({
+      connectionId: a.id,
+      failureKind: 'rate_limit',
+      retryTargetConnectionId: b.id,
+      outcome: 'success',
+    });
+    expect(
+      fixture.requests
+        .filter((entry) => entry.method === 'POST')
+        .map((entry) => entry.headers.authorization)
+    ).toEqual([
+      'Bearer key-A-manual',
+      'Bearer key-B-manual',
+      'Bearer key-B-manual',
+      'Bearer key-A-manual',
+      'Bearer key-A-manual',
+      'Bearer key-B-manual',
+    ]);
+  });
+
+  it('keeps a healthy session pin when another connection is bumped', async () => {
+    let aCalls = 0;
+    let bCalls = 0;
+    const { runtime, fixture, port } = await setup((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{"usage":{"rolling":{"status":"ok"}}}');
+        return;
+      }
+      const auth = req.headers.authorization;
+      if (auth === 'Bearer key-A-pin-bump') {
+        aCalls += 1;
+        if (aCalls <= 2) {
+          res.writeHead(429, { 'content-type': 'application/json' });
+          res.end('{"error":{"type":"rate_limit_error"}}');
+          return;
+        }
+      }
+      if (auth === 'Bearer key-B-pin-bump') {
+        bCalls += 1;
+        if (bCalls === 1) {
+          res.writeHead(429, { 'content-type': 'application/json' });
+          res.end('{"error":{"type":"rate_limit_error"}}');
+          return;
+        }
+      }
+      const which =
+        auth === 'Bearer key-A-pin-bump' ? 'A' : auth === 'Bearer key-B-pin-bump' ? 'B' : 'C';
+      res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': which });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-pin-bump' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-pin-bump' });
+    const c = await runtime.createConnection({ label: 'C', apiKey: 'key-C-pin-bump' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id, c.id],
+    });
+    const request = (session: string) =>
+      postProxy(port, '/v1/chat/completions', {
+        headers: { 'x-opencode-session': session },
+        body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+      });
+
+    const first = await request('session-1');
+    expect(first.headers['x-fixture-connection']).toBe('C');
+    let models = await runtime.listModels();
+    expect(
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([c.id, a.id, b.id]);
+
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id, c.id],
+    });
+    const pinned = await request('session-1');
+    expect(pinned.headers['x-fixture-connection']).toBe('C');
+
+    const second = await request('session-2');
+    expect(second.headers['x-fixture-connection']).toBe('B');
+    models = await runtime.listModels();
+    expect(
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([b.id, c.id, a.id]);
+
+    const third = await request('session-3');
+    expect(third.headers['x-fixture-connection']).toBe('B');
+    const pinnedAgain = await request('session-1');
+    expect(pinnedAgain.headers['x-fixture-connection']).toBe('C');
+
+    expect(
+      fixture.requests
+        .filter((entry) => entry.method === 'POST')
+        .map((entry) => entry.headers.authorization)
+    ).toEqual([
+      'Bearer key-A-pin-bump',
+      'Bearer key-B-pin-bump',
+      'Bearer key-C-pin-bump',
+      'Bearer key-C-pin-bump',
+      'Bearer key-A-pin-bump',
+      'Bearer key-B-pin-bump',
+      'Bearer key-B-pin-bump',
+      'Bearer key-C-pin-bump',
+    ]);
+  });
+
+  it('does not retry the next connection after a 2xx response starts streaming', async () => {
+    const { runtime, fixture, port } = await setup((req, res) => {
+      if (req.headers.authorization === 'Bearer key-A-stream-start') {
+        res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+        res.write('data: {"partial":true}\n\n');
+        setTimeout(() => res.destroy(), 10);
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-stream-start' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-stream-start' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const result = await new Promise<{ status: number }>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/v1/chat/completions',
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+        },
+        (res) => {
+          res.resume();
+          const done = () => resolve({ status: res.statusCode ?? 0 });
+          res.once('close', done);
+          res.once('error', done);
+        }
+      );
+      req.on('error', reject);
+      req.end(JSON.stringify({ model: 'deepseek-v4.1-flash' }));
+    });
+    expect(result.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(
+      fixture.requests
+        .filter((entry) => entry.method === 'POST')
+        .map((entry) => entry.headers.authorization)
+    ).toEqual(['Bearer key-A-stream-start']);
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.keyRotations.total).toBe(0);
+    expect(snapshot.traffic.recent[0]?.outcome).toBe('success');
+  });
+
+  it('records one rotation per failed connection in failure order and returns one 503 without a retry loop', async () => {
+    const { runtime, fixture, port, events } = await setup((_req, res) => {
+      res.writeHead(429, {
+        'content-type': 'application/json',
+        'retry-after-ms': '60000',
+      });
+      res.end('{"error":{"type":"rate_limit_error"}}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-allrate' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-allrate' });
+    const c = await runtime.createConnection({ label: 'C', apiKey: 'key-C-allrate' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id, c.id],
+    });
+
+    const response = await postProxy(port, '/v1/chat/completions', {
+      headers: { 'x-opencode-session': 'session-all-rate' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(response.status).toBe(503);
+    const body = jsonBody(response.body) as {
+      error: { attempts: { connectionId: string; kind: string }[] };
+    };
+    expect(body.error.attempts.map((attempt) => attempt.connectionId)).toEqual([a.id, b.id, c.id]);
+    expect(body.error.attempts.map((attempt) => attempt.kind)).toEqual([
+      'rate_limit',
+      'rate_limit',
+      'rate_limit',
+    ]);
+    const posts = fixture.requests.filter((entry) => entry.method === 'POST');
+    expect(posts.map((entry) => entry.headers.authorization)).toEqual([
+      'Bearer key-A-allrate',
+      'Bearer key-B-allrate',
+      'Bearer key-C-allrate',
+    ]);
+
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.keyRotations.total).toBe(3);
+    expect(snapshot.keyRotations.recent).toMatchObject([
+      { connectionId: c.id, failureKind: 'rate_limit', outcome: 'no_next' },
+      {
+        connectionId: b.id,
+        failureKind: 'rate_limit',
+        retryTargetConnectionId: c.id,
+        outcome: 'failure',
+      },
+      {
+        connectionId: a.id,
+        failureKind: 'rate_limit',
+        retryTargetConnectionId: b.id,
+        outcome: 'failure',
+      },
+    ]);
+    expect(snapshot.keyRotations.recent[0]).not.toHaveProperty('retryTargetConnectionId');
+    expect(keyRotationPushes(events).map((push) => push.data)).toMatchObject([
+      {
+        total: 1,
+        event: { connectionId: a.id, outcome: 'failure', retryTargetConnectionId: b.id },
+      },
+      {
+        total: 2,
+        event: { connectionId: b.id, outcome: 'failure', retryTargetConnectionId: c.id },
+      },
+      { total: 3, event: { connectionId: c.id, outcome: 'no_next' } },
+    ]);
+  });
+
+  it('records a no_next rotation for an already-last connection without emitting configChanged', async () => {
+    const { runtime, fixture, port, events } = await setup((_req, res) => {
+      res.writeHead(429, {
+        'content-type': 'application/json',
+        'retry-after-ms': '60000',
+      });
+      res.end('{"error":{"type":"rate_limit_error"}}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-last' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id],
+    });
+    const configChangesBefore = events.filter(
+      (event) => event.name === 'aiGateway.configChanged'
+    ).length;
+
+    const response = await postProxy(port, '/v1/chat/completions', {
+      headers: { 'x-opencode-session': 'session-last' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(response.status).toBe(503);
+    expect(fixture.requests.filter((entry) => entry.method === 'POST')).toHaveLength(1);
+
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.keyRotations.total).toBe(1);
+    expect(snapshot.keyRotations.recent[0]).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      connectionId: a.id,
+      connectionLabel: 'A',
+      failureKind: 'rate_limit',
+      outcome: 'no_next',
+    });
+    expect(snapshot.keyRotations.recent[0]).not.toHaveProperty('retryTargetConnectionId');
+    expect(snapshot.keyRotations.recent[0]).not.toHaveProperty('retryTargetLabel');
+    expect(events.filter((event) => event.name === 'aiGateway.configChanged').length).toBe(
+      configChangesBefore
+    );
+    const models = await runtime.listModels();
+    expect(
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([a.id]);
+    expect(snapshot.failoverEvents).toEqual([]);
+  });
+
+  it('does not bump or record rotations for auth, overload, or network failures', async () => {
+    const { runtime, fixture, port, events } = await setup((req, res) => {
+      const auth = req.headers.authorization;
+      if (auth === 'Bearer key-A-nonrotate') {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end('{"error":{"message":"invalid api key"}}');
+        return;
+      }
+      if (auth === 'Bearer key-B-nonrotate') {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end('{"error":{"message":"upstream exploded"}}');
+        return;
+      }
+      if (auth === 'Bearer key-C-nonrotate') {
+        res.destroy();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': 'D' });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-nonrotate' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-nonrotate' });
+    const c = await runtime.createConnection({ label: 'C', apiKey: 'key-C-nonrotate' });
+    const d = await runtime.createConnection({ label: 'D', apiKey: 'key-D-nonrotate' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id, c.id, d.id],
+    });
+
+    const response = await postProxy(port, '/v1/chat/completions', {
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers['x-fixture-connection']).toBe('D');
+    expect(
+      fixture.requests
+        .filter((entry) => entry.method === 'POST')
+        .map((entry) => entry.headers.authorization)
+    ).toEqual([
+      'Bearer key-A-nonrotate',
+      'Bearer key-B-nonrotate',
+      'Bearer key-C-nonrotate',
+      'Bearer key-D-nonrotate',
+    ]);
+    const snapshot = runtime.getSnapshot();
+    const models = await runtime.listModels();
+    expect(
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([a.id, b.id, c.id, d.id]);
+    expect(snapshot.keyRotations).toEqual({ total: 0, recent: [] });
+    expect(keyRotationPushes(events)).toEqual([]);
+    expect(snapshot.failoverEvents.map((event) => event.kind)).toEqual([
+      'network',
+      'overload',
+      'auth',
+    ]);
+    expect(snapshot.statuses.map((entry) => entry.lastFailureKind)).toEqual([
+      'auth',
+      'overload',
+      'network',
+      undefined,
+    ]);
+  });
+
+  it('resolves a pending rotation as failure when the retry target returns a client error', async () => {
+    const { runtime, fixture, port } = await setup((req, res) => {
+      if (req.headers.authorization === 'Bearer key-A-target-client') {
+        res.writeHead(429, {
+          'content-type': 'application/json',
+          'retry-after-ms': '60000',
+        });
+        res.end('{"error":{"type":"rate_limit_error"}}');
+        return;
+      }
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end('{"error":{"message":"invalid request field"}}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-target-client' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-target-client' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const response = await postProxy(port, '/v1/chat/completions', {
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(response.status).toBe(400);
+    expect(jsonBody(response.body)).toEqual({ error: { message: 'invalid request field' } });
+    expect(fixture.requests.map((entry) => entry.headers.authorization)).toEqual([
+      'Bearer key-A-target-client',
+      'Bearer key-B-target-client',
+    ]);
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.keyRotations.total).toBe(1);
+    expect(snapshot.keyRotations.recent[0]).toMatchObject({
+      connectionId: a.id,
+      failureKind: 'rate_limit',
+      retryTargetConnectionId: b.id,
+      retryTargetLabel: 'B',
+      outcome: 'failure',
+    });
+    expect(snapshot.traffic.recent[0]).toMatchObject({
+      outcome: 'client_error',
+      attempts: [{ connectionId: a.id, kind: 'rate_limit' }, { connectionId: b.id }],
+    });
+    const models = await runtime.listModels();
+    expect(
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([b.id, a.id]);
+  });
+
+  it('records a pending rotation failure and stops retry when the client aborts during the target attempt', async () => {
+    let bStarted!: () => void;
+    const bStartedPromise = new Promise<void>((resolve) => {
+      bStarted = resolve;
+    });
+    const { runtime, fixture, port, logs } = await setup((req, res) => {
+      if (req.headers.authorization === 'Bearer key-A-abort-pending') {
+        res.writeHead(429, {
+          'content-type': 'application/json',
+          'retry-after-ms': '60000',
+        });
+        res.end('{"error":{"type":"rate_limit_error"}}');
+        return;
+      }
+      if (req.headers.authorization === 'Bearer key-B-abort-pending') {
+        bStarted();
+        res.on('close', () => undefined);
+        return;
+      }
+      res.writeHead(200);
+      res.end('ok');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-abort-pending' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-abort-pending' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const client = httpRequest(
+      {
+        host: '127.0.0.1',
+        port,
+        path: '/v1/chat/completions',
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+      },
+      (res) => {
+        res.resume();
+      }
+    );
+    client.on('error', () => {
+      // Expected after the intentional client abort.
+    });
+    client.end(JSON.stringify({ model: 'deepseek-v4.1-flash' }));
+
+    await bStartedPromise;
+    client.destroy();
+    await waitForCondition(() => {
+      const snapshot = runtime.getSnapshot();
+      return snapshot.keyRotations.total === 1 && snapshot.traffic.recent[0]?.outcome === 'aborted';
+    });
+
+    expect(
+      fixture.requests
+        .filter((entry) => entry.method === 'POST')
+        .map((entry) => entry.headers.authorization)
+    ).toEqual(['Bearer key-A-abort-pending', 'Bearer key-B-abort-pending']);
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.keyRotations.recent[0]).toMatchObject({
+      connectionId: a.id,
+      failureKind: 'rate_limit',
+      retryTargetConnectionId: b.id,
+      outcome: 'failure',
+    });
+    expect(snapshot.traffic.recent[0]).toMatchObject({
+      outcome: 'aborted',
+      attempts: [{ connectionId: a.id, kind: 'rate_limit', status: 429 }, { connectionId: b.id }],
+    });
+    expect(snapshot.failoverEvents[0]).toMatchObject({
+      fromConnectionId: a.id,
+      toConnectionId: b.id,
+      kind: 'rate_limit',
+    });
+    const models = await runtime.listModels();
+    expect(
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([b.id, a.id]);
+    const combinedLogs = logs.join('\n');
+    expect(combinedLogs).not.toContain('key-A-abort-pending');
+    expect(combinedLogs).not.toContain('key-B-abort-pending');
   });
 });

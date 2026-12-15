@@ -12,6 +12,7 @@ import type { AIGatewayRuntime } from '../runtime/ai-gateway-runtime.js';
 import type {
   AIGatewayPushEvent,
   FailoverEventView,
+  KeyRotationEventView,
   TrafficEntryView,
   TrafficSummaryView,
 } from '../types.js';
@@ -109,6 +110,7 @@ describe('registerAIGatewaySocketHandlers', () => {
       enabled: boolean;
       connections: unknown[];
       traffic: { summary: Record<string, number>; recent: unknown[] };
+      keyRotations: { total: number; recent: unknown[] };
     }>(await socket.call('aiGateway.snapshot', {}));
     expect(snapshot.gateway.state).toBe('stopped');
     expect(snapshot.enabled).toBe(false);
@@ -117,6 +119,7 @@ describe('registerAIGatewaySocketHandlers', () => {
       summary: { total: 0, firstAttemptSuccess: 0, failoverSuccess: 0, failed: 0 },
       recent: [],
     });
+    expect(snapshot.keyRotations).toEqual({ total: 0, recent: [] });
 
     const models = expectOk<{ models: { baseModel: string; model: string }[] }>(
       await socket.call('aiGateway.models.list', {})
@@ -345,6 +348,18 @@ describe('registerAIGatewaySocketHandlers', () => {
       latencyMs: 12,
     };
     listener?.({ name: 'aiGateway.traffic', data: { summary, entry } });
+    const rotation: KeyRotationEventView = {
+      id: 'rotation-1',
+      at: '2026-01-01T00:00:02.000Z',
+      model: 'deepseek-v4.1-flash',
+      connectionId: 'a',
+      connectionLabel: 'A',
+      failureKind: 'rate_limit',
+      retryTargetConnectionId: 'b',
+      retryTargetLabel: 'B',
+      outcome: 'success',
+    };
+    listener?.({ name: 'aiGateway.keyRotation', data: { total: 1, event: rotation } });
     expect(socket.emitted).toEqual([
       { event: 'aiGateway.failover', data: failover },
       {
@@ -354,13 +369,14 @@ describe('registerAIGatewaySocketHandlers', () => {
       { event: 'aiGateway.gatewayStatus', data: { state: 'ready', port: 1234 } },
       { event: 'aiGateway.configChanged', data: {} },
       { event: 'aiGateway.traffic', data: { summary, entry } },
+      { event: 'aiGateway.keyRotation', data: { total: 1, event: rotation } },
     ]);
 
     cleanup();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
     expect(socket.handlers.size).toBe(0);
     listener?.({ name: 'aiGateway.configChanged', data: {} });
-    expect(socket.emitted).toHaveLength(5);
+    expect(socket.emitted).toHaveLength(6);
     cleanup();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });

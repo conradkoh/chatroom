@@ -4,6 +4,7 @@ import type { Socket } from 'node:net';
 
 import { classifyGatewayResponse } from './classify-failure.js';
 import { MAX_COOLDOWN_MS, parseCooldownHint } from './cooldown.js';
+import type { AIGatewayKeyRotationState } from './key-rotation-state.js';
 import {
   hopByHopHeaderNames,
   parseProxyRequest,
@@ -21,6 +22,8 @@ import type {
   ConnectionStatusView,
   FailureKind,
   GatewayAttemptView,
+  KeyRotationFailureKind,
+  KeyRotationOutcome,
   TrafficAttemptView,
   TrafficEntryView,
   TrafficOutcome,
@@ -31,6 +34,11 @@ export interface ProxyDeps {
   getConfig: () => StoredConfig;
   state: AIGatewayRoutingState;
   traffic: AIGatewayTrafficState;
+  keyRotations: AIGatewayKeyRotationState;
+  moveConnectionToBottom: (
+    model: string,
+    connectionId: string
+  ) => Promise<{ changed: boolean; inList: boolean }>;
   emit: (event: AIGatewayPushEvent) => void;
   log?: (line: string) => void;
   port?: number;
@@ -227,6 +235,7 @@ function readRequestBody(
 }
 
 function readStreamPrefix(stream: NodeJS.ReadableStream, limit: number): Promise<BufferedPrefix> {
+  // fallow-ignore-next-line code-duplication
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
@@ -379,6 +388,63 @@ function emitFailover(
   deps.emit({ name: 'aiGateway.failover', data: event });
 }
 
+interface RotationSubject {
+  model: string;
+  sessionKey?: string;
+  connection: StoredConnection;
+  failureKind: KeyRotationFailureKind;
+}
+
+interface PendingRotation extends RotationSubject {
+  target: StoredConnection;
+}
+
+type CompleteFailedAttemptResult =
+  { action: 'done' } | { action: 'continue'; pendingRotation?: PendingRotation };
+
+function recordKeyRotation(
+  deps: ProxyDeps,
+  subject: RotationSubject,
+  target: StoredConnection | undefined,
+  outcome: KeyRotationOutcome
+): void {
+  const recorded = deps.keyRotations.record({
+    at: new Date().toISOString(),
+    model: subject.model,
+    ...(subject.sessionKey ? { sessionKey: subject.sessionKey } : {}),
+    connectionId: subject.connection.id,
+    connectionLabel: subject.connection.label,
+    failureKind: subject.failureKind,
+    ...(target
+      ? {
+          retryTargetConnectionId: target.id,
+          retryTargetLabel: target.label,
+        }
+      : {}),
+    outcome,
+  });
+  deps.emit({
+    name: 'aiGateway.keyRotation',
+    data: { total: recorded.total, event: recorded.event },
+  });
+  logLine(
+    deps,
+    `key_rotation model=${subject.model} connection=${subject.connection.id} kind=${subject.failureKind} outcome=${outcome}${target ? ` target=${target.id}` : ''}`
+  );
+}
+
+async function bumpConnectionToBottom(
+  deps: ProxyDeps,
+  model: string,
+  connection: StoredConnection
+): Promise<void> {
+  try {
+    await deps.moveConnectionToBottom(model, connection.id);
+  } catch {
+    logLine(deps, `precedence bump failed model=${model} connection=${connection.id}`);
+  }
+}
+
 function recordFailure(
   deps: ProxyDeps,
   connection: StoredConnection,
@@ -479,7 +545,9 @@ interface FailedAttemptContext {
 }
 
 /** Record one connection failure; continue to the next candidate or send the all-failed 503. */
-function completeFailedAttempt(ctx: FailedAttemptContext): 'continue' | 'done' {
+async function completeFailedAttempt(
+  ctx: FailedAttemptContext
+): Promise<CompleteFailedAttemptResult> {
   const {
     res,
     deps,
@@ -516,13 +584,31 @@ function completeFailedAttempt(ctx: FailedAttemptContext): 'continue' | 'done' {
     startedAt,
     status ?? undefined
   );
+
+  let rotationSubject: RotationSubject | undefined;
+  if (kind === 'rate_limit' || kind === 'quota') {
+    await bumpConnectionToBottom(deps, parsed.model, connection);
+    rotationSubject = {
+      model: parsed.model,
+      ...(parsed.sessionKey ? { sessionKey: parsed.sessionKey } : {}),
+      connection,
+      failureKind: kind,
+    };
+  }
+
   if (nextConnection) {
     emitFailover(deps, parsed.model, parsed.sessionKey, connection, nextConnection, kind);
-    return 'continue';
+    return rotationSubject
+      ? { action: 'continue', pendingRotation: { ...rotationSubject, target: nextConnection } }
+      : { action: 'continue' };
+  }
+
+  if (rotationSubject) {
+    recordKeyRotation(deps, rotationSubject, undefined, 'no_next');
   }
   recordTraffic(deps, traffic, 'all_failed', { failureKind: kind, httpStatus: 503 });
   sendJson(res, 503, buildAllFailedBody(parsed.model, attempts));
-  return 'done';
+  return { action: 'done' };
 }
 
 // fallow-ignore-next-line complexity
@@ -560,11 +646,46 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
     return;
   }
 
+  let pendingRotation: PendingRotation | undefined;
+  function resolvePendingRotation(outcome: KeyRotationOutcome): void {
+    if (!pendingRotation) return;
+    recordKeyRotation(deps, pendingRotation, pendingRotation.target, outcome);
+    pendingRotation = undefined;
+  }
+
+  async function finishNetworkFailure(
+    connection: StoredConnection,
+    nextConnection: StoredConnection | undefined,
+    trafficAttempt: TrafficAttemptView,
+    error: unknown,
+    status: number | null
+  ): Promise<'continue' | 'done'> {
+    resolvePendingRotation('failure');
+    const result = await completeFailedAttempt({
+      res,
+      deps,
+      parsed,
+      connection,
+      nextConnection,
+      attempts,
+      traffic,
+      trafficAttempt,
+      kind: 'network',
+      reason: describeNetworkFailure(error),
+      status,
+      startedAt,
+    });
+    if (result.action === 'done') return 'done';
+    if (result.pendingRotation) pendingRotation = result.pendingRotation;
+    return 'continue';
+  }
+
   for (let index = 0; index < eligible.length; index += 1) {
     const connection = eligible[index];
     if (!connection) continue;
     const nextConnection = eligible[index + 1];
     if (signal.aborted) {
+      resolvePendingRotation('failure');
       recordTraffic(deps, traffic, 'aborted');
       return;
     }
@@ -580,30 +701,25 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
       upstream = await sendUpstream(deps, headers, parsed, signal);
     } catch (error) {
       if (isAbortLike(error, signal)) {
+        resolvePendingRotation('failure');
         logAttempt(deps, parsed, connection.id, 'aborted', startedAt);
         recordTraffic(deps, traffic, 'aborted');
         return;
       }
-      const result = completeFailedAttempt({
-        res,
-        deps,
-        parsed,
+      const outcome = await finishNetworkFailure(
         connection,
         nextConnection,
-        attempts,
-        traffic,
         trafficAttempt,
-        kind: 'network',
-        reason: describeNetworkFailure(error),
-        status: null,
-        startedAt,
-      });
-      if (result === 'done') return;
+        error,
+        null
+      );
+      if (outcome === 'done') return;
       continue;
     }
 
     trafficAttempt.status = upstream.status;
     if (upstream.status >= 200 && upstream.status < 300) {
+      resolvePendingRotation('success');
       recordSuccessAndPin(deps, connection, parsed, Date.now());
       logAttempt(deps, parsed, connection.id, 'success', startedAt, upstream.status);
       recordTraffic(deps, traffic, index === 0 ? 'success' : 'failover_success', {
@@ -619,24 +735,18 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
     } catch (error) {
       if (isAbortLike(error, signal)) {
         destroyStream(upstream.stream);
+        resolvePendingRotation('failure');
         recordTraffic(deps, traffic, 'aborted');
         return;
       }
-      const result = completeFailedAttempt({
-        res,
-        deps,
-        parsed,
+      const outcome = await finishNetworkFailure(
         connection,
         nextConnection,
-        attempts,
-        traffic,
         trafficAttempt,
-        kind: 'network',
-        reason: describeNetworkFailure(error),
-        status: upstream.status,
-        startedAt,
-      });
-      if (result === 'done') return;
+        error,
+        upstream.status
+      );
+      if (outcome === 'done') return;
       continue;
     }
 
@@ -644,6 +754,7 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
     const bodyText = joined.subarray(0, ERROR_BODY_LIMIT).toString('utf8');
     const outcome = classifyGatewayResponse(upstream.status, upstream.headers, bodyText);
     if (outcome.kind === 'client_error' || outcome.kind === 'success') {
+      resolvePendingRotation('failure');
       logAttempt(deps, parsed, connection.id, 'client_error', startedAt, upstream.status);
       recordTraffic(deps, traffic, 'client_error', { httpStatus: upstream.status });
       await pipeUpstreamResponse(res, upstream, prefix, signal);
@@ -659,11 +770,13 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
       cooldownUntil = await safeUsageCooldown(deps, connection.apiKey, signal);
     }
     if (signal.aborted) {
+      resolvePendingRotation('failure');
       recordTraffic(deps, traffic, 'aborted');
       return;
     }
+    resolvePendingRotation('failure');
 
-    const result = completeFailedAttempt({
+    const result = await completeFailedAttempt({
       res,
       deps,
       parsed,
@@ -678,7 +791,8 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
       ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
       startedAt,
     });
-    if (result === 'done') return;
+    if (result.action === 'done') return;
+    if (result.pendingRotation) pendingRotation = result.pendingRotation;
   }
 }
 

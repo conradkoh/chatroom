@@ -20,6 +20,18 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 - A wire model with another provider prefix returns `400` with `error.type = "gateway_provider_mismatch"`. Bare base model ids and gateway-prefixed ids are accepted and resolved to the base model id.
 - Precedence stays keyed by base model id (for example `deepseek-v4.1-flash`) in stored config version `1`. The AI Gateway read model carries `baseModel` and `model` (`chatroom-local-ai-gateway/<baseModel>`). Existing saved precedence loads with no migration.
 
+## Rate-limit rotation and in-request retry
+
+- A `rate_limit` or `quota`/exhaustion failure moves the failed connection to the bottom of the requested base model's stored precedence list. The bump writes the existing version `1` config with no schema change or migration. Other model lists stay unchanged, missing connections are not added, already-last connections keep their order, and enabled state, key, label, failure status, and cooldown stay unchanged.
+- The bump happens when the failure is recorded, with or without a cooldown hint. It persists across daemon restarts. Cooldown expiry, a later success, and key replacement do not promote the connection; only a manual `precedence.set` or a later failure bump changes its position. Manual reorder saves the full order and wins until the next failure bump.
+- The same inbound request retries immediately on the next eligible enabled connection. Each eligible connection is tried at most once per request in candidate order. Cooling connections stay skipped, an aborted request stops retry, and retry stops before response streaming starts. The client sees `503` only when no eligible connection succeeds. A single configured connection and `400 gateway_unconfigured_model` behavior stay unchanged. A bump applies to later requests; the current request keeps its original candidate order.
+- Session pinning stays sticky. A bump does not move or invalidate a healthy pin; a failure keeps the existing failover behavior, and a successful failover re-pins to the serving connection.
+- Only `rate_limit` and `quota` failures bump and record rotations. `auth`, `overload`, and `network` failures keep existing retry and status behavior without a bump or rotation. Non-connection client errors return without retry.
+- A `quota` failure may also occur on `403` when the response body carries quota markers; `classifyGatewayResponse` still decides the failure kind.
+- `GatewaySnapshot.keyRotations` carries `{ total, recent }`, where `total` counts every rate-limit or quota failure that enters bump handling and `recent` is a newest-first copy list capped at 100. Each `KeyRotationEventView` stores `id`, `at`, base `model`, optional hashed `sessionKey`, `connectionId`, `connectionLabel`, `failureKind` (`rate_limit` or `quota`), optional `retryTargetConnectionId` and `retryTargetLabel`, and `outcome` (`success`, `failure`, or `no_next`).
+- One rotation event is recorded for every rate-limit or quota failure. A failure records one event even when the connection is already last (outcome `no_next`, no retry target). A pending failure records `success` when the target connection succeeds and `failure` when the target fails, returns a client error, aborts, or is prevented by a client abort. All rate-limited connections in one request record events in failure order with no retry loop.
+- Rotation events emit live `aiGateway.keyRotation` pushes with `{ total, event }` and remain visible alongside existing failover events and traffic attempts. Rotations are metadata-only and volatile for the current daemon run; they reset on runtime start and stop (including restart). They never include API keys, tokens, headers, prompts, request or response bodies, or raw session ids. Proxy logs may include a sanitized `key_rotation` line with model, connection ID, failure kind, outcome, and target ID only.
+
 ## Traffic observability
 
 - The runtime keeps a volatile traffic read model for the current daemon run. `GatewaySnapshot` carries `enabled` and `traffic`; `traffic` has a summary with four counters (`total`, `firstAttemptSuccess`, `failoverSuccess`, `failed`) and a newest-first `recent` list of at most 100 entries.
@@ -55,11 +67,11 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 
 - Only the `chatroom-local-ai-gateway` provider routes through the gateway. There is no cross-model fallback, pass-through upstream access, remote sync, SQLite, keychain, or persisted failover history.
 - Provider definitions are immutable for one daemon run. Configuration changes affect activation, precedence, and pins, not model definitions.
-- Raw connection keys live only in `config.json`. Connection views, snapshots, HTTP errors, failover events, traffic entries, push events, and logs expose masked keys or labels only.
+- Raw connection keys live only in `config.json`. Connection views, snapshots, HTTP errors, failover events, traffic entries, key rotation events, push events, and logs expose masked keys or labels only.
 - `config.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/config.json`) and `pi-models.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json`) use file mode `0600` and directory mode `0700`. The runtime writes the Pi models file with a loopback provider declaration at start even while disabled; active routing stays absent so Pi reads only the user models file until activation. The generated Pi models file preserves user providers and declares `providers["chatroom-local-ai-gateway"]`; it never writes `~/.pi/agent/models.json`.
 - The proxy binds to `127.0.0.1` only and accepts loopback requests without a gateway token for this POC. Local web management routes and Socket.IO still require the local web token. A stale `x-chatroom-gateway-token` header is ignored and stripped before upstream forwarding.
 - Startup failure records a sanitized error state, clears active routing and availability, and resets traffic. It does not stop the daemon, local web UI, direct `opencode-go` path, or agent spawn.
-- Session pins, connection health, cooldowns, the 100-entry failover ring, traffic counters, and the 100-entry recent traffic list are volatile for one daemon run.
+- Session pins, connection health, cooldowns, the 100-entry failover ring, traffic counters, the 100-entry recent traffic list, and key rotation counter and list are volatile for one daemon run. Automatic precedence bumps are the only request-failure mutation persisted to `config.json`.
 
 ## Tests
 

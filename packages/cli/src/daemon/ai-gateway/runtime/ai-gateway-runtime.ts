@@ -8,6 +8,7 @@ import {
   setActiveAIGatewayAvailability,
   setActiveAIGatewayRouting,
 } from './active-routing.js';
+import { AIGatewayKeyRotationState } from './key-rotation-state.js';
 import { groupOpencodeGoModels, toPrecedenceModelId } from './model-catalog.js';
 import type { ModelGroup } from './model-catalog.js';
 import { createAIGatewayProxyServer } from './proxy.js';
@@ -18,7 +19,11 @@ import { NodeHttpUpstream } from './upstream.js';
 import type { CLIAgentServiceDeps } from '../../infrastructure/local/harness/services/base-cli-agent-service.js';
 import { fetchOpencodeRawModelCatalog } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
-import { AIGatewayConfigStore, removeConnectionFromDraft } from '../config/file-store.js';
+import {
+  AIGatewayConfigStore,
+  moveConnectionToBottomInDraft,
+  removeConnectionFromDraft,
+} from '../config/file-store.js';
 import { aiGatewayConfigPath, aiGatewayPiModelsPath } from '../config/paths.js';
 import { resolveAIGatewayPort } from '../config/port.js';
 import {
@@ -108,6 +113,7 @@ const defaultCatalogDeps: Pick<CLIAgentServiceDeps, 'spawn' | 'kill'> = {
   kill: (pid, signal) => process.kill(pid, signal),
 };
 
+// fallow-ignore-next-line complexity
 export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRuntime {
   const homeDir = options.homeDir ?? homedir();
   const configPath = aiGatewayConfigPath(options.machineId, homeDir);
@@ -118,6 +124,8 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   const store = new AIGatewayConfigStore(configPath);
   const state = new AIGatewayRoutingState();
   const traffic = new AIGatewayTrafficState();
+  const keyRotations = new AIGatewayKeyRotationState();
+  const upstream = new NodeHttpUpstream(options.upstreamBaseUrl ?? DEFAULT_UPSTREAM_BASE_URL);
   const listeners = new Set<(event: AIGatewayPushEvent) => void>();
 
   let status: GatewayStatusView = { state: 'stopped' };
@@ -136,6 +144,23 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         log('[ai-gateway] event listener failed');
       }
     }
+  }
+
+  async function moveConnectionToBottom(
+    model: string,
+    connectionId: string
+  ): Promise<{ changed: boolean; inList: boolean }> {
+    let inList = false;
+    let changed = false;
+    await store.mutate((draft) => {
+      const result = moveConnectionToBottomInDraft(draft, model, connectionId);
+      inList = result.inList;
+      changed = result.changed;
+    });
+    if (changed) {
+      emit({ name: 'aiGateway.configChanged', data: {} });
+    }
+    return { inList, changed };
   }
 
   function setStatus(next: GatewayStatusView): void {
@@ -194,14 +219,16 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         await store.load();
         await loadCatalog();
         const port = resolveAIGatewayPort(options.port);
-        const upstream = new NodeHttpUpstream(options.upstreamBaseUrl ?? DEFAULT_UPSTREAM_BASE_URL);
         state.reset();
         traffic.reset();
+        keyRotations.reset();
         pendingProxy = await createAIGatewayProxyServer({
           upstream,
           getConfig: () => store.getSnapshot(),
           state,
           traffic,
+          keyRotations,
+          moveConnectionToBottom,
           emit,
           log,
           port,
@@ -232,6 +259,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         clearActiveRoutingIfOwned();
         setActiveAIGatewayAvailability({ ready: false, enabled: false });
         traffic.reset();
+        keyRotations.reset();
         proxyHandle = undefined;
         log(`[ai-gateway] start failed: ${message}`);
         setStatus({ state: 'error', message });
@@ -257,6 +285,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       }
       state.reset();
       traffic.reset();
+      keyRotations.reset();
       clearActiveRoutingIfOwned();
       setActiveAIGatewayAvailability({ ready: false, enabled: false });
       setStatus({ state: 'stopped' });
@@ -280,6 +309,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       statuses,
       failoverEvents: state.listFailoverEvents(),
       traffic: traffic.getView(),
+      keyRotations: keyRotations.getView(),
     };
   }
 
@@ -365,10 +395,11 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
 
   async function replaceConnectionKey(input: ConnectionReplaceKeyInput): Promise<ConnectionView> {
     const existing = requireConnection(store.getSnapshot(), input.id);
+    const nextApiKey = assertValidApiKey(input.apiKey);
     const before = state.getStatus(existing.id, Date.now());
     const snapshot = await mutateAndEmit((draft) => {
       const connection = requireConnection(draft, input.id);
-      connection.apiKey = assertValidApiKey(input.apiKey);
+      connection.apiKey = nextApiKey;
       connection.updatedAt = new Date().toISOString();
     });
     const updated = requireConnection(snapshot, input.id);

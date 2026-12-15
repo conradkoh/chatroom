@@ -27,21 +27,22 @@ See [ERROR_CONVENTIONS.md](../ERROR_CONVENTIONS.md) for ack/error patterns.
 
 All client events are token-gated by the existing Socket.IO handshake and follow `ERROR_CONVENTIONS.md`. Inputs are Zod-validated; field errors use `error.details = { field: 'label' | 'apiKey' | 'connectionIds', message }`. Responses never contain raw connection keys.
 
-| Event                             | Direction     | Ack | Description                                                       |
-| --------------------------------- | ------------- | --- | ----------------------------------------------------------------- |
-| `aiGateway.snapshot`              | client→server | yes | Gateway status, `enabled`, connections, statuses, events, traffic |
-| `aiGateway.models.list`           | client→server | yes | Grouped gateway-prefixed models with precedence                   |
-| `aiGateway.connection.create`     | client→server | yes | Add a connection (`label`, `apiKey`)                              |
-| `aiGateway.connection.rename`     | client→server | yes | Rename a connection                                               |
-| `aiGateway.connection.replaceKey` | client→server | yes | Replace a connection key                                          |
-| `aiGateway.connection.setEnabled` | client→server | yes | Enable or disable a connection                                    |
-| `aiGateway.connection.delete`     | client→server | yes | Delete a connection and clean precedence                          |
-| `aiGateway.precedence.set`        | client→server | yes | Save ordered connection IDs for one base model                    |
-| `aiGateway.gatewayStatus`         | server→client | no  | Gateway lifecycle status push                                     |
-| `aiGateway.connectionStatus`      | server→client | no  | Connection health or cooldown push                                |
-| `aiGateway.configChanged`         | server→client | no  | Config mutation push                                              |
-| `aiGateway.failover`              | server→client | no  | Bounded failover event push                                       |
-| `aiGateway.traffic`               | server→client | no  | Completed request push `{ summary, entry }`                       |
+| Event                             | Direction     | Ack | Description                                                                  |
+| --------------------------------- | ------------- | --- | ---------------------------------------------------------------------------- |
+| `aiGateway.snapshot`              | client→server | yes | Gateway status, `enabled`, connections, statuses, events, traffic, rotations |
+| `aiGateway.models.list`           | client→server | yes | Grouped gateway-prefixed models with precedence                              |
+| `aiGateway.connection.create`     | client→server | yes | Add a connection (`label`, `apiKey`)                                         |
+| `aiGateway.connection.rename`     | client→server | yes | Rename a connection                                                          |
+| `aiGateway.connection.replaceKey` | client→server | yes | Replace a connection key                                                     |
+| `aiGateway.connection.setEnabled` | client→server | yes | Enable or disable a connection                                               |
+| `aiGateway.connection.delete`     | client→server | yes | Delete a connection and clean precedence                                     |
+| `aiGateway.precedence.set`        | client→server | yes | Save ordered connection IDs for one base model                               |
+| `aiGateway.gatewayStatus`         | server→client | no  | Gateway lifecycle status push                                                |
+| `aiGateway.connectionStatus`      | server→client | no  | Connection health or cooldown push                                           |
+| `aiGateway.configChanged`         | server→client | no  | Config mutation push                                                         |
+| `aiGateway.failover`              | server→client | no  | Bounded failover event push                                                  |
+| `aiGateway.traffic`               | server→client | no  | Completed request push `{ summary, entry }`                                  |
+| `aiGateway.keyRotation`           | server→client | no  | Key rotation push `{ total, event }`                                         |
 
 ## AI Gateway proxy
 
@@ -56,7 +57,9 @@ The daemon also owns a separate `node:http` proxy on `127.0.0.1:<ephemeral>` (ov
 - **Generated Pi models:** `~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json` (file mode `0600`). The runtime writes this daemon-managed file at start even while disabled, as a dormant candidate file. Copies user providers, leaves `providers["opencode-go"]` untouched, declares `providers["chatroom-local-ai-gateway"]` from bundled definitions, and never edits `~/.pi/agent/models.json`. While disabled, active routing is absent, so Pi reads only the user models file and does not consume the dormant gateway declaration.
 - **Lifecycle:** starts with the daemon in `startDaemon`; the runtime owns active routing and availability publication. A startup failure records an error state, clears active routing and availability, and does not stop the daemon, the local web UI, direct `opencode-go` traffic, or agent spawning. The gateway stops before the local web server and persistence close.
 - **Traffic observability:** `aiGateway.snapshot` includes `traffic` with four current-daemon-run counters (`total`, `firstAttemptSuccess`, `failoverSuccess`, `failed`) and a newest-first `recent` list bounded to 100 entries. Counters and entries are volatile and in-memory only; they reset on daemon restart (and start/stop) and never write to SQLite or config. They persist across disable and re-enable within one daemon run. Each valid enabled request records one metadata-only entry (`id`, `at`, base `model`, optional hashed `sessionKey`, `outcome`, ordered `attempts`, optional `failureKind`, optional `httpStatus`, `latencyMs`) and emits one `aiGateway.traffic` push with `{ summary, entry }`. Disabled `503`, invalid routes or methods, oversized bodies, body read errors, and invalid-model `400` errors are not recorded. Entries and pushes never include keys, tokens, authorization headers, prompts, request or response bodies, other headers, or raw session ids.
-- **Logs:** proxy logs contain method, normalized path, model, connection ID, outcome, status, latency, and failure kind only. They never contain keys, tokens, prompt content, or raw response bodies.
+- **Rate-limit rotation:** a `rate_limit` or `quota` failure moves the connection to the bottom of the requested base model's stored precedence in config version `1` with no schema change or migration. The same inbound request retries the next eligible enabled connection immediately; each eligible connection is tried once per request, cooling connections stay skipped, and abort stops retry. Bumps persist across restarts; cooldown expiry, success, and key replacement do not auto-promote, and manual precedence edits override until the next failure bump. Healthy session pins stay sticky. Auth, overload, and network failures keep existing retry/status behavior without bumping or recording rotations.
+- **Rotation observability:** `aiGateway.snapshot` includes `keyRotations` (`{ total, recent }`, newest-first list capped at 100) and `aiGateway.keyRotation` pushes `{ total, event }`. One metadata-only event is recorded per rate-limit or quota failure with time, base model, optional hashed session label, connection ID/label, failure kind (`rate_limit` or `quota`), optional retry target ID/label, and outcome (`success`, `failure`, or `no_next`), including when the connection is already last or a pending target fails or aborts. Rotation state is volatile for the current daemon run and resets on start/stop/restart. It never includes keys, tokens, headers, prompts, request or response bodies, or raw session ids.
+- **Logs:** proxy logs contain method, normalized path, model, connection ID, outcome, status, latency, and failure kind only. Sanitized rotation log lines add model, connection ID, failure kind, outcome, and target ID. Logs never contain keys, tokens, prompt content, or raw response bodies.
 
 ## Canonical log viewer data path
 

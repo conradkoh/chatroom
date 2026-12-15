@@ -54,6 +54,27 @@ export function removeConnectionFromDraft(draft: StoredConfig, connectionId: str
   return true;
 }
 
+export interface MoveConnectionToBottomResult {
+  inList: boolean;
+  changed: boolean;
+}
+
+/**
+ * Move a connection to the end of one model's stored precedence list.
+ * Never adds absent connections and never touches other model lists.
+ */
+export function moveConnectionToBottomInDraft(
+  draft: StoredConfig,
+  model: string,
+  connectionId: string
+): MoveConnectionToBottomResult {
+  const ids = draft.precedence[model];
+  if (!ids || !ids.includes(connectionId)) return { inList: false, changed: false };
+  if (ids[ids.length - 1] === connectionId) return { inList: true, changed: false };
+  draft.precedence[model] = [...ids.filter((id) => id !== connectionId), connectionId];
+  return { inList: true, changed: true };
+}
+
 /**
  * Owns the persisted gateway config file. One promise queue serializes mutations so
  * concurrent socket calls cannot interleave read-modify-write cycles.

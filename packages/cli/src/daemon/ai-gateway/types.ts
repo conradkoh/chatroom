@@ -98,6 +98,27 @@ export interface TrafficView {
   recent: TrafficEntryView[];
 }
 
+export type KeyRotationFailureKind = 'rate_limit' | 'quota';
+export type KeyRotationOutcome = 'success' | 'failure' | 'no_next';
+
+export interface KeyRotationEventView {
+  id: string;
+  at: string;
+  model: string;
+  sessionKey?: string;
+  connectionId: string;
+  connectionLabel: string;
+  failureKind: KeyRotationFailureKind;
+  retryTargetConnectionId?: string;
+  retryTargetLabel?: string;
+  outcome: KeyRotationOutcome;
+}
+
+export interface KeyRotationView {
+  total: number;
+  recent: KeyRotationEventView[];
+}
+
 export interface GatewaySnapshot {
   gateway: GatewayStatusView;
   enabled: boolean;
@@ -105,6 +126,7 @@ export interface GatewaySnapshot {
   statuses: ConnectionStatusView[];
   failoverEvents: FailoverEventView[];
   traffic: TrafficView;
+  keyRotations: KeyRotationView;
 }
 
 export interface ModelListResult {
@@ -133,4 +155,8 @@ export type AIGatewayPushEvent =
   | {
       name: 'aiGateway.traffic';
       data: { summary: TrafficSummaryView; entry: TrafficEntryView };
+    }
+  | {
+      name: 'aiGateway.keyRotation';
+      data: { total: number; event: KeyRotationEventView };
     };

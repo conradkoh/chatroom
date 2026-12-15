@@ -4,7 +4,11 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { AIGatewayConfigStore, removeConnectionFromDraft } from './file-store.js';
+import {
+  AIGatewayConfigStore,
+  moveConnectionToBottomInDraft,
+  removeConnectionFromDraft,
+} from './file-store.js';
 import { assertValidLabel, maskApiKey } from './schema.js';
 import type { StoredConnection } from './schema.js';
 
@@ -209,6 +213,74 @@ describe('AIGatewayConfigStore', () => {
       });
     }
     expect(assertValidLabel('primary', existing, 'c1')).toBe('primary');
+  });
+
+  it('moves a connection to the bottom of one model list without changing other models', () => {
+    const draft = {
+      version: 1 as const,
+      connections: [
+        connection('c1', 'A', 'key-aaaa1111'),
+        connection('c2', 'B', 'key-bbbb2222'),
+        connection('c3', 'C', 'key-cccc3333'),
+      ],
+      precedence: { 'model-1': ['c1', 'c2', 'c3'], 'model-2': ['c1', 'c2'] },
+    };
+    expect(moveConnectionToBottomInDraft(draft, 'model-1', 'c1')).toEqual({
+      inList: true,
+      changed: true,
+    });
+    expect(draft.precedence).toEqual({
+      'model-1': ['c2', 'c3', 'c1'],
+      'model-2': ['c1', 'c2'],
+    });
+  });
+
+  it('treats missing lists, absent connections, and already-last connections as no-ops', () => {
+    const draft = {
+      version: 1 as const,
+      connections: [connection('c1', 'A', 'key-aaaa1111'), connection('c2', 'B', 'key-bbbb2222')],
+      precedence: { 'model-1': ['c1', 'c2'] },
+    };
+    expect(moveConnectionToBottomInDraft(draft, 'model-1', 'c2')).toEqual({
+      inList: true,
+      changed: false,
+    });
+    expect(moveConnectionToBottomInDraft(draft, 'model-1', 'missing')).toEqual({
+      inList: false,
+      changed: false,
+    });
+    expect(moveConnectionToBottomInDraft(draft, 'model-missing', 'c1')).toEqual({
+      inList: false,
+      changed: false,
+    });
+    expect(draft.precedence).toEqual({ 'model-1': ['c1', 'c2'] });
+  });
+
+  it('persists a moved precedence list in version 1 config across reloads', async () => {
+    const store = new AIGatewayConfigStore(configPath);
+    await store.load();
+    await store.mutate((draft) => {
+      draft.connections.push(connection('c1', 'A', 'key-aaaa1111'));
+      draft.connections.push(connection('c2', 'B', 'key-bbbb2222'));
+      draft.precedence['model-1'] = ['c1', 'c2'];
+    });
+    let result: { inList: boolean; changed: boolean } | undefined;
+    await store.mutate((draft) => {
+      result = moveConnectionToBottomInDraft(draft, 'model-1', 'c1');
+    });
+    expect(result).toEqual({ inList: true, changed: true });
+    expect(store.getSnapshot().precedence['model-1']).toEqual(['c2', 'c1']);
+
+    const onDisk = JSON.parse(await fs.readFile(configPath, 'utf8')) as {
+      version: number;
+      precedence: Record<string, string[]>;
+    };
+    expect(onDisk.version).toBe(1);
+    expect(onDisk.precedence['model-1']).toEqual(['c2', 'c1']);
+
+    const reloaded = new AIGatewayConfigStore(configPath);
+    await reloaded.load();
+    expect(reloaded.getSnapshot().precedence['model-1']).toEqual(['c2', 'c1']);
   });
 
   it('removes a deleted connection ID from every precedence list', async () => {

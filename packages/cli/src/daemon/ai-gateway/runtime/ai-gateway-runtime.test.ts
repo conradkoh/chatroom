@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -54,10 +54,42 @@ async function tempHome(): Promise<string> {
   return home;
 }
 
-async function startFixture(): Promise<{ server: Server; url: string; port: number }> {
-  const server = createServer((_req, res) => {
+interface RecordedFixtureRequest {
+  method: string;
+  url: string;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+
+type FixtureHandler = (req: RecordedFixtureRequest, res: ServerResponse) => void | Promise<void>;
+
+async function startFixture(
+  handler?: FixtureHandler
+): Promise<{ server: Server; url: string; port: number; requests: RecordedFixtureRequest[] }> {
+  const requests: RecordedFixtureRequest[] = [];
+  const defaultHandler: FixtureHandler = (_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end('{"ok":true}');
+  };
+  const activeHandler = handler ?? defaultHandler;
+  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const recorded: RecordedFixtureRequest = {
+      method: req.method ?? '',
+      url: req.url ?? '',
+      headers: req.headers,
+      body: Buffer.concat(chunks).toString('utf8'),
+    };
+    requests.push(recorded);
+    try {
+      await activeHandler(recorded, res);
+    } catch {
+      if (!res.headersSent) res.writeHead(500);
+      res.end('fixture error');
+    }
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const address = server.address();
@@ -69,7 +101,43 @@ async function startFixture(): Promise<{ server: Server; url: string; port: numb
         server.closeAllConnections?.();
       })
   );
-  return { server, url: `http://127.0.0.1:${address.port}`, port: address.port };
+  return { server, url: `http://127.0.0.1:${address.port}`, port: address.port, requests };
+}
+
+function postRuntimeProxy(
+  port: number,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {}
+): Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }> {
+  const payload = Buffer.from(JSON.stringify(body));
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: '127.0.0.1',
+        port,
+        path: '/v1/chat/completions',
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...headers,
+          'content-length': String(payload.length),
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks),
+          });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.end(payload);
+  });
 }
 
 function trackRuntime(runtime: AIGatewayRuntime): AIGatewayRuntime {
@@ -830,5 +898,103 @@ describe('createAIGateway models, snapshot, and mutations', () => {
         (event) => event.name === 'aiGateway.connectionStatus' && event.data.health === 'ready'
       )
     ).toBe(true);
+  });
+});
+
+describe('createAIGateway rotation persistence and key checks', () => {
+  function runtimeFor(
+    home: string,
+    fixture: { url: string },
+    options: { keyCheckTimeoutMs?: number; machineId?: string; log?: (line: string) => void } = {}
+  ): AIGatewayRuntime {
+    return trackRuntime(
+      createAIGateway({
+        machineId: options.machineId ?? 'machine-key-check',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: options.log ?? (() => undefined),
+        ...(options.keyCheckTimeoutMs !== undefined
+          ? { keyCheckTimeoutMs: options.keyCheckTimeoutMs }
+          : {}),
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK, RAW_GPT],
+      })
+    );
+  }
+
+  it('persists an automatic bump across restart and resets key rotations on restart', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{"usage":{"rolling":{"status":"ok"}}}');
+        return;
+      }
+      if (req.headers.authorization === 'Bearer key-A-restart') {
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end('{"error":{"type":"rate_limit_error"}}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const first = runtimeFor(home, fixture, {
+      machineId: 'machine-rotate-restart',
+    });
+    const events: AIGatewayPushEvent[] = [];
+    first.subscribe((event) => events.push(event));
+    await first.start();
+    const status = first.getStatus();
+    if (status.state !== 'ready') throw new Error('expected ready gateway');
+    const a = await first.createConnection({ label: 'A', apiKey: 'key-A-restart' });
+    const b = await first.createConnection({ label: 'B', apiKey: 'key-B-restart' });
+    await first.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const response = await postRuntimeProxy(
+      status.port,
+      { model: 'deepseek-v4.1-flash' },
+      { 'x-opencode-session': 'rotate-restart' }
+    );
+    expect(response.status).toBe(200);
+    expect(first.getSnapshot().keyRotations.total).toBe(1);
+    expect(events.some((event) => event.name === 'aiGateway.keyRotation')).toBe(true);
+
+    const configPath = aiGatewayConfigPath('machine-rotate-restart', home);
+    const stored = JSON.parse(await fs.readFile(configPath, 'utf8')) as {
+      version: number;
+      precedence: Record<string, string[]>;
+    };
+    expect(stored.version).toBe(1);
+    expect(stored.precedence['deepseek-v4.1-flash']).toEqual([b.id, a.id]);
+
+    await first.replaceConnectionKey({ id: a.id, apiKey: 'key-A-restart-new' });
+    const modelsAfterReplace = await first.listModels();
+    expect(
+      modelsAfterReplace.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')
+        ?.connectionIds
+    ).toEqual([b.id, a.id]);
+
+    await first.stop();
+    const second = runtimeFor(home, fixture, { machineId: 'machine-rotate-restart' });
+    await second.start();
+    expect(second.getSnapshot().keyRotations).toEqual({ total: 0, recent: [] });
+    const models = await second.listModels();
+    expect(
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
+    ).toEqual([b.id, a.id]);
+
+    const secondStatus = second.getStatus();
+    if (secondStatus.state !== 'ready') throw new Error('expected ready gateway');
+    const postsBefore = fixture.requests.filter((entry) => entry.method === 'POST').length;
+    const afterRestart = await postRuntimeProxy(secondStatus.port, {
+      model: 'deepseek-v4.1-flash',
+    });
+    expect(afterRestart.status).toBe(200);
+    const postsAfter = fixture.requests.filter((entry) => entry.method === 'POST');
+    expect(postsAfter).toHaveLength(postsBefore + 1);
+    expect(postsAfter.at(-1)?.headers.authorization).toBe('Bearer key-B-restart');
   });
 });
