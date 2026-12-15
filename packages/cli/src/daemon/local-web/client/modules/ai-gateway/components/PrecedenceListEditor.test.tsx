@@ -49,6 +49,7 @@ function Harness({
   );
   const order = usePrecedenceOrder({
     model: baseModel,
+    displayModel: model,
     connectionIds,
     onSetPrecedence,
   });
@@ -418,5 +419,106 @@ describe('PrecedenceListEditor', () => {
     const remove = screen.getByRole('button', { name: `Remove ${longLabel} from ${model}` });
     expect(remove.getAttribute('title')).toBe(`Remove ${longLabel}`);
     expect(screen.getByText(longLabel).getAttribute('title')).toBe(longLabel);
+  });
+
+  it('updates on an external order refresh with feedback, moved-row highlight, announcement, and timeout', () => {
+    vi.useFakeTimers();
+    const onSetPrecedence = vi.fn();
+    const { rerender } = render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    rerender(<Harness connectionIds={['b', 'c', 'a']} onSetPrecedence={onSetPrecedence} />);
+
+    expect(rows().map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Work account'),
+      expect.stringContaining('Spare account'),
+      expect.stringContaining('Personal account'),
+    ]);
+    expect(screen.getByText('Order updated automatically')).toBeTruthy();
+    expect(screen.getByText('Order updated automatically').querySelector('svg')).toBeTruthy();
+    expect(screen.getByText(`Precedence order updated automatically for ${model}.`)).toBeTruthy();
+
+    const movedRow = rows()[2]!;
+    expect(movedRow.getAttribute('data-auto-moved')).toBe('true');
+    expect(movedRow.className).toContain('bg-chatroom-bg-hover');
+    expect(rows()[0]!.getAttribute('data-auto-moved')).toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
+    expect(rows()[2]!.getAttribute('data-auto-moved')).toBeNull();
+    expect(rows()[2]!.className).not.toContain('bg-chatroom-bg-hover');
+  });
+
+  it('shows no auto feedback when the prop order is unchanged or matches the display order', () => {
+    const onSetPrecedence = vi.fn();
+    const { rerender } = render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    rerender(<Harness connectionIds={['a', 'b', 'c']} onSetPrecedence={onSetPrecedence} />);
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
+    expect(screen.queryByText(/updated automatically/)).toBeNull();
+    expect(document.querySelector('[data-auto-moved="true"]')).toBeNull();
+  });
+
+  it('clears auto feedback and highlight when a manual move starts and saves the manual order', async () => {
+    const onSetPrecedence = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { model: baseModel, connectionIds: ['b', 'a', 'c'] },
+    });
+    const { rerender } = render(<Harness onSetPrecedence={onSetPrecedence} />);
+    rerender(<Harness connectionIds={['b', 'c', 'a']} onSetPrecedence={onSetPrecedence} />);
+    expect(screen.getByText('Order updated automatically')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: `Move Personal account up in ${model}` }));
+
+    expect(onSetPrecedence).toHaveBeenCalledWith({
+      model: baseModel,
+      connectionIds: ['b', 'a', 'c'],
+    });
+    expect(screen.getByText('Saving order…')).toBeTruthy();
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
+    expect(document.querySelector('[data-auto-moved="true"]')).toBeNull();
+
+    await screen.findByText('Order saved');
+    expect(rows().map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Work account'),
+      expect.stringContaining('Personal account'),
+      expect.stringContaining('Spare account'),
+    ]);
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
+  });
+
+  it('waits for a pending manual save before syncing an external order and then shows auto feedback', async () => {
+    const pending = deferred<PrecedenceSetAck>();
+    const onSetPrecedence = vi.fn().mockReturnValue(pending.promise);
+    const { rerender } = render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    fireEvent.click(screen.getByRole('button', { name: `Move Work account up in ${model}` }));
+    expect(screen.getByText('Saving order…')).toBeTruthy();
+
+    rerender(<Harness connectionIds={['c', 'a', 'b']} onSetPrecedence={onSetPrecedence} />);
+    expect(rows().map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Work account'),
+      expect.stringContaining('Personal account'),
+      expect.stringContaining('Spare account'),
+    ]);
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
+
+    await act(async () => {
+      pending.resolve({
+        ok: true,
+        data: { model: baseModel, connectionIds: ['b', 'a', 'c'] },
+      });
+    });
+
+    await screen.findByText('Order updated automatically');
+    expect(rows().map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Spare account'),
+      expect.stringContaining('Personal account'),
+      expect.stringContaining('Work account'),
+    ]);
+    expect(rows()[2]!.getAttribute('data-auto-moved')).toBe('true');
+    expect(rows()[2]!.className).toContain('bg-chatroom-bg-hover');
+    expect(screen.getByText(`Precedence order updated automatically for ${model}.`)).toBeTruthy();
   });
 });

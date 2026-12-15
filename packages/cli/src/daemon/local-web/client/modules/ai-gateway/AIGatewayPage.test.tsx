@@ -1169,6 +1169,75 @@ describe('AIGatewayPage model precedence states', () => {
       })
     ).toBeTruthy();
   });
+
+  it('refreshes precedence live after configChanged, shows auto feedback, and lets manual reorder win', async () => {
+    const prefixedModel = 'chatroom-local-ai-gateway/deepseek-v4.1-flash';
+    const initialModel: ModelRoutingView = {
+      ...modelDeepseek,
+      connectionIds: ['c1', 'c2'],
+    };
+    api.fetchAIGatewayModels
+      .mockResolvedValueOnce({ ok: true, data: { models: [initialModel] } })
+      .mockResolvedValue({
+        ok: true,
+        data: { models: [{ ...initialModel, connectionIds: ['c2', 'c1'] }] },
+      });
+    api.setAIGatewayPrecedence.mockResolvedValue({
+      ok: true,
+      data: { model: 'deepseek-v4.1-flash', connectionIds: ['c1', 'c2'] },
+    });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        connections: [personal, work],
+        statuses: [
+          { connectionId: 'c1', health: 'ready' },
+          { connectionId: 'c2', health: 'ready' },
+        ],
+      }),
+    });
+    renderPage();
+    await waitForReady();
+
+    const precedenceList = await screen.findByRole('list');
+    await waitFor(() => {
+      const rows = within(precedenceList).getAllByRole('listitem');
+      expect(rows[0]?.textContent).toContain('Personal account');
+      expect(rows[1]?.textContent).toContain('Work account');
+    });
+
+    act(() => {
+      latestHandlers?.onConfigChanged?.();
+    });
+
+    await waitFor(() => {
+      const rows = within(precedenceList).getAllByRole('listitem');
+      expect(rows[0]?.textContent).toContain('Work account');
+      expect(rows[1]?.textContent).toContain('Personal account');
+      expect(rows[1]?.getAttribute('data-auto-moved')).toBe('true');
+      expect(rows[1]?.className).toContain('bg-chatroom-bg-hover');
+    });
+    expect(screen.getByText('Order updated automatically')).toBeTruthy();
+    expect(
+      screen.getByText(`Precedence order updated automatically for ${prefixedModel}.`)
+    ).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: `Move Personal account up in ${prefixedModel}` })
+    );
+    expect(api.setAIGatewayPrecedence).toHaveBeenCalledWith({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: ['c1', 'c2'],
+    });
+    expect(screen.getByText('Saving order…')).toBeTruthy();
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
+    expect(document.querySelector('[data-auto-moved="true"]')).toBeNull();
+
+    await screen.findByText('Order saved');
+    expect(within(precedenceList).getAllByRole('listitem')[0]?.textContent).toContain(
+      'Personal account'
+    );
+  });
 });
 
 describe('AIGatewayPage live updates', () => {

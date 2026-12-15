@@ -33,6 +33,7 @@ export function ModelPrecedenceCard({
   );
   const order = usePrecedenceOrder({
     model: model.baseModel,
+    displayModel: model.model,
     connectionIds: effectiveIds,
     onSetPrecedence,
   });

@@ -4,7 +4,11 @@ import { toSocketFailure } from '../api';
 import type { PrecedenceSetAck, PrecedenceSetInput } from '../schemas';
 
 export type PrecedenceFeedback =
-  { kind: 'saving' } | { kind: 'saved' } | { kind: 'error'; message: string } | null;
+  | { kind: 'saving' }
+  | { kind: 'saved' }
+  | { kind: 'auto' }
+  | { kind: 'error'; message: string }
+  | null;
 
 export type PrecedenceFocus = { connectionId: string };
 
@@ -16,12 +20,14 @@ function sameOrder(a: string[], b: string[]): boolean {
 
 export function usePrecedenceOrder(input: {
   model: string;
+  displayModel?: string | undefined;
   connectionIds: string[];
   onSetPrecedence: SetPrecedence;
 }): {
   displayIds: string[];
   pending: boolean;
   feedback: PrecedenceFeedback;
+  autoMovedId: string | null;
   commit: (
     nextIds: string[],
     focus?: PrecedenceFocus,
@@ -32,7 +38,7 @@ export function usePrecedenceOrder(input: {
   focusRequest: PrecedenceFocus | null;
   clearFocusRequest: () => void;
 } {
-  const { model, connectionIds, onSetPrecedence } = input;
+  const { model, displayModel, connectionIds, onSetPrecedence } = input;
   const [displayIds, setDisplayIdsState] = useState<string[]>(connectionIds);
   const displayIdsRef = useRef<string[]>(connectionIds);
   const setDisplayIds = useCallback((next: string[]) => {
@@ -43,6 +49,7 @@ export function usePrecedenceOrder(input: {
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
   const [feedback, setFeedback] = useState<PrecedenceFeedback>(null);
+  const [autoMovedId, setAutoMovedId] = useState<string | null>(null);
   const attemptedIdsRef = useRef<string[] | null>(null);
   const attemptedFocusRef = useRef<PrecedenceFocus | null>(null);
   const attemptedAnnouncementRef = useRef<string | undefined>(undefined);
@@ -53,6 +60,7 @@ export function usePrecedenceOrder(input: {
   confirmedIdsRef.current = connectionIds;
   const previousPropOrderRef = useRef<string[]>(connectionIds);
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeRef = useRef(true);
 
   useEffect(() => {
@@ -63,6 +71,10 @@ export function usePrecedenceOrder(input: {
         clearTimeout(savedTimerRef.current);
         savedTimerRef.current = null;
       }
+      if (autoTimerRef.current !== null) {
+        clearTimeout(autoTimerRef.current);
+        autoTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -70,10 +82,24 @@ export function usePrecedenceOrder(input: {
     if (pending) return;
     const propOrderChanged = !sameOrder(previousPropOrderRef.current, connectionIds);
     previousPropOrderRef.current = connectionIds;
-    if (propOrderChanged && !sameOrder(connectionIds, displayIdsRef.current)) {
-      setDisplayIds(connectionIds);
+    if (!propOrderChanged || sameOrder(connectionIds, displayIdsRef.current)) return;
+    const movedId = connectionIds.at(-1) ?? null;
+    setDisplayIds(connectionIds);
+    if (savedTimerRef.current !== null) {
+      clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = null;
     }
-  }, [connectionIds, pending, setDisplayIds]);
+    if (autoTimerRef.current !== null) clearTimeout(autoTimerRef.current);
+    setFeedback({ kind: 'auto' });
+    setAutoMovedId(movedId);
+    setAnnouncement(`Precedence order updated automatically for ${displayModel ?? model}.`);
+    autoTimerRef.current = setTimeout(() => {
+      autoTimerRef.current = null;
+      if (!activeRef.current) return;
+      setFeedback((prev) => (prev?.kind === 'auto' ? null : prev));
+      setAutoMovedId(null);
+    }, 2000);
+  }, [connectionIds, pending, setDisplayIds, displayModel, model]);
 
   const commit = useCallback(
     async (nextIds: string[], focus?: PrecedenceFocus, successAnnouncement?: string) => {
@@ -85,6 +111,11 @@ export function usePrecedenceOrder(input: {
       attemptedIdsRef.current = nextIds;
       attemptedFocusRef.current = focus ?? null;
       attemptedAnnouncementRef.current = successAnnouncement;
+      if (autoTimerRef.current !== null) {
+        clearTimeout(autoTimerRef.current);
+        autoTimerRef.current = null;
+      }
+      setAutoMovedId(null);
       if (savedTimerRef.current !== null) {
         clearTimeout(savedTimerRef.current);
         savedTimerRef.current = null;
@@ -131,6 +162,7 @@ export function usePrecedenceOrder(input: {
     displayIds,
     pending,
     feedback,
+    autoMovedId,
     commit,
     retry,
     announcement,

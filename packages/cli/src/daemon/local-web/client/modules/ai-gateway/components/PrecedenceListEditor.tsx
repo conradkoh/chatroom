@@ -1,4 +1,13 @@
-import { AlertCircle, ArrowDown, ArrowUp, Check, GripVertical, Loader2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  GripVertical,
+  Loader2,
+  RefreshCw,
+  X,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { PrecedenceFeedback, PrecedenceOrder } from '../hooks/use-precedence-order';
@@ -45,6 +54,12 @@ export function PrecedenceFeedbackStrip({
           Order saved
         </span>
       ) : null}
+      {feedback?.kind === 'auto' ? (
+        <span role="status" className="flex items-center gap-1 text-chatroom-text-muted">
+          <RefreshCw className="size-3" aria-hidden="true" />
+          Order updated automatically
+        </span>
+      ) : null}
       {feedback?.kind === 'error' ? (
         <span
           role="alert"
@@ -76,6 +91,7 @@ export function PrecedenceListEditor({
     displayIds,
     pending,
     feedback,
+    autoMovedId,
     commit,
     retry,
     announcement,
@@ -194,9 +210,11 @@ export function PrecedenceListEditor({
                 void commit(next);
               }}
               onDragEnd={resetDrag}
+              data-auto-moved={autoMovedId === id ? 'true' : undefined}
               className={cn(
                 'relative flex min-h-[44px] items-center gap-2 bg-chatroom-bg-primary px-2 py-1.5',
-                draggedIndex === index && 'opacity-60'
+                draggedIndex === index && 'opacity-60',
+                autoMovedId === id && 'bg-chatroom-bg-hover'
               )}
             >
               {drop === 'before' ? (
