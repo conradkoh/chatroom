@@ -50,3 +50,4 @@ domain/entities/    ← pure types + event registries
 
 - [entry/README.md](./entry/README.md) — composition root files
 - [domain/usecase/README.md](./domain/usecase/README.md) — use case map
+- [ai-gateway/README.md](./ai-gateway/README.md) — local AI Gateway slice boundaries

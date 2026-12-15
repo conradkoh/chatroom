@@ -30,7 +30,7 @@ Localhost-only web UI embedded in the daemon process — **primary sink for full
 - The gateway server slice lives in `packages/cli/src/daemon/ai-gateway/` and starts and stops with the daemon.
 - The proxy binds to its own **`127.0.0.1` ephemeral port** and requires the per-start gateway token in `x-chatroom-gateway-token`.
 - Management events use the existing local web token gate and Socket.IO handshake; see [`server/README.md`](server/README.md) for the event list and file permissions.
-- The local web server receives the gateway runtime through its deps; the client reads snapshots and pushes over the `aiGateway.*` socket events.
+- The local web server receives the gateway runtime through its deps; the `aiGateway.*` Socket.IO events are available to the client for snapshots and push updates.
 
 ## Security
 
