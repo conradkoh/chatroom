@@ -56,16 +56,18 @@ function listedChild(chatroomId: string, parentChatroomId: string): ListedEpheme
 }
 
 function ListingProbe() {
+  const listing = useChatroomListing();
   const {
     chatrooms,
     ephemeralChildren,
     ephemeralChildrenByParentId,
     isEphemeralChildrenLoading,
     handoffNotificationTargets,
-  } = useChatroomListing();
+  } = listing;
 
   return (
     <div>
+      <div data-testid="context-keys">{Object.keys(listing).sort().join(',')}</div>
       <div data-testid="notification-targets">
         {handoffNotificationTargets === undefined
           ? 'undefined'
@@ -212,6 +214,61 @@ describe('ChatroomListingProvider', () => {
 
     expect(screen.getByTestId('notification-targets').textContent).toBe('undefined');
     expect(screen.getByTestId('children-state').textContent).toBe('defined');
+  });
+
+  it('keeps notification targets undefined while unread status is loading', () => {
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = undefined;
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      { ...listedChild('child-new', CHATROOM_ID), name: 'Child task' },
+    ];
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    expect(screen.getByTestId('notification-targets').textContent).toBe('undefined');
+    expect(screen.getByTestId('children-state').textContent).toBe('defined');
+  });
+
+  it('defaults a child with no unread status row to no handoff', () => {
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      { chatroomId: CHATROOM_ID, hasUnread: false, hasUnreadHandoff: false },
+    ];
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      { ...listedChild('child-without-status', CHATROOM_ID), name: 'Child task' },
+    ];
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    expect(JSON.parse(screen.getByTestId('notification-targets').textContent ?? 'null')).toEqual([
+      { _id: CHATROOM_ID, name: 'Test Chat', teamName: 'Duo', hasUnreadHandoff: false },
+      { _id: 'child-without-status', name: 'Child task', hasUnreadHandoff: false },
+    ]);
+  });
+
+  it('keeps the unread handoff map out of the public listing context', () => {
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    expect(screen.getByTestId('context-keys').textContent).toBe(
+      [
+        'chatrooms',
+        'ephemeralChildren',
+        'ephemeralChildrenByParentId',
+        'handoffNotificationTargets',
+        'isEphemeralChildrenLoading',
+        'isLoading',
+      ].join(',')
+    );
   });
 
   it('keeps the main listing while the owned-child read is loading', () => {
