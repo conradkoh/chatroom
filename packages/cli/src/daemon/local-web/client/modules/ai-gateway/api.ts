@@ -31,11 +31,21 @@ import type {
   SetConnectionEnabledInput,
 } from './schemas';
 
-import type { AppError, SocketAck } from '@/api/types';
+import type { AppError, SocketAck, SocketAckFailure } from '@/api/types';
 import { emitWithAck, subscribeEvent } from '@/lib/socket';
 
 const unexpectedResponseMessage = 'Unexpected response from AI Gateway.';
 const emptyEventSchema = z.object({});
+
+export function toSocketFailure(error: unknown): SocketAckFailure {
+  return {
+    ok: false,
+    error: {
+      code: 'internal_error',
+      message: error instanceof Error ? error.message : 'Request failed',
+    },
+  };
+}
 
 function invalidResponse<T>(): SocketAck<T> {
   return {
@@ -70,13 +80,7 @@ async function emitParsed<T>(
   try {
     raw = await emitWithAck<unknown>(event, payload);
   } catch (error) {
-    return {
-      ok: false,
-      error: {
-        code: 'internal_error',
-        message: error instanceof Error ? error.message : 'Request failed',
-      },
-    };
+    return toSocketFailure(error);
   }
   return parseAck(raw, dataSchema);
 }

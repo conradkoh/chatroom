@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { toSocketFailure } from '../api';
 import type { PrecedenceSetAck, PrecedenceSetInput } from '../schemas';
 
 export type PrecedenceFeedback =
@@ -95,13 +96,7 @@ export function usePrecedenceOrder(input: {
       try {
         ack = await onSetPrecedence({ model, connectionIds: nextIds });
       } catch (error) {
-        ack = {
-          ok: false,
-          error: {
-            code: 'internal_error',
-            message: error instanceof Error ? error.message : 'Request failed',
-          },
-        };
+        ack = toSocketFailure(error);
       }
 
       if (!activeRef.current) return;

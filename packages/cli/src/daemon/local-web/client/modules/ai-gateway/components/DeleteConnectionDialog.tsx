@@ -1,6 +1,7 @@
 import { Loader2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
+import { toSocketFailure } from '../api';
 import type { ConnectionView, DeleteConnectionAck, DeleteConnectionInput } from '../schemas';
 
 import { Button } from '@/components/ui/button';
@@ -39,13 +40,7 @@ export function DeleteConnectionDialog({
     try {
       ack = await deleteConnection({ id: connection.id });
     } catch (cause) {
-      ack = {
-        ok: false,
-        error: {
-          code: 'internal_error',
-          message: cause instanceof Error ? cause.message : 'Request failed',
-        },
-      };
+      ack = toSocketFailure(cause);
     }
     setPending(false);
     if (ack.ok) {

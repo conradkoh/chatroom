@@ -1,7 +1,7 @@
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-import { readFieldError } from '../api';
+import { readFieldError, toSocketFailure } from '../api';
 import type {
   ConnectionAck,
   ConnectionView,
@@ -124,13 +124,7 @@ export function ConnectionForm(props: Props) {
         ack = await replaceConnectionKey({ id: props.connection.id, apiKey: trimmedKey });
       }
     } catch (error) {
-      ack = {
-        ok: false,
-        error: {
-          code: 'internal_error',
-          message: error instanceof Error ? error.message : 'Request failed',
-        },
-      };
+      ack = toSocketFailure(error);
     }
 
     setPending(false);

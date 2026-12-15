@@ -25,22 +25,6 @@ import type {
   SetConnectionEnabledInput,
 } from '../schemas';
 
-import type { SocketAck } from '@/api/types';
-
-async function safeCall<T>(call: () => Promise<SocketAck<T>>): Promise<SocketAck<T>> {
-  try {
-    return await call();
-  } catch (error) {
-    return {
-      ok: false,
-      error: {
-        code: 'internal_error',
-        message: error instanceof Error ? error.message : 'Request failed',
-      },
-    };
-  }
-}
-
 export function useAiGatewayMutations() {
   const queryClient = useQueryClient();
 
@@ -62,7 +46,7 @@ export function useAiGatewayMutations() {
 
   const createConnection = useCallback(
     async (input: CreateConnectionInput): Promise<ConnectionAck> => {
-      const ack = await safeCall(() => createAiGatewayConnection(input));
+      const ack = await createAiGatewayConnection(input);
       if (ack.ok) patchConnection(ack.data);
       return ack;
     },
@@ -71,7 +55,7 @@ export function useAiGatewayMutations() {
 
   const renameConnection = useCallback(
     async (input: RenameConnectionInput): Promise<ConnectionAck> => {
-      const ack = await safeCall(() => renameAiGatewayConnection(input));
+      const ack = await renameAiGatewayConnection(input);
       if (ack.ok) patchConnection(ack.data);
       return ack;
     },
@@ -80,7 +64,7 @@ export function useAiGatewayMutations() {
 
   const replaceConnectionKey = useCallback(
     async (input: ReplaceConnectionKeyInput): Promise<ConnectionAck> => {
-      const ack = await safeCall(() => replaceAiGatewayConnectionKey(input));
+      const ack = await replaceAiGatewayConnectionKey(input);
       if (ack.ok) patchConnection(ack.data);
       return ack;
     },
@@ -89,7 +73,7 @@ export function useAiGatewayMutations() {
 
   const setConnectionEnabled = useCallback(
     async (input: SetConnectionEnabledInput): Promise<ConnectionAck> => {
-      const ack = await safeCall(() => setAiGatewayConnectionEnabled(input));
+      const ack = await setAiGatewayConnectionEnabled(input);
       if (ack.ok) patchConnection(ack.data);
       return ack;
     },
@@ -98,7 +82,7 @@ export function useAiGatewayMutations() {
 
   const deleteConnection = useCallback(
     async (input: DeleteConnectionInput): Promise<DeleteConnectionAck> => {
-      const ack = await safeCall(() => deleteAiGatewayConnection(input));
+      const ack = await deleteAiGatewayConnection(input);
       if (ack.ok) {
         queryClient.setQueryData<GatewaySnapshot>(aiGatewayQueryKeys.snapshot, (old) => {
           if (!old) return old;
@@ -117,7 +101,7 @@ export function useAiGatewayMutations() {
 
   const setPrecedence = useCallback(
     async (input: PrecedenceSetInput): Promise<PrecedenceSetAck> => {
-      const ack = await safeCall(() => setAiGatewayPrecedence(input));
+      const ack = await setAiGatewayPrecedence(input);
       if (ack.ok) {
         queryClient.setQueryData<ModelsResult>(aiGatewayQueryKeys.models, (old) => {
           if (!old) return old;

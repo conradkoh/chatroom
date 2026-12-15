@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 
+import { toSocketFailure } from '../api';
 import type {
   ConnectionAck,
   ConnectionStatusView,
@@ -49,13 +50,7 @@ export function ConnectionsPanel({
       try {
         ack = await setConnectionEnabled({ id, enabled: nextEnabled });
       } catch (error) {
-        ack = {
-          ok: false,
-          error: {
-            code: 'internal_error',
-            message: error instanceof Error ? error.message : 'Request failed',
-          },
-        };
+        ack = toSocketFailure(error);
       }
 
       setPendingIds((prev) => {

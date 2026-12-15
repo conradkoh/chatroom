@@ -31,6 +31,7 @@ export function ConnectionRow({
   onReplaceKey,
   onDelete,
 }: Props) {
+  const retryDesiredEnabled = error?.desiredEnabled;
   return (
     <div className="flex flex-col gap-2 border border-chatroom-border bg-chatroom-bg-primary p-3">
       <div className="flex items-start justify-between gap-3">
@@ -87,14 +88,12 @@ export function ConnectionRow({
             <AlertCircle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
             <span className="line-clamp-2 break-words">{error.message}</span>
           </span>
-          {error.desiredEnabled !== undefined ? (
+          {retryDesiredEnabled !== undefined ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => {
-                if (error.desiredEnabled !== undefined) onRetryToggle(error.desiredEnabled);
-              }}
+              onClick={() => onRetryToggle(retryDesiredEnabled)}
             >
               Retry
             </Button>
