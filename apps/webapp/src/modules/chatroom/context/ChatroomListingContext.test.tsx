@@ -56,11 +56,21 @@ function listedChild(chatroomId: string, parentChatroomId: string): ListedEpheme
 }
 
 function ListingProbe() {
-  const { chatrooms, ephemeralChildren, ephemeralChildrenByParentId, isEphemeralChildrenLoading } =
-    useChatroomListing();
+  const {
+    chatrooms,
+    ephemeralChildren,
+    ephemeralChildrenByParentId,
+    isEphemeralChildrenLoading,
+    handoffNotificationTargets,
+  } = useChatroomListing();
 
   return (
     <div>
+      <div data-testid="notification-targets">
+        {handoffNotificationTargets === undefined
+          ? 'undefined'
+          : JSON.stringify(handoffNotificationTargets)}
+      </div>
       <div data-testid="children-loading">{isEphemeralChildrenLoading ? 'loading' : 'ready'}</div>
       <div data-testid="children-state">
         {ephemeralChildren === undefined ? 'undefined' : 'defined'}
@@ -99,6 +109,7 @@ function baseChatrooms() {
       status: 'active' as const,
       name: 'Test Chat',
       teamId: 'duo',
+      teamName: 'Duo',
       teamRoles: ['planner', 'builder'],
       teamEntryPoint: 'planner',
       lastActivityAt: 0,
@@ -151,6 +162,58 @@ describe('ChatroomListingProvider', () => {
     expect(screen.getByTestId('room').textContent).toBe(`${CHATROOM_ID}:Test Chat:favorite`);
   });
 
+  it('combines main rooms and owned children into handoff notification targets', () => {
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      { chatroomId: CHATROOM_ID, hasUnread: true, hasUnreadHandoff: true },
+      { chatroomId: 'child-new', hasUnread: true, hasUnreadHandoff: true },
+    ];
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      { ...listedChild('child-new', CHATROOM_ID), name: 'Child task' },
+    ];
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    const targets = JSON.parse(screen.getByTestId('notification-targets').textContent ?? 'null');
+    expect(targets).toEqual([
+      { _id: CHATROOM_ID, name: 'Test Chat', teamName: 'Duo', hasUnreadHandoff: true },
+      { _id: 'child-new', name: 'Child task', hasUnreadHandoff: true },
+    ]);
+    expect(targets[1]).not.toHaveProperty('teamName');
+  });
+
+  it('keeps notification targets undefined while the owned-child read is loading', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = undefined;
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    expect(screen.getByTestId('notification-targets').textContent).toBe('undefined');
+    expect(screen.getByTestId('room').textContent).toBe(`${CHATROOM_ID}:Test Chat:favorite`);
+  });
+
+  it('keeps notification targets undefined while the main listing is loading', () => {
+    sessionQueryMocks['chatrooms:listByUser'] = undefined;
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      { ...listedChild('child-new', CHATROOM_ID), name: 'Child task' },
+    ];
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    expect(screen.getByTestId('notification-targets').textContent).toBe('undefined');
+    expect(screen.getByTestId('children-state').textContent).toBe('defined');
+  });
+
   it('keeps the main listing while the owned-child read is loading', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = undefined;
 
@@ -183,6 +246,9 @@ describe('ChatroomListingProvider', () => {
       expect(screen.getByTestId('children-loading').textContent).toBe('loading');
       expect(screen.getByTestId('flat-children').textContent).toBe('');
       expect(screen.getByTestId('grouped-children').textContent).toBe('');
+      expect(JSON.parse(screen.getByTestId('notification-targets').textContent ?? 'null')).toEqual([
+        { _id: CHATROOM_ID, name: 'Test Chat', teamName: 'Duo', hasUnreadHandoff: false },
+      ]);
       expect(container.textContent).not.toContain('owned children read failed');
       expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
     } finally {
