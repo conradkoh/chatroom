@@ -203,19 +203,21 @@ export function orderEphemeralChildren(children: readonly EphemeralChild[]): Eph
   ];
 }
 
-export interface EphemeralListingSplit {
+export interface EphemeralListingSplit<T extends EphemeralChild = EphemeralChild> {
   /** Active children that may render as listing rows, in query order. */
-  rows: EphemeralChild[];
+  rows: T[];
   /** Archived children whose machine cleanup failed, in query order. */
-  cleanupRecovery: EphemeralChild[];
+  cleanupRecovery: T[];
 }
 
 /**
  * The one listing visibility rule. An archived child never renders as a row.
  * An archived child with a failed cleanup stays actionable in the recovery list.
- * Both groups keep the order the query returned.
+ * Both groups keep the order the query returned and the input element type.
  */
-export function splitEphemeralListing(children: readonly EphemeralChild[]): EphemeralListingSplit {
+export function splitEphemeralListing<T extends EphemeralChild>(
+  children: readonly T[]
+): EphemeralListingSplit<T> {
   return {
     rows: children.filter((child) => !child.archived),
     cleanupRecovery: children.filter((child) => child.archived && child.cleanupState === 'failed'),

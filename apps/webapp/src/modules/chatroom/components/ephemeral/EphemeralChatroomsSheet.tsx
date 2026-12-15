@@ -81,7 +81,7 @@ function SheetBody({ parentChatroomId, onOpenChild, finalFocus }: SheetBodyProps
 
   const { rows, cleanupRecovery } = splitEphemeralListing(children);
 
-  if (children.length === 0 || (rows.length === 0 && cleanupRecovery.length === 0)) {
+  if (rows.length === 0 && cleanupRecovery.length === 0) {
     return (
       <div
         data-testid="ephemeral-sheet-empty"

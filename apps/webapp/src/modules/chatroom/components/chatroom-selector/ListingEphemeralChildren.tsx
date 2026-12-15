@@ -30,7 +30,8 @@ export interface ListingEphemeralChildrenProps {
 /**
  * One parent's ephemeral children in the `/app` listing. The group renders
  * nothing while the owned-child read is loading, when it fails, and when the
- * parent has no children, so the parent cell is just the card.
+ * parent has no visible children or failed cleanup recovery, so the parent cell
+ * is just the card.
  */
 export function ListingEphemeralChildren({
   parentChatroomId,

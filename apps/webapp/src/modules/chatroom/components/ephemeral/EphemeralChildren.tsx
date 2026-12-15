@@ -16,7 +16,7 @@ interface EphemeralChildrenProps {
   parentChatroomId: Id<'chatroom_rooms'>;
   /** The open chatroom ID, used to highlight the matching child row. */
   activeChatroomId?: string | undefined;
-  /** The element that receives focus after a confirmed child archive. */
+  /** The element that receives focus after a confirmed child archive or accepted cleanup retry. */
   finalFocus?: RefObject<HTMLElement | null> | undefined;
 }
 

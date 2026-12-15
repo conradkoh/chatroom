@@ -4,7 +4,15 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 // fallow-ignore-next-line code-duplication
-import React, { Fragment, memo, useCallback, useMemo, useRef, useState } from 'react';
+import React, {
+  Fragment,
+  memo,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 
 import { ChatroomActionsMenu } from './ChatroomActionsMenu';
 import { ChatroomFavoriteButton } from './ChatroomFavoriteButton';
@@ -124,9 +132,10 @@ interface ChatroomTableProps {
   activeTab: TabType;
 }
 
-type RowFocusRef = { current: HTMLDivElement | null };
-
-function getRowFocusRef(refs: Map<string, RowFocusRef>, chatroomId: string): RowFocusRef {
+function getRowFocusRef(
+  refs: Map<string, RefObject<HTMLDivElement | null>>,
+  chatroomId: string
+): RefObject<HTMLDivElement | null> {
   let ref = refs.get(chatroomId);
   if (!ref) {
     ref = { current: null };
@@ -148,7 +157,7 @@ export const ChatroomTable = memo(function ChatroomTable({
   const [pendingArchiveChatroomId, setPendingArchiveChatroomId] = useState<string | null>(null);
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
   const showEphemeralChildren = !useIsDesktop();
-  const rowRefs = useRef(new Map<string, RowFocusRef>());
+  const rowRefs = useRef(new Map<string, RefObject<HTMLDivElement | null>>());
 
   const handleToggleFavorite = useCallback(
     async (e: React.MouseEvent, chatroomId: string) => {

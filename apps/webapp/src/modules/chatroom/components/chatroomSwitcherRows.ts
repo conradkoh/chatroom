@@ -118,13 +118,8 @@ function childGroup(
 ): ChildGroup {
   // `splitEphemeralListing` is the one listing visibility rule and
   // `orderEphemeralChildren` is the one ordering rule.
-  const allChildren = childrenByParentId.get(parent._id) ?? [];
-  const visibleIds = new Set(
-    splitEphemeralListing(allChildren).rows.map((child) => child.chatroomId)
-  );
-  const listed = allChildren.filter(
-    (child) =>
-      visibleIds.has(child.chatroomId) && getEphemeralChildRowModel(child, undefined).navigable
+  const listed = splitEphemeralListing(childrenByParentId.get(parent._id) ?? []).rows.filter(
+    (child) => getEphemeralChildRowModel(child, undefined).navigable
   );
   const children = orderListedEphemeralChildren(listed).map((child) => ({
     child,
