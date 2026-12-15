@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 
 import { buildHandoffNotificationContent } from './handoffNotificationContent';
-import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
+import type { HandoffNotificationTarget } from '../context/ChatroomListingContext';
 import { showNotification } from '../utils/showNotification';
 
 /** Minimum interval between notifications (ms). */
@@ -14,8 +14,10 @@ const NOTIFICATION_THROTTLE_MS = 3000;
  * hands off to the user in any chatroom.
  *
  * Unlike `useHandoffNotification` (which only watches the currently viewed
- * chatroom's messages), this hook monitors ALL chatrooms via the listing context
- * and fires notifications specifically for handoff-to-user messages.
+ * chatroom's messages), this hook monitors ALL owned chatrooms, main and
+ * ephemeral, through the listing context's combined target list and fires
+ * notifications specifically for handoff-to-user messages. `undefined` means
+ * the sources are still loading, so no baseline is taken yet.
  *
  * ## Design decisions (WhatsApp Web-inspired):
  *
@@ -50,7 +52,7 @@ const NOTIFICATION_THROTTLE_MS = 3000;
  *
  * Mount this once at the app layout level (not per-chatroom).
  */
-export function useGlobalHandoffNotification(chatrooms: ChatroomWithStatus[] | undefined) {
+export function useGlobalHandoffNotification(targets: HandoffNotificationTarget[] | undefined) {
   const prevHandoffMapRef = useRef<Map<string, boolean> | null>(null);
   const isInitialLoadRef = useRef(true);
   const lastNotificationByTagRef = useRef<Map<string, number> | null>(null);
@@ -70,16 +72,16 @@ export function useGlobalHandoffNotification(chatrooms: ChatroomWithStatus[] | u
    * Extracted so it can be called both from the subscription effect and the
    * visibility-change catch-up handler.
    */
-  const processHandoffTransitions = (currentChatrooms: ChatroomWithStatus[]) => {
-    const newlyHandedOff: ChatroomWithStatus[] = [];
+  const processHandoffTransitions = (currentTargets: HandoffNotificationTarget[]) => {
+    const newlyHandedOff: HandoffNotificationTarget[] = [];
     const nextMap = new Map<string, boolean>();
 
-    for (const chatroom of currentChatrooms) {
-      nextMap.set(chatroom._id, chatroom.hasUnreadHandoff);
+    for (const target of currentTargets) {
+      nextMap.set(target._id, target.hasUnreadHandoff);
 
-      const wasHandedOff = prevHandoffMapRef.current?.get(chatroom._id) ?? false;
-      if (chatroom.hasUnreadHandoff && !wasHandedOff) {
-        newlyHandedOff.push(chatroom);
+      const wasHandedOff = prevHandoffMapRef.current?.get(target._id) ?? false;
+      if (target.hasUnreadHandoff && !wasHandedOff) {
+        newlyHandedOff.push(target);
       }
     }
 
@@ -89,14 +91,14 @@ export function useGlobalHandoffNotification(chatrooms: ChatroomWithStatus[] | u
     if (newlyHandedOff.length > 0) {
       const now = Date.now();
 
-      for (const chatroom of newlyHandedOff) {
-        const tag = `chatroom-handoff-${chatroom._id}`;
+      for (const target of newlyHandedOff) {
+        const tag = `chatroom-handoff-${target._id}`;
         const lastTagTime = lastNotificationByTagRef.current?.get(tag) ?? 0;
         if (now - lastTagTime < NOTIFICATION_THROTTLE_MS) continue;
 
         (lastNotificationByTagRef.current ??= new Map()).set(tag, now);
-        const { title, body } = buildHandoffNotificationContent(chatroom);
-        showNotification(title, body, tag, chatroom._id);
+        const { title, body } = buildHandoffNotificationContent(target);
+        showNotification(title, body, tag, target._id);
       }
     }
   };
@@ -109,9 +111,9 @@ export function useGlobalHandoffNotification(chatrooms: ChatroomWithStatus[] | u
     if (typeof document === 'undefined') return;
 
     const handleVisibilityChange = () => {
-      if (!document.hidden && chatrooms && !isInitialLoadRef.current) {
+      if (!document.hidden && targets && !isInitialLoadRef.current) {
         // Tab just became visible — process any missed transitions
-        processHandoffTransitions(chatrooms);
+        processHandoffTransitions(targets);
       }
     };
 
@@ -119,23 +121,23 @@ export function useGlobalHandoffNotification(chatrooms: ChatroomWithStatus[] | u
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [chatrooms]);
+  }, [targets]);
 
-  // Watch chatrooms for handoff transitions (primary path)
+  // Watch targets for handoff transitions (primary path)
   useEffect(() => {
-    if (!chatrooms) return;
+    if (!targets) return;
 
     // On initial load, snapshot current state without notifying
     if (isInitialLoadRef.current) {
       const initialMap = new Map<string, boolean>();
-      for (const chatroom of chatrooms) {
-        initialMap.set(chatroom._id, chatroom.hasUnreadHandoff);
+      for (const target of targets) {
+        initialMap.set(target._id, target.hasUnreadHandoff);
       }
       prevHandoffMapRef.current = initialMap;
       isInitialLoadRef.current = false;
       return;
     }
 
-    processHandoffTransitions(chatrooms);
-  }, [chatrooms]);
+    processHandoffTransitions(targets);
+  }, [targets]);
 }

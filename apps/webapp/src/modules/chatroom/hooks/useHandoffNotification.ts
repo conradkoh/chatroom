@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { buildHandoffNotificationContent } from './handoffNotificationContent';
-import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
+import type { HandoffNotificationTarget } from '../context/ChatroomListingContext';
 import { showNotification } from '../utils/showNotification';
 
 /**
@@ -55,7 +55,7 @@ function trimNotifiedIds(ids: Set<string>): void {
 export function useHandoffNotification(
   messages: NotifiableMessage[],
   chatroomId: string,
-  chatroom?: Pick<ChatroomWithStatus, 'name' | 'teamName'>
+  chatroom?: Pick<HandoffNotificationTarget, 'name' | 'teamName'>
 ) {
   const notifiedIdsRef = useRef(new Set<string>());
   const isInitialLoadRef = useRef(true);

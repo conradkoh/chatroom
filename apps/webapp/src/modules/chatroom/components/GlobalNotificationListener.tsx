@@ -9,13 +9,14 @@ import { useServiceWorkerNavigation } from '@/modules/chatroom/hooks/useServiceW
  *
  * Must be rendered inside ChatroomListingProvider so it can access
  * the chatroom listing context. Fires browser notifications when
- * any chatroom transitions to "unread" — regardless of tab focus state.
+ * any owned chatroom, main or ephemeral, gets a handoff — regardless
+ * of tab focus state.
  *
  * Renders nothing — side-effects only.
  */
 export function GlobalNotificationListener() {
-  const { chatrooms } = useChatroomListing();
-  useGlobalHandoffNotification(chatrooms);
+  const { handoffNotificationTargets } = useChatroomListing();
+  useGlobalHandoffNotification(handoffNotificationTargets);
   useServiceWorkerNavigation();
   return null;
 }
