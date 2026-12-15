@@ -3489,6 +3489,8 @@ describe('messages.handoff — staged target delivery snapshot', () => {
   }
 
   test('returns targetDelivery prompt equal to getTaskDeliveryPrompt and the target task view', async () => {
+    // A local deployment URL: the staged prompt must name the caller's backend, not production.
+    const DEV_CONVEX_URL = 'http://127.0.0.1:3210';
     const { sessionId } = await createTestSession('handoff-target-delivery-happy');
     const chatroomId = await createChatroom(sessionId);
     await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
@@ -3502,6 +3504,7 @@ describe('messages.handoff — staged target delivery snapshot', () => {
       targetRole: 'planner',
       content: 'work done',
       includeTargetDelivery: true,
+      convexUrl: DEV_CONVEX_URL,
     });
 
     expect(result.success).toBe(true);
@@ -3521,8 +3524,12 @@ describe('messages.handoff — staged target delivery snapshot', () => {
       chatroomId,
       role: 'planner',
       taskId: result.newTaskId!,
+      convexUrl: DEV_CONVEX_URL,
     });
     expect(result.targetDelivery?.prompt).toEqual(expectedPrompt);
+    expect(result.targetDelivery?.prompt.fullCliOutput).toContain(
+      `CHATROOM_CONVEX_URL=${DEV_CONVEX_URL}`
+    );
   });
 
   test('omits targetDelivery when the request flag is absent', async () => {

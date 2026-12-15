@@ -618,6 +618,11 @@ async function buildHandoffTargetDelivery(
     chatroomId: Id<'chatroom_rooms'>;
     targetRole: string;
     taskId: Id<'chatroom_tasks'>;
+    /**
+     * Deployment URL of the calling daemon. `getTaskDeliveryPrompt` receives
+     * the same value, so the staged prompt cannot name a different backend.
+     */
+    convexUrl: string | undefined;
   }
 ): Promise<HandoffTargetDelivery | undefined> {
   const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
@@ -629,18 +634,15 @@ async function buildHandoffTargetDelivery(
   if (!task) return undefined;
   const taskView = buildAssignedTaskViewForAction({ task, launchRequest });
   if (!taskView) return undefined;
-  const prompt = await buildTaskDeliveryPrompt(ctx, {
-    sessionId: input.sessionId,
-    chatroomId: input.chatroomId,
-    role: input.targetRole,
-    taskId: input.taskId,
-  });
   return {
     task: taskView,
-    prompt: {
-      fullCliOutput: prompt.fullCliOutput,
-      ...(prompt.promptRecord !== undefined ? { promptRecord: prompt.promptRecord } : {}),
-    },
+    prompt: await buildTaskDeliveryPrompt(ctx, {
+      sessionId: input.sessionId,
+      chatroomId: input.chatroomId,
+      role: input.targetRole,
+      taskId: input.taskId,
+      convexUrl: input.convexUrl,
+    }),
   };
 }
 
@@ -660,6 +662,9 @@ export async function runHandoffHandler(
     senderAgent?: SenderAgentInput | undefined;
     // Additive fast-path request; omitted by old callers.
     includeTargetDelivery?: boolean | undefined;
+    // Daemon-owned deployment URL; same caller trust as `senderRole`. Keeps the
+    // staged prompt byte-identical to `getTaskDeliveryPrompt` for that daemon.
+    convexUrl?: string | undefined;
   }
 ): Promise<HandoffResult> {
   // Validate session and check chatroom access (returns chatroom, throws ConvexError on auth failure)
@@ -1066,6 +1071,7 @@ export async function runHandoffHandler(
         chatroomId: args.chatroomId,
         targetRole: normalizedTargetRole,
         taskId: newTaskId,
+        convexUrl: args.convexUrl,
       });
     } catch (error) {
       // Derived optional payload: a build failure must never fail a committed handoff.
@@ -1111,6 +1117,7 @@ export const handoff = mutation({
     attachedFileIds: v.optional(v.array(v.id('chatroom_fileAttachments'))),
     senderAgent: v.optional(senderAgentInputValidator),
     includeTargetDelivery: v.optional(v.boolean()),
+    convexUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     return runHandoffHandler(ctx, args);

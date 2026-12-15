@@ -18,6 +18,9 @@ import { getLastSentLaunchRequestForRole } from '../agent/get-last-sent-launch-r
  * Projects one task row and its role's launch request into the exact action view
  * returned by `getAssignedTaskForAction`. Returns null for an inactive task or a
  * malformed ephemeral launch request so callers fall back to the existing path.
+ *
+ * Callers own the machine, role and remote-launch checks; this function assumes
+ * the launch request already belongs to the role being delivered to.
  */
 export function buildAssignedTaskViewForAction(input: {
   task: Doc<'chatroom_tasks'>;

@@ -1,3 +1,4 @@
+import type { PromptRecordDeliveryHint } from '../../entities/prompt-record';
 import type { AssignedTaskView } from '../machine/assigned-tasks-types';
 
 /**
@@ -12,6 +13,6 @@ export interface HandoffTargetDelivery {
   task: AssignedTaskView;
   prompt: {
     fullCliOutput: string;
-    promptRecord?: { messageId: string } | undefined;
+    promptRecord?: PromptRecordDeliveryHint | undefined;
   };
 }
