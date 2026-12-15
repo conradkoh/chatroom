@@ -3,8 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useMemo } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { usePrecedenceOrder } from '../hooks/use-precedence-order';
 import type { ConnectionView } from '../types';
-import { PrecedenceListEditor, usePrecedenceOrder } from './PrecedenceListEditor';
+import { PrecedenceListEditor } from './PrecedenceListEditor';
 
 import type { SocketAck } from '@/api/types';
 
@@ -58,7 +59,6 @@ function Harness({
     <div>
       <PrecedenceListEditor
         model={model}
-        connectionIds={connectionIds}
         connectionsById={connectionsById}
         availableConnections={availableConnections}
         order={order}

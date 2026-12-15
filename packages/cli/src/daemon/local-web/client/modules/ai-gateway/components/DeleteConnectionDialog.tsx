@@ -1,5 +1,5 @@
 import { Loader2, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import type { ConnectionView } from '../types';
 
@@ -31,11 +31,6 @@ export function DeleteConnectionDialog({
 }: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setPending(false);
-    setError(null);
-  }, [connection.id, open]);
 
   const handleDelete = async () => {
     if (pending) return;

@@ -1,12 +1,9 @@
 import { useMemo } from 'react';
 
+import { usePrecedenceOrder } from '../hooks/use-precedence-order';
 import type { ConnectionView, ModelRoutingView } from '../types';
 import { PrecedenceAddConnectionPopover } from './PrecedenceAddConnectionPopover';
-import {
-  PrecedenceFeedbackStrip,
-  PrecedenceListEditor,
-  usePrecedenceOrder,
-} from './PrecedenceListEditor';
+import { PrecedenceFeedbackStrip, PrecedenceListEditor } from './PrecedenceListEditor';
 
 import type { SocketAck } from '@/api/types';
 
@@ -88,7 +85,6 @@ export function ModelPrecedenceCard({
         <>
           <PrecedenceListEditor
             model={model.model}
-            connectionIds={effectiveIds}
             connectionsById={connectionsById}
             availableConnections={available}
             order={order}
