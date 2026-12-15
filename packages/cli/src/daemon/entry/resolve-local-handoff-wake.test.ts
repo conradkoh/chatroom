@@ -11,7 +11,7 @@ describe('resolveLocalHandoffWake', () => {
     expect(resolveLocalHandoffWake({ [LOCAL_HANDOFF_WAKE_ENV]: '   ' })).toBe(false);
   });
 
-  it.each(['1', 'true', 'TRUE', 'yes', 'on'])('enables for truthy value %s', (value) => {
+  it.each(['1', 'true', 'TRUE', 'yes', 'on', ' 1 '])('enables for truthy value %s', (value) => {
     expect(resolveLocalHandoffWake({ [LOCAL_HANDOFF_WAKE_ENV]: value })).toBe(true);
   });
 

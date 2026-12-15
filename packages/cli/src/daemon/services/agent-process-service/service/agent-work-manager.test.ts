@@ -3121,6 +3121,27 @@ describe('handoff-committed local wake', () => {
     service.dispose();
   });
 
+  test('does nothing when the local inbox does not hold the handoff task yet', async () => {
+    const task = pendingTask('task-not-staged');
+    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const service = createService({
+      initialTasks: [],
+      getSlot: runningSlot,
+      loadAssignedTaskForAction,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile');
+
+    const confirmation = await service.handleTaskServiceNotification({
+      kind: 'handoff-committed',
+      task,
+    });
+
+    expect(confirmation).toEqual({});
+    expect(loadAssignedTaskForAction).not.toHaveBeenCalled();
+    expect(requestReconcile).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
   test('skips a task the role already is delivering', async () => {
     const task = pendingTask('task-active');
     const service = createService({

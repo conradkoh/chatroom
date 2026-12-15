@@ -882,6 +882,44 @@ describe('target delivery snapshot staging', () => {
     );
   });
 
+  test('does not send the local wake when recording the handoff outcome fails', async () => {
+    const logs: string[] = [];
+    const notifyHandoffCommitted = vi.fn(async () => undefined);
+    const recordHandoffOutcome = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('sqlite unavailable'))
+      .mockResolvedValueOnce(undefined);
+    const service = createCliGatewayService({
+      backend: {
+        mutation: vi.fn(async () => ({
+          success: true,
+          newTaskId: 'task-next',
+          targetDelivery: targetDelivery(),
+        })),
+      } as never,
+      port: 18765,
+      machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
+      localHandoffWake: true,
+      taskService: {
+        loadAssignedTaskForAction: vi.fn(),
+        recordHandoffOutcome,
+        notifyHandoffCommitted,
+      },
+      resolveSenderAgent: () => undefined,
+      log: (line) => logs.push(line),
+    });
+
+    await expect(service.handoff(args)).resolves.toMatchObject({ success: true });
+
+    expect(notifyHandoffCommitted).not.toHaveBeenCalled();
+    expect(recordHandoffOutcome).toHaveBeenCalledTimes(2);
+    expect(logs).toContain(
+      '[CliGateway:post-commit sync failure chatroom=room-1 error=sqlite unavailable]'
+    );
+  });
+
   test('retries without includeTargetDelivery when an older backend rejects the flag', async () => {
     const rejection =
       'ArgumentValidationError: Object contains extra field `includeTargetDelivery` that is not in the validator.';
