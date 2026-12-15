@@ -193,6 +193,22 @@ describe('PrecedenceListEditor', () => {
     expect(active).toBe(screen.getByRole('button', { name: `Move Work account down in ${model}` }));
   });
 
+  it('focuses the moved connection up button when it is enabled', async () => {
+    const onSetPrecedence = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { model, connectionIds: ['b', 'a', 'c'] },
+    });
+    render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    fireEvent.click(screen.getByRole('button', { name: `Move Personal account down in ${model}` }));
+    await screen.findByText('Order saved');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: `Move Personal account up in ${model}` })
+      );
+    });
+  });
+
   it('clears Order saved after 2000ms', async () => {
     vi.useFakeTimers();
     const onSetPrecedence = vi.fn().mockResolvedValue({

@@ -6,7 +6,7 @@ import type { PrecedenceSetAck, PrecedenceSetInput } from '../schemas';
 export type PrecedenceFeedback =
   { kind: 'saving' } | { kind: 'saved' } | { kind: 'error'; message: string } | null;
 
-export type PrecedenceFocus = { connectionId: string; preferred: 'up' | 'down' };
+export type PrecedenceFocus = { connectionId: string };
 
 type SetPrecedence = (input: PrecedenceSetInput) => Promise<PrecedenceSetAck>;
 

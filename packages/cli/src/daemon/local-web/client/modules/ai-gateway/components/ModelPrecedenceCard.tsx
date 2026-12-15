@@ -39,11 +39,7 @@ export function ModelPrecedenceCard({
 
   const addToEmptyModel = (id: string) => {
     const label = connectionsById.get(id)?.label ?? '';
-    void order.commit(
-      [id],
-      { connectionId: id, preferred: 'up' },
-      `Added ${label} to ${model.model}.`
-    );
+    void order.commit([id], { connectionId: id }, `Added ${label} to ${model.model}.`);
   };
 
   return (

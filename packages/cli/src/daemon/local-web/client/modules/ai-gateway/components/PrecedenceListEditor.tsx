@@ -115,7 +115,7 @@ export function PrecedenceListEditor({
     if (!targetId) return;
     next[index] = targetId;
     const announcement = `${label} moved to position ${targetIndex + 1} of ${next.length}`;
-    void commit(next, { connectionId, preferred: delta === -1 ? 'up' : 'down' }, announcement);
+    void commit(next, { connectionId }, announcement);
   };
 
   const removeAt = (index: number) => {
@@ -131,11 +131,7 @@ export function PrecedenceListEditor({
     }
     const neighborId = next[Math.min(index, next.length - 1)];
     if (!neighborId) return;
-    void commit(
-      next,
-      { connectionId: neighborId, preferred: index >= next.length ? 'up' : 'down' },
-      announcement
-    );
+    void commit(next, { connectionId: neighborId }, announcement);
   };
 
   return (
@@ -148,11 +144,7 @@ export function PrecedenceListEditor({
             disabled={pending}
             onAdd={(id) => {
               const label = connectionsById.get(id)?.label ?? '';
-              void commit(
-                [...displayIds, id],
-                { connectionId: id, preferred: 'up' },
-                `Added ${label} to ${model}.`
-              );
+              void commit([...displayIds, id], { connectionId: id }, `Added ${label} to ${model}.`);
             }}
           />
         </div>
