@@ -3,7 +3,10 @@ import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PiSdkAgentService } from './pi-sdk-agent-service.js';
-import { setActiveAIGatewayRouting } from '../../../../../ai-gateway/index.js';
+import {
+  setActiveAIGatewayAvailability,
+  setActiveAIGatewayRouting,
+} from '../../../../../ai-gateway/index.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
 import type { TurnCompletionResult } from '../turn-completion.js';
 
@@ -95,6 +98,7 @@ describe('PiSdkAgentService', () => {
 
   afterEach(() => {
     setActiveAIGatewayRouting(undefined);
+    setActiveAIGatewayAvailability({ ready: false, enabled: false });
   });
 
   it('listModels expands thinking levels per model from the model runtime', async () => {
@@ -108,6 +112,41 @@ describe('PiSdkAgentService', () => {
       'opencode-go/deepseek-v4.1-flash[thinking=max]',
       'opencode/big-pickle',
     ]);
+  });
+
+  it('listModels hides gateway models while active routing is absent and shows them when active', async () => {
+    const gatewayModel = {
+      provider: 'chatroom-local-ai-gateway',
+      id: 'deepseek-v4.1-flash',
+      reasoning: false,
+    };
+    mockModelRuntimeCreate.mockResolvedValue(
+      makeModelRuntime([DEEPSEEK_V41_FLASH, gatewayModel, BIG_PICKLE])
+    );
+    setActiveAIGatewayRouting(undefined);
+    const service = new PiSdkAgentService();
+    const direct = [
+      'opencode-go/deepseek-v4.1-flash',
+      'opencode-go/deepseek-v4.1-flash[thinking=low]',
+      'opencode-go/deepseek-v4.1-flash[thinking=high]',
+      'opencode-go/deepseek-v4.1-flash[thinking=max]',
+      'opencode/big-pickle',
+    ];
+
+    await expect(service.listModels()).resolves.toEqual(direct);
+
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+    await expect(service.listModels()).resolves.toEqual([
+      'opencode-go/deepseek-v4.1-flash',
+      'opencode-go/deepseek-v4.1-flash[thinking=low]',
+      'opencode-go/deepseek-v4.1-flash[thinking=high]',
+      'opencode-go/deepseek-v4.1-flash[thinking=max]',
+      'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+      'opencode/big-pickle',
+    ]);
+
+    setActiveAIGatewayRouting(undefined);
+    await expect(service.listModels()).resolves.toEqual(direct);
   });
 
   it('listModels returns [] when ModelRuntime.create rejects', async () => {
@@ -165,6 +204,33 @@ describe('PiSdkAgentService', () => {
       })
     ).rejects.toThrow(
       'AI Gateway is unavailable, so model chatroom-local-ai-gateway/deepseek-v4.1-flash cannot run. Start the AI Gateway in the daemon and try again.'
+    );
+    expect(spawnFn).not.toHaveBeenCalled();
+    expect(mockModelRuntimeCreate).not.toHaveBeenCalled();
+    expect(mockCreateAgentSession).not.toHaveBeenCalled();
+  });
+
+  it('refuses a saved gateway model with the disabled error when the gateway is ready and disabled', async () => {
+    setActiveAIGatewayRouting(undefined);
+    setActiveAIGatewayAvailability({ ready: true, enabled: false });
+    const spawnFn = vi.fn().mockReturnValue(makeFakeChild());
+    const service = new PiSdkAgentService({
+      execSync: vi.fn(),
+      spawn: spawnFn,
+      kill: vi.fn(),
+    });
+
+    await expect(
+      service.spawn({
+        workingDir: '/tmp',
+        systemPrompt: 'sys',
+        prompt: createSpawnPrompt('hello'),
+        model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+        context: { machineId: 'm', chatroomId: 'c', role: 'builder' },
+        resolvedConvexUrl: 'http://localhost:3210',
+      })
+    ).rejects.toThrow(
+      'AI Gateway is disabled because no connection is configured. Add a connection in the AI Gateway app to run model chatroom-local-ai-gateway/deepseek-v4.1-flash.'
     );
     expect(spawnFn).not.toHaveBeenCalled();
     expect(mockModelRuntimeCreate).not.toHaveBeenCalled();
@@ -374,6 +440,7 @@ describe('pi-sdk system prompt and delivery observation', () => {
 
   afterEach(() => {
     setActiveAIGatewayRouting(undefined);
+    setActiveAIGatewayAvailability({ ready: false, enabled: false });
   });
 
   it('observes the host system override and the full transport prompt of the accepted turn', async () => {

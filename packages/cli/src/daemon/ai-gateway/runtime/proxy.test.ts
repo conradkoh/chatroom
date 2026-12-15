@@ -150,7 +150,6 @@ async function setup(handler: FixtureHandler): Promise<SetupResult> {
   await runtime.start();
   const status = runtime.getStatus();
   if (status.state !== 'ready') throw new Error('gateway did not start');
-  if (!runtime.getRouting()) throw new Error('gateway routing missing');
   const setupResult: SetupResult = {
     fixture,
     runtime,
@@ -175,6 +174,46 @@ afterEach(async () => {
 });
 
 describe('AI Gateway proxy', () => {
+  it('returns 503 gateway_disabled with zero upstream requests and no traffic while disabled', async () => {
+    const { runtime, fixture, port } = await setup((_req, res) => {
+      res.writeHead(200);
+      res.end('ok');
+    });
+    expect(runtime.getSnapshot().enabled).toBe(false);
+    expect(runtime.getRouting()).toBeUndefined();
+
+    const post = await postProxy(port, '/v1/chat/completions', {
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash', messages: [] }),
+    });
+    expect(post.status).toBe(503);
+    expect(jsonBody(post.body)).toEqual({
+      error: {
+        type: 'gateway_disabled',
+        message: 'AI Gateway is disabled. Add a connection in the AI Gateway app to enable it.',
+      },
+    });
+
+    const getResult = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/v1/unknown',
+          method: 'GET',
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    expect(getResult).toBe(503);
+    expect(fixture.requests).toHaveLength(0);
+    expect(runtime.getSnapshot().failoverEvents).toEqual([]);
+  });
+
   it('accepts requests without a gateway token and strips a stale token header before upstream', async () => {
     const { runtime, fixture, port } = await setup((_req, res) => {
       res.writeHead(200);
@@ -209,10 +248,11 @@ describe('AI Gateway proxy', () => {
   });
 
   it('rejects unknown paths, non-POST methods, and missing models', async () => {
-    const { port, fixture } = await setup((_req, res) => {
+    const { runtime, port, fixture } = await setup((_req, res) => {
       res.writeHead(200);
       res.end('ok');
     });
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-route-1111' });
 
     const unknown = await postProxy(port, '/v1/unknown', { body: '{}' });
     expect(unknown.status).toBe(404);
@@ -834,10 +874,11 @@ describe('AI Gateway proxy', () => {
   });
 
   it('refuses request bodies above 32 MiB with 413', async () => {
-    const { port, fixture } = await setup((_req, res) => {
+    const { runtime, port, fixture } = await setup((_req, res) => {
       res.writeHead(200);
       res.end('ok');
     });
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-size-1111' });
     const result = await new Promise<number>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('413 response timed out')), 3000);
       const finish = (status: number) => {
@@ -1194,10 +1235,11 @@ describe('AI Gateway proxy', () => {
   });
 
   it('refuses a streamed body above 32 MiB without content-length with 413', async () => {
-    const { port, fixture } = await setup((_req, res) => {
+    const { runtime, port, fixture } = await setup((_req, res) => {
       res.writeHead(200);
       res.end('ok');
     });
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-chunked-1111' });
     const result = await new Promise<number>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('chunked 413 response timed out')), 15000);
       const finish = (status: number) => {

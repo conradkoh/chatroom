@@ -11,3 +11,7 @@ export {
   getActiveAIGatewayRouting,
   setActiveAIGatewayRouting,
 } from './runtime/active-routing.js';
+// fallow-ignore-next-line unused-export
+export { getActiveAIGatewayAvailability } from './runtime/active-routing.js';
+// fallow-ignore-next-line unused-export
+export { setActiveAIGatewayAvailability } from './runtime/active-routing.js';

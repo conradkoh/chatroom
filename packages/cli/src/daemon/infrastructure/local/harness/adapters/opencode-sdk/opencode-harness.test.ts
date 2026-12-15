@@ -7,7 +7,10 @@ import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { OpencodeSdkHarness, startOpencodeSdkHarness } from './opencode-harness.js';
 import { OpencodeSdkSession } from './opencode-session.js';
 import { TEST_MODEL_OPENCODE } from '../../../../../../testing/test-models.js';
-import { setActiveAIGatewayRouting } from '../../../../../ai-gateway/index.js';
+import {
+  setActiveAIGatewayAvailability,
+  setActiveAIGatewayRouting,
+} from '../../../../../ai-gateway/index.js';
 import type { OpenCodeSessionId } from '../../../../../domain/entities/harness-session.js';
 import { waitForListeningUrl } from '../../services/opencode-sdk/parse-listening-url.js';
 
@@ -136,6 +139,7 @@ function makeAbortableStream(signal: AbortSignal): AsyncIterable<unknown> {
 describe('OpencodeSdkHarness', () => {
   afterEach(async () => {
     setActiveAIGatewayRouting(undefined);
+    setActiveAIGatewayAvailability({ ready: false, enabled: false });
     for (const harness of harnesses) await harness.close();
     harnesses.clear();
     vi.useRealTimers();
@@ -239,6 +243,65 @@ describe('OpencodeSdkHarness', () => {
     expect(providers.map((p) => p.providerID)).toEqual(['openai']);
   });
 
+  it('hides stale gateway models and providers while active routing is absent', async () => {
+    setActiveAIGatewayRouting(undefined);
+    mockProviderList.mockResolvedValue({
+      data: [
+        { id: 'opencode-go', name: 'OpenCode Go' },
+        { id: 'chatroom-local-ai-gateway', name: 'Chatroom Local AI Gateway' },
+      ],
+    });
+    mockModelList.mockResolvedValue({
+      data: [
+        {
+          providerID: 'opencode-go',
+          modelID: 'deepseek-v4.1-flash',
+          id: 'deepseek-v4.1-flash',
+          name: 'DeepSeek V4.1 Flash',
+          enabled: true,
+        },
+        {
+          providerID: 'chatroom-local-ai-gateway',
+          modelID: 'deepseek-v4.1-flash',
+          id: 'deepseek-v4.1-flash',
+          name: 'DeepSeek V4.1 Flash',
+          enabled: true,
+        },
+      ],
+    });
+    const harness = createHarness();
+
+    expect(await harness.models()).toEqual([
+      {
+        id: 'opencode-go/deepseek-v4.1-flash',
+        name: 'DeepSeek V4.1 Flash',
+        provider: 'opencode-go',
+      },
+    ]);
+    expect(await harness.listProviders()).toEqual([
+      {
+        providerID: 'opencode-go',
+        name: 'OpenCode Go',
+        models: [{ modelID: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }],
+      },
+    ]);
+
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+    expect((await harness.models()).map((model) => model.id)).toEqual([
+      'opencode-go/deepseek-v4.1-flash',
+      'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+    ]);
+    expect((await harness.listProviders()).map((provider) => provider.providerID)).toEqual([
+      'opencode-go',
+      'chatroom-local-ai-gateway',
+    ]);
+
+    setActiveAIGatewayRouting(undefined);
+    expect((await harness.models()).map((model) => model.id)).toEqual([
+      'opencode-go/deepseek-v4.1-flash',
+    ]);
+  });
+
   // ── listAgents() ────────────────────────────────────────────────────────────
 
   it('listAgents publishes agent ids, not display names', async () => {
@@ -334,6 +397,18 @@ describe('OpencodeSdkHarness', () => {
       harness.newSession({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' })
     ).rejects.toThrow(
       'AI Gateway is unavailable, so model chatroom-local-ai-gateway/deepseek-v4.1-flash cannot run. Start the AI Gateway in the daemon and try again.'
+    );
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a gateway model with the disabled error while the gateway is ready and disabled', async () => {
+    setActiveAIGatewayRouting(undefined);
+    setActiveAIGatewayAvailability({ ready: true, enabled: false });
+    const harness = createHarness();
+    await expect(
+      harness.newSession({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' })
+    ).rejects.toThrow(
+      'AI Gateway is disabled because no connection is configured. Add a connection in the AI Gateway app to run model chatroom-local-ai-gateway/deepseek-v4.1-flash.'
     );
     expect(mockCreate).not.toHaveBeenCalled();
   });
@@ -532,6 +607,7 @@ describe('OpencodeSdkHarness — SSE fan-out (Effect fiber)', () => {
 
   afterEach(async () => {
     setActiveAIGatewayRouting(undefined);
+    setActiveAIGatewayAvailability({ ready: false, enabled: false });
     for (const harness of harnesses) await harness.close();
     harnesses.clear();
     vi.useRealTimers();

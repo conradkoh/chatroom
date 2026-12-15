@@ -99,10 +99,13 @@ describe('registerAIGatewaySocketHandlers', () => {
     const runtime = await createTestRuntime();
     const { socket } = register(runtime);
 
-    const snapshot = expectOk<{ gateway: { state: string }; connections: unknown[] }>(
-      await socket.call('aiGateway.snapshot', {})
-    );
+    const snapshot = expectOk<{
+      gateway: { state: string };
+      enabled: boolean;
+      connections: unknown[];
+    }>(await socket.call('aiGateway.snapshot', {}));
     expect(snapshot.gateway.state).toBe('stopped');
+    expect(snapshot.enabled).toBe(false);
     expect(snapshot.connections).toEqual([]);
 
     const models = expectOk<{ models: { baseModel: string; model: string }[] }>(
@@ -118,6 +121,10 @@ describe('registerAIGatewaySocketHandlers', () => {
     expect(created.label).toBe('Primary');
     expect(created.maskedKey).toBe('••••1234');
     expect(JSON.stringify(created)).not.toContain(rawKey);
+    const enabledSnapshot = expectOk<{ enabled: boolean }>(
+      await socket.call('aiGateway.snapshot', {})
+    );
+    expect(enabledSnapshot.enabled).toBe(true);
 
     const renamed = expectOk<{ label: string }>(
       await socket.call('aiGateway.connection.rename', { id: created.id, label: 'Renamed' })
@@ -149,9 +156,12 @@ describe('registerAIGatewaySocketHandlers', () => {
     );
     expect(deleted.deleted).toBe(true);
 
-    const finalSnapshot = expectOk<{ connections: unknown[]; statuses: unknown[] }>(
-      await socket.call('aiGateway.snapshot')
-    );
+    const finalSnapshot = expectOk<{
+      enabled: boolean;
+      connections: unknown[];
+      statuses: unknown[];
+    }>(await socket.call('aiGateway.snapshot'));
+    expect(finalSnapshot.enabled).toBe(false);
     expect(finalSnapshot.connections).toEqual([]);
     expect(finalSnapshot.statuses).toEqual([]);
 

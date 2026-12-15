@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { assertGatewayModelSelection } from './selection.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
+import { setActiveAIGatewayAvailability } from '../index.js';
 import { setActiveAIGatewayRouting } from '../runtime/active-routing.js';
 
 const ROUTING = { baseUrl: 'http://127.0.0.1:4567' };
@@ -14,11 +15,13 @@ const RAW_MODEL: OpencodeProviderModel = {
 
 afterEach(() => {
   setActiveAIGatewayRouting(undefined);
+  setActiveAIGatewayAvailability({ ready: false, enabled: false });
 });
 
 describe('assertGatewayModelSelection', () => {
   it.each(['opencode-sdk', 'pi-sdk'] as const)('is a no-op for bare models on %s', (harness) => {
     setActiveAIGatewayRouting(undefined);
+    setActiveAIGatewayAvailability({ ready: true, enabled: false });
     expect(() =>
       assertGatewayModelSelection('opencode-go/deepseek-v4.1-flash', harness)
     ).not.toThrow();
@@ -33,8 +36,25 @@ describe('assertGatewayModelSelection', () => {
     'throws the gateway-unavailable error for %s model %s when routing is absent',
     (harness, model) => {
       setActiveAIGatewayRouting(undefined);
+      setActiveAIGatewayAvailability({ ready: false, enabled: false });
       expect(() => assertGatewayModelSelection(model, harness)).toThrow(
         `AI Gateway is unavailable, so model ${model} cannot run. Start the AI Gateway in the daemon and try again.`
+      );
+    }
+  );
+
+  it.each([
+    ['opencode-sdk', 'chatroom-local-ai-gateway/deepseek-v4.1-flash'],
+    ['opencode-sdk', 'Chatroom-Local-AI-Gateway/deepseek-v4.1-flash'],
+    ['pi-sdk', 'chatroom-local-ai-gateway/deepseek-v4.1-flash'],
+    ['pi-sdk', 'chatroom-local-ai-gateway/deepseek-v4.1-flash[thinking=high]'],
+  ] as const)(
+    'throws the disabled error for %s model %s when the gateway is ready and disabled',
+    (harness, model) => {
+      setActiveAIGatewayRouting(undefined);
+      setActiveAIGatewayAvailability({ ready: true, enabled: false });
+      expect(() => assertGatewayModelSelection(model, harness)).toThrow(
+        `AI Gateway is disabled because no connection is configured. Add a connection in the AI Gateway app to run model ${model}.`
       );
     }
   );

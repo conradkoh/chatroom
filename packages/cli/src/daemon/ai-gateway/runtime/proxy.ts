@@ -589,6 +589,16 @@ async function handleProxyRequest(
   deps: ProxyDeps,
   signal: AbortSignal
 ): Promise<void> {
+  if (deps.getConfig().connections.length === 0) {
+    req.resume();
+    sendJson(res, 503, {
+      error: {
+        type: 'gateway_disabled',
+        message: 'AI Gateway is disabled. Add a connection in the AI Gateway app to enable it.',
+      },
+    });
+    return;
+  }
   if ((req.method ?? '').toUpperCase() !== 'POST') {
     req.resume();
     sendJson(res, 404, { error: 'not_found' });

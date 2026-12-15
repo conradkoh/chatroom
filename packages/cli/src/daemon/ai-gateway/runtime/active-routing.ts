@@ -7,11 +7,18 @@ export interface ActiveAIGatewayConfig {
   opencodeModels: readonly OpencodeProviderModel[];
 }
 
+export interface AIGatewayAvailability {
+  ready: boolean;
+  enabled: boolean;
+}
+
 let active: ActiveAIGatewayConfig | undefined;
+let availability: AIGatewayAvailability = { ready: false, enabled: false };
 
 /**
- * Process composition seam for harness helpers. Only `startDaemon` sets a routing
- * descriptor; harness config builders read it without mutating user config files.
+ * Process composition seam for harness helpers. The AI Gateway runtime owns routing
+ * publication; harness config builders read it without mutating user config files.
+ * Clearing routing does not change availability: the runtime sets both explicitly.
  */
 export function setActiveAIGatewayRouting(
   routing: HarnessGatewayRouting | undefined,
@@ -40,4 +47,14 @@ export function getActiveAIGatewayPiModelsPath(): string | undefined {
 
 export function getActiveAIGatewayOpencodeModels(): readonly OpencodeProviderModel[] {
   return active?.opencodeModels ?? [];
+}
+
+/** Publish whether the gateway process is ready and whether saved connections enable it. */
+export function setActiveAIGatewayAvailability(next: AIGatewayAvailability): void {
+  availability = { ready: next.ready, enabled: next.enabled };
+}
+
+/** Read the current gateway readiness and enabled state. */
+export function getActiveAIGatewayAvailability(): AIGatewayAvailability {
+  return { ready: availability.ready, enabled: availability.enabled };
 }

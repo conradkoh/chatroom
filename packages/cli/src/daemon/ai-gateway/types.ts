@@ -66,6 +66,7 @@ export interface GatewayAttemptView {
 
 export interface GatewaySnapshot {
   gateway: GatewayStatusView;
+  enabled: boolean;
   connections: ConnectionView[];
   statuses: ConnectionStatusView[];
   failoverEvents: FailoverEventView[];

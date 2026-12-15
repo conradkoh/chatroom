@@ -323,23 +323,20 @@ describe('startDaemon', () => {
     );
   });
 
-  it('starts the AI gateway, activates routing, passes it to local web, and stops it before local web', async () => {
+  it('starts the AI gateway, leaves activation to the runtime, passes it to local web, and stops it before local web', async () => {
     await startDaemon();
 
     expect(createAIGateway).toHaveBeenCalledWith({ machineId: 'machine-1' });
     expect(aiGatewayStart).toHaveBeenCalledOnce();
-    expect(setActiveAIGatewayRouting).toHaveBeenCalledWith(
-      { baseUrl: 'http://127.0.0.1:49999' },
-      '/tmp/machine-1/ai-gateway/pi-models.json',
-      [
-        {
-          id: 'deepseek-v4.1-flash',
-          modelID: 'deepseek-v4.1-flash',
-          providerID: 'opencode-go',
-          name: 'DeepSeek V4.1 Flash',
-        },
-      ]
-    );
+    // The runtime is the sole publisher of active routing and availability.
+    expect(aiGatewayGetRouting).not.toHaveBeenCalled();
+    expect(aiGatewayGetPiModelsPath).not.toHaveBeenCalled();
+    expect(aiGatewayGetOpencodeModels).not.toHaveBeenCalled();
+    expect(
+      setActiveAIGatewayRouting.mock.calls.some(
+        (call) => typeof call[0] === 'object' && call[0] !== null
+      )
+    ).toBe(false);
     expect(startLocalWebServer).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({

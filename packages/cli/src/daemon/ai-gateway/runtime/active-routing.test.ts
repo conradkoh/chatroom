@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  getActiveAIGatewayAvailability,
   getActiveAIGatewayOpencodeModels,
   getActiveAIGatewayPiModelsPath,
   getActiveAIGatewayRouting,
+  setActiveAIGatewayAvailability,
   setActiveAIGatewayRouting,
 } from './active-routing.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
@@ -17,6 +19,7 @@ const MODEL: OpencodeProviderModel = {
 
 afterEach(() => {
   setActiveAIGatewayRouting(undefined);
+  setActiveAIGatewayAvailability({ ready: false, enabled: false });
 });
 
 describe('active AI Gateway routing', () => {
@@ -39,5 +42,26 @@ describe('active AI Gateway routing', () => {
     expect(getActiveAIGatewayRouting()).toBeUndefined();
     expect(getActiveAIGatewayPiModelsPath()).toBeUndefined();
     expect(getActiveAIGatewayOpencodeModels()).toEqual([]);
+  });
+
+  it('defaults availability to not ready and disabled', () => {
+    expect(getActiveAIGatewayAvailability()).toEqual({ ready: false, enabled: false });
+  });
+
+  it('stores availability as a defensive copy and keeps it when routing clears', () => {
+    setActiveAIGatewayAvailability({ ready: true, enabled: false });
+    expect(getActiveAIGatewayRouting()).toBeUndefined();
+    expect(getActiveAIGatewayAvailability()).toEqual({ ready: true, enabled: false });
+
+    setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' });
+    setActiveAIGatewayAvailability({ ready: true, enabled: true });
+    const returned = getActiveAIGatewayAvailability();
+    returned.ready = false;
+    returned.enabled = false;
+    expect(getActiveAIGatewayAvailability()).toEqual({ ready: true, enabled: true });
+
+    setActiveAIGatewayRouting(undefined);
+    expect(getActiveAIGatewayRouting()).toBeUndefined();
+    expect(getActiveAIGatewayAvailability()).toEqual({ ready: true, enabled: true });
   });
 });

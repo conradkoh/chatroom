@@ -24,7 +24,9 @@ import {
 import { PiSdkStreamAdapter, type PiSessionEvent } from './pi-sdk-stream-adapter.js';
 import {
   assertGatewayModelSelection,
+  getActiveAIGatewayRouting,
   getActivePiModelRuntimeOptions,
+  GATEWAY_PROVIDER_ID,
 } from '../../../../../ai-gateway/index.js';
 import {
   createHarnessActivityEmitter,
@@ -226,10 +228,11 @@ export class PiSdkAgentService extends BaseCLIAgentService {
 
   async listModels(): Promise<string[]> {
     try {
+      const gatewayActive = getActiveAIGatewayRouting() !== undefined;
       const modelRuntime = await createModelRuntime();
-      return (await modelRuntime.getAvailable()).flatMap((entry) =>
-        expandPiModelVariantIds(`${entry.provider}/${entry.id}`, entry)
-      );
+      return (await modelRuntime.getAvailable())
+        .filter((entry) => gatewayActive || entry.provider !== GATEWAY_PROVIDER_ID)
+        .flatMap((entry) => expandPiModelVariantIds(`${entry.provider}/${entry.id}`, entry));
     } catch (err) {
       console.warn(`[pi-sdk] listModels failed:`, err instanceof Error ? err.message : err);
       return [];

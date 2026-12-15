@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { getActiveAIGatewayRouting, setActiveAIGatewayRouting } from './active-routing.js';
+import {
+  getActiveAIGatewayRouting,
+  setActiveAIGatewayAvailability,
+  setActiveAIGatewayRouting,
+} from './active-routing.js';
 import { groupOpencodeGoModels, toPrecedenceModelId } from './model-catalog.js';
 import type { ModelGroup } from './model-catalog.js';
 import { createAIGatewayProxyServer } from './proxy.js';
@@ -142,8 +146,12 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     return { ...status };
   }
 
+  function isEnabled(): boolean {
+    return store.getSnapshot().connections.length > 0;
+  }
+
   function getRouting(): HarnessGatewayRouting | undefined {
-    if (status.state !== 'ready' || !proxyHandle) return undefined;
+    if (status.state !== 'ready' || !proxyHandle || !isEnabled()) return undefined;
     return { baseUrl: `http://127.0.0.1:${proxyHandle.port}` };
   }
 
@@ -154,6 +162,25 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     if (getActiveAIGatewayRouting()?.baseUrl === clearedBaseUrl) {
       setActiveAIGatewayRouting(undefined);
     }
+  }
+
+  function syncActivation(): void {
+    if (status.state !== 'ready' || !proxyHandle) {
+      clearActiveRoutingIfOwned();
+      setActiveAIGatewayAvailability({ ready: false, enabled: false });
+      return;
+    }
+    if (!isEnabled()) {
+      clearActiveRoutingIfOwned();
+      setActiveAIGatewayAvailability({ ready: true, enabled: false });
+      return;
+    }
+    const routing: HarnessGatewayRouting = {
+      baseUrl: `http://127.0.0.1:${proxyHandle.port}`,
+    };
+    activeRouting = routing;
+    setActiveAIGatewayRouting(routing, piModelsPath, opencodeModels);
+    setActiveAIGatewayAvailability({ ready: true, enabled: true });
   }
 
   async function start(): Promise<void> {
@@ -191,14 +218,15 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
           gatewayModels,
         });
         proxyHandle = pendingProxy;
-        activeRouting = routing;
         setStatus({ state: 'ready', port: pendingProxy.port });
+        syncActivation();
       } catch (error) {
         if (pendingProxy) {
           await pendingProxy.stop().catch(() => undefined);
         }
         const message = sanitizeStartError(error);
-        activeRouting = undefined;
+        clearActiveRoutingIfOwned();
+        setActiveAIGatewayAvailability({ ready: false, enabled: false });
         proxyHandle = undefined;
         log(`[ai-gateway] start failed: ${message}`);
         setStatus({ state: 'error', message });
@@ -224,6 +252,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       }
       state.reset();
       clearActiveRoutingIfOwned();
+      setActiveAIGatewayAvailability({ ready: false, enabled: false });
       setStatus({ state: 'stopped' });
     })();
     try {
@@ -240,6 +269,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     const statuses = connections.map((view) => state.getStatus(view.id, now));
     return {
       gateway: getStatus(),
+      enabled: isEnabled(),
       connections,
       statuses,
       failoverEvents: state.listFailoverEvents(),
@@ -285,6 +315,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
 
   async function mutateAndEmit(fn: (draft: StoredConfig) => void): Promise<StoredConfig> {
     const result = await store.mutate(fn);
+    syncActivation();
     emit({ name: 'aiGateway.configChanged', data: {} });
     return result;
   }

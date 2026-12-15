@@ -7,7 +7,9 @@ import type { AgentSession, ModelRuntime } from '@earendil-works/pi-coding-agent
 import { PiSdkSession } from './pi-session.js';
 import {
   assertGatewayModelSelection,
+  getActiveAIGatewayRouting,
   getActivePiModelRuntimeOptions,
+  GATEWAY_PROVIDER_ID,
 } from '../../../../../ai-gateway/index.js';
 import type {
   BoundHarness,
@@ -66,6 +68,14 @@ function resolveRequiredModel(modelRuntime: ModelRuntime, model: string) {
   return resolved;
 }
 
+function filterVisiblePiModels<T extends { provider: string }>(
+  entries: readonly T[],
+  gatewayActive: boolean
+): readonly T[] {
+  if (gatewayActive) return entries;
+  return entries.filter((entry) => entry.provider !== GATEWAY_PROVIDER_ID);
+}
+
 export class PiSdkHarness implements BoundHarness {
   readonly type = 'pi-sdk' as const;
   readonly displayName = 'Pi (SDK)';
@@ -81,7 +91,9 @@ export class PiSdkHarness implements BoundHarness {
   }
 
   async models(): Promise<readonly ModelInfo[]> {
-    return (await this.modelRuntime.getAvailable()).flatMap((entry) => {
+    const gatewayActive = getActiveAIGatewayRouting() !== undefined;
+    const entries = filterVisiblePiModels(await this.modelRuntime.getAvailable(), gatewayActive);
+    return entries.flatMap((entry) => {
       const baseId = `${entry.provider}/${entry.id}`;
       return expandPiModelVariantIds(baseId, entry).map((id) => ({
         id,
@@ -96,9 +108,11 @@ export class PiSdkHarness implements BoundHarness {
   }
 
   async listProviders(): Promise<readonly PublishedProvider[]> {
+    const gatewayActive = getActiveAIGatewayRouting() !== undefined;
+    const available = filterVisiblePiModels(await this.modelRuntime.getAvailable(), gatewayActive);
     const byProvider = new Map<string, { modelID: string; name: string }[]>();
 
-    for (const entry of await this.modelRuntime.getAvailable()) {
+    for (const entry of available) {
       const models = byProvider.get(entry.provider) ?? [];
       for (const modelID of expandPiModelVariantIds(entry.id, entry)) {
         models.push({ modelID, name: modelID });

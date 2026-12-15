@@ -34,6 +34,8 @@ import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spaw
 import {
   applyActiveOpencodeGatewayEnv,
   assertGatewayModelSelection,
+  getActiveAIGatewayRouting,
+  GATEWAY_PROVIDER_ID,
 } from '../../../../../ai-gateway/index.js';
 import type {
   BoundHarness,
@@ -131,9 +133,11 @@ export class OpencodeSdkHarness implements BoundHarness {
   async models(): Promise<readonly ModelInfo[]> {
     const result = await this.client.model.list({ location: { directory: this.cwd } });
     const models = result.data ?? [];
+    const gatewayActive = getActiveAIGatewayRouting() !== undefined;
 
     return models
       .filter((model) => model.enabled !== false)
+      .filter((model) => gatewayActive || model.providerID !== GATEWAY_PROVIDER_ID)
       .map((model) => ({
         id: `${model.providerID}/${model.modelID}`,
         name: model.name,
@@ -162,8 +166,14 @@ export class OpencodeSdkHarness implements BoundHarness {
       this.client.provider.list({ location: { directory: this.cwd } }),
       this.client.model.list({ location: { directory: this.cwd } }),
     ]);
-    const providers = providersResult.data ?? [];
-    const modelsByProvider = groupModelsByProvider(modelsResult.data ?? []);
+    const gatewayActive = getActiveAIGatewayRouting() !== undefined;
+    const providers = (providersResult.data ?? []).filter(
+      (provider) => gatewayActive || provider.id !== GATEWAY_PROVIDER_ID
+    );
+    const models = (modelsResult.data ?? []).filter(
+      (model) => gatewayActive || model.providerID !== GATEWAY_PROVIDER_ID
+    );
+    const modelsByProvider = groupModelsByProvider(models);
 
     return providers
       .map((provider) => ({
