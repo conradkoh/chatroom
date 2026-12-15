@@ -539,6 +539,24 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const applyInboxEvent = (
     event: WorkspaceTaskInboxEvent
   ): TaskStateApplicationResult | 'handled' => {
+    // A staged snapshot may only be served while it matches the authoritative
+    // inbox revision; a status or updatedAt change proves it stale.
+    const stagedSnapshot = snapshots.peek({
+      chatroomId: event.chatroomId,
+      role: event.role,
+      taskId: event.taskId,
+    });
+    if (
+      stagedSnapshot !== undefined &&
+      (stagedSnapshot.task.status !== event.task.status ||
+        stagedSnapshot.task.updatedAt !== event.task.updatedAt)
+    ) {
+      snapshots.evict({
+        chatroomId: event.chatroomId,
+        role: event.role,
+        taskId: event.taskId,
+      });
+    }
     if (
       event.eventType === WorkspaceTaskInboxEventType.TaskDeleted ||
       event.task.status === 'completed'
@@ -938,8 +956,13 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       return { released, skipped };
     },
     releaseTaskAfterTurnFailure: (args) => releaseTask(args),
-    loadAssignedTaskForAction: ({ chatroomId, role, taskId }) =>
-      stagedReader.loadAssignedTaskForAction({ chatroomId, role, taskId }),
+    loadAssignedTaskForAction: ({ chatroomId, role, taskId, expectedRevision }) =>
+      stagedReader.loadAssignedTaskForAction({
+        chatroomId,
+        role,
+        taskId,
+        ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+      }),
     handleAgentTurnProgress: async ({ chatroomId, role, taskId }) => {
       const task = taskInboxState.getForRole(chatroomId, role, taskId);
       if (!task) return;

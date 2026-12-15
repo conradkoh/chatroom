@@ -74,6 +74,12 @@ export function createInMemoryTaskDeliverySnapshotStore(
       hits += 1;
       return snapshot;
     },
+    peek(args) {
+      const snapshot = entries.get(snapshotKey(args));
+      if (snapshot === undefined) return undefined;
+      if (now() - snapshot.stagedAt >= ttlMs) return undefined;
+      return snapshot;
+    },
     evict(args) {
       removeEntry(snapshotKey(args));
     },

@@ -13,6 +13,8 @@ import {
   createAgentLifecycleOutboxRegistry,
   agentLifecycleKey,
 } from '../../../infrastructure/outbox/agent-lifecycle-outbox.js';
+import { createStagedTaskDeliveryReader } from '../../task-service/infrastructure/adapters/staged-task-delivery-reader.js';
+import { createInMemoryTaskDeliverySnapshotStore } from '../../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { getRoleDeliveryState } from '../../task-service/service/native-delivery/role-delivery-state.js';
 import { NativeTaskDeliveryQueue } from '../../task-service/service/native-task-delivery-queue.js';
 import { createAgentTaskStateService } from '../index.js';
@@ -1974,6 +1976,142 @@ describe('AgentWorkManager', () => {
       taskId: 'task-stale-event',
     });
     expect(requestReconcile).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
+  test('evicts a stale staged snapshot on inbox revision mismatch and never reaches slot acquisition', async () => {
+    const now = Date.now();
+    const task = pendingTask('task-stale-snapshot');
+    const key = { chatroomId: 'room-1', role: 'builder', taskId: task.taskId };
+    const snapshots = createInMemoryTaskDeliverySnapshotStore({ now: () => now });
+    snapshots.put({
+      ...key,
+      snapshot: {
+        task: { ...task, taskContent: 'stale content' },
+        prompt: { fullCliOutput: 'STALE PROMPT' },
+        stagedAt: now,
+      },
+    });
+    const convexLoad = vi.fn(async () => null);
+    const reader = createStagedTaskDeliveryReader({
+      gateway: {
+        loadAssignedTaskForAction: convexLoad,
+        loadDeliveryPrompt: vi.fn(),
+      },
+      snapshots,
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+    });
+    const loadAssignedTaskForAction = vi.fn((args: never) =>
+      reader.loadAssignedTaskForAction(args)
+    );
+    const forgetStaleTask = vi.fn();
+    const acquireNativeDeliverySlot = vi.fn();
+    const inbox = new TaskInboxState();
+    inbox.upsert([task]);
+    const service = createService({
+      taskInboxState: inbox,
+      initialTasks: [task],
+      getSlot: () => ({ state: 'running', pid: 42 }),
+      loadAssignedTaskForAction: loadAssignedTaskForAction as never,
+      forgetStaleTask,
+      acquireNativeDeliverySlot,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile');
+
+    const confirmation = await service.handleTaskServiceNotification({
+      kind: 'inbox-event',
+      event: {
+        eventId: 'event-stale-snapshot',
+        eventType: 'task_updated',
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: task.taskId,
+        status: 'pending',
+        createdAt: 1,
+        task: {
+          taskId: task.taskId,
+          chatroomId: 'room-1',
+          status: 'pending',
+          assignedTo: 'builder',
+          createdAt: 1,
+          updatedAt: 99,
+        },
+      } as never,
+    });
+
+    expect(confirmation).toEqual({ handledEventIds: ['event-stale-snapshot'] });
+    expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
+      ...key,
+      expectedRevision: { status: 'pending', updatedAt: 99 },
+    });
+    expect(convexLoad).toHaveBeenCalledTimes(1);
+    expect(convexLoad).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      taskId: task.taskId,
+      role: 'builder',
+    });
+    expect(forgetStaleTask).toHaveBeenCalledWith(key);
+    expect(requestReconcile).not.toHaveBeenCalled();
+    expect(acquireNativeDeliverySlot).not.toHaveBeenCalled();
+    expect(snapshots.stats()).toMatchObject({ evictions: 1, size: 0 });
+    expect(snapshots.peek(key)).toBeUndefined();
+    service.dispose();
+  });
+
+  test('evicts a stale staged snapshot on periodic revision mismatch and never wakes an agent', async () => {
+    const now = Date.now();
+    const task = pendingTask('task-stale-periodic-snapshot');
+    const key = { chatroomId: 'room-1', role: 'builder', taskId: task.taskId };
+    const snapshots = createInMemoryTaskDeliverySnapshotStore({ now: () => now });
+    snapshots.put({
+      ...key,
+      snapshot: {
+        task: { ...task, taskContent: 'stale content' },
+        prompt: { fullCliOutput: 'STALE PROMPT' },
+        stagedAt: now,
+      },
+    });
+    const convexLoad = vi.fn(async () => null);
+    const reader = createStagedTaskDeliveryReader({
+      gateway: {
+        loadAssignedTaskForAction: convexLoad,
+        loadDeliveryPrompt: vi.fn(),
+      },
+      snapshots,
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+    });
+    const loadAssignedTaskForAction = vi.fn((args: never) =>
+      reader.loadAssignedTaskForAction(args)
+    );
+    const forgetStaleTask = vi.fn();
+    const acquireNativeDeliverySlot = vi.fn();
+    const service = createService({
+      initialTasks: [task],
+      getSlot: () => ({ state: 'running', pid: 42 }),
+      loadAssignedTaskForAction: loadAssignedTaskForAction as never,
+      forgetStaleTask,
+      acquireNativeDeliverySlot,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile');
+
+    await service.handleTaskServiceNotification({
+      kind: 'periodic-reconcile',
+      task: { ...task, updatedAt: 99 } as never,
+    });
+
+    expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
+      ...key,
+      expectedRevision: { status: 'pending', updatedAt: 99 },
+    });
+    expect(convexLoad).toHaveBeenCalledTimes(1);
+    expect(forgetStaleTask).toHaveBeenCalledWith(key);
+    expect(requestReconcile).not.toHaveBeenCalled();
+    expect(acquireNativeDeliverySlot).not.toHaveBeenCalled();
+    expect(snapshots.stats()).toMatchObject({ evictions: 1, size: 0 });
+    expect(snapshots.peek(key)).toBeUndefined();
     service.dispose();
   });
 

@@ -178,6 +178,14 @@ const turnFailureReleaseKey = ({ chatroomId, role, taskId }: TurnFailureReleaseK
 const sessionKeyFor = (pid: number, harnessSessionId: string | undefined): string =>
   `${pid}:${harnessSessionId ?? 'none'}`;
 
+/** Extracts the authoritative task revision when the notification carries it. */
+function toExpectedRevision(
+  task: { status?: unknown; updatedAt?: unknown } | undefined
+): { status: string; updatedAt: number } | undefined {
+  if (typeof task?.status !== 'string' || typeof task?.updatedAt !== 'number') return undefined;
+  return { status: task.status, updatedAt: task.updatedAt };
+}
+
 /**
  * Per-daemon native delivery application service.
  *
@@ -1232,7 +1240,11 @@ export class AgentWorkManager {
         role: notification.task.agentConfig.role,
         taskId: notification.task.taskId,
       };
-      const currentTask = await this.deliveryTaskService.loadAssignedTaskForAction(taskLookup);
+      const expectedRevision = toExpectedRevision(notification.task);
+      const currentTask = await this.deliveryTaskService.loadAssignedTaskForAction({
+        ...taskLookup,
+        ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+      });
       if (!currentTask) {
         this.deliveryTaskService.forgetStaleTask(taskLookup);
         console.warn(
@@ -1305,7 +1317,11 @@ export class AgentWorkManager {
       role: notification.event.role,
       taskId: notification.event.taskId,
     };
-    const authoritativeTask = await this.deliveryTaskService.loadAssignedTaskForAction(taskLookup);
+    const expectedRevision = toExpectedRevision(notification.event.task);
+    const authoritativeTask = await this.deliveryTaskService.loadAssignedTaskForAction({
+      ...taskLookup,
+      ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+    });
     if (!authoritativeTask) {
       this.deliveryTaskService.forgetStaleTask(taskLookup);
       console.warn(

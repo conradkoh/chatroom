@@ -1744,6 +1744,57 @@ describe('TaskService delivery snapshot eviction', () => {
     service.stopTaskInbox();
   });
 
+  test('a pending inbox update with a newer revision evicts the task snapshot', async () => {
+    const snapshots = createInMemoryTaskDeliverySnapshotStore();
+    const key = { chatroomId: 'room-1', role: 'builder', taskId: 'task-revised' };
+    snapshots.put({ ...key, snapshot: snapshotFor('task-revised') });
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      snapshots,
+      backend: {
+        mutation: vi.fn().mockResolvedValue({ processed: true, cleared: true }),
+        query: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              _id: 'event-revised',
+              machineId: 'machine-1',
+              chatroomId: 'room-1',
+              taskId: 'task-revised',
+              role: 'builder',
+              assignee: { type: 'permanent' },
+              eventType: WorkspaceTaskInboxEventType.TaskUpdated,
+              status: WorkspaceTaskInboxEventStatus.Pending,
+              createdAt: 1_000,
+              task: {
+                taskId: 'task-revised',
+                chatroomId: 'room-1',
+                status: 'pending',
+                assignedTo: 'builder',
+                createdAt: 1,
+                updatedAt: 5_000,
+              },
+            },
+          ]),
+      },
+    } as never);
+
+    await service.startTaskInbox();
+
+    expect(snapshots.peek(key)).toBeUndefined();
+    expect(service.debugState('room-1').deliverySnapshots).toMatchObject({
+      evictions: 1,
+      size: 0,
+    });
+    service.stopTaskInbox();
+  });
+
   test('a completed task inbox update evicts the task snapshot', async () => {
     const snapshots = createInMemoryTaskDeliverySnapshotStore();
     const key = { chatroomId: 'room-1', role: 'builder', taskId: 'task-completed' };

@@ -34,6 +34,12 @@ export interface TaskDeliverySnapshotStore {
    * one delivery both hit the same entry; eviction and the TTL end its life.
    */
   get(args: { chatroomId: string; role: string; taskId: string }): TaskDeliverySnapshot | undefined;
+  /** Reads a live snapshot without changing hit/miss stats or recency. */
+  peek(args: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+  }): TaskDeliverySnapshot | undefined;
   evict(args: { chatroomId: string; role: string; taskId: string }): void;
   stats(): TaskDeliverySnapshotStats;
 }

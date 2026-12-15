@@ -37,6 +37,24 @@ describe('createInMemoryTaskDeliverySnapshotStore', () => {
     expect(store.stats()).toEqual({ hits: 2, misses: 0, evictions: 0, size: 1 });
   });
 
+  test('peeks a live entry without changing stats or recency', () => {
+    const now = 1_000;
+    const store = createInMemoryTaskDeliverySnapshotStore({ maxEntries: 2, now: () => now });
+    const first = snapshot('task-1', now);
+    store.put({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1', snapshot: first });
+    store.put({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-2',
+      snapshot: snapshot('task-2', now),
+    });
+
+    expect(store.peek({ chatroomId: 'room-1', role: ' Builder ', taskId: 'task-1' })).toBe(first);
+    expect(store.stats()).toEqual({ hits: 0, misses: 0, evictions: 0, size: 2 });
+    expect(store.peek({ chatroomId: 'room-1', role: 'builder', taskId: 'task-3' })).toBeUndefined();
+    expect(store.stats()).toEqual({ hits: 0, misses: 0, evictions: 0, size: 2 });
+  });
+
   test('normalizes the role in keys and keeps chatroom/task keys separate', () => {
     const now = 1_000;
     const store = createInMemoryTaskDeliverySnapshotStore({ now: () => now });

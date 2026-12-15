@@ -4,7 +4,10 @@ import type {
   NativeDeliveryPromptSource,
   NativeTaskDeliveryGateway,
 } from '../../service/ports/native-task-delivery.js';
-import type { TaskDeliveryOperations } from '../../service/ports/task-delivery-operations.js';
+import type {
+  TaskDeliveryExpectedRevision,
+  TaskDeliveryOperations,
+} from '../../service/ports/task-delivery-operations.js';
 import type {
   TaskDeliverySnapshot,
   TaskDeliverySnapshotStats,
@@ -60,21 +63,42 @@ export function createStagedTaskDeliveryReader(deps: {
     return true;
   };
 
+  const matchesRevision = (
+    snapshot: TaskDeliverySnapshot,
+    expectedRevision: TaskDeliveryExpectedRevision | undefined
+  ): boolean => {
+    if (expectedRevision === undefined) return true;
+    return (
+      snapshot.task.status === expectedRevision.status &&
+      snapshot.task.updatedAt === expectedRevision.updatedAt
+    );
+  };
+
   const readSnapshot = (expected: {
     chatroomId: string;
     role: string;
     taskId: string;
+    expectedRevision?: TaskDeliveryExpectedRevision | undefined;
   }): TaskDeliverySnapshot | undefined => {
     const snapshot = deps.snapshots.get(expected);
     if (!snapshot) return undefined;
-    if (isUsableSnapshot(snapshot, expected)) return snapshot;
-    deps.snapshots.evict(expected);
+    if (
+      isUsableSnapshot(snapshot, expected) &&
+      matchesRevision(snapshot, expected.expectedRevision)
+    ) {
+      return snapshot;
+    }
+    deps.snapshots.evict({
+      chatroomId: expected.chatroomId,
+      role: expected.role,
+      taskId: expected.taskId,
+    });
     return undefined;
   };
 
   return {
-    async loadAssignedTaskForAction({ chatroomId, role, taskId }) {
-      const snapshot = readSnapshot({ chatroomId, role, taskId });
+    async loadAssignedTaskForAction({ chatroomId, role, taskId, expectedRevision }) {
+      const snapshot = readSnapshot({ chatroomId, role, taskId, expectedRevision });
       if (snapshot) return snapshot.task;
       const task = await deps.gateway.loadAssignedTaskForAction({
         sessionId: deps.sessionId,
