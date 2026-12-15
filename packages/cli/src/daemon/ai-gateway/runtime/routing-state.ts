@@ -1,13 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import type {
-  ConnectionStatusView,
-  ConnectionView,
-  FailoverEventView,
-  FailureKind,
-  StoredConfig,
-  StoredConnection,
-} from '../types.js';
+import type { StoredConfig, StoredConnection } from '../config/schema.js';
+import type { ConnectionStatusView, FailoverEventView, FailureKind } from '../types.js';
 
 interface FailureRecord {
   kind: FailureKind;
@@ -16,7 +10,31 @@ interface FailureRecord {
   cooldownUntilMs?: number;
 }
 
+export interface RoutingCandidates {
+  pinned?: string;
+  eligible: StoredConnection[];
+  cooling: StoredConnection[];
+}
+
 const MAX_FAILOVER_EVENTS = 100;
+const MAX_SESSION_PINS_PER_MODEL = 1000;
+
+const CONNECTION_STATUS_FIELDS = [
+  'connectionId',
+  'health',
+  'lastFailureKind',
+  'lastFailureReason',
+  'lastFailureAt',
+  'cooldownUntil',
+] as const;
+
+/** Compare two connection status views field by field. */
+export function connectionStatusEquals(
+  before: ConnectionStatusView,
+  after: ConnectionStatusView
+): boolean {
+  return CONNECTION_STATUS_FIELDS.every((field) => before[field] === after[field]);
+}
 
 /**
  * Volatile routing state for one daemon run: session pins, connection health,
@@ -45,7 +63,16 @@ export class AiGatewayRoutingState {
       bySession = new Map();
       this.pins.set(model, bySession);
     }
+    // Refresh insertion order so the cap evicts the least recently used session.
+    bySession.delete(sessionKey);
     bySession.set(sessionKey, connectionId);
+    this.evictOldestPin(bySession);
+  }
+
+  private evictOldestPin(bySession: Map<string, string>): void {
+    if (bySession.size <= MAX_SESSION_PINS_PER_MODEL) return;
+    const oldest = bySession.keys().next().value;
+    if (oldest !== undefined) bySession.delete(oldest);
   }
 
   invalidateConnection(connectionId: string): void {
@@ -75,7 +102,7 @@ export class AiGatewayRoutingState {
     this.invalidateConnection(connectionId);
   }
 
-  getStatus(connectionId: string, now: number, _view: ConnectionView): ConnectionStatusView {
+  getStatus(connectionId: string, now: number): ConnectionStatusView {
     const failure = this.failures.get(connectionId);
     if (!failure) return { connectionId, health: 'ready' };
 
@@ -133,12 +160,17 @@ export class AiGatewayRoutingState {
     return this.failoverEvents.map((event) => ({ ...event }));
   }
 
+  private isCooling(connectionId: string, now: number): boolean {
+    const failure = this.failures.get(connectionId);
+    return failure?.cooldownUntilMs !== undefined && failure.cooldownUntilMs > now;
+  }
+
   getCandidates(
     model: string,
     sessionKey: string | undefined,
     config: StoredConfig,
     now: number
-  ): { pinned?: string; eligible: StoredConnection[]; cooling: StoredConnection[] } {
+  ): RoutingCandidates {
     const byId = new Map(config.connections.map((connection) => [connection.id, connection]));
     const seen = new Set<string>();
     const enabled: StoredConnection[] = [];
@@ -161,8 +193,7 @@ export class AiGatewayRoutingState {
     const eligible: StoredConnection[] = [];
     const cooling: StoredConnection[] = [];
     for (const connection of ordered) {
-      const failure = this.failures.get(connection.id);
-      if (failure?.cooldownUntilMs !== undefined && failure.cooldownUntilMs > now) {
+      if (this.isCooling(connection.id, now)) {
         cooling.push(connection);
       } else {
         eligible.push(connection);

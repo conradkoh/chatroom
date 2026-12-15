@@ -3,7 +3,8 @@ import * as fs from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { maskApiKey, storedConfigSchema } from './schema.js';
-import type { ConnectionView, StoredConfig, StoredConnection } from '../types.js';
+import type { StoredConfig, StoredConnection } from './schema.js';
+import type { ConnectionView } from '../types.js';
 
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;

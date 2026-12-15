@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AiGatewayConfigStore, removeConnectionFromDraft } from './file-store.js';
 import { assertValidLabel, maskApiKey } from './schema.js';
-import type { StoredConnection } from '../types.js';
+import type { StoredConnection } from './schema.js';
 
 let home: string;
 let configPath: string;
@@ -77,9 +77,11 @@ describe('AiGatewayConfigStore', () => {
     await store.load();
     await Promise.all([
       store.mutate((draft) => {
+        draft.connections.push(connection('c1', 'A', 'key-aaaa1111'));
         draft.precedence['model-a'] = ['c1'];
       }),
       store.mutate((draft) => {
+        draft.connections.push(connection('c2', 'B', 'key-bbbb2222'));
         draft.precedence['model-b'] = ['c2'];
       }),
     ]);
@@ -87,13 +89,15 @@ describe('AiGatewayConfigStore', () => {
 
     const snapshot = store.getSnapshot();
     snapshot.connections.push(connection('mutated', 'Mutated', 'key-mutated'));
-    expect(store.getSnapshot().connections).toHaveLength(0);
+    expect(store.getSnapshot().connections).toHaveLength(2);
+    expect(store.getSnapshot().connections.map((entry) => entry.id)).toEqual(['c1', 'c2']);
   });
 
   it('leaves the file and snapshot unchanged when a mutation throws', async () => {
     const store = new AiGatewayConfigStore(configPath);
     await store.load();
     await store.mutate((draft) => {
+      draft.connections.push(connection('c1', 'A', 'key-aaaa1111'));
       draft.precedence['model-a'] = ['c1'];
     });
     await expect(
@@ -127,6 +131,55 @@ describe('AiGatewayConfigStore', () => {
     }
     expect(error?.message).toContain('AI Gateway config file is invalid');
     expect(error?.message).not.toContain('sk-secret');
+  });
+
+  it('rejects stored configs with duplicate IDs, duplicate labels, or dangling precedence', async () => {
+    await fs.mkdir(join(home, '.chatroom', 'daemon', 'machine-1', 'ai-gateway'), {
+      recursive: true,
+    });
+    const base = {
+      id: 'c1',
+      label: 'Primary',
+      apiKey: 'sk-secret-config-key',
+      enabled: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const cases = [
+      {
+        version: 1,
+        connections: [base, { ...base, label: 'Other' }],
+        precedence: {},
+      },
+      {
+        version: 1,
+        connections: [base, { ...base, id: 'c2', label: ' primary ' }],
+        precedence: {},
+      },
+      {
+        version: 1,
+        connections: [base],
+        precedence: { 'deepseek-v4.1-flash': ['missing'] },
+      },
+      {
+        version: 1,
+        connections: [base],
+        precedence: { 'deepseek-v4.1-flash': ['c1', 'c1'] },
+      },
+      {
+        version: 1,
+        connections: [{ ...base, label: '   ', apiKey: '   ' }],
+        precedence: {},
+      },
+    ];
+    for (const config of cases) {
+      await fs.writeFile(configPath, JSON.stringify(config));
+      const store = new AiGatewayConfigStore(configPath);
+      await expect(store.load(), JSON.stringify(config.precedence)).rejects.toThrow(
+        'AI Gateway config file is invalid'
+      );
+      await expect(store.load()).rejects.not.toThrow('sk-secret-config-key');
+    }
   });
 
   it('masks keys and returns masked connection views', () => {

@@ -3,35 +3,45 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { decodeModelVariant } from '@workspace/backend/src/domain/entities/harness/model-variant.js';
-
 import { getActiveAiGatewayRouting, setActiveAiGatewayRouting } from './active-routing.js';
+import { groupOpencodeGoCatalog } from './model-catalog.js';
+import type { ModelGroup } from './model-catalog.js';
 import { createAiGatewayProxyServer } from './proxy.js';
 import type { ProxyServerHandle } from './proxy.js';
-import { AiGatewayRoutingState } from './routing-state.js';
+import { AiGatewayRoutingState, connectionStatusEquals } from './routing-state.js';
 import { NodeHttpUpstream } from './upstream.js';
 import type { CLIAgentServiceDeps } from '../../infrastructure/local/harness/services/base-cli-agent-service.js';
 import { fetchOpencodeProviderModelCatalog } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import { AiGatewayConfigStore, removeConnectionFromDraft } from '../config/file-store.js';
 import { aiGatewayConfigPath, aiGatewayPiModelsPath, aiGatewayTokenPath } from '../config/paths.js';
+import { resolveAiGatewayPort } from '../config/port.js';
 import {
   assertValidApiKey,
   assertValidLabel,
   assertValidPrecedenceConnections,
 } from '../config/schema.js';
+import type {
+  ConnectionCreateInput,
+  ConnectionDeleteInput,
+  ConnectionRenameInput,
+  ConnectionReplaceKeyInput,
+  ConnectionSetEnabledInput,
+  PrecedenceSetInput,
+  StoredConfig,
+  StoredConnection,
+} from '../config/schema.js';
 import { rotateAiGatewayToken } from '../config/token.js';
+import { AiGatewayError } from '../errors.js';
 import { writePiGatewayModels } from '../harness/pi-routing.js';
-import { AiGatewayError } from '../types.js';
 import type {
   AiGatewayPushEvent,
-  ConnectionStatusView,
   ConnectionView,
+  DeleteConnectionResult,
   GatewaySnapshot,
   GatewayStatusView,
   HarnessGatewayRouting,
-  ModelRoutingView,
-  StoredConfig,
-  StoredConnection,
+  ModelListResult,
+  PrecedenceSetResult,
 } from '../types.js';
 
 export interface CreateAiGatewayOptions {
@@ -52,25 +62,17 @@ export interface AiGatewayRuntime {
   getRouting(): HarnessGatewayRouting | undefined;
   getPiModelsPath(): string;
   getSnapshot(): GatewaySnapshot;
-  listModels(): Promise<{ models: ModelRoutingView[]; warning?: string }>;
-  createConnection(input: { label: string; apiKey: string }): Promise<ConnectionView>;
-  renameConnection(input: { id: string; label: string }): Promise<ConnectionView>;
-  replaceConnectionKey(input: { id: string; apiKey: string }): Promise<ConnectionView>;
-  setConnectionEnabled(input: { id: string; enabled: boolean }): Promise<ConnectionView>;
-  deleteConnection(input: { id: string }): Promise<{ deleted: true }>;
-  setPrecedence(input: {
-    model: string;
-    connectionIds: string[];
-  }): Promise<{ model: string; connectionIds: string[] }>;
+  listModels(): Promise<ModelListResult>;
+  createConnection(input: ConnectionCreateInput): Promise<ConnectionView>;
+  renameConnection(input: ConnectionRenameInput): Promise<ConnectionView>;
+  replaceConnectionKey(input: ConnectionReplaceKeyInput): Promise<ConnectionView>;
+  setConnectionEnabled(input: ConnectionSetEnabledInput): Promise<ConnectionView>;
+  deleteConnection(input: ConnectionDeleteInput): Promise<DeleteConnectionResult>;
+  setPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetResult>;
   subscribe(listener: (event: AiGatewayPushEvent) => void): () => void;
 }
 
 const DEFAULT_UPSTREAM_BASE_URL = 'https://opencode.ai/inference/go';
-
-interface ModelGroup {
-  model: string;
-  variants: string[];
-}
 
 interface CatalogResult {
   groups: ModelGroup[];
@@ -87,61 +89,16 @@ function sanitizeStartError(error: unknown, token?: string): string {
   return message;
 }
 
-function resolvePort(explicit: number | undefined): number {
-  let value: number;
-  if (explicit !== undefined) {
-    value = explicit;
-  } else {
-    const raw = process.env.CHATROOM_AI_GATEWAY_PORT?.trim();
-    if (!raw) return 0;
-    if (!/^\d+$/.test(raw)) {
-      throw new Error('Invalid CHATROOM_AI_GATEWAY_PORT value');
-    }
-    value = Number(raw);
-  }
-  if (!Number.isInteger(value) || value < 0 || value > 65535) {
-    throw new Error('Invalid AI Gateway port');
-  }
-  return value;
-}
-
-function groupOpencodeGoCatalog(catalog: string[]): ModelGroup[] {
-  const groups = new Map<string, ModelGroup>();
-  for (const entry of catalog) {
-    if (!entry.startsWith('opencode-go/')) continue;
-    const raw = entry.slice('opencode-go/'.length);
-    if (!raw) continue;
-    let model: string;
-    try {
-      model = decodeModelVariant(raw).model;
-    } catch {
-      const bracket = raw.indexOf('[');
-      model = bracket === -1 ? raw : raw.slice(0, bracket);
-    }
-    if (!model) continue;
-    let group = groups.get(model);
-    if (!group) {
-      group = { model, variants: [] };
-      groups.set(model, group);
-    }
-    if (!group.variants.includes(raw)) group.variants.push(raw);
-  }
-  return [...groups.values()];
+function gatewayStatusKey(status: GatewayStatusView): string {
+  if (status.state === 'ready') return `ready:${status.port}`;
+  if (status.state === 'error') return `error:${status.message}`;
+  return 'stopped';
 }
 
 const defaultCatalogDeps: Pick<CLIAgentServiceDeps, 'spawn' | 'kill'> = {
   spawn,
   kill: (pid, signal) => process.kill(pid, signal),
 };
-
-function connectionStatusForRuntime(
-  state: AiGatewayRoutingState,
-  connectionId: string,
-  now: number,
-  view: ConnectionView
-): ConnectionStatusView {
-  return state.getStatus(connectionId, now, view);
-}
 
 export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRuntime {
   const homeDir = options.homeDir ?? homedir();
@@ -173,7 +130,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
   }
 
   function setStatus(next: GatewayStatusView): void {
-    if (JSON.stringify(status) === JSON.stringify(next)) return;
+    if (gatewayStatusKey(status) === gatewayStatusKey(next)) return;
     status = next;
     emit({ name: 'aiGateway.gatewayStatus', data: next });
   }
@@ -204,7 +161,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
       try {
         await store.load();
         rotatedToken = await rotateAiGatewayToken(tokenPath);
-        const port = resolvePort(options.port);
+        const port = resolveAiGatewayPort(options.port);
         const upstream = new NodeHttpUpstream(options.upstreamBaseUrl ?? DEFAULT_UPSTREAM_BASE_URL);
         state.reset();
         pendingProxy = await createAiGatewayProxyServer({
@@ -274,9 +231,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     const config = store.getSnapshot();
     const now = Date.now();
     const connections = config.connections.map((connection) => store.toConnectionView(connection));
-    const statuses = connections.map((view) =>
-      connectionStatusForRuntime(state, view.id, now, view)
-    );
+    const statuses = connections.map((view) => state.getStatus(view.id, now));
     return {
       gateway: getStatus(),
       connections,
@@ -306,7 +261,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     return catalogPromise;
   }
 
-  async function listModels(): Promise<{ models: ModelRoutingView[]; warning?: string }> {
+  async function listModels(): Promise<ModelListResult> {
     const catalog = await loadCatalog();
     const config = store.getSnapshot();
     const models = catalog.groups.map((group) => ({
@@ -331,10 +286,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     return connection;
   }
 
-  async function createConnection(input: {
-    label: string;
-    apiKey: string;
-  }): Promise<ConnectionView> {
+  async function createConnection(input: ConnectionCreateInput): Promise<ConnectionView> {
     const id = randomUUID();
     const timestamp = new Date().toISOString();
     const snapshot = await mutateAndEmit((draft) => {
@@ -352,7 +304,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     return store.toConnectionView(requireConnection(snapshot, id));
   }
 
-  async function renameConnection(input: { id: string; label: string }): Promise<ConnectionView> {
+  async function renameConnection(input: ConnectionRenameInput): Promise<ConnectionView> {
     const snapshot = await mutateAndEmit((draft) => {
       const connection = requireConnection(draft, input.id);
       const label = assertValidLabel(input.label, draft.connections, connection.id);
@@ -362,17 +314,9 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     return store.toConnectionView(requireConnection(snapshot, input.id));
   }
 
-  async function replaceConnectionKey(input: {
-    id: string;
-    apiKey: string;
-  }): Promise<ConnectionView> {
+  async function replaceConnectionKey(input: ConnectionReplaceKeyInput): Promise<ConnectionView> {
     const existing = requireConnection(store.getSnapshot(), input.id);
-    const before = connectionStatusForRuntime(
-      state,
-      existing.id,
-      Date.now(),
-      store.toConnectionView(existing)
-    );
+    const before = state.getStatus(existing.id, Date.now());
     const snapshot = await mutateAndEmit((draft) => {
       const connection = requireConnection(draft, input.id);
       connection.apiKey = assertValidApiKey(input.apiKey);
@@ -381,17 +325,14 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     const updated = requireConnection(snapshot, input.id);
     const updatedView = store.toConnectionView(updated);
     state.clearConnectionFailure(updated.id);
-    const after = connectionStatusForRuntime(state, updated.id, Date.now(), updatedView);
-    if (JSON.stringify(before) !== JSON.stringify(after)) {
+    const after = state.getStatus(updated.id, Date.now());
+    if (!connectionStatusEquals(before, after)) {
       emit({ name: 'aiGateway.connectionStatus', data: after });
     }
     return updatedView;
   }
 
-  async function setConnectionEnabled(input: {
-    id: string;
-    enabled: boolean;
-  }): Promise<ConnectionView> {
+  async function setConnectionEnabled(input: ConnectionSetEnabledInput): Promise<ConnectionView> {
     const snapshot = await mutateAndEmit((draft) => {
       const connection = requireConnection(draft, input.id);
       connection.enabled = input.enabled;
@@ -403,7 +344,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     return store.toConnectionView(requireConnection(snapshot, input.id));
   }
 
-  async function deleteConnection(input: { id: string }): Promise<{ deleted: true }> {
+  async function deleteConnection(input: ConnectionDeleteInput): Promise<DeleteConnectionResult> {
     await mutateAndEmit((draft) => {
       const removed = removeConnectionFromDraft(draft, input.id);
       if (!removed) throw new AiGatewayError('not_found', 'Connection not found');
@@ -412,10 +353,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     return { deleted: true };
   }
 
-  async function setPrecedence(input: {
-    model: string;
-    connectionIds: string[];
-  }): Promise<{ model: string; connectionIds: string[] }> {
+  async function setPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetResult> {
     const model = input.model.trim();
     if (!model) {
       throw new AiGatewayError('validation_error', 'Model is required');

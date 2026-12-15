@@ -3,7 +3,7 @@ import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:
 import type { Socket } from 'node:net';
 
 import { classifyGatewayResponse } from './classify-failure.js';
-import { parseCooldownHint } from './cooldown.js';
+import { MAX_COOLDOWN_MS, parseCooldownHint } from './cooldown.js';
 import {
   getHeaderValue,
   hopByHopHeaderNames,
@@ -12,18 +12,16 @@ import {
   sanitizeUpstreamRequestHeaders,
 } from './protocol.js';
 import type { ParsedInboundRequest } from './protocol.js';
-import type { AiGatewayRoutingState } from './routing-state.js';
+import { connectionStatusEquals } from './routing-state.js';
+import type { AiGatewayRoutingState, RoutingCandidates } from './routing-state.js';
 import type { NodeHttpUpstream, UpstreamResponse } from './upstream.js';
-import { maskApiKey } from '../config/schema.js';
+import type { StoredConfig, StoredConnection } from '../config/schema.js';
 import { tokensEqual } from '../config/token.js';
 import type {
   AiGatewayPushEvent,
   ConnectionStatusView,
-  ConnectionView,
   FailureKind,
   GatewayAttemptView,
-  StoredConfig,
-  StoredConnection,
 } from '../types.js';
 
 export interface ProxyDeps {
@@ -93,44 +91,16 @@ function sanitizeResponseHeaders(headers: IncomingHttpHeaders): Record<string, s
   return result;
 }
 
-function viewOf(connection: StoredConnection): ConnectionView {
-  return {
-    id: connection.id,
-    label: connection.label,
-    maskedKey: maskApiKey(connection.apiKey),
-    enabled: connection.enabled,
-    createdAt: connection.createdAt,
-    updatedAt: connection.updatedAt,
-  };
-}
-
-function statusChanged(before: ConnectionStatusView, after: ConnectionStatusView): boolean {
-  return JSON.stringify(before) !== JSON.stringify(after);
-}
-
 function emitConnectionStatus(
   deps: ProxyDeps,
   connection: StoredConnection,
   now: number,
   before: ConnectionStatusView
 ): void {
-  const after = deps.state.getStatus(connection.id, now, viewOf(connection));
-  if (statusChanged(before, after)) {
+  const after = deps.state.getStatus(connection.id, now);
+  if (!connectionStatusEquals(before, after)) {
     deps.emit({ name: 'aiGateway.connectionStatus', data: after });
   }
-}
-
-function enabledConnectionsForModel(model: string, config: StoredConfig): StoredConnection[] {
-  const byId = new Map(config.connections.map((connection) => [connection.id, connection]));
-  const seen = new Set<string>();
-  const result: StoredConnection[] = [];
-  for (const id of config.precedence[model] ?? []) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const connection = byId.get(id);
-    if (connection?.enabled) result.push(connection);
-  }
-  return result;
 }
 
 function logLine(deps: ProxyDeps, line: string): void {
@@ -355,7 +325,7 @@ function recordFailure(
   now: number,
   cooldownUntil?: number
 ): void {
-  const before = deps.state.getStatus(connection.id, now, viewOf(connection));
+  const before = deps.state.getStatus(connection.id, now);
   deps.state.recordFailure(connection.id, kind, reason, now, cooldownUntil);
   emitConnectionStatus(deps, connection, now, before);
 }
@@ -366,7 +336,7 @@ function recordSuccessAndPin(
   parsed: ParsedInboundRequest,
   now: number
 ): void {
-  const before = deps.state.getStatus(connection.id, now, viewOf(connection));
+  const before = deps.state.getStatus(connection.id, now);
   deps.state.recordSuccess(connection.id);
   if (parsed.sessionKey) {
     deps.state.setPin(parsed.model, parsed.sessionKey, connection.id);
@@ -384,10 +354,25 @@ async function safeUsageCooldown(
     const until = await deps.upstream.fetchUsageCooldown(apiKey, signal);
     if (until === undefined) return undefined;
     const now = Date.now();
-    return until > now ? Math.min(until, now + 15 * 60 * 1000) : undefined;
+    return until > now ? Math.min(until, now + MAX_COOLDOWN_MS) : undefined;
   } catch {
     return undefined;
   }
+}
+
+function sendUpstream(
+  deps: ProxyDeps,
+  headers: Record<string, string>,
+  parsed: ParsedInboundRequest,
+  signal: AbortSignal
+): Promise<UpstreamResponse> {
+  return deps.upstream.send({
+    method: 'POST',
+    url: parsed.upstreamPath,
+    headers,
+    body: parsed.body,
+    signal,
+  });
 }
 
 async function handlePassThrough(
@@ -401,13 +386,7 @@ async function handlePassThrough(
   const headers = sanitizeUpstreamRequestHeaders(req.headers, { kind: 'passthrough' });
   let upstream: UpstreamResponse;
   try {
-    upstream = await deps.upstream.send({
-      method: 'POST',
-      url: parsed.upstreamPath,
-      headers,
-      body: parsed.body,
-      signal,
-    });
+    upstream = await sendUpstream(deps, headers, parsed, signal);
   } catch (error) {
     if (isAbortLike(error, signal)) {
       logLine(
@@ -438,7 +417,7 @@ interface ConfiguredRequestContext {
   deps: ProxyDeps;
   parsed: ParsedInboundRequest;
   signal: AbortSignal;
-  config: StoredConfig;
+  candidates: RoutingCandidates;
   startedAt: number;
 }
 
@@ -506,11 +485,9 @@ function completeFailedAttempt(ctx: FailedAttemptContext): 'continue' | 'done' {
 
 // fallow-ignore-next-line complexity
 async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<void> {
-  const { req, res, deps, parsed, signal, config, startedAt } = ctx;
-  const requestNow = Date.now();
-  const candidates = deps.state.getCandidates(parsed.model, parsed.sessionKey, config, requestNow);
+  const { req, res, deps, parsed, signal, candidates, startedAt } = ctx;
   const attempts: AttemptRecord[] = candidates.cooling.map((connection) => {
-    const status = deps.state.getStatus(connection.id, requestNow, viewOf(connection));
+    const status = deps.state.getStatus(connection.id, Date.now());
     return {
       connectionId: connection.id,
       label: connection.label,
@@ -539,13 +516,7 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
     });
     let upstream: UpstreamResponse;
     try {
-      upstream = await deps.upstream.send({
-        method: 'POST',
-        url: parsed.upstreamPath,
-        headers,
-        body: parsed.body,
-        signal,
-      });
+      upstream = await sendUpstream(deps, headers, parsed, signal);
     } catch (error) {
       if (isAbortLike(error, signal)) {
         logAttempt(deps, parsed, connection.id, 'aborted', startedAt);
@@ -687,8 +658,13 @@ async function handleProxyRequest(
 
   const startedAt = Date.now();
   const config = deps.getConfig();
-  const enabledConnections = enabledConnectionsForModel(parsedResult.value.model, config);
-  if (enabledConnections.length === 0) {
+  const candidates = deps.state.getCandidates(
+    parsedResult.value.model,
+    parsedResult.value.sessionKey,
+    config,
+    startedAt
+  );
+  if (candidates.eligible.length === 0 && candidates.cooling.length === 0) {
     await handlePassThrough(req, res, deps, parsedResult.value, signal, startedAt);
     return;
   }
@@ -698,7 +674,7 @@ async function handleProxyRequest(
     deps,
     parsed: parsedResult.value,
     signal,
-    config,
+    candidates,
     startedAt,
   });
 }

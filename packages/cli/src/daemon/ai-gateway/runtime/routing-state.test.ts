@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { AiGatewayRoutingState } from './routing-state.js';
-import type { ConnectionView, StoredConfig, StoredConnection } from '../types.js';
+import type { StoredConfig, StoredConnection } from '../config/schema.js';
 
 const NOW = 1_800_000_000_000;
 
@@ -13,17 +13,6 @@ function connection(id: string, enabled = true): StoredConnection {
     enabled,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-  };
-}
-
-function view(entry: StoredConnection): ConnectionView {
-  return {
-    id: entry.id,
-    label: entry.label,
-    maskedKey: '••••',
-    enabled: entry.enabled,
-    createdAt: entry.createdAt,
-    updatedAt: entry.updatedAt,
   };
 }
 
@@ -106,6 +95,24 @@ describe('AiGatewayRoutingState candidates and pins', () => {
     state.setPin('model', undefined, 'a');
     expect(state.getPinnedConnection('model', undefined)).toBeUndefined();
   });
+
+  it('bounds session pins per model and evicts the least recently used session', () => {
+    const state = new AiGatewayRoutingState();
+    state.setPin('model', 'session-0', 'a');
+    for (let index = 1; index <= 1000; index += 1) {
+      state.setPin('model', `session-${index}`, 'b');
+    }
+    expect(state.getPinnedConnection('model', 'session-0')).toBeUndefined();
+    expect(state.getPinnedConnection('model', 'session-1')).toBe('b');
+    expect(state.getPinnedConnection('model', 'session-1000')).toBe('b');
+
+    // Touching an old session refreshes it, so the cap evicts the next oldest.
+    state.setPin('model', 'session-1', 'a');
+    state.setPin('model', 'session-1001', 'b');
+    expect(state.getPinnedConnection('model', 'session-1')).toBe('a');
+    expect(state.getPinnedConnection('model', 'session-2')).toBeUndefined();
+    expect(state.getPinnedConnection('model', 'session-1001')).toBe('b');
+  });
 });
 
 describe('AiGatewayRoutingState health and cooldowns', () => {
@@ -121,7 +128,7 @@ describe('AiGatewayRoutingState health and cooldowns', () => {
     expect(during.pinned).toBe('a');
     expect(during.eligible.map((e) => e.id)).toEqual(['b']);
     expect(during.cooling.map((e) => e.id)).toEqual(['a']);
-    expect(state.getStatus('a', NOW, view(a))).toMatchObject({
+    expect(state.getStatus('a', NOW)).toMatchObject({
       health: 'cooling_down',
       lastFailureKind: 'rate_limit',
       lastFailureReason: 'HTTP 429',
@@ -131,7 +138,7 @@ describe('AiGatewayRoutingState health and cooldowns', () => {
     const after = state.getCandidates('model', 'session-1', cfg, NOW + 60_001);
     expect(after.eligible.map((e) => e.id)).toEqual(['a', 'b']);
     expect(after.cooling).toEqual([]);
-    expect(state.getStatus('a', NOW + 60_001, view(a))).toMatchObject({
+    expect(state.getStatus('a', NOW + 60_001)).toMatchObject({
       health: 'ready',
       lastFailureKind: 'rate_limit',
     });
@@ -141,7 +148,7 @@ describe('AiGatewayRoutingState health and cooldowns', () => {
     const state = new AiGatewayRoutingState();
     const a = connection('a');
     state.recordFailure('a', 'auth', 'HTTP 401', NOW);
-    expect(state.getStatus('a', NOW, view(a))).toEqual({
+    expect(state.getStatus('a', NOW)).toEqual({
       connectionId: 'a',
       health: 'error',
       lastFailureKind: 'auth',
@@ -152,7 +159,7 @@ describe('AiGatewayRoutingState health and cooldowns', () => {
     expect(candidates.eligible.map((e) => e.id)).toEqual(['a']);
 
     state.recordSuccess('a');
-    expect(state.getStatus('a', NOW, view(a))).toEqual({ connectionId: 'a', health: 'ready' });
+    expect(state.getStatus('a', NOW)).toEqual({ connectionId: 'a', health: 'ready' });
   });
 });
 

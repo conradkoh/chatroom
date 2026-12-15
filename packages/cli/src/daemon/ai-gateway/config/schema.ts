@@ -1,53 +1,109 @@
 import { z } from 'zod';
 
-import { AiGatewayError } from '../types.js';
-import type { StoredConfig, StoredConnection } from '../types.js';
+import { AiGatewayError } from '../errors.js';
+import type { FieldName } from '../types.js';
 
-const storedConnectionSchema: z.ZodType<StoredConnection> = z.object({
+const nonBlankString = (message: string) =>
+  z.string().refine((value) => value.trim().length > 0, message);
+
+const storedConnectionSchema = z.object({
   id: z.string().min(1),
-  label: z.string().min(1),
-  apiKey: z.string().min(1),
+  label: nonBlankString('Label is required'),
+  apiKey: nonBlankString('API key is required'),
   enabled: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 
-export const storedConfigSchema: z.ZodType<StoredConfig> = z.object({
-  version: z.literal(1),
-  connections: z.array(storedConnectionSchema),
-  precedence: z.record(z.string(), z.array(z.string())),
-});
+export const storedConfigSchema = z
+  .object({
+    version: z.literal(1),
+    connections: z.array(storedConnectionSchema),
+    precedence: z.record(z.string(), z.array(z.string())),
+  })
+  .superRefine((config, ctx) => {
+    const ids = new Set<string>();
+    const labels = new Set<string>();
+    config.connections.forEach((connection, index) => {
+      if (ids.has(connection.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['connections', index, 'id'],
+          message: 'Connection IDs must be unique',
+        });
+      }
+      ids.add(connection.id);
 
-export const connectionCreateSchema: z.ZodType<{ label: string; apiKey: string }> = z.object({
+      const label = connection.label.trim().toLowerCase();
+      if (labels.has(label)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['connections', index, 'label'],
+          message: 'Connection labels must be unique',
+        });
+      }
+      labels.add(label);
+    });
+
+    for (const [model, connectionIds] of Object.entries(config.precedence)) {
+      const seen = new Set<string>();
+      connectionIds.forEach((connectionId, index) => {
+        if (!ids.has(connectionId)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['precedence', model, index],
+            message: 'Unknown connection ID',
+          });
+        } else if (seen.has(connectionId)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['precedence', model, index],
+            message: 'Connection IDs must be unique',
+          });
+        }
+        seen.add(connectionId);
+      });
+    }
+  });
+
+export type StoredConnection = z.infer<typeof storedConnectionSchema>;
+export type StoredConfig = z.infer<typeof storedConfigSchema>;
+
+export const connectionCreateSchema = z.object({
   label: z.string(),
   apiKey: z.string(),
 });
 
-export const connectionRenameSchema: z.ZodType<{ id: string; label: string }> = z.object({
+export const connectionRenameSchema = z.object({
   id: z.string(),
   label: z.string(),
 });
 
-export const connectionReplaceKeySchema: z.ZodType<{ id: string; apiKey: string }> = z.object({
+export const connectionReplaceKeySchema = z.object({
   id: z.string(),
   apiKey: z.string(),
 });
 
-export const connectionSetEnabledSchema: z.ZodType<{ id: string; enabled: boolean }> = z.object({
+export const connectionSetEnabledSchema = z.object({
   id: z.string(),
   enabled: z.boolean(),
 });
 
-export const connectionDeleteSchema: z.ZodType<{ id: string }> = z.object({
+export const connectionDeleteSchema = z.object({
   id: z.string(),
 });
 
-export const precedenceSetSchema: z.ZodType<{ model: string; connectionIds: string[] }> = z.object({
+export const precedenceSetSchema = z.object({
   model: z.string(),
   connectionIds: z.array(z.string()),
 });
 
-export type FieldName = 'label' | 'apiKey' | 'connectionIds';
+export type ConnectionCreateInput = z.infer<typeof connectionCreateSchema>;
+export type ConnectionRenameInput = z.infer<typeof connectionRenameSchema>;
+export type ConnectionReplaceKeyInput = z.infer<typeof connectionReplaceKeySchema>;
+export type ConnectionSetEnabledInput = z.infer<typeof connectionSetEnabledSchema>;
+export type ConnectionDeleteInput = z.infer<typeof connectionDeleteSchema>;
+export type PrecedenceSetInput = z.infer<typeof precedenceSetSchema>;
 
 function fieldValidationError(field: FieldName, message: string): AiGatewayError {
   return new AiGatewayError('validation_error', message, { field, message });

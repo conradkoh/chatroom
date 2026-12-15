@@ -15,10 +15,9 @@ import {
 import type { AppError } from '../../domain/entities/app-error.js';
 import type { SocketAck } from '../../domain/entities/socket-ack.js';
 import { normalizeError } from '../../infrastructure/socket/normalize-error.js';
-import type { FieldName } from '../config/schema.js';
+import { AiGatewayError } from '../errors.js';
 import type { AiGatewayRuntime } from '../runtime/ai-gateway-runtime.js';
-import { AiGatewayError } from '../types.js';
-import type { AiGatewayPushEvent } from '../types.js';
+import type { AiGatewayPushEvent, FieldName } from '../types.js';
 
 type AckFn = (response: SocketAck<unknown>) => void;
 
@@ -45,8 +44,11 @@ function parseInput<T>(schema: z.ZodType<T>, payload: unknown): T {
     if (error instanceof ZodError) {
       const issue = error.issues[0];
       const rawField = issue?.path?.[0];
-      if (typeof rawField === 'string' && (FIELD_NAMES as readonly string[]).includes(rawField)) {
-        const field = rawField as FieldName;
+      const field =
+        typeof rawField === 'string'
+          ? FIELD_NAMES.find((candidate) => candidate === rawField)
+          : undefined;
+      if (field) {
         const message = issue?.message ?? 'Invalid value';
         throw new AiGatewayError('validation_error', message, { field, message });
       }

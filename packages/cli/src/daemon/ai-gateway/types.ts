@@ -1,26 +1,17 @@
 /**
- * Shared types for the local AI Gateway slice.
+ * Shared view types for the local AI Gateway slice.
  *
- * Stored keys live only in `StoredConnection` and in the config file. Views and snapshots
- * expose masked keys only.
+ * Stored keys live only in `StoredConnection` (derived from the config schema) and in the
+ * config file. Views and snapshots expose masked keys only.
  */
 
 export type FailureKind = 'rate_limit' | 'quota' | 'auth' | 'overload' | 'network';
 export type ConnectionHealth = 'ready' | 'cooling_down' | 'error';
+export type FieldName = 'label' | 'apiKey' | 'connectionIds';
 
-export interface StoredConnection {
-  id: string;
-  label: string;
-  apiKey: string;
-  enabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface StoredConfig {
-  version: 1;
-  connections: StoredConnection[];
-  precedence: Record<string, string[]>;
+export interface FieldValidationDetails {
+  field: FieldName;
+  message: string;
 }
 
 export interface ConnectionView {
@@ -77,6 +68,20 @@ export interface GatewaySnapshot {
   failoverEvents: FailoverEventView[];
 }
 
+export interface ModelListResult {
+  models: ModelRoutingView[];
+  warning?: string;
+}
+
+export interface PrecedenceSetResult {
+  model: string;
+  connectionIds: string[];
+}
+
+export interface DeleteConnectionResult {
+  deleted: true;
+}
+
 export interface HarnessGatewayRouting {
   baseUrl: string;
   token: string;
@@ -87,22 +92,3 @@ export type AiGatewayPushEvent =
   | { name: 'aiGateway.connectionStatus'; data: ConnectionStatusView }
   | { name: 'aiGateway.configChanged'; data: Record<string, never> }
   | { name: 'aiGateway.failover'; data: FailoverEventView };
-
-/** Error with an AppError-compatible code and optional structured details. */
-export class AiGatewayError extends Error {
-  readonly code: 'validation_error' | 'not_found' | 'internal_error';
-  readonly details?: unknown;
-
-  constructor(
-    code: 'validation_error' | 'not_found' | 'internal_error',
-    message: string,
-    details?: unknown
-  ) {
-    super(message);
-    this.name = 'AiGatewayError';
-    this.code = code;
-    if (details !== undefined) {
-      this.details = details;
-    }
-  }
-}

@@ -6,39 +6,44 @@ export interface CooldownHint {
   until: number | undefined;
 }
 
-const MAX_COOLDOWN_MS = 15 * 60 * 1000;
+export const MAX_COOLDOWN_MS = 15 * 60 * 1000;
 
 function clampCooldownUntil(now: number, until: number | undefined): number | undefined {
   if (until === undefined || !Number.isFinite(until) || until <= now) return undefined;
   return Math.min(until, now + MAX_COOLDOWN_MS);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parsePositiveNumber(value: string): number | undefined {
+  const trimmed = value.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return undefined;
+  const numeric = Number(trimmed);
+  if (!Number.isFinite(numeric) || numeric <= 0) return undefined;
+  return numeric;
+}
+
 function parseDurationOrDate(value: string, now: number): number | undefined {
   const trimmed = value.trim();
   if (!trimmed) return undefined;
-  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
-    const numeric = Number(trimmed);
-    if (!Number.isFinite(numeric) || numeric <= 0) return undefined;
-    return now + numeric * 1000;
-  }
+  const seconds = parsePositiveNumber(trimmed);
+  if (seconds !== undefined) return now + seconds * 1000;
   const parsed = Date.parse(trimmed);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function parseMilliseconds(value: string, now: number): number | undefined {
-  const trimmed = value.trim();
-  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return undefined;
-  const numeric = Number(trimmed);
-  if (!Number.isFinite(numeric) || numeric <= 0) return undefined;
-  return now + numeric;
+  const numeric = parsePositiveNumber(value);
+  return numeric === undefined ? undefined : now + numeric;
 }
 
 function parseAnthropicReset(value: string, now: number): number | undefined {
   const trimmed = value.trim();
   if (!trimmed) return undefined;
-  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
-    const numeric = Number(trimmed);
-    if (!Number.isFinite(numeric) || numeric <= 0) return undefined;
+  const numeric = parsePositiveNumber(trimmed);
+  if (numeric !== undefined) {
     if (numeric > 1e12) return numeric;
     if (numeric > 1e9) return numeric * 1000;
     return now + numeric * 1000;
@@ -118,17 +123,13 @@ export function parseCooldownHint(
 
 /** Earliest future `resetsAt` among `status: "rate-limited"` usage meters, clamped to 15 minutes. */
 export function parseUsageCooldown(body: unknown, now: number): number | undefined {
-  if (typeof body !== 'object' || body === null) return undefined;
-  const record = body as Record<string, unknown>;
-  const usage = typeof record.usage === 'object' && record.usage !== null ? record.usage : record;
-  if (typeof usage !== 'object' || usage === null) return undefined;
+  if (!isRecord(body)) return undefined;
+  const usage = isRecord(body.usage) ? body.usage : body;
 
   const candidates: number[] = [];
-  for (const meter of Object.values(usage as Record<string, unknown>)) {
-    if (typeof meter !== 'object' || meter === null) continue;
-    const meterRecord = meter as Record<string, unknown>;
-    if (meterRecord.status !== 'rate-limited') continue;
-    const reset = parseTimestamp(meterRecord.resetsAt ?? meterRecord.resets_at);
+  for (const meter of Object.values(usage)) {
+    if (!isRecord(meter) || meter.status !== 'rate-limited') continue;
+    const reset = parseTimestamp(meter.resetsAt ?? meter.resets_at);
     if (reset !== undefined && reset > now) candidates.push(reset);
   }
   if (candidates.length === 0) return undefined;

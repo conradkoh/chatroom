@@ -25,4 +25,18 @@ describe('normalizeError', () => {
     err.code = 'not_found';
     expect(normalizeError(err)).toEqual({ code: 'not_found', message: 'missing' });
   });
+
+  it('preserves structured details on validation errors', () => {
+    const err = new Error('Label is required') as Error & {
+      code: string;
+      details: { field: string; message: string };
+    };
+    err.code = 'validation_error';
+    err.details = { field: 'label', message: 'Label is required' };
+    expect(normalizeError(err)).toEqual({
+      code: 'validation_error',
+      message: 'Label is required',
+      details: { field: 'label', message: 'Label is required' },
+    });
+  });
 });
