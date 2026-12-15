@@ -1842,3 +1842,50 @@ describe('TaskService delivery snapshot eviction', () => {
     service.stopTaskInbox();
   });
 });
+
+describe('TaskService.notifyHandoffCommitted', () => {
+  test('emits a handoff-committed notification with the staged task and no backend calls', async () => {
+    const query = vi.fn(async () => []);
+    const mutation = vi.fn(async () => undefined);
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      backend: { mutation, query } as never,
+    });
+    const notifications: unknown[] = [];
+    service.subscribe((notification) => {
+      notifications.push(notification);
+    });
+    const task = activeTask({ taskId: 'task-handoff', status: 'pending' });
+
+    await service.notifyHandoffCommitted({ task });
+
+    expect(notifications).toEqual([{ kind: 'handoff-committed', task }]);
+    expect(mutation).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+    service.stopTaskInbox();
+  });
+
+  test('does not notify listeners after stopTaskInbox', async () => {
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      backend: { mutation: vi.fn(), query: vi.fn(async () => []) } as never,
+    });
+    const listener = vi.fn();
+    service.subscribe(listener);
+    service.stopTaskInbox();
+
+    await service.notifyHandoffCommitted({
+      task: activeTask({ taskId: 'task-after-stop', status: 'pending' }),
+    });
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+});

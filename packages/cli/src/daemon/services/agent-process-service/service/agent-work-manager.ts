@@ -105,7 +105,8 @@ export type AgentWorkPass =
   | 'agent-session-lost'
   | 'agent-started'
   | 'turn-ended'
-  | 'restart-completed';
+  | 'restart-completed'
+  | 'handoff';
 
 export type AgentTaskDeliveredHandler = (args: TaskDeliveryLifecycleArgs) => void;
 
@@ -1235,29 +1236,23 @@ export class AgentWorkManager {
       ) {
         return;
       }
-      const taskLookup = {
+      const hydrated = await this.hydrateAuthoritativeTask({
         chatroomId: notification.task.chatroomId,
         role: notification.task.agentConfig.role,
         taskId: notification.task.taskId,
-      };
-      const expectedRevision = toExpectedRevision(notification.task);
-      const currentTask = await this.deliveryTaskService.loadAssignedTaskForAction({
-        ...taskLookup,
-        ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+        expectedTask: notification.task,
+        staleReason: 'periodic_authoritative_task_missing',
       });
-      if (!currentTask) {
-        this.deliveryTaskService.forgetStaleTask(taskLookup);
-        console.warn(
-          `[NativeDelivery:stale-task] chatroom=${taskLookup.chatroomId} role=${taskLookup.role} task=${taskLookup.taskId} reason=periodic_authoritative_task_missing`
-        );
-        return;
-      }
+      if (!hydrated) return;
       await this.requestReconcile({
         chatroomId: notification.task.chatroomId,
         role: notification.task.agentConfig.role,
         source: 'periodic-reconcile',
       });
       return;
+    }
+    if (notification.kind === 'handoff-committed') {
+      return this.handleHandoffCommitted(notification.task);
     }
     if (notification.event.eventType === WorkspaceTaskInboxEventType.TaskDeleted) {
       // cancelTaskWork also clears the waiting backoff release and its marker.
@@ -1312,21 +1307,14 @@ export class AgentWorkManager {
     ) {
       return { handledEventIds: [notification.event.eventId] };
     }
-    const taskLookup = {
+    const hydrated = await this.hydrateAuthoritativeTask({
       chatroomId: notification.event.chatroomId,
       role: notification.event.role,
       taskId: notification.event.taskId,
-    };
-    const expectedRevision = toExpectedRevision(notification.event.task);
-    const authoritativeTask = await this.deliveryTaskService.loadAssignedTaskForAction({
-      ...taskLookup,
-      ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+      expectedTask: notification.event.task,
+      staleReason: 'inbox_authoritative_task_missing',
     });
-    if (!authoritativeTask) {
-      this.deliveryTaskService.forgetStaleTask(taskLookup);
-      console.warn(
-        `[NativeDelivery:stale-task] chatroom=${taskLookup.chatroomId} role=${taskLookup.role} task=${taskLookup.taskId} reason=inbox_authoritative_task_missing`
-      );
+    if (!hydrated) {
       return { handledEventIds: [notification.event.eventId] };
     }
     const deliveredTaskIds = await this.requestReconcile({
@@ -1335,6 +1323,73 @@ export class AgentWorkManager {
       source: 'inbox-event',
     });
     return { deliveredTaskIds };
+  }
+
+  /**
+   * Local wake path after a committed handoff. Reuses the inbox event guards:
+   * task status, role active, agent task state, authoritative task revision,
+   * then requests the same serialized reconcile and delivery mutex. It never
+   * acknowledges a Convex inbox event.
+   */
+  private async handleHandoffCommitted(
+    task: AssignedTask
+  ): Promise<TaskServiceDeliveryConfirmation> {
+    const chatroomId = task.chatroomId;
+    const role = task.agentConfig.role;
+    const taskId = task.taskId;
+    if (task.status !== 'pending' && task.status !== 'acknowledged') return {};
+    const currentTask = this.deps.taskInboxState.getForRole(chatroomId, role, taskId);
+    if (
+      !currentTask ||
+      (currentTask.status !== 'pending' && currentTask.status !== 'acknowledged')
+    ) {
+      return {};
+    }
+    if (!this.canReconcileRole(chatroomId, role)) return {};
+    if (this.deps.agentTaskState.get({ chatroomId, role })?.taskId === taskId) return {};
+    const hydrated = await this.hydrateAuthoritativeTask({
+      chatroomId,
+      role,
+      taskId,
+      expectedTask: currentTask,
+      staleReason: 'handoff_authoritative_task_missing',
+    });
+    if (!hydrated) return {};
+    const deliveredTaskIds = await this.requestReconcile({
+      chatroomId,
+      role,
+      source: 'handoff',
+    });
+    return { deliveredTaskIds };
+  }
+
+  /**
+   * Confirms the task still exists with the expected inbox revision. A missing
+   * authoritative task forgets the stale local entry and records the reason.
+   */
+  private async hydrateAuthoritativeTask(args: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    expectedTask: { status?: unknown; updatedAt?: unknown } | undefined;
+    staleReason: string;
+  }): Promise<boolean> {
+    const taskLookup = {
+      chatroomId: args.chatroomId,
+      role: args.role,
+      taskId: args.taskId,
+    };
+    const expectedRevision = toExpectedRevision(args.expectedTask);
+    const authoritativeTask = await this.deliveryTaskService.loadAssignedTaskForAction({
+      ...taskLookup,
+      ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+    });
+    if (authoritativeTask) return true;
+    this.deliveryTaskService.forgetStaleTask(taskLookup);
+    console.warn(
+      `[NativeDelivery:stale-task] chatroom=${taskLookup.chatroomId} role=${taskLookup.role} task=${taskLookup.taskId} reason=${args.staleReason}`
+    );
+    return false;
   }
 
   private async clearExpectedTaskDeliveryFailure(taskId: string): Promise<void> {

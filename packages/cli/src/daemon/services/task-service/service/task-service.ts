@@ -108,6 +108,11 @@ export type TaskServiceNotification =
       /** Safety-net wakeup for a task whose task-record status is still pending. */
       readonly kind: 'periodic-reconcile';
       readonly task: AssignedTask;
+    }
+  | {
+      /** In-process target wake after the CLI gateway staged and recorded a handoff. */
+      readonly kind: 'handoff-committed';
+      readonly task: AssignedTask;
     };
 
 export type TaskServiceDeliveryConfirmation = {
@@ -148,6 +153,13 @@ export interface TaskService extends TaskDeliveryOperations {
     nextTask?: AssignedTask | undefined;
     taskIds?: readonly string[] | undefined;
   }): Promise<void>;
+  /**
+   * Wakes the target role in-process after a committed handoff with a staged
+   * target delivery snapshot. Delivery still goes through the existing
+   * duplicate, mutex, claim and receipt guards; the Convex inbox wake remains
+   * the fallback.
+   */
+  notifyHandoffCommitted(args: { task: AssignedTask }): Promise<void>;
   getLatestHandoff(chatroomId: string, role: string): Promise<TaskHandoffRecord | null>;
   /** Releases authoritative machine-owned in-flight tasks after agent loss. */
   recoverInFlightTasks(args: {
@@ -854,6 +866,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         snapshots.evict({ chatroomId, role, taskId });
       }
       if (nextTask) taskInboxState.upsert([nextTask]);
+    },
+    notifyHandoffCommitted: async ({ task }) => {
+      if (inboxStopped) return;
+      await notify({ kind: 'handoff-committed', task });
     },
     getLatestHandoff: (chatroomId, role) => handoffRepository.getLatest(chatroomId, role),
     recoverInFlightTasks: async ({ chatroomId, role, mode }) => {
