@@ -5,7 +5,9 @@ import type { RefObject } from 'react';
 
 import { useChatroomListing } from '../../context/ChatroomListingContext';
 import { EphemeralChildList } from '../ephemeral/EphemeralChildList';
+import { EphemeralCleanupRecovery } from '../ephemeral/EphemeralCleanupRecovery';
 import { EPHEMERAL_GROUP_LABEL } from '../ephemeral/ephemeralCopy';
+import { splitEphemeralListing } from '../ephemeral/ephemeralRowState';
 
 import { cn } from '@/lib/utils';
 
@@ -38,7 +40,8 @@ export function ListingEphemeralChildren({
 }: ListingEphemeralChildrenProps) {
   const { ephemeralChildrenByParentId } = useChatroomListing();
   const children = ephemeralChildrenByParentId.get(parentChatroomId) ?? [];
-  if (children.length === 0) return null;
+  const { rows, cleanupRecovery } = splitEphemeralListing(children);
+  if (rows.length === 0 && cleanupRecovery.length === 0) return null;
 
   return (
     <div
@@ -57,6 +60,11 @@ export function ListingEphemeralChildren({
           density="listing"
           onOpen={onOpen}
           finalFocus={finalFocus}
+        />
+        <EphemeralCleanupRecovery
+          items={cleanupRecovery}
+          density="listing"
+          fallbackFocus={finalFocus}
         />
       </div>
     </div>

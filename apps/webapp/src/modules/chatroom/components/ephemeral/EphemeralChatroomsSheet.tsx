@@ -10,7 +10,9 @@ import { useCallback, useRef, useState, type RefObject } from 'react';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { MOBILE_DRAWER_CONTENT_CLASSNAME, MOBILE_DRAWER_POPUP_CLASSNAME } from '../picker';
 import { EphemeralChildList } from './EphemeralChildList';
+import { EphemeralCleanupRecovery } from './EphemeralCleanupRecovery';
 import { EPHEMERAL_LISTING } from './ephemeralCopy';
+import { splitEphemeralListing } from './ephemeralRowState';
 
 import { Drawer, DrawerClose, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -77,7 +79,9 @@ function SheetBody({ parentChatroomId, onOpenChild, finalFocus }: SheetBodyProps
     );
   }
 
-  if (children.length === 0) {
+  const { rows, cleanupRecovery } = splitEphemeralListing(children);
+
+  if (children.length === 0 || (rows.length === 0 && cleanupRecovery.length === 0)) {
     return (
       <div
         data-testid="ephemeral-sheet-empty"
@@ -99,6 +103,11 @@ function SheetBody({ parentChatroomId, onOpenChild, finalFocus }: SheetBodyProps
         density="panel"
         onOpen={onOpenChild}
         finalFocus={finalFocus}
+      />
+      <EphemeralCleanupRecovery
+        items={cleanupRecovery}
+        density="panel"
+        fallbackFocus={finalFocus}
       />
     </div>
   );

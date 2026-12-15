@@ -11,6 +11,7 @@ const {
   mockPush,
   mockDeleteChild,
   mockRetrySetup,
+  mockRetryCleanup,
   mockOpenChange,
   mockArchive,
   mockStatuses,
@@ -23,6 +24,7 @@ const {
   // The real session mutations return promises, so the doubles must too.
   mockDeleteChild: vi.fn(async () => undefined),
   mockRetrySetup: vi.fn(async () => undefined),
+  mockRetryCleanup: vi.fn(async () => undefined),
   mockOpenChange: vi.fn(),
   mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
   mockStatuses: new Map<string, ChatroomStatus>(),
@@ -55,7 +57,7 @@ const SESSION_MUTATIONS = {
   deleteEphemeralChatroom: mockDeleteChild,
   markAsRead: vi.fn(async () => undefined),
   markAsUnread: vi.fn(async () => undefined),
-  retryEphemeralArchiveCleanup: vi.fn(async () => undefined),
+  retryEphemeralArchiveCleanup: mockRetryCleanup,
   archive: mockArchive,
   stopAllCommandRunsForChatroom: vi.fn(async () => undefined),
   applyTopAgentFavorites: vi.fn(async () => undefined),
@@ -130,6 +132,8 @@ describe('EphemeralChatroomsSheet', () => {
     mockPush.mockClear();
     mockDeleteChild.mockClear();
     mockRetrySetup.mockClear();
+    mockRetryCleanup.mockReset();
+    mockRetryCleanup.mockResolvedValue(undefined);
     mockOpenChange.mockClear();
     mockArchive.mockClear();
     mockArchive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
@@ -228,27 +232,100 @@ describe('EphemeralChatroomsSheet', () => {
     ]);
   });
 
-  it('renders an archived child last with the Archived word and its cleanup note', () => {
+  it('hides an archived child row and shows failed cleanup recovery instead', () => {
+    mockQueryState.value = [
+      {
+        ...child('archived-id', 'deleting'),
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      },
+    ];
+    renderSheet();
+
+    expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
+    expect(screen.queryByTestId('ephemeral-sheet-empty')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Retry machine cleanup for deleting copy' })
+    ).toHaveClass('h-11');
+  });
+
+  it('shows the existing empty state for a parent with only pending archived cleanup', () => {
     mockQueryState.value = [
       { ...child('archived-id', 'deleting'), archived: true, cleanupState: 'pending' },
-      child('ready-id', 'ready'),
+    ];
+    renderSheet();
+
+    expect(screen.getByTestId('ephemeral-sheet-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('ephemeral-cleanup-recovery')).toBeNull();
+  });
+
+  it('keeps active rows and failed cleanup recovery together in the sheet', () => {
+    mockQueryState.value = [
+      child('ready-id', 'ready', 'Ready copy'),
+      {
+        ...child('archived-id', 'deleting'),
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      },
     ];
     renderSheet();
 
     const rows = screen.getAllByTestId('ephemeral-child-row');
-    expect(rows.map((row) => row.getAttribute('data-chatroom-id'))).toEqual([
-      'ready-id',
-      'archived-id',
-    ]);
-    expect(rows[1]).toHaveAttribute('data-archived', 'true');
-    expect(rows[1]?.querySelector('[data-testid="ephemeral-child-state"]')).toHaveTextContent(
-      'Archived'
+    expect(rows.map((row) => row.getAttribute('data-chatroom-id'))).toEqual(['ready-id']);
+    expect(rows[0]).not.toHaveTextContent('deleting copy');
+    expect(screen.queryByRole('button', { name: 'deleting copy' })).toBeNull();
+    expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('deleting copy');
+    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+  });
+
+  it('shows an inline error under a failed cleanup retry and keeps focus on its button', async () => {
+    mockRetryCleanup.mockRejectedValueOnce(new Error('offline'));
+    mockQueryState.value = [
+      {
+        ...child('archived-id', 'deleting'),
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      },
+    ];
+    renderSheet();
+    await waitFor(() => expect(screen.getByTestId('ephemeral-sheet')).toHaveFocus());
+    const retry = screen.getByRole('button', { name: 'Retry machine cleanup for deleting copy' });
+
+    retry.focus();
+    fireEvent.click(retry);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-cleanup-feedback')).toHaveTextContent(
+        'Could not retry the machine cleanup. Try again.'
+      )
     );
-    expect(rows[1]?.querySelector('[data-testid="ephemeral-child-cleanup"]')).toHaveTextContent(
-      'Removing the ephemeral machine…'
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Could not retry the machine cleanup. Try again.'
     );
-    expect(rows[1]?.querySelector('[aria-label="Chatroom actions"]')).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'Chatroom actions' })).toHaveLength(1);
+    expect(retry).toHaveFocus();
+  });
+
+  it('moves focus to Close after an accepted cleanup retry', async () => {
+    mockQueryState.value = [
+      {
+        ...child('archived-id', 'deleting'),
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      },
+    ];
+    renderSheet();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Retry machine cleanup for deleting copy' })
+    );
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
+    expect(mockRetryCleanup).toHaveBeenCalledWith({ chatroomId: 'archived-id' });
   });
 
   it('opens a ready child and closes the sheet before navigating', () => {

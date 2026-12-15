@@ -117,18 +117,69 @@ describe('EphemeralChildren', () => {
     expect(screen.getByText('Older copy')).toBeInTheDocument();
   });
 
-  it('renders active children before archived children', () => {
+  it('hides archived children and renders a recovery item for failed cleanup', () => {
     mockQueryState.value = [
-      { ...child('archived-id', 'Archived copy', 3), archived: true },
-      child('child-1', 'Active copy', 1),
+      child('active-id', 'Active copy', 3),
+      {
+        ...child('archived-failed', 'Archived copy', 2),
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      },
+      {
+        ...child('archived-pending', 'Pending copy', 1),
+        archived: true,
+        cleanupState: 'pending',
+      },
     ];
 
     render(<EphemeralChildren parentChatroomId={PARENT_ID} />);
 
     const rows = screen.getAllByTestId('ephemeral-child-row');
-    expect(rows.map((row) => row.getAttribute('data-chatroom-id'))).toEqual([
-      'child-1',
-      'archived-id',
-    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows.map((row) => row.getAttribute('data-chatroom-id'))).toEqual(['active-id']);
+    expect(screen.getByText('Active copy')).toBeInTheDocument();
+    expect(screen.queryByText('Pending copy')).toBeNull();
+    expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('Archived copy');
+    expect(rows[0]).not.toHaveTextContent('Archived copy');
+    const recovery = screen.getByRole('group', { name: 'Failed machine cleanup' });
+    expect(recovery).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Retry machine cleanup for Archived copy' })
+    ).toBeInTheDocument();
+  });
+
+  it('renders no group for a parent with only archived pending or finished children', () => {
+    mockQueryState.value = [
+      {
+        ...child('archived-pending', 'Pending copy', 1),
+        archived: true,
+        cleanupState: 'pending',
+      },
+      { ...child('archived-finished', 'Finished copy', 2), archived: true },
+    ];
+
+    render(<EphemeralChildren parentChatroomId={PARENT_ID} />);
+
+    expect(screen.queryByTestId('ephemeral-children')).toBeNull();
+    expect(screen.queryByTestId('ephemeral-cleanup-recovery')).toBeNull();
+  });
+
+  it('renders only the recovery block when every archived child failed cleanup', () => {
+    mockQueryState.value = [
+      {
+        ...child('archived-failed', 'Archived copy', 2),
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      },
+    ];
+
+    render(<EphemeralChildren parentChatroomId={PARENT_ID} />);
+
+    expect(screen.queryAllByTestId('ephemeral-child-row')).toEqual([]);
+    expect(screen.getByRole('group', { name: 'Ephemeral chatrooms' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+    expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('Archived copy');
   });
 });

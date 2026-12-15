@@ -11,9 +11,10 @@ import type {
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
-const { state, childrenByParentId } = vi.hoisted(() => ({
+const { state, childrenByParentId, mockRetryCleanup } = vi.hoisted(() => ({
   state: { isDesktop: true },
   childrenByParentId: new Map<string, ListedEphemeralChild[]>(),
+  mockRetryCleanup: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => state.isDesktop }));
@@ -24,7 +25,7 @@ vi.mock('../../context/ChatroomListingContext', () => ({
 
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
-  useSessionMutation: () => vi.fn(),
+  useSessionMutation: () => mockRetryCleanup,
 }));
 
 vi.mock('../../hooks/useChatroomStatus', () => ({
@@ -68,7 +69,11 @@ function makeStatus(chatroomId: string, state: 'active' | 'completed'): Chatroom
   };
 }
 
-function listedChild(chatroomId: string, parentChatroomId: string): ListedEphemeralChild {
+function listedChild(
+  chatroomId: string,
+  parentChatroomId: string,
+  overrides: Partial<ListedEphemeralChild> = {}
+): ListedEphemeralChild {
   return {
     chatroomId: chatroomId as ListedEphemeralChild['chatroomId'],
     parentChatroomId: parentChatroomId as ListedEphemeralChild['parentChatroomId'],
@@ -79,6 +84,7 @@ function listedChild(chatroomId: string, parentChatroomId: string): ListedEpheme
     hasUnread: false,
     missingParent: false,
     createdAt: 0,
+    ...overrides,
   };
 }
 
@@ -110,6 +116,8 @@ async function openMenu() {
 beforeEach(() => {
   state.isDesktop = true;
   childrenByParentId.clear();
+  mockRetryCleanup.mockReset();
+  mockRetryCleanup.mockResolvedValue(undefined);
 });
 
 describe('ChatroomTable actions', () => {
@@ -215,5 +223,58 @@ describe('ChatroomTable ephemeral children', () => {
     renderTable(makeChatroom());
 
     expect(screen.queryByTestId('listing-ephemeral-children')).not.toBeInTheDocument();
+  });
+
+  it('renders failed archived cleanup as a band under its parent row with no archived row', () => {
+    state.isDesktop = false;
+    childrenByParentId.set('chr-1', [
+      listedChild('chr_child_failed', 'chr-1', {
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      }),
+    ]);
+    renderTable(makeChatroom());
+
+    const group = screen.getByTestId('listing-ephemeral-children');
+    expect(group).toHaveAttribute('data-surface', 'table');
+    expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+    expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('chr_child_failed copy');
+  });
+
+  it('hides archived pending cleanup children and renders no group for archived-only rows', () => {
+    state.isDesktop = false;
+    childrenByParentId.set('chr-1', [
+      listedChild('chr_child_pending', 'chr-1', {
+        archived: true,
+        cleanupState: 'pending',
+      }),
+    ]);
+    renderTable(makeChatroom());
+
+    expect(screen.queryByTestId('listing-ephemeral-children')).toBeNull();
+    expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
+  });
+
+  it('moves focus to the parent table row after an accepted cleanup retry', async () => {
+    state.isDesktop = false;
+    childrenByParentId.set('chr-1', [
+      listedChild('chr_child_failed', 'chr-1', {
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      }),
+    ]);
+    renderTable(makeChatroom());
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Retry machine cleanup for chr_child_failed copy' })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Alpha').closest('[role="button"]')).toHaveFocus();
+    });
+    expect(mockRetryCleanup).toHaveBeenCalledWith({ chatroomId: 'chr_child_failed' });
   });
 });

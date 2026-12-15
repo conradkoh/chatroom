@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ListingEphemeralChildren, type ListingEphemeralSurface } from './ListingEphemeralChildren';
@@ -8,9 +9,10 @@ import {
   type ListedEphemeralChild,
 } from '../../context/ChatroomListingContext';
 
-const { sessionQueryMocks, mockUseQueries } = vi.hoisted(() => ({
+const { sessionQueryMocks, mockUseQueries, mockRetryCleanup } = vi.hoisted(() => ({
   sessionQueryMocks: {} as Record<string, unknown>,
   mockUseQueries: vi.fn(),
+  mockRetryCleanup: vi.fn(async () => undefined),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -52,7 +54,7 @@ vi.mock('convex/react', () => ({
 
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionQuery: (queryRef: { name?: string }) => sessionQueryMocks[queryRef.name ?? ''],
-  useSessionMutation: () => vi.fn(async () => undefined),
+  useSessionMutation: () => mockRetryCleanup,
   useSessionId: () => ['session-1', () => {}],
 }));
 
@@ -97,6 +99,28 @@ function renderChildren(
   return { onOpen };
 }
 
+function renderChildrenWithFallback(surface: ListingEphemeralSurface) {
+  function Harness() {
+    const ref = useRef<HTMLButtonElement>(null);
+    return (
+      <>
+        <button type="button" ref={ref}>
+          Parent {surface}
+        </button>
+        <ChatroomListingProvider>
+          <ListingEphemeralChildren
+            parentChatroomId={PARENT_ID}
+            onOpen={vi.fn()}
+            surface={surface}
+            finalFocus={ref}
+          />
+        </ChatroomListingProvider>
+      </>
+    );
+  }
+  render(<Harness />);
+}
+
 describe('ListingEphemeralChildren', () => {
   beforeEach(() => {
     sessionQueryMocks['chatrooms:listByUser'] = [];
@@ -104,6 +128,8 @@ describe('ListingEphemeralChildren', () => {
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [];
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
     mockUseQueries.mockReturnValue({});
+    mockRetryCleanup.mockReset();
+    mockRetryCleanup.mockResolvedValue(undefined);
   });
 
   it('renders one row per child of the parent in a named group', () => {
@@ -200,9 +226,10 @@ describe('ListingEphemeralChildren', () => {
     expect(onOpen).toHaveBeenCalledWith('chr_child_a');
   });
 
-  it('keeps an archived child visible without agent controls even when its status is known', () => {
+  it('hides archived children without agent controls even when their status is known', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_child_archived', { archived: true }),
+      listedChild('chr_child_pending', { archived: true, cleanupState: 'pending' }),
     ];
     mockUseQueries.mockReturnValue({
       chr_child_archived: {
@@ -214,9 +241,80 @@ describe('ListingEphemeralChildren', () => {
     });
     renderChildren();
 
-    expect(screen.getByTestId('ephemeral-child-state')).toHaveTextContent('Archived');
-    expect(
-      screen.queryByRole('button', { name: /start agents|stop agents/i })
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId('listing-ephemeral-children')).toBeNull();
+    expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
+    expect(screen.queryByText('Archived')).toBeNull();
   });
+
+  it('renders a failed archived child as recovery, not as a listing row', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild('chr_child_failed', {
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      }),
+    ];
+    renderChildren(vi.fn(), PARENT_ID, 'card');
+
+    const group = screen.getByTestId('listing-ephemeral-children');
+    expect(group).toHaveClass('border-t', 'border-chatroom-border');
+    expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+    const retry = screen.getByRole('button', {
+      name: 'Retry machine cleanup for chr_child_failed copy',
+    });
+    expect(retry).toHaveClass('min-h-11');
+  });
+
+  it('renders no group when every child is archived with pending or finished cleanup', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild('chr_pending', { archived: true, cleanupState: 'pending' }),
+      listedChild('chr_finished', { archived: true }),
+    ];
+    renderChildren();
+
+    expect(screen.queryByTestId('listing-ephemeral-children')).toBeNull();
+    expect(screen.queryByTestId('ephemeral-cleanup-recovery')).toBeNull();
+  });
+
+  it('keeps active rows and failed cleanup recovery in one divided group', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild('chr_active'),
+      listedChild('chr_failed', {
+        archived: true,
+        cleanupState: 'failed',
+        deleteError: 'host-offline',
+      }),
+    ];
+    renderChildren();
+
+    expect(screen.getAllByTestId('ephemeral-child-row')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'chr_active copy' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'chr_failed copy' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+    expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('chr_failed copy');
+  });
+
+  it.each(['card', 'table'] as const)(
+    'passes the parent %s fallback to the recovery action',
+    async (surface) => {
+      sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+        listedChild('chr_child_failed', {
+          archived: true,
+          cleanupState: 'failed',
+          deleteError: 'host-offline',
+        }),
+      ];
+      renderChildrenWithFallback(surface);
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Retry machine cleanup for chr_child_failed copy' })
+      );
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: `Parent ${surface}` })).toHaveFocus()
+      );
+      expect(mockRetryCleanup).toHaveBeenCalledWith({ chatroomId: 'chr_child_failed' });
+    }
+  );
 });

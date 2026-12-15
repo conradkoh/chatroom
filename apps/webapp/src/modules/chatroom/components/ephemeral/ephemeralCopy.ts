@@ -112,6 +112,12 @@ export function lookupCleanupFailure(reason: string | undefined): string {
   return EPHEMERAL_CLEANUP_COPY.failedFallback;
 }
 
+/** The parent-level recovery block for archived children whose machine cleanup failed. */
+export const EPHEMERAL_CLEANUP_RECOVERY = {
+  heading: 'Machine cleanup failed',
+  groupLabel: 'Failed machine cleanup',
+} as const;
+
 /** The one child menu item that is not a normal room item. */
 export const EPHEMERAL_CLEANUP_RETRY_LABEL = 'Retry machine cleanup';
 
