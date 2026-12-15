@@ -3113,7 +3113,7 @@ describe('handoff-committed local wake', () => {
       task,
     });
 
-    expect(confirmation).toEqual({});
+    expect(confirmation).toEqual({ skipReason: 'role_not_active' });
     expect(loadAssignedTaskForAction).not.toHaveBeenCalled();
     expect(requestReconcile).not.toHaveBeenCalled();
     expect(inbox.getForRole('room-1', 'builder', 'task-no-agent')?.status).toBe('pending');
@@ -3136,7 +3136,7 @@ describe('handoff-committed local wake', () => {
       task,
     });
 
-    expect(confirmation).toEqual({});
+    expect(confirmation).toEqual({ skipReason: 'task_not_in_inbox' });
     expect(loadAssignedTaskForAction).not.toHaveBeenCalled();
     expect(requestReconcile).not.toHaveBeenCalled();
     service.dispose();
@@ -3155,8 +3155,12 @@ describe('handoff-committed local wake', () => {
     });
     const requestReconcile = vi.spyOn(service, 'requestReconcile');
 
-    await service.handleTaskServiceNotification({ kind: 'handoff-committed', task });
+    const confirmation = await service.handleTaskServiceNotification({
+      kind: 'handoff-committed',
+      task,
+    });
 
+    expect(confirmation).toEqual({ skipReason: 'already_delivering' });
     expect(requestReconcile).not.toHaveBeenCalled();
     service.dispose();
   });
@@ -3169,12 +3173,31 @@ describe('handoff-committed local wake', () => {
     });
     const requestReconcile = vi.spyOn(service, 'requestReconcile');
 
-    await service.handleTaskServiceNotification({
+    const confirmation = await service.handleTaskServiceNotification({
       kind: 'handoff-committed',
       task: { ...task, status: 'completed' as never },
     });
 
+    expect(confirmation).toEqual({ skipReason: 'task_not_deliverable' });
     expect(requestReconcile).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
+  test('reports not_delivered when reconciliation delivers no task', async () => {
+    const task = pendingTask('task-not-delivered');
+    const service = createService({
+      initialTasks: [task],
+      getSlot: runningSlot,
+      loadAssignedTaskForAction: async () => task,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+
+    const confirmation = await service.handleTaskServiceNotification({
+      kind: 'handoff-committed',
+      task,
+    });
+
+    expect(confirmation).toEqual({ deliveredTaskIds: [], skipReason: 'not_delivered' });
     service.dispose();
   });
 
@@ -3196,7 +3219,7 @@ describe('handoff-committed local wake', () => {
         task,
       });
 
-      expect(confirmation).toEqual({});
+      expect(confirmation).toEqual({ skipReason: 'authoritative_task_missing' });
       expect(forgetStaleTask).toHaveBeenCalledWith({
         chatroomId: 'room-1',
         role: 'builder',

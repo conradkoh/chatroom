@@ -390,7 +390,12 @@ export class AgentWorkManager {
    */
   private canDeliverTask(chatroomId: string, role: string, taskId: string): boolean {
     if (!this.canReconcileRole(chatroomId, role)) return false;
-    return this.deps.agentTaskState.get({ chatroomId, role })?.taskId !== taskId;
+    return !this.isDeliveringTask(chatroomId, role, taskId);
+  }
+
+  /** True while the role's local delivery state still holds this task. */
+  private isDeliveringTask(chatroomId: string, role: string, taskId: string): boolean {
+    return this.deps.agentTaskState.get({ chatroomId, role })?.taskId === taskId;
   }
 
   handleAgentSessionLost(event: AgentSessionLostEvent): void {
@@ -1352,10 +1357,18 @@ export class AgentWorkManager {
     const chatroomId = task.chatroomId;
     const role = task.agentConfig.role;
     const taskId = task.taskId;
-    if (!isDeliverableTaskStatus(task.status)) return {};
+    if (!isDeliverableTaskStatus(task.status)) {
+      return { skipReason: 'task_not_deliverable' };
+    }
     const currentTask = this.deps.taskInboxState.getForRole(chatroomId, role, taskId);
-    if (!currentTask || !isDeliverableTaskStatus(currentTask.status)) return {};
-    if (!this.canDeliverTask(chatroomId, role, taskId)) return {};
+    if (!currentTask) return { skipReason: 'task_not_in_inbox' };
+    if (!isDeliverableTaskStatus(currentTask.status)) {
+      return { skipReason: 'task_not_deliverable' };
+    }
+    if (!this.canReconcileRole(chatroomId, role)) return { skipReason: 'role_not_active' };
+    if (this.isDeliveringTask(chatroomId, role, taskId)) {
+      return { skipReason: 'already_delivering' };
+    }
     const hydrated = await this.hydrateAuthoritativeTask({
       chatroomId,
       role,
@@ -1363,12 +1376,15 @@ export class AgentWorkManager {
       expectedTask: currentTask,
       staleReason: 'handoff_authoritative_task_missing',
     });
-    if (!hydrated) return {};
+    if (!hydrated) return { skipReason: 'authoritative_task_missing' };
     const deliveredTaskIds = await this.requestReconcile({
       chatroomId,
       role,
       source: 'handoff',
     });
+    if (!deliveredTaskIds.includes(taskId)) {
+      return { deliveredTaskIds, skipReason: 'not_delivered' };
+    }
     return { deliveredTaskIds };
   }
 

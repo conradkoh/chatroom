@@ -294,8 +294,16 @@ async function notifyLocalHandoffWake(
 ): Promise<void> {
   if (!deps.taskService.notifyHandoffCommitted) return;
   try {
-    await deps.taskService.notifyHandoffCommitted({ task });
-    writeLog(`local-wake chatroom=${args.chatroomId} role=${args.targetRole} task=${task.taskId}`);
+    const outcome = await deps.taskService.notifyHandoffCommitted({ task });
+    if (outcome.status === 'delivered') {
+      writeLog(
+        `local-wake delivered=${outcome.deliveredTaskIds.join(',')} chatroom=${args.chatroomId} role=${args.targetRole} task=${task.taskId}`
+      );
+    } else {
+      writeLog(
+        `local-wake skipped=${outcome.reason} chatroom=${args.chatroomId} role=${args.targetRole} task=${task.taskId}`
+      );
+    }
   } catch (error) {
     writeLog(
       `local-wake failure chatroom=${args.chatroomId} role=${args.targetRole} error=${errorMessage(error)}`

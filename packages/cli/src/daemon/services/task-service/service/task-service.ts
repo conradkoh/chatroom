@@ -115,9 +115,26 @@ export type TaskServiceNotification =
       readonly task: AssignedTask;
     };
 
+/** Why the in-process handoff wake did not start target delivery. */
+export type HandoffWakeSkipReason =
+  | 'inbox_stopped'
+  | 'role_not_active'
+  | 'task_not_deliverable'
+  | 'task_not_in_inbox'
+  | 'already_delivering'
+  | 'authoritative_task_missing'
+  | 'not_delivered';
+
+/** Outcome reported by the local wake after a committed handoff. */
+export type HandoffWakeOutcome =
+  | { readonly status: 'delivered'; readonly deliveredTaskIds: readonly string[] }
+  | { readonly status: 'skipped'; readonly reason: HandoffWakeSkipReason };
+
 export type TaskServiceDeliveryConfirmation = {
   readonly deliveredTaskIds?: readonly string[];
   readonly handledEventIds?: readonly string[];
+  /** Why a handoff-committed wake skipped delivery. */
+  readonly skipReason?: HandoffWakeSkipReason;
 };
 
 export type TaskServiceListener = (
@@ -159,7 +176,7 @@ export interface TaskService extends TaskDeliveryOperations {
    * duplicate, mutex, claim and receipt guards; the Convex inbox wake remains
    * the fallback.
    */
-  notifyHandoffCommitted(args: { task: AssignedTask }): Promise<void>;
+  notifyHandoffCommitted(args: { task: AssignedTask }): Promise<HandoffWakeOutcome>;
   getLatestHandoff(chatroomId: string, role: string): Promise<TaskHandoffRecord | null>;
   /** Releases authoritative machine-owned in-flight tasks after agent loss. */
   recoverInFlightTasks(args: {
@@ -539,9 +556,11 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     const results = await Promise.all(
       [...listeners].map((listener) => Promise.resolve(listener(notification)))
     );
+    const skipReason = results.find((result) => result?.skipReason !== undefined)?.skipReason;
     return {
       deliveredTaskIds: results.flatMap((result) => result?.deliveredTaskIds ?? []),
       handledEventIds: results.flatMap((result) => result?.handledEventIds ?? []),
+      ...(skipReason !== undefined ? { skipReason } : {}),
     };
   };
   const notify = async (notification: TaskServiceNotification): Promise<void> => {
@@ -868,8 +887,13 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       if (nextTask) taskInboxState.upsert([nextTask]);
     },
     notifyHandoffCommitted: async ({ task }) => {
-      if (inboxStopped) return;
-      await notify({ kind: 'handoff-committed', task });
+      if (inboxStopped) return { status: 'skipped', reason: 'inbox_stopped' };
+      const confirmation = await notifyForDelivery({ kind: 'handoff-committed', task });
+      const deliveredTaskIds = confirmation.deliveredTaskIds ?? [];
+      if (deliveredTaskIds.includes(task.taskId)) {
+        return { status: 'delivered', deliveredTaskIds };
+      }
+      return { status: 'skipped', reason: confirmation.skipReason ?? 'not_delivered' };
     },
     getLatestHandoff: (chatroomId, role) => handoffRepository.getLatest(chatroomId, role),
     recoverInFlightTasks: async ({ chatroomId, role, mode }) => {

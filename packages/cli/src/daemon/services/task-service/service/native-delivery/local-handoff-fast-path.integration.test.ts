@@ -348,7 +348,7 @@ describe('same-daemon handoff delivery fast path', () => {
       // The local wake completes in the background before the inbox subscription starts.
       await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
       expect(harness.logs).toContain(
-        '[CliGateway:local-wake chatroom=room-fast-path role=builder task=task-target]'
+        '[CliGateway:local-wake delivered=task-target chatroom=room-fast-path role=builder task=task-target]'
       );
       expect(harness.stats()).toMatchObject({
         resumeCalls: 1,
@@ -434,7 +434,7 @@ describe('same-daemon handoff delivery fast path', () => {
       });
       await vi.waitFor(() =>
         expect(harness.logs).toContain(
-          '[CliGateway:local-wake chatroom=room-fast-path role=builder task=task-target]'
+          '[CliGateway:local-wake skipped=role_not_active chatroom=room-fast-path role=builder task=task-target]'
         )
       );
 
@@ -486,7 +486,7 @@ describe('same-daemon handoff delivery fast path', () => {
       });
       await vi.waitFor(() =>
         expect(harness.logs).toContain(
-          '[CliGateway:local-wake chatroom=room-fast-path role=builder task=task-target]'
+          '[CliGateway:local-wake skipped=not_delivered chatroom=room-fast-path role=builder task=task-target]'
         )
       );
 

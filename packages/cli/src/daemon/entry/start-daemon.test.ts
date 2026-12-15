@@ -403,7 +403,10 @@ describe('startDaemon', () => {
   });
 
   function mockHandoffInit() {
-    const notifyHandoffCommitted = vi.fn(async () => undefined);
+    const notifyHandoffCommitted = vi.fn(async () => ({
+      status: 'delivered' as const,
+      deliveredTaskIds: ['task-next'],
+    }));
     const targetTask = {
       taskId: 'task-next',
       chatroomId: 'room-1',
