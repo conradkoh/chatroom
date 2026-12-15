@@ -273,15 +273,43 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     expect(childOption.querySelector('.text-xs')?.textContent).toBe('chr-alpha-2 copy');
   });
 
-  it('shows an archived child row with the Archived word', () => {
+  it('hides an archived child row in browse mode', () => {
     mocks.listing.childrenByParentId = new Map([
-      ['chr-parent', [child('chr-alpha-archived', 'chr-parent', { archived: true })]],
+      [
+        'chr-parent',
+        [
+          child('chr-alpha-archived', 'chr-parent', {
+            archived: true,
+            cleanupState: 'failed',
+          }),
+        ],
+      ],
     ]);
     ({ unmount } = renderSwitcher());
     cmdK();
 
-    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-archived', 'chr-beta']);
-    expect(screen.getAllByRole('option')[1].textContent).toContain('Archived');
+    expect(optionValues()).toEqual(['chr-parent', 'chr-beta']);
+    expect(screen.queryByText('chr-alpha-archived copy')).toBeNull();
+  });
+
+  it('returns no parent row when a search matches only an archived child', () => {
+    mocks.listing.childrenByParentId = new Map([
+      [
+        'chr-parent',
+        [
+          child('chr-alpha-archived', 'chr-parent', {
+            name: 'archived-only',
+            archived: true,
+          }),
+        ],
+      ],
+    ]);
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    fireEvent.change(commandInput(), { target: { value: 'archived-only' } });
+
+    expect(screen.queryAllByRole('option')).toEqual([]);
   });
 
   it('moves selection from the parent row to its child row with ArrowDown', () => {

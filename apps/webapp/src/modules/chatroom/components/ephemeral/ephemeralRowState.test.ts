@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { getEphemeralChildRowModel, orderEphemeralChildren } from './ephemeralRowState';
+import {
+  getEphemeralChildRowModel,
+  orderEphemeralChildren,
+  splitEphemeralListing,
+} from './ephemeralRowState';
 import type { EphemeralChild } from './types';
 
 function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
@@ -259,5 +263,65 @@ describe('orderEphemeralChildren', () => {
     const ordered = orderEphemeralChildren(children);
     expect(ordered).toEqual(children);
     expect(ordered).not.toBe(children);
+  });
+});
+
+describe('splitEphemeralListing', () => {
+  it('splits active rows from failed-cleanup recovery and keeps query order', () => {
+    const activeNew = child({
+      chatroomId: 'active-new' as EphemeralChild['chatroomId'],
+      createdAt: 4,
+    });
+    const archivedPending = child({
+      chatroomId: 'archived-pending' as EphemeralChild['chatroomId'],
+      archived: true,
+      cleanupState: 'pending',
+      createdAt: 3,
+    });
+    const archivedFailedNew = child({
+      chatroomId: 'archived-failed-new' as EphemeralChild['chatroomId'],
+      archived: true,
+      cleanupState: 'failed',
+      createdAt: 2,
+    });
+    const archivedFailedOld = child({
+      chatroomId: 'archived-failed-old' as EphemeralChild['chatroomId'],
+      archived: true,
+      cleanupState: 'failed',
+      createdAt: 1,
+    });
+
+    const split = splitEphemeralListing([
+      archivedFailedNew,
+      archivedPending,
+      activeNew,
+      archivedFailedOld,
+    ]);
+
+    expect(split.rows.map((entry) => entry.chatroomId)).toEqual(['active-new']);
+    expect(split.cleanupRecovery.map((entry) => entry.chatroomId)).toEqual([
+      'archived-failed-new',
+      'archived-failed-old',
+    ]);
+  });
+
+  it('returns no recovery items for pending or finished archived cleanup', () => {
+    expect(
+      splitEphemeralListing([
+        child({ archived: true, cleanupState: 'pending' }),
+        child({ chatroomId: 'finished' as EphemeralChild['chatroomId'], archived: true }),
+      ])
+    ).toEqual({ rows: [], cleanupRecovery: [] });
+  });
+
+  it('keeps missingParent archived failed children in recovery and out of rows', () => {
+    const orphan = child({
+      chatroomId: 'orphan' as EphemeralChild['chatroomId'],
+      archived: true,
+      cleanupState: 'failed',
+      missingParent: true,
+    });
+
+    expect(splitEphemeralListing([orphan])).toEqual({ rows: [], cleanupRecovery: [orphan] });
   });
 });
