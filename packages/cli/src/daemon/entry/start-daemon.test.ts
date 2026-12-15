@@ -125,6 +125,7 @@ vi.mock('../ai-gateway/index.js', () => ({
 describe('startDaemon', () => {
   const originalConvexUrl = process.env.CHATROOM_CONVEX_URL;
   const originalLocalWebPort = process.env.CHATROOM_LOCAL_WEB_PORT;
+  const originalLocalHandoffWake = process.env.CHATROOM_LOCAL_HANDOFF_WAKE;
   const stopAll = vi.fn().mockResolvedValue(undefined);
   const localWebStop = vi.fn().mockResolvedValue(undefined);
   const persistenceClose = vi.fn();
@@ -136,6 +137,7 @@ describe('startDaemon', () => {
     getConvexUrl.mockReturnValue('https://chatroom-cloud.duskfare.com');
     delete process.env.CHATROOM_CONVEX_URL;
     delete process.env.CHATROOM_LOCAL_WEB_PORT;
+    delete process.env.CHATROOM_LOCAL_HANDOFF_WAKE;
 
     fleetStart.mockImplementation(async () => {
       order.push('fleet-start');
@@ -206,6 +208,11 @@ describe('startDaemon', () => {
       delete process.env.CHATROOM_LOCAL_WEB_PORT;
     } else {
       process.env.CHATROOM_LOCAL_WEB_PORT = originalLocalWebPort;
+    }
+    if (originalLocalHandoffWake === undefined) {
+      delete process.env.CHATROOM_LOCAL_HANDOFF_WAKE;
+    } else {
+      process.env.CHATROOM_LOCAL_HANDOFF_WAKE = originalLocalHandoffWake;
     }
   });
 
@@ -393,5 +400,88 @@ describe('startDaemon', () => {
     expect(startAllSubscribers).not.toHaveBeenCalled();
     expect(localWebStop).not.toHaveBeenCalled();
     expect(persistenceClose).toHaveBeenCalledOnce();
+  });
+
+  function mockHandoffInit() {
+    const notifyHandoffCommitted = vi.fn(async () => undefined);
+    const targetTask = {
+      taskId: 'task-next',
+      chatroomId: 'room-1',
+      status: 'pending',
+      assignedTo: 'builder',
+      updatedAt: 2,
+      createdAt: 1,
+      agentConfig: { role: 'builder', machineId: 'machine-1' },
+      taskContent: 'next task',
+    };
+    const snapshots = {
+      put: vi.fn(),
+      get: vi.fn(),
+      peek: vi.fn(),
+      evict: vi.fn(),
+      stats: vi.fn(() => ({ hits: 0, misses: 0, evictions: 0, size: 0 })),
+    };
+    initDaemon.mockResolvedValue({
+      client: {},
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'https://chatroom-cloud.duskfare.com',
+      backend: {
+        mutation: vi.fn(async () => ({
+          success: true,
+          newTaskId: 'task-next',
+          targetDelivery: { task: targetTask, prompt: { fullCliOutput: 'STAGED PROMPT' } },
+        })),
+        query: vi.fn(),
+      },
+      snapshots,
+      taskService: {
+        recordHandoffOutcome: vi.fn(async () => undefined),
+        loadAssignedTaskForAction: vi.fn(),
+        notifyHandoffCommitted,
+      },
+      agentProcessManager: { getSlot: vi.fn(() => undefined) },
+      agentProcessManagerService: {
+        startProcessing: vi.fn(),
+        stopProcessing: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+    return { notifyHandoffCommitted };
+  }
+
+  async function runGatewayHandoff(): Promise<void> {
+    const options = startLocalWebServer.mock.calls.at(-1)?.[1] as {
+      cliGateway: {
+        handoff: (args: Record<string, unknown>) => Promise<unknown>;
+      };
+    };
+    await options.cliGateway.handoff({
+      sessionId: 'session-1',
+      chatroomId: 'room-1',
+      senderRole: 'planner',
+      targetRole: 'builder',
+      content: 'handoff content',
+    });
+  }
+
+  it('keeps the local handoff wake off by default', async () => {
+    const { notifyHandoffCommitted } = mockHandoffInit();
+
+    await startDaemon();
+    await runGatewayHandoff();
+
+    expect(notifyHandoffCommitted).not.toHaveBeenCalled();
+  });
+
+  it('enables the local handoff wake when CHATROOM_LOCAL_HANDOFF_WAKE is set', async () => {
+    process.env.CHATROOM_LOCAL_HANDOFF_WAKE = '1';
+    const { notifyHandoffCommitted } = mockHandoffInit();
+
+    await startDaemon();
+    await runGatewayHandoff();
+
+    expect(notifyHandoffCommitted).toHaveBeenCalledWith({
+      task: expect.objectContaining({ taskId: 'task-next', chatroomId: 'room-1' }),
+    });
   });
 });

@@ -36,7 +36,12 @@ export function createCliGatewayService(deps: {
   convexUrl: string;
   snapshots: TaskDeliverySnapshotStore;
   taskService: Pick<TaskService, 'recordHandoffOutcome' | 'loadAssignedTaskForAction'> &
-    Partial<Pick<TaskService, 'listTasksForRole'>>;
+    Partial<Pick<TaskService, 'listTasksForRole' | 'notifyHandoffCommitted'>>;
+  /**
+   * In-process target wake after a committed handoff with a staged snapshot.
+   * Default off; the Convex inbox wake remains active in both modes.
+   */
+  localHandoffWake?: boolean | undefined;
   /**
    * Resolves the sender's live harness/model for a handoff. May return undefined.
    * If it throws, the handoff still proceeds without a snapshot.
@@ -131,7 +136,7 @@ function withoutClientOwnedFields(args: HandoffArgs): CommitHandoffArgs {
 function getActiveTaskIdsForRole(
   deps: {
     taskService: Pick<TaskService, 'recordHandoffOutcome' | 'loadAssignedTaskForAction'> &
-      Partial<Pick<TaskService, 'listTasksForRole'>>;
+      Partial<Pick<TaskService, 'listTasksForRole' | 'notifyHandoffCommitted'>>;
   },
   args: Parameters<HandoffGatewayOps['handoff']>[0]
 ): string[] {
@@ -224,11 +229,12 @@ async function commitHandoffMutation(
   }
 }
 
-/**
- * Post-commit sync: adopt the handoff's new task into the target role's local
- * state, then record the sender-side outcome. On failure the sender's task
- * cleanup still runs so the next reconcile is not blocked by stale state.
- */
+interface AdoptedHandoffTask {
+  readonly nextTask: AssignedTask | undefined;
+  /** True when the task came from a validated local `targetDelivery` snapshot. */
+  readonly staged: boolean;
+}
+
 async function adoptOrStageNextHandoffTask(
   deps: {
     machineId: string;
@@ -237,7 +243,7 @@ async function adoptOrStageNextHandoffTask(
   },
   args: Parameters<HandoffGatewayOps['handoff']>[0],
   result: HandoffResult
-): Promise<AssignedTask | undefined> {
+): Promise<AdoptedHandoffTask> {
   const staged = validateTargetDelivery(result.targetDelivery, {
     chatroomId: args.chatroomId,
     targetRole: args.targetRole,
@@ -246,17 +252,57 @@ async function adoptOrStageNextHandoffTask(
   });
   if (staged) {
     deps.snapshots.put(staged);
-    return staged.snapshot.task;
+    return { nextTask: staged.snapshot.task, staged: true };
   }
-  return await adoptNextHandoffTask(deps, args, result);
+  return { nextTask: await adoptNextHandoffTask(deps, args, result), staged: false };
 }
 
+/** Runs the local wake only for an enabled, staged, local target task. */
+async function maybeNotifyLocalHandoffWake(
+  deps: {
+    localHandoffWake?: boolean | undefined;
+    taskService: Partial<Pick<TaskService, 'notifyHandoffCommitted'>>;
+  },
+  args: Parameters<HandoffGatewayOps['handoff']>[0],
+  adopted: AdoptedHandoffTask,
+  writeLog: (message: string) => void
+): Promise<void> {
+  if (!deps.localHandoffWake || !adopted.staged || !adopted.nextTask) return;
+  await notifyLocalHandoffWake(deps, args, adopted.nextTask, writeLog);
+}
+
+/** Best-effort local wake after the target task and snapshot are recorded. */
+async function notifyLocalHandoffWake(
+  deps: {
+    taskService: Partial<Pick<TaskService, 'notifyHandoffCommitted'>>;
+  },
+  args: Parameters<HandoffGatewayOps['handoff']>[0],
+  task: AssignedTask,
+  writeLog: (message: string) => void
+): Promise<void> {
+  if (!deps.taskService.notifyHandoffCommitted) return;
+  try {
+    await deps.taskService.notifyHandoffCommitted({ task });
+    writeLog(`local-wake chatroom=${args.chatroomId} role=${args.targetRole} task=${task.taskId}`);
+  } catch (error) {
+    writeLog(
+      `local-wake failure chatroom=${args.chatroomId} role=${args.targetRole} error=${errorMessage(error)}`
+    );
+  }
+}
+
+/**
+ * Post-commit sync: adopt the handoff's new task into the target role's local
+ * state, then record the sender-side outcome. On failure the sender's task
+ * cleanup still runs so the next reconcile is not blocked by stale state.
+ */
 async function syncTaskServiceAfterHandoff(
   deps: {
     machineId: string;
     snapshots: TaskDeliverySnapshotStore;
+    localHandoffWake?: boolean | undefined;
     taskService: Pick<TaskService, 'recordHandoffOutcome' | 'loadAssignedTaskForAction'> &
-      Partial<Pick<TaskService, 'listTasksForRole'>>;
+      Partial<Pick<TaskService, 'listTasksForRole' | 'notifyHandoffCommitted'>>;
   },
   args: Parameters<HandoffGatewayOps['handoff']>[0],
   result: HandoffResult,
@@ -264,7 +310,7 @@ async function syncTaskServiceAfterHandoff(
   writeLog: (message: string) => void
 ): Promise<void> {
   try {
-    const nextTask = await adoptOrStageNextHandoffTask(deps, args, result);
+    const { nextTask, staged } = await adoptOrStageNextHandoffTask(deps, args, result);
     await deps.taskService.recordHandoffOutcome({
       chatroomId: args.chatroomId,
       role: args.senderRole,
@@ -276,6 +322,7 @@ async function syncTaskServiceAfterHandoff(
       `task-service updated chatroom=${args.chatroomId} role=${args.senderRole}` +
         (nextTask ? ` adopted=${nextTask.taskId}` : '')
     );
+    await maybeNotifyLocalHandoffWake(deps, args, { nextTask, staged }, writeLog);
   } catch (error) {
     writeLog(
       `post-commit sync failure chatroom=${args.chatroomId} error=${error instanceof Error ? error.message : String(error)}`
