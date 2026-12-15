@@ -164,7 +164,7 @@ describe('AiGatewayRoutingState health and cooldowns', () => {
 });
 
 describe('AiGatewayRoutingState failover ring', () => {
-  it('appends events in order and bounds the ring to 100 entries', () => {
+  it('returns newest-first events and bounds the ring to 100 entries', () => {
     const state = new AiGatewayRoutingState();
     const ids: string[] = [];
     for (let index = 0; index < 105; index += 1) {
@@ -181,10 +181,11 @@ describe('AiGatewayRoutingState failover ring', () => {
     }
     const events = state.listFailoverEvents();
     expect(events).toHaveLength(100);
-    expect(events[0]?.at).toBe(new Date(NOW + 5).toISOString());
-    expect(events[99]?.at).toBe(new Date(NOW + 104).toISOString());
+    expect(events[0]?.at).toBe(new Date(NOW + 104).toISOString());
+    expect(events[99]?.at).toBe(new Date(NOW + 5).toISOString());
     expect(new Set(events.map((event) => event.id)).size).toBe(100);
     expect(ids[0]).not.toBe(events[0]?.id);
-    expect(events[0]?.id).toBe(ids[5]);
+    expect(events[0]?.id).toBe(ids[104]);
+    expect(events[99]?.id).toBe(ids[5]);
   });
 });

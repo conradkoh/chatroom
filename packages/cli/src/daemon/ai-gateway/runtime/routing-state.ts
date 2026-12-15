@@ -157,7 +157,7 @@ export class AiGatewayRoutingState {
   }
 
   listFailoverEvents(): FailoverEventView[] {
-    return this.failoverEvents.map((event) => ({ ...event }));
+    return this.failoverEvents.map((event) => ({ ...event })).reverse();
   }
 
   private isCooling(connectionId: string, now: number): boolean {
