@@ -1,0 +1,237 @@
+import { Plus } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+import { AiGatewayEmptyState } from './components/AiGatewayEmptyState';
+import { AiGatewayErrorState } from './components/AiGatewayErrorState';
+import { AiGatewayLoadingSkeleton } from './components/AiGatewayLoadingSkeleton';
+import { ConnectionForm } from './components/ConnectionForm';
+import { ConnectionsPanel } from './components/ConnectionsPanel';
+import { DeleteConnectionDialog } from './components/DeleteConnectionDialog';
+import { FailoverEventsList } from './components/FailoverEventsList';
+import { GatewayStatusBanner } from './components/GatewayStatusBanner';
+import { ModelPrecedencePanel } from './components/ModelPrecedencePanel';
+import { useAiGatewayModels } from './hooks/use-ai-gateway-models';
+import { useAiGatewayMutations } from './hooks/use-ai-gateway-mutations';
+import { useAiGatewaySnapshot } from './hooks/use-ai-gateway-snapshot';
+import type { ConnectionView } from './types';
+
+import { Button } from '@/components/ui/button';
+
+type DialogState =
+  | { kind: 'add' }
+  | { kind: 'rename'; connection: ConnectionView }
+  | { kind: 'replace-key'; connection: ConnectionView }
+  | { kind: 'delete'; connection: ConnectionView }
+  | null;
+
+export function AiGatewayPage() {
+  const snapshotQuery = useAiGatewaySnapshot();
+  const snapshot = snapshotQuery.snapshot;
+  const modelsQuery = useAiGatewayModels(snapshot?.gateway.state === 'ready');
+  const mutations = useAiGatewayMutations();
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const [modelQuery, setModelQuery] = useState('');
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusHeadingRef = useRef(false);
+  const lastSnapshotErrorMessageRef = useRef<string | null>(null);
+  if (snapshotQuery.isError) {
+    lastSnapshotErrorMessageRef.current =
+      snapshotQuery.error?.message ?? 'Failed to fetch gateway snapshot.';
+  }
+  if (snapshot) lastSnapshotErrorMessageRef.current = null;
+
+  const connectionsById = useMemo(
+    () => new Map((snapshot?.connections ?? []).map((connection) => [connection.id, connection])),
+    [snapshot?.connections]
+  );
+
+  useEffect(() => {
+    if (!focusHeadingRef.current || dialog !== null) return;
+    focusHeadingRef.current = false;
+    const timer = window.setTimeout(() => {
+      headingRef.current?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [dialog, snapshot?.connections.length]);
+
+  const retryingInitialError =
+    !snapshot &&
+    lastSnapshotErrorMessageRef.current !== null &&
+    (snapshotQuery.isError || snapshotQuery.isFetching);
+  const initialLoading = snapshotQuery.isLoading && !snapshot && !retryingInitialError;
+  const showAddButton = snapshot?.gateway.state === 'ready' && snapshot.connections.length > 0;
+  const connections = snapshot?.connections ?? [];
+
+  const handleSaved = (_connection: ConnectionView, nextAnnouncement: string) => {
+    setDialog(null);
+    setAnnouncement(nextAnnouncement);
+  };
+
+  const handleDeleted = (connection: ConnectionView) => {
+    if ((snapshot?.connections.length ?? 0) <= 1) {
+      focusHeadingRef.current = true;
+    }
+    setDialog(null);
+    setAnnouncement(`${connection.label} deleted.`);
+  };
+
+  const handleToggled = (connection: ConnectionView, nextEnabled: boolean, ok: boolean) => {
+    if (!ok) return;
+    setAnnouncement(nextEnabled ? `${connection.label} enabled.` : `${connection.label} disabled.`);
+  };
+
+  const commonFormProps = {
+    open: true as const,
+    connections,
+    createConnection: mutations.createConnection,
+    renameConnection: mutations.renameConnection,
+    replaceConnectionKey: mutations.replaceConnectionKey,
+    onClose: () => setDialog(null),
+    onSaved: handleSaved,
+  };
+
+  const headingRow = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-lg font-medium tracking-tight outline-none"
+      >
+        AI Gateway
+      </h2>
+      {showAddButton ? (
+        <Button type="button" size="sm" onClick={() => setDialog({ kind: 'add' })}>
+          <Plus className="size-4" aria-hidden="true" />
+          Add connection
+        </Button>
+      ) : null}
+    </div>
+  );
+
+  let body: React.ReactNode = null;
+  if (initialLoading) {
+    body = <AiGatewayLoadingSkeleton />;
+  } else if (snapshotQuery.isError || retryingInitialError) {
+    body = (
+      <>
+        {headingRow}
+        <AiGatewayErrorState
+          title="Couldn't load AI Gateway"
+          message={
+            snapshotQuery.error?.message ??
+            lastSnapshotErrorMessageRef.current ??
+            'Failed to fetch gateway snapshot.'
+          }
+          isRetrying={snapshotQuery.isFetching}
+          onRetry={snapshotQuery.refetch}
+        />
+      </>
+    );
+  } else if (snapshot && snapshot.gateway.state === 'error') {
+    body = (
+      <>
+        {headingRow}
+        <AiGatewayErrorState
+          title="Gateway unavailable"
+          message={snapshot.gateway.message}
+          isRetrying={snapshotQuery.isFetching}
+          onRetry={snapshotQuery.refetch}
+        />
+      </>
+    );
+  } else if (snapshot && snapshot.gateway.state === 'stopped') {
+    body = (
+      <>
+        {headingRow}
+        <AiGatewayErrorState
+          title="Gateway stopped"
+          message="The AI Gateway is not running. Restart the daemon to start it."
+          isRetrying={snapshotQuery.isFetching}
+          onRetry={snapshotQuery.refetch}
+        />
+      </>
+    );
+  } else if (snapshot && snapshot.gateway.state === 'ready') {
+    body = (
+      <>
+        {headingRow}
+        {snapshot.connections.length === 0 ? (
+          <AiGatewayEmptyState onAdd={() => setDialog({ kind: 'add' })} />
+        ) : (
+          <>
+            <GatewayStatusBanner port={snapshot.gateway.port} />
+            <div className="grid w-full grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+              <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
+                <ConnectionsPanel
+                  connections={snapshot.connections}
+                  statuses={snapshot.statuses}
+                  setConnectionEnabled={mutations.setConnectionEnabled}
+                  onToggled={handleToggled}
+                  onRename={(connection) => setDialog({ kind: 'rename', connection })}
+                  onReplaceKey={(connection) => setDialog({ kind: 'replace-key', connection })}
+                  onDelete={(connection) => setDialog({ kind: 'delete', connection })}
+                />
+                <ModelPrecedencePanel
+                  models={modelsQuery.models}
+                  warning={modelsQuery.warning}
+                  isLoading={modelsQuery.isLoading}
+                  isError={modelsQuery.isError}
+                  error={modelsQuery.error}
+                  isFetching={modelsQuery.isFetching}
+                  onRetryModels={modelsQuery.refetch}
+                  filter={modelQuery}
+                  onFilterChange={setModelQuery}
+                  connections={snapshot.connections}
+                  connectionsById={connectionsById}
+                  onSetPrecedence={mutations.setPrecedence}
+                />
+              </div>
+              <FailoverEventsList events={snapshot.failoverEvents} />
+            </div>
+          </>
+        )}
+      </>
+    );
+  } else {
+    body = <AiGatewayLoadingSkeleton />;
+  }
+
+  return (
+    <section className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col gap-4 overflow-y-auto p-4 sm:gap-6 sm:p-6">
+      {body}
+      {dialog?.kind === 'add' ? (
+        <ConnectionForm key="add:new" mode="add" {...commonFormProps} />
+      ) : null}
+      {dialog?.kind === 'rename' ? (
+        <ConnectionForm
+          key={`rename:${dialog.connection.id}`}
+          mode="rename"
+          connection={dialog.connection}
+          {...commonFormProps}
+        />
+      ) : null}
+      {dialog?.kind === 'replace-key' ? (
+        <ConnectionForm
+          key={`replace-key:${dialog.connection.id}`}
+          mode="replace-key"
+          connection={dialog.connection}
+          {...commonFormProps}
+        />
+      ) : null}
+      {dialog?.kind === 'delete' ? (
+        <DeleteConnectionDialog
+          key={`delete:${dialog.connection.id}`}
+          connection={dialog.connection}
+          open
+          onClose={() => setDialog(null)}
+          onDeleted={handleDeleted}
+          deleteConnection={mutations.deleteConnection}
+        />
+      ) : null}
+      <p className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </p>
+    </section>
+  );
+}

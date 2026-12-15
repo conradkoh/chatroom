@@ -1,0 +1,391 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useMemo } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { ConnectionView } from '../types';
+import { PrecedenceListEditor, usePrecedenceOrder } from './PrecedenceListEditor';
+
+import type { SocketAck } from '@/api/types';
+
+type PrecedenceAck = SocketAck<{ model: string; connectionIds: string[] }>;
+
+const model = 'deepseek-v4.1-flash';
+
+const conn = (id: string, label: string, maskedKey: string, enabled = true): ConnectionView => ({
+  id,
+  label,
+  maskedKey,
+  enabled,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+});
+
+const A = conn('a', 'Personal account', '••••aaaa');
+const B = conn('b', 'Work account', '••••bbbb');
+const C = conn('c', 'Spare account', '••••cccc', false);
+const D = conn('d', 'Fourth account', '••••dddd');
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+function Harness({
+  connectionIds = ['a', 'b', 'c'],
+  connections = [A, B, C, D],
+  availableConnections = [D],
+  onSetPrecedence,
+}: {
+  connectionIds?: string[];
+  connections?: ConnectionView[];
+  availableConnections?: ConnectionView[];
+  onSetPrecedence: (input: { model: string; connectionIds: string[] }) => Promise<PrecedenceAck>;
+}) {
+  const connectionsById = useMemo(
+    () => new Map(connections.map((connection) => [connection.id, connection])),
+    [connections]
+  );
+  const order = usePrecedenceOrder({
+    model,
+    connectionIds,
+    onSetPrecedence,
+  });
+  return (
+    <div>
+      <PrecedenceListEditor
+        model={model}
+        connectionIds={connectionIds}
+        connectionsById={connectionsById}
+        availableConnections={availableConnections}
+        order={order}
+      />
+    </div>
+  );
+}
+
+function rows(): HTMLElement[] {
+  return screen.getAllByRole('listitem');
+}
+
+function fireDragOver(element: HTMLElement, clientY: number) {
+  const event = new Event('dragover', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clientY', { value: clientY });
+  fireEvent(element, event);
+}
+
+function stubRowRects(elements: HTMLElement[]) {
+  elements.forEach((element, index) => {
+    const top = 100 + index * 44;
+    element.getBoundingClientRect = () =>
+      ({
+        top,
+        left: 0,
+        right: 300,
+        bottom: top + 44,
+        width: 300,
+        height: 44,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('PrecedenceListEditor', () => {
+  it('renders a flat ordered list with indices, labels, disabled tag, and controls', () => {
+    const onSetPrecedence = vi.fn();
+    render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    const ol = screen.getByRole('list');
+    const items = within(ol).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items[0]!.textContent).toContain('1');
+    expect(items[0]!.textContent).toContain('Personal account');
+    expect(items[1]!.textContent).toContain('2');
+    expect(items[1]!.textContent).toContain('Work account');
+    expect(items[2]!.textContent).toContain('3');
+    expect(items[2]!.textContent).toContain('Spare account');
+    expect(items[2]!.textContent).toContain('Disabled');
+
+    expect(
+      screen
+        .getByRole('button', { name: `Move Personal account up in ${model}` })
+        .getAttribute('title')
+    ).toBe('Move Personal account up');
+    expect(
+      screen.getByRole('button', { name: `Move Personal account down in ${model}` })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: `Move Personal account up in ${model}` })
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole('button', { name: `Remove Spare account from ${model}` })
+        .getAttribute('title')
+    ).toBe('Remove Spare account');
+
+    expect(
+      (
+        screen.getByRole('button', {
+          name: `Move Personal account up in ${model}`,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    expect(
+      (
+        screen.getByRole('button', {
+          name: `Move Spare account down in ${model}`,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    expect(
+      (
+        screen.getByRole('button', {
+          name: `Move Work account up in ${model}`,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(false);
+
+    expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
+  });
+
+  it('moves with keyboard immediately, shows pending, announces, restores focus, and saves', async () => {
+    const pending = deferred<PrecedenceAck>();
+    const onSetPrecedence = vi.fn().mockReturnValue(pending.promise);
+    render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    fireEvent.click(screen.getByRole('button', { name: `Move Work account up in ${model}` }));
+
+    expect(onSetPrecedence).toHaveBeenCalledTimes(1);
+    expect(onSetPrecedence).toHaveBeenCalledWith({
+      model,
+      connectionIds: ['b', 'a', 'c'],
+    });
+    expect(screen.getByText('Saving order…')).toBeTruthy();
+    expect(screen.getByRole('list').getAttribute('aria-busy')).toBe('true');
+    for (const button of screen.getAllByRole('button', { name: /Move .* (up|down) in/ })) {
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+    }
+    for (const button of screen.getAllByRole('button', { name: /Remove .* from/ })) {
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+    }
+
+    await act(async () => {
+      pending.resolve({
+        ok: true,
+        data: { model, connectionIds: ['b', 'a', 'c'] },
+      });
+    });
+
+    await screen.findByText('Order saved');
+    expect(rows().map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Work account'),
+      expect.stringContaining('Personal account'),
+      expect.stringContaining('Spare account'),
+    ]);
+    expect(screen.getByText('Work account moved to position 1 of 3')).toBeTruthy();
+    const active = document.activeElement;
+    expect(active).toBe(screen.getByRole('button', { name: `Move Work account down in ${model}` }));
+  });
+
+  it('clears Order saved after 2000ms', async () => {
+    vi.useFakeTimers();
+    const onSetPrecedence = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { model, connectionIds: ['b', 'a', 'c'] },
+    });
+    render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    fireEvent.click(screen.getByRole('button', { name: `Move Work account up in ${model}` }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Order saved')).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.queryByText('Order saved')).toBeNull();
+  });
+
+  it('rolls back on failure and retries the attempted order', async () => {
+    const onSetPrecedence = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'internal_error', message: 'Write failed' },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { model, connectionIds: ['b', 'a', 'c'] },
+      });
+    render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    const moveUp = screen.getByRole('button', { name: `Move Work account up in ${model}` });
+    fireEvent.click(moveUp);
+    await screen.findByText('Could not save order. Write failed');
+    expect(screen.getByRole('alert').textContent).toContain('Could not save order. Write failed');
+    expect(rows().map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Personal account'),
+      expect.stringContaining('Work account'),
+      expect.stringContaining('Spare account'),
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(onSetPrecedence).toHaveBeenCalledTimes(2));
+    expect(onSetPrecedence).toHaveBeenLastCalledWith({
+      model,
+      connectionIds: ['b', 'a', 'c'],
+    });
+    await screen.findByText('Order saved');
+    expect(rows()[0]!.textContent).toContain('Work account');
+  });
+
+  it('supports drag and drop with drop indicators and ordered calls', async () => {
+    const onSetPrecedence = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { model, connectionIds: ['c', 'a', 'b'] },
+    });
+    render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    const items = rows();
+    stubRowRects(items);
+    const grip = items[2]!.querySelector('.cursor-grab') as HTMLElement;
+    fireEvent.pointerDown(grip);
+    expect(items[2]!.getAttribute('draggable')).toBe('true');
+
+    fireEvent.dragStart(items[2]!);
+    fireDragOver(items[0]!, 101);
+    const indicator = items[0]!.querySelector('.bg-chatroom-accent');
+    expect(indicator).not.toBeNull();
+    expect(indicator!.className).toContain('-top-px');
+
+    fireEvent.drop(items[0]!);
+    await waitFor(() => {
+      expect(onSetPrecedence).toHaveBeenCalledWith({
+        model,
+        connectionIds: ['c', 'a', 'b'],
+      });
+    });
+  });
+
+  it('does not call precedence set when dropping on the same position', () => {
+    const onSetPrecedence = vi.fn();
+    render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    const items = rows();
+    stubRowRects(items);
+    fireEvent.pointerDown(items[2]!.querySelector('.cursor-grab') as HTMLElement);
+    fireEvent.dragStart(items[2]!);
+    fireEvent.drop(items[2]!);
+
+    expect(onSetPrecedence).not.toHaveBeenCalled();
+  });
+
+  it('supports dropping on the bottom half of a row with an after indicator', async () => {
+    const onSetPrecedence = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { model, connectionIds: ['a', 'c', 'b'] },
+    });
+    render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    const items = rows();
+    stubRowRects(items);
+    fireEvent.pointerDown(items[1]!.querySelector('.cursor-grab') as HTMLElement);
+    fireEvent.dragStart(items[1]!);
+    fireDragOver(items[2]!, 220);
+    const indicator = items[2]!.querySelector('.bg-chatroom-accent');
+    expect(indicator).not.toBeNull();
+    expect(indicator!.className).toContain('-bottom-px');
+
+    fireEvent.drop(items[2]!);
+    await waitFor(() => {
+      expect(onSetPrecedence).toHaveBeenCalledWith({
+        model,
+        connectionIds: ['a', 'c', 'b'],
+      });
+    });
+  });
+
+  it('removes a row immediately and rolls back on failure', async () => {
+    const pending = deferred<PrecedenceAck>();
+    const onSetPrecedence = vi.fn().mockReturnValue(pending.promise);
+    render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    fireEvent.click(screen.getByRole('button', { name: `Remove Work account from ${model}` }));
+    expect(onSetPrecedence).toHaveBeenCalledWith({
+      model,
+      connectionIds: ['a', 'c'],
+    });
+    expect(screen.getByText('Saving order…')).toBeTruthy();
+    expect(rows()).toHaveLength(2);
+
+    await act(async () => {
+      pending.resolve({
+        ok: false,
+        error: { code: 'internal_error', message: 'Write failed' },
+      });
+    });
+    await screen.findByText('Could not save order. Write failed');
+    expect(rows()).toHaveLength(3);
+    expect(rows()[1]!.textContent).toContain('Work account');
+  });
+
+  it('adds an available connection through the popover', async () => {
+    const onSetPrecedence = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { model, connectionIds: ['a', 'b', 'c', 'd'] },
+    });
+    render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    const trigger = screen.getByRole('button', { name: `Add connection to ${model}` });
+    fireEvent.click(trigger);
+    await screen.findByText('Fourth account');
+    expect(screen.getByText('••••dddd')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('option', { name: /Fourth account/ }));
+    await waitFor(() => {
+      expect(onSetPrecedence).toHaveBeenCalledWith({
+        model,
+        connectionIds: ['a', 'b', 'c', 'd'],
+      });
+    });
+  });
+
+  it('hides the add trigger when no connections are available', () => {
+    const onSetPrecedence = vi.fn();
+    render(<Harness availableConnections={[]} onSetPrecedence={onSetPrecedence} />);
+    expect(screen.queryByRole('button', { name: `Add connection to ${model}` })).toBeNull();
+  });
+
+  it('keeps long labels in titles and accessible names', () => {
+    const longLabel =
+      'A very long connection label that exceeds eighty characters in total for testing';
+    const longConn = conn('long', longLabel, '••••long');
+    const onSetPrecedence = vi.fn();
+    render(
+      <Harness
+        connectionIds={['long', 'b', 'c']}
+        connections={[longConn, B, C]}
+        availableConnections={[]}
+        onSetPrecedence={onSetPrecedence}
+      />
+    );
+
+    const up = screen.getByRole('button', { name: `Move ${longLabel} up in ${model}` });
+    expect(up.getAttribute('title')).toBe(`Move ${longLabel} up`);
+    const remove = screen.getByRole('button', { name: `Remove ${longLabel} from ${model}` });
+    expect(remove.getAttribute('title')).toBe(`Remove ${longLabel}`);
+    expect(screen.getByText(longLabel).getAttribute('title')).toBe(longLabel);
+  });
+});
