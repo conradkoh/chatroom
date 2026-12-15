@@ -35,11 +35,15 @@ export function AiGatewayPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusHeadingRef = useRef(false);
   const lastSnapshotErrorMessageRef = useRef<string | null>(null);
-  if (snapshotQuery.isError) {
-    lastSnapshotErrorMessageRef.current =
-      snapshotQuery.error?.message ?? 'Failed to fetch gateway snapshot.';
-  }
-  if (snapshot) lastSnapshotErrorMessageRef.current = null;
+  const snapshotErrorMessage = snapshotQuery.error?.message;
+  useEffect(() => {
+    if (snapshotQuery.isError) {
+      lastSnapshotErrorMessageRef.current =
+        snapshotErrorMessage ?? 'Failed to fetch gateway snapshot.';
+    } else if (snapshot) {
+      lastSnapshotErrorMessageRef.current = null;
+    }
+  }, [snapshot, snapshotErrorMessage, snapshotQuery.isError]);
 
   const connectionsById = useMemo(
     () => new Map((snapshot?.connections ?? []).map((connection) => [connection.id, connection])),
@@ -118,7 +122,7 @@ export function AiGatewayPage() {
         <AiGatewayErrorState
           title="Couldn't load AI Gateway"
           message={
-            snapshotQuery.error?.message ??
+            snapshotErrorMessage ??
             lastSnapshotErrorMessageRef.current ??
             'Failed to fetch gateway snapshot.'
           }
