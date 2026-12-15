@@ -36,7 +36,7 @@ function targetTaskDoc(now: number) {
   return {
     taskId: TARGET_TASK_ID,
     chatroomId: CHATROOM_ID,
-    status: 'pending',
+    status: 'pending' as 'pending' | 'acknowledged' | 'in_progress' | 'completed',
     assignedTo: TARGET_ROLE,
     updatedAt: now,
     createdAt: now,
@@ -57,7 +57,7 @@ function createHarness(options: {
 }) {
   const snapshots = createInMemoryTaskDeliverySnapshotStore();
   const now = Date.now();
-  const taskDoc = targetTaskDoc(now);
+  let taskDoc = targetTaskDoc(now);
   const inboxEvents: unknown[] = [];
   const order: string[] = [];
   let injectedPrompt = '';
@@ -132,6 +132,10 @@ function createHarness(options: {
       if (name === endpoint(api.tasks.claimTask)) {
         claimCalls += 1;
         order.push('claim');
+        // Match the backend claim transition: pending becomes acknowledged with a new revision.
+        if (taskDoc.status === 'pending') {
+          taskDoc = { ...taskDoc, status: 'acknowledged', updatedAt: now + 2 };
+        }
         return undefined;
       }
       if (name === endpoint(api.taskDeliveryReceipts.record)) {
@@ -373,6 +377,48 @@ describe('same-daemon handoff delivery fast path', () => {
       });
       expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
       expect(harness.snapshots.stats()).toMatchObject({ size: 0 });
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  test('late inbox event after the delivered turn ends and clears agentTaskState still injects once', async () => {
+    const harness = createHarness({ includeTargetDelivery: true, localHandoffWake: true });
+    try {
+      const result = await harness.gateway.handoff({
+        sessionId: SESSION_ID,
+        chatroomId: CHATROOM_ID,
+        senderRole: SENDER_ROLE,
+        targetRole: TARGET_ROLE,
+        content: 'handoff content',
+      });
+      expect(result.success).toBe(true);
+      await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
+      expect(harness.stats()).toMatchObject({
+        claimCalls: 1,
+        receiptCalls: 1,
+        markProcessedCalls: 0,
+      });
+
+      // The delivered turn ends before the delayed inbox event is processed. The
+      // inbox task still reads pending, but the backend revision has moved past it.
+      harness.workManager.agentTaskState.clear({ chatroomId: CHATROOM_ID, role: TARGET_ROLE });
+      expect(
+        harness.taskService
+          .listTasksForRole(CHATROOM_ID, TARGET_ROLE)
+          .find((task) => task.taskId === TARGET_TASK_ID)?.status
+      ).toBe('pending');
+
+      await harness.taskService.startTaskInbox();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 1,
+        claimCalls: 1,
+        receiptCalls: 1,
+        markProcessedCalls: 1,
+      });
+      expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
     } finally {
       await harness.stop();
     }

@@ -106,7 +106,16 @@ export function createStagedTaskDeliveryReader(deps: {
         taskId,
         role,
       });
-      return task?.chatroomId === chatroomId ? task : null;
+      if (!task || task.chatroomId !== chatroomId) return null;
+      // The authoritative record has moved past the notification revision, so
+      // the notification is stale. Skip it; a later event carries the new revision.
+      if (
+        expectedRevision !== undefined &&
+        (task.status !== expectedRevision.status || task.updatedAt !== expectedRevision.updatedAt)
+      ) {
+        return null;
+      }
+      return task;
     },
     async loadDeliveryPrompt(args) {
       const snapshot = readSnapshot({
