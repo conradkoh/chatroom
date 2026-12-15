@@ -152,6 +152,10 @@ describe('getModelDisplayLabel', () => {
     ['anthropic/claude-opus-4-5-20251101', 'Anthropic / Claude Opus 4.5 20251101'],
     ['anthropic/claude-haiku-5-5[effort=xhigh]', 'Anthropic / Claude Haiku 5.5 [effort=xhigh]'],
     ['gpt-5.6-terra[reasoning=high]', 'Gpt 5.6 Terra [reasoning=high]'],
+    [
+      'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+      'Chatroom Local AI Gateway / Deepseek V4.1 Flash',
+    ],
   ] as const)('formats model version tokens in %s', (modelId, expected) => {
     expect(getModelDisplayLabel(modelId)).toBe(expected);
   });
@@ -190,6 +194,12 @@ describe('getHarnessModelKeyLabel', () => {
     expect(getHarnessModelKeyLabel('opencode-sdk/anthropic/claude-haiku-5-5[effort=xhigh]')).toBe(
       'OpenCode (SDK) / Anthropic / Claude Haiku 5.5 [effort=xhigh]'
     );
+  });
+
+  it('renders AI acronyms in gateway provider labels', () => {
+    expect(
+      getHarnessModelKeyLabel('opencode-sdk/chatroom-local-ai-gateway/deepseek-v4.1-flash')
+    ).toBe('OpenCode (SDK) / Chatroom Local AI Gateway / Deepseek V4.1 Flash');
   });
 
   it('returns the harness display name when no model is present', () => {

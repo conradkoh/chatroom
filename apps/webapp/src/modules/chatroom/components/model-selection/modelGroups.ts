@@ -14,8 +14,10 @@ import { getModelProviderKey, UNPREFIXED_PROVIDER_KEY } from '../../utils/modelS
 export function titleCaseProvider(provider: string): string {
   return provider
     .split('-')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('-');
+    .map((part) =>
+      part.toLowerCase() === 'ai' ? 'AI' : part.charAt(0).toUpperCase() + part.slice(1)
+    )
+    .join(' ');
 }
 
 export function getProviderDisplayName(providerKey: string): string {

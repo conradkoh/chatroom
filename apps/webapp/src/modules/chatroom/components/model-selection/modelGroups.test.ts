@@ -18,7 +18,11 @@ describe('titleCaseProvider', () => {
   });
 
   it('title-cases a hyphenated provider', () => {
-    expect(titleCaseProvider('github-copilot')).toBe('Github-Copilot');
+    expect(titleCaseProvider('github-copilot')).toBe('Github Copilot');
+  });
+
+  it('renders exact ai segments as AI', () => {
+    expect(titleCaseProvider('chatroom-local-ai-gateway')).toBe('Chatroom Local AI Gateway');
   });
 
   it('handles empty string', () => {
@@ -33,6 +37,10 @@ describe('getProviderDisplayName', () => {
 
   it('title-cases normal provider keys', () => {
     expect(getProviderDisplayName('openai')).toBe('Openai');
+  });
+
+  it('renders AI acronyms for the local gateway provider', () => {
+    expect(getProviderDisplayName('chatroom-local-ai-gateway')).toBe('Chatroom Local AI Gateway');
   });
 });
 
@@ -346,6 +354,8 @@ describe('gateway provider groups', () => {
       'opencode-go',
       'chatroom-local-ai-gateway',
     ]);
+    const gateway = groups.find((group) => group.providerKey === 'chatroom-local-ai-gateway');
+    expect(gateway?.options[0]?.label).toBe('Chatroom Local AI Gateway / Deepseek V4.1 Flash');
   });
 
   it('keeps the same variant tag under both provider groups', () => {
