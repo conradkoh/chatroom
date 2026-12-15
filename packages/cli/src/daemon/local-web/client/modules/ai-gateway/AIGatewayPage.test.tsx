@@ -11,6 +11,7 @@ import type {
   ConnectionView,
   FailoverEventView,
   GatewaySnapshot,
+  KeyCheckEntryView,
   ModelRoutingView,
   TrafficEntryView,
   TrafficSummaryView,
@@ -24,6 +25,7 @@ const api = vi.hoisted(() => ({
   replaceAIGatewayConnectionKey: vi.fn(),
   setAIGatewayConnectionEnabled: vi.fn(),
   deleteAIGatewayConnection: vi.fn(),
+  checkAIGatewayConnectionKey: vi.fn(),
   setAIGatewayPrecedence: vi.fn(),
   subscribeAIGatewayEvents: vi.fn(),
 }));
@@ -39,6 +41,7 @@ vi.mock('./api', async (importOriginal) => {
     replaceAIGatewayConnectionKey: api.replaceAIGatewayConnectionKey,
     setAIGatewayConnectionEnabled: api.setAIGatewayConnectionEnabled,
     deleteAIGatewayConnection: api.deleteAIGatewayConnection,
+    checkAIGatewayConnectionKey: api.checkAIGatewayConnectionKey,
     setAIGatewayPrecedence: api.setAIGatewayPrecedence,
     subscribeAIGatewayEvents: api.subscribeAIGatewayEvents,
   };
@@ -129,6 +132,28 @@ function makeSnapshot(overrides: Partial<GatewaySnapshot> = {}): GatewaySnapshot
     keyChecks: [],
     ...overrides,
   };
+}
+
+function makeKeyCheck(
+  connectionId: string,
+  overrides: Partial<KeyCheckEntryView> = {}
+): KeyCheckEntryView {
+  return {
+    connectionId,
+    status: 'valid',
+    startedAt: '2026-01-02T03:04:04.000Z',
+    checkedAt: '2026-01-02T03:04:05.000Z',
+    httpStatus: 200,
+    reason: 'Key accepted',
+    ...overrides,
+  };
+}
+
+function connectionRow(label: string): HTMLElement {
+  const button = screen.getByRole('button', { name: new RegExp(`key for ${label}$`) });
+  const row = button.closest('div.p-3');
+  if (!row) throw new Error(`Connection row not found for ${label}`);
+  return row as HTMLElement;
 }
 
 function summarySection(): HTMLElement {
@@ -1306,5 +1331,434 @@ describe('AIGatewayPage live updates', () => {
       expect(screen.queryByRole('list', { name: 'Recent gateway traffic' })).toBeNull();
     });
     expect(screen.getByText('No gateway requests yet.')).toBeTruthy();
+  });
+});
+
+describe('AIGatewayPage connection key checks', () => {
+  it('renders Check key for enabled and disabled rows and keeps disabled rows checkable', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        connections: [personal, work],
+        statuses: [
+          { connectionId: 'c1', health: 'ready' },
+          { connectionId: 'c2', health: 'ready' },
+        ],
+      }),
+    });
+    renderPage();
+    await waitForReady();
+
+    const personalButton = screen.getByRole('button', { name: 'Check key for Personal account' });
+    const workButton = screen.getByRole('button', { name: 'Check key for Work account' });
+    expect((personalButton as HTMLButtonElement).disabled).toBe(false);
+    expect((workButton as HTMLButtonElement).disabled).toBe(false);
+    expect(personalButton.textContent).toContain('Check key');
+    expect(screen.getAllByText('Disabled').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('shows pending copy, locks only its own row, hides the old result, and checks rows independently', async () => {
+    const personalCheck = deferred<{
+      ok: true;
+      data: KeyCheckEntryView | null;
+    }>();
+    const workCheck = deferred<{
+      ok: true;
+      data: KeyCheckEntryView | null;
+    }>();
+    api.checkAIGatewayConnectionKey
+      .mockReturnValueOnce(personalCheck.promise)
+      .mockReturnValueOnce(workCheck.promise);
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        connections: [personal, work],
+        statuses: [
+          { connectionId: 'c1', health: 'ready' },
+          { connectionId: 'c2', health: 'ready' },
+        ],
+        keyChecks: [makeKeyCheck('c1')],
+      }),
+    });
+    renderPage();
+    await waitForReady();
+
+    const personalRow = connectionRow('Personal account');
+    expect(within(personalRow).getByText('Valid')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check key for Personal account' }));
+    expect(api.checkAIGatewayConnectionKey).toHaveBeenCalledTimes(1);
+    expect(api.checkAIGatewayConnectionKey).toHaveBeenLastCalledWith({ id: 'c1' });
+
+    const checkingPersonal = screen.getByRole('button', {
+      name: 'Checking key for Personal account',
+    }) as HTMLButtonElement;
+    expect(checkingPersonal.disabled).toBe(true);
+    expect(checkingPersonal.getAttribute('aria-busy')).toBe('true');
+    expect(checkingPersonal.textContent).toContain('Checking…');
+    expect(within(personalRow).queryByText('Valid')).toBeNull();
+    expect(within(personalRow).getByText('Checking key for Personal account…')).toBeTruthy();
+
+    fireEvent.click(checkingPersonal);
+    expect(api.checkAIGatewayConnectionKey).toHaveBeenCalledTimes(1);
+
+    const workButton = screen.getByRole('button', {
+      name: 'Check key for Work account',
+    }) as HTMLButtonElement;
+    expect(workButton.disabled).toBe(false);
+    fireEvent.click(workButton);
+    expect(api.checkAIGatewayConnectionKey).toHaveBeenCalledTimes(2);
+    expect(api.checkAIGatewayConnectionKey).toHaveBeenLastCalledWith({ id: 'c2' });
+    expect(screen.getByRole('button', { name: 'Checking key for Work account' })).toBeTruthy();
+
+    await act(async () => {
+      workCheck.resolve({ ok: true, data: null });
+    });
+    await waitFor(() => {
+      expect(
+        (
+          screen.getByRole('button', {
+            name: 'Check key for Work account',
+          }) as HTMLButtonElement
+        ).disabled
+      ).toBe(false);
+    });
+    expect(within(connectionRow('Work account')).queryByText('Valid')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Checking key for Personal account' })).toBeTruthy();
+
+    const finalEntry = makeKeyCheck('c1', {
+      status: 'invalid',
+      httpStatus: 401,
+      reason: 'Invalid API key (HTTP 401)',
+    });
+    await act(async () => {
+      personalCheck.resolve({ ok: true, data: finalEntry });
+    });
+    await waitFor(() => {
+      expect(within(connectionRow('Personal account')).getByText('Invalid key')).toBeTruthy();
+    });
+    expect(
+      screen.getByRole('button', { name: 'Check key for Personal account' }) as HTMLButtonElement
+    ).toBeTruthy();
+  });
+
+  it('updates the result when server pushes checking and final states', async () => {
+    const pendingCheck = deferred<{ ok: true; data: KeyCheckEntryView | null }>();
+    api.checkAIGatewayConnectionKey.mockReturnValueOnce(pendingCheck.promise);
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({ keyChecks: [makeKeyCheck('c1')] }),
+    });
+    renderPage();
+    await waitForReady();
+    expect(within(connectionRow('Personal account')).getByText('Valid')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check key for Personal account' }));
+    expect(within(connectionRow('Personal account')).queryByText('Valid')).toBeNull();
+
+    act(() => {
+      latestHandlers?.onKeyCheck?.({
+        connectionId: 'c1',
+        check: {
+          connectionId: 'c1',
+          status: 'checking',
+          startedAt: '2026-01-02T03:04:04.000Z',
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Checking key for Personal account' })
+      ).toBeTruthy();
+    });
+
+    await act(async () => {
+      pendingCheck.resolve({ ok: true, data: null });
+    });
+    expect(screen.getByRole('button', { name: 'Checking key for Personal account' })).toBeTruthy();
+
+    const invalidEntry = makeKeyCheck('c1', {
+      status: 'invalid',
+      httpStatus: 401,
+      reason: 'Invalid API key (HTTP 401)',
+    });
+    act(() => {
+      latestHandlers?.onKeyCheck?.({ connectionId: 'c1', check: invalidEntry });
+    });
+
+    await waitFor(() => {
+      expect(within(connectionRow('Personal account')).getByText('Invalid key')).toBeTruthy();
+    });
+    const row = connectionRow('Personal account');
+    expect(within(row).getByText('Invalid key')).toBeTruthy();
+    expect(within(row).getByText('Invalid API key (HTTP 401)')).toBeTruthy();
+    expect(
+      within(row)
+        .getByText(/^Checked /)
+        .getAttribute('title')
+    ).toBeTruthy();
+    expect(row.textContent).toContain('HTTP 401');
+    expect(row.textContent?.match(/HTTP 401/g)).toHaveLength(1);
+  });
+
+  it('renders valid, invalid, rate limited, and could not verify result states with exact tokens', async () => {
+    const spare = conn('c3', 'Spare account', '••••1234');
+    const fourth = conn('c4', 'Fourth account', '••••5678');
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        connections: [personal, work, spare, fourth],
+        statuses: [
+          { connectionId: 'c1', health: 'ready' },
+          { connectionId: 'c2', health: 'ready' },
+          { connectionId: 'c3', health: 'ready' },
+          { connectionId: 'c4', health: 'ready' },
+        ],
+        keyChecks: [
+          makeKeyCheck('c1'),
+          makeKeyCheck('c2', {
+            status: 'invalid',
+            httpStatus: 401,
+            reason: 'Invalid API key (HTTP 401)',
+          }),
+          makeKeyCheck('c3', {
+            status: 'rate_limited',
+            httpStatus: 429,
+            reason: 'Rate limited (HTTP 429)',
+          }),
+          makeKeyCheck('c4', {
+            status: 'could_not_verify',
+            httpStatus: 500,
+            reason: 'Upstream error (HTTP 500)',
+          }),
+        ],
+      }),
+    });
+    renderPage();
+    await waitForReady();
+
+    const validRow = connectionRow('Personal account');
+    expect(within(validRow).getByText('Valid').className).toContain('text-chatroom-status-success');
+    expect(
+      within(validRow)
+        .getByText(/^Checked /)
+        .getAttribute('title')
+    ).toBeTruthy();
+    expect(within(validRow).getByText('HTTP 200')).toBeTruthy();
+    expect(within(validRow).getByText('Key accepted')).toBeTruthy();
+
+    const invalidRow = connectionRow('Work account');
+    expect(within(invalidRow).getByText('Invalid key').className).toContain(
+      'text-chatroom-status-error'
+    );
+    expect(within(invalidRow).queryByText('HTTP 401')).toBeNull();
+    expect(within(invalidRow).getByText('Invalid API key (HTTP 401)')).toBeTruthy();
+
+    const rateLimitedRow = connectionRow('Spare account');
+    expect(within(rateLimitedRow).getByText('Rate limited or exhausted').className).toContain(
+      'text-chatroom-status-warning'
+    );
+    expect(within(rateLimitedRow).queryByText('HTTP 429')).toBeNull();
+    expect(
+      within(rateLimitedRow).getByText('Key accepted, but unavailable now. Rate limited (HTTP 429)')
+    ).toBeTruthy();
+
+    const unverifiedRow = connectionRow('Fourth account');
+    const unverifiedBadge = within(unverifiedRow).getByText('Could not verify');
+    expect(unverifiedBadge.className).toContain('border-chatroom-border-strong');
+    expect(unverifiedBadge.className).toContain('text-chatroom-text-secondary');
+    expect(within(unverifiedRow).queryByText('HTTP 500')).toBeNull();
+    expect(within(unverifiedRow).getByText('Upstream error (HTTP 500)')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/sk-/);
+  });
+
+  it('shows a check error alert, hides the result while the error is visible, and retries', async () => {
+    api.checkAIGatewayConnectionKey
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'internal_error', message: 'Socket unavailable' },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: makeKeyCheck('c1', {
+          status: 'could_not_verify',
+          httpStatus: 500,
+          reason: 'Upstream error (HTTP 500)',
+        }),
+      });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({ keyChecks: [makeKeyCheck('c1')] }),
+    });
+    renderPage();
+    await waitForReady();
+    expect(within(connectionRow('Personal account')).getByText('Valid')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check key for Personal account' }));
+
+    const alert = await within(connectionRow('Personal account')).findByRole('alert');
+    expect(alert.textContent).toContain('Could not check key. Socket unavailable');
+    expect(within(connectionRow('Personal account')).queryByText('Valid')).toBeNull();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(api.checkAIGatewayConnectionKey).toHaveBeenCalledTimes(2);
+    expect(api.checkAIGatewayConnectionKey).toHaveBeenLastCalledWith({ id: 'c1' });
+
+    await waitFor(() => {
+      expect(within(connectionRow('Personal account')).getByText('Could not verify')).toBeTruthy();
+    });
+    expect(within(connectionRow('Personal account')).queryByRole('alert')).toBeNull();
+  });
+
+  it('clears the cached result on replace key and keeps no stale result while pending', async () => {
+    const pendingCheck = deferred<{ ok: true; data: KeyCheckEntryView | null }>();
+    api.checkAIGatewayConnectionKey.mockReturnValueOnce(pendingCheck.promise);
+    api.replaceAIGatewayConnectionKey.mockResolvedValue({
+      ok: true,
+      data: conn('c1', 'Personal account', '••••9876'),
+    });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({ keyChecks: [makeKeyCheck('c1')] }),
+    });
+    renderPage();
+    await waitForReady();
+    expect(within(connectionRow('Personal account')).getByText('Valid')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check key for Personal account' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace key' }));
+    const dialog = await screen.findByRole('dialog');
+    const form = within(dialog);
+    fireEvent.change(form.getByLabelText('API key'), {
+      target: { value: 'sk-replacement-secret-9876' },
+    });
+    fireEvent.click(form.getByRole('button', { name: 'Replace key' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByText('••••9876')).toBeTruthy();
+    expect(screen.queryByText('Valid')).toBeNull();
+
+    await act(async () => {
+      pendingCheck.resolve({ ok: true, data: null });
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Check key for Personal account' })).toBeTruthy();
+    });
+    expect(screen.queryByText('Valid')).toBeNull();
+  });
+
+  it('clears the cached result on delete, ignores pushes for absent connections, and clears on null push', async () => {
+    api.deleteAIGatewayConnection.mockResolvedValue({ ok: true, data: { deleted: true } });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        connections: [personal, work],
+        statuses: [
+          { connectionId: 'c1', health: 'ready' },
+          { connectionId: 'c2', health: 'ready' },
+        ],
+        keyChecks: [makeKeyCheck('c1')],
+      }),
+    });
+    renderPage();
+    await waitForReady();
+
+    act(() => {
+      latestHandlers?.onKeyCheck?.({
+        connectionId: 'missing',
+        check: makeKeyCheck('missing'),
+      });
+    });
+    await waitFor(() => {
+      expect(within(connectionRow('Personal account')).getByText('Valid')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete connection' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.queryByText('Personal account')).toBeNull();
+    expect(screen.queryByText('Valid')).toBeNull();
+
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        connections: [work],
+        statuses: [{ connectionId: 'c2', health: 'ready' }],
+        keyChecks: [makeKeyCheck('c2')],
+      }),
+    });
+    act(() => {
+      latestHandlers?.onConfigChanged?.();
+    });
+    await waitFor(() => {
+      expect(within(connectionRow('Work account')).getByText('Valid')).toBeTruthy();
+    });
+    act(() => {
+      latestHandlers?.onKeyCheck?.({ connectionId: 'c2', check: null });
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('Valid')).toBeNull();
+    });
+  });
+
+  it('keeps a check result across rename and enable or disable', async () => {
+    api.renameAIGatewayConnection.mockResolvedValue({
+      ok: true,
+      data: conn('c1', 'Renamed account', '••••abcd'),
+    });
+    api.setAIGatewayConnectionEnabled.mockResolvedValue({
+      ok: true,
+      data: conn('c1', 'Renamed account', '••••abcd', false),
+    });
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({ keyChecks: [makeKeyCheck('c1')] }),
+    });
+    renderPage();
+    await waitForReady();
+    expect(within(connectionRow('Personal account')).getByText('Valid')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    const dialog = await screen.findByRole('dialog');
+    const form = within(dialog);
+    fireEvent.change(form.getByLabelText('Label'), { target: { value: 'Renamed account' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save label' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(within(connectionRow('Renamed account')).getByText('Valid')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable connection Renamed account' }));
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole('switch', { name: 'Enable connection Renamed account' })
+          .getAttribute('aria-checked')
+      ).toBe('false');
+    });
+    expect(within(connectionRow('Renamed account')).getByText('Valid')).toBeTruthy();
+  });
+
+  it('clears results after a restarted daemon snapshot refetch returns empty keyChecks', async () => {
+    api.fetchAIGatewaySnapshot
+      .mockResolvedValueOnce({
+        ok: true,
+        data: makeSnapshot({ keyChecks: [makeKeyCheck('c1')] }),
+      })
+      .mockResolvedValueOnce({ ok: true, data: makeSnapshot() });
+    renderPage();
+    await waitForReady();
+    expect(within(connectionRow('Personal account')).getByText('Valid')).toBeTruthy();
+
+    act(() => {
+      latestHandlers?.onConfigChanged?.();
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('Valid')).toBeNull();
+    });
   });
 });

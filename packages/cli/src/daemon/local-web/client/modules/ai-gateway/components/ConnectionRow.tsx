@@ -1,20 +1,26 @@
-import { AlertCircle, KeyRound, Pencil, Trash2 } from 'lucide-react';
+import { AlertCircle, KeyRound, Loader2, Pencil, ShieldCheck, Trash2 } from 'lucide-react';
 
-import type { ConnectionStatusView, ConnectionView } from '../schemas';
+import type { ConnectionStatusView, ConnectionView, KeyCheckEntryView } from '../schemas';
+import { ConnectionKeyCheckResult } from './ConnectionKeyCheckResult';
 import { ConnectionStatusBadge } from './ConnectionStatusBadge';
 
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 
-export type ConnectionToggleError = { message: string; desiredEnabled?: boolean };
+export type ConnectionRowError =
+  { kind: 'toggle'; message: string; desiredEnabled: boolean } | { kind: 'check'; message: string };
 
 type Props = {
   connection: ConnectionView;
   status: ConnectionStatusView | undefined;
   pending: boolean;
-  error: ConnectionToggleError | undefined;
+  checking: boolean;
+  keyCheck: KeyCheckEntryView | undefined;
+  error: ConnectionRowError | undefined;
   onToggle: (enabled: boolean) => void;
   onRetryToggle: (enabled: boolean) => void;
+  onCheckKey: () => void;
+  onRetryCheck: () => void;
   onRename: () => void;
   onReplaceKey: () => void;
   onDelete: () => void;
@@ -24,14 +30,20 @@ export function ConnectionRow({
   connection,
   status,
   pending,
+  checking,
+  keyCheck,
   error,
   onToggle,
   onRetryToggle,
+  onCheckKey,
+  onRetryCheck,
   onRename,
   onReplaceKey,
   onDelete,
 }: Props) {
-  const retryDesiredEnabled = error?.desiredEnabled;
+  const isChecking = checking || keyCheck?.status === 'checking';
+  const showResult = !isChecking && !(error?.kind === 'check') && keyCheck !== undefined;
+
   return (
     <div className="flex flex-col gap-2 border border-chatroom-border bg-chatroom-bg-primary p-3">
       <div className="flex items-start justify-between gap-3">
@@ -59,6 +71,26 @@ export function ConnectionRow({
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <ConnectionStatusBadge status={status} />
         <div className="flex flex-wrap items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onCheckKey}
+            disabled={pending || isChecking}
+            aria-label={
+              isChecking
+                ? `Checking key for ${connection.label}`
+                : `Check key for ${connection.label}`
+            }
+            aria-busy={isChecking || undefined}
+          >
+            {isChecking ? (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <ShieldCheck className="size-3.5" aria-hidden="true" />
+            )}
+            {isChecking ? 'Checking…' : 'Check key'}
+          </Button>
           <Button type="button" variant="ghost" size="sm" onClick={onRename} disabled={pending}>
             <Pencil className="size-3.5" aria-hidden="true" />
             Rename
@@ -79,6 +111,12 @@ export function ConnectionRow({
           </Button>
         </div>
       </div>
+      {isChecking ? (
+        <p className="sr-only" role="status" aria-live="polite">
+          Checking key for {connection.label}…
+        </p>
+      ) : null}
+      {showResult && keyCheck ? <ConnectionKeyCheckResult check={keyCheck} /> : null}
       {error ? (
         <div
           role="alert"
@@ -88,16 +126,16 @@ export function ConnectionRow({
             <AlertCircle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
             <span className="line-clamp-2 break-words">{error.message}</span>
           </span>
-          {retryDesiredEnabled !== undefined ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onRetryToggle(retryDesiredEnabled)}
-            >
-              Retry
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              error.kind === 'toggle' ? onRetryToggle(error.desiredEnabled) : onRetryCheck()
+            }
+          >
+            Retry
+          </Button>
         </div>
       ) : null}
     </div>

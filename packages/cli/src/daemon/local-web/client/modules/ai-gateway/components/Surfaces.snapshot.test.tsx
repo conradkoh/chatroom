@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AIGatewayEmptyState } from './AIGatewayEmptyState';
 import { AIGatewayErrorState } from './AIGatewayErrorState';
 import { AIGatewayLoadingSkeleton } from './AIGatewayLoadingSkeleton';
+import { ConnectionKeyCheckResult } from './ConnectionKeyCheckResult';
 import { ConnectionStatusBadge } from './ConnectionStatusBadge';
 import { FailoverEventsList } from './FailoverEventsList';
 import { GatewayStatusBanner } from './GatewayStatusBanner';
@@ -30,6 +31,7 @@ vi.mock('lucide-react', () => {
     Waypoints: makeIcon('Waypoints'),
     Plus: makeIcon('Plus'),
     CircleCheck: makeIcon('CircleCheck'),
+    CircleX: makeIcon('CircleX'),
     Clock: makeIcon('Clock'),
     ArrowRight: makeIcon('ArrowRight'),
   };
@@ -78,6 +80,74 @@ describe('AI Gateway surface snapshots', () => {
   it('AIGatewayLoadingSkeleton matches target markup', async () => {
     const html = renderToStaticMarkup(<AIGatewayLoadingSkeleton />);
     await expect(html).toMatchFileSnapshot('./__snapshots__/loading-skeleton.html');
+  });
+
+  it('ConnectionKeyCheckResult valid matches target markup', async () => {
+    const html = renderToStaticMarkup(
+      <ConnectionKeyCheckResult
+        check={{
+          connectionId: 'c1',
+          status: 'valid',
+          startedAt: '2026-01-02T03:04:05.000Z',
+          checkedAt: '2026-01-02T03:04:06.000Z',
+          httpStatus: 200,
+          reason: 'Key accepted',
+        }}
+      />
+    );
+    await expect(html).toMatchFileSnapshot('./__snapshots__/connection-key-check-valid.html');
+  });
+
+  it('ConnectionKeyCheckResult invalid matches target markup', async () => {
+    const html = renderToStaticMarkup(
+      <ConnectionKeyCheckResult
+        check={{
+          connectionId: 'c1',
+          status: 'invalid',
+          startedAt: '2026-01-02T03:04:05.000Z',
+          checkedAt: '2026-01-02T03:04:06.000Z',
+          httpStatus: 401,
+          reason: 'Invalid API key (HTTP 401)',
+        }}
+      />
+    );
+    await expect(html).toMatchFileSnapshot('./__snapshots__/connection-key-check-invalid.html');
+  });
+
+  it('ConnectionKeyCheckResult rate limited matches target markup', async () => {
+    const html = renderToStaticMarkup(
+      <ConnectionKeyCheckResult
+        check={{
+          connectionId: 'c1',
+          status: 'rate_limited',
+          startedAt: '2026-01-02T03:04:05.000Z',
+          checkedAt: '2026-01-02T03:04:06.000Z',
+          httpStatus: 429,
+          reason: 'Rate limited (HTTP 429)',
+        }}
+      />
+    );
+    await expect(html).toMatchFileSnapshot(
+      './__snapshots__/connection-key-check-rate-limited.html'
+    );
+  });
+
+  it('ConnectionKeyCheckResult could not verify matches target markup', async () => {
+    const html = renderToStaticMarkup(
+      <ConnectionKeyCheckResult
+        check={{
+          connectionId: 'c1',
+          status: 'could_not_verify',
+          startedAt: '2026-01-02T03:04:05.000Z',
+          checkedAt: '2026-01-02T03:04:06.000Z',
+          httpStatus: 500,
+          reason: 'Upstream error (HTTP 500)',
+        }}
+      />
+    );
+    await expect(html).toMatchFileSnapshot(
+      './__snapshots__/connection-key-check-could-not-verify.html'
+    );
   });
 
   it('ConnectionStatusBadge ready matches target markup', async () => {

@@ -203,7 +203,9 @@ export function AIGatewayPage({
             <ConnectionsPanel
               connections={snapshot.connections}
               statuses={snapshot.statuses}
+              keyChecks={snapshot.keyChecks}
               setConnectionEnabled={mutations.setConnectionEnabled}
+              checkConnectionKey={mutations.checkConnectionKey}
               onToggled={handleToggled}
               onRename={(connection) => setDialog({ kind: 'rename', connection })}
               onReplaceKey={(connection) => setDialog({ kind: 'replace-key', connection })}
