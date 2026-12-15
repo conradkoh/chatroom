@@ -169,6 +169,27 @@ describe('writePiGatewayModels', () => {
     });
   });
 
+  it('rejects empty gateway definitions and leaves user config and target untouched', async () => {
+    const home = await tempHome();
+    const userModelsPath = join(home, 'models.json');
+    const userContent = JSON.stringify({
+      providers: { 'chatroom-local-ai-gateway': { custom: true } },
+    });
+    await fs.writeFile(userModelsPath, userContent);
+    const targetPath = join(home, 'gateway', 'pi-models.json');
+
+    await expect(
+      writePiGatewayModels({
+        userModelsPath,
+        targetPath,
+        routing: ROUTING,
+        gatewayModels: [],
+      })
+    ).rejects.toThrow('AI Gateway Pi model definitions are unavailable');
+    await expect(fs.access(targetPath)).rejects.toThrow();
+    expect(await fs.readFile(userModelsPath, 'utf8')).toBe(userContent);
+  });
+
   it('rejects a malformed user models file without leaking its content', async () => {
     const home = await tempHome();
     const userModelsPath = join(home, 'models.json');

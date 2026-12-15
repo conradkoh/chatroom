@@ -104,21 +104,22 @@ export function buildPiGatewayProvider(
  * Write the daemon-managed Pi models file under the gateway directory.
  * Copies the user's models file when present without modifying it, preserves
  * `providers["opencode-go"]`, and declares the gateway provider from bundled
- * definitions.
+ * definitions. Throws when no gateway definitions exist, so a ready gateway
+ * always has a declared provider and a user-defined gateway provider stays
+ * untouched.
  */
 export async function writePiGatewayModels(
   input: PiGatewayModelsInput & {
     gatewayModels: readonly PiGatewayModelDefinition[];
   }
 ): Promise<void> {
+  const gatewayProvider = buildPiGatewayProvider(input.gatewayModels, input.routing);
+  if (!gatewayProvider) {
+    throw new Error('AI Gateway Pi model definitions are unavailable');
+  }
   const userConfig = await readUserModels(input.userModelsPath);
   const providers = isRecord(userConfig.providers) ? { ...userConfig.providers } : {};
-  const gatewayProvider = buildPiGatewayProvider(input.gatewayModels, input.routing);
-  if (gatewayProvider) {
-    providers[GATEWAY_PROVIDER_ID] = gatewayProvider;
-  } else {
-    delete providers[GATEWAY_PROVIDER_ID];
-  }
+  providers[GATEWAY_PROVIDER_ID] = gatewayProvider;
   const output = { ...userConfig, providers };
 
   const dir = dirname(input.targetPath);

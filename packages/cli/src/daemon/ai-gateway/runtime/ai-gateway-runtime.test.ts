@@ -224,6 +224,35 @@ describe('createAiGateway lifecycle', () => {
     expect(runtime.getStatus()).toEqual({ state: 'stopped' });
   });
 
+  it('rejects start when Pi gateway model definitions are unavailable', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const runtime = trackRuntime(
+      createAiGateway({
+        machineId: 'machine-no-pi-models',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
+        loadPiGatewayModelDefinitions: async () => [],
+      })
+    );
+
+    const error = await runtime.start().then(
+      () => new Error('expected start to reject'),
+      (err: unknown) => (err instanceof Error ? err : new Error(String(err)))
+    );
+    expect(error.message).toBe('AI Gateway Pi model definitions are unavailable');
+    expect(runtime.getStatus()).toEqual({
+      state: 'error',
+      message: 'AI Gateway Pi model definitions are unavailable',
+    });
+    expect(runtime.getRouting()).toBeUndefined();
+    await expect(fs.access(runtime.getPiModelsPath())).rejects.toThrow();
+    await expect(runtime.stop()).resolves.toBeUndefined();
+  });
+
   it('reports a corrupt config file as a sanitized start error', async () => {
     const home = await tempHome();
     const fixture = await startFixture();

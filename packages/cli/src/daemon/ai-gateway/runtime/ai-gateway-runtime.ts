@@ -34,6 +34,7 @@ import type {
 import { rotateAiGatewayToken } from '../config/token.js';
 import { AiGatewayError } from '../errors.js';
 import { loadPiGatewayModelDefinitions, writePiGatewayModels } from '../harness/pi-routing.js';
+import type { PiGatewayModelDefinition } from '../harness/pi-routing.js';
 import type {
   AiGatewayPushEvent,
   ConnectionView,
@@ -54,6 +55,8 @@ export interface CreateAiGatewayOptions {
   log?: (line: string) => void;
   /** Test seam for the raw opencode-go catalog source. */
   fetchRawModelCatalog?: () => Promise<OpencodeProviderModel[]>;
+  /** Test seam for the bundled Pi gateway model definitions. */
+  loadPiGatewayModelDefinitions?: () => Promise<PiGatewayModelDefinition[]>;
 }
 
 export interface AiGatewayRuntime {
@@ -182,7 +185,12 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
           baseUrl: `http://127.0.0.1:${pendingProxy.port}`,
           token: rotatedToken,
         };
-        const gatewayModels = await loadPiGatewayModelDefinitions();
+        const loadGatewayModels =
+          options.loadPiGatewayModelDefinitions ?? loadPiGatewayModelDefinitions;
+        const gatewayModels = await loadGatewayModels();
+        if (gatewayModels.length === 0) {
+          throw new Error('AI Gateway Pi model definitions are unavailable');
+        }
         await writePiGatewayModels({
           userModelsPath: userPiModelsPath,
           targetPath: piModelsPath,
