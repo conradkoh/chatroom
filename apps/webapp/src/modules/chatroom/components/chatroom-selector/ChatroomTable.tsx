@@ -4,7 +4,15 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 // fallow-ignore-next-line code-duplication
-import React, { Fragment, memo, useCallback, useMemo, useState } from 'react';
+import React, {
+  Fragment,
+  memo,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 
 import { ChatroomActionsMenu } from './ChatroomActionsMenu';
 import { ChatroomFavoriteButton } from './ChatroomFavoriteButton';
@@ -50,6 +58,7 @@ interface ChatroomTableRowProps {
   onSelect: (chatroomId: string) => void;
   onToggleFavorite: (e: React.MouseEvent, chatroomId: string) => void;
   onArchive: (e: React.MouseEvent, chatroomId: string) => void;
+  setRowRef: (node: HTMLDivElement | null) => void;
 }
 
 // fallow-ignore-next-line complexity
@@ -59,12 +68,14 @@ function ChatroomTableRow({
   onSelect,
   onToggleFavorite,
   onArchive,
+  setRowRef,
 }: ChatroomTableRowProps) {
   const canArchive = !isChatroomCompleted(chatroom, status?.state);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
 
   return (
     <div
+      ref={setRowRef}
       role="button"
       tabIndex={0}
       aria-busy={opening}
@@ -121,6 +132,18 @@ interface ChatroomTableProps {
   activeTab: TabType;
 }
 
+function getRowFocusRef(
+  refs: Map<string, RefObject<HTMLDivElement | null>>,
+  chatroomId: string
+): RefObject<HTMLDivElement | null> {
+  let ref = refs.get(chatroomId);
+  if (!ref) {
+    ref = { current: null };
+    refs.set(chatroomId, ref);
+  }
+  return ref;
+}
+
 /**
  * Table view for chatrooms - more compact, data-dense display
  */
@@ -134,6 +157,7 @@ export const ChatroomTable = memo(function ChatroomTable({
   const [pendingArchiveChatroomId, setPendingArchiveChatroomId] = useState<string | null>(null);
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
   const showEphemeralChildren = !useIsDesktop();
+  const rowRefs = useRef(new Map<string, RefObject<HTMLDivElement | null>>());
 
   const handleToggleFavorite = useCallback(
     async (e: React.MouseEvent, chatroomId: string) => {
@@ -187,24 +211,31 @@ export const ChatroomTable = memo(function ChatroomTable({
           <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted" />
         </div>
         {/* Table Rows */}
-        {filteredChatrooms.map((chatroom) => (
-          <Fragment key={chatroom._id}>
-            <ChatroomTableRow
-              chatroom={chatroom}
-              status={statuses.get(chatroom._id)}
-              onSelect={onSelect}
-              onToggleFavorite={handleToggleFavorite}
-              onArchive={handleArchive}
-            />
-            {showEphemeralChildren && (
-              <ListingEphemeralChildren
-                surface="table"
-                parentChatroomId={chatroom._id}
-                onOpen={onSelect}
+        {filteredChatrooms.map((chatroom) => {
+          const rowFocusRef = getRowFocusRef(rowRefs.current, chatroom._id);
+          return (
+            <Fragment key={chatroom._id}>
+              <ChatroomTableRow
+                chatroom={chatroom}
+                status={statuses.get(chatroom._id)}
+                onSelect={onSelect}
+                onToggleFavorite={handleToggleFavorite}
+                onArchive={handleArchive}
+                setRowRef={(node) => {
+                  rowFocusRef.current = node;
+                }}
               />
-            )}
-          </Fragment>
-        ))}
+              {showEphemeralChildren && (
+                <ListingEphemeralChildren
+                  surface="table"
+                  parentChatroomId={chatroom._id}
+                  onOpen={onSelect}
+                  finalFocus={rowFocusRef}
+                />
+              )}
+            </Fragment>
+          );
+        })}
       </div>
 
       <LifecycleConfirmDialog

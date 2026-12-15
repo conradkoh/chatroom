@@ -189,7 +189,7 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
     expect(rows.map((row) => row.id)).toEqual(['c2', 'child-strong', 'c1', 'child-weak']);
   });
 
-  it('omits preparing, starting, failed, deleting and delete-failed children', () => {
+  it('omits preparing, starting, failed, deleting, delete-failed and archived children', () => {
     const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
     const rows = rowsByParent(
       chatrooms,
@@ -210,10 +210,10 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
       ])
     );
 
-    expect(rows.map((row) => row.id)).toEqual(['chatrooms', 'c1', 'child-ready', 'child-archived']);
+    expect(rows.map((row) => row.id)).toEqual(['chatrooms', 'c1', 'child-ready']);
   });
 
-  it('puts a ready child before an archived child in browse mode', () => {
+  it('omits archived children in browse mode and for failed cleanup', () => {
     const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
     const rows = rowsByParent(
       chatrooms,
@@ -221,12 +221,65 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
       new Map([
         [
           'c1',
-          [makeChild('child-archived', 'c1', { archived: true }), makeChild('child-ready', 'c1')],
+          [
+            makeChild('child-archived', 'c1', { archived: true }),
+            makeChild('child-archived-failed', 'c1', {
+              archived: true,
+              cleanupState: 'failed',
+              deleteError: 'host-offline',
+            }),
+            makeChild('child-ready', 'c1'),
+          ],
         ],
       ])
     );
 
-    expect(rows.map((row) => row.id)).toEqual(['chatrooms', 'c1', 'child-ready', 'child-archived']);
+    expect(rows.map((row) => row.id)).toEqual(['chatrooms', 'c1', 'child-ready']);
+  });
+
+  it('keeps an archived child out of search results when the parent matches', () => {
+    const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
+    const rows = rowsByParent(
+      chatrooms,
+      'alpha',
+      new Map([
+        [
+          'c1',
+          [
+            makeChild('child-ready', 'c1', { name: 'alpha work' }),
+            makeChild('child-archived', 'c1', {
+              name: 'alpha archived',
+              archived: true,
+              cleanupState: 'failed',
+            }),
+          ],
+        ],
+      ])
+    );
+
+    expect(rows.map((row) => row.id)).toEqual(['c1', 'child-ready']);
+  });
+
+  it('returns no parent row when a search matches only an archived child', () => {
+    const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
+    const rows = rowsByParent(
+      chatrooms,
+      'archived-only',
+      new Map([
+        [
+          'c1',
+          [
+            makeChild('child-archived', 'c1', {
+              name: 'archived-only',
+              archived: true,
+              cleanupState: 'failed',
+            }),
+          ],
+        ],
+      ])
+    );
+
+    expect(rows).toEqual([]);
   });
 
   it('omits a child whose parent is not in the input list', () => {

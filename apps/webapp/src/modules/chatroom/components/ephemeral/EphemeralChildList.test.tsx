@@ -86,20 +86,36 @@ describe('EphemeralChildList', () => {
     mockUseQueries.mockClear();
   });
 
-  it('renders active children before archived children', () => {
+  it('hides archived children and keeps active children in query order', () => {
     render(
       <EphemeralChildList
         children={[
-          child('archived-id', { archived: true }),
+          child('archived-id', { archived: true, cleanupState: 'failed' }),
           child('ready-id'),
           child('preparing-id', { phase: 'preparing' }),
+          child('archived-pending-id', { archived: true, cleanupState: 'pending' }),
         ]}
         density="nested"
         onOpen={vi.fn()}
       />
     );
 
-    expect(rowIds()).toEqual(['ready-id', 'preparing-id', 'archived-id']);
+    expect(rowIds()).toEqual(['ready-id', 'preparing-id']);
+  });
+
+  it('renders no rows when every child is archived', () => {
+    render(
+      <EphemeralChildList
+        children={[
+          child('archived-pending-id', { archived: true, cleanupState: 'pending' }),
+          child('archived-finished-id', { archived: true }),
+        ]}
+        density="nested"
+        onOpen={vi.fn()}
+      />
+    );
+
+    expect(screen.queryAllByTestId('ephemeral-child-row')).toEqual([]);
   });
 
   it('passes the status for each child to its row', () => {
@@ -151,7 +167,7 @@ describe('EphemeralChildList', () => {
     expect(screen.queryByRole('button', { name: 'Stop agents and command runs' })).toBeNull();
   });
 
-  it('renders the same rows at panel density', () => {
+  it('renders the same active rows at panel density and hides archived children', () => {
     render(
       <EphemeralChildList
         children={[child('archived-id', { archived: true }), child('ready-id')]}
@@ -160,7 +176,7 @@ describe('EphemeralChildList', () => {
       />
     );
 
-    expect(rowIds()).toEqual(['ready-id', 'archived-id']);
+    expect(rowIds()).toEqual(['ready-id']);
     for (const row of screen.getAllByTestId('ephemeral-child-row')) {
       expect(row).toHaveAttribute('data-density', 'panel');
     }

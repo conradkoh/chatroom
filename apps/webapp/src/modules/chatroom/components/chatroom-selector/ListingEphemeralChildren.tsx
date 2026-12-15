@@ -5,7 +5,9 @@ import type { RefObject } from 'react';
 
 import { useChatroomListing } from '../../context/ChatroomListingContext';
 import { EphemeralChildList } from '../ephemeral/EphemeralChildList';
+import { EphemeralCleanupRecovery } from '../ephemeral/EphemeralCleanupRecovery';
 import { EPHEMERAL_GROUP_LABEL } from '../ephemeral/ephemeralCopy';
+import { splitEphemeralListing } from '../ephemeral/ephemeralRowState';
 
 import { cn } from '@/lib/utils';
 
@@ -28,7 +30,8 @@ export interface ListingEphemeralChildrenProps {
 /**
  * One parent's ephemeral children in the `/app` listing. The group renders
  * nothing while the owned-child read is loading, when it fails, and when the
- * parent has no children, so the parent cell is just the card.
+ * parent has no visible children or failed cleanup recovery, so the parent cell
+ * is just the card.
  */
 export function ListingEphemeralChildren({
   parentChatroomId,
@@ -38,7 +41,8 @@ export function ListingEphemeralChildren({
 }: ListingEphemeralChildrenProps) {
   const { ephemeralChildrenByParentId } = useChatroomListing();
   const children = ephemeralChildrenByParentId.get(parentChatroomId) ?? [];
-  if (children.length === 0) return null;
+  const { rows, cleanupRecovery } = splitEphemeralListing(children);
+  if (rows.length === 0 && cleanupRecovery.length === 0) return null;
 
   return (
     <div
@@ -57,6 +61,11 @@ export function ListingEphemeralChildren({
           density="listing"
           onOpen={onOpen}
           finalFocus={finalFocus}
+        />
+        <EphemeralCleanupRecovery
+          items={cleanupRecovery}
+          density="listing"
+          fallbackFocus={finalFocus}
         />
       </div>
     </div>

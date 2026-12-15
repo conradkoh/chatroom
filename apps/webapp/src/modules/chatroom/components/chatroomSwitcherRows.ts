@@ -3,6 +3,7 @@ import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/eph
 import {
   getEphemeralChildRowModel,
   orderEphemeralChildren,
+  splitEphemeralListing,
 } from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
 import type {
   ChatroomWithStatus,
@@ -115,12 +116,12 @@ function childGroup(
   isSearching: boolean,
   childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]>
 ): ChildGroup {
-  // `getEphemeralChildRowModel` is the one navigability rule and
+  // `splitEphemeralListing` is the one listing visibility rule and
   // `orderEphemeralChildren` is the one ordering rule.
-  const openable = (childrenByParentId.get(parent._id) ?? []).filter(
+  const listed = splitEphemeralListing(childrenByParentId.get(parent._id) ?? []).rows.filter(
     (child) => getEphemeralChildRowModel(child, undefined).navigable
   );
-  const children = orderListedEphemeralChildren(openable).map((child) => ({
+  const children = orderListedEphemeralChildren(listed).map((child) => ({
     child,
     score: isSearching ? scoreEphemeralChildForSearch(child, query) : 0,
   }));

@@ -9,6 +9,7 @@ import {
   EPHEMERAL_CHILD_FALLBACK_NAME,
   EPHEMERAL_CHILD_FEEDBACK,
   EPHEMERAL_CLEANUP_COPY,
+  EPHEMERAL_CLEANUP_RECOVERY,
   EPHEMERAL_CLEANUP_RETRY_LABEL,
   EPHEMERAL_CREDENTIAL_WARNING_LABELS,
   EPHEMERAL_ERROR_LABELS,
@@ -103,6 +104,10 @@ describe('ephemeralCopy', () => {
 
   it('pins the cleanup copy and maps the two host codes', () => {
     expect(EPHEMERAL_CLEANUP_COPY.pending).toBe('Removing the ephemeral machine…');
+    expect(EPHEMERAL_CLEANUP_RECOVERY).toEqual({
+      heading: 'Machine cleanup failed',
+      groupLabel: 'Failed machine cleanup',
+    });
     expect(EPHEMERAL_CLEANUP_RETRY_LABEL).toBe('Retry machine cleanup');
     expect(lookupCleanupFailure('host-offline')).toBe(
       'The machine was not removed. The host is offline.'
@@ -116,8 +121,12 @@ describe('ephemeralCopy', () => {
 
   it('pins the child archive confirmation with four facts', () => {
     expect(EPHEMERAL_ARCHIVE_CONFIRM.title).toBe('Archive this ephemeral chatroom?');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.facts).toHaveLength(4);
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.facts[3]).toBe('It is not moved to the Completed tab.');
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.facts).toEqual([
+      'Running agents and command runs stop. In-flight work is lost.',
+      'Its ephemeral machine and copied workspace are removed.',
+      'The chatroom leaves the list. Its history stays readable at its direct link.',
+      'It is not moved to the Completed tab.',
+    ]);
     expect(EPHEMERAL_ARCHIVE_CONFIRM.cancelled).toBe('Cancel');
     expect(EPHEMERAL_ARCHIVE_CONFIRM.confirm).toBe('Archive');
     expect(EPHEMERAL_ARCHIVE_CONFIRM.busy).toBe('Archiving...');

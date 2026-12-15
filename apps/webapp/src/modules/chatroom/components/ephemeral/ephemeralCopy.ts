@@ -112,6 +112,12 @@ export function lookupCleanupFailure(reason: string | undefined): string {
   return EPHEMERAL_CLEANUP_COPY.failedFallback;
 }
 
+/** The parent-level recovery block for archived children whose machine cleanup failed. */
+export const EPHEMERAL_CLEANUP_RECOVERY = {
+  heading: 'Machine cleanup failed',
+  groupLabel: 'Failed machine cleanup',
+} as const;
+
 /** The one child menu item that is not a normal room item. */
 export const EPHEMERAL_CLEANUP_RETRY_LABEL = 'Retry machine cleanup';
 
@@ -135,7 +141,7 @@ export const EPHEMERAL_ARCHIVE_CONFIRM = {
   facts: [
     'Running agents and command runs stop. In-flight work is lost.',
     'Its ephemeral machine and copied workspace are removed.',
-    'The chatroom stays in the list as archived, with its history.',
+    'The chatroom leaves the list. Its history stays readable at its direct link.',
     'It is not moved to the Completed tab.',
   ],
   cancelled: 'Cancel',

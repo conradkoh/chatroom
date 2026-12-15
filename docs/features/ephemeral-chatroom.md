@@ -62,15 +62,23 @@ a chatroom changes the room row.
 
 ## Where children appear
 
-Below 1024px the `/app` listing nests each parent's children under its card, and
-under its row in the table view. The group uses a compact listing density that
-matches the card and table typography and shares the parent surface. It keeps
-the same phases, actions, recovery and menus. At 1024px and wider the listing
-shows no group.
+Below 1024px the `/app` listing nests each parent's active children under its
+card, and under its row in the table view. The group uses a compact listing
+density that matches the card and table typography and shares the parent
+surface. It keeps the same phases, actions, recovery and menus. At 1024px and
+wider the listing shows no group; the desktop sidebar carries the same rows and
+recovery block.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
-Only a `ready` or `archived` child has a row. A child row opens the same
-`/app/chatroom?id=` route as its parent.
+Only a `ready` child has a row. An archived child never has a row and never
+matches the dialog search, including a search that matches only that child. A
+child row opens the same `/app/chatroom?id=` route as its parent.
+
+The list shows only active children, in query order. An archived child never
+renders as a listing row, regardless of cleanup state. A parent with only
+archived children renders no group in the sidebar or `/app` listing, the
+existing empty panel in the mobile sheet, and its parent row only in the Cmd K
+dialog.
 
 A pending or failed owned-child read draws no group and no error text. The read
 retries on the next navigation.
@@ -78,7 +86,7 @@ retries on the next navigation.
 ## Child row status and controls
 
 Both the sidebar and mobile sheet use one child list and one row model.
-Active children keep query order. Archived children follow in query order.
+Active children keep query order. Archived children never render as listing rows.
 
 A ready child uses the normal chatroom activity dot:
 
@@ -95,6 +103,7 @@ A ready child shows no Ready word.
 Preparing, Starting, and Deleting use an amber pulsing dot.
 Failed and Delete failed use a red dot.
 Archived takes priority over every phase and uses a muted dot without a pulse.
+Listing surfaces hide archived children.
 
 A ready child has the normal Stop, Start, and Restart controls.
 Stop appears when the room can stop. Start appears when its agents are stopped or absent.
@@ -107,15 +116,15 @@ A failure or delete failure keeps its own reason and hides the credential warnin
 
 Right-click a child to open its menu in the sidebar.
 Focus its name and press Shift+F10 or the context-menu key for the same menu.
-Enter and Space open a ready or archived room.
+Enter and Space open a ready room.
 On a non-navigable row with a menu, Enter and Space open that menu.
 The mobile sheet has a visible Chatroom actions control with 44-pixel targets.
 The `/app` listing rows below 1024px use 28px triggers with a 44px minimum row height.
 
 Preparing, Starting, Ready, and Failed offer Mark as Read or Mark as Unread, plus Archive Chat.
 Deleting and Delete failed have no menu.
-An archived child has no normal menu items or agent controls.
-A failed archive cleanup offers only Retry machine cleanup.
+An archived child has no listing row, menu, or agent controls.
+A failed archive cleanup offers only Retry machine cleanup in the parent recovery block.
 
 Archive asks for confirmation before it stops agents and command runs.
 The dialog states that in-flight work, the machine, and the copied workspace are removed.
@@ -123,11 +132,21 @@ The user approved removing the copied workspace, including uncommitted files.
 Cancel leaves the room active.
 A failed archive leaves the dialog open with an inline error and permits another attempt.
 
-An archived child stays under its parent and remains openable in both surfaces.
-It keeps its messages and history. It does not enter the main chatroom Completed section.
-Pending cleanup shows “Removing the ephemeral machine…”.
-Failed cleanup shows a mapped host failure and offers Retry machine cleanup.
-Successful cleanup clears the note and recovery item.
+An archived child leaves the list when `chatrooms.archive` succeeds, regardless
+of cleanup state. It keeps its messages and history, and stays readable at its
+direct `/app/chatroom?id=` link. It does not enter the main chatroom Completed
+section or the `/app` Complete tab. After a confirmed archive removes the row,
+focus moves to the parent row, the parent card or table row, or the sheet Close
+button.
+
+A pending or finished archived cleanup shows no row and no recovery item. A
+parent with only archived pending or finished children shows the existing empty
+drawings. A failed archived cleanup shows one parent-level `MACHINE CLEANUP
+FAILED` recovery block on the sidebar, mobile sheet, and `/app` card and table
+groups below 1024px. Each item names the archived chatroom, shows the mapped
+host failure, and offers Retry machine cleanup. A failed retry shows the inline
+error under that item only. An accepted retry returns cleanup to pending and
+removes the item.
 
 ## Eligibility
 
