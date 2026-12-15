@@ -8,7 +8,7 @@ import type {
   CreateConnectionInput,
   RenameConnectionInput,
   ReplaceConnectionKeyInput,
-} from '../types';
+} from '../schemas';
 
 import { Button } from '@/components/ui/button';
 import {

@@ -1,4 +1,4 @@
-import type { FailureKind } from './types';
+import type { FailureKind } from './schemas';
 
 import { formatLocalLogDateTime, formatLocalLogTime } from '@/lib/format-local-timestamp';
 

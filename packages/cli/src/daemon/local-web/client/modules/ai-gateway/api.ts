@@ -1,3 +1,17 @@
+import { z } from 'zod';
+
+import {
+  appErrorSchema,
+  connectionStatusViewSchema,
+  connectionViewSchema,
+  deleteConnectionResultSchema,
+  failoverEventViewSchema,
+  fieldValidationDetailsSchema,
+  gatewaySnapshotSchema,
+  gatewayStatusViewSchema,
+  modelsResultSchema,
+  precedenceSetResultSchema,
+} from './schemas';
 import type {
   AiGatewayEventHandlers,
   AiGatewayModelsAck,
@@ -15,78 +29,136 @@ import type {
   RenameConnectionInput,
   ReplaceConnectionKeyInput,
   SetConnectionEnabledInput,
-} from './types';
+} from './schemas';
 
+import type { AppError, SocketAck } from '@/api/types';
 import { emitWithAck, subscribeEvent } from '@/lib/socket';
 
+const unexpectedResponseMessage = 'Unexpected response from AI Gateway.';
+const emptyEventSchema = z.object({});
+
+function invalidResponse<T>(): SocketAck<T> {
+  return {
+    ok: false,
+    error: { code: 'internal_error', message: unexpectedResponseMessage },
+  };
+}
+
+function parseAck<T>(raw: unknown, dataSchema: z.ZodType<T>): SocketAck<T> {
+  const result = z
+    .union([
+      z.object({ ok: z.literal(true), data: dataSchema }),
+      z.object({ ok: z.literal(false), error: appErrorSchema }),
+    ])
+    .safeParse(raw);
+  if (!result.success) return invalidResponse<T>();
+  if (result.data.ok) return { ok: true, data: result.data.data };
+  const error: AppError = {
+    code: result.data.error.code,
+    message: result.data.error.message,
+    details: result.data.error.details,
+  };
+  return { ok: false, error };
+}
+
+async function emitParsed<T>(
+  event: string,
+  payload: unknown,
+  dataSchema: z.ZodType<T>
+): Promise<SocketAck<T>> {
+  let raw: unknown;
+  try {
+    raw = await emitWithAck<unknown>(event, payload);
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: 'internal_error',
+        message: error instanceof Error ? error.message : 'Request failed',
+      },
+    };
+  }
+  return parseAck(raw, dataSchema);
+}
+
+function subscribeParsed<T>(
+  event: string,
+  schema: z.ZodType<T>,
+  listener: (data: T) => void
+): () => void {
+  return subscribeEvent<unknown>(event, (raw) => {
+    const result = schema.safeParse(raw);
+    if (result.success) listener(result.data);
+  });
+}
+
 export async function fetchAiGatewaySnapshot(): Promise<AiGatewaySnapshotAck> {
-  return emitWithAck<AiGatewaySnapshotAck>('aiGateway.snapshot', {});
+  return emitParsed('aiGateway.snapshot', {}, gatewaySnapshotSchema);
 }
 
 export async function fetchAiGatewayModels(): Promise<AiGatewayModelsAck> {
-  return emitWithAck<AiGatewayModelsAck>('aiGateway.models.list', {});
+  return emitParsed('aiGateway.models.list', {}, modelsResultSchema);
 }
 
 export async function createAiGatewayConnection(
   input: CreateConnectionInput
 ): Promise<ConnectionAck> {
-  return emitWithAck<ConnectionAck>('aiGateway.connection.create', input);
+  return emitParsed('aiGateway.connection.create', input, connectionViewSchema);
 }
 
 export async function renameAiGatewayConnection(
   input: RenameConnectionInput
 ): Promise<ConnectionAck> {
-  return emitWithAck<ConnectionAck>('aiGateway.connection.rename', input);
+  return emitParsed('aiGateway.connection.rename', input, connectionViewSchema);
 }
 
 export async function replaceAiGatewayConnectionKey(
   input: ReplaceConnectionKeyInput
 ): Promise<ConnectionAck> {
-  return emitWithAck<ConnectionAck>('aiGateway.connection.replaceKey', input);
+  return emitParsed('aiGateway.connection.replaceKey', input, connectionViewSchema);
 }
 
 export async function setAiGatewayConnectionEnabled(
   input: SetConnectionEnabledInput
 ): Promise<ConnectionAck> {
-  return emitWithAck<ConnectionAck>('aiGateway.connection.setEnabled', input);
+  return emitParsed('aiGateway.connection.setEnabled', input, connectionViewSchema);
 }
 
 export async function deleteAiGatewayConnection(
   input: DeleteConnectionInput
 ): Promise<DeleteConnectionAck> {
-  return emitWithAck<DeleteConnectionAck>('aiGateway.connection.delete', input);
+  return emitParsed('aiGateway.connection.delete', input, deleteConnectionResultSchema);
 }
 
 export async function setAiGatewayPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetAck> {
-  return emitWithAck<PrecedenceSetAck>('aiGateway.precedence.set', input);
+  return emitParsed('aiGateway.precedence.set', input, precedenceSetResultSchema);
 }
 
 export function readFieldError(details: unknown): FieldValidationDetails | null {
-  if (typeof details !== 'object' || details === null || Array.isArray(details)) return null;
-  const record = details as Record<string, unknown>;
-  const field = record.field;
-  const message = record.message;
-  if (
-    (field === 'label' || field === 'apiKey' || field === 'connectionIds') &&
-    typeof message === 'string'
-  ) {
-    return { field, message };
-  }
-  return null;
+  const result = fieldValidationDetailsSchema.safeParse(details);
+  return result.success ? result.data : null;
 }
 
 export function subscribeAiGatewayEvents(handlers: AiGatewayEventHandlers): () => void {
   const unsubscribes = [
-    subscribeEvent<GatewayStatusView>('aiGateway.gatewayStatus', (view) => {
-      handlers.onGatewayStatus?.(view);
-    }),
-    subscribeEvent<ConnectionStatusView>('aiGateway.connectionStatus', (view) => {
-      handlers.onConnectionStatus?.(view);
-    }),
-    subscribeEvent<Record<string, never>>('aiGateway.configChanged', () => {
+    subscribeParsed<GatewayStatusView>(
+      'aiGateway.gatewayStatus',
+      gatewayStatusViewSchema,
+      (view) => {
+        handlers.onGatewayStatus?.(view);
+      }
+    ),
+    subscribeParsed<ConnectionStatusView>(
+      'aiGateway.connectionStatus',
+      connectionStatusViewSchema,
+      (view) => {
+        handlers.onConnectionStatus?.(view);
+      }
+    ),
+    subscribeParsed('aiGateway.configChanged', emptyEventSchema, () => {
       handlers.onConfigChanged?.();
     }),
-    subscribeEvent<FailoverEventView>('aiGateway.failover', (event) => {
+    subscribeParsed<FailoverEventView>('aiGateway.failover', failoverEventViewSchema, (event) => {
       handlers.onFailover?.(event);
     }),
   ];

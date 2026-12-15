@@ -2,7 +2,7 @@ import { AlertCircle, ArrowDown, ArrowUp, Check, GripVertical, Loader2, X } from
 import { useEffect, useRef, useState } from 'react';
 
 import type { PrecedenceFeedback, PrecedenceOrder } from '../hooks/use-precedence-order';
-import type { ConnectionView } from '../types';
+import type { ConnectionView } from '../schemas';
 import { PrecedenceAddConnectionPopover } from './PrecedenceAddConnectionPopover';
 
 import { Button } from '@/components/ui/button';

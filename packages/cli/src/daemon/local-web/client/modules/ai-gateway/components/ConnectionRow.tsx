@@ -1,6 +1,6 @@
 import { AlertCircle, KeyRound, Pencil, Trash2 } from 'lucide-react';
 
-import type { ConnectionStatusView, ConnectionView } from '../types';
+import type { ConnectionStatusView, ConnectionView } from '../schemas';
 import { ConnectionStatusBadge } from './ConnectionStatusBadge';
 
 import { Button } from '@/components/ui/button';

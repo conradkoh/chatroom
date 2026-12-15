@@ -6,7 +6,7 @@ import type {
   ModelRoutingView,
   PrecedenceSetAck,
   PrecedenceSetInput,
-} from '../types';
+} from '../schemas';
 import { PrecedenceAddConnectionPopover } from './PrecedenceAddConnectionPopover';
 import { PrecedenceFeedbackStrip, PrecedenceListEditor } from './PrecedenceListEditor';
 

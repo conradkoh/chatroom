@@ -3,7 +3,7 @@ import { useRef } from 'react';
 
 import { fetchAiGatewayModels } from '../api';
 import { aiGatewayQueryKeys } from '../query-keys';
-import type { ModelRoutingView } from '../types';
+import type { ModelRoutingView } from '../schemas';
 
 export function useAiGatewayModels(enabled: boolean): {
   models: ModelRoutingView[];

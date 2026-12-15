@@ -12,7 +12,7 @@ import type {
   FailoverEventView,
   GatewaySnapshot,
   ModelRoutingView,
-} from './types';
+} from './schemas';
 
 const api = vi.hoisted(() => ({
   fetchAiGatewaySnapshot: vi.fn(),

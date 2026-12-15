@@ -1,7 +1,7 @@
 import { AlertCircle, CircleCheck, Clock } from 'lucide-react';
 
 import { formatCooldownLabel, formatFailureKind, formatGatewayDateTime } from '../format';
-import type { ConnectionStatusView } from '../types';
+import type { ConnectionStatusView } from '../schemas';
 
 import { Badge } from '@/components/ui/badge';
 

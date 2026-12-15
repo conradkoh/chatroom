@@ -5,7 +5,7 @@ import type {
   ModelRoutingView,
   PrecedenceSetAck,
   PrecedenceSetInput,
-} from '../types';
+} from '../schemas';
 import { ModelPrecedenceCard } from './ModelPrecedenceCard';
 
 import { Button } from '@/components/ui/button';

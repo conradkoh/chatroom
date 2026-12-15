@@ -1,7 +1,7 @@
 import { Loader2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
-import type { ConnectionView, DeleteConnectionAck, DeleteConnectionInput } from '../types';
+import type { ConnectionView, DeleteConnectionAck, DeleteConnectionInput } from '../schemas';
 
 import { Button } from '@/components/ui/button';
 import {

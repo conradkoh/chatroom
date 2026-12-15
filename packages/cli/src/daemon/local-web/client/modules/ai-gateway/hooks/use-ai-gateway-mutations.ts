@@ -23,7 +23,7 @@ import type {
   RenameConnectionInput,
   ReplaceConnectionKeyInput,
   SetConnectionEnabledInput,
-} from '../types';
+} from '../schemas';
 
 import type { SocketAck } from '@/api/types';
 

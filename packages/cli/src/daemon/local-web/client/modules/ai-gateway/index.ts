@@ -6,4 +6,4 @@ export type {
   ModelRoutingView,
   FailoverEventView,
   GatewayStatusView,
-} from './types';
+} from './schemas';

@@ -6,7 +6,7 @@ import {
   formatGatewayTime,
   formatSessionLabel,
 } from '../format';
-import type { FailoverEventView } from '../types';
+import type { FailoverEventView } from '../schemas';
 
 export function FailoverEventsList({ events }: { events: FailoverEventView[] }) {
   return (

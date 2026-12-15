@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 
 import { fetchAiGatewaySnapshot, subscribeAiGatewayEvents } from '../api';
 import { aiGatewayQueryKeys } from '../query-keys';
-import type { GatewaySnapshot } from '../types';
+import type { GatewaySnapshot } from '../schemas';
 
 export function useAiGatewaySnapshot(): {
   snapshot: GatewaySnapshot | undefined;

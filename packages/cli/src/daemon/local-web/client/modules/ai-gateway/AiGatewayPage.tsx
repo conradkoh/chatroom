@@ -13,7 +13,7 @@ import { ModelPrecedencePanel } from './components/ModelPrecedencePanel';
 import { useAiGatewayModels } from './hooks/use-ai-gateway-models';
 import { useAiGatewayMutations } from './hooks/use-ai-gateway-mutations';
 import { useAiGatewaySnapshot } from './hooks/use-ai-gateway-snapshot';
-import type { ConnectionView } from './types';
+import type { ConnectionView } from './schemas';
 
 import { Button } from '@/components/ui/button';
 

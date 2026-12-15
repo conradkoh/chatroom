@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { PrecedenceSetAck, PrecedenceSetInput } from '../types';
+import type { PrecedenceSetAck, PrecedenceSetInput } from '../schemas';
 
 export type PrecedenceFeedback =
   { kind: 'saving' } | { kind: 'saved' } | { kind: 'error'; message: string } | null;

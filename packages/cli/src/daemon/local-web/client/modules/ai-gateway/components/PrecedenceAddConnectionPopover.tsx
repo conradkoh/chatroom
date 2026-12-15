@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 
-import type { ConnectionView } from '../types';
+import type { ConnectionView } from '../schemas';
 
 import { PickerOptionRow } from '@/components/picker/PickerOptionRow';
 import { PickerScrollBody } from '@/components/picker/PickerScrollBody';

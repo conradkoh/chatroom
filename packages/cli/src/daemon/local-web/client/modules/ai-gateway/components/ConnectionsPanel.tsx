@@ -5,7 +5,7 @@ import type {
   ConnectionStatusView,
   ConnectionView,
   SetConnectionEnabledInput,
-} from '../types';
+} from '../schemas';
 import { ConnectionRow, type ConnectionToggleError } from './ConnectionRow';
 
 type Props = {

@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { usePrecedenceOrder } from '../hooks/use-precedence-order';
-import type { ConnectionView, PrecedenceSetAck, PrecedenceSetInput } from '../types';
+import type { ConnectionView, PrecedenceSetAck, PrecedenceSetInput } from '../schemas';
 import { PrecedenceListEditor } from './PrecedenceListEditor';
 
 const model = 'deepseek-v4.1-flash';
@@ -335,6 +335,21 @@ describe('PrecedenceListEditor', () => {
     await screen.findByText('Could not save order. Write failed');
     expect(rows()).toHaveLength(3);
     expect(rows()[1]!.textContent).toContain('Work account');
+  });
+
+  it('removes the last row and saves an empty order', async () => {
+    const onSetPrecedence = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { model, connectionIds: [] },
+    });
+    render(<Harness connectionIds={['c']} onSetPrecedence={onSetPrecedence} />);
+
+    fireEvent.click(screen.getByRole('button', { name: `Remove Spare account from ${model}` }));
+    expect(onSetPrecedence).toHaveBeenCalledWith({ model, connectionIds: [] });
+    await waitFor(() => {
+      expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+    });
+    expect(screen.getByText(`Removed Spare account from ${model}.`)).toBeTruthy();
   });
 
   it('adds an available connection through the popover', async () => {
