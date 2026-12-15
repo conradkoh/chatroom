@@ -500,8 +500,12 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     return catalog.warning ? { models, warning: catalog.warning } : { models };
   }
 
-  async function mutateAndEmit(fn: (draft: StoredConfig) => void): Promise<StoredConfig> {
+  async function mutateAndEmit(
+    fn: (draft: StoredConfig) => void,
+    afterCommit?: () => void
+  ): Promise<StoredConfig> {
     const result = await store.mutate(fn);
+    afterCommit?.();
     syncActivation();
     emit({ name: 'aiGateway.configChanged', data: {} });
     return result;
@@ -548,11 +552,19 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     const nextApiKey = assertValidApiKey(input.apiKey);
     const before = state.getStatus(existing.id, Date.now());
     clearKeyCheck(existing.id);
-    const snapshot = await mutateAndEmit((draft) => {
-      const connection = requireConnection(draft, input.id);
-      connection.apiKey = nextApiKey;
-      connection.updatedAt = new Date().toISOString();
-    });
+    const clearedGeneration = keyCheckGenerations.get(existing.id) ?? 0;
+    const snapshot = await mutateAndEmit(
+      (draft) => {
+        const connection = requireConnection(draft, input.id);
+        connection.apiKey = nextApiKey;
+        connection.updatedAt = new Date().toISOString();
+      },
+      () => {
+        if ((keyCheckGenerations.get(existing.id) ?? 0) !== clearedGeneration) {
+          clearKeyCheck(existing.id);
+        }
+      }
+    );
     const updated = requireConnection(snapshot, input.id);
     const updatedView = store.toConnectionView(updated);
     state.clearConnectionFailure(updated.id);
@@ -578,10 +590,18 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   async function deleteConnection(input: ConnectionDeleteInput): Promise<DeleteConnectionResult> {
     requireConnection(store.getSnapshot(), input.id);
     clearKeyCheck(input.id);
-    await mutateAndEmit((draft) => {
-      const removed = removeConnectionFromDraft(draft, input.id);
-      if (!removed) throw new AIGatewayError('not_found', 'Connection not found');
-    });
+    const clearedGeneration = keyCheckGenerations.get(input.id) ?? 0;
+    await mutateAndEmit(
+      (draft) => {
+        const removed = removeConnectionFromDraft(draft, input.id);
+        if (!removed) throw new AIGatewayError('not_found', 'Connection not found');
+      },
+      () => {
+        if ((keyCheckGenerations.get(input.id) ?? 0) !== clearedGeneration) {
+          clearKeyCheck(input.id);
+        }
+      }
+    );
     state.forgetConnection(input.id);
     return { deleted: true };
   }

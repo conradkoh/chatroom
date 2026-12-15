@@ -1376,6 +1376,55 @@ describe('createAIGateway rotation persistence and key checks', () => {
     ).toHaveLength(1);
   });
 
+  it('clears key checks started while a replace-key or delete write is in flight', async () => {
+    const home = await tempHome();
+    const held = new Map<string, ServerResponse>();
+    const fixture = await startFixture((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        held.set(req.headers.authorization ?? '', res);
+        return;
+      }
+      res.writeHead(200);
+      res.end('ok');
+    });
+    const runtime = runtimeFor(home, fixture);
+    await runtime.start();
+    const events: AIGatewayPushEvent[] = [];
+    runtime.subscribe((event) => events.push(event));
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-race-old-1111' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-race-b-2222' });
+    const checkPushes = (connectionId: string) =>
+      events.filter(
+        (event): event is Extract<AIGatewayPushEvent, { name: 'aiGateway.keyCheck' }> =>
+          event.name === 'aiGateway.keyCheck' && event.data.connectionId === connectionId
+      );
+
+    const replacePromise = runtime.replaceConnectionKey({
+      id: a.id,
+      apiKey: 'key-race-new-3333',
+    });
+    const checkDuringReplace = runtime.checkConnectionKey({ id: a.id });
+    expect(runtime.getSnapshot().keyChecks).toMatchObject([
+      { connectionId: a.id, status: 'checking' },
+    ]);
+    await replacePromise;
+    expect(runtime.getSnapshot().keyChecks).toEqual([]);
+    expect(await checkDuringReplace).toBeNull();
+    expect(checkPushes(a.id).at(-1)?.data).toEqual({ connectionId: a.id, check: null });
+
+    const deletePromise = runtime.deleteConnection({ id: b.id });
+    const checkDuringDelete = runtime.checkConnectionKey({ id: b.id });
+    expect(runtime.getSnapshot().keyChecks).toMatchObject([
+      { connectionId: b.id, status: 'checking' },
+    ]);
+    await deletePromise;
+    expect(runtime.getSnapshot().keyChecks.some((entry) => entry.connectionId === b.id)).toBe(
+      false
+    );
+    expect(await checkDuringDelete).toBeNull();
+    expect(checkPushes(b.id).at(-1)?.data).toEqual({ connectionId: b.id, check: null });
+  });
+
   it('clears key checks on restart and aborts pending checks on stop', async () => {
     const home = await tempHome();
     let hold = false;
