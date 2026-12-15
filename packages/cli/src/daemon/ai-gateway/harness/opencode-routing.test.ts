@@ -130,11 +130,18 @@ describe('withOpencodeGatewayEnv', () => {
     expect(envWithExisting.OPENCODE_CONFIG_CONTENT).toBe(JSON.stringify(existing));
   });
 
-  it('leaves env unchanged when existing config content is not a JSON object', () => {
-    const invalidEnv: NodeJS.ProcessEnv = { OPENCODE_CONFIG_CONTENT: 'not json' };
-    expect(withOpencodeGatewayEnv(invalidEnv, ROUTING, MODELS)).toBe(invalidEnv);
-    const arrayEnv: NodeJS.ProcessEnv = { OPENCODE_CONFIG_CONTENT: '[]' };
-    expect(withOpencodeGatewayEnv(arrayEnv, ROUTING, MODELS)).toBe(arrayEnv);
+  it('replaces unparseable or non-object OPENCODE_CONFIG_CONTENT with a gateway config', () => {
+    for (const payload of ['not json', '[]', '42', 'null']) {
+      const env: NodeJS.ProcessEnv = { OPENCODE_CONFIG_CONTENT: payload };
+      const result = withOpencodeGatewayEnv(env, ROUTING, MODELS);
+      expect(result).not.toBe(env);
+      expect(JSON.parse(result.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual({
+        providers: {
+          'chatroom-local-ai-gateway': EXPECTED_GATEWAY_PROVIDER,
+        },
+      });
+      expect(env.OPENCODE_CONFIG_CONTENT).toBe(payload);
+    }
   });
 });
 

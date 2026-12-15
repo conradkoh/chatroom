@@ -77,8 +77,9 @@ export function buildOpenCodeGatewayProvider(
 /**
  * Build a child-process env that declares OpenCode's gateway provider, merging
  * any existing `OPENCODE_CONFIG_CONTENT` JSON. Leaves `providers["opencode-go"]`
- * untouched. Returns `env` unchanged when routing is undefined or there are no
- * models to declare.
+ * untouched. An unparseable or non-object config payload is replaced with one
+ * that declares the gateway provider. Returns `env` unchanged when routing is
+ * undefined or there are no models to declare.
  */
 // fallow-ignore-next-line unused-export
 export function withOpencodeGatewayEnv(
@@ -95,10 +96,9 @@ export function withOpencodeGatewayEnv(
   if (existing && existing.trim()) {
     try {
       const parsed: unknown = JSON.parse(existing);
-      if (!isRecord(parsed)) return env;
-      config = parsed;
+      if (isRecord(parsed)) config = parsed;
     } catch {
-      return env;
+      // Replace an unusable payload so the gateway provider can still be declared.
     }
   }
 

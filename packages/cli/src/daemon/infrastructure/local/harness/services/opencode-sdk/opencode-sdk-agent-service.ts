@@ -169,7 +169,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     const gateway = getActiveAiGatewayRouting()
       ? expandGatewayProviderCatalog(getActiveAiGatewayOpencodeModels())
       : [];
-    return direct.length > 0 ? [...direct, ...gateway] : super.listModels();
+    return direct.length > 0 || gateway.length > 0 ? [...direct, ...gateway] : super.listModels();
   }
 
   override async stop(pid: number): Promise<void> {

@@ -303,6 +303,22 @@ describe('OpenCodeSdkAgentService', () => {
       }
     });
 
+    it('keeps cached gateway models when the raw catalog fetch returns empty', async () => {
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([]);
+      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'token' }, undefined, [
+        rawModel,
+      ]);
+      try {
+        const service = new OpenCodeSdkAgentService(createMockDeps());
+        expect(await service.listModels()).toEqual([
+          'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+          'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
+        ]);
+      } finally {
+        setActiveAiGatewayRouting(undefined);
+      }
+    });
+
     it('omits gateway models when active routing has no OpenCode catalog', async () => {
       vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
       setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'token' });
