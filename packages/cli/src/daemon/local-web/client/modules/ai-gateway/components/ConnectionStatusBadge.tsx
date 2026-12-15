@@ -6,13 +6,10 @@ import type { ConnectionStatusView } from '../schemas';
 import { Badge } from '@/components/ui/badge';
 
 function failureDetail(status: ConnectionStatusView | undefined): string {
-  return [
-    status?.lastFailureKind ? formatFailureKind(status.lastFailureKind) : null,
-    status?.lastFailureReason,
-    formatGatewayDateTime(status?.lastFailureAt),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const kind = status?.lastFailureKind ? formatFailureKind(status.lastFailureKind) : null;
+  const reason = status?.lastFailureReason;
+  const failure = kind ? (reason ? `${kind}: ${reason}` : kind) : (reason ?? null);
+  return [failure, formatGatewayDateTime(status?.lastFailureAt)].filter(Boolean).join(' · ');
 }
 
 export function ConnectionStatusBadge({ status }: { status: ConnectionStatusView | undefined }) {
