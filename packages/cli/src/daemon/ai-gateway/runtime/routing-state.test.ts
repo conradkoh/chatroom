@@ -79,6 +79,24 @@ describe('AiGatewayRoutingState candidates and pins', () => {
     expect(candidates.eligible.map((e) => e.id)).toEqual(['a']);
   });
 
+  it('keeps concurrent session pins on different connections', () => {
+    const state = new AiGatewayRoutingState();
+    const a = connection('a');
+    const b = connection('b');
+    const cfg = config([a, b], ['a', 'b']);
+    state.setPin('model', 'session-1', 'a');
+    state.setPin('model', 'session-2', 'b');
+
+    expect(state.getCandidates('model', 'session-1', cfg, NOW).eligible.map((e) => e.id)).toEqual([
+      'a',
+      'b',
+    ]);
+    expect(state.getCandidates('model', 'session-2', cfg, NOW).eligible.map((e) => e.id)).toEqual([
+      'b',
+      'a',
+    ]);
+  });
+
   it('invalidateConnection removes pins across all models', () => {
     const state = new AiGatewayRoutingState();
     state.setPin('model-1', 's1', 'b');

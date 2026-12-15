@@ -868,4 +868,389 @@ describe('AI Gateway proxy', () => {
     ]);
     expect(logs.join('\n')).not.toContain('key-A-abort');
   });
+
+  it('serves concurrent sessions pinned to different connections independently', async () => {
+    const { runtime, fixture, port, token } = await setup((req, res) => {
+      const which = req.headers.authorization === 'Bearer key-A-concurrent' ? 'A' : 'B';
+      res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': which });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-concurrent' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-concurrent' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    const request = (session: string) =>
+      postProxy(port, '/v1/chat/completions', {
+        token,
+        headers: { 'x-opencode-session': session },
+        body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+      });
+
+    const first = await request('session-1');
+    expect(first.headers['x-fixture-connection']).toBe('A');
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [b.id, a.id],
+    });
+    const second = await request('session-2');
+    expect(second.headers['x-fixture-connection']).toBe('B');
+
+    // Restore precedence to [A, B]; both pins stay on their existing connections.
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    const [concurrentOne, concurrentTwo] = await Promise.all([
+      request('session-1'),
+      request('session-2'),
+    ]);
+    expect(concurrentOne.headers['x-fixture-connection']).toBe('A');
+    expect(concurrentTwo.headers['x-fixture-connection']).toBe('B');
+
+    const posts = fixture.requests.filter((entry) => entry.method === 'POST');
+    expect(posts).toHaveLength(4);
+    const lastTwo = posts
+      .slice(-2)
+      .map(
+        (entry) => `${String(entry.headers['x-opencode-session'])}:${entry.headers.authorization}`
+      )
+      .sort();
+    expect(lastTwo).toEqual([
+      'session-1:Bearer key-A-concurrent',
+      'session-2:Bearer key-B-concurrent',
+    ]);
+  });
+
+  it('moves a session pin when the pinned connection cools down', async () => {
+    let aCalls = 0;
+    const { runtime, fixture, port, token } = await setup((req, res) => {
+      if (req.headers.authorization === 'Bearer key-A-pin-move') {
+        aCalls += 1;
+        if (aCalls === 2) {
+          res.writeHead(429, { 'content-type': 'application/json', 'retry-after-ms': '60000' });
+          res.end('{"error":{"type":"rate_limit_error"}}');
+          return;
+        }
+      }
+      const which = req.headers.authorization === 'Bearer key-A-pin-move' ? 'A' : 'B';
+      res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': which });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-pin-move' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-pin-move' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    const request = () =>
+      postProxy(port, '/v1/chat/completions', {
+        token,
+        headers: { 'x-opencode-session': 'session-pin-move' },
+        body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+      });
+
+    const pinned = await request();
+    expect(pinned.headers['x-fixture-connection']).toBe('A');
+
+    const moved = await request();
+    expect(moved.headers['x-fixture-connection']).toBe('B');
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.failoverEvents[0]).toMatchObject({
+      fromConnectionId: a.id,
+      toConnectionId: b.id,
+      kind: 'rate_limit',
+    });
+    expect(snapshot.statuses.find((entry) => entry.connectionId === a.id)).toMatchObject({
+      health: 'cooling_down',
+      lastFailureKind: 'rate_limit',
+    });
+
+    // The pin moved to B, so the cooling A connection is not tried again.
+    const afterMove = await request();
+    expect(afterMove.headers['x-fixture-connection']).toBe('B');
+    expect(
+      fixture.requests
+        .filter((entry) => entry.method === 'POST')
+        .map((entry) => entry.headers.authorization)
+    ).toEqual([
+      'Bearer key-A-pin-move',
+      'Bearer key-A-pin-move',
+      'Bearer key-B-pin-move',
+      'Bearer key-B-pin-move',
+    ]);
+  });
+
+  it('invalidates session pins after disable, delete, and precedence removal', async () => {
+    const { runtime, port, token } = await setup((req, res) => {
+      const auth = req.headers.authorization;
+      const which =
+        auth === 'Bearer key-A-pin-invalidate'
+          ? 'A'
+          : auth === 'Bearer key-B-pin-invalidate'
+            ? 'B'
+            : 'C';
+      res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': which });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-pin-invalidate' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-pin-invalidate' });
+    const c = await runtime.createConnection({ label: 'C', apiKey: 'key-C-pin-invalidate' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    const request = (session: string) =>
+      postProxy(port, '/v1/chat/completions', {
+        token,
+        headers: { 'x-opencode-session': session },
+        body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+      });
+
+    expect((await request('session-1')).headers['x-fixture-connection']).toBe('A');
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [b.id, a.id],
+    });
+    // The pin keeps session-1 on A after the precedence reorder.
+    expect((await request('session-1')).headers['x-fixture-connection']).toBe('A');
+
+    // Disabling the pinned connection invalidates the pin; re-enabling follows precedence.
+    await runtime.setConnectionEnabled({ id: a.id, enabled: false });
+    await runtime.setConnectionEnabled({ id: a.id, enabled: true });
+    expect((await request('session-1')).headers['x-fixture-connection']).toBe('B');
+    expect((await request('session-1')).headers['x-fixture-connection']).toBe('B');
+
+    // Deleting the pinned connection clears its pin and uses the remaining connection.
+    await runtime.deleteConnection({ id: b.id });
+    expect((await request('session-1')).headers['x-fixture-connection']).toBe('A');
+
+    // Removing a pinned connection from the precedence list invalidates its pin.
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, c.id],
+    });
+    expect((await request('session-2')).headers['x-fixture-connection']).toBe('A');
+    await runtime.setPrecedence({ model: 'deepseek-v4.1-flash', connectionIds: [c.id] });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [c.id, a.id],
+    });
+    expect((await request('session-2')).headers['x-fixture-connection']).toBe('C');
+  });
+
+  it('fails over to the next connection on a network transport failure', async () => {
+    const { runtime, fixture, port, token, events } = await setup((req, res) => {
+      if (req.headers.authorization === 'Bearer key-A-network') {
+        res.destroy();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': 'B' });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-network' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-network' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const response = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: { 'x-opencode-session': 'session-network' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers['x-fixture-connection']).toBe('B');
+    expect(
+      fixture.requests
+        .filter((entry) => entry.method === 'POST')
+        .map((entry) => entry.headers.authorization)
+    ).toEqual(['Bearer key-A-network', 'Bearer key-B-network']);
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.failoverEvents[0]).toMatchObject({
+      fromConnectionId: a.id,
+      toConnectionId: b.id,
+      kind: 'network',
+    });
+    expect(snapshot.statuses.find((entry) => entry.connectionId === a.id)).toMatchObject({
+      health: 'error',
+      lastFailureKind: 'network',
+      lastFailureReason: expect.stringMatching(/^Network error/),
+    });
+    expect(events.some((event) => event.name === 'aiGateway.failover')).toBe(true);
+  });
+
+  it('fails over on 401 auth and 5xx overload responses through the proxy', async () => {
+    const { runtime, fixture, port, token } = await setup((req, res) => {
+      const auth = req.headers.authorization;
+      if (auth === 'Bearer key-A-status') {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end('{"error":{"message":"invalid api key"}}');
+        return;
+      }
+      if (auth === 'Bearer key-B-status') {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end('{"error":{"message":"upstream exploded"}}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': 'C' });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-status' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-status' });
+    const c = await runtime.createConnection({ label: 'C', apiKey: 'key-C-status' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id, c.id],
+    });
+
+    const response = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: { 'x-opencode-session': 'session-status' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers['x-fixture-connection']).toBe('C');
+    expect(
+      fixture.requests
+        .filter((entry) => entry.method === 'POST')
+        .map((entry) => entry.headers.authorization)
+    ).toEqual(['Bearer key-A-status', 'Bearer key-B-status', 'Bearer key-C-status']);
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.failoverEvents).toHaveLength(2);
+    expect(snapshot.failoverEvents[0]).toMatchObject({
+      fromConnectionId: b.id,
+      toConnectionId: c.id,
+      kind: 'overload',
+    });
+    expect(snapshot.failoverEvents[1]).toMatchObject({
+      fromConnectionId: a.id,
+      toConnectionId: b.id,
+      kind: 'auth',
+    });
+    expect(snapshot.statuses.find((entry) => entry.connectionId === a.id)).toMatchObject({
+      health: 'error',
+      lastFailureKind: 'auth',
+    });
+    expect(snapshot.statuses.find((entry) => entry.connectionId === b.id)).toMatchObject({
+      health: 'error',
+      lastFailureKind: 'overload',
+    });
+    expect(snapshot.statuses.find((entry) => entry.connectionId === c.id)).toEqual({
+      connectionId: c.id,
+      health: 'ready',
+    });
+  });
+
+  it('refuses a streamed body above 32 MiB without content-length with 413', async () => {
+    const { port, token, fixture } = await setup((_req, res) => {
+      res.writeHead(200);
+      res.end('ok');
+    });
+    const result = await new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('chunked 413 response timed out')), 15000);
+      const finish = (status: number) => {
+        clearTimeout(timer);
+        resolve(status);
+      };
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/v1/chat/completions',
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-chatroom-gateway-token': token,
+            'transfer-encoding': 'chunked',
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => finish(res.statusCode ?? 0));
+        }
+      );
+      req.on('error', () => {
+        // The server may close the connection after rejecting the oversized body.
+      });
+      const chunk = Buffer.alloc(1024 * 1024, 0x61);
+      let sent = 0;
+      const writeMore = () => {
+        while (sent < 33) {
+          if (req.destroyed || req.writableEnded) return;
+          sent += 1;
+          if (!req.write(chunk)) {
+            req.once('drain', writeMore);
+            return;
+          }
+        }
+        if (!req.writableEnded) req.end();
+      };
+      writeMore();
+    });
+    expect(result).toBe(413);
+    expect(fixture.requests).toHaveLength(0);
+  });
+
+  it('stops before the next failover attempt when the client aborts during cooldown resolution', async () => {
+    let resolveUsageStarted!: () => void;
+    const usageStarted = new Promise<void>((resolve) => {
+      resolveUsageStarted = resolve;
+    });
+    const { runtime, fixture, port, token } = await setup((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        resolveUsageStarted();
+        return;
+      }
+      if (req.headers.authorization === 'Bearer key-A-abort-between') {
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end('{"error":{"type":"rate_limit_error"}}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-abort-between' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-abort-between' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const client = httpRequest(
+      {
+        host: '127.0.0.1',
+        port,
+        path: '/v1/chat/completions',
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-chatroom-gateway-token': token,
+        },
+      },
+      (res) => {
+        res.resume();
+      }
+    );
+    client.on('error', () => {
+      // Expected after the intentional client abort.
+    });
+    client.end(JSON.stringify({ model: 'deepseek-v4.1-flash' }));
+
+    await usageStarted;
+    client.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    const posts = fixture.requests.filter((entry) => entry.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.headers.authorization).toBe('Bearer key-A-abort-between');
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.failoverEvents).toHaveLength(0);
+    expect(snapshot.statuses).toEqual([
+      { connectionId: a.id, health: 'ready' },
+      { connectionId: b.id, health: 'ready' },
+    ]);
+  });
 });
