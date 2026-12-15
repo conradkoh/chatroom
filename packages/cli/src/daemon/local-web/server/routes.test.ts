@@ -6,8 +6,6 @@ import { handleHealth, handleHarnessHistory, routeRequest } from './routes.js';
 import type { StreamHub } from './stream-hub.js';
 import type { PersistenceStore } from '../../infrastructure/persistence/index.js';
 
-const TOKEN = 'routes-test-token';
-
 function mockResponse(): ServerResponse & {
   statusCode?: number | undefined;
   body?: string | undefined;
@@ -29,16 +27,21 @@ function mockResponse(): ServerResponse & {
   };
 }
 
-function mockRequest(url: string, authorization?: string): IncomingMessage {
+function mockRequest(url: string, headers: Record<string, string> = {}): IncomingMessage {
   return {
     method: 'GET',
     url,
-    headers: authorization ? { authorization } : {},
-  } as IncomingMessage;
+    headers,
+    on: vi.fn(),
+  } as unknown as IncomingMessage;
 }
 
 function streamHub(): StreamHub {
-  return { publish: vi.fn(), subscribe: vi.fn() } as unknown as StreamHub;
+  const unsubscribe = vi.fn();
+  return {
+    publish: vi.fn(),
+    subscribe: vi.fn(() => unsubscribe),
+  } as unknown as StreamHub;
 }
 
 describe('handleHealth', () => {
@@ -85,53 +88,45 @@ describe('handleHarnessHistory', () => {
 describe('routeRequest', () => {
   it('serves /health without a token', () => {
     const res = mockResponse();
-    routeRequest(mockRequest('/health'), res, { streamHub: streamHub(), token: TOKEN });
+    routeRequest(mockRequest('/health'), res, { streamHub: streamHub() });
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body!)).toEqual({ status: 'ok', service: 'v2-local-web' });
   });
 
-  it('refuses /api/* without the token', () => {
+  it('serves /api/* without a token header or query', () => {
     const res = mockResponse();
-    routeRequest(mockRequest('/api/harness/history'), res, {
-      streamHub: streamHub(),
-      token: TOKEN,
-    });
-    expect(res.statusCode).toBe(401);
-    expect(JSON.parse(res.body!)).toEqual({ error: 'unauthorized' });
-  });
-
-  it('refuses /api/* with a wrong bearer token', () => {
-    const res = mockResponse();
-    routeRequest(mockRequest('/api/harness/history', 'Bearer nope'), res, {
-      streamHub: streamHub(),
-      token: TOKEN,
-    });
-    expect(res.statusCode).toBe(401);
-  });
-
-  it('serves /api/* with the bearer token', () => {
-    const res = mockResponse();
-    routeRequest(mockRequest('/api/harness/history', `Bearer ${TOKEN}`), res, {
-      streamHub: streamHub(),
-      token: TOKEN,
-    });
+    routeRequest(mockRequest('/api/harness/history'), res, { streamHub: streamHub() });
     expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body!)).toEqual({ lines: [] });
   });
 
-  it('refuses /events/* without the token and never subscribes', () => {
+  it('serves /api/* even when a stale token header or query is present', () => {
+    const withHeader = mockResponse();
+    routeRequest(
+      mockRequest('/api/harness/history', { authorization: 'Bearer stale-token' }),
+      withHeader,
+      { streamHub: streamHub() }
+    );
+    expect(withHeader.statusCode).toBe(200);
+
+    const withQuery = mockResponse();
+    routeRequest(mockRequest('/api/harness/history?token=stale-token'), withQuery, {
+      streamHub: streamHub(),
+    });
+    expect(withQuery.statusCode).toBe(200);
+  });
+
+  it('serves /events/* without a token and subscribes', () => {
     const hub = streamHub();
     const res = mockResponse();
-    routeRequest(mockRequest('/events/harness-stream'), res, { streamHub: hub, token: TOKEN });
-    expect(res.statusCode).toBe(401);
-    expect(hub.subscribe).not.toHaveBeenCalled();
+    routeRequest(mockRequest('/events/harness-stream'), res, { streamHub: hub });
+    expect(res.statusCode).toBe(200);
+    expect(hub.subscribe).toHaveBeenCalledOnce();
   });
 
-  it('returns 404 for an unknown path even with the token', () => {
+  it('returns 404 for an unknown path', () => {
     const res = mockResponse();
-    routeRequest(mockRequest('/nope', `Bearer ${TOKEN}`), res, {
-      streamHub: streamHub(),
-      token: TOKEN,
-    });
+    routeRequest(mockRequest('/nope'), res, { streamHub: streamHub() });
     expect(res.statusCode).toBe(404);
     expect(JSON.parse(res.body!)).toEqual({ error: 'not_found' });
   });

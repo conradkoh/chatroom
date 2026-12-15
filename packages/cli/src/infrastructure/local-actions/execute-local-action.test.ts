@@ -94,4 +94,23 @@ describe('executeLocalAction', () => {
     }
     expect(spawn).toHaveBeenCalledTimes(1);
   });
+
+  it('opens the daemon logs URL with the chatroom query and no token fragment', async () => {
+    mockSpawnChild();
+    const previous = process.env.CHATROOM_LOCAL_WEB_PORT;
+    process.env.CHATROOM_LOCAL_WEB_PORT = '12345';
+    try {
+      const result = await executeLocalAction('open-daemon-logs', '/tmp/workspace', {
+        chatroomId: 'room-1',
+      });
+
+      expect(result).toEqual({ success: true });
+      const command = vi.mocked(spawn).mock.calls[0]?.[0];
+      expect(command).toContain('http://127.0.0.1:12345/?chatroomId=room-1');
+      expect(command).not.toContain('#token=');
+    } finally {
+      if (previous === undefined) delete process.env.CHATROOM_LOCAL_WEB_PORT;
+      else process.env.CHATROOM_LOCAL_WEB_PORT = previous;
+    }
+  });
 });

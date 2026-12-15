@@ -147,9 +147,6 @@ vi.mock('../../../daemon/infrastructure/repository/log-repository.js', () => ({
 vi.mock('../../../daemon/local-web/server/create-local-web-server.js', () => ({
   startLocalWebServer: localWebStart,
 }));
-vi.mock('../../../daemon/local-web/server/local-web-token.js', () => ({
-  rotateLocalWebToken: vi.fn(async () => 'local-web-test-token'),
-}));
 vi.mock('dockerode', () => ({
   default: class TestDockerAdapter {
     version = async () => ({ Version: 'test' });
@@ -237,6 +234,7 @@ describe('daemonStart routing', () => {
     });
 
     expect(localWebStart).toHaveBeenCalledOnce();
+    expect(localWebStart.mock.calls[0]?.[1]).not.toHaveProperty('token');
     expect(localWebStop).toHaveBeenCalledOnce();
     expect(fleetStart).toHaveBeenCalledOnce();
     expect(fleetStop).toHaveBeenCalledOnce();

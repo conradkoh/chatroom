@@ -8,7 +8,7 @@ const {
   initDaemon,
   startAllSubscribers,
   startLocalWebServer,
-  rotateLocalWebToken,
+  ingestChatroomEvent,
   createPersistenceStore,
   createDaemonDeps,
   runFork,
@@ -34,7 +34,7 @@ const {
     initDaemon: vi.fn(),
     startAllSubscribers: vi.fn(),
     startLocalWebServer: vi.fn(),
-    rotateLocalWebToken: vi.fn(async () => 'test-token'),
+    ingestChatroomEvent: vi.fn(async () => undefined),
     createPersistenceStore: vi.fn(),
     createDaemonDeps: vi.fn(),
     runFork: vi.fn(),
@@ -105,8 +105,8 @@ vi.mock('../local-web/server/create-local-web-server.js', () => ({
   startLocalWebServer,
 }));
 
-vi.mock('../local-web/server/local-web-token.js', () => ({
-  rotateLocalWebToken,
+vi.mock('../local-web/client/lib/socket.js', () => ({
+  ingestChatroomEvent,
 }));
 
 vi.mock('../infrastructure/persistence/index.js', () => ({
@@ -167,6 +167,7 @@ describe('startDaemon', () => {
     aiGatewayStop.mockResolvedValue(undefined);
     aiGatewayGetRouting.mockReturnValue({
       baseUrl: 'http://127.0.0.1:49999',
+      token: 'gateway-token',
     });
     aiGatewayGetPiModelsPath.mockReturnValue('/tmp/machine-1/ai-gateway/pi-models.json');
     aiGatewayGetOpencodeModels.mockReturnValue([
@@ -313,14 +314,23 @@ describe('startDaemon', () => {
     );
   });
 
-  it('rotates a local web token and passes it to the server', async () => {
-    await startDaemon();
+  it('starts local web without a token and prints the fragmentless URL', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await startDaemon();
 
-    expect(rotateLocalWebToken).toHaveBeenCalledWith('machine-1');
-    expect(startLocalWebServer).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ token: 'test-token' })
-    );
+      expect(startLocalWebServer.mock.calls[0]?.[1]).not.toHaveProperty('token');
+      expect(log).toHaveBeenCalledWith('[daemon] Local web UI: http://127.0.0.1:18765/');
+      expect(log.mock.calls.flat().join('\n')).not.toContain('#token=');
+      const initOptions = initDaemon.mock.calls[0]?.[0] as
+        { logEvent?: (event: Record<string, unknown>) => Promise<void> } | undefined;
+      const event = { type: 'harness.stream' };
+      await initOptions?.logEvent?.(event);
+      expect(ingestChatroomEvent).toHaveBeenCalledWith(event, 18765);
+      expect(ingestChatroomEvent.mock.calls[0]).toHaveLength(2);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it('starts the AI gateway, leaves activation to the runtime, passes it to local web, and stops it before local web', async () => {
@@ -340,7 +350,6 @@ describe('startDaemon', () => {
     expect(startLocalWebServer).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        token: 'test-token',
         aiGateway: expect.objectContaining({
           start: aiGatewayStart,
           stop: aiGatewayStop,
