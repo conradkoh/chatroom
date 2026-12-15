@@ -91,6 +91,20 @@ permission that lives only in prose drifts silently the moment a role file is ed
     authored as an ordered list. Reordering its rows by class hides the flow it was authored to
     express. Alphabetical ties make the ephemeral list stable across role additions instead of
     inheriting team order that changes whenever a team is reauthored.
+15. **`coordinator` is `work`, with a bounded direct-edit stance.** `coordinator` moved from
+    `coordination` to `work` so it handles administrative tasks and small edits itself. Its Trio v2
+    guidance states the small-edit boundary: at most one file and 20 changed lines, with no
+    application or agent behavior change. Changes outside that boundary go to `prime`, existing-change
+    rework goes to `refine`, and only `coordinator` hands off to `user`. The `work` ceiling note
+    resolves the narrow stance in the rendered class line. `specifier` and `planner` stay
+    `coordination` and stay read-only. Rejected: allowing edits in the `coordination` policy (widens
+    `specifier` and `planner`); a `fileEditException` on `coordinator` (the field grants one named
+    edit, not a broad allowance, and the coordination sentence still forbids editing); a sixth class
+    (duplicates the `work` permission ceiling and churns the label, glyph, table and order); and a
+    renderer special case (breaks the one authored source rule in decision 10). The coordinator
+    sidebar marker changes from Coordination to Work; the class document-kind ceiling counts
+    `design` as well as `note`, while `DOCUMENT_AUTHORS` remains the publishing authority. The Trio
+    preset coordinator body keeps its stricter `specifier` route, which the ceiling note resolves.
 
 ## Consequences
 
@@ -112,8 +126,10 @@ permission that lives only in prose drifts silently the moment a role file is ed
 - `services/backend/prompts/cli/roles/role-edit-stance.test.ts` pins each role's surviving stance, the
   class rule it resolves against, and the tiebreaker that follows it. It fails when a forbidden-class
   role loses its class sentence, regrows a removed phrase, or loses a ceiling note. It also fails when a second role
-  declares an edit exception. `prompt-engineer` is the one edit narrowing — a `work` role whose own
-  guidance forbids editing. Its prompt therefore renders the `work` ceiling note after the permission. The narrowing wins. `game-asset-designer` keeps a scope limit on _what_ it edits, not an edit
+  declares an edit exception. `prompt-engineer` and `coordinator` are the two edit narrowings — `work`
+  roles whose own guidance is stricter than the class ceiling. `prompt-engineer` forbids editing; `coordinator`
+  limits edits to administrative tasks and small edits. Both prompts render the `work` ceiling note after
+  the permission. The narrowing wins. `game-asset-designer` keeps a scope limit on _what_ it edits, not an edit
   prohibition, so it needs no narrowing and renders the same ceiling note.
 
 ## Related
