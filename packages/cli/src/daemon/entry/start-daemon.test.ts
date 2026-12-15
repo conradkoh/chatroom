@@ -358,4 +358,16 @@ describe('startDaemon', () => {
       warn.mockRestore();
     }
   });
+
+  it('clears routing and stops the AI gateway when a later startup step fails', async () => {
+    startLocalWebServer.mockRejectedValueOnce(new Error('bind failed'));
+
+    await expect(startDaemon()).rejects.toThrow('bind failed');
+
+    expect(aiGatewayStop).toHaveBeenCalledOnce();
+    expect(setActiveAiGatewayRouting).toHaveBeenLastCalledWith(undefined);
+    expect(startAllSubscribers).not.toHaveBeenCalled();
+    expect(localWebStop).not.toHaveBeenCalled();
+    expect(persistenceClose).toHaveBeenCalledOnce();
+  });
 });
