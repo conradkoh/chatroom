@@ -165,10 +165,11 @@ describe('createAiGateway lifecycle', () => {
     });
     expect(portClosed).toBe(true);
 
-    // A restart preserves config and writes no token file.
+    // A restart preserves config, writes no token file, and leaves a stale token file untouched.
+    await fs.writeFile(tokenPath, 'stale-token-value', { mode: 0o600 });
     await runtime.start();
     expect(runtime.getRouting()).toEqual({ baseUrl: expect.any(String) });
-    await expect(fs.access(tokenPath)).rejects.toThrow();
+    expect(await fs.readFile(tokenPath, 'utf8')).toBe('stale-token-value');
   });
 
   it('records a sanitized error state and rejects when the bind fails', async () => {

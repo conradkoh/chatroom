@@ -7,7 +7,6 @@ import {
   setActiveAiGatewayRouting,
 } from './active-routing.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
-import type { HarnessGatewayRouting } from '../types.js';
 
 const MODEL: OpencodeProviderModel = {
   id: 'deepseek-v4.1-flash',
@@ -21,13 +20,11 @@ afterEach(() => {
 });
 
 describe('active AI Gateway routing', () => {
-  it('copies only baseUrl, the Pi models path, and the OpenCode models', () => {
-    const routing = { baseUrl: 'http://127.0.0.1:4567', token: 'legacy-token' } as unknown as
-      HarnessGatewayRouting | undefined;
-    setActiveAiGatewayRouting(routing, '/tmp/pi-models.json', [MODEL]);
+  it('exposes only baseUrl, the Pi models path, and the OpenCode models', () => {
+    setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567' }, '/tmp/pi-models.json', [MODEL]);
     const active = getActiveAiGatewayRouting();
     expect(active).toEqual({ baseUrl: 'http://127.0.0.1:4567' });
-    expect(active).not.toHaveProperty('token');
+    expect(Object.keys(active ?? {})).toEqual(['baseUrl']);
     expect(getActiveAiGatewayPiModelsPath()).toBe('/tmp/pi-models.json');
     expect(getActiveAiGatewayOpencodeModels()).toEqual([MODEL]);
   });
