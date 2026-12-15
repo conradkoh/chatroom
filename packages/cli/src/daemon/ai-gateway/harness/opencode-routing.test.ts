@@ -1,36 +1,105 @@
 import { describe, expect, it } from 'vitest';
 
-import { applyActiveOpencodeGatewayEnv, withOpencodeGatewayEnv } from './opencode-routing.js';
+import {
+  buildOpenCodeGatewayProvider,
+  applyActiveOpencodeGatewayEnv,
+  withOpencodeGatewayEnv,
+} from './opencode-routing.js';
+import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import { setActiveAiGatewayRouting } from '../runtime/active-routing.js';
 
 const ROUTING = { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token-abc' };
 
+const MODELS: OpencodeProviderModel[] = [
+  {
+    id: 'deepseek-v4.1-flash',
+    modelID: 'deepseek-v4.1-flash',
+    providerID: 'opencode-go',
+    name: 'DeepSeek V4.1 Flash',
+    package: '@opencode/ai/providers/openai-compatible',
+    settings: { baseURL: 'https://upstream.example', customSetting: true },
+    variants: [
+      { id: 'default' },
+      {
+        id: 'max',
+        settings: { reasoningEffort: 'max' },
+        headers: { 'x-variant': 'max' },
+        body: { reasoning: { effort: 'max' } },
+      },
+    ],
+    capabilities: { reasoning: true },
+    compatibility: { supportsUsageInStreaming: true },
+    limit: { context: 128000, output: 16384 },
+    enabled: true,
+  },
+];
+
+const EXPECTED_GATEWAY_PROVIDER = {
+  name: 'Chatroom Local AI Gateway',
+  package: '@opencode/ai/providers/openai-compatible',
+  settings: { baseURL: ROUTING.baseUrl },
+  headers: { 'x-chatroom-gateway-token': ROUTING.token },
+  models: {
+    'deepseek-v4.1-flash': {
+      name: 'DeepSeek V4.1 Flash',
+      package: '@opencode/ai/providers/openai-compatible',
+      variants: [
+        { id: 'default' },
+        {
+          id: 'max',
+          settings: { reasoningEffort: 'max' },
+          headers: { 'x-variant': 'max' },
+          body: { reasoning: { effort: 'max' } },
+        },
+      ],
+      capabilities: { reasoning: true },
+      compatibility: { supportsUsageInStreaming: true },
+      limit: { context: 128000, output: 16384 },
+      settings: { customSetting: true },
+    },
+  },
+};
+
+describe('buildOpenCodeGatewayProvider', () => {
+  it('returns undefined when no models are supplied', () => {
+    expect(buildOpenCodeGatewayProvider([], ROUTING)).toBeUndefined();
+  });
+
+  it('copies model definitions, strips baseURL from model settings, and applies gateway base/header', () => {
+    expect(buildOpenCodeGatewayProvider(MODELS, ROUTING)).toEqual(EXPECTED_GATEWAY_PROVIDER);
+  });
+});
+
 describe('withOpencodeGatewayEnv', () => {
   it('returns env unchanged when routing is undefined', () => {
     const env: NodeJS.ProcessEnv = { PATH: '/bin', OPENCODE_CONFIG_CONTENT: '{"x":1}' };
-    expect(withOpencodeGatewayEnv(env, undefined)).toBe(env);
+    expect(withOpencodeGatewayEnv(env, undefined, MODELS)).toBe(env);
   });
 
-  it('adds the opencode-go provider baseURL and gateway token header without mutating input', () => {
+  it('returns env unchanged when there are no gateway models', () => {
+    const env: NodeJS.ProcessEnv = { PATH: '/bin' };
+    expect(withOpencodeGatewayEnv(env, ROUTING, [])).toBe(env);
+  });
+
+  it('adds the gateway provider without writing under opencode-go or mutating input', () => {
     const env: NodeJS.ProcessEnv = { PATH: '/bin', HOME: '/home/test' };
-    const result = withOpencodeGatewayEnv(env, ROUTING);
+    const result = withOpencodeGatewayEnv(env, ROUTING, MODELS);
     expect(result).not.toBe(env);
     expect(result.PATH).toBe('/bin');
     expect(result.HOME).toBe('/home/test');
     expect(env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
-    expect(JSON.parse(result.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual({
+    const parsed = JSON.parse(result.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+      providers: Record<string, unknown>;
+    };
+    expect(parsed).toEqual({
       providers: {
-        'opencode-go': {
-          settings: {
-            baseURL: ROUTING.baseUrl,
-            headers: { 'x-chatroom-gateway-token': ROUTING.token },
-          },
-        },
+        'chatroom-local-ai-gateway': EXPECTED_GATEWAY_PROVIDER,
       },
     });
+    expect(parsed.providers['opencode-go']).toBeUndefined();
   });
 
-  it('merges existing OPENCODE_CONFIG_CONTENT and preserves other providers and settings', () => {
+  it('merges existing OPENCODE_CONFIG_CONTENT and preserves opencode-go and other providers', () => {
     const existing = {
       theme: 'dark',
       providers: {
@@ -39,52 +108,47 @@ describe('withOpencodeGatewayEnv', () => {
           apiKey: 'user-key',
           settings: {
             baseURL: 'https://old.example',
-            headers: { 'x-keep': 'yes', 'x-chatroom-gateway-token': 'old-token' },
+            headers: { 'x-keep': 'yes' },
             customSetting: true,
           },
         },
       },
     };
-    const env: NodeJS.ProcessEnv = {
+    const envWithExisting: NodeJS.ProcessEnv = {
       PATH: '/bin',
       OPENCODE_CONFIG_CONTENT: JSON.stringify(existing),
     };
-    const result = withOpencodeGatewayEnv(env, ROUTING);
+    const result = withOpencodeGatewayEnv(envWithExisting, ROUTING, MODELS);
     expect(JSON.parse(result.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual({
       theme: 'dark',
       providers: {
         other: { settings: { baseURL: 'http://other.example' } },
-        'opencode-go': {
-          apiKey: 'user-key',
-          settings: {
-            baseURL: ROUTING.baseUrl,
-            headers: { 'x-keep': 'yes', 'x-chatroom-gateway-token': ROUTING.token },
-            customSetting: true,
-          },
-        },
+        'opencode-go': existing.providers['opencode-go'],
+        'chatroom-local-ai-gateway': EXPECTED_GATEWAY_PROVIDER,
       },
     });
-    expect(env.OPENCODE_CONFIG_CONTENT).toBe(JSON.stringify(existing));
+    expect(envWithExisting.OPENCODE_CONFIG_CONTENT).toBe(JSON.stringify(existing));
   });
 
   it('leaves env unchanged when existing config content is not a JSON object', () => {
     const invalidEnv: NodeJS.ProcessEnv = { OPENCODE_CONFIG_CONTENT: 'not json' };
-    expect(withOpencodeGatewayEnv(invalidEnv, ROUTING)).toBe(invalidEnv);
+    expect(withOpencodeGatewayEnv(invalidEnv, ROUTING, MODELS)).toBe(invalidEnv);
     const arrayEnv: NodeJS.ProcessEnv = { OPENCODE_CONFIG_CONTENT: '[]' };
-    expect(withOpencodeGatewayEnv(arrayEnv, ROUTING)).toBe(arrayEnv);
+    expect(withOpencodeGatewayEnv(arrayEnv, ROUTING, MODELS)).toBe(arrayEnv);
   });
 });
 
 describe('applyActiveOpencodeGatewayEnv', () => {
   it('applies the active routing descriptor and becomes a no-op when cleared', () => {
     const env: NodeJS.ProcessEnv = { PATH: '/bin' };
-    setActiveAiGatewayRouting(ROUTING);
+    setActiveAiGatewayRouting(ROUTING, undefined, MODELS);
     try {
       const routed = applyActiveOpencodeGatewayEnv(env);
       const config = JSON.parse(routed.OPENCODE_CONFIG_CONTENT ?? '{}') as {
-        providers: Record<string, { settings: { baseURL: string } }>;
+        providers: Record<string, unknown>;
       };
-      expect(config.providers['opencode-go']?.settings.baseURL).toBe(ROUTING.baseUrl);
+      expect(config.providers['chatroom-local-ai-gateway']).toEqual(EXPECTED_GATEWAY_PROVIDER);
+      expect(config.providers['opencode-go']).toBeUndefined();
       expect(routed.OPENCODE_CONFIG_CONTENT).toContain(ROUTING.token);
     } finally {
       setActiveAiGatewayRouting(undefined);

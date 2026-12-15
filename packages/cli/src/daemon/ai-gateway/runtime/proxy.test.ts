@@ -132,10 +132,21 @@ async function setup(handler: FixtureHandler): Promise<SetupResult> {
     upstreamBaseUrl: fixture.url,
     port: 0,
     log: (line) => logs.push(line),
-    fetchModelCatalog: async () => [
-      'opencode-go/deepseek-v4.1-flash',
-      'opencode-go/deepseek-v4.1-flash[variant=max]',
-      'opencode-go/gemini-4-argon',
+    fetchRawModelCatalog: async () => [
+      {
+        id: 'deepseek-v4.1-flash',
+        modelID: 'deepseek-v4.1-flash',
+        providerID: 'opencode-go',
+        name: 'DeepSeek V4.1 Flash',
+        variants: [{ id: 'max' }],
+      },
+      {
+        id: 'gemini-4-argon',
+        modelID: 'gemini-4-argon',
+        providerID: 'opencode-go',
+        name: 'Gemini 4 Argon',
+        variants: [],
+      },
     ],
   });
   runtime.subscribe((event) => events.push(event));
@@ -336,7 +347,7 @@ describe('AI Gateway proxy', () => {
     });
     const models = await runtime.listModels();
     expect(
-      models.models.find((entry) => entry.model === 'deepseek-v4.1-flash')?.connectionIds
+      models.models.find((entry) => entry.baseModel === 'deepseek-v4.1-flash')?.connectionIds
     ).toEqual([b.id, a.id]);
     const sessionTwoSecond = await request('session-2');
     expect(sessionTwoSecond.headers['x-fixture-connection']).toBe('A');

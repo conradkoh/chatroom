@@ -11,6 +11,7 @@ import {
 import { startSessionEventForwarder as realStartForwarder } from './session-event-forwarder.js';
 import { InMemorySessionMetadataStore } from './session-metadata-store.js';
 import { TEST_MODEL_OPENCODE } from '../../../../../../testing/test-models.js';
+import { setActiveAiGatewayRouting } from '../../../../../ai-gateway/index.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
 import type { SpawnContext } from '../remote-agent-service.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
@@ -275,16 +276,44 @@ describe('OpenCodeSdkAgentService', () => {
   });
 
   describe('listModels', () => {
-    it('returns provider catalog when fetch succeeds', async () => {
-      vi.spyOn(opencodeCatalog, 'fetchOpencodeProviderModelCatalog').mockResolvedValue([
-        'opencode-go/gpt-5.6-luna[variant=max]',
+    const rawModel = {
+      id: 'deepseek-v4.1-flash',
+      modelID: 'deepseek-v4.1-flash',
+      providerID: 'opencode-go',
+      name: 'DeepSeek V4.1 Flash',
+      variants: [{ id: 'max' }],
+    };
+
+    it('returns direct and gateway providers while routing is ready', async () => {
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
+      setActiveAiGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'token' }, undefined, [
+        rawModel,
       ]);
+      try {
+        const service = new OpenCodeSdkAgentService(createMockDeps());
+        expect(await service.listModels()).toEqual([
+          'opencode-go/deepseek-v4.1-flash',
+          'opencode-go/deepseek-v4.1-flash[variant=max]',
+          'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+          'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
+        ]);
+      } finally {
+        setActiveAiGatewayRouting(undefined);
+      }
+    });
+
+    it('returns only direct models when gateway routing is not active', async () => {
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
+      setActiveAiGatewayRouting(undefined);
       const service = new OpenCodeSdkAgentService(createMockDeps());
-      expect(await service.listModels()).toEqual(['opencode-go/gpt-5.6-luna[variant=max]']);
+      expect(await service.listModels()).toEqual([
+        'opencode-go/deepseek-v4.1-flash',
+        'opencode-go/deepseek-v4.1-flash[variant=max]',
+      ]);
     });
 
     it('falls back to CLI when provider fetch is empty', async () => {
-      vi.spyOn(opencodeCatalog, 'fetchOpencodeProviderModelCatalog').mockResolvedValue([]);
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([]);
       const deps = createMockDeps({
         execSync: vi.fn().mockReturnValue(Buffer.from(`${TEST_MODEL_OPENCODE}\nopenai/gpt-4o\n`)),
       });
@@ -294,7 +323,7 @@ describe('OpenCodeSdkAgentService', () => {
     });
 
     it('returns empty array and warns when CLI also fails', async () => {
-      vi.spyOn(opencodeCatalog, 'fetchOpencodeProviderModelCatalog').mockResolvedValue([]);
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([]);
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const deps = createMockDeps({
         execSync: vi.fn(() => {

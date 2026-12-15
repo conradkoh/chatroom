@@ -4,14 +4,15 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { getActiveAiGatewayRouting, setActiveAiGatewayRouting } from './active-routing.js';
-import { groupOpencodeGoCatalog } from './model-catalog.js';
+import { groupOpencodeGoModels, toPrecedenceModelId } from './model-catalog.js';
 import type { ModelGroup } from './model-catalog.js';
 import { createAiGatewayProxyServer } from './proxy.js';
 import type { ProxyServerHandle } from './proxy.js';
 import { AiGatewayRoutingState, connectionStatusEquals } from './routing-state.js';
 import { NodeHttpUpstream } from './upstream.js';
 import type { CLIAgentServiceDeps } from '../../infrastructure/local/harness/services/base-cli-agent-service.js';
-import { fetchOpencodeProviderModelCatalog } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
+import { fetchOpencodeRawModelCatalog } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
+import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import { AiGatewayConfigStore, removeConnectionFromDraft } from '../config/file-store.js';
 import { aiGatewayConfigPath, aiGatewayPiModelsPath, aiGatewayTokenPath } from '../config/paths.js';
 import { resolveAiGatewayPort } from '../config/port.js';
@@ -32,7 +33,7 @@ import type {
 } from '../config/schema.js';
 import { rotateAiGatewayToken } from '../config/token.js';
 import { AiGatewayError } from '../errors.js';
-import { writePiGatewayModels } from '../harness/pi-routing.js';
+import { loadPiGatewayModelDefinitions, writePiGatewayModels } from '../harness/pi-routing.js';
 import type {
   AiGatewayPushEvent,
   ConnectionView,
@@ -51,8 +52,8 @@ export interface CreateAiGatewayOptions {
   port?: number;
   userPiModelsPath?: string;
   log?: (line: string) => void;
-  /** Test seam for the OpenCode catalog source. */
-  fetchModelCatalog?: () => Promise<string[]>;
+  /** Test seam for the raw opencode-go catalog source. */
+  fetchRawModelCatalog?: () => Promise<OpencodeProviderModel[]>;
 }
 
 export interface AiGatewayRuntime {
@@ -61,6 +62,7 @@ export interface AiGatewayRuntime {
   getStatus(): GatewayStatusView;
   getRouting(): HarnessGatewayRouting | undefined;
   getPiModelsPath(): string;
+  getOpencodeModels(): readonly OpencodeProviderModel[];
   getSnapshot(): GatewaySnapshot;
   listModels(): Promise<ModelListResult>;
   createConnection(input: ConnectionCreateInput): Promise<ConnectionView>;
@@ -76,6 +78,7 @@ const DEFAULT_UPSTREAM_BASE_URL = 'https://opencode.ai/inference/go';
 
 interface CatalogResult {
   groups: ModelGroup[];
+  raw: OpencodeProviderModel[];
   warning?: string;
 }
 
@@ -118,6 +121,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
   let startPromise: Promise<void> | undefined;
   let stopPromise: Promise<void> | undefined;
   let catalogPromise: Promise<CatalogResult> | undefined;
+  let opencodeModels: OpencodeProviderModel[] = [];
 
   function emit(event: AiGatewayPushEvent): void {
     for (const listener of [...listeners]) {
@@ -160,6 +164,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
       let rotatedToken: string | undefined;
       try {
         await store.load();
+        await loadCatalog();
         rotatedToken = await rotateAiGatewayToken(tokenPath);
         const port = resolveAiGatewayPort(options.port);
         const upstream = new NodeHttpUpstream(options.upstreamBaseUrl ?? DEFAULT_UPSTREAM_BASE_URL);
@@ -177,10 +182,12 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
           baseUrl: `http://127.0.0.1:${pendingProxy.port}`,
           token: rotatedToken,
         };
+        const gatewayModels = await loadPiGatewayModelDefinitions();
         await writePiGatewayModels({
           userModelsPath: userPiModelsPath,
           targetPath: piModelsPath,
           routing,
+          gatewayModels,
         });
         token = rotatedToken;
         proxyHandle = pendingProxy;
@@ -244,17 +251,21 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     if (!catalogPromise) {
       catalogPromise = (async () => {
         try {
-          const fetchCatalog =
-            options.fetchModelCatalog ??
-            (() => fetchOpencodeProviderModelCatalog(defaultCatalogDeps, process.cwd()));
-          const entries = await fetchCatalog();
-          const groups = groupOpencodeGoCatalog(entries);
+          const fetchRaw =
+            options.fetchRawModelCatalog ??
+            (() => fetchOpencodeRawModelCatalog(defaultCatalogDeps, process.cwd()));
+          const raw = await fetchRaw();
+          opencodeModels = [...raw];
+          const groups = groupOpencodeGoModels(raw);
           if (groups.length === 0) {
-            return { groups: [], warning: 'OpenCode model catalog is unavailable.' };
+            log('[ai-gateway] OpenCode model catalog is unavailable.');
+            return { groups: [], raw, warning: 'OpenCode model catalog is unavailable.' };
           }
-          return { groups };
-        } catch {
-          return { groups: [], warning: 'OpenCode model catalog is unavailable.' };
+          return { groups, raw };
+        } catch (error) {
+          opencodeModels = [];
+          log(`[ai-gateway] OpenCode model catalog failed: ${errorMessageOf(error)}`);
+          return { groups: [], raw: [], warning: 'OpenCode model catalog is unavailable.' };
         }
       })();
     }
@@ -265,9 +276,10 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     const catalog = await loadCatalog();
     const config = store.getSnapshot();
     const models = catalog.groups.map((group) => ({
+      baseModel: group.baseModel,
       model: group.model,
       variants: [...group.variants],
-      connectionIds: [...(config.precedence[group.model] ?? [])],
+      connectionIds: [...(config.precedence[group.baseModel] ?? [])],
     }));
     return catalog.warning ? { models, warning: catalog.warning } : { models };
   }
@@ -354,22 +366,22 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
   }
 
   async function setPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetResult> {
-    const model = input.model.trim();
-    if (!model) {
+    const baseModel = toPrecedenceModelId(input.model);
+    if (!baseModel) {
       throw new AiGatewayError('validation_error', 'Model is required');
     }
     let validatedIds: string[] = [];
     let removedIds: string[] = [];
     await mutateAndEmit((draft) => {
       validatedIds = assertValidPrecedenceConnections(input.connectionIds, draft.connections);
-      const previous = draft.precedence[model] ?? [];
+      const previous = draft.precedence[baseModel] ?? [];
       removedIds = previous.filter((id) => !validatedIds.includes(id));
-      draft.precedence[model] = [...validatedIds];
+      draft.precedence[baseModel] = [...validatedIds];
     });
     for (const id of removedIds) {
-      state.invalidateModelPin(model, id);
+      state.invalidateModelPin(baseModel, id);
     }
-    return { model, connectionIds: [...validatedIds] };
+    return { model: baseModel, connectionIds: [...validatedIds] };
   }
 
   function subscribe(listener: (event: AiGatewayPushEvent) => void): () => void {
@@ -385,6 +397,7 @@ export function createAiGateway(options: CreateAiGatewayOptions): AiGatewayRunti
     getStatus,
     getRouting,
     getPiModelsPath: () => piModelsPath,
+    getOpencodeModels: () => [...opencodeModels],
     getSnapshot,
     listModels,
     createConnection,

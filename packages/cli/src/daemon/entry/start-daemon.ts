@@ -75,7 +75,11 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
   const aiGateway = createAiGateway({ machineId: init.machineId });
   try {
     await aiGateway.start();
-    setActiveAiGatewayRouting(aiGateway.getRouting(), aiGateway.getPiModelsPath());
+    setActiveAiGatewayRouting(
+      aiGateway.getRouting(),
+      aiGateway.getPiModelsPath(),
+      aiGateway.getOpencodeModels()
+    );
   } catch (error) {
     setActiveAiGatewayRouting(undefined);
     console.warn(`[daemon] AI gateway did not start: ${errorMessageOf(error)}`);

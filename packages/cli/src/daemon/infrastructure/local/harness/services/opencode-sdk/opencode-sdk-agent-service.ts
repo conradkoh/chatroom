@@ -30,7 +30,11 @@ import { requireHarnessModel } from '../require-harness-model.js';
 import { withTimeout } from '../with-timeout.js';
 import { OpenCodeBinaryAgentService, OPENCODE_COMMAND } from './binary-agent-service.js';
 import { ensureLocation } from './ensure-location.js';
-import { fetchOpencodeProviderModelCatalog } from './opencode-model-catalog.js';
+import {
+  expandGatewayProviderCatalog,
+  expandOpencodeProviderCatalog,
+  fetchOpencodeRawModelCatalog,
+} from './opencode-model-catalog.js';
 import { serverAuthHeaders, waitForListeningUrl } from './parse-listening-url.js';
 import {
   isInfoLine,
@@ -51,7 +55,10 @@ import {
 } from './session-metadata-store.js';
 import { StderrLineBuffer } from './stderr-line-buffer.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
-import { applyActiveOpencodeGatewayEnv } from '../../../../../ai-gateway/index.js';
+import {
+  applyActiveOpencodeGatewayEnv,
+  getActiveAiGatewayRouting,
+} from '../../../../../ai-gateway/index.js';
 import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
@@ -155,9 +162,10 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     // `opencode serve`: a missing binary would emit an unhandled `error` event on the child. Only a
     // definitive miss skips it — a transient detection failure still reports as it always has.
     if (this.isCommandTerminallyMissing(OPENCODE_COMMAND)) return [];
-    const fromProvider = await fetchOpencodeProviderModelCatalog(this.deps, process.cwd());
-    if (fromProvider.length > 0) return fromProvider;
-    return super.listModels();
+    const raw = await fetchOpencodeRawModelCatalog(this.deps, process.cwd());
+    const direct = expandOpencodeProviderCatalog(raw);
+    const gateway = getActiveAiGatewayRouting() ? expandGatewayProviderCatalog(raw) : [];
+    return direct.length > 0 ? [...direct, ...gateway] : super.listModels();
   }
 
   override async stop(pid: number): Promise<void> {

@@ -4,11 +4,38 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { getActivePiModelRuntimeOptions, writePiGatewayModels } from './pi-routing.js';
+import {
+  buildPiGatewayProvider,
+  getActivePiModelRuntimeOptions,
+  loadPiGatewayModelDefinitions,
+  writePiGatewayModels,
+  type PiGatewayModelDefinition,
+} from './pi-routing.js';
 import { importBundledPiSdk } from '../../infrastructure/local/harness/services/pi-sdk/pi-sdk-package.js';
 import { setActiveAiGatewayRouting } from '../runtime/active-routing.js';
 
 const ROUTING = { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token-pi' };
+
+const GATEWAY_MODELS: PiGatewayModelDefinition[] = [
+  {
+    id: 'deepseek-v4.1-flash',
+    name: 'DeepSeek V4.1 Flash',
+    api: 'openai-completions',
+    reasoning: true,
+    thinkingLevelMap: {
+      off: null,
+      minimal: null,
+      low: 'low',
+      medium: null,
+      high: 'high',
+      xhigh: null,
+      max: 'max',
+    },
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128000,
+    maxTokens: 16384,
+  },
+];
 
 const cleanups: (() => Promise<void>)[] = [];
 
@@ -28,21 +55,43 @@ async function tempHome(): Promise<string> {
   return home;
 }
 
+describe('buildPiGatewayProvider', () => {
+  it('returns undefined when no models are supplied', () => {
+    expect(buildPiGatewayProvider([], ROUTING)).toBeUndefined();
+  });
+
+  it('sets the gateway base URL, dummy key, token header, compat, and copied definitions', () => {
+    expect(buildPiGatewayProvider(GATEWAY_MODELS, ROUTING)).toEqual({
+      name: 'Chatroom Local AI Gateway',
+      baseUrl: ROUTING.baseUrl,
+      apiKey: 'chatroom-local-ai-gateway',
+      headers: { 'x-chatroom-gateway-token': ROUTING.token },
+      compat: {
+        sendSessionAffinityHeaders: true,
+        sessionAffinityFormat: 'openai',
+        promptCacheKeyMode: 'enabled',
+      },
+      models: GATEWAY_MODELS,
+    });
+  });
+});
+
 describe('writePiGatewayModels', () => {
-  it('copies user models without modifying them and points opencode-go at the gateway', async () => {
+  it('copies user models without modifying them, preserves opencode-go, and declares the gateway provider', async () => {
     const home = await tempHome();
     const userModelsPath = join(home, '.pi', 'agent', 'models.json');
     await fs.mkdir(join(home, '.pi', 'agent'), { recursive: true });
+    const userOpencodeGo = {
+      baseUrl: 'https://old.example',
+      headers: { 'x-user-header': 'keep-me' },
+      customField: true,
+    };
     const userContent = `${JSON.stringify(
       {
         $schema: 'https://example.test/models.schema.json',
         providers: {
           lmstudio: { baseUrl: 'http://localhost:1234/v1' },
-          'opencode-go': {
-            baseUrl: 'https://old.example',
-            headers: { 'x-user-header': 'keep-me' },
-            customField: true,
-          },
+          'opencode-go': userOpencodeGo,
         },
       },
       null,
@@ -58,7 +107,12 @@ describe('writePiGatewayModels', () => {
       'ai-gateway',
       'pi-models.json'
     );
-    await writePiGatewayModels({ userModelsPath, targetPath, routing: ROUTING });
+    await writePiGatewayModels({
+      userModelsPath,
+      targetPath,
+      routing: ROUTING,
+      gatewayModels: GATEWAY_MODELS,
+    });
 
     expect(await fs.readFile(userModelsPath, 'utf8')).toBe(userContent);
     expect((await fs.stat(targetPath)).mode & 0o777).toBe(0o600);
@@ -68,17 +122,22 @@ describe('writePiGatewayModels', () => {
 
     const written = JSON.parse(await fs.readFile(targetPath, 'utf8')) as {
       $schema: string;
-      providers: Record<string, Record<string, unknown>>;
+      providers: Record<string, unknown>;
     };
     expect(written.$schema).toBe('https://example.test/models.schema.json');
     expect(written.providers.lmstudio).toEqual({ baseUrl: 'http://localhost:1234/v1' });
-    expect(written.providers['opencode-go']).toMatchObject({
+    expect(written.providers['opencode-go']).toEqual(userOpencodeGo);
+    expect(written.providers['chatroom-local-ai-gateway']).toEqual({
+      name: 'Chatroom Local AI Gateway',
       baseUrl: ROUTING.baseUrl,
-      customField: true,
-      headers: {
-        'x-user-header': 'keep-me',
-        'x-chatroom-gateway-token': ROUTING.token,
+      apiKey: 'chatroom-local-ai-gateway',
+      headers: { 'x-chatroom-gateway-token': ROUTING.token },
+      compat: {
+        sendSessionAffinityHeaders: true,
+        sessionAffinityFormat: 'openai',
+        promptCacheKeyMode: 'enabled',
       },
+      models: GATEWAY_MODELS,
     });
   });
 
@@ -89,14 +148,23 @@ describe('writePiGatewayModels', () => {
       userModelsPath: join(home, '.pi', 'agent', 'models.json'),
       targetPath,
       routing: ROUTING,
+      gatewayModels: GATEWAY_MODELS,
     });
     const written = JSON.parse(await fs.readFile(targetPath, 'utf8')) as {
       providers: Record<string, unknown>;
     };
     expect(written.providers).toEqual({
-      'opencode-go': {
+      'chatroom-local-ai-gateway': {
+        name: 'Chatroom Local AI Gateway',
         baseUrl: ROUTING.baseUrl,
+        apiKey: 'chatroom-local-ai-gateway',
         headers: { 'x-chatroom-gateway-token': ROUTING.token },
+        compat: {
+          sendSessionAffinityHeaders: true,
+          sessionAffinityFormat: 'openai',
+          promptCacheKeyMode: 'enabled',
+        },
+        models: GATEWAY_MODELS,
       },
     });
   });
@@ -108,7 +176,12 @@ describe('writePiGatewayModels', () => {
     const targetPath = join(home, 'gateway', 'pi-models.json');
     let error: Error | undefined;
     try {
-      await writePiGatewayModels({ userModelsPath, targetPath, routing: ROUTING });
+      await writePiGatewayModels({
+        userModelsPath,
+        targetPath,
+        routing: ROUTING,
+        gatewayModels: GATEWAY_MODELS,
+      });
     } catch (err) {
       error = err instanceof Error ? err : new Error(String(err));
     }
@@ -129,13 +202,27 @@ describe('getActivePiModelRuntimeOptions', () => {
   });
 });
 
+describe('loadPiGatewayModelDefinitions', () => {
+  it('loads stripped opencode-go definitions from the bundled SDK', async () => {
+    const definitions = await loadPiGatewayModelDefinitions();
+    expect(definitions.length).toBeGreaterThan(0);
+    expect(definitions.some((entry) => entry.id === 'deepseek-v4.1-flash')).toBe(true);
+    for (const definition of definitions) {
+      expect(definition).not.toHaveProperty('provider');
+      expect(definition).not.toHaveProperty('baseUrl');
+      expect(definition).not.toHaveProperty('type');
+    }
+  });
+});
+
 describe('real Pi ModelRuntime with gateway models file', () => {
-  it('resolves opencode-go models with the gateway baseUrl from a temp home', async () => {
+  it('lists both providers from the generated file without mutating user files', async () => {
     const home = await tempHome();
     const agentDir = join(home, '.pi', 'agent');
     await fs.mkdir(agentDir, { recursive: true });
+    const authPath = join(agentDir, 'auth.json');
     await fs.writeFile(
-      join(agentDir, 'auth.json'),
+      authPath,
       JSON.stringify({ 'opencode-go': { type: 'api_key', key: 'test-pi-key' } }),
       { mode: 0o600 }
     );
@@ -152,34 +239,47 @@ describe('real Pi ModelRuntime with gateway models file', () => {
       'ai-gateway',
       'pi-models.json'
     );
-    await writePiGatewayModels({ userModelsPath, targetPath, routing: ROUTING });
+    const definitions = await loadPiGatewayModelDefinitions();
+    await writePiGatewayModels({
+      userModelsPath,
+      targetPath,
+      routing: ROUTING,
+      gatewayModels: definitions,
+    });
 
-    const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
-    process.env.PI_CODING_AGENT_DIR = agentDir;
-    try {
-      const sdk = await importBundledPiSdk();
-      const runtime = await sdk.ModelRuntime.create({ modelsPath: targetPath });
-      const model = runtime.getModel('opencode-go', 'deepseek-v4.1-flash');
-      expect(model).toBeDefined();
-      expect(model?.baseUrl).toBe(ROUTING.baseUrl);
-      expect(model?.provider).toBe('opencode-go');
-      expect(runtime.getModels('opencode-go').length).toBeGreaterThan(0);
-      const available = await runtime.getAvailable();
-      expect(
-        available.some(
-          (entry) => entry.provider === 'opencode-go' && entry.id === 'deepseek-v4.1-flash'
-        )
-      ).toBe(true);
-      expect(runtime.getProvider('opencode-go')?.baseUrl).toBe(ROUTING.baseUrl);
-      if (!model) throw new Error('opencode-go model missing');
-      const auth = await runtime.getAuth(model);
-      expect(auth?.auth.headers).toMatchObject({
-        'x-chatroom-gateway-token': ROUTING.token,
-      });
-    } finally {
-      if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-      else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-    }
+    const sdk = await importBundledPiSdk();
+    const runtime = await sdk.ModelRuntime.create({ modelsPath: targetPath, authPath });
+
+    const direct = runtime.getModel('opencode-go', 'deepseek-v4.1-flash');
+    expect(direct).toBeDefined();
+    expect(direct?.baseUrl).not.toBe(ROUTING.baseUrl);
+    expect(runtime.getProvider('opencode-go')?.baseUrl).not.toBe(ROUTING.baseUrl);
+    expect(runtime.getModels('opencode-go').length).toBeGreaterThan(0);
+
+    const gateway = runtime.getModel('chatroom-local-ai-gateway', 'deepseek-v4.1-flash');
+    expect(gateway).toBeDefined();
+    expect(gateway?.baseUrl).toBe(ROUTING.baseUrl);
+    expect(gateway?.provider).toBe('chatroom-local-ai-gateway');
+    expect(runtime.getModels('chatroom-local-ai-gateway').length).toBe(definitions.length);
+    expect(runtime.getProvider('chatroom-local-ai-gateway')?.baseUrl).toBe(ROUTING.baseUrl);
+    if (!gateway) throw new Error('gateway model missing');
+    const auth = await runtime.getAuth(gateway);
+    expect(auth?.auth.headers).toMatchObject({
+      'x-chatroom-gateway-token': ROUTING.token,
+    });
+
+    const available = await runtime.getAvailable();
+    expect(
+      available.some(
+        (entry) => entry.provider === 'opencode-go' && entry.id === 'deepseek-v4.1-flash'
+      )
+    ).toBe(true);
+    expect(
+      available.some(
+        (entry) =>
+          entry.provider === 'chatroom-local-ai-gateway' && entry.id === 'deepseek-v4.1-flash'
+      )
+    ).toBe(true);
 
     // The user's models.json stays untouched and no extra files were written to the user agent dir.
     expect(await fs.readFile(userModelsPath, 'utf8')).toBe(userModelsContent);

@@ -63,7 +63,15 @@ async function createTestRuntime(): Promise<AiGatewayRuntime> {
     homeDir: home,
     port: 0,
     log: () => undefined,
-    fetchModelCatalog: async () => ['opencode-go/deepseek-v4.1-flash'],
+    fetchRawModelCatalog: async () => [
+      {
+        id: 'deepseek-v4.1-flash',
+        modelID: 'deepseek-v4.1-flash',
+        providerID: 'opencode-go',
+        name: 'DeepSeek V4.1 Flash',
+        variants: [],
+      },
+    ],
   });
   cleanups.push(async () => {
     await runtime.stop();
@@ -97,10 +105,11 @@ describe('registerAiGatewaySocketHandlers', () => {
     expect(snapshot.gateway.state).toBe('stopped');
     expect(snapshot.connections).toEqual([]);
 
-    const models = expectOk<{ models: { model: string }[] }>(
+    const models = expectOk<{ models: { baseModel: string; model: string }[] }>(
       await socket.call('aiGateway.models.list', {})
     );
-    expect(models.models[0]?.model).toBe('deepseek-v4.1-flash');
+    expect(models.models[0]?.baseModel).toBe('deepseek-v4.1-flash');
+    expect(models.models[0]?.model).toBe('chatroom-local-ai-gateway/deepseek-v4.1-flash');
 
     const rawKey = 'sk-socket-create-secret-1234';
     const created = expectOk<{ id: string; maskedKey: string; label: string }>(

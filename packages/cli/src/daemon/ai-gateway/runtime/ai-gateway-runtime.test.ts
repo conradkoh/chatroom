@@ -6,9 +6,14 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getActiveAiGatewayRouting, setActiveAiGatewayRouting } from './active-routing.js';
+import {
+  getActiveAiGatewayOpencodeModels,
+  getActiveAiGatewayRouting,
+  setActiveAiGatewayRouting,
+} from './active-routing.js';
 import { createAiGateway } from './ai-gateway-runtime.js';
 import type { AiGatewayRuntime } from './ai-gateway-runtime.js';
+import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import {
   aiGatewayConfigPath,
   aiGatewayDir,
@@ -16,6 +21,22 @@ import {
   aiGatewayTokenPath,
 } from '../config/paths.js';
 import type { AiGatewayPushEvent } from '../types.js';
+
+const RAW_DEEPSEEK: OpencodeProviderModel = {
+  id: 'deepseek-v4.1-flash',
+  modelID: 'deepseek-v4.1-flash',
+  providerID: 'opencode-go',
+  name: 'DeepSeek V4.1 Flash',
+  variants: [{ id: 'max' }, { id: 'high' }],
+};
+
+const RAW_GPT: OpencodeProviderModel = {
+  id: 'gpt-5.6-luna',
+  modelID: 'gpt-5.6-luna',
+  providerID: 'opencode-go',
+  name: 'GPT 5.6 Luna',
+  variants: [],
+};
 
 const cleanups: (() => Promise<void>)[] = [];
 
@@ -70,6 +91,7 @@ describe('createAiGateway lifecycle', () => {
         upstreamBaseUrl: fixture.url,
         port: 0,
         log: () => undefined,
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
       })
     );
 
@@ -79,6 +101,7 @@ describe('createAiGateway lifecycle', () => {
     expect(runtime.getRouting()).toBeUndefined();
 
     await runtime.start();
+    expect(runtime.getOpencodeModels()).toEqual([RAW_DEEPSEEK]);
     const status = runtime.getStatus();
     expect(status.state).toBe('ready');
     if (status.state !== 'ready') return;
@@ -99,20 +122,41 @@ describe('createAiGateway lifecycle', () => {
     expect(runtime.getPiModelsPath()).toBe(piModelsPath);
     expect((await fs.stat(piModelsPath)).mode & 0o777).toBe(0o600);
     const piModels = JSON.parse(await fs.readFile(piModelsPath, 'utf8')) as {
-      providers: Record<string, { baseUrl: string; headers: Record<string, string> }>;
+      providers: Record<
+        string,
+        {
+          baseUrl?: string;
+          apiKey?: string;
+          headers?: Record<string, string>;
+          compat?: unknown;
+          models?: unknown[];
+        }
+      >;
     };
-    expect(piModels.providers['opencode-go']?.baseUrl).toBe(routing?.baseUrl);
-    expect(piModels.providers['opencode-go']?.headers['x-chatroom-gateway-token']).toBe(
-      routing?.token
-    );
+    expect(piModels.providers['opencode-go']).toBeUndefined();
+    const gatewayProvider = piModels.providers['chatroom-local-ai-gateway'];
+    expect(gatewayProvider?.baseUrl).toBe(routing?.baseUrl);
+    expect(gatewayProvider?.apiKey).toBe('chatroom-local-ai-gateway');
+    expect(gatewayProvider?.headers?.['x-chatroom-gateway-token']).toBe(routing?.token);
+    expect(gatewayProvider?.compat).toEqual({
+      sendSessionAffinityHeaders: true,
+      sessionAffinityFormat: 'openai',
+      promptCacheKeyMode: 'enabled',
+    });
+    expect(gatewayProvider?.models?.length).toBeGreaterThan(0);
 
     // Repeated start is idempotent while ready.
     await runtime.start();
     expect(runtime.getRouting()).toEqual(routing);
 
     const firstToken = routing?.token;
-    setActiveAiGatewayRouting(runtime.getRouting(), runtime.getPiModelsPath());
+    setActiveAiGatewayRouting(
+      runtime.getRouting(),
+      runtime.getPiModelsPath(),
+      runtime.getOpencodeModels()
+    );
     expect(getActiveAiGatewayRouting()).toEqual(routing);
+    expect(getActiveAiGatewayOpencodeModels()).toEqual([RAW_DEEPSEEK]);
     await runtime.stop();
     expect(getActiveAiGatewayRouting()).toBeUndefined();
     expect(runtime.getStatus()).toEqual({ state: 'stopped' });
@@ -162,6 +206,7 @@ describe('createAiGateway lifecycle', () => {
         upstreamBaseUrl: fixture.url,
         port: occupiedPort,
         log: () => undefined,
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
       })
     );
     const error = await runtime.start().then(
@@ -193,6 +238,7 @@ describe('createAiGateway lifecycle', () => {
         upstreamBaseUrl: fixture.url,
         port: 0,
         log: () => undefined,
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
       })
     );
     const error = await runtime.start().then(
@@ -212,12 +258,10 @@ describe('createAiGateway models, snapshot, and mutations', () => {
   it('groups and caches the opencode-go catalog and reflects current precedence', async () => {
     const home = await tempHome();
     const fixture = await startFixture();
-    const fetchModelCatalog = vi.fn(async () => [
-      'opencode-go/deepseek-v4.1-flash',
-      'opencode-go/deepseek-v4.1-flash[variant=max]',
-      'opencode-go/deepseek-v4.1-flash[variant=high]',
-      'openai/gpt-4o',
-      'opencode-go/gpt-5.6-luna',
+    const fetchRawModelCatalog = vi.fn(async () => [
+      RAW_DEEPSEEK,
+      { id: 'gpt-4o', modelID: 'gpt-4o', providerID: 'openai', name: 'GPT-4o' },
+      RAW_GPT,
     ]);
     const runtime = trackRuntime(
       createAiGateway({
@@ -226,7 +270,7 @@ describe('createAiGateway models, snapshot, and mutations', () => {
         upstreamBaseUrl: fixture.url,
         port: 0,
         log: () => undefined,
-        fetchModelCatalog,
+        fetchRawModelCatalog,
       })
     );
     await runtime.start();
@@ -243,15 +287,21 @@ describe('createAiGateway models, snapshot, and mutations', () => {
     expect(first).toEqual({
       models: [
         {
-          model: 'deepseek-v4.1-flash',
+          baseModel: 'deepseek-v4.1-flash',
+          model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
           variants: [
-            'deepseek-v4.1-flash',
-            'deepseek-v4.1-flash[variant=max]',
-            'deepseek-v4.1-flash[variant=high]',
+            'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+            'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
+            'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=high]',
           ],
           connectionIds: [connection.id],
         },
-        { model: 'gpt-5.6-luna', variants: ['gpt-5.6-luna'], connectionIds: [] },
+        {
+          baseModel: 'gpt-5.6-luna',
+          model: 'chatroom-local-ai-gateway/gpt-5.6-luna',
+          variants: ['chatroom-local-ai-gateway/gpt-5.6-luna'],
+          connectionIds: [],
+        },
       ],
     });
     await runtime.setPrecedence({
@@ -260,13 +310,21 @@ describe('createAiGateway models, snapshot, and mutations', () => {
     });
     const second = await runtime.listModels();
     expect(second.models[0]?.connectionIds).toEqual([]);
-    expect(fetchModelCatalog).toHaveBeenCalledTimes(1);
+    const prefixed = await runtime.setPrecedence({
+      model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
+      connectionIds: [connection.id],
+    });
+    expect(prefixed).toEqual({ model: 'deepseek-v4.1-flash', connectionIds: [connection.id] });
+    const third = await runtime.listModels();
+    expect(third.models[0]?.connectionIds).toEqual([connection.id]);
+    expect(fetchRawModelCatalog).toHaveBeenCalledTimes(1);
   });
 
   it('returns a warning and caches catalog failure', async () => {
     const home = await tempHome();
     const fixture = await startFixture();
-    const fetchModelCatalog = vi.fn(async () => {
+    const logs: string[] = [];
+    const fetchRawModelCatalog = vi.fn(async () => {
       throw new Error('catalog down');
     });
     const runtime = trackRuntime(
@@ -275,16 +333,19 @@ describe('createAiGateway models, snapshot, and mutations', () => {
         homeDir: home,
         upstreamBaseUrl: fixture.url,
         port: 0,
-        log: () => undefined,
-        fetchModelCatalog,
+        log: (line) => logs.push(line),
+        fetchRawModelCatalog,
       })
     );
     await runtime.start();
+    expect(runtime.getStatus().state).toBe('ready');
+    expect(runtime.getOpencodeModels()).toEqual([]);
     const result = await runtime.listModels();
     expect(result.models).toEqual([]);
     expect(result.warning).toEqual(expect.any(String));
     await runtime.listModels();
-    expect(fetchModelCatalog).toHaveBeenCalledTimes(1);
+    expect(fetchRawModelCatalog).toHaveBeenCalledTimes(1);
+    expect(logs.join('\n')).toContain('OpenCode model catalog failed');
   });
 
   it('returns masked snapshots without raw keys and emits config events for mutations', async () => {
@@ -297,7 +358,7 @@ describe('createAiGateway models, snapshot, and mutations', () => {
         upstreamBaseUrl: fixture.url,
         port: 0,
         log: () => undefined,
-        fetchModelCatalog: async () => ['opencode-go/deepseek-v4.1-flash'],
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
       })
     );
     await runtime.start();
@@ -395,7 +456,7 @@ describe('createAiGateway models, snapshot, and mutations', () => {
           upstreamBaseUrl: fixture.url,
           port: 0,
           log: () => undefined,
-          fetchModelCatalog: async () => ['opencode-go/deepseek-v4.1-flash'],
+          fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
         })
       );
 
@@ -447,6 +508,7 @@ describe('createAiGateway models, snapshot, and mutations', () => {
         upstreamBaseUrl: `http://127.0.0.1:${address.port}`,
         port: 0,
         log: () => undefined,
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
       })
     );
     await runtime.start();

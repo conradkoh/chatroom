@@ -5,6 +5,8 @@
  * config file. Views and snapshots expose masked keys only.
  */
 
+export const GATEWAY_PROVIDER_ID = 'chatroom-local-ai-gateway';
+
 export type FailureKind = 'rate_limit' | 'quota' | 'auth' | 'overload' | 'network';
 export type ConnectionHealth = 'ready' | 'cooling_down' | 'error';
 export type FieldName = 'label' | 'apiKey' | 'connectionIds';
@@ -36,6 +38,7 @@ export type GatewayStatusView =
   { state: 'ready'; port: number } | { state: 'error'; message: string } | { state: 'stopped' };
 
 export interface ModelRoutingView {
+  baseModel: string;
   model: string;
   variants: string[];
   connectionIds: string[];
