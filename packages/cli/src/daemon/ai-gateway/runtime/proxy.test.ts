@@ -593,6 +593,61 @@ describe('AI Gateway proxy', () => {
     ]);
   });
 
+  it('resolves a cooldown from the usage probe when a rate-limit response has no hint', async () => {
+    const resetsAt = new Date(Date.now() + 120_000).toISOString();
+    const { runtime, fixture, port, token } = await setup((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            usage: {
+              rolling: { status: 'rate-limited', resetsAt },
+              weekly: { status: 'ok' },
+            },
+          })
+        );
+        return;
+      }
+      if (req.headers.authorization === 'Bearer key-A-usage') {
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end('{"error":{"type":"rate_limit_error"}}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-usage' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-usage' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+
+    const first = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: { 'x-opencode-session': 'usage-session' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(first.status).toBe(200);
+    const usageRequest = fixture.requests.find((entry) => entry.url === '/v1/usage');
+    expect(usageRequest?.headers.authorization).toBe('Bearer key-A-usage');
+    const statusA = runtime.getSnapshot().statuses.find((entry) => entry.connectionId === a.id);
+    expect(statusA?.health).toBe('cooling_down');
+    expect(statusA?.cooldownUntil).toBeDefined();
+
+    const second = await postProxy(port, '/v1/chat/completions', {
+      token,
+      headers: { 'x-opencode-session': 'usage-session-2' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+    });
+    expect(second.status).toBe(200);
+    expect(
+      fixture.requests
+        .filter((entry) => entry.method === 'POST')
+        .map((entry) => entry.headers.authorization)
+    ).toEqual(['Bearer key-A-usage', 'Bearer key-B-usage', 'Bearer key-B-usage']);
+  });
+
   it('returns a structured 503 naming the model and attempted connections when all fail', async () => {
     const { runtime, fixture, port, token, logs } = await setup((req, res) => {
       if (req.headers.authorization === 'Bearer key-A-allfail') {
@@ -706,6 +761,43 @@ describe('AI Gateway proxy', () => {
     expect(body.error.message).toContain('B: rate_limit');
     expect(body.error.attempts).toHaveLength(2);
     expect(body.error.attempts[0]).toMatchObject({ label: 'A', status: null });
+  });
+
+  it('refuses request bodies above 32 MiB with 413', async () => {
+    const { port, token, fixture } = await setup((_req, res) => {
+      res.writeHead(200);
+      res.end('ok');
+    });
+    const result = await new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('413 response timed out')), 3000);
+      const finish = (status: number) => {
+        clearTimeout(timer);
+        resolve(status);
+      };
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/v1/chat/completions',
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-chatroom-gateway-token': token,
+            'content-length': String(32 * 1024 * 1024 + 1),
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => finish(res.statusCode ?? 0));
+        }
+      );
+      req.on('error', () => {
+        // The server may close the connection after rejecting the oversized body.
+      });
+      req.end();
+    });
+    expect(result).toBe(413);
+    expect(fixture.requests).toHaveLength(0);
   });
 
   it('aborts the upstream request when the client disconnects', async () => {
