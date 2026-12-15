@@ -92,7 +92,9 @@ export function ModelPrecedencePanel({
             role="status"
             className="flex min-h-28 flex-col items-center justify-center gap-2 p-6 text-center"
           >
-            <p className="text-sm text-chatroom-text-secondary">No opencode-go models found.</p>
+            <p className="text-sm text-chatroom-text-secondary">
+              No opencode-go models are mirrored for chatroom-local-ai-gateway.
+            </p>
             {warning ? <p className="text-xs text-chatroom-text-muted">{warning}</p> : null}
             <Button variant="outline" size="sm" disabled={isFetching} onClick={onRetryModels}>
               {isFetching ? 'Retrying…' : 'Retry'}
@@ -108,7 +110,7 @@ export function ModelPrecedencePanel({
         ) : (
           filtered.map((model) => (
             <ModelPrecedenceCard
-              key={model.model}
+              key={model.baseModel}
               model={model}
               connections={connections}
               connectionsById={connectionsById}

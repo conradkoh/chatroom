@@ -7,7 +7,8 @@ import { usePrecedenceOrder } from '../hooks/use-precedence-order';
 import type { ConnectionView, PrecedenceSetAck, PrecedenceSetInput } from '../schemas';
 import { PrecedenceListEditor } from './PrecedenceListEditor';
 
-const model = 'deepseek-v4.1-flash';
+const baseModel = 'deepseek-v4.1-flash';
+const model = `chatroom-local-ai-gateway/${baseModel}`;
 
 const conn = (id: string, label: string, maskedKey: string, enabled = true): ConnectionView => ({
   id,
@@ -47,7 +48,7 @@ function Harness({
     [connections]
   );
   const order = usePrecedenceOrder({
-    model,
+    model: baseModel,
     connectionIds,
     onSetPrecedence,
   });
@@ -163,7 +164,7 @@ describe('PrecedenceListEditor', () => {
 
     expect(onSetPrecedence).toHaveBeenCalledTimes(1);
     expect(onSetPrecedence).toHaveBeenCalledWith({
-      model,
+      model: baseModel,
       connectionIds: ['b', 'a', 'c'],
     });
     expect(screen.getByText('Saving order…')).toBeTruthy();
@@ -178,7 +179,7 @@ describe('PrecedenceListEditor', () => {
     await act(async () => {
       pending.resolve({
         ok: true,
-        data: { model, connectionIds: ['b', 'a', 'c'] },
+        data: { model: baseModel, connectionIds: ['b', 'a', 'c'] },
       });
     });
 
@@ -196,7 +197,7 @@ describe('PrecedenceListEditor', () => {
   it('focuses the moved connection up button when it is enabled', async () => {
     const onSetPrecedence = vi.fn().mockResolvedValue({
       ok: true,
-      data: { model, connectionIds: ['b', 'a', 'c'] },
+      data: { model: baseModel, connectionIds: ['b', 'a', 'c'] },
     });
     render(<Harness onSetPrecedence={onSetPrecedence} />);
 
@@ -213,7 +214,7 @@ describe('PrecedenceListEditor', () => {
     vi.useFakeTimers();
     const onSetPrecedence = vi.fn().mockResolvedValue({
       ok: true,
-      data: { model, connectionIds: ['b', 'a', 'c'] },
+      data: { model: baseModel, connectionIds: ['b', 'a', 'c'] },
     });
     render(<Harness onSetPrecedence={onSetPrecedence} />);
 
@@ -239,7 +240,7 @@ describe('PrecedenceListEditor', () => {
       })
       .mockResolvedValueOnce({
         ok: true,
-        data: { model, connectionIds: ['b', 'a', 'c'] },
+        data: { model: baseModel, connectionIds: ['b', 'a', 'c'] },
       });
     render(<Harness onSetPrecedence={onSetPrecedence} />);
 
@@ -256,7 +257,7 @@ describe('PrecedenceListEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(onSetPrecedence).toHaveBeenCalledTimes(2));
     expect(onSetPrecedence).toHaveBeenLastCalledWith({
-      model,
+      model: baseModel,
       connectionIds: ['b', 'a', 'c'],
     });
     await screen.findByText('Order saved');
@@ -266,7 +267,7 @@ describe('PrecedenceListEditor', () => {
   it('supports drag and drop with drop indicators and ordered calls', async () => {
     const onSetPrecedence = vi.fn().mockResolvedValue({
       ok: true,
-      data: { model, connectionIds: ['c', 'a', 'b'] },
+      data: { model: baseModel, connectionIds: ['c', 'a', 'b'] },
     });
     render(<Harness onSetPrecedence={onSetPrecedence} />);
 
@@ -285,7 +286,7 @@ describe('PrecedenceListEditor', () => {
     fireEvent.drop(items[0]!);
     await waitFor(() => {
       expect(onSetPrecedence).toHaveBeenCalledWith({
-        model,
+        model: baseModel,
         connectionIds: ['c', 'a', 'b'],
       });
     });
@@ -310,7 +311,7 @@ describe('PrecedenceListEditor', () => {
   it('supports dropping on the bottom half of a row with an after indicator', async () => {
     const onSetPrecedence = vi.fn().mockResolvedValue({
       ok: true,
-      data: { model, connectionIds: ['a', 'c', 'b'] },
+      data: { model: baseModel, connectionIds: ['a', 'c', 'b'] },
     });
     render(<Harness onSetPrecedence={onSetPrecedence} />);
 
@@ -326,7 +327,7 @@ describe('PrecedenceListEditor', () => {
     fireEvent.drop(items[2]!);
     await waitFor(() => {
       expect(onSetPrecedence).toHaveBeenCalledWith({
-        model,
+        model: baseModel,
         connectionIds: ['a', 'c', 'b'],
       });
     });
@@ -339,7 +340,7 @@ describe('PrecedenceListEditor', () => {
 
     fireEvent.click(screen.getByRole('button', { name: `Remove Work account from ${model}` }));
     expect(onSetPrecedence).toHaveBeenCalledWith({
-      model,
+      model: baseModel,
       connectionIds: ['a', 'c'],
     });
     expect(screen.getByText('Saving order…')).toBeTruthy();
@@ -359,12 +360,12 @@ describe('PrecedenceListEditor', () => {
   it('removes the last row and saves an empty order', async () => {
     const onSetPrecedence = vi.fn().mockResolvedValue({
       ok: true,
-      data: { model, connectionIds: [] },
+      data: { model: baseModel, connectionIds: [] },
     });
     render(<Harness connectionIds={['c']} onSetPrecedence={onSetPrecedence} />);
 
     fireEvent.click(screen.getByRole('button', { name: `Remove Spare account from ${model}` }));
-    expect(onSetPrecedence).toHaveBeenCalledWith({ model, connectionIds: [] });
+    expect(onSetPrecedence).toHaveBeenCalledWith({ model: baseModel, connectionIds: [] });
     await waitFor(() => {
       expect(screen.queryAllByRole('listitem')).toHaveLength(0);
     });
@@ -374,7 +375,7 @@ describe('PrecedenceListEditor', () => {
   it('adds an available connection through the popover', async () => {
     const onSetPrecedence = vi.fn().mockResolvedValue({
       ok: true,
-      data: { model, connectionIds: ['a', 'b', 'c', 'd'] },
+      data: { model: baseModel, connectionIds: ['a', 'b', 'c', 'd'] },
     });
     render(<Harness onSetPrecedence={onSetPrecedence} />);
 
@@ -386,7 +387,7 @@ describe('PrecedenceListEditor', () => {
     fireEvent.click(screen.getByRole('option', { name: /Fourth account/ }));
     await waitFor(() => {
       expect(onSetPrecedence).toHaveBeenCalledWith({
-        model,
+        model: baseModel,
         connectionIds: ['a', 'b', 'c', 'd'],
       });
     });

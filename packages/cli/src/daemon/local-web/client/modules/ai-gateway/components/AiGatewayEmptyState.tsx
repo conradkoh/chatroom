@@ -11,8 +11,8 @@ export function AiGatewayEmptyState({ onAdd }: { onAdd: () => void }) {
       <Waypoints className="size-8 text-chatroom-text-muted" aria-hidden="true" />
       <h3 className="text-sm font-medium">No connections yet</h3>
       <p className="max-w-sm text-xs text-chatroom-text-secondary">
-        Add an opencode-go connection to route this machine&apos;s models through the AI Gateway.
-        Models without a connection use direct opencode-go access.
+        Add an opencode-go connection to route chatroom-local-ai-gateway models through the AI
+        Gateway. Gateway models fail until you add a connection. opencode-go models stay direct.
       </p>
       <Button type="button" size="sm" onClick={onAdd}>
         <Plus className="size-4" aria-hidden="true" />

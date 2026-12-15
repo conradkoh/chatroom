@@ -108,7 +108,7 @@ export function useAiGatewayMutations() {
           return {
             ...old,
             models: old.models.map((model) =>
-              model.model === ack.data.model
+              model.baseModel === ack.data.model
                 ? { ...model, connectionIds: ack.data.connectionIds }
                 : model
             ),

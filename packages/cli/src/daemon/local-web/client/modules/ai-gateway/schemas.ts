@@ -47,6 +47,7 @@ export const gatewayStatusViewSchema = z.discriminatedUnion('state', [
 ]);
 
 export const modelRoutingViewSchema = z.object({
+  baseModel: z.string(),
   model: z.string(),
   variants: z.array(z.string()),
   connectionIds: z.array(z.string()),

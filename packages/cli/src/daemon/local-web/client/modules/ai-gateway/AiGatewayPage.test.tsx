@@ -65,13 +65,18 @@ const personal = conn('c1', 'Personal account', '••••abcd');
 const work = conn('c2', 'Work account', '••••wxyz', false);
 
 const modelDeepseek: ModelRoutingView = {
-  model: 'deepseek-v4.1-flash',
-  variants: ['deepseek-v4.1-flash', 'deepseek-v4.1-flash[reasoning=high]'],
+  baseModel: 'deepseek-v4.1-flash',
+  model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+  variants: [
+    'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+    'chatroom-local-ai-gateway/deepseek-v4.1-flash[reasoning=high]',
+  ],
   connectionIds: ['c1'],
 };
 const modelGpt: ModelRoutingView = {
-  model: 'gpt-5-mini',
-  variants: ['gpt-5-mini'],
+  baseModel: 'gpt-5-mini',
+  model: 'chatroom-local-ai-gateway/gpt-5-mini',
+  variants: ['chatroom-local-ai-gateway/gpt-5-mini'],
   connectionIds: [],
 };
 
@@ -266,8 +271,13 @@ describe('AiGatewayPage states', () => {
     expect(screen.getByText('Error')).toBeTruthy();
     expect(screen.getByText(/Cooling down until/)).toBeTruthy();
     await screen.findByText('Unconfigured');
-    expect(screen.getByText('Requests for this model use direct opencode-go access.')).toBeTruthy();
-    expect(screen.getAllByText('deepseek-v4.1-flash').length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByText('Requests for this model fail until you add a connection in AI Gateway.')
+    ).toBeTruthy();
+    expect(
+      screen.getAllByText('chatroom-local-ai-gateway/deepseek-v4.1-flash').length
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('chatroom-local-ai-gateway/gpt-5-mini')).toBeTruthy();
     expect(screen.getByText('2 variants')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add connection' })).toBeTruthy();
     expect(screen.getByText('Connections')).toBeTruthy();
@@ -626,7 +636,7 @@ describe('AiGatewayPage model precedence states', () => {
     const loading = screen.getByLabelText('Loading models');
     expect(loading.getAttribute('aria-busy')).toBe('true');
     modelsPending.resolve({ ok: true, data: { models: [modelDeepseek, modelGpt] } });
-    await screen.findByText('gpt-5-mini');
+    await screen.findByText('chatroom-local-ai-gateway/gpt-5-mini');
   });
 
   it('shows models error with retrying state and recovers on Retry', async () => {
@@ -648,7 +658,7 @@ describe('AiGatewayPage model precedence states', () => {
     await act(async () => {
       retry.resolve({ ok: true, data: { models: [modelDeepseek] } });
     });
-    await screen.findByText('deepseek-v4.1-flash');
+    await screen.findByText('chatroom-local-ai-gateway/deepseek-v4.1-flash');
   });
 
   it('shows empty models with warning and Retry', async () => {
@@ -658,23 +668,64 @@ describe('AiGatewayPage model precedence states', () => {
       data: { models: [], warning: 'Catalog unavailable' },
     });
     renderPage();
-    await screen.findByText('No opencode-go models found.');
+    await screen.findByText('No opencode-go models are mirrored for chatroom-local-ai-gateway.');
     expect(screen.getByText('Catalog unavailable')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 
-  it('filters models and clears the filter', async () => {
+  it('filters models by prefixed label or base id and clears the filter', async () => {
     api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
     renderPage();
-    await screen.findByText('gpt-5-mini');
+    await screen.findByText('chatroom-local-ai-gateway/gpt-5-mini');
 
     const filter = screen.getByRole('searchbox', { name: 'Filter models' }) as HTMLInputElement;
     expect(filter.type).toBe('search');
+
+    fireEvent.change(filter, { target: { value: 'chatroom' } });
+    expect(screen.getByText('chatroom-local-ai-gateway/deepseek-v4.1-flash')).toBeTruthy();
+    expect(screen.getByText('chatroom-local-ai-gateway/gpt-5-mini')).toBeTruthy();
+
+    fireEvent.change(filter, { target: { value: 'gpt-5-mini' } });
+    expect(screen.getByText('chatroom-local-ai-gateway/gpt-5-mini')).toBeTruthy();
+    expect(screen.queryByText('chatroom-local-ai-gateway/deepseek-v4.1-flash')).toBeNull();
+
     fireEvent.change(filter, { target: { value: 'zzz' } });
     expect(screen.getByText('No models match "zzz".')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
-    await screen.findByText('gpt-5-mini');
+    await screen.findByText('chatroom-local-ai-gateway/gpt-5-mini');
+    expect(screen.getByText('chatroom-local-ai-gateway/deepseek-v4.1-flash')).toBeTruthy();
     expect(filter.value).toBe('');
+  });
+
+  it('saves precedence with the base model id and updates the matching card', async () => {
+    api.fetchAiGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    api.setAiGatewayPrecedence.mockResolvedValue({
+      ok: true,
+      data: { model: 'gpt-5-mini', connectionIds: ['c1'] },
+    });
+    renderPage();
+    await waitForReady();
+    await screen.findByText('chatroom-local-ai-gateway/gpt-5-mini');
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Add connection to chatroom-local-ai-gateway/gpt-5-mini',
+      })
+    );
+    fireEvent.click(await screen.findByRole('option', { name: /Personal account/ }));
+
+    await waitFor(() => {
+      expect(api.setAiGatewayPrecedence).toHaveBeenCalledWith({
+        model: 'gpt-5-mini',
+        connectionIds: ['c1'],
+      });
+    });
+    await screen.findByText('Added Personal account to chatroom-local-ai-gateway/gpt-5-mini.');
+    expect(
+      screen.getByRole('button', {
+        name: 'Move Personal account up in chatroom-local-ai-gateway/gpt-5-mini',
+      })
+    ).toBeTruthy();
   });
 });
 

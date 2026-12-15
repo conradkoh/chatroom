@@ -32,7 +32,7 @@ export function ModelPrecedenceCard({
     [connections, effectiveIds]
   );
   const order = usePrecedenceOrder({
-    model: model.model,
+    model: model.baseModel,
     connectionIds: effectiveIds,
     onSetPrecedence,
   });
@@ -61,7 +61,7 @@ export function ModelPrecedenceCard({
               Unconfigured
             </p>
             <p className="text-xs text-chatroom-text-muted">
-              Requests for this model use direct opencode-go access.
+              Requests for this model fail until you add a connection in AI Gateway.
             </p>
             {available.length > 0 ? (
               <PrecedenceAddConnectionPopover
