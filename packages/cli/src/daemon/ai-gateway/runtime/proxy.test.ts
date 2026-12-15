@@ -693,10 +693,16 @@ describe('AI Gateway proxy', () => {
     expect(body.error.type).toBe('gateway_all_connections_failed');
     expect(body.error.model).toBe('deepseek-v4.1-flash');
     expect(body.error.message).toContain('deepseek-v4.1-flash');
-    expect(body.error.message).toContain('A: rate_limit');
+    expect(body.error.message).toContain('A: rate_limit (cooling down until ');
     expect(body.error.message).toContain('B: overload');
     expect(body.error.attempts).toEqual([
-      { connectionId: a.id, label: 'A', kind: 'rate_limit', status: 429 },
+      {
+        connectionId: a.id,
+        label: 'A',
+        kind: 'rate_limit',
+        status: 429,
+        cooldownUntil: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+      },
       { connectionId: b.id, label: 'B', kind: 'overload', status: 500 },
     ]);
     const serialized = response.body.toString('utf8');

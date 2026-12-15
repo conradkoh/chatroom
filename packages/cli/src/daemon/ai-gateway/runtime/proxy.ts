@@ -465,8 +465,18 @@ function completeFailedAttempt(ctx: FailedAttemptContext): 'continue' | 'done' {
     cooldownUntil,
     startedAt,
   } = ctx;
-  recordFailure(deps, connection, kind, reason, Date.now(), cooldownUntil);
-  attempts.push({ connectionId: connection.id, label: connection.label, kind, status });
+  const now = Date.now();
+  recordFailure(deps, connection, kind, reason, now, cooldownUntil);
+  const recordedStatus = deps.state.getStatus(connection.id, now);
+  const recordedCooldown =
+    recordedStatus.health === 'cooling_down' ? recordedStatus.cooldownUntil : undefined;
+  attempts.push({
+    connectionId: connection.id,
+    label: connection.label,
+    kind,
+    status,
+    ...(recordedCooldown ? { cooldownUntil: recordedCooldown } : {}),
+  });
   logAttempt(
     deps,
     parsed,
