@@ -1,4 +1,10 @@
-import type { FailureKind, TrafficOutcome } from './schemas';
+import type {
+  FailureKind,
+  KeyCheckStatus,
+  KeyRotationFailureKind,
+  KeyRotationOutcome,
+  TrafficOutcome,
+} from './schemas';
 
 import { formatLocalLogDateTime, formatLocalLogTime } from '@/lib/format-local-timestamp';
 
@@ -18,6 +24,37 @@ const TRAFFIC_OUTCOME_LABELS: Record<TrafficOutcome, string> = {
   client_error: 'Client error',
   aborted: 'Client cancelled',
 };
+
+const KEY_CHECK_STATUS_LABELS: Record<KeyCheckStatus, string> = {
+  checking: 'Checking…',
+  valid: 'Valid',
+  invalid: 'Invalid key',
+  rate_limited: 'Rate limited or exhausted',
+  could_not_verify: 'Could not verify',
+};
+
+const KEY_ROTATION_FAILURE_KIND_LABELS: Record<KeyRotationFailureKind, string> = {
+  rate_limit: 'Rate limit',
+  quota: 'Exhausted',
+};
+
+const KEY_ROTATION_OUTCOME_LABELS: Record<KeyRotationOutcome, string> = {
+  success: 'Succeeded',
+  failure: 'Failed',
+  no_next: 'No next connection',
+};
+
+export function formatKeyCheckStatus(status: KeyCheckStatus): string {
+  return KEY_CHECK_STATUS_LABELS[status];
+}
+
+export function formatKeyRotationFailureKind(kind: KeyRotationFailureKind): string {
+  return KEY_ROTATION_FAILURE_KIND_LABELS[kind];
+}
+
+export function formatKeyRotationOutcome(outcome: KeyRotationOutcome): string {
+  return KEY_ROTATION_OUTCOME_LABELS[outcome];
+}
 
 export function formatTrafficOutcome(outcome: TrafficOutcome): string {
   return TRAFFIC_OUTCOME_LABELS[outcome];

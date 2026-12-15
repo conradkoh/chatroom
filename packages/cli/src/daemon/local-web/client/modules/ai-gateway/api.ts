@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   appErrorSchema,
+  checkAIGatewayConnectionKeyResultSchema,
   connectionStatusViewSchema,
   connectionViewSchema,
   deleteConnectionResultSchema,
@@ -9,6 +10,8 @@ import {
   fieldValidationDetailsSchema,
   gatewaySnapshotSchema,
   gatewayStatusViewSchema,
+  keyCheckPushPayloadSchema,
+  keyRotationPushPayloadSchema,
   modelsResultSchema,
   precedenceSetResultSchema,
   trafficPushPayloadSchema,
@@ -25,6 +28,9 @@ import type {
   FailoverEventView,
   FieldValidationDetails,
   GatewayStatusView,
+  KeyCheckPushPayload,
+  KeyRotationPushPayload,
+  KeyCheckEntryView,
   PrecedenceSetAck,
   PrecedenceSetInput,
   RenameConnectionInput,
@@ -136,6 +142,16 @@ export async function deleteAIGatewayConnection(
   return emitParsed('aiGateway.connection.delete', input, deleteConnectionResultSchema);
 }
 
+export async function checkAIGatewayConnectionKey(input: {
+  id: string;
+}): Promise<SocketAck<KeyCheckEntryView | null>> {
+  return emitParsed(
+    'aiGateway.connection.checkKey',
+    input,
+    checkAIGatewayConnectionKeyResultSchema
+  );
+}
+
 export async function setAIGatewayPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetAck> {
   return emitParsed('aiGateway.precedence.set', input, precedenceSetResultSchema);
 }
@@ -172,6 +188,20 @@ export function subscribeAIGatewayEvents(handlers: AIGatewayEventHandlers): () =
       trafficPushPayloadSchema,
       (payload) => {
         handlers.onTraffic?.(payload);
+      }
+    ),
+    subscribeParsed<KeyRotationPushPayload>(
+      'aiGateway.keyRotation',
+      keyRotationPushPayloadSchema,
+      (payload) => {
+        handlers.onKeyRotation?.(payload);
+      }
+    ),
+    subscribeParsed<KeyCheckPushPayload>(
+      'aiGateway.keyCheck',
+      keyCheckPushPayloadSchema,
+      (payload) => {
+        handlers.onKeyCheck?.(payload);
       }
     ),
   ];

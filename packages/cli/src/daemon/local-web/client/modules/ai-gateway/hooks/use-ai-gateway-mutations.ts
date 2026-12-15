@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 
 import {
+  checkAIGatewayConnectionKey,
   createAIGatewayConnection,
   deleteAIGatewayConnection,
   renameAIGatewayConnection,
@@ -17,6 +18,7 @@ import type {
   DeleteConnectionAck,
   DeleteConnectionInput,
   GatewaySnapshot,
+  KeyCheckEntryView,
   ModelsResult,
   PrecedenceSetAck,
   PrecedenceSetInput,
@@ -24,6 +26,8 @@ import type {
   ReplaceConnectionKeyInput,
   SetConnectionEnabledInput,
 } from '../schemas';
+
+import type { SocketAck } from '@/api/types';
 
 export function useAIGatewayMutations() {
   const queryClient = useQueryClient();
@@ -78,10 +82,22 @@ export function useAIGatewayMutations() {
   const replaceConnectionKey = useCallback(
     async (input: ReplaceConnectionKeyInput): Promise<ConnectionAck> => {
       const ack = await replaceAIGatewayConnectionKey(input);
-      if (ack.ok) patchConnection(ack.data);
+      if (ack.ok) {
+        queryClient.setQueryData<GatewaySnapshot>(aiGatewayQueryKeys.snapshot, (old) => {
+          if (!old) return old;
+          const exists = old.connections.some((entry) => entry.id === ack.data.id);
+          return {
+            ...old,
+            connections: exists
+              ? old.connections.map((entry) => (entry.id === ack.data.id ? ack.data : entry))
+              : [...old.connections, ack.data],
+            keyChecks: old.keyChecks.filter((entry) => entry.connectionId !== ack.data.id),
+          };
+        });
+      }
       return ack;
     },
-    [patchConnection]
+    [queryClient]
   );
 
   const setConnectionEnabled = useCallback(
@@ -105,9 +121,31 @@ export function useAIGatewayMutations() {
             enabled: connections.length > 0,
             connections,
             statuses: old.statuses.filter((entry) => entry.connectionId !== input.id),
+            keyChecks: old.keyChecks.filter((entry) => entry.connectionId !== input.id),
           };
         });
         void queryClient.invalidateQueries({ queryKey: aiGatewayQueryKeys.models });
+      }
+      return ack;
+    },
+    [queryClient]
+  );
+
+  const checkConnectionKey = useCallback(
+    async (input: { id: string }): Promise<SocketAck<KeyCheckEntryView | null>> => {
+      const ack = await checkAIGatewayConnectionKey(input);
+      if (ack.ok && ack.data) {
+        const check = ack.data;
+        queryClient.setQueryData<GatewaySnapshot>(aiGatewayQueryKeys.snapshot, (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            keyChecks: [
+              ...old.keyChecks.filter((entry) => entry.connectionId !== check.connectionId),
+              check,
+            ],
+          };
+        });
       }
       return ack;
     },
@@ -141,6 +179,7 @@ export function useAIGatewayMutations() {
     replaceConnectionKey,
     setConnectionEnabled,
     deleteConnection,
+    checkConnectionKey,
     setPrecedence,
   };
 }

@@ -56,6 +56,8 @@ function makeSnapshot(): GatewaySnapshot {
       summary: { total: 0, firstAttemptSuccess: 0, failoverSuccess: 0, failed: 0 },
       recent: [],
     },
+    keyRotations: { total: 0, recent: [] },
+    keyChecks: [],
   };
 }
 

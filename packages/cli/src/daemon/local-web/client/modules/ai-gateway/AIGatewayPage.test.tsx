@@ -125,6 +125,8 @@ function makeSnapshot(overrides: Partial<GatewaySnapshot> = {}): GatewaySnapshot
       summary: zeroTrafficSummary,
       recent: [],
     },
+    keyRotations: { total: 0, recent: [] },
+    keyChecks: [],
     ...overrides,
   };
 }

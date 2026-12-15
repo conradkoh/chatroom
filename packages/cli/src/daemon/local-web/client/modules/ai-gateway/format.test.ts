@@ -5,6 +5,9 @@ import {
   formatFailureKind,
   formatGatewayDateTime,
   formatGatewayTime,
+  formatKeyCheckStatus,
+  formatKeyRotationFailureKind,
+  formatKeyRotationOutcome,
   formatLatency,
   formatSessionLabel,
   formatTrafficOutcome,
@@ -62,5 +65,25 @@ describe('AI Gateway formatting', () => {
     expect(formatLatency(842)).toBe('842 ms');
     expect(formatLatency(-1)).toBe('0 ms');
     expect(formatLatency(12.6)).toBe('13 ms');
+  });
+
+  it('maps every key check status to its exact label', () => {
+    expect(formatKeyCheckStatus('checking')).toBe('Checking…');
+    expect(formatKeyCheckStatus('valid')).toBe('Valid');
+    expect(formatKeyCheckStatus('invalid')).toBe('Invalid key');
+    expect(formatKeyCheckStatus('rate_limited')).toBe('Rate limited or exhausted');
+    expect(formatKeyCheckStatus('could_not_verify')).toBe('Could not verify');
+  });
+
+  it('maps key rotation failure kinds without reusing the quota failure label', () => {
+    expect(formatKeyRotationFailureKind('rate_limit')).toBe('Rate limit');
+    expect(formatKeyRotationFailureKind('quota')).toBe('Exhausted');
+    expect(formatFailureKind('quota')).toBe('Quota exhausted');
+  });
+
+  it('maps key rotation outcomes to exact labels', () => {
+    expect(formatKeyRotationOutcome('success')).toBe('Succeeded');
+    expect(formatKeyRotationOutcome('failure')).toBe('Failed');
+    expect(formatKeyRotationOutcome('no_next')).toBe('No next connection');
   });
 });

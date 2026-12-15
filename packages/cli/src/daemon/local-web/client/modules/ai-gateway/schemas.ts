@@ -110,6 +110,56 @@ export const trafficPushPayloadSchema = z.object({
   entry: trafficEntryViewSchema,
 });
 
+export const keyRotationFailureKindSchema = z.enum(['rate_limit', 'quota']);
+export const keyRotationOutcomeSchema = z.enum(['success', 'failure', 'no_next']);
+
+export const keyRotationEventViewSchema = z.object({
+  id: z.string(),
+  at: z.string(),
+  model: z.string(),
+  sessionKey: z.string().optional(),
+  connectionId: z.string(),
+  connectionLabel: z.string(),
+  failureKind: keyRotationFailureKindSchema,
+  retryTargetConnectionId: z.string().optional(),
+  retryTargetLabel: z.string().optional(),
+  outcome: keyRotationOutcomeSchema,
+});
+
+export const keyRotationViewSchema = z.object({
+  total: z.number(),
+  recent: z.array(keyRotationEventViewSchema),
+});
+
+export const keyRotationPushPayloadSchema = z.object({
+  total: z.number(),
+  event: keyRotationEventViewSchema,
+});
+
+export const keyCheckStatusSchema = z.enum([
+  'checking',
+  'valid',
+  'invalid',
+  'rate_limited',
+  'could_not_verify',
+]);
+
+export const keyCheckEntryViewSchema = z.object({
+  connectionId: z.string(),
+  status: keyCheckStatusSchema,
+  startedAt: z.string(),
+  checkedAt: z.string().optional(),
+  httpStatus: z.number().optional(),
+  reason: z.string().optional(),
+});
+
+export const keyCheckPushPayloadSchema = z.object({
+  connectionId: z.string(),
+  check: keyCheckEntryViewSchema.nullable(),
+});
+
+export const checkAIGatewayConnectionKeyResultSchema = keyCheckEntryViewSchema.nullable();
+
 export const gatewaySnapshotSchema = z.object({
   gateway: gatewayStatusViewSchema,
   enabled: z.boolean(),
@@ -117,6 +167,8 @@ export const gatewaySnapshotSchema = z.object({
   statuses: z.array(connectionStatusViewSchema),
   failoverEvents: z.array(failoverEventViewSchema),
   traffic: trafficViewSchema,
+  keyRotations: keyRotationViewSchema,
+  keyChecks: z.array(keyCheckEntryViewSchema),
 });
 
 export const modelsResultSchema = z.object({
@@ -146,6 +198,14 @@ export type TrafficEntryView = z.infer<typeof trafficEntryViewSchema>;
 export type TrafficSummaryView = z.infer<typeof trafficSummaryViewSchema>;
 export type TrafficView = z.infer<typeof trafficViewSchema>;
 export type TrafficPushPayload = z.infer<typeof trafficPushPayloadSchema>;
+export type KeyRotationFailureKind = z.infer<typeof keyRotationFailureKindSchema>;
+export type KeyRotationOutcome = z.infer<typeof keyRotationOutcomeSchema>;
+export type KeyRotationEventView = z.infer<typeof keyRotationEventViewSchema>;
+export type KeyRotationView = z.infer<typeof keyRotationViewSchema>;
+export type KeyRotationPushPayload = z.infer<typeof keyRotationPushPayloadSchema>;
+export type KeyCheckStatus = z.infer<typeof keyCheckStatusSchema>;
+export type KeyCheckEntryView = z.infer<typeof keyCheckEntryViewSchema>;
+export type KeyCheckPushPayload = z.infer<typeof keyCheckPushPayloadSchema>;
 export type GatewaySnapshot = z.infer<typeof gatewaySnapshotSchema>;
 export type ModelsResult = z.infer<typeof modelsResultSchema>;
 export type PrecedenceSetResult = z.infer<typeof precedenceSetResultSchema>;
@@ -170,4 +230,6 @@ export type AIGatewayEventHandlers = {
   onConfigChanged?: () => void;
   onFailover?: (event: FailoverEventView) => void;
   onTraffic?: (data: TrafficPushPayload) => void;
+  onKeyRotation?: (payload: KeyRotationPushPayload) => void;
+  onKeyCheck?: (payload: KeyCheckPushPayload) => void;
 };

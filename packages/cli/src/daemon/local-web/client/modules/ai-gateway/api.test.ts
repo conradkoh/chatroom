@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  checkAIGatewayConnectionKey,
   createAIGatewayConnection,
   deleteAIGatewayConnection,
   fetchAIGatewaySnapshot,
@@ -12,6 +13,10 @@ import type {
   ConnectionView,
   FailoverEventView,
   GatewaySnapshot,
+  KeyCheckEntryView,
+  KeyCheckPushPayload,
+  KeyRotationEventView,
+  KeyRotationPushPayload,
   TrafficPushPayload,
 } from './schemas';
 
@@ -44,6 +49,30 @@ const snapshot: GatewaySnapshot = {
     summary: { total: 0, firstAttemptSuccess: 0, failoverSuccess: 0, failed: 0 },
     recent: [],
   },
+  keyRotations: { total: 0, recent: [] },
+  keyChecks: [],
+};
+
+const keyRotationEvent: KeyRotationEventView = {
+  id: 'r1',
+  at: '2026-01-02T03:04:05.000Z',
+  model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+  sessionKey: '9f2a1c3d-aaaa-bbbb-cccc-000000000000',
+  connectionId: 'c1',
+  connectionLabel: 'Personal account',
+  failureKind: 'rate_limit',
+  retryTargetConnectionId: 'c2',
+  retryTargetLabel: 'Work account',
+  outcome: 'success',
+};
+
+const keyCheck: KeyCheckEntryView = {
+  connectionId: 'c1',
+  status: 'valid',
+  startedAt: '2026-01-02T03:04:05.000Z',
+  checkedAt: '2026-01-02T03:04:06.000Z',
+  httpStatus: 200,
+  reason: 'Key accepted',
 };
 
 const failoverEvent: FailoverEventView = {
@@ -126,6 +155,37 @@ describe('AI Gateway socket api', () => {
     });
   });
 
+  it('checks a connection key and parses final, null, failure, and malformed acks', async () => {
+    socket.emitWithAck.mockResolvedValueOnce({ ok: true, data: keyCheck });
+    await expect(checkAIGatewayConnectionKey({ id: 'c1' })).resolves.toEqual({
+      ok: true,
+      data: keyCheck,
+    });
+    expect(socket.emitWithAck).toHaveBeenCalledWith('aiGateway.connection.checkKey', { id: 'c1' });
+
+    socket.emitWithAck.mockResolvedValueOnce({ ok: true, data: null });
+    await expect(checkAIGatewayConnectionKey({ id: 'c1' })).resolves.toEqual({
+      ok: true,
+      data: null,
+    });
+
+    const error = { code: 'not_found', message: 'Connection not found' };
+    socket.emitWithAck.mockResolvedValueOnce({ ok: false, error });
+    await expect(checkAIGatewayConnectionKey({ id: 'missing' })).resolves.toEqual({
+      ok: false,
+      error,
+    });
+
+    socket.emitWithAck.mockResolvedValueOnce({
+      ok: true,
+      data: { ...keyCheck, status: 'unknown' },
+    });
+    await expect(checkAIGatewayConnectionKey({ id: 'c1' })).resolves.toEqual({
+      ok: false,
+      error: { code: 'internal_error', message: 'Unexpected response from AI Gateway.' },
+    });
+  });
+
   it('reads field validation details at runtime', () => {
     expect(readFieldError({ field: 'apiKey', message: 'Key is invalid.' })).toEqual({
       field: 'apiKey',
@@ -148,6 +208,8 @@ describe('AI Gateway socket api', () => {
       onConfigChanged: vi.fn(),
       onFailover: vi.fn(),
       onTraffic: vi.fn(),
+      onKeyRotation: vi.fn(),
+      onKeyCheck: vi.fn(),
     };
     const cleanup = subscribeAIGatewayEvents(handlers);
 
@@ -157,6 +219,8 @@ describe('AI Gateway socket api', () => {
       'aiGateway.configChanged',
       'aiGateway.failover',
       'aiGateway.traffic',
+      'aiGateway.keyRotation',
+      'aiGateway.keyCheck',
     ]);
 
     listeners.get('aiGateway.failover')?.(failoverEvent);
@@ -203,8 +267,25 @@ describe('AI Gateway socket api', () => {
     });
     expect(handlers.onTraffic).toHaveBeenCalledTimes(1);
 
+    const rotationPayload: KeyRotationPushPayload = { total: 1, event: keyRotationEvent };
+    listeners.get('aiGateway.keyRotation')?.(rotationPayload);
+    expect(handlers.onKeyRotation).toHaveBeenCalledWith(rotationPayload);
+    listeners.get('aiGateway.keyRotation')?.({
+      ...rotationPayload,
+      event: { ...keyRotationEvent, failureKind: 'auth' },
+    });
+    expect(handlers.onKeyRotation).toHaveBeenCalledTimes(1);
+
+    const checkPayload: KeyCheckPushPayload = { connectionId: 'c1', check: keyCheck };
+    listeners.get('aiGateway.keyCheck')?.(checkPayload);
+    expect(handlers.onKeyCheck).toHaveBeenCalledWith(checkPayload);
+    listeners.get('aiGateway.keyCheck')?.({ connectionId: 'c1', check: null });
+    expect(handlers.onKeyCheck).toHaveBeenLastCalledWith({ connectionId: 'c1', check: null });
+    listeners.get('aiGateway.keyCheck')?.({ connectionId: 'c1', check: { status: 'bogus' } });
+    expect(handlers.onKeyCheck).toHaveBeenCalledTimes(2);
+
     cleanup();
-    expect(unsubscribes).toHaveLength(5);
+    expect(unsubscribes).toHaveLength(7);
     for (const unsubscribe of unsubscribes) {
       expect(unsubscribe).toHaveBeenCalledTimes(1);
     }

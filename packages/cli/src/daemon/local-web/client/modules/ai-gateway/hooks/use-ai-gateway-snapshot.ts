@@ -75,6 +75,33 @@ export function useAIGatewaySnapshot(): {
             };
           });
         },
+        onKeyRotation: ({ total, event }) => {
+          queryClient.setQueryData<GatewaySnapshot>(aiGatewayQueryKeys.snapshot, (old) => {
+            if (!old) return old;
+            return {
+              ...old,
+              keyRotations: {
+                total,
+                recent: [
+                  event,
+                  ...old.keyRotations.recent.filter((entry) => entry.id !== event.id),
+                ].slice(0, 100),
+              },
+            };
+          });
+        },
+        onKeyCheck: ({ connectionId, check }) => {
+          queryClient.setQueryData<GatewaySnapshot>(aiGatewayQueryKeys.snapshot, (old) => {
+            if (!old) return old;
+            if (!old.connections.some((connection) => connection.id === connectionId)) return old;
+            return {
+              ...old,
+              keyChecks: check
+                ? [...old.keyChecks.filter((entry) => entry.connectionId !== connectionId), check]
+                : old.keyChecks.filter((entry) => entry.connectionId !== connectionId),
+            };
+          });
+        },
       }),
     [queryClient]
   );
