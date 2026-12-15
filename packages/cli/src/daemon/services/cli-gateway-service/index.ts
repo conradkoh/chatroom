@@ -5,8 +5,7 @@ import { api } from '../../../api.js';
 import type { HandoffGatewayOps, HandoffResult } from '../../../commands/handoff/deps.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
 import type { AssignedTask } from '../../domain/entities/assigned-task.js';
-import type { TaskService } from '../service-interfaces.js';
-import type { TaskDeliverySnapshotStore } from '../task-service/service/ports/task-delivery-snapshot.js';
+import type { TaskDeliverySnapshotStore, TaskService } from '../service-interfaces.js';
 
 export type CliGatewayLog = { timestamp: number; message: string };
 

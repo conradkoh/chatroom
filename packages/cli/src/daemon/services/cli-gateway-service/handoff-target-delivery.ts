@@ -16,7 +16,7 @@ import {
 import { z } from 'zod';
 
 import { mapAssignedTaskView } from '../../../infrastructure/mappers/map-assigned-task-view.js';
-import type { TaskDeliverySnapshot } from '../task-service/service/ports/task-delivery-snapshot.js';
+import type { TaskDeliverySnapshot } from '../service-interfaces.js';
 
 /**
  * Task envelope derived from the shared contract constants, so a new mode,
