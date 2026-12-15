@@ -2,6 +2,11 @@ import { z } from 'zod';
 
 import type { SocketAck } from '@/api/types';
 
+/**
+ * Client-side schemas for the AI Gateway socket contract.
+ * These mirror the daemon view types without importing server code.
+ */
+
 export const failureKindSchema = z.enum(['rate_limit', 'quota', 'auth', 'overload', 'network']);
 export const connectionHealthSchema = z.enum(['ready', 'cooling_down', 'error']);
 export const fieldNameSchema = z.enum(['label', 'apiKey', 'connectionIds']);

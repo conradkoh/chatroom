@@ -17,7 +17,7 @@ React SPA served by `local-web/server/` — embedded daemon UI.
 | Event Stream | `client/modules/event-stream/` | Implemented — thin page wiring to `components/event-stream/`                   |
 | AI Gateway   | `client/modules/ai-gateway/`   | Implemented — AI Gateway app slice; public entry `modules/ai-gateway/index.ts` |
 
-The shell imports only `AiGatewayPage` and public view types from `client/modules/ai-gateway/index.ts`.
+The shell imports only `AiGatewayPage` and public view types from `client/modules/ai-gateway/index.ts`. Socket responses and push events are parsed with the Zod schemas in `client/modules/ai-gateway/schemas.ts` before the UI uses them.
 
 ## Apps URL contract
 
