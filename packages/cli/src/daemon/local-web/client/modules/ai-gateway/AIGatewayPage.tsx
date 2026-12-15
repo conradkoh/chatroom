@@ -27,7 +27,13 @@ type DialogState =
   | { kind: 'delete'; connection: ConnectionView }
   | null;
 
-export function AIGatewayPage() {
+export function AIGatewayPage({
+  focusHeadingRequest = false,
+  onFocusHeadingRequestHandled,
+}: {
+  focusHeadingRequest?: boolean;
+  onFocusHeadingRequestHandled?: () => void;
+} = {}) {
   const snapshotQuery = useAIGatewaySnapshot();
   const snapshot = snapshotQuery.snapshot;
   const isReady = snapshot?.gateway.state === 'ready';
@@ -55,20 +61,33 @@ export function AIGatewayPage() {
     [snapshot?.connections]
   );
 
-  useEffect(() => {
-    if (!focusHeadingRef.current || dialog !== null) return;
-    focusHeadingRef.current = false;
-    const timer = window.setTimeout(() => {
-      headingRef.current?.focus();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [dialog, snapshot?.connections.length]);
-
   const retryingInitialError =
     !snapshot &&
     lastSnapshotErrorMessageRef.current !== null &&
     (snapshotQuery.isError || snapshotQuery.isFetching);
   const initialLoading = snapshotQuery.isLoading && !snapshot && !retryingInitialError;
+  const headingVisible =
+    !initialLoading && (snapshotQuery.isError || retryingInitialError || snapshot !== undefined);
+
+  useEffect(() => {
+    if (dialog !== null || !headingVisible) return;
+    if (!focusHeadingRequest && !focusHeadingRef.current) return;
+    const heading = headingRef.current;
+    if (!heading) return;
+    focusHeadingRef.current = false;
+    const timer = window.setTimeout(() => {
+      heading.focus();
+      if (focusHeadingRequest) onFocusHeadingRequestHandled?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [
+    dialog,
+    headingVisible,
+    focusHeadingRequest,
+    onFocusHeadingRequestHandled,
+    snapshot?.connections.length,
+  ]);
+
   const showAddButton = isEnabled && (snapshot?.connections.length ?? 0) > 0;
   const connections = snapshot?.connections ?? [];
   const trafficAnnouncement = useTrafficAnnouncement({

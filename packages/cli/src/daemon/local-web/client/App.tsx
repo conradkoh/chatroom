@@ -1,4 +1,5 @@
 import { Activity, ScrollText, Waypoints } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { ConnectionStatus } from '@/components/layout/ConnectionStatus';
 import { DaemonAppShell } from '@/components/layout/DaemonAppShell';
@@ -25,10 +26,17 @@ const APPS = [
 export function App() {
   const { activeTab, setActiveTab } = useAppUrl();
   const health = useDaemonHealth();
+  const [headingFocusRequest, setHeadingFocusRequest] = useState(false);
+  const requestHeadingFocus = useCallback(() => setHeadingFocusRequest(true), []);
+  const clearHeadingFocusRequest = useCallback(() => setHeadingFocusRequest(false), []);
   const shortcutLabel = getAIGatewayShortcutLabel(isMacPlatform());
   const shortcutAria = isMacPlatform() ? 'Meta+Shift+P' : 'Control+Shift+P';
 
-  useAIGatewayShortcut({ activeTab, setActiveTab });
+  useAIGatewayShortcut({ activeTab, setActiveTab, requestHeadingFocus });
+
+  useEffect(() => {
+    if (activeTab !== 'ai-gateway') setHeadingFocusRequest(false);
+  }, [activeTab]);
 
   return (
     <DaemonAppShell
@@ -79,7 +87,10 @@ export function App() {
       ) : activeTab === 'event-stream' ? (
         <EventStreamPage />
       ) : (
-        <AIGatewayPage />
+        <AIGatewayPage
+          focusHeadingRequest={headingFocusRequest}
+          onFocusHeadingRequestHandled={clearHeadingFocusRequest}
+        />
       )}
     </DaemonAppShell>
   );

@@ -71,10 +71,13 @@ describe('AI Gateway shortcut helpers', () => {
 });
 
 describe('useAIGatewayShortcut', () => {
-  it('switches from another tab and prevents default', () => {
+  it('switches from another tab, prevents default, and requests heading focus', () => {
     setPlatform('MacIntel');
     const setActiveTab = vi.fn();
-    renderHook(() => useAIGatewayShortcut({ activeTab: 'logs', setActiveTab }));
+    const requestHeadingFocus = vi.fn();
+    renderHook(() =>
+      useAIGatewayShortcut({ activeTab: 'logs', setActiveTab, requestHeadingFocus })
+    );
 
     const event = new KeyboardEvent('keydown', {
       key: 'p',
@@ -88,12 +91,16 @@ describe('useAIGatewayShortcut', () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(setActiveTab).toHaveBeenCalledWith('ai-gateway');
+    expect(requestHeadingFocus).toHaveBeenCalledTimes(1);
   });
 
-  it('prevents default with no navigation when already on AI Gateway', () => {
+  it('prevents default with no navigation or focus request when already on AI Gateway', () => {
     setPlatform('Win32');
     const setActiveTab = vi.fn();
-    renderHook(() => useAIGatewayShortcut({ activeTab: 'ai-gateway', setActiveTab }));
+    const requestHeadingFocus = vi.fn();
+    renderHook(() =>
+      useAIGatewayShortcut({ activeTab: 'ai-gateway', setActiveTab, requestHeadingFocus })
+    );
 
     const event = new KeyboardEvent('keydown', {
       key: 'p',
@@ -107,12 +114,16 @@ describe('useAIGatewayShortcut', () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(setActiveTab).not.toHaveBeenCalled();
+    expect(requestHeadingFocus).not.toHaveBeenCalled();
   });
 
   it('removes the window listener on cleanup', () => {
     setPlatform('MacIntel');
     const setActiveTab = vi.fn();
-    const { unmount } = renderHook(() => useAIGatewayShortcut({ activeTab: 'logs', setActiveTab }));
+    const requestHeadingFocus = vi.fn();
+    const { unmount } = renderHook(() =>
+      useAIGatewayShortcut({ activeTab: 'logs', setActiveTab, requestHeadingFocus })
+    );
     unmount();
 
     const event = new KeyboardEvent('keydown', {
@@ -127,5 +138,6 @@ describe('useAIGatewayShortcut', () => {
 
     expect(event.defaultPrevented).toBe(false);
     expect(setActiveTab).not.toHaveBeenCalled();
+    expect(requestHeadingFocus).not.toHaveBeenCalled();
   });
 });

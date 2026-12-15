@@ -10,16 +10,36 @@ vi.mock('@/modules/logs/LogsPage', () => ({
 vi.mock('@/modules/event-stream/EventStreamPage', () => ({
   EventStreamPage: () => <div>Event Stream Page Placeholder</div>,
 }));
-vi.mock('@/modules/ai-gateway', () => ({
-  AIGatewayPage: () => (
-    <div>
-      <h2 id="ai-gateway-heading" tabIndex={-1}>
-        AI Gateway
-      </h2>
-      AI Gateway Page Placeholder
-    </div>
-  ),
-}));
+vi.mock('@/modules/ai-gateway', async () => {
+  const { useEffect, useRef } = await import('react');
+  return {
+    AIGatewayPage: ({
+      focusHeadingRequest = false,
+      onFocusHeadingRequestHandled,
+    }: {
+      focusHeadingRequest?: boolean;
+      onFocusHeadingRequestHandled?: () => void;
+    }) => {
+      const headingRef = useRef<HTMLHeadingElement>(null);
+      useEffect(() => {
+        if (!focusHeadingRequest) return;
+        const timer = window.setTimeout(() => {
+          headingRef.current?.focus();
+          onFocusHeadingRequestHandled?.();
+        }, 0);
+        return () => window.clearTimeout(timer);
+      }, [focusHeadingRequest, onFocusHeadingRequestHandled]);
+      return (
+        <div>
+          <h2 id="ai-gateway-heading" ref={headingRef} tabIndex={-1}>
+            AI Gateway
+          </h2>
+          AI Gateway Page Placeholder
+        </div>
+      );
+    },
+  };
+});
 vi.mock('@/hooks/use-daemon-health', () => ({
   useDaemonHealth: () => ({
     isLoading: false,

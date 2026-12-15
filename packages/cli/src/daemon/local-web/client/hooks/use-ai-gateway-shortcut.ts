@@ -30,19 +30,18 @@ export function isAIGatewayShortcut(
 export function useAIGatewayShortcut(input: {
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
+  requestHeadingFocus: () => void;
 }): void {
-  const { activeTab, setActiveTab } = input;
+  const { activeTab, setActiveTab, requestHeadingFocus } = input;
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!isAIGatewayShortcut(event, isMacPlatform())) return;
       event.preventDefault();
       if (activeTab === 'ai-gateway') return;
       setActiveTab('ai-gateway');
-      window.setTimeout(() => {
-        document.getElementById('ai-gateway-heading')?.focus();
-      }, 0);
+      requestHeadingFocus();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab, setActiveTab]);
+  }, [activeTab, setActiveTab, requestHeadingFocus]);
 }

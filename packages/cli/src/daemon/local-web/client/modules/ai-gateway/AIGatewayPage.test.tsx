@@ -145,13 +145,18 @@ function trafficRows(list: HTMLElement): HTMLElement[] {
   return Array.from(list.children).filter((child): child is HTMLElement => child.tagName === 'LI');
 }
 
-function renderPage() {
+function renderPage(
+  props: {
+    focusHeadingRequest?: boolean;
+    onFocusHeadingRequestHandled?: () => void;
+  } = {}
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <AIGatewayPage />
+      <AIGatewayPage {...props} />
     </QueryClientProvider>
   );
 }
@@ -204,6 +209,55 @@ describe('AIGatewayPage states', () => {
     await waitFor(async () => {
       await waitForReady();
     });
+  });
+
+  it('keeps a shortcut focus request pending through loading and focuses the heading after snapshot resolves', async () => {
+    const pending = deferred<{ ok: true; data: GatewaySnapshot }>();
+    api.fetchAIGatewaySnapshot.mockReturnValue(pending.promise);
+    const onHandled = vi.fn();
+    renderPage({ focusHeadingRequest: true, onFocusHeadingRequestHandled: onHandled });
+
+    expect(screen.getByLabelText('Loading AI Gateway')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'AI Gateway' })).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+    expect(onHandled).not.toHaveBeenCalled();
+
+    pending.resolve({
+      ok: true,
+      data: makeSnapshot({ enabled: false, connections: [], statuses: [] }),
+    });
+    const heading = await screen.findByRole('heading', { name: 'AI Gateway' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading);
+    });
+    expect(heading.id).toBe('ai-gateway-heading');
+    expect(heading.tagName).toBe('H2');
+    expect(heading.getAttribute('tabindex')).toBe('-1');
+    expect(onHandled).toHaveBeenCalledTimes(1);
+  });
+
+  it('focuses the heading for a shortcut focus request when the snapshot fails', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: false,
+      error: { code: 'internal_error', message: 'Socket unavailable' },
+    });
+    const onHandled = vi.fn();
+    renderPage({ focusHeadingRequest: true, onFocusHeadingRequestHandled: onHandled });
+
+    const heading = await screen.findByRole('heading', { name: 'AI Gateway' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading);
+    });
+    expect(onHandled).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not focus the heading without a shortcut focus request', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    renderPage();
+    await waitForReady();
+
+    expect(screen.getByRole('heading', { name: 'AI Gateway' })).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('shows snapshot error with Retry and recovers', async () => {
