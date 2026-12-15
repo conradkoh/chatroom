@@ -42,7 +42,6 @@ export interface OpencodeProviderModel {
  * "no special reasoning configuration" (`default`, `none`) are treated as the
  * plain model so the catalog does not expose redundant entries.
  */
-// fallow-ignore-next-line unused-export
 export function expandOpencodeModelVariants(
   modelID: string,
   variants?: readonly { id: string }[] | undefined
@@ -67,7 +66,6 @@ export function expandOpencodeModelVariants(
 }
 
 /** Expand enabled models into canonical `provider/model[variant]` catalog strings. */
-// fallow-ignore-next-line unused-export
 export function expandOpencodeProviderCatalog(models: readonly OpencodeProviderModel[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -221,22 +219,6 @@ function warnCatalogFailure(err: unknown): void {
     `[opencode] provider model catalog failed:`,
     err instanceof Error ? err.message : err
   );
-}
-
-/**
- * Fetch enabled OpenCode models and expand their variant tags.
- * Returns an empty list on any serve, client, or model-list failure.
- */
-export async function fetchOpencodeProviderModelCatalog(
-  deps: Pick<CLIAgentServiceDeps, 'spawn' | 'kill'>,
-  workingDir: string
-): Promise<string[]> {
-  try {
-    return expandOpencodeProviderCatalog(await fetchOpencodeModelList(deps, workingDir));
-  } catch (err) {
-    warnCatalogFailure(err);
-    return [];
-  }
 }
 
 function toOpencodeProviderModel(model: ModelInfo): OpencodeProviderModel {

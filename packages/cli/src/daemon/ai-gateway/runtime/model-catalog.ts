@@ -4,8 +4,6 @@ import { expandOpencodeModelVariants } from '../../infrastructure/local/harness/
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import { GATEWAY_PROVIDER_ID } from '../types.js';
 
-export { GATEWAY_PROVIDER_ID };
-
 const OPENCODE_GO_PROVIDER_ID = 'opencode-go';
 
 export interface ModelGroup {
@@ -14,7 +12,7 @@ export interface ModelGroup {
   variants: string[];
 }
 
-export function toGatewayModelId(baseModel: string): string {
+function toGatewayModelId(baseModel: string): string {
   return `${GATEWAY_PROVIDER_ID}/${baseModel}`;
 }
 

@@ -6,11 +6,6 @@ import {
 import { GATEWAY_PROVIDER_ID } from '../types.js';
 import type { HarnessGatewayRouting } from '../types.js';
 
-export interface OpencodeGatewayRoutingInput {
-  routing: HarnessGatewayRouting;
-  models: readonly OpencodeProviderModel[];
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -57,6 +52,7 @@ function buildGatewayModelEntry(model: OpencodeProviderModel): Record<string, un
  * Build the OpenCode custom provider that mirrors opencode-go models under the
  * gateway provider id. Returns undefined when there are no models to declare.
  */
+// fallow-ignore-next-line unused-export
 export function buildOpenCodeGatewayProvider(
   models: readonly OpencodeProviderModel[],
   routing: HarnessGatewayRouting

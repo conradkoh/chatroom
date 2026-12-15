@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  GATEWAY_PROVIDER_ID,
-  groupOpencodeGoModels,
-  toGatewayModelId,
-  toPrecedenceModelId,
-} from './model-catalog.js';
+import { groupOpencodeGoModels, toPrecedenceModelId } from './model-catalog.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
+import { GATEWAY_PROVIDER_ID } from '../types.js';
 
 function rawModel(overrides: Partial<OpencodeProviderModel>): OpencodeProviderModel {
   return {
@@ -71,11 +67,8 @@ describe('groupOpencodeGoModels', () => {
 });
 
 describe('gateway model id helpers', () => {
-  it('uses the fixed provider id and model format', () => {
+  it('uses the fixed provider id', () => {
     expect(GATEWAY_PROVIDER_ID).toBe('chatroom-local-ai-gateway');
-    expect(toGatewayModelId('deepseek-v4.1-flash')).toBe(
-      'chatroom-local-ai-gateway/deepseek-v4.1-flash'
-    );
   });
 
   it('normalizes base, prefixed, and variant inputs to the stored base model key', () => {

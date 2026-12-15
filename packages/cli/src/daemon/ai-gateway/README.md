@@ -31,7 +31,7 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 
 ## Entry
 
-`index.ts` is the public slice entry. It exports the runtime factory, shared types (including `GATEWAY_PROVIDER_ID`), socket handler registration, OpenCode env helpers (`applyActiveOpencodeGatewayEnv`, `withOpencodeGatewayEnv`), the Pi runtime options helper (`getActivePiModelRuntimeOptions`), the saved-selection pre-check (`assertGatewayModelSelection`), model-id helpers (`toGatewayModelId`, `toPrecedenceModelId`), and active routing accessors (`setActiveAiGatewayRouting`, `getActiveAiGatewayRouting`, `getActiveAiGatewayOpencodeModels`).
+`index.ts` is the public slice entry. It exports the runtime factory, shared types (including `GATEWAY_PROVIDER_ID`), socket handler registration, the OpenCode env helper (`applyActiveOpencodeGatewayEnv`), the Pi runtime options helper (`getActivePiModelRuntimeOptions`), the saved-selection pre-check (`assertGatewayModelSelection`), and active routing accessors (`setActiveAiGatewayRouting`, `getActiveAiGatewayRouting`, `getActiveAiGatewayOpencodeModels`).
 
 ## Boundaries
 

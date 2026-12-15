@@ -80,6 +80,7 @@ export async function loadPiGatewayModelDefinitions(): Promise<PiGatewayModelDef
 }
 
 /** Build the Pi custom provider that routes gateway-prefixed models through the local proxy. */
+// fallow-ignore-next-line unused-export
 export function buildPiGatewayProvider(
   models: readonly PiGatewayModelDefinition[],
   routing: HarnessGatewayRouting
