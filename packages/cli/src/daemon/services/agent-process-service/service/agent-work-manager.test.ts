@@ -3197,6 +3197,11 @@ describe('handoff-committed local wake', () => {
       task,
     });
 
+    expect(requestReconcile).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      source: 'handoff',
+    });
     expect(confirmation).toEqual({ deliveredTaskIds: [], skipReason: 'not_delivered' });
     service.dispose();
   });
