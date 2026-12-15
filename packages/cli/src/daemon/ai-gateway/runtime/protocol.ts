@@ -90,6 +90,11 @@ function isSafeGoogleModelSegment(model: string): boolean {
   return !/[/\\\u0000-\u001f\u007f]/.test(model);
 }
 
+function stripGatewayModelPrefix(model: string): string {
+  const gatewayPrefix = `${GATEWAY_PROVIDER_ID}/`;
+  return model.toLowerCase().startsWith(gatewayPrefix) ? model.slice(gatewayPrefix.length) : model;
+}
+
 function decodeGoogleModel(rawModel: string): string | undefined {
   let decoded: string;
   try {
@@ -97,7 +102,7 @@ function decodeGoogleModel(rawModel: string): string | undefined {
   } catch {
     return undefined;
   }
-  const trimmed = decoded.trim();
+  const trimmed = stripGatewayModelPrefix(decoded.trim()).trim();
   return trimmed && isSafeGoogleModelSegment(trimmed) ? trimmed : undefined;
 }
 
@@ -154,11 +159,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 type NormalizedModel = { ok: true; model: string } | { ok: false; providerMismatch?: boolean };
 
 function normalizeModelId(rawModel: string): NormalizedModel {
-  let model = rawModel.trim();
-  const gatewayPrefix = `${GATEWAY_PROVIDER_ID}/`;
-  if (model.toLowerCase().startsWith(gatewayPrefix)) {
-    model = model.slice(gatewayPrefix.length);
-  }
+  let model = stripGatewayModelPrefix(rawModel.trim());
   if (model.includes('/')) {
     return { ok: false, providerMismatch: true };
   }

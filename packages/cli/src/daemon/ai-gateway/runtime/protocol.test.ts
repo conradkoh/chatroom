@@ -62,6 +62,30 @@ describe('parseProxyRequest routes', () => {
     expect(v1beta.value.upstreamPath).toBe('/google/v1beta/models/gemini-4-argon:generateContent');
   });
 
+  it('strips the gateway provider prefix from Gemini model paths', () => {
+    const canonical = parse(
+      '/google/v1beta/models/chatroom-local-ai-gateway/gemini-4-argon:generateContent',
+      '{"contents":[]}'
+    );
+    expect(canonical.ok).toBe(true);
+    if (!canonical.ok) return;
+    expect(canonical.value.dialect).toBe('google-generative');
+    expect(canonical.value.model).toBe('gemini-4-argon');
+    expect(canonical.value.upstreamPath).toBe(
+      '/google/v1beta/models/gemini-4-argon:generateContent'
+    );
+
+    const bare = parse(
+      '/models/Chatroom-Local-AI-Gateway/gemini-4-argon:streamGenerateContent?alt=sse',
+      '{"contents":[]}'
+    );
+    expect(bare.ok).toBe(true);
+    if (!bare.ok) return;
+    expect(bare.value.upstreamPath).toBe(
+      '/google/v1beta/models/gemini-4-argon:streamGenerateContent?alt=sse'
+    );
+  });
+
   it('preserves query strings on JSON routes', () => {
     const result = parse('/v1/chat/completions?foo=bar', { model: 'deepseek-v4.1-flash' });
     expect(result.ok).toBe(true);
@@ -98,6 +122,7 @@ describe('parseProxyRequest routes', () => {
       '/models/%2e%2e:generateContent',
       '/models/..:generateContent',
       '/models/gemini\\..\\evil:generateContent',
+      '/models/chatroom-local-ai-gateway/../../other:generateContent',
     ]) {
       expect(parse(path, '{"contents":[]}'), path).toEqual({
         ok: false,
