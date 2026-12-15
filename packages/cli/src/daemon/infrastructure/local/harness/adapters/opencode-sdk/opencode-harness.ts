@@ -31,6 +31,7 @@ import { Effect, Fiber } from 'effect';
 
 import { OpencodeSdkSession } from './opencode-session.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
+import { applyActiveOpencodeGatewayEnv } from '../../../../../ai-gateway/index.js';
 import type {
   BoundHarness,
   ModelInfo,
@@ -440,7 +441,7 @@ export const startOpencodeSdkHarness: BoundHarnessFactory = async (config) => {
     cwd: config.workingDir,
     stdio: ['pipe', 'pipe', 'pipe'],
     shell: false,
-    env: buildAgentSpawnEnv(config.resolvedConvexUrl),
+    env: applyActiveOpencodeGatewayEnv(buildAgentSpawnEnv(config.resolvedConvexUrl)),
   });
 
   if (!childProcess.pid) {

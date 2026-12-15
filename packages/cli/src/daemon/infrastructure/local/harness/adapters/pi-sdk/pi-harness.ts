@@ -5,6 +5,7 @@
 import type { AgentSession, ModelRuntime } from '@earendil-works/pi-coding-agent';
 
 import { PiSdkSession } from './pi-session.js';
+import { getActivePiModelRuntimeOptions } from '../../../../../ai-gateway/index.js';
 import type {
   BoundHarness,
   BoundHarnessFactory,
@@ -235,7 +236,7 @@ export class PiSdkHarness implements BoundHarness {
 export const startPiSdkHarness: BoundHarnessFactory = async (config) => {
   try {
     const sdk = await loadSdk();
-    const modelRuntime = await sdk.ModelRuntime.create();
+    const modelRuntime = await sdk.ModelRuntime.create(getActivePiModelRuntimeOptions());
     if ((await modelRuntime.getAvailable()).length === 0) {
       throw new Error('No Pi models available');
     }

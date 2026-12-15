@@ -22,6 +22,7 @@ import {
   importBundledPiSdk,
 } from './pi-sdk-package.js';
 import { PiSdkStreamAdapter, type PiSessionEvent } from './pi-sdk-stream-adapter.js';
+import { getActivePiModelRuntimeOptions } from '../../../../../ai-gateway/index.js';
 import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
@@ -135,7 +136,7 @@ function waitForResumeOrAbort(session: SdkSession): Promise<QueuedTurn | null> {
  */
 async function createModelRuntime(): Promise<ModelRuntime> {
   const sdk = await loadSdk();
-  return sdk.ModelRuntime.create();
+  return sdk.ModelRuntime.create(getActivePiModelRuntimeOptions());
 }
 
 /**

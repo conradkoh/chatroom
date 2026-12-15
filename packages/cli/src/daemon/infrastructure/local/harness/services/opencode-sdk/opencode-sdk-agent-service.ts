@@ -51,6 +51,7 @@ import {
 } from './session-metadata-store.js';
 import { StderrLineBuffer } from './stderr-line-buffer.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
+import { applyActiveOpencodeGatewayEnv } from '../../../../../ai-gateway/index.js';
 import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
@@ -194,7 +195,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: false,
       detached: true,
-      env: buildAgentSpawnEnv(resolvedConvexUrl),
+      env: applyActiveOpencodeGatewayEnv(buildAgentSpawnEnv(resolvedConvexUrl)),
     });
 
     if (!childProcess.pid) {

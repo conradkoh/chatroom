@@ -12,6 +12,7 @@ import { createOpencodeSdkChunkExtractor } from './adapters/opencode-sdk/event-e
 import { startOpencodeSdkHarness } from './adapters/opencode-sdk/opencode-harness.js';
 import { startPiSdkHarness, createPiSdkChunkExtractor } from './adapters/pi-sdk/index.js';
 import { createStandardSdkChunkExtractor } from './adapters/shared-chunk-extractor.js';
+import { getActivePiModelRuntimeOptions } from '../../../ai-gateway/index.js';
 import type {
   BoundHarness,
   NativeDirectHarnessName,
@@ -93,7 +94,7 @@ async function isPiSdkInstalled(): Promise<boolean> {
   try {
     const { importBundledPiSdk } = await import('./services/pi-sdk/pi-sdk-package.js');
     const { ModelRuntime } = await importBundledPiSdk();
-    const modelRuntime = await ModelRuntime.create();
+    const modelRuntime = await ModelRuntime.create(getActivePiModelRuntimeOptions());
     return (await modelRuntime.getAvailable()).length > 0;
   } catch {
     return false;
