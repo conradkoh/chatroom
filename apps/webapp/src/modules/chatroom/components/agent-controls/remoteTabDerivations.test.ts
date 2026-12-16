@@ -4,6 +4,7 @@ import {
   currentIsFavorite,
   deriveDisplayValues,
   deriveHarnessDisabled,
+  deriveModelCatalogLoading,
   deriveModelUnavailable,
   deriveModelWarning,
   deriveRecommendedConfigs,
@@ -69,6 +70,52 @@ describe('deriveModelUnavailable', () => {
 
   it('is available with a machine, a harness and models', () => {
     expect(deriveModelUnavailable('a', 'cursor-sdk', true)).toBe(false);
+  });
+});
+
+describe('deriveModelCatalogLoading', () => {
+  it('is loading while the catalog query resolves', () => {
+    expect(
+      deriveModelCatalogLoading({
+        queryLoading: true,
+        selectedMachineId: 'a',
+        displayMachineId: 'a',
+      })
+    ).toBe(true);
+  });
+
+  it('is loading until initialization selects the displayed machine', () => {
+    expect(
+      deriveModelCatalogLoading({
+        queryLoading: false,
+        selectedMachineId: null,
+        displayMachineId: 'a',
+      })
+    ).toBe(true);
+    expect(
+      deriveModelCatalogLoading({
+        queryLoading: false,
+        selectedMachineId: 'b',
+        displayMachineId: 'a',
+      })
+    ).toBe(true);
+  });
+
+  it('is settled once the query is idle for the displayed machine', () => {
+    expect(
+      deriveModelCatalogLoading({
+        queryLoading: false,
+        selectedMachineId: 'a',
+        displayMachineId: 'a',
+      })
+    ).toBe(false);
+    expect(
+      deriveModelCatalogLoading({
+        queryLoading: false,
+        selectedMachineId: null,
+        displayMachineId: null,
+      })
+    ).toBe(false);
   });
 });
 

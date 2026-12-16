@@ -58,6 +58,19 @@ export function deriveHarnessDisabled(
   return isBusy || !machineId || harnessCount === 0;
 }
 
+/**
+ * True while the model catalog for the displayed model is unresolved: the catalog query is in
+ * flight, or initialization has not selected the displayed machine yet.
+ */
+export function deriveModelCatalogLoading(args: {
+  queryLoading: boolean;
+  selectedMachineId: string | null;
+  displayMachineId: string | null;
+}): boolean {
+  if (args.queryLoading) return true;
+  return args.displayMachineId !== null && args.selectedMachineId !== args.displayMachineId;
+}
+
 /** The warning tone applies to a model that the machine filter hides, when models are available. */
 export function deriveModelWarning(
   modelUnavailable: boolean,

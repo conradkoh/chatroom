@@ -4,10 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RemoteTabContent, useAgentControls } from './AgentControls';
 import { CAPABILITIES_REFRESH_HINT } from '../direct-harness/components/harness-selectors/select-empty-states';
-import type { AgentHarness, MachineInfo, SendCommandFn } from '../types/machine';
+import type { AgentConfig, AgentHarness, MachineInfo, SendCommandFn } from '../types/machine';
+import { getGatewayUnavailableMessage } from '../utils/modelProviders';
 
 const CHATROOM_ID = 'jd7testchatroom0000000000000001';
 const MACHINE_ID = 'machine-a';
+const GATEWAY_MODEL = 'chatroom-local-ai-gateway/deepseek-v4.1-flash';
+const UNAVAILABLE_MODEL_LABEL =
+  'Selected model is unavailable — check the AI Gateway or choose another model';
 
 /** The machine catalog and its pending flag. */
 const machineModels = vi.hoisted(() => ({
@@ -70,13 +74,33 @@ function mkMachine(availableHarnesses: AgentHarness[]): MachineInfo {
   };
 }
 
-function PendingPanel({ harnesses }: { harnesses: AgentHarness[] }) {
+function mkSavedGatewayConfig(overrides: Partial<AgentConfig> = {}): AgentConfig {
+  return {
+    machineId: MACHINE_ID,
+    hostname: 'host-a',
+    role: 'builder',
+    agentType: 'claude-sdk',
+    workingDir: '/workspace',
+    model: GATEWAY_MODEL,
+    availableHarnesses: ['claude-sdk'],
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
+function PendingPanel({
+  harnesses,
+  agentConfigs = [],
+}: {
+  harnesses: AgentHarness[];
+  agentConfigs?: AgentConfig[];
+}) {
   const machines = [mkMachine(harnesses)];
   const controls = useAgentControls({
     role: 'builder',
     chatroomId: CHATROOM_ID as never,
     connectedMachines: machines,
-    agentConfigs: [],
+    agentConfigs,
     sendCommand: vi.fn().mockResolvedValue(undefined) as unknown as SendCommandFn,
     teamConfigMachineId: MACHINE_ID,
   });
@@ -122,5 +146,62 @@ describe('AgentControls pending field labels', () => {
     const trigger = await screen.findByRole('button', { name: 'No harnesses available' });
     expect(trigger).toBeDisabled();
     expect(trigger).toHaveAttribute('title', CAPABILITIES_REFRESH_HINT);
+  });
+
+  it('shows loading instead of a gateway warning for a running saved gateway model', async () => {
+    machineModels.current = { availableModels: {}, isLoading: true };
+    render(
+      <PendingPanel
+        harnesses={['claude-sdk']}
+        agentConfigs={[mkSavedGatewayConfig({ spawnedAgentPid: 4242 })]}
+      />
+    );
+
+    expect(screen.queryByText(getGatewayUnavailableMessage(GATEWAY_MODEL))).toBeNull();
+    expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
+    expect(screen.queryByText('No models available')).toBeNull();
+    expect(await screen.findByText('Loading models…')).toBeInTheDocument();
+    expect(screen.queryByText(getGatewayUnavailableMessage(GATEWAY_MODEL))).toBeNull();
+    expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
+  });
+
+  it('keeps the picker loading without a gateway warning for a saved gateway model', async () => {
+    machineModels.current = { availableModels: {}, isLoading: true };
+    render(<PendingPanel harnesses={['claude-sdk']} agentConfigs={[mkSavedGatewayConfig()]} />);
+
+    expect(await screen.findByText('Loading models…')).toBeInTheDocument();
+    expect(screen.queryByText(getGatewayUnavailableMessage(GATEWAY_MODEL))).toBeNull();
+    expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
+  });
+
+  it('shows the gateway warning and unavailable indicator once the catalog settles without it', async () => {
+    machineModels.current = {
+      availableModels: { 'claude-sdk': ['opencode-go/deepseek-v4.1-flash[thinking=high]'] },
+      isLoading: false,
+    };
+    render(<PendingPanel harnesses={['claude-sdk']} agentConfigs={[mkSavedGatewayConfig()]} />);
+
+    expect(
+      await screen.findByText(getGatewayUnavailableMessage(GATEWAY_MODEL))
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeInTheDocument();
+    expect(screen.queryByText('Loading models…')).toBeNull();
+  });
+
+  it('shows no gateway warning or unavailable indicator once the settled catalog includes it', async () => {
+    machineModels.current = {
+      availableModels: {
+        'claude-sdk': ['opencode-go/deepseek-v4.1-flash[thinking=high]', GATEWAY_MODEL],
+      },
+      isLoading: false,
+    };
+    render(<PendingPanel harnesses={['claude-sdk']} agentConfigs={[mkSavedGatewayConfig()]} />);
+
+    expect(await screen.findByTitle('Select model')).toHaveTextContent(
+      'Chatroom Local AI Gateway / Deepseek V4.1 Flash'
+    );
+    expect(screen.queryByText(getGatewayUnavailableMessage(GATEWAY_MODEL))).toBeNull();
+    expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
+    expect(screen.queryByText('Loading models…')).toBeNull();
   });
 });

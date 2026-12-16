@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   currentIsFavorite,
   deriveDisplayValues,
+  deriveModelCatalogLoading,
   deriveModelUnavailable,
   deriveRecommendedConfigs,
 } from './remoteTabDerivations';
@@ -19,7 +20,7 @@ import {
   type HarnessVersionInfo,
   type MachineInfo,
 } from '../../types/machine';
-import { isLocalGatewayModel } from '../../utils/modelProviders';
+import { getGatewayModelAvailability } from '../../utils/modelProviders';
 import { useChatroomWorkspaces } from '../../workspace/hooks/useChatroomWorkspaces';
 import type { useAgentControls } from '../AgentControls';
 import { useHarnessModelPicker } from '../model-selection';
@@ -61,6 +62,7 @@ export function useRemoteTabModel({
     availableHarnessesForMachine,
     harnessVersionsForMachine,
     availableModelsForHarness,
+    modelsLoading,
     teamId,
     hasModels,
     handleHarnessChange,
@@ -203,8 +205,14 @@ export function useRemoteTabModel({
     selectedModel: displayModel,
   });
   const modelUnavailable = deriveModelUnavailable(displayMachineId, displayHarness, hasModels);
+  const modelCatalogLoading = deriveModelCatalogLoading({
+    queryLoading: modelsLoading,
+    selectedMachineId,
+    displayMachineId,
+  });
   const savedGatewayUnavailable =
-    isLocalGatewayModel(display.model) && !availableModelsForHarness.includes(display.model ?? '');
+    getGatewayModelAvailability(display.model, availableModelsForHarness, modelCatalogLoading) ===
+    'unavailable';
 
   return {
     isAgentRunning,
@@ -237,6 +245,7 @@ export function useRemoteTabModel({
     modelFilter,
     isSelectedModelHidden,
     modelUnavailable,
+    modelCatalogLoading,
     savedGatewayUnavailable,
   };
 }
