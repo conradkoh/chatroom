@@ -1,4 +1,14 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -162,6 +172,106 @@ describe('cleanupLegacyEphemeralCredentials', () => {
     expect(first.warnings).toEqual([]);
     expect(second).toEqual({ removedFiles: [], removedDirectories: [], warnings: [] });
   });
+
+  it('skips a symlinked credentials directory and leaves its target untouched', async () => {
+    const target = join(home, 'unrelated-data');
+    await mkdir(target, { recursive: true });
+    await writeFile(join(target, 'machine.token'), 'unrelated-token');
+    const scope = join(home, '.chatroom', 'fleets', 'hash-one');
+    await mkdir(scope, { recursive: true });
+    const link = join(scope, 'credentials');
+    await symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+
+    const result = await cleanupLegacyEphemeralCredentials({ homeDir: home });
+
+    expect(result).toEqual({ removedFiles: [], removedDirectories: [], warnings: [] });
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect(await readFile(join(target, 'machine.token'), 'utf8')).toBe('unrelated-token');
+  });
+
+  it('removes a credential-named symlink as a link and keeps its target', async () => {
+    const target = join(home, 'shared-token.txt');
+    await writeFile(target, 'target-value');
+    const credentials = join(home, '.chatroom', 'fleets', 'hash-one', 'credentials');
+    await mkdir(credentials, { recursive: true });
+    const link = join(credentials, 'machine.token');
+    await symlink(target, link);
+
+    const result = await cleanupLegacyEphemeralCredentials({ homeDir: home });
+
+    expect(result.warnings).toEqual([]);
+    expect(result.removedFiles).toEqual([link]);
+    expect(result.removedDirectories).toEqual([credentials]);
+    expect(await exists(link)).toBe(false);
+    expect(await readFile(target, 'utf8')).toBe('target-value');
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'warns when reading a credentials directory fails and still cleans other roots',
+    async () => {
+      const chatroomRoot = join(home, '.chatroom');
+      const blockedCredentials = join(chatroomRoot, 'fleets', 'hash-blocked', 'credentials');
+      await mkdir(blockedCredentials, { recursive: true });
+      await writeFile(join(blockedCredentials, 'blocked.token'), 'blocked');
+
+      const legacyCredentials = join(chatroomRoot, 'fleet', 'credentials');
+      await mkdir(legacyCredentials, { recursive: true });
+      await writeFile(join(legacyCredentials, 'old.token'), 'legacy');
+
+      const warnings: string[] = [];
+      const result = await (async () => {
+        await chmod(blockedCredentials, 0o000);
+        try {
+          return await cleanupLegacyEphemeralCredentials({
+            homeDir: home,
+            warn: (message) => warnings.push(message),
+          });
+        } finally {
+          await chmod(blockedCredentials, 0o755);
+        }
+      })();
+
+      expect(result.warnings.length).toBe(1);
+      expect(warnings).toEqual(result.warnings);
+      expect(result.warnings[0]).toContain(blockedCredentials);
+      expect(await exists(join(blockedCredentials, 'blocked.token'))).toBe(true);
+      expect(await exists(join(legacyCredentials, 'old.token'))).toBe(false);
+    }
+  );
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'warns when deleting a credential file fails and still cleans other roots',
+    async () => {
+      const chatroomRoot = join(home, '.chatroom');
+      const blockedCredentials = join(chatroomRoot, 'fleets', 'hash-blocked', 'credentials');
+      await mkdir(blockedCredentials, { recursive: true });
+      const blockedFile = join(blockedCredentials, 'blocked.token');
+      await writeFile(blockedFile, 'blocked');
+
+      const legacyCredentials = join(chatroomRoot, 'fleet', 'credentials');
+      await mkdir(legacyCredentials, { recursive: true });
+      await writeFile(join(legacyCredentials, 'old.token'), 'legacy');
+
+      const warnings: string[] = [];
+      const result = await (async () => {
+        await chmod(blockedCredentials, 0o500);
+        try {
+          return await cleanupLegacyEphemeralCredentials({
+            homeDir: home,
+            warn: (message) => warnings.push(message),
+          });
+        } finally {
+          await chmod(blockedCredentials, 0o755);
+        }
+      })();
+
+      expect(result.warnings.length).toBe(1);
+      expect(warnings).toEqual(result.warnings);
+      expect(result.warnings[0]).toContain(blockedFile);
+      expect(await exists(blockedFile)).toBe(true);
+      expect(await exists(join(legacyCredentials, 'old.token'))).toBe(false);
+    }
+  );
 
   it('warns on a filesystem error and continues with the other roots', async () => {
     const chatroomRoot = join(home, '.chatroom');
