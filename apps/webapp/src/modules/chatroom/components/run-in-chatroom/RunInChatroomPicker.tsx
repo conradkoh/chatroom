@@ -25,36 +25,66 @@ import { InlineFeedback } from '@/components/inline-feedback';
 /** One child of the parent query, including the derived phase. */
 type PickerChild = FunctionReturnType<typeof api.chatrooms.listEphemeralChildren>[number];
 
-export type RunTarget = {
+/** One selectable row: a runnable, unarchived ephemeral child. */
+type RunTarget = {
   id: Id<'chatroom_rooms'>;
   name: string;
   phase: EphemeralRunTargetPhase;
 };
 
-export type ChildListSnapshot =
+/** What the picker knows about the child list: loading, ready, or failed. */
+type ChildListSnapshot =
   | { status: 'loading' }
   | { status: 'error' }
-  | { status: 'ready'; targets: RunTarget[]; hiddenChildCount: number };
+  | { status: 'ready'; targets: RunTarget[]; hasHiddenChildren: boolean };
 
-/** Keep only runnable, unarchived children; count the rest for the muted note. */
-// fallow-ignore-next-line unused-export
-export function toRunTargets({ children }: { children: PickerChild[] | undefined }): {
-  targets: RunTarget[];
-  hiddenChildCount: number;
-} {
-  const all = children ?? [];
-  const targets = all.flatMap((child) => {
-    if (child.archived || !isEphemeralRunTargetPhase(child.phase)) return [];
-    return [
-      {
-        // The child view names its id `chatroomId`, not `_id`.
-        id: child.chatroomId,
-        name: child.name || EPHEMERAL_CHILD_FALLBACK_NAME,
-        phase: child.phase,
-      },
-    ];
-  });
-  return { targets, hiddenChildCount: all.length - targets.length };
+/** The child list itself reports only `loading` or `ready`. The boundary reports `error`. */
+type LoadedChildListSnapshot = Exclude<ChildListSnapshot, { status: 'error' }>;
+
+/** Keep only runnable, unarchived children and flag the rows this hides. */
+function toChildListSnapshot(children: PickerChild[] | undefined): LoadedChildListSnapshot {
+  if (children === undefined) return { status: 'loading' };
+  const targets = children.flatMap((child) =>
+    child.archived || !isEphemeralRunTargetPhase(child.phase)
+      ? []
+      : [
+          {
+            // The child view names its id `chatroomId`, not `_id`.
+            id: child.chatroomId,
+            name: child.name || EPHEMERAL_CHILD_FALLBACK_NAME,
+            phase: child.phase,
+          },
+        ]
+  );
+  return { status: 'ready', targets, hasHiddenChildren: targets.length < children.length };
+}
+
+/** Explain why the new-chatroom action is available or not. */
+function newChatroomReason(hostConnected: boolean | undefined): string {
+  if (hostConnected === undefined) return PICKER_COPY.newChatroomCheckingHost;
+  return hostConnected ? PICKER_COPY.newChatroomBody : PICKER_COPY.newChatroomNoHost;
+}
+
+/** The note under a selected child: a ready child sends at once, a waiting child queues. */
+const NOTE_BY_PHASE: Record<EphemeralRunTargetPhase, string> = {
+  ready: PICKER_COPY.noteChildReady,
+  preparing: PICKER_COPY.noteChildWaiting,
+  starting: PICKER_COPY.noteChildWaiting,
+};
+
+/** The muted footer note. An alert replaces it, so the note is null while one shows. */
+function footerNoteText({
+  alert,
+  selected,
+  listReady,
+}: {
+  alert: boolean;
+  selected: RunTarget | null;
+  listReady: boolean;
+}): string | null {
+  if (alert) return null;
+  if (selected !== null) return NOTE_BY_PHASE[selected.phase];
+  return listReady ? PICKER_COPY.noSelectionHint : null;
 }
 
 interface RunInChatroomPickerProps {
@@ -108,24 +138,14 @@ export function RunInChatroomPicker({
   const selectedUnavailable =
     selectedId !== null && listState.status === 'ready' && selected === null;
 
-  const createReason =
-    hostConnected === undefined
-      ? PICKER_COPY.newChatroomCheckingHost
-      : hostConnected
-        ? PICKER_COPY.newChatroomBody
-        : PICKER_COPY.newChatroomNoHost;
+  const createReason = newChatroomReason(hostConnected);
   const canCreate = hostConnected === true && !busy;
 
-  const note =
-    runError || selectedUnavailable
-      ? null
-      : selected !== null
-        ? selected.phase === 'ready'
-          ? PICKER_COPY.noteChildReady
-          : PICKER_COPY.noteChildWaiting
-        : listState.status === 'ready'
-          ? PICKER_COPY.noSelectionHint
-          : null;
+  const note = footerNoteText({
+    alert: Boolean(runError) || selectedUnavailable,
+    selected,
+    listReady: listState.status === 'ready',
+  });
   const canRunSelected = !busy && selected !== null && !selectedUnavailable;
 
   return (
@@ -200,7 +220,7 @@ export function RunInChatroomPicker({
             />
           </ErrorBoundary>
 
-          {listState.status === 'ready' && listState.hiddenChildCount > 0 && (
+          {listState.status === 'ready' && listState.hasHiddenChildren && (
             <p
               data-testid="run-picker-hidden"
               className="shrink-0 border-t border-chatroom-border px-4 py-2 text-[10px] leading-snug text-chatroom-text-muted"
@@ -283,19 +303,12 @@ function ExistingChatroomList({
   const children = useSessionQuery(api.chatrooms.listEphemeralChildren, {
     parentChatroomId: chatroomId,
   });
-  const snapshot = useMemo<ChildListSnapshot>(
-    () =>
-      children === undefined
-        ? { status: 'loading' }
-        : { status: 'ready', ...toRunTargets({ children }) },
-    [children]
-  );
+  const snapshot = useMemo(() => toChildListSnapshot(children), [children]);
   useEffect(() => {
     onSnapshot(snapshot);
   }, [snapshot, onSnapshot]);
 
   if (snapshot.status === 'loading') return <PickerSkeletons />;
-  if (snapshot.status === 'error') return null;
 
   if (snapshot.targets.length === 0) {
     return (
@@ -365,7 +378,10 @@ function RunTargetRow({
       >
         {checked && <Check size={10} />}
       </span>
-      <span className="min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary">
+      <span
+        data-testid="run-target-name"
+        className="min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary"
+      >
         {target.name}
       </span>
       <span

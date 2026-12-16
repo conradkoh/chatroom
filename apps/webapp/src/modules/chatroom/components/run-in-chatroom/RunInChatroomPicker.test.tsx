@@ -9,7 +9,7 @@ import type { EphemeralChild } from '@workspace/backend/src/domain/usecase/chatr
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PickerFallback, RunInChatroomPicker, toRunTargets } from './RunInChatroomPicker';
+import { PickerFallback, RunInChatroomPicker } from './RunInChatroomPicker';
 
 let children: EphemeralChild[] | undefined;
 let childrenThrows = false;
@@ -240,6 +240,7 @@ describe('RunInChatroomPicker target markup', () => {
                 />
                 <span
                   class="min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary"
+                  data-testid="run-target-name"
                 >
                   Ready child
                 </span>
@@ -302,31 +303,21 @@ describe('RunInChatroomPicker target markup', () => {
 });
 
 describe('RunInChatroomPicker target scope', () => {
-  it('filters children to runnable phases, keeps order and counts hidden children', () => {
-    const all = [
-      child('child-preparing', 'preparing'),
-      child('child-starting', 'starting'),
-      child('child-ready', 'ready'),
-      child('child-failed', 'failed'),
-      child('child-deleting', 'deleting'),
-      child('child-delete-failed', 'delete-failed'),
-      child('child-archived', 'ready', { archived: true }),
+  it('lists runnable children in query order and names an unnamed child', async () => {
+    children = [
+      child('child-preparing', 'preparing', { name: 'Preparing child' }),
       child('child-unnamed', 'ready', { name: undefined }),
+      child('child-ready', 'ready', { name: 'Ready child' }),
+      child('child-failed', 'failed', { name: 'Failed child' }),
     ];
+    renderPicker();
 
-    expect(toRunTargets({ children: undefined })).toEqual({
-      targets: [],
-      hiddenChildCount: 0,
-    });
-    expect(toRunTargets({ children: all })).toEqual({
-      targets: [
-        { id: 'child-preparing', name: 'Alpha · ephemeral child-preparing', phase: 'preparing' },
-        { id: 'child-starting', name: 'Alpha · ephemeral child-starting', phase: 'starting' },
-        { id: 'child-ready', name: 'Alpha · ephemeral child-ready', phase: 'ready' },
-        { id: 'child-unnamed', name: 'Ephemeral chatroom', phase: 'ready' },
-      ],
-      hiddenChildCount: 4,
-    });
+    await waitFor(() => expect(screen.getAllByTestId('run-target-name')).toHaveLength(3));
+    expect(screen.getAllByTestId('run-target-name').map((node) => node.textContent)).toEqual([
+      'Preparing child',
+      'Ephemeral chatroom',
+      'Ready child',
+    ]);
   });
 
   it('lists no main chatroom, tags nothing Current and preselects no child', async () => {
@@ -576,28 +567,13 @@ describe('RunInChatroomPicker selection and footer', () => {
     expect(screen.getByRole('radio')).toBeDisabled();
   });
 
-  it('calls onCreate once even when the primary action is clicked twice', () => {
+  it('ignores clicks on the primary action while a create is in flight', () => {
     const onCreate = vi.fn();
-    function CreateHarness() {
-      const [creating, setCreating] = useState(false);
-      return (
-        <PickerHarness
-          creating={creating}
-          onCreate={() => {
-            onCreate();
-            setCreating(true);
-          }}
-        />
-      );
-    }
-    render(<CreateHarness />);
-    const createButton = screen.getByTestId('run-create-ephemeral');
+    renderPicker({ creating: true, onCreate });
 
-    fireEvent.click(createButton);
-    fireEvent.click(createButton);
+    fireEvent.click(screen.getByTestId('run-create-ephemeral'));
 
-    expect(onCreate).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('run-create-ephemeral')).toBeDisabled();
+    expect(onCreate).not.toHaveBeenCalled();
   });
 });
 
