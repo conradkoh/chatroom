@@ -15,7 +15,6 @@ import { getPlannerResearcherCodeTemplate } from './planner-researcher-code';
 import { getPlannerReviewerCodeTemplate } from './planner-reviewer-code';
 import { getPlannerTriageCodeTemplate } from './planner-triage-code';
 import { getPlannerUiuxEngineerCodeTemplate } from './planner-uiux-engineer-code';
-import { getPlannerVerifierCodeTemplate } from './planner-verifier-code';
 import { getUserReplyTemplate } from '../../../cli/handoff/user-reply-template';
 import { type BuiltinTeamRoleHandoffContract } from '../../../cli/handoff-templates/contracts';
 
@@ -32,7 +31,6 @@ export const duoPlannerHandoffContract = {
     'researcher',
     'reviewer',
     'game-asset-designer',
-    'verifier',
   ],
   returnsTo: [
     'user',
@@ -45,7 +43,6 @@ export const duoPlannerHandoffContract = {
     'researcher',
     'reviewer',
     'game-asset-designer',
-    'verifier',
   ],
   outboundTemplates: {
     builder: getPlannerBuilderCodeTemplate,
@@ -57,7 +54,6 @@ export const duoPlannerHandoffContract = {
     researcher: getPlannerResearcherCodeTemplate,
     reviewer: getPlannerReviewerCodeTemplate,
     'game-asset-designer': getPlannerGameAssetDesignerCodeTemplate,
-    verifier: getPlannerVerifierCodeTemplate,
     user: getUserReplyTemplate,
   },
 } as const satisfies BuiltinTeamRoleHandoffContract<'duo', 'planner'>;

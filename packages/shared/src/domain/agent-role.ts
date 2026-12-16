@@ -131,21 +131,12 @@ const roleMetadata = {
       { teamId: 'trio-v2', order: 15 },
     ],
   },
-  verifier: {
-    roleClass: AgentRoleClass.Review,
-    tags: [AgentRoleLifecycleTag.Ephemeral],
-    teams: [
-      { teamId: 'duo', order: 45 },
-      { teamId: 'solo', order: 45 },
-      { teamId: 'trio', order: 45 },
-      { teamId: 'trio-v2', order: 45 },
-    ],
-  },
   reviewer: {
     roleClass: AgentRoleClass.Review,
     tags: [AgentRoleLifecycleTag.Ephemeral],
     teams: [
       { teamId: 'duo', order: 35 },
+      { teamId: 'solo', order: 45 },
       { teamId: 'trio', order: 35 },
       { teamId: 'trio-v2', order: 35 },
     ],
@@ -215,9 +206,11 @@ export function normalizeAgentRole(role: string): string {
   return role.trim().toLowerCase();
 }
 
-/** Exact legacy role name that is no longer available for new configuration. */
+/** Exact legacy role names that are no longer available for new configuration. */
+const RETIRED_AGENT_ROLES = new Set(['enhancer', 'verifier']);
+
 export function isRetiredAgentRole(role: string): boolean {
-  return normalizeAgentRole(role) === 'enhancer';
+  return RETIRED_AGENT_ROLES.has(normalizeAgentRole(role));
 }
 
 function validateNormalizedRoleName(role: string): string {
@@ -229,7 +222,7 @@ function validateNormalizedRoleName(role: string): string {
 }
 
 function validateRoleNotReserved(role: string, normalizedRole: string): void {
-  if (normalizedRole === 'user' || normalizedRole === 'enhancer') {
+  if (normalizedRole === 'user' || isRetiredAgentRole(normalizedRole)) {
     throw new Error(`Agent role "${role}" is reserved or retired`);
   }
 }

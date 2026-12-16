@@ -64,9 +64,9 @@ const ALLOWED_TEAM_IMPORTS: readonly AllowedTeamImport[] = [
   { from: 'services/backend/prompts/cli/roles/fromContext.ts', to: 'services/backend/prompts/teams/solo/prompts/fromContext.ts', reason: 'documented exception, not fixed: the base role-guidance table maps the builtin role solo to solo guidance for rooms outside a preset team; removing it changes behaviour for those rooms and needs its own snapshot-backed decision' },
   { from: 'services/backend/prompts/cli/roles/game-asset-designer.ts', to: 'services/backend/prompts/teams/game-asset-designer-evidence.ts', reason: 'shared specialist body uses cross-team game-asset evidence rules' },
   { from: 'services/backend/prompts/cli/roles/game-asset-designer.ts', to: 'services/backend/prompts/teams/game-asset-designer-workflow.ts', reason: 'shared specialist body uses cross-team game-asset workflow rules' },
-  { from: 'services/backend/prompts/cli/roles/verifier.ts', to: 'services/backend/prompts/teams/verifier-handoff-templates.ts', reason: 'shared specialist body uses the cross-team verifier gate vocabulary' },
+  { from: 'services/backend/prompts/cli/roles/reviewer.ts', to: 'services/backend/prompts/teams/reviewer-verification.ts', reason: 'shared specialist body uses the cross-team reviewer verification vocabulary' },
   { from: 'services/backend/prompts/index.ts', to: 'services/backend/prompts/teams/index.ts', reason: 'package barrel re-exports duo team config and guidance' },
-  { from: 'services/backend/prompts/task-delivery/verifier-gate-guidance.ts', to: 'services/backend/prompts/teams/verifier-handoff-templates.ts', reason: 'verifier gate text derives tokens from the shared verdict vocabulary' },
+  { from: 'services/backend/prompts/task-delivery/reviewer-gate-guidance.ts', to: 'services/backend/prompts/teams/reviewer-verification.ts', reason: 'reviewer gate text derives tokens from the shared verdict vocabulary' },
 ];
 
 const pairKey = (from: string, to: string): string => `${from} -> ${to}`;

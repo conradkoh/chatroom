@@ -264,7 +264,7 @@ describe.each(REFACTOR_FIRST_AUDIT_CASES)(
       );
       expect(wholeLineSection(shortReport, '## Escalation items')).toContain('`None observed.`');
 
-      // 3. The entry point: one architecture gate, proof-gated, ahead of the unchanged verifier gate.
+      // 3. The entry point: one architecture gate, proof-gated, ahead of the unchanged reviewer gate.
       const gateLines = guidance
         .split('\n')
         .filter((line) => line.includes('**Architect before backend design changes:**'));

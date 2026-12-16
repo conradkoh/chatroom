@@ -227,7 +227,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       Write ## Risks only when the chatroom-task changed repository code, tests, configuration, or agent prompt text. Treat a changed file, a commit hash, or a pull request as that evidence. An answer, a review, a documentation-only change, or a chatroom document does not qualify. Summarize only the risks the user may not know. Examples are a behavior change beyond the request, an untested path, a manual step, and remaining debt. Do not repeat the outcome paragraph. Do not include an item that needs the user to decide now. State a risk outside an implementation pass in the outcome paragraph.
 
-      Read the delivery report you received for an open decision and a risk. Read these decision sections when present: Key Technical Decisions, Key Tradeoffs, Unresolved Decisions, and Blockers / questions. Read these risk sections when present: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Also read Anomalies and Notes for review when present. Read the verifier's Missing or unmet items and each specialist Escalation item.
+      Read the delivery report you received for an open decision and a risk. Read these decision sections when present: Key Technical Decisions, Key Tradeoffs, Unresolved Decisions, and Blockers / questions. Read these risk sections when present: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Also read Anomalies and Notes for review when present. Read each \`## Missing or unmet\` item from a reviewer verification, and each specialist Escalation item.
 
       Use your own item when no source records one and the item meets the section condition. Skip a source that does not exist. Take only \`[high]\` and \`[medium]\` tech debt. Start each bullet with \`[high]\`, \`[medium]\`, or \`[low]\`. Use \`[high]\` when the item blocks the outcome or needs the user to decide now. Use \`[medium]\` when the item needs attention soon. Use \`[low]\` for a minor note. In the Decisions section, use only \`[high]\`. Order each list from highest to lowest severity. Write a section only when at least one entry meets that section's condition. Omit a section and its heading when it has no entry. Do not write the same item in both sections. Do not write \`None.\` or an empty heading. Write the outcome in the opening paragraph.
       \`\`\`markdown
@@ -635,7 +635,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       Write ## Risks only when the chatroom-task changed repository code, tests, configuration, or agent prompt text. Treat a changed file, a commit hash, or a pull request as that evidence. An answer, a review, a documentation-only change, or a chatroom document does not qualify. Summarize only the risks the user may not know. Examples are a behavior change beyond the request, an untested path, a manual step, and remaining debt. Do not repeat the outcome paragraph. Do not include an item that needs the user to decide now. State a risk outside an implementation pass in the outcome paragraph.
 
-      Read the delivery report you received for an open decision and a risk. Read these decision sections when present: Key Technical Decisions, Key Tradeoffs, Unresolved Decisions, and Blockers / questions. Read these risk sections when present: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Also read Anomalies and Notes for review when present. Read the verifier's Missing or unmet items and each specialist Escalation item.
+      Read the delivery report you received for an open decision and a risk. Read these decision sections when present: Key Technical Decisions, Key Tradeoffs, Unresolved Decisions, and Blockers / questions. Read these risk sections when present: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Also read Anomalies and Notes for review when present. Read each \`## Missing or unmet\` item from a reviewer verification, and each specialist Escalation item.
 
       Use your own item when no source records one and the item meets the section condition. Skip a source that does not exist. Take only \`[high]\` and \`[medium]\` tech debt. Start each bullet with \`[high]\`, \`[medium]\`, or \`[low]\`. Use \`[high]\` when the item blocks the outcome or needs the user to decide now. Use \`[medium]\` when the item needs attention soon. Use \`[low]\` for a minor note. In the Decisions section, use only \`[high]\`. Order each list from highest to lowest severity. Write a section only when at least one entry meets that section's condition. Omit a section and its heading when it has no entry. Do not write the same item in both sections. Do not write \`None.\` or an empty heading. Write the outcome in the opening paragraph.
       \`\`\`markdown
@@ -675,8 +675,8 @@ describe('handoff-templates > concise user replies', () => {
 describe('handoff-templates > pair-addressed rendering invariants', () => {
   const allPairs = [...listHandoffTemplatePairs('duo'), ...listHandoffTemplatePairs('solo')];
 
-  test('all 34 permanent pairs render one callout followed by exactly one pair title line', () => {
-    expect(allPairs).toHaveLength(34);
+  test('all 32 permanent pairs render one callout followed by exactly one pair title line', () => {
+    expect(allPairs).toHaveLength(32);
 
     for (const pair of allPairs) {
       const label = `${pair.teamId}:${pair.fromRole}->${pair.toRole}`;

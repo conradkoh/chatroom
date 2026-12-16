@@ -105,77 +105,77 @@ describe('appendTaskDeliveryHandoffSections — pair templates', () => {
   });
 });
 
-describe('appendTaskDeliveryHandoffSections — verifier gate', () => {
-  const VERIFIER_TARGETS = ['architect', 'verifier', 'builder', 'user'];
+describe('appendTaskDeliveryHandoffSections — reviewer gate', () => {
+  const REVIEWER_TARGETS = ['architect', 'reviewer', 'builder', 'user'];
 
-  function renderWithVerifierTarget(overrides: Partial<TaskDeliveryParams> = {}): string {
+  function renderWithReviewerTarget(overrides: Partial<TaskDeliveryParams> = {}): string {
     return renderHandoffSections({
       role: 'planner',
       isEntryPoint: true,
-      availableHandoffTargets: VERIFIER_TARGETS,
+      availableHandoffTargets: REVIEWER_TARGETS,
       ...overrides,
     });
   }
 
   test.each(['user' as const, 'builder' as const])(
-    'entry-point planner task from %s includes the verifier gate',
+    'entry-point planner task from %s includes the reviewer gate',
     (senderRole) => {
-      const output = renderWithVerifierTarget({
+      const output = renderWithReviewerTarget({
         message: { _id: 'msg-id', senderRole },
       });
 
-      expect(output).toContain('<verifier-gate>');
+      expect(output).toContain('<reviewer-gate>');
       expect(output).toContain('Maximum 2 verification rounds per user message');
     }
   );
 
-  test('entry-point planner task includes the verifier gate', () => {
-    const output = renderWithVerifierTarget({
+  test('entry-point planner task includes the reviewer gate', () => {
+    const output = renderWithReviewerTarget({
       message: { _id: 'user-msg', senderRole: 'user' },
     });
 
-    expect(output).toContain('<verifier-gate>');
-    expect(output).toContain('The verifier is mainly for the coding work.');
+    expect(output).toContain('<reviewer-gate>');
+    expect(output).toContain('## Reviewer Verification Gate');
   });
 
-  test('builder role omits the verifier gate', () => {
-    const output = renderWithVerifierTarget({
+  test('builder role omits the reviewer gate', () => {
+    const output = renderWithReviewerTarget({
       role: 'builder',
       isEntryPoint: false,
       message: { _id: 'planner-msg', senderRole: 'planner' },
     });
 
-    expect(output).not.toContain('<verifier-gate>');
+    expect(output).not.toContain('<reviewer-gate>');
   });
 
-  test('non-entry-point planner omits the verifier gate', () => {
-    const output = renderWithVerifierTarget({
+  test('non-entry-point planner omits the reviewer gate', () => {
+    const output = renderWithReviewerTarget({
       isEntryPoint: false,
       message: { _id: 'builder-msg', senderRole: 'builder' },
     });
 
-    expect(output).not.toContain('<verifier-gate>');
+    expect(output).not.toContain('<reviewer-gate>');
   });
 
-  test('a target list without verifier omits the verifier gate', () => {
-    const output = renderWithVerifierTarget({
+  test('a target list without reviewer omits the reviewer gate', () => {
+    const output = renderWithReviewerTarget({
       availableHandoffTargets: ['architect', 'builder', 'user'],
       message: { _id: 'user-msg', senderRole: 'user' },
     });
 
-    expect(output).not.toContain('<verifier-gate>');
+    expect(output).not.toContain('<reviewer-gate>');
   });
 });
 
-describe('appendTaskDeliveryHandoffSections — solo verifier gate', () => {
+describe('appendTaskDeliveryHandoffSections — solo reviewer gate', () => {
   // Solo has no builder, so the gate must direct the entry point to rework itself.
-  const SOLO_VERIFIER_TARGETS = ['architect', 'verifier', 'uiux-engineer', 'user'];
+  const SOLO_REVIEWER_TARGETS = ['architect', 'reviewer', 'uiux-engineer', 'user'];
 
   function renderSolo(overrides: Partial<TaskDeliveryParams> = {}): string {
     return renderHandoffSections({
       role: 'solo',
       isEntryPoint: true,
-      availableHandoffTargets: SOLO_VERIFIER_TARGETS,
+      availableHandoffTargets: SOLO_REVIEWER_TARGETS,
       ...overrides,
     });
   }
@@ -185,7 +185,7 @@ describe('appendTaskDeliveryHandoffSections — solo verifier gate', () => {
       message: { _id: 'user-msg', senderRole: 'user' },
     });
 
-    expect(output).toContain('<verifier-gate>');
+    expect(output).toContain('<reviewer-gate>');
     expect(output).toContain('do it yourself, then request round 2');
     expect(output).not.toContain('delegate to `builder`');
   });
@@ -195,8 +195,8 @@ describe('appendTaskDeliveryHandoffSections — solo verifier gate', () => {
       message: { _id: 'user-msg', senderRole: 'user' },
     });
 
-    expect(output).toContain('<verifier-gate>');
-    expect(output).toContain('The verifier is mainly for the coding work.');
+    expect(output).toContain('<reviewer-gate>');
+    expect(output).toContain('## Reviewer Verification Gate');
   });
 });
 
@@ -300,11 +300,11 @@ describe('appendTaskDeliveryHandoffSections — pair-addressed next-steps and ha
       role: 'builder',
       isEntryPoint: false,
       message: { _id: 'planner-msg', senderRole: 'planner' },
-      availableHandoffTargets: ['planner', 'verifier'],
+      availableHandoffTargets: ['planner', 'reviewer'],
     });
 
     expect(output).toContain('**planner** — template: `builder` → `planner`');
-    expect(output).toContain('**verifier** — no template (free-form)');
+    expect(output).toContain('**reviewer** — no template (free-form)');
   });
 
   test('custom team emits no <handoff-templates> block and uses the free-form sentence', () => {
@@ -352,15 +352,15 @@ describe('appendTaskDeliveryHandoffSections — trio v2 roles', () => {
     expect(output).toContain('### Handoff template `prime` → `refine`');
   });
 
-  test('the verifier gate names refine in trio v2 and builder in trio', () => {
+  test('the reviewer gate names refine in trio v2 and builder in trio', () => {
     const trioV2 = renderHandoffSections({
       teamId: 'trio-v2',
       role: 'coordinator',
       isEntryPoint: true,
       message: { _id: 'user-msg', senderRole: 'user' },
-      availableHandoffTargets: ['coordinator', 'refine', 'verifier', 'user'],
+      availableHandoffTargets: ['coordinator', 'refine', 'reviewer', 'user'],
     });
-    expect(trioV2).toContain('<verifier-gate>');
+    expect(trioV2).toContain('<reviewer-gate>');
     expect(trioV2).toContain('delegate to `refine`');
 
     const trio = renderHandoffSections({
@@ -368,9 +368,9 @@ describe('appendTaskDeliveryHandoffSections — trio v2 roles', () => {
       role: 'coordinator',
       isEntryPoint: true,
       message: { _id: 'user-msg', senderRole: 'user' },
-      availableHandoffTargets: ['builder', 'verifier', 'user'],
+      availableHandoffTargets: ['builder', 'reviewer', 'user'],
     });
-    expect(trio).toContain('<verifier-gate>');
+    expect(trio).toContain('<reviewer-gate>');
     expect(trio).toContain('delegate to `builder`');
   });
 });

@@ -1,16 +1,16 @@
 /**
- * Entry-point verifier gate — Integration Tests
+ * Entry-point reviewer gate — Integration Tests
  *
- * End-to-end `getTaskDeliveryPrompt` coverage for the verifier gate: an
- * entry-point role is told to obtain a `verifier` review before delivering to
- * the user when the task changes a file, in every conversation mode. A no-file
- * deliverable is reviewed only when the user asks for verification, and the
- * skip is disclosed. The verifier's own return delivery is exempt. Covers both
- * the duo planner (rework delegates to `builder`) and the solo entry point
+ * End-to-end `getTaskDeliveryPrompt` coverage for the reviewer gate: an
+ * entry-point role is told to obtain a `reviewer` verification before delivering
+ * to the user when the task changes a file, in every conversation mode. A
+ * no-file deliverable is verified only when the user asks for verification, and
+ * the skip is disclosed. The reviewer's own return delivery is exempt. Covers
+ * both the duo planner (rework delegates to `builder`) and the solo entry point
  * (rework is done by the entry point itself).
  *
  * The gate is prompt policy only; the inlined `<handoff-templates>` advertise
- * the verifier capability regardless of mode.
+ * the reviewer capability regardless of mode.
  */
 
 import type { SessionId } from 'convex-helpers/server/sessions';
@@ -22,14 +22,14 @@ import type { Id } from '../../convex/_generated/dataModel';
 import { t } from '../../test.setup';
 import { joinParticipant } from '../helpers/integration';
 
-/** Advertise `verifier` as a configured duo capability for this chatroom. */
-async function addVerifierToDuoTeamRoles(chatroomId: Id<'chatroom_rooms'>): Promise<void> {
-  await addTeamRoles(chatroomId, ['planner', 'builder', 'verifier']);
+/** Advertise `reviewer` as a configured duo capability for this chatroom. */
+async function addReviewerToDuoTeamRoles(chatroomId: Id<'chatroom_rooms'>): Promise<void> {
+  await addTeamRoles(chatroomId, ['planner', 'builder', 'reviewer']);
 }
 
-/** Advertise `verifier` as a configured solo capability (no builder) for this chatroom. */
-async function addVerifierToSoloTeamRoles(chatroomId: Id<'chatroom_rooms'>): Promise<void> {
-  await addTeamRoles(chatroomId, ['solo', 'verifier']);
+/** Advertise `reviewer` as a configured solo capability (no builder) for this chatroom. */
+async function addReviewerToSoloTeamRoles(chatroomId: Id<'chatroom_rooms'>): Promise<void> {
+  await addTeamRoles(chatroomId, ['solo', 'reviewer']);
 }
 
 async function addTeamRoles(chatroomId: Id<'chatroom_rooms'>, roles: string[]): Promise<void> {
@@ -89,14 +89,14 @@ async function getDeliveryPrompt(
   return fullCliOutput;
 }
 
-describe('getTaskDeliveryPrompt — duo planner verifier gate', () => {
+describe('getTaskDeliveryPrompt — duo planner reviewer gate', () => {
   test.each([['code' as const]])(
-    'entry-point planner in %s mode is told to obtain a verifier review',
+    'entry-point planner in %s mode is told to obtain a reviewer verification',
     async (conversationMode) => {
       const { sessionId, chatroomId } = await setupPlannerWorkspaceForSession(
-        `verifier-gate-${conversationMode.replace(':', '-')}`
+        `reviewer-gate-${conversationMode.replace(':', '-')}`
       );
-      await addVerifierToDuoTeamRoles(chatroomId);
+      await addReviewerToDuoTeamRoles(chatroomId);
       await joinParticipant(sessionId, chatroomId, 'planner');
 
       const { messageId, taskId } = await createEntryPointTaskFromUserMessage(
@@ -109,16 +109,16 @@ describe('getTaskDeliveryPrompt — duo planner verifier gate', () => {
 
       const output = await getDeliveryPrompt(sessionId, chatroomId, 'planner', taskId, messageId);
 
-      expect(output).toContain('<verifier-gate>');
+      expect(output).toContain('<reviewer-gate>');
       expect(output).toContain('delegate to `builder`, then request round 2');
-      expect(output).toContain('### Handoff template `planner` → `verifier`');
-      expect(output).toContain('--next-role="verifier"');
+      expect(output).toContain('### Handoff template `planner` → `reviewer`');
+      expect(output).toContain('--next-role="reviewer"');
     }
   );
 
-  test('delivery includes the verifier gate and concise user reply', async () => {
-    const { sessionId, chatroomId } = await setupPlannerWorkspaceForSession('verifier-gate-chat');
-    await addVerifierToDuoTeamRoles(chatroomId);
+  test('delivery includes the reviewer gate and concise user reply', async () => {
+    const { sessionId, chatroomId } = await setupPlannerWorkspaceForSession('reviewer-gate-chat');
+    await addReviewerToDuoTeamRoles(chatroomId);
     await joinParticipant(sessionId, chatroomId, 'planner');
 
     const { messageId, taskId } = await createEntryPointTaskFromUserMessage(
@@ -131,17 +131,17 @@ describe('getTaskDeliveryPrompt — duo planner verifier gate', () => {
 
     const output = await getDeliveryPrompt(sessionId, chatroomId, 'planner', taskId, messageId);
 
-    expect(output).toContain('<verifier-gate>');
-    expect(output).toContain('The verifier is mainly for the coding work.');
-    expect(output).toContain('Verifier review: not required (no file changes)');
+    expect(output).toContain('<reviewer-gate>');
+    expect(output).toContain('## Reviewer Verification Gate');
+    expect(output).toContain('Reviewer verification: not required (no file changes)');
     expect(output).toContain('concise response the user should see');
   });
 
-  test('verifier return delivery hands back to planner without the gate', async () => {
-    const { sessionId, chatroomId } = await setupPlannerWorkspaceForSession('verifier-gate-return');
-    await addVerifierToDuoTeamRoles(chatroomId);
+  test('reviewer return delivery hands back to planner without the gate', async () => {
+    const { sessionId, chatroomId } = await setupPlannerWorkspaceForSession('reviewer-gate-return');
+    await addReviewerToDuoTeamRoles(chatroomId);
     await joinParticipant(sessionId, chatroomId, 'planner');
-    await joinParticipant(sessionId, chatroomId, 'verifier');
+    await joinParticipant(sessionId, chatroomId, 'reviewer');
 
     const { taskId } = await createEntryPointTaskFromUserMessage(
       sessionId,
@@ -158,12 +158,12 @@ describe('getTaskDeliveryPrompt — duo planner verifier gate', () => {
       sessionId,
       chatroomId,
       senderRole: 'planner',
-      targetRole: 'verifier',
+      targetRole: 'reviewer',
       content: 'Verify the feature against the logs',
     });
     expect(handoff.success).toBe(true);
-    const verifierTaskId = handoff.newTaskId;
-    if (!verifierTaskId) throw new Error('missing verifier task');
+    const reviewerTaskId = handoff.newTaskId;
+    if (!reviewerTaskId) throw new Error('missing reviewer task');
 
     const handoffMessage = await t.run(async (ctx) => {
       return await ctx.db
@@ -178,25 +178,25 @@ describe('getTaskDeliveryPrompt — duo planner verifier gate', () => {
     const { fullCliOutput } = await t.query(api.messages.getTaskDeliveryPrompt, {
       sessionId,
       chatroomId,
-      role: 'verifier',
-      taskId: verifierTaskId,
+      role: 'reviewer',
+      taskId: reviewerTaskId,
       messageId: handoffMessage._id,
       convexUrl: 'http://127.0.0.1:3210',
     });
 
-    expect(fullCliOutput).toContain('### Handoff template `verifier` → `planner`');
-    expect(fullCliOutput).not.toContain('<verifier-gate>');
+    expect(fullCliOutput).toContain('### Handoff template `reviewer` → `planner`');
+    expect(fullCliOutput).not.toContain('<reviewer-gate>');
   });
 });
 
-describe('getTaskDeliveryPrompt — solo entry-point verifier gate', () => {
+describe('getTaskDeliveryPrompt — solo entry-point reviewer gate', () => {
   test.each([['code' as const]])(
-    'solo entry point in %s mode is told to obtain a verifier review and rework itself',
+    'solo entry point in %s mode is told to obtain a reviewer verification and rework itself',
     async (conversationMode) => {
       const { sessionId, chatroomId } = await setupSoloWorkspaceForSession(
-        `solo-verifier-gate-${conversationMode.replace(':', '-')}`
+        `solo-reviewer-gate-${conversationMode.replace(':', '-')}`
       );
-      await addVerifierToSoloTeamRoles(chatroomId);
+      await addReviewerToSoloTeamRoles(chatroomId);
       await joinParticipant(sessionId, chatroomId, 'solo');
 
       const { messageId, taskId } = await createEntryPointTaskFromUserMessage(
@@ -209,17 +209,17 @@ describe('getTaskDeliveryPrompt — solo entry-point verifier gate', () => {
 
       const output = await getDeliveryPrompt(sessionId, chatroomId, 'solo', taskId, messageId);
 
-      expect(output).toContain('<verifier-gate>');
+      expect(output).toContain('<reviewer-gate>');
       expect(output).toContain('do it yourself, then request round 2');
       expect(output).not.toContain('delegate to `builder`');
-      expect(output).toContain('### Handoff template `solo` → `verifier`');
-      expect(output).toContain('--next-role="verifier"');
+      expect(output).toContain('### Handoff template `solo` → `reviewer`');
+      expect(output).toContain('--next-role="reviewer"');
     }
   );
 
-  test('solo Chat mode also includes the verifier gate', async () => {
-    const { sessionId, chatroomId } = await setupSoloWorkspaceForSession('solo-verifier-gate-chat');
-    await addVerifierToSoloTeamRoles(chatroomId);
+  test('solo Chat mode also includes the reviewer gate', async () => {
+    const { sessionId, chatroomId } = await setupSoloWorkspaceForSession('solo-reviewer-gate-chat');
+    await addReviewerToSoloTeamRoles(chatroomId);
     await joinParticipant(sessionId, chatroomId, 'solo');
 
     const { messageId, taskId } = await createEntryPointTaskFromUserMessage(
@@ -232,7 +232,7 @@ describe('getTaskDeliveryPrompt — solo entry-point verifier gate', () => {
 
     const output = await getDeliveryPrompt(sessionId, chatroomId, 'solo', taskId, messageId);
 
-    expect(output).toContain('<verifier-gate>');
-    expect(output).toContain('The verifier is mainly for the coding work.');
+    expect(output).toContain('<reviewer-gate>');
+    expect(output).toContain('## Reviewer Verification Gate');
   });
 });

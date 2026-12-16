@@ -64,7 +64,20 @@ const REPORT_CONTEXT_BY_SENDER = {
     'If you delegate to a builder, give the builder the exact wording and its acceptance checks.',
   ],
   researcher: ['## Summary', '## Research questions', '## Answers', '## Document ids'],
-  reviewer: ['## Summary', '## Review scope', '## Issues', '## Not reviewed', '## Document ids'],
+  reviewer: [
+    '## Summary',
+    '## Review scope',
+    '## Issues',
+    '## Not reviewed',
+    '## Verdict',
+    '## Objective',
+    '## Requirements',
+    '## Coding standards conformance',
+    '## Evidence',
+    '## Missing or unmet',
+    '## Scope and limits',
+    '## Document ids',
+  ],
   // Specifier reports carry the status line and Plan phases.
   specifier: [
     'delivered | partial | blocked',
@@ -77,14 +90,6 @@ const REPORT_CONTEXT_BY_SENDER = {
     '## Summary',
     '## Screens, Flows, and Layouts',
     '## Requirements (acceptance criteria)',
-    '## Document ids',
-  ],
-  verifier: [
-    '## Verdict',
-    '## Objective',
-    '## Requirements',
-    '## Coding standards conformance',
-    '## Evidence',
     '## Document ids',
   ],
 } as const satisfies Record<string, readonly string[]>;
@@ -159,8 +164,35 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
       requiredBySender: { '*': ['authoritative request', 'research questions'] },
     },
     reviewer: {
-      guidanceAnchors: ['review target and focus'],
-      requiredBySender: { '*': ['review target', 'review focus'] },
+      guidanceAnchors: [
+        '## Request kind',
+        'review target and focus',
+        'verification request',
+        'deliverable type',
+        'evidence pointers',
+        'known gaps',
+        'Publish one `coding-standards-audit` document per verification round',
+        'the session that contains the message',
+        'Name the session id',
+        'outside the latest session',
+      ],
+      requiredBySender: {
+        '*': [
+          '## Request kind',
+          '## Review target',
+          '## Review focus',
+          '## Spec',
+          '## Round',
+          '## Delivery reports',
+          '## Deliverable type',
+          '## User message id',
+          '## Log message ids',
+          '## Requested test runs',
+          '## Claimed outcome',
+          '## Evidence pointers',
+          '## Known gaps',
+        ],
+      },
     },
     specifier: {
       guidanceAnchors: [
@@ -196,31 +228,6 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
       ],
       requiredBySender: { '*': ['authoritative request', 'relevant constraints'] },
     },
-    verifier: {
-      guidanceAnchors: [
-        'verification request',
-        'deliverable type',
-        'evidence pointers',
-        'known gaps',
-        'Publish one `coding-standards-audit` document per verification round',
-        'the session that contains the message',
-        'Name the session id',
-        'outside the latest session',
-      ],
-      requiredBySender: {
-        '*': [
-          '## Round',
-          '## Delivery reports',
-          '## Deliverable type',
-          '## User message id',
-          '## Log message ids',
-          '## Requested test runs',
-          '## Claimed outcome',
-          '## Evidence pointers',
-          '## Known gaps',
-        ],
-      },
-    },
     coordinator: {
       guidanceAnchors: ['document read', '## Documents'],
       requiredBySender: {
@@ -234,7 +241,6 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
         specifier: REPORT_CONTEXT_BY_SENDER.specifier,
         triage: REPORT_CONTEXT_BY_SENDER.triage,
         'uiux-engineer': REPORT_CONTEXT_BY_SENDER['uiux-engineer'],
-        verifier: REPORT_CONTEXT_BY_SENDER.verifier,
       },
     },
     planner: {
@@ -249,7 +255,6 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
         reviewer: REPORT_CONTEXT_BY_SENDER.reviewer,
         triage: REPORT_CONTEXT_BY_SENDER.triage,
         'uiux-engineer': REPORT_CONTEXT_BY_SENDER['uiux-engineer'],
-        verifier: REPORT_CONTEXT_BY_SENDER.verifier,
       },
     },
     solo: {
@@ -260,7 +265,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
         'prompt-engineer': REPORT_CONTEXT_BY_SENDER['prompt-engineer'],
         triage: REPORT_CONTEXT_BY_SENDER.triage,
         'uiux-engineer': REPORT_CONTEXT_BY_SENDER['uiux-engineer'],
-        verifier: REPORT_CONTEXT_BY_SENDER.verifier,
+        reviewer: REPORT_CONTEXT_BY_SENDER.reviewer,
       },
     },
     prime: {

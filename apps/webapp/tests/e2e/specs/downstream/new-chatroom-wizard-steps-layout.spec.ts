@@ -202,6 +202,13 @@ test.describe('New chatroom wizard steps layout', { tag: [TAG_DOWNSTREAM] }, () 
       await expect(optionalHints.first()).toHaveText(
         'Optional role: choose a harness and model to start it.'
       );
+
+      // The default team is Trio v2: eleven cards with reviewer, and no verifier card.
+      const cardRoles = page.getByText(
+        /^(coordinator|prime|refine|product-manager|architect|prompt-engineer|researcher|triage|reviewer|uiux-engineer|game-asset-designer)$/
+      );
+      await expect(cardRoles).toHaveCount(11);
+      await expect(page.getByText('verifier', { exact: true })).toHaveCount(0);
     });
 
     test(`workspace step keeps the footer pinned when creating fails at ${label}`, async ({

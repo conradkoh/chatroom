@@ -1413,8 +1413,8 @@ describe('agent favourite start — public API', () => {
 
   test('an oversize room returns the typed pair-budget error with zero writes', async () => {
     const seeded = await seedTrio('fav-pair-budget');
-    // Trio has 12 static roles, so 11 workspaces is 132 pairs.
-    for (let i = 1; i < 11; i++) {
+    // Trio has 11 static roles, so 12 workspaces is 132 pairs.
+    for (let i = 1; i < 12; i++) {
       await t.run((ctx) =>
         registerWorkspaceUseCase(ctx, {
           chatroomId: seeded.chatroomId,

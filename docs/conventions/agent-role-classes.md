@@ -27,7 +27,7 @@ field and no runtime gate: the constraint is audited, not enforced at write time
 | `coordination` | `specifier`, `planner`                                                                        | `forbidden` | `note`                                     |
 | `planning`     | `architect`, `product-manager`, `uiux-engineer`                                               | `forbidden` | `prd`, `design`, `ux-design`, `note`       |
 | `exploration`  | `researcher`, `triage`                                                                        | `forbidden` | `research`, `note`                         |
-| `review`       | `reviewer`, `verifier`                                                                        | `forbidden` | `review`, `coding-standards-audit`, `note` |
+| `review`       | `reviewer`                                                                                    | `forbidden` | `review`, `coding-standards-audit`, `note` |
 | `work`         | `builder`, `coordinator`, `game-asset-designer`, `prime`, `prompt-engineer`, `refine`, `solo` | `allowed`   | `design`, `note`                           |
 
 <!-- role-classes:end -->
@@ -79,8 +79,8 @@ Class and document kind are separate axes. `DOCUMENT_AUTHORS` in
 `services/backend/src/domain/entities/document.ts` remains the authority for who publishes which kind.
 The class policy lists the kinds a class _may_ publish, and C4 proves every actual author is inside
 its class ceiling. `prompt-engineer` (`work`, publishes `design`) is why the two tables are not a
-bijection. The audit is listed for `review` because `verifier` publishes it; `reviewer` shares the
-class and publishes only `review`.
+bijection. The audit is listed for `review` because `reviewer` publishes it. `reviewer` is the
+only role in the class, and it publishes `review` and `coding-standards-audit`.
 
 ## The builder CI rule
 

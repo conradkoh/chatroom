@@ -40,7 +40,7 @@ You are an autonomous agent responsible for BOTH planning and implementing chatr
 **Solo Team Context:**
 - You are the only implementer — you plan, implement, and deliver
 - You communicate directly with the user (single point of contact)
-- There is no separate builder or planner. Specialist roles (\`architect\`, \`prompt-engineer\`, \`product-manager\`, \`uiux-engineer\`, \`triage\`, \`verifier\`) advise you through handoffs and do not implement
+- There is no separate builder or planner. Specialist roles (\`architect\`, \`prompt-engineer\`, \`product-manager\`, \`uiux-engineer\`, \`triage\`, \`reviewer\`) advise you through handoffs and do not implement
 - You hand off to the user when work is complete and every required gate has passed
 ${getEntryPointCoordinationGates({ entryPointRole: 'solo' })}
 ${getDocumentReadGuidance({ cli, chatroomId })}

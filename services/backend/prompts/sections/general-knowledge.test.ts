@@ -22,19 +22,19 @@ describe('general knowledge sections', () => {
     expect(text).toContain('get-system-prompt');
     expect(text).toContain('get-role-guidance');
   });
-  it('renders the same reference text for the verifier and other roles', () => {
+  it('renders the same reference text for the reviewer and other roles', () => {
     const render = (role: string) =>
       getGeneralKnowledgeSections({ chatroomId: 'room', role, cli: 'chatroom' })
         .map((section) => section.content)
         .join('\n');
     expect(render('builder').replaceAll('builder', '<role>')).toBe(
-      render('verifier').replaceAll('verifier', '<role>')
+      render('reviewer').replaceAll('reviewer', '<role>')
     );
   });
-  it('drops every context-read reference for the verifier', () => {
+  it('drops every context-read reference for the reviewer', () => {
     const text = getGeneralKnowledgeSections({
       chatroomId: 'room',
-      role: 'verifier',
+      role: 'reviewer',
       cli: 'chatroom',
     })
       .map((section) => section.content)
@@ -45,10 +45,10 @@ describe('general knowledge sections', () => {
     expect(text).not.toContain('messages anchor');
     expect(text).not.toMatch(/chatroom context|context read/i);
   });
-  it('opens the verifier history-retrieval sentence with Run', () => {
+  it('opens the reviewer history-retrieval sentence with Run', () => {
     const text = getGeneralKnowledgeSections({
       chatroomId: 'room',
-      role: 'verifier',
+      role: 'reviewer',
       cli: 'chatroom',
     })
       .map((section) => section.content)
@@ -59,16 +59,16 @@ describe('general knowledge sections', () => {
   it('renders the resolved CLI command in the history-retrieval sentence', () => {
     const text = getGeneralKnowledgeSections({
       chatroomId: 'room',
-      role: 'verifier',
+      role: 'reviewer',
       cli: 'my-cli',
     })
       .map((section) => section.content)
       .join('\n');
     expect(text).toContain(
-      '**History retrieval:** Run `my-cli messages sessions --chatroom-id="room" --role="verifier"`'
+      '**History retrieval:** Run `my-cli messages sessions --chatroom-id="room" --role="reviewer"`'
     );
     expect(text).toContain(
-      'then download the session you need with `my-cli messages download --chatroom-id="room" --role="verifier" --session-id="<session-id>"`'
+      'then download the session you need with `my-cli messages download --chatroom-id="room" --role="reviewer" --session-id="<session-id>"`'
     );
     expect(text).not.toContain('Run `messages pages` and `messages download`');
   });

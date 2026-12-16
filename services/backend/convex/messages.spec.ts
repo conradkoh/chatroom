@@ -2528,10 +2528,10 @@ describe('trio-v2 handoff graph and session policy', () => {
     expect(target?.startInNewSession).toBe(true);
   });
 
-  test('coordinator→verifier inherits the source session policy', async () => {
-    const { sessionId } = await createTestSession('trio-v2-policy-coordinator-verifier');
+  test('coordinator→reviewer inherits the source session policy', async () => {
+    const { sessionId } = await createTestSession('trio-v2-policy-coordinator-reviewer');
     const chatroomId = await createTrioV2Chatroom(sessionId);
-    await joinParticipants(sessionId, chatroomId, ['verifier']);
+    await joinParticipants(sessionId, chatroomId, ['reviewer']);
 
     await seedV2Task(chatroomId, {
       assignedTo: 'coordinator',
@@ -2539,7 +2539,7 @@ describe('trio-v2 handoff graph and session policy', () => {
       queuePosition: 0,
       sessionPolicy: 'continue',
     });
-    const continued = await handoff(sessionId, chatroomId, 'coordinator', 'verifier');
+    const continued = await handoff(sessionId, chatroomId, 'coordinator', 'reviewer');
     expect(continued.success).toBe(true);
     const continuedTask = await t.run(async (ctx) => ctx.db.get(continued.newTaskId!));
     expect(continuedTask?.taskEnvelope?.sessionPolicy).toBe('continue');
@@ -2550,7 +2550,7 @@ describe('trio-v2 handoff graph and session policy', () => {
       queuePosition: 1,
       sessionPolicy: 'new',
     });
-    const fresh = await handoff(sessionId, chatroomId, 'coordinator', 'verifier');
+    const fresh = await handoff(sessionId, chatroomId, 'coordinator', 'reviewer');
     expect(fresh.success).toBe(true);
     const freshTask = await t.run(async (ctx) => ctx.db.get(fresh.newTaskId!));
     expect(freshTask?.taskEnvelope?.sessionPolicy).toBe('new');
@@ -2558,7 +2558,7 @@ describe('trio-v2 handoff graph and session policy', () => {
 
   test.each([
     ['trio-v2-graph-refine-prime', 'refine', 'prime', 'coordinator'],
-    ['trio-v2-graph-prime-verifier', 'prime', 'verifier', 'refine'],
+    ['trio-v2-graph-prime-reviewer', 'prime', 'reviewer', 'refine'],
   ])('%s rejects the target before any write', async (label, sender, target, suggested) => {
     const { sessionId } = await createTestSession(label);
     const chatroomId = await createTrioV2Chatroom(sessionId);

@@ -13,7 +13,6 @@ import { trioV2ResearcherHandoffContract } from './researcher';
 import { trioV2ReviewerHandoffContract } from './reviewer';
 import { trioV2TriageHandoffContract } from './triage';
 import { trioV2UiuxEngineerHandoffContract } from './uiux-engineer';
-import { trioV2VerifierHandoffContract } from './verifier';
 import {
   validateBuiltinTeamRoleHandoffContracts,
   type BuiltinTeamHandoffCatalog,
@@ -32,7 +31,6 @@ export const TRIO_V2_ROLE_HANDOFF_CATALOG = {
   'uiux-engineer': trioV2UiuxEngineerHandoffContract,
   'game-asset-designer': trioV2GameAssetDesignerHandoffContract,
   triage: trioV2TriageHandoffContract,
-  verifier: trioV2VerifierHandoffContract,
 } satisfies BuiltinTeamHandoffCatalog<'trio-v2'>;
 
 export const TRIO_V2_ROLE_HANDOFF_CONTRACTS: readonly RoleHandoffContract[] = Object.values(

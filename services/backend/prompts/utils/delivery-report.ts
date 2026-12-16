@@ -2,7 +2,7 @@
  * Shared delivery-report vocabulary.
  *
  * One heading, one H1 prefix, and one relay instruction. The specifier short
- * body and the verifier request import the relay block, so the wording cannot
+ * body and the reviewer verification request import the relay block, so the wording cannot
  * drift.
  */
 

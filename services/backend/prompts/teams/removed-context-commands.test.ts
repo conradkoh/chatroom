@@ -63,7 +63,7 @@ const ENTRY_POINTS = (['duo', 'solo', 'trio'] as const).map((teamId) => ({
 /**
  * Renders the entry-point surfaces a user task reaches: the CLI and native
  * task-started prompts, the native task delivery, and the task-delivery core
- * block and verifier-gate area for every delivery path.
+ * block and reviewer-gate area for every delivery path.
  */
 function renderEntryPointSurfaces(entry: (typeof ENTRY_POINTS)[number]): Record<string, string> {
   const { teamId, teamRoles, role } = entry;

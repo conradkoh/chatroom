@@ -53,7 +53,7 @@ describe('getDocumentPublishGuidance', () => {
   test('a caller can replace the unconditional publish sentence', () => {
     const text = getDocumentPublishGuidance({
       cli: 'chatroom',
-      role: 'verifier',
+      role: 'reviewer',
       kind: 'coding-standards-audit',
       publishCondition: 'Publish it only when the request names the `code` deliverable type.',
     });

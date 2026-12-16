@@ -151,7 +151,7 @@ describe('getHandoffTemplate — role-owned catalog compatibility', () => {
 });
 
 describe('listHandoffTemplatePairs', () => {
-  test('lists the 21 duo pairs in contract order', () => {
+  test('lists the 19 duo pairs in contract order', () => {
     expect(listHandoffTemplatePairs('duo')).toEqual([
       { teamId: 'duo', fromRole: 'planner', toRole: 'user' },
       { teamId: 'duo', fromRole: 'planner', toRole: 'builder' },
@@ -163,7 +163,6 @@ describe('listHandoffTemplatePairs', () => {
       { teamId: 'duo', fromRole: 'planner', toRole: 'researcher' },
       { teamId: 'duo', fromRole: 'planner', toRole: 'reviewer' },
       { teamId: 'duo', fromRole: 'planner', toRole: 'game-asset-designer' },
-      { teamId: 'duo', fromRole: 'planner', toRole: 'verifier' },
       { teamId: 'duo', fromRole: 'builder', toRole: 'planner' },
       { teamId: 'duo', fromRole: 'architect', toRole: 'planner' },
       { teamId: 'duo', fromRole: 'prompt-engineer', toRole: 'planner' },
@@ -173,7 +172,6 @@ describe('listHandoffTemplatePairs', () => {
       { teamId: 'duo', fromRole: 'uiux-engineer', toRole: 'planner' },
       { teamId: 'duo', fromRole: 'game-asset-designer', toRole: 'planner' },
       { teamId: 'duo', fromRole: 'triage', toRole: 'planner' },
-      { teamId: 'duo', fromRole: 'verifier', toRole: 'planner' },
     ]);
   });
 
@@ -185,13 +183,13 @@ describe('listHandoffTemplatePairs', () => {
       { teamId: 'solo', fromRole: 'solo', toRole: 'product-manager' },
       { teamId: 'solo', fromRole: 'solo', toRole: 'uiux-engineer' },
       { teamId: 'solo', fromRole: 'solo', toRole: 'triage' },
-      { teamId: 'solo', fromRole: 'solo', toRole: 'verifier' },
+      { teamId: 'solo', fromRole: 'solo', toRole: 'reviewer' },
       { teamId: 'solo', fromRole: 'architect', toRole: 'solo' },
       { teamId: 'solo', fromRole: 'prompt-engineer', toRole: 'solo' },
       { teamId: 'solo', fromRole: 'product-manager', toRole: 'solo' },
       { teamId: 'solo', fromRole: 'uiux-engineer', toRole: 'solo' },
       { teamId: 'solo', fromRole: 'triage', toRole: 'solo' },
-      { teamId: 'solo', fromRole: 'verifier', toRole: 'solo' },
+      { teamId: 'solo', fromRole: 'reviewer', toRole: 'solo' },
     ]);
   });
 
@@ -217,8 +215,8 @@ describe('renderHandoffTemplate — callout and pair-title invariants', () => {
     ...listHandoffTemplatePairs('solo'),
   ] as const;
 
-  test('covers every permanent pair (21 duo + 13 solo)', () => {
-    expect(ALL_PAIRS).toHaveLength(34);
+  test('covers every permanent pair (19 duo + 13 solo)', () => {
+    expect(ALL_PAIRS).toHaveLength(32);
   });
 
   for (const pair of ALL_PAIRS) {
@@ -248,7 +246,7 @@ describe('renderHandoffTemplate — callout and pair-title invariants', () => {
       for (const match of matches) {
         const [, from, to] = match;
         // A template only ever instructs one of its two roles to send. Reports
-        // additionally embed a sender-scoped command to a later target (verifier).
+        // additionally embed a sender-scoped command to a later target (reviewer).
         expect([pair.fromRole, pair.toRole], `${label} command ${from} → ${to}`).toContain(from);
         if (to === pair.toRole) {
           expect(from, `${label} addressed send command ${from} → ${to}`).toBe(pair.fromRole);
@@ -637,11 +635,10 @@ describe('trio-v2 handoff graph', () => {
       'researcher',
       'reviewer',
       'game-asset-designer',
-      'verifier',
     ]);
     expect(getEnforcedHandoffTargets('trio-v2', 'prime')).toEqual(['refine', 'coordinator']);
     expect(getEnforcedHandoffTargets('trio-v2', 'refine')).toEqual(['coordinator']);
-    expect(getEnforcedHandoffTargets('trio-v2', 'verifier')).toEqual(['coordinator']);
+    expect(getEnforcedHandoffTargets('trio-v2', 'reviewer')).toEqual(['coordinator']);
   });
 
   test('keeps the free-form return out of template rendering but not out of routing', () => {

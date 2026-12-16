@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { getTeamStructure } from '@workspace/shared/domain/team-presets';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -403,6 +404,29 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
       "No models are available on dev-mac. Refresh the machine's capabilities."
     );
     expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('renders the solo preset cards in team order with reviewer last', async () => {
+    favoriteRoles.current = [];
+    renderSetupStep({ teamRoles: getTeamStructure({ teamId: 'solo' }).roles.map((r) => r.role) });
+
+    await waitFor(() => expect(screen.getByText('reviewer')).toBeTruthy());
+    expect(
+      screen
+        .getAllByText(
+          /^(solo|product-manager|architect|prompt-engineer|triage|uiux-engineer|reviewer)$/
+        )
+        .map((element) => element.textContent)
+    ).toEqual([
+      'solo',
+      'product-manager',
+      'architect',
+      'prompt-engineer',
+      'triage',
+      'uiux-engineer',
+      'reviewer',
+    ]);
+    expect(screen.getAllByTestId('optional-role-hint')).toHaveLength(6);
   });
 
   it('marks only the ephemeral card as opt-in', async () => {

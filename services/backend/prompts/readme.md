@@ -42,7 +42,7 @@ Every prompt file in the families below belongs to one of three text classes.
 
 The prompt files directly under `teams/` belong to no preset team. They are parameterised shared rendering, not team-owned text.
 
-- `*-handoff-templates.ts` — the shared specialist handoff bodies. Each renders from the handoff query or its caller's options. `verifier-handoff-templates.ts` also holds the verdict vocabulary.
+- `*-handoff-templates.ts` — the shared specialist handoff bodies. Each renders from the handoff query or its caller's options. `reviewer-verification.ts` also holds the verdict vocabulary.
 - `entry-point-coordination-gates.ts` — the entry-point gates, rendered from the `entryPointRole` and `implementationRole` a preset passes.
 - `game-asset-designer-evidence.ts` and `game-asset-designer-workflow.ts` — the fixed game asset rules, workflow steps, and evidence labels that the role guidance and the templates share.
 - `plan-authoring-guidance.ts` — the optional plan request and plan-authoring text, rendered from its options.

@@ -92,7 +92,7 @@ describe('trio handoff template snapshots', () => {
       '## Blockers / questions',
       'messages anchor',
       'messages download',
-      '**Proof of verification (verifier review):**',
+      '**Proof of verification (reviewer review):**',
       '## Backlog Pending User Review Confirmation',
       'I confirm that I read the current chatroom task context',
       '## Slice delivered',
@@ -188,7 +188,7 @@ describe('trio handoff template snapshots', () => {
     expect(body).toContain('chatroom messages sessions');
     expect(body).toContain('## Rework findings (prior delivery)');
     expect(body).toContain(
-      'message id of the specifier, reviewer, or verifier report and the blocking findings to fix (paste each with file and line where known); or `None.`'
+      'message id of the specifier or reviewer report and the blocking findings to fix (paste each with file and line where known); or `None.`'
     );
     expect(body.indexOf('## Scope')).toBeLessThan(
       body.indexOf('## Rework findings (prior delivery)')

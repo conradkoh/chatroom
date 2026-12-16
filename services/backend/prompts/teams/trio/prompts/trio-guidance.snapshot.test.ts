@@ -67,7 +67,7 @@ describe('trio role guidance', () => {
       '**Handoff budget to `specifier` — one implementation handoff per user task.**'
     );
     expect(guidance).toContain(
-      'Two handoffs are outside the budget. One is a rework package sent because the `reviewer` or `verifier` found the delivered work incomplete. The other is a re-scoped package after the specifier handed back `blocked` or `partial`.'
+      'Two handoffs are outside the budget. One is a rework package sent because the `reviewer` found the delivered work incomplete. The other is a re-scoped package after the specifier handed back `blocked` or `partial`.'
     );
     expect(guidance).toContain(
       'The budget also allows successive dependent packages when an accepted Refactor-first recommendation requires them. It also allows them when a larger task is divided by decisions from `architect`, `product-manager`, or `uiux-engineer`.'
@@ -101,7 +101,7 @@ describe('trio role guidance', () => {
     expect(guidance).not.toContain('**No plan by default.**');
     expect(guidance).toContain('Plan: required');
     expect(guidance).toContain(
-      'Use no optional specialist: no `product-manager`, `architect`, `researcher`, `prompt-engineer`, `uiux-engineer`, `triage`, `game-asset-designer`, or `reviewer`.'
+      'Use no optional specialist: no `product-manager`, `architect`, `researcher`, `prompt-engineer`, `uiux-engineer`, `triage`, or `game-asset-designer`.'
     );
     expect(guidance).not.toContain('Use no ephemeral specialist');
     expect(guidance).toContain(
@@ -194,7 +194,7 @@ describe('trio role guidance', () => {
 
 /**
  * Workflow diagram in the coordinator guidance. Each subgraph is sliced out of
- * the rendered prompt, so a direct flow that gained a verifier node fails here.
+ * the rendered prompt, so a direct flow that gained a reviewer verification node fails here.
  */
 function workflowSubgraph(guidance: string, label: 'Direct' | 'Minor' | 'Extended'): string {
   const match = new RegExp(`subgraph ${label}\\b([\\s\\S]*?)\\n\\s*end`).exec(guidance);
@@ -209,14 +209,14 @@ describe('trio coordinator workflow diagram', () => {
     expect(guidance).toContain('subgraph Direct');
     expect(guidance).toContain('subgraph Minor');
     expect(guidance).toContain('subgraph Extended');
-    expect(guidance).toContain('Coordinator requests the verifier review');
-    expect(guidance).toContain('Verifier checks the delivered work');
+    expect(guidance).toContain('Coordinator requests the reviewer verification');
+    expect(guidance).toContain('Reviewer verifies the delivered work');
   });
 
-  test('the direct flow answers without a verifier', () => {
+  test('the direct flow answers without a reviewer verification', () => {
     const direct = workflowSubgraph(guidance, 'Direct');
 
-    expect(direct).not.toMatch(/verifier/i);
+    expect(direct).not.toMatch(/verifier|reviewer/i);
     expect(direct).toContain('Coordinator answers from the conversation');
   });
 
@@ -225,11 +225,11 @@ describe('trio coordinator workflow diagram', () => {
 
     expect(minor.match(/Specifier writes one brief/g)).toHaveLength(1);
     expect(minor.match(/Builder implements once/g)).toHaveLength(1);
-    expect(minor.match(/[Vv]erifier/g)).toHaveLength(1);
-    expect(minor.indexOf('Coordinator requests the verifier review')).toBeGreaterThan(
+    expect(minor.match(/[Rr]eviewer/g)).toHaveLength(1);
+    expect(minor.indexOf('Coordinator requests the reviewer verification')).toBeGreaterThan(
       minor.indexOf('Builder implements once')
     );
-    expect(minor.indexOf('Coordinator requests the verifier review')).toBeLessThan(
+    expect(minor.indexOf('Coordinator requests the reviewer verification')).toBeLessThan(
       minor.indexOf('U4([User])')
     );
   });
@@ -249,10 +249,10 @@ describe('trio coordinator workflow diagram', () => {
       expect(extended).toContain(role);
     }
     expect(extended).toMatch(/reviewer/i);
-    expect(extended.indexOf('Verifier checks the delivered work')).toBeGreaterThan(
+    expect(extended.indexOf('Reviewer verifies the delivered work')).toBeGreaterThan(
       extended.indexOf('Reviewer checks the change')
     );
-    expect(extended.indexOf('Verifier checks the delivered work')).toBeLessThan(
+    expect(extended.indexOf('Reviewer verifies the delivered work')).toBeLessThan(
       extended.indexOf('U6([User])')
     );
   });
@@ -275,7 +275,7 @@ describe('trio rework handoff context', () => {
         '**Handoff budget to `specifier` — one implementation handoff per user task.**'
       );
       expect(coordinator).toContain(
-        'Two handoffs are outside the budget. One is a rework package sent because the `reviewer` or `verifier` found the delivered work incomplete'
+        'Two handoffs are outside the budget. One is a rework package sent because the `reviewer` found the delivered work incomplete'
       );
       expect(specifier).toContain(
         'Every handoff from `coordinator` starts you in a fresh session, including rework'

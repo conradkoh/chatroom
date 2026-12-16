@@ -12,7 +12,6 @@ import { getResearcherGuidance } from './researcher';
 import { getReviewerGuidance } from './reviewer';
 import { getTriageGuidance } from './triage';
 import { getUiuxEngineerGuidance } from './uiux-engineer';
-import { getVerifierGuidance } from './verifier';
 import { getSoloGuidanceFromContext } from '../../teams/solo/prompts/fromContext';
 import type { BuilderGuidanceParams, PlannerGuidanceParams } from '../../types/cli';
 import type { SelectorContext } from '../../types/sections';
@@ -117,12 +116,6 @@ const BASE_ROLE_GUIDANCE_BY_ROLE: Record<string, ((ctx: SelectorContext) => stri
     }),
   triage: (ctx) =>
     getTriageGuidance({
-      nativeIntegration: ctx.nativeIntegration,
-      recipientRole: resolveSpecialistRecipientRole(ctx),
-      cli: SPECIALIST_EXAMPLE_CLI,
-    }),
-  verifier: (ctx) =>
-    getVerifierGuidance({
       nativeIntegration: ctx.nativeIntegration,
       recipientRole: resolveSpecialistRecipientRole(ctx),
       cli: SPECIALIST_EXAMPLE_CLI,

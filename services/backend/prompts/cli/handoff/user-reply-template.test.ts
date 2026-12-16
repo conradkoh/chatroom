@@ -50,8 +50,8 @@ function renderPair(teamId: string, fromRole: string, toRole: string): string {
   return output;
 }
 
-const verifierReply = () =>
-  getUserReplyTemplate({ fromRole: 'verifier', toRole: 'user', role: 'verifier' });
+const reviewerReply = () =>
+  getUserReplyTemplate({ fromRole: 'reviewer', toRole: 'user', role: 'reviewer' });
 
 describe('user reply template', () => {
   test('heading constants are the optional section headings', () => {
@@ -75,8 +75,8 @@ describe('user reply template', () => {
     }
   );
 
-  test('the verifier reply carries the same format contract', () => {
-    const reply = verifierReply();
+  test('the reviewer reply carries the same format contract', () => {
+    const reply = reviewerReply();
     expect(reply).toContain(USER_REPLY_DECISIONS_HEADING);
     expect(reply).toContain(USER_REPLY_RISKS_HEADING);
     expect(reply).toContain(BULLET_RULE);
@@ -114,7 +114,7 @@ describe('user reply template', () => {
   test('every user reply states when each section renders', () => {
     const replies = [
       ...replyPairs.map(([teamId, fromRole]) => renderPair(teamId, fromRole, 'user')),
-      verifierReply(),
+      reviewerReply(),
     ];
     for (const reply of replies) {
       expect(reply).toContain(DECISIONS_GATE);
@@ -150,7 +150,7 @@ describe('user reply template', () => {
       expect(reply).not.toContain('the specifier report');
       expect(reply).not.toContain('the builder report');
     }
-    expect(verifierReply()).toContain(SHARED_SOURCE_RULE);
+    expect(reviewerReply()).toContain(SHARED_SOURCE_RULE);
   });
 
   test('the refine return supplies the evidence the trio-v2 Risks gate names', () => {

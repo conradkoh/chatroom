@@ -38,7 +38,7 @@ interface TeamColourCase {
 const TEAM_COLOUR_CASES: TeamColourCase[] = [
   { teamStructureId: 'trio@1', entryRole: 'coordinator', peerRole: 'specifier' },
   { teamStructureId: 'duo@1', entryRole: 'planner', peerRole: 'builder' },
-  { teamStructureId: 'solo@1', entryRole: 'solo', peerRole: 'verifier' },
+  { teamStructureId: 'solo@1', entryRole: 'solo', peerRole: 'reviewer' },
 ];
 
 /** A seeded room may already be past setup; dismiss the dialog only when it appears. */

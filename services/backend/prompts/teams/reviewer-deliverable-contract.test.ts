@@ -1,25 +1,28 @@
 import { describe, expect, test } from 'vitest';
 
-import { VERIFIER_DELIVERABLE_TYPES, VERIFIER_REQUEST_RULE } from './verifier-handoff-templates';
+import {
+  REVIEWER_DELIVERABLE_TYPES,
+  REVIEWER_VERIFICATION_REQUEST_RULE,
+} from './reviewer-verification';
 import {
   listHandoffTemplatePairs,
   renderHandoffTemplate,
   type HandoffTemplatePair,
 } from '../cli/handoff-templates';
-import { getVerifierGuidance } from '../cli/roles/verifier';
-import { appendVerifierGateGuidance } from '../task-delivery/verifier-gate-guidance';
+import { getReviewerGuidance } from '../cli/roles/reviewer';
+import { appendReviewerGateGuidance } from '../task-delivery/reviewer-gate-guidance';
 
-/** Every entry-point → verifier request across duo, solo and trio. */
+/** Every entry-point → reviewer request across duo, solo and trio. */
 const requestPairs = (['duo', 'solo', 'trio'] as const).flatMap((teamId) =>
   listHandoffTemplatePairs(teamId).filter(
-    (pair) => pair.toRole === 'verifier' && pair.fromRole !== 'verifier'
+    (pair) => pair.toRole === 'reviewer' && pair.fromRole !== 'reviewer'
   )
 );
 
-/** Every verifier → entry-point verdict across duo, solo and trio. */
+/** Every reviewer → entry-point verdict across duo, solo and trio. */
 const verdictPairs = (['duo', 'solo', 'trio'] as const).flatMap((teamId) =>
   listHandoffTemplatePairs(teamId).filter(
-    (pair) => pair.fromRole === 'verifier' && pair.toRole !== 'verifier'
+    (pair) => pair.fromRole === 'reviewer' && pair.toRole !== 'reviewer'
   )
 );
 
@@ -31,7 +34,7 @@ function renderPair(pair: HandoffTemplatePair): string {
   return rendered;
 }
 
-describe('verifier request deliverable contract', () => {
+describe('reviewer request deliverable contract', () => {
   test('accepts delivery report evidence twice in the code evidence line', () => {
     const evidence = renderPair(requestPairs.find((pair) => pair.teamId === 'trio')!);
     const phrase = 'quoted in a message or under `## Delivery reports`';
@@ -45,7 +48,7 @@ describe('verifier request deliverable contract', () => {
   });
 
   test.each(requestPairs)(
-    '$teamId $fromRole → verifier names the deliverable type before User message id',
+    '$teamId $fromRole → reviewer names the deliverable type before User message id',
     (pair) => {
       const request = renderPair(pair);
       const typeSection = request.indexOf('\n## Deliverable type\n');
@@ -56,12 +59,12 @@ describe('verifier request deliverable contract', () => {
   );
 
   test.each(requestPairs)(
-    '$teamId $fromRole → verifier lists the evidence for every deliverable type before the body',
+    '$teamId $fromRole → reviewer lists the evidence for every deliverable type before the body',
     (pair) => {
       const request = renderPair(pair);
       const bodyStart = request.indexOf('\n## Round\n');
 
-      for (const type of VERIFIER_DELIVERABLE_TYPES) {
+      for (const type of REVIEWER_DELIVERABLE_TYPES) {
         const bullet = request.indexOf(`- \`${type}\`: `);
         expect(bullet).toBeGreaterThan(-1);
         expect(bullet).toBeLessThan(bodyStart);
@@ -70,7 +73,7 @@ describe('verifier request deliverable contract', () => {
   );
 
   test.each(requestPairs)(
-    '$teamId $fromRole → verifier states the record-before-request and pending-after-verdict rule',
+    '$teamId $fromRole → reviewer states the record-before-request and pending-after-verdict rule',
     (pair) => {
       const request = renderPair(pair);
       const bodyStart = request.indexOf('\n## Round\n');
@@ -86,7 +89,7 @@ describe('verifier request deliverable contract', () => {
   );
 
   test.each(requestPairs)(
-    '$teamId $fromRole → verifier Known gaps names pending-after-verdict steps',
+    '$teamId $fromRole → reviewer Known gaps names pending-after-verdict steps',
     (pair) => {
       expect(renderPair(pair)).toContain(
         '## Known gaps\n<anything incomplete, including each `pending after verdict: <step>` line, or exactly `None.`>'
@@ -96,26 +99,26 @@ describe('verifier request deliverable contract', () => {
 
   test('the gate and every request template render the same request rule', () => {
     const lines: string[] = [];
-    appendVerifierGateGuidance(lines, { reworkRole: 'builder', cli: 'chatroom' });
+    appendReviewerGateGuidance(lines, { reworkRole: 'builder', cli: 'chatroom' });
     const gate = lines.join('\n');
 
     for (const rendered of [gate, ...requestPairs.map(renderPair)]) {
-      expect(rendered.split(VERIFIER_REQUEST_RULE)).toHaveLength(2);
+      expect(rendered.split(REVIEWER_VERIFICATION_REQUEST_RULE)).toHaveLength(2);
     }
   });
 
   test.each(requestPairs)(
-    '$teamId $fromRole → verifier request states the shared request rule',
+    '$teamId $fromRole → reviewer request states the shared request rule',
     (pair) => {
       const request = renderPair(pair);
 
-      expect(request).toContain(VERIFIER_REQUEST_RULE);
+      expect(request).toContain(REVIEWER_VERIFICATION_REQUEST_RULE);
       expect(request).not.toContain('whenever the task produced a deliverable');
     }
   );
 
   test.each(verdictPairs)(
-    '$teamId $fromRole → verifier verdict reads user expectations by deliverable type',
+    '$teamId $fromRole → reviewer verdict reads user expectations by deliverable type',
     (pair) => {
       const verdict = renderPair(pair);
 
@@ -139,13 +142,13 @@ describe('verifier request deliverable contract', () => {
 describe('coordinator gate deliverable contract', () => {
   const gate = (() => {
     const lines: string[] = [];
-    appendVerifierGateGuidance(lines, { reworkRole: 'builder', cli: 'chatroom' });
+    appendReviewerGateGuidance(lines, { reworkRole: 'builder', cli: 'chatroom' });
     return lines.join('\n');
   })();
 
   test('lists the evidence for every deliverable type before round 1 is sent', () => {
-    const stepOne = gate.indexOf('1. Send the request with the `verifier` template');
-    for (const type of VERIFIER_DELIVERABLE_TYPES) {
+    const stepOne = gate.indexOf('1. Send the request with the `reviewer` template');
+    for (const type of REVIEWER_DELIVERABLE_TYPES) {
       const bullet = gate.indexOf(`- \`${type}\`: `);
       expect(bullet).toBeGreaterThan(stepOne);
     }
@@ -162,9 +165,8 @@ describe('coordinator gate deliverable contract', () => {
   });
 
   test('triggers on file changes and discloses the no-file skip', () => {
-    expect(gate).toContain('The verifier is mainly for the coding work.');
-    expect(gate).toContain(VERIFIER_REQUEST_RULE);
-    expect(gate).toContain('Verifier review: not required (no file changes)');
+    expect(gate).toContain(REVIEWER_VERIFICATION_REQUEST_RULE);
+    expect(gate).toContain('Reviewer verification: not required (no file changes)');
     expect(gate).not.toContain('conversation only');
     expect(gate).not.toContain('If this task involved code changes');
   });
@@ -185,8 +187,8 @@ describe('coordinator gate deliverable contract', () => {
   });
 });
 
-describe('verifier guidance deliverable contract', () => {
-  const guidance = getVerifierGuidance({
+describe('reviewer guidance deliverable contract', () => {
+  const guidance = getReviewerGuidance({
     nativeIntegration: false,
     recipientRole: 'planner',
     cli: 'chatroom',
@@ -213,7 +215,7 @@ describe('verifier guidance deliverable contract', () => {
     );
   });
 
-  test.each(VERIFIER_DELIVERABLE_TYPES)('step 4a names the %s deliverable expectations', (type) => {
+  test.each(REVIEWER_DELIVERABLE_TYPES)('step 4a names the %s deliverable expectations', (type) => {
     expect(guidance).toContain(`   - \`${type}\`: `);
   });
 
@@ -231,9 +233,10 @@ describe('verifier guidance deliverable contract', () => {
     expect(guidance).toContain('Never state that tests passed unless a log reports it');
   });
 
-  test('names the coding work as its main job', () => {
-    expect(guidance).toContain('main job is to check the coding work');
-    expect(guidance).toContain('whether the change is correct');
+  test('inspects the named artifacts and judges from chatroom logs', () => {
+    expect(guidance).toContain(
+      "responsible for inspecting the artifacts the planner names and for judging from chatroom logs whether the user's request was achieved"
+    );
     expect(guidance).toContain('advisory and read-only');
     expect(guidance).toContain('Run no test the user did not ask for');
     expect(guidance).toContain('Log message ids');

@@ -60,12 +60,8 @@ const ROWS: readonly EditStanceRow[] = [
   {
     role: 'reviewer',
     roleClass: AgentRoleClass.Review,
-    survives: 'you do not implement fixes or act as the builder',
-  },
-  {
-    role: 'verifier',
-    roleClass: AgentRoleClass.Review,
-    survives: 'you do not produce or change the deliverable yourself, run builds or linters',
+    survives:
+      'you do not produce or change the deliverable, implement fixes, or act as the builder',
   },
   {
     role: 'uiux-engineer',

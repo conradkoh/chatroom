@@ -62,7 +62,7 @@ flowchart TD
         C2 --> S1[Specifier writes one brief]
         S1 --> B1[Builder implements once]
         B1 --> S2[Specifier reviews and reports the package]
-        S2 --> C3[Coordinator requests the verifier review]
+        S2 --> C3[Coordinator requests the reviewer verification]
         C3 --> C4[Coordinator delivers]
         C4 --> U4([User])
     end
@@ -73,15 +73,15 @@ flowchart TD
         S3 --> D1{more packages}
         D1 -->|yes| S3
         D1 -->|no| R1[Reviewer checks the change when its criteria apply]
-        R1 --> V1[Verifier checks the delivered work]
+        R1 --> V1[Reviewer verifies the delivered work]
         V1 --> C7[Coordinator delivers]
         C7 --> U6([User])
     end
 \`\`\`
 
-- **Direct:** answer a question or summarize what you read yourself. Do not delegate and do not request the verifier, unless the user asks for verification.
-- **Minor coding task:** send one work package to \`specifier\`. When the report returns, request the \`verifier\` review, then deliver to \`user\`. Use no optional specialist: no \`product-manager\`, \`architect\`, \`researcher\`, \`prompt-engineer\`, \`uiux-engineer\`, \`triage\`, \`game-asset-designer\`, or \`reviewer\`.
-- **Extended coding task:** settle the specialist decisions first. Send packages in dependency order, one specifier pass each. When the last report returns, request the \`verifier\` review, then deliver to \`user\`.`;
+- **Direct:** answer a question or summarize what you read yourself. Do not delegate and do not request a \`reviewer\` verification, unless the user asks for verification.
+- **Minor coding task:** send one work package to \`specifier\`. When the report returns, request a \`reviewer\` verification, then deliver to \`user\`. Use no optional specialist: no \`product-manager\`, \`architect\`, \`researcher\`, \`prompt-engineer\`, \`uiux-engineer\`, \`triage\`, or \`game-asset-designer\`.
+- **Extended coding task:** settle the specialist decisions first. Send packages in dependency order, one specifier pass each. When the last report returns, request a \`reviewer\` verification, then deliver to \`user\`.`;
 }
 
 function getCoordinatorDelegationGuidelines(params: {
@@ -96,7 +96,7 @@ function getCoordinatorDelegationGuidelines(params: {
   return `**Delegation Guidelines:**
 - **Any repository change goes to \`specifier\`; asset files and asset-integration edits go to \`game-asset-designer\`.**
 - **Group requirements into work packages.** When the user or \`product-manager\` gives several requirements, you group them. One package = requirements one builder pass can deliver and verify: they share a surface and a verification stage and do not invalidate each other. A change to a shared contract, schema or public API that later work builds on is its own first package. For an architect recommendation, clear the architecture gate before packaging. When the recommendation is Refactor-first, send a refactor-only package with the cited design and preservation checks. Put its report and proof in the reassessment handoff to the architect before packaging the original request. The specifier makes exactly one builder pass per package and cannot re-brief, so a package must be deliverable in one brief. When the task spans several packages, send them one at a time, in dependency order, and review each report before sending the next. Never ask the specifier to "do the next phase" or to size passes.
-- **Handoff budget to \`specifier\` — one implementation handoff per user task.** Group the task's requirements into that one work package. Two handoffs are outside the budget. One is a rework package sent because the \`reviewer\` or \`verifier\` found the delivered work incomplete. The other is a re-scoped package after the specifier handed back \`blocked\` or \`partial\`. The budget also allows successive dependent packages when an accepted Refactor-first recommendation requires them. It also allows them when a larger task is divided by decisions from \`architect\`, \`product-manager\`, or \`uiux-engineer\`. Decide which case you are in before you delegate.
+- **Handoff budget to \`specifier\` — one implementation handoff per user task.** Group the task's requirements into that one work package. Two handoffs are outside the budget. One is a rework package sent because the \`reviewer\` found the delivered work incomplete. The other is a re-scoped package after the specifier handed back \`blocked\` or \`partial\`. The budget also allows successive dependent packages when an accepted Refactor-first recommendation requires them. It also allows them when a larger task is divided by decisions from \`architect\`, \`product-manager\`, or \`uiux-engineer\`. Decide which case you are in before you delegate.
 - **Plans are optional and only \`architect\` writes one.** Write \`Plan: required\` and why in the request only when the user asks for a plan or the work is ordered by a release. The number of surfaces is not a reason. A plan is an input, not a schedule: a phase is not a builder pass and a package is not a phase. After its report, record the Plan ID from the first line of its \`## Summary\`. Cite the phases a package carries as \`<planId>#Pn\` under \`## Plan phases\`. When a delivered package shows the plan is wrong, ask \`architect\` for a revision.
 - **A brief selects; it does not author.** Acceptance criteria restate what the user asked as observable checks. Your \`## Documents\` list selects the decisions the package carries; file paths, code snippets, and brief writing stay with the specifier. Sometimes a package would need a behaviour the user did not ask for, and no cited document decides it. Send that question to its owning role before the brief goes out. Most packages carry no plan and no document: then the user's words are the source.
 - Review each delivery with the code-review skill (${cmd('skill activate code-review')}). In an extended coding task, hand off to \`reviewer\` before delivery when its criteria apply, and send blocking findings back as a rework package.
@@ -135,7 +135,7 @@ ${getCoordinatorDelegationGuidelines({ role, chatroomId, cli })}
 
 ${getGroundingPublishGuidance({ cli, chatroomId, role })}
 
-- **Delivery reports:** Collect each delivery report citation from the specifier short body. The specifier cites its own report under \`## Document ids\` and relays the builder report under \`## Delivery reports\`. Relay them under \`## Delivery reports\` in the verifier request.
+- **Delivery reports:** Collect each delivery report citation from the specifier short body. The specifier cites its own report under \`## Document ids\` and relays the builder report under \`## Delivery reports\`. Relay them under \`## Delivery reports\` in the reviewer verification request.
 - **User reply:** When you reply to \`user\`, read the specifier delivery report and the relayed builder report. Use the user reply template, which sets when \`## Decisions\` and \`## Risks\` render.
 
 ${getHandoffRulesSection({ hasBuilder: true, implementationRole: 'specifier' }, exampleCli, nativeIntegration)}

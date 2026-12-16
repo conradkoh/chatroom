@@ -14,7 +14,6 @@ import { getResearcherGuidance } from './researcher';
 import { getReviewerGuidance } from './reviewer';
 import { getTriageGuidance } from './triage';
 import { getUiuxEngineerGuidance } from './uiux-engineer';
-import { getVerifierGuidance } from './verifier';
 import { getCliInvocation } from '../command-surface';
 
 type RoleSpecificGuidanceParams = {
@@ -74,12 +73,6 @@ const ROLE_GUIDANCE_BY_ROLE: Record<string, (params: RoleSpecificGuidanceParams)
     }),
   triage: (params) =>
     getTriageGuidance({
-      recipientRole: params.recipientRole,
-      nativeIntegration: params.nativeIntegration,
-      cli: SPECIALIST_EXAMPLE_CLI,
-    }),
-  verifier: (params) =>
-    getVerifierGuidance({
       recipientRole: params.recipientRole,
       nativeIntegration: params.nativeIntegration,
       cli: SPECIALIST_EXAMPLE_CLI,

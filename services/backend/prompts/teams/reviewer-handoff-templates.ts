@@ -1,16 +1,24 @@
-import { getCliInvocation } from '../cli/command-surface';
 import {
-  getDocumentBodyIntro,
-  getDocumentHandoffBody,
-  getDocumentPublishGuidance,
-} from '../cli/document/guidance';
+  getReviewerBookkeepingRule,
+  getReviewerDeliverableEvidenceList,
+  REVIEWER_DELIVERABLE_TYPES,
+  REVIEWER_TEST_RULE,
+  REVIEWER_VERDICT_RULE,
+  REVIEWER_VERDICTS,
+  REVIEWER_VERIFICATION_REQUEST_RULE,
+} from './reviewer-verification';
+import { getCliInvocation } from '../cli/command-surface';
+import { getDocumentBodyIntro, getDocumentPublishGuidance } from '../cli/document/guidance';
+// fallow-ignore-file unused-type
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
+import { getDeliveryReportRelayBlock } from '../utils/delivery-report';
 
 /**
  * Optional wording for the entry-point to reviewer request.
  * The default keeps the Trio and duo reviewer requests byte-identical. Use the
- * label only for a team whose work roles have other names.
+ * label only for a team whose work roles have other names, and the
+ * self-implemented option for an entry point with no builder.
  */
 export interface ReviewerHandoffWording {
   /**
@@ -18,9 +26,16 @@ export interface ReviewerHandoffWording {
    * Omit it to keep the Trio and duo builder wording.
    */
   implementationRoleLabel?: string | undefined;
+  /**
+   * True when the entry point implements the change itself, as `solo` does.
+   * The review trigger then names its own change and its own verification.
+   */
+  selfImplemented?: boolean | undefined;
 }
 
-/** Body for a planner delegating a code review to the reviewer. */
+const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = REVIEWER_VERDICTS;
+
+/** Body for an entry point sending a review or verification request to the reviewer. */
 export function getEntryPointToReviewerHandoffTemplate(
   query: HandoffTemplateQuery,
   wording: ReviewerHandoffWording = {}
@@ -29,23 +44,90 @@ export function getEntryPointToReviewerHandoffTemplate(
   const entryPoint = query.fromRole;
   // The default path keeps the Trio and duo sentences byte-identical. An explicit
   // label names the requesting team's work roles instead of the builder.
-  const reviewTrigger = wording.implementationRoleLabel
-    ? `a ${wording.implementationRoleLabel} change`
-    : 'a builder slice';
-  const verifiedActor = wording.implementationRoleLabel ?? 'the builder';
+  const reviewTrigger = wording.selfImplemented
+    ? 'your change'
+    : wording.implementationRoleLabel
+      ? `a ${wording.implementationRoleLabel} change`
+      : 'a builder slice';
+  const verifiedActor = wording.selfImplemented
+    ? 'you'
+    : (wording.implementationRoleLabel ?? 'the builder');
 
-  return `Pass the review target and the review focus. State the exact commit range, branch, pull request, or file list to inspect. Give the focus areas (for example security, correctness, or test quality), and any known context or constraints. Name the spec the change must satisfy (the user's request, an issue, or a specification document in the repository). Write \`no spec available\` when there is none. Ask the reviewer for a report only: do not edit files, run builds or tests, or implement fixes.
+  return `Instructions (not part of the message): The \`reviewer\` answers two request kinds. Name the kind under \`## Request kind\` as \`review\` or \`verification\`. Send one kind per handoff, and send only the block for the kind you name. The \`reviewer\` returns its report to \`${entryPoint}\`.
 
-### When to review
+### Review request
 
-Review before delivery for code-producing work:
+Pass the review target and the review focus. State the exact commit range, branch, pull request, or file list to inspect. Give the focus areas (for example security, correctness, or test quality), and any known context or constraints. Name the spec the change must satisfy (the user's request, an issue, or a specification document in the repository). Write \`no spec available\` when there is none. Ask the \`reviewer\` for a report only: do not edit files, run builds or tests, or implement fixes.
+
+#### When to request a review
+
+Request a review before delivery for code-producing work:
 - ${reviewTrigger} has just completed and is about to be delivered;
 - the user asks for a code review;
 - a change is large, risky, or touches security-sensitive or shared code.
 
-Skip review only for an edit of a few lines in one file that ${verifiedActor} already verified with a test or command.
+Skip a review only for an edit of a few lines in one file that ${verifiedActor} already verified with a test or command.
 
-After completing the review, the reviewer must return its issue report to \`${entryPoint}\` with the normal handoff command.
+Send this body:
+
+\`\`\`markdown
+## Request kind
+review
+
+## Review target
+<the exact commit range, branch, pull request, or file list to inspect>
+
+## Review focus
+<the focus areas, for example security, correctness, or test quality; or \`general review\`>
+
+## Spec
+<the user's request, an issue, or a specification document in the repository; or \`no spec available\`>
+
+## Known context
+<constraints, prior decisions, and anything the reviewer needs; or \`None.\`>
+\`\`\`
+
+### Verification request
+
+The \`reviewer\` judges, from chatroom logs only, whether the user's request was achieved. It ${REVIEWER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The \`reviewer\` checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the \`reviewer\` can read those messages from the logs. ${REVIEWER_VERIFICATION_REQUEST_RULE} A no-file deliverable is a review, a research or analysis finding, a summary, or a direct answer. List each delivery report under \`## Delivery reports\`. The \`reviewer\` reads each report by id. ${getReviewerBookkeepingRule(exampleCli)}
+
+Record the evidence for each deliverable type you name before this request. Record it in a message or under \`## Delivery reports\`. List any message you quote under Log message ids:
+${getReviewerDeliverableEvidenceList()}
+
+Send this body:
+
+\`\`\`markdown
+## Request kind
+verification
+
+## Round
+<1 or 2; for 2, cite the round-1 verdict message id>
+
+${getDeliveryReportRelayBlock()}
+
+## Deliverable type
+<${REVIEWER_DELIVERABLE_TYPES.join(' | ')}; comma-separated when the work produced more than one>
+
+## User message id
+<id of the user's last message: the origin message id of the user task>
+
+## Log message ids
+<one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff messages, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>
+
+## Requested test runs
+<the test commands the user explicitly asked for, one per line, or exactly \`None requested.\`>
+
+## Claimed outcome
+<requirement-by-requirement what you believe is complete>
+
+## Evidence pointers
+<the evidence for each deliverable type named above, as quoted in the messages listed under Log message ids or under \`## Delivery reports\`>
+
+## Known gaps
+<anything incomplete, including each \`pending after verdict: <step>\` line, or exactly \`None.\`>
+\`\`\`
+
+Instructions after the body (not part of the message): run the normal handoff command to \`${entryPoint}\` with the complete body above, then stop.
 
 \`\`\`bash
 ${handoffCommand({
@@ -57,7 +139,7 @@ ${handoffCommand({
 \`\`\``;
 }
 
-/** Body for the reviewer returning its issue report to the entry role. */
+/** Body for the reviewer returning its report or verdict to the entry role. */
 export function getReviewerToEntryPointHandoffTemplate(query: HandoffTemplateQuery): string {
   const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.toRole;
@@ -65,6 +147,10 @@ export function getReviewerToEntryPointHandoffTemplate(query: HandoffTemplateQue
   return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'reviewer', kind: 'review' })}
 
 ${getDocumentBodyIntro('review')}
+
+Instructions (not part of the message): Send the block for the request kind you were given under \`## Request kind\`, and delete the block for the other kind. Both kinds publish one \`review\` document. Cite it under \`## Document ids\`.
+
+### Review request report
 
 The reviewer is advisory: do not edit files, implement fixes, run builds or tests, or propose architecture rewrites beyond each issue's suggested fix.
 
@@ -87,6 +173,7 @@ Audit authentication and authorization for every backend endpoint in review scop
 
 Use the exact sections below, in this order.
 
+\`\`\`markdown
 ## Summary
 <one to three sentences: overall state of the target; the pass/fail result for each of \`standards\`, \`spec\`, and \`defect\`; and the count of blocker/major issues>
 
@@ -99,7 +186,63 @@ Use the exact sections below, in this order.
 ## Not reviewed
 <anything out of scope or unreadable; write exactly \`None.\` if none>
 
-${getDocumentHandoffBody({ kind: 'review', summaryPrompt: 'the pass/fail result per axis and the blocker/major counts' })}
+## Document ids
+- \`<documentId>@<version>\` — \`review\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
+
+### Verification request report
+
+This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and its own coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It ${REVIEWER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
+
+\`\`\`markdown
+## Verdict
+<exactly one of ${REVIEWER_VERDICTS.join(', ')} as the value; ${REVIEWER_VERDICT_RULE}>
+
+## Objective
+<user message id, the New Session marker id or \`none\`, any prior user messages used, objective in 1-2 sentences>
+
+## Requirements
+<numbered \`R1 — <requirement> — met | unmet | unverified — <evidence ref>\`>
+
+## User Expectations
+<numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` when no expectation applies>
+
+## Coding standards conformance
+<the audit citation, then its result: \`<documentId>@<version>\` — \`coding-standards-audit\` — met | unmet | unverified — <the requirement ids that are unmet or unverified, or \`None observed.\` when all are met>; or write exactly \`Not Applicable.\` when the request names no \`code\` deliverable>
+
+## Evidence
+<bullets: \`<message id or handoff> — "<short quote>" — supports R#\`; for a requested test run, \`<command> — exit <result> — supports R#\`>
+
+## Missing or unmet
+<per unmet or unverified requirement or user expectation: what is missing and what evidence would resolve it; exactly \`None.\` if ${ACHIEVED}>
+
+## Scope and limits
+<state the test runs the reviewer executed (command and exit result), or "No tests were run; none were requested."; the log range read (first and last message id, and the message count); whether the download was truncated; which Log message ids were found in that range and which were not; each \`pending after verdict\` step the request listed that you accepted under step 4a, named as not checked>
+
+## Document ids
+- \`<documentId>@<version>\` — \`review\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
+
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<for a \`review\` request: the pass/fail result per axis and the blocker/major counts; for a \`verification\` request: the verdict token (\`${ACHIEVED}\`, \`${NOT_ACHIEVED}\`, \`${INCONCLUSIVE}\`) and what the entry point must act on>
+
+## Document ids
+- \`<documentId>@<version>\` — \`review\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
+
+Instructions after the body (not part of the message): run the normal handoff command to \`${entryPoint}\` with the adjacent handoff body, then stop.
 
 \`\`\`bash
 ${handoffCommand({

@@ -22,6 +22,9 @@ import {
 import { getSessionContinuityLine } from '../../../native/session-continuity';
 import type { PlannerGuidanceParams } from '../../../types/cli';
 import { getEntryPointCoordinationGates } from '../../entry-point-coordination-gates';
+import { REVIEWER_VERDICTS } from '../../reviewer-verification';
+
+const [, NOT_ACHIEVED] = REVIEWER_VERDICTS;
 
 function getTrioV2TeamCompositionLine(members: string[]): string {
   const specialists = members
@@ -68,7 +71,7 @@ You are the team coordinator and the **single point of contact** for the user an
 **Trio v2 Team Context:**
 - You are the entry point — you communicate directly with the user.
 - **Send normal scoped implementation to \`prime\`.** Prime reads the grounding, validates the proposed idea, implements the accepted scope, and runs the local checks.
-- **Send existing-change rework to \`refine\`.** This route covers verifier findings, reviewer findings, and a user request to improve delivered work.
+- **Send existing-change rework to \`refine\`.** This route covers reviewer findings, a \`${NOT_ACHIEVED}\` reviewer verdict, and a user request to improve delivered work.
 - **Only you can hand off to \`user\`.**
 ${getTrioV2SharedThreadLine({ chatroomId, role, cli })}
 ${getEntryPointCoordinationGates({
@@ -124,7 +127,7 @@ ${getHandoffTemplateDiscoveryGuidance({
 
 **When you receive work back:**
 1. Review the work against the user request.
-2. If the requirements are met → complete the verifier gate and proof of verification → deliver to \`user\`.
+2. If the requirements are met → complete the \`<reviewer-gate>\` steps and proof of verification → deliver to \`user\`.
 3. If the requirements are not met → send \`refine\` the existing change with the findings.
 
 ${getProofOfVerificationSection({ chatroomId, role, cli })}`;

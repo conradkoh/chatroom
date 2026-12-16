@@ -64,7 +64,6 @@ const missingTrioV2Identity: { readonly [R in BuiltinTeamRole<'trio-v2'>]: RoleI
   reviewer: TRIO_V2_ROLE_IDENTITY.reviewer,
   'uiux-engineer': TRIO_V2_ROLE_IDENTITY['uiux-engineer'],
   'game-asset-designer': TRIO_V2_ROLE_IDENTITY['game-asset-designer'],
-  verifier: TRIO_V2_ROLE_IDENTITY.verifier,
 };
 void missingTrioV2Identity;
 
@@ -79,7 +78,6 @@ const missingDuoContract: BuiltinTeamHandoffCatalog<'duo'> = {
   researcher: DUO_ROLE_HANDOFF_CATALOG.researcher,
   reviewer: DUO_ROLE_HANDOFF_CATALOG.reviewer,
   'game-asset-designer': DUO_ROLE_HANDOFF_CATALOG['game-asset-designer'],
-  verifier: DUO_ROLE_HANDOFF_CATALOG.verifier,
   triage: DUO_ROLE_HANDOFF_CATALOG.triage,
   'uiux-engineer': DUO_ROLE_HANDOFF_CATALOG['uiux-engineer'],
 };
@@ -93,7 +91,6 @@ const missingTrioContract: BuiltinTeamHandoffCatalog<'trio'> = {
   researcher: TRIO_ROLE_HANDOFF_CATALOG.researcher,
   reviewer: TRIO_ROLE_HANDOFF_CATALOG.reviewer,
   'game-asset-designer': TRIO_ROLE_HANDOFF_CATALOG['game-asset-designer'],
-  verifier: TRIO_ROLE_HANDOFF_CATALOG.verifier,
   triage: TRIO_ROLE_HANDOFF_CATALOG.triage,
   'uiux-engineer': TRIO_ROLE_HANDOFF_CATALOG['uiux-engineer'],
 };
@@ -111,7 +108,6 @@ const missingTrioV2Contract: BuiltinTeamHandoffCatalog<'trio-v2'> = {
   reviewer: TRIO_V2_ROLE_HANDOFF_CATALOG.reviewer,
   'uiux-engineer': TRIO_V2_ROLE_HANDOFF_CATALOG['uiux-engineer'],
   'game-asset-designer': TRIO_V2_ROLE_HANDOFF_CATALOG['game-asset-designer'],
-  verifier: TRIO_V2_ROLE_HANDOFF_CATALOG.verifier,
 };
 void missingTrioV2Contract;
 
@@ -196,5 +192,9 @@ const customTester: RoleHandoffContract<'tester', 'reviewer' | 'user'> = {
   returnsTo: ['reviewer', 'user'],
   outboundTemplates: { reviewer: () => 'result', user: () => 'done' },
 };
+const soloReviewerContract: BuiltinTeamRoleHandoffContract<'solo', 'reviewer'> =
+  SOLO_ROLE_HANDOFF_CATALOG.reviewer;
+void soloReviewerContract;
+
 const knownBuiltin: BuiltinAgentRole = 'triage';
 void [customReviewer, customTester, knownBuiltin, SOLO_ROLE_HANDOFF_CATALOG];

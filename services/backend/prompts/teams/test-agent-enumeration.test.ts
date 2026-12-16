@@ -12,7 +12,7 @@ const SOLO_MEMBERS = [
   'prompt-engineer',
   'triage',
   'uiux-engineer',
-  'verifier',
+  'reviewer',
 ] as const;
 
 /** Authored permanent membership per preset; specifier sits before builder, prime before refine. */
@@ -24,7 +24,7 @@ const PERMANENT_MEMBERS = {
 } as const satisfies Record<TeamPresetId, readonly string[]>;
 
 /** Pinned totals: adding a preset member must update this guard deliberately. */
-const TOTAL_MEMBERSHIPS = 42;
+const TOTAL_MEMBERSHIPS = 39;
 const TOTAL_PERMANENT_MEMBERSHIPS = 9;
 
 const pairKey = (teamId: string, role: string): string => `${teamId}/${role}`;
@@ -74,7 +74,7 @@ describe('getTestTeamAgentRoles', () => {
 
   test('never names a user, custom, retired, or fallback-only role', () => {
     const roles = getAllTestTeamAgents().map(({ role }) => role);
-    for (const excluded of ['user', 'tester', 'designer', 'enhancer', 'legacy-role']) {
+    for (const excluded of ['user', 'tester', 'designer', 'enhancer', 'verifier', 'legacy-role']) {
       expect(roles).not.toContain(excluded);
     }
   });

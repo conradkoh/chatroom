@@ -26,7 +26,7 @@ describe('PresetApplySummary', () => {
             slot('coordinator', 'restarted'),
             slot('prime', 'restarted'),
             slot('refine', 'saved'),
-            slot('verifier', 'unchanged'),
+            slot('specifier', 'unchanged'),
             slot('reviewer', 'failed', 'Model unavailable on this machine'),
           ],
         }}
@@ -52,7 +52,7 @@ describe('PresetApplySummary', () => {
             slot('coordinator', 'restarted'),
             slot('prime', 'saved'),
             slot('refine', 'unchanged'),
-            slot('verifier', 'failed', 'Model unavailable on this machine'),
+            slot('verifier', 'failed', 'Role "verifier" is not part of the active team'),
           ],
         }}
         onDismiss={vi.fn()}
@@ -71,7 +71,7 @@ describe('PresetApplySummary', () => {
     expect(within(rows[1]!).getByText('SAVED')).toHaveClass('text-chatroom-status-success');
     expect(within(rows[2]!).getByText('UNCHANGED')).toHaveClass('text-chatroom-text-muted');
     expect(within(rows[3]!).getByText('FAILED')).toHaveClass('text-chatroom-status-error');
-    expect(rows[3]).toHaveTextContent('— Model unavailable on this machine');
+    expect(rows[3]).toHaveTextContent('— Role "verifier" is not part of the active team');
   });
 
   it('uses the status role and no rows when every slot is unchanged', () => {

@@ -94,7 +94,6 @@ describe('buildAvailableHandoffRoles', () => {
       'researcher',
       'reviewer',
       'game-asset-designer',
-      'verifier',
     ]);
     expect(targets).not.toContain('builder');
   });

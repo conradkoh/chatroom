@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { collectCrossRoleAuditInput } from './cross-role-script-audit';
-import { VERIFIER_VERDICT_RULE } from './verifier-handoff-templates';
+import { REVIEWER_VERDICT_RULE } from './reviewer-verification';
 import {
   DOCUMENT_AUTHORS,
   DOCUMENT_KINDS,
@@ -9,7 +9,7 @@ import {
 } from '../../src/domain/entities/document';
 import { viewDocumentTemplate } from '../cli/document/view-template';
 import { listHandoffTemplatePairs, renderHandoffTemplate } from '../cli/handoff-templates';
-import { getVerifierGuidance } from '../cli/roles/verifier';
+import { getReviewerGuidance } from '../cli/roles/reviewer';
 
 /** Every preset team whose role prompts and handoff templates render. */
 const PRESET_TEAMS = ['duo', 'solo', 'trio', 'trio-v2'] as const;
@@ -23,7 +23,7 @@ const FORMER_AUTHOR_ROLES = [
   'builder',
   'refine',
   'solo',
-  'reviewer',
+  'verifier',
   'coordinator',
   'user',
 ] as const;
@@ -46,30 +46,30 @@ function allTemplates(): readonly { label: string; text: string }[] {
 }
 
 describe('coding standards audit single-author contract', () => {
-  test('only the verifier may publish a coding standards audit', () => {
-    expect(DOCUMENT_AUTHORS['coding-standards-audit']).toEqual(['verifier']);
+  test('only the reviewer may publish a coding standards audit', () => {
+    expect(DOCUMENT_AUTHORS['coding-standards-audit']).toEqual(['reviewer']);
     expect(DOCUMENT_KINDS).toContain('coding-standards-audit');
-    expect(isDocumentAuthor('coding-standards-audit', 'verifier')).toBe(true);
+    expect(isDocumentAuthor('coding-standards-audit', 'reviewer')).toBe(true);
 
     for (const role of FORMER_AUTHOR_ROLES) {
       expect(isDocumentAuthor('coding-standards-audit', role), role).toBe(false);
     }
   });
 
-  test('no non-verifier rendered role prompt asks for an audit document', () => {
+  test('no non-reviewer rendered role prompt asks for an audit document', () => {
     const prompts = collectCrossRoleAuditInput().rolePrompts;
     expect(new Set(prompts.map((prompt) => prompt.teamId))).toEqual(new Set(PRESET_TEAMS));
 
     for (const prompt of prompts) {
-      if (prompt.role === 'verifier') continue;
+      if (prompt.role === 'reviewer') continue;
       expect(prompt.text, `${prompt.teamId}: ${prompt.role}`).not.toContain(
         '`coding-standards-audit` document'
       );
     }
   });
 
-  test('the verifier prompt publishes one audit per verification round', () => {
-    const guidance = getVerifierGuidance({
+  test('the reviewer prompt publishes one audit per verification round', () => {
+    const guidance = getReviewerGuidance({
       nativeIntegration: false,
       recipientRole: 'planner',
       cli: 'chatroom',
@@ -85,8 +85,8 @@ describe('coding standards audit single-author contract', () => {
     expect(guidance).not.toContain('missing, stale, or revised');
   });
 
-  test('the verifier publishes the audit only when the request names code', () => {
-    const guidance = getVerifierGuidance({
+  test('the reviewer publishes the audit only when the request names code', () => {
+    const guidance = getReviewerGuidance({
       nativeIntegration: false,
       recipientRole: 'planner',
       cli: 'chatroom',
@@ -103,17 +103,17 @@ describe('coding standards audit single-author contract', () => {
   });
 
   test('the prompt and every verdict template share one verdict rule', () => {
-    const guidance = getVerifierGuidance({
+    const guidance = getReviewerGuidance({
       nativeIntegration: false,
       recipientRole: 'planner',
       cli: 'chatroom',
     });
-    expect(guidance).toContain(VERIFIER_VERDICT_RULE);
+    expect(guidance).toContain(REVIEWER_VERDICT_RULE);
 
-    const verdicts = allTemplates().filter((template) => template.label.includes('verifier → '));
+    const verdicts = allTemplates().filter((template) => template.label.includes('reviewer → '));
     expect(verdicts.length).toBeGreaterThan(0);
     for (const verdict of verdicts) {
-      expect(verdict.text, verdict.label).toContain(VERIFIER_VERDICT_RULE);
+      expect(verdict.text, verdict.label).toContain(REVIEWER_VERDICT_RULE);
     }
   });
 
@@ -123,8 +123,8 @@ describe('coding standards audit single-author contract', () => {
     }
   });
 
-  test('every verifier request carries delivery reports and no audit section', () => {
-    const requests = allTemplates().filter((template) => template.label.includes('→ verifier'));
+  test('every reviewer request carries delivery reports and no audit section', () => {
+    const requests = allTemplates().filter((template) => template.label.includes('→ reviewer'));
     expect(requests.length).toBeGreaterThan(0);
 
     for (const request of requests) {
@@ -133,8 +133,8 @@ describe('coding standards audit single-author contract', () => {
     }
   });
 
-  test('the verdict rolls conformance up against the verifier audit', () => {
-    const verdicts = allTemplates().filter((template) => template.label.includes('verifier → '));
+  test('the verdict rolls conformance up against the reviewer audit', () => {
+    const verdicts = allTemplates().filter((template) => template.label.includes('reviewer → '));
     expect(verdicts.length).toBeGreaterThan(0);
 
     for (const verdict of verdicts) {

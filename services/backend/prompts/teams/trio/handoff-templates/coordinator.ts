@@ -14,7 +14,6 @@ import { getCoordinatorReviewerCodeTemplate } from './coordinator-reviewer-code'
 import { getCoordinatorSpecifierCodeTemplate } from './coordinator-specifier-code';
 import { getCoordinatorTriageCodeTemplate } from './coordinator-triage-code';
 import { getCoordinatorUiuxEngineerCodeTemplate } from './coordinator-uiux-engineer-code';
-import { getCoordinatorVerifierCodeTemplate } from './coordinator-verifier-code';
 import { getUserReplyTemplate } from '../../../cli/handoff/user-reply-template';
 import { type BuiltinTeamRoleHandoffContract } from '../../../cli/handoff-templates/contracts';
 
@@ -31,7 +30,6 @@ export const trioCoordinatorHandoffContract = {
     'researcher',
     'reviewer',
     'game-asset-designer',
-    'verifier',
   ],
   returnsTo: [
     'user',
@@ -44,7 +42,6 @@ export const trioCoordinatorHandoffContract = {
     'researcher',
     'reviewer',
     'game-asset-designer',
-    'verifier',
   ],
   outboundTemplates: {
     user: getUserReplyTemplate,
@@ -57,6 +54,5 @@ export const trioCoordinatorHandoffContract = {
     researcher: getCoordinatorResearcherCodeTemplate,
     reviewer: getCoordinatorReviewerCodeTemplate,
     'game-asset-designer': getCoordinatorGameAssetDesignerCodeTemplate,
-    verifier: getCoordinatorVerifierCodeTemplate,
   },
 } as const satisfies BuiltinTeamRoleHandoffContract<'trio', 'coordinator'>;

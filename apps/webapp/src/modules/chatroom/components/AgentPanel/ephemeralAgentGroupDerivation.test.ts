@@ -22,13 +22,12 @@ const DUO_ROLES = [
   'reviewer',
   'uiux-engineer',
   'game-asset-designer',
-  'verifier',
 ] as const;
 
 /**
  * The same roles in render order: planning, exploration, review, work — then by name.
  * `architect`, `product-manager`, `uiux-engineer` | `researcher`, `triage` |
- * `reviewer`, `verifier` | `game-asset-designer`, `prompt-engineer`.
+ * `reviewer` | `game-asset-designer`, `prompt-engineer`.
  */
 const DUO_RENDER_ORDER = [
   'architect',
@@ -37,7 +36,6 @@ const DUO_RENDER_ORDER = [
   'researcher',
   'triage',
   'reviewer',
-  'verifier',
   'game-asset-designer',
   'prompt-engineer',
 ] as const;
@@ -88,7 +86,6 @@ const NON_ASSIGNED_MEMBERS = [
   'uiux-engineer',
   'researcher',
   'reviewer',
-  'verifier',
   'game-asset-designer',
   'prompt-engineer',
 ] as const;
@@ -104,7 +101,7 @@ describe('deriveEphemeralAgentGroups', () => {
 
     expect(groups.outsideRoles).toEqual(['architect', 'triage']);
     expect(groups.memberRoles).toEqual([...NON_ASSIGNED_MEMBERS]);
-    expect(groups.counts).toEqual({ online: 1, offline: 7, errored: 1, total: 9 });
+    expect(groups.counts).toEqual({ online: 1, offline: 6, errored: 1, total: 8 });
   });
 
   it.each(['starting', 'waiting', 'offline', 'error', 'working'] as const)(
@@ -128,19 +125,19 @@ describe('deriveEphemeralAgentGroups', () => {
 
     expect(groups.outsideRoles).toEqual([]);
     expect(groups.memberRoles).toEqual([...DUO_RENDER_ORDER]);
-    expect(groups.counts).toEqual({ online: 1, offline: 7, errored: 1, total: 9 });
+    expect(groups.counts).toEqual({ online: 1, offline: 6, errored: 1, total: 8 });
   });
 
   it('sorts by class, then by role name, ignoring status array order', () => {
     const statuses = [
-      status('verifier', 'working', true, true),
+      status('reviewer', 'working', true, true),
       status('architect', 'working', true, true),
       status('product-manager', 'working', true, true),
     ];
 
     const groups = deriveEphemeralAgentGroups(DUO_ROLES, statuses, false);
 
-    expect(groups.outsideRoles).toEqual(['architect', 'product-manager', 'verifier']);
+    expect(groups.outsideRoles).toEqual(['architect', 'product-manager', 'reviewer']);
   });
 
   it('counts lifecycle statuses once each, whether assigned or not', () => {
@@ -148,14 +145,13 @@ describe('deriveEphemeralAgentGroups', () => {
       status('product-manager', 'starting', true),
       status('researcher', 'waiting', true),
       status('reviewer', 'stopping', true),
-      status('verifier', 'offline', false),
       status('architect', 'working', true, true),
       status('triage', 'error', false, true),
     ];
 
     const groups = deriveEphemeralAgentGroups(DUO_ROLES, statuses, false);
 
-    expect(groups.counts).toEqual({ online: 4, offline: 4, errored: 1, total: 9 });
+    expect(groups.counts).toEqual({ online: 4, offline: 3, errored: 1, total: 8 });
     expect(groups.outsideRoles).toEqual(['architect', 'triage']);
     expect(groups.memberRoles).toEqual([...NON_ASSIGNED_MEMBERS]);
   });
@@ -165,7 +161,6 @@ describe('deriveEphemeralAgentGroups', () => {
       status('product-manager', 'starting', true),
       status('researcher', 'waiting', true),
       status('reviewer', 'stopping', true),
-      status('verifier', 'offline', false),
       status('architect', 'working', true),
       status('triage', 'error', false),
     ];
@@ -199,7 +194,7 @@ describe('deriveEphemeralAgentGroups', () => {
   it('counts agents with no status row as offline', () => {
     const { counts } = deriveEphemeralAgentGroups(DUO_ROLES, [], false);
 
-    expect(counts).toEqual({ online: 0, offline: 9, errored: 0, total: 9 });
+    expect(counts).toEqual({ online: 0, offline: 8, errored: 0, total: 8 });
   });
 
   it('moves every role outside when all have an assigned task', () => {
@@ -209,7 +204,7 @@ describe('deriveEphemeralAgentGroups', () => {
 
     expect(groups.outsideRoles).toEqual([...DUO_RENDER_ORDER]);
     expect(groups.memberRoles).toEqual([]);
-    expect(groups.counts).toEqual({ online: 9, offline: 0, errored: 0, total: 9 });
+    expect(groups.counts).toEqual({ online: 8, offline: 0, errored: 0, total: 8 });
   });
 });
 

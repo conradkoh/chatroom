@@ -25,7 +25,7 @@ export const ARCHITECTURE_GATE =
 
 /** Gate every entry point clears before it delivers to `user`. */
 const VERIFY_BEFORE_DELIVERING_GATE =
-  '- **Verify before delivering:** when task delivery includes a `<verifier-gate>` block, follow it after any review and before handing off to `user`. The `verifier` handoff template defines the request.';
+  '- **Verify before delivering:** when task delivery includes a `<reviewer-gate>` block, follow it after any review and before handing off to `user`. The `reviewer` handoff template defines the verification request.';
 
 /** Wording that varies between an entry point that delegates implementation and one that implements itself. */
 interface RoutingWording {

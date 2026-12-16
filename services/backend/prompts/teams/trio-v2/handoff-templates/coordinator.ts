@@ -27,9 +27,11 @@ import { getEntryPointToProductManagerHandoffTemplate } from '../../product-mana
 import { getEntryPointToPromptEngineerHandoffTemplate } from '../../prompt-engineer-handoff-templates';
 import { getEntryPointToResearcherHandoffTemplate } from '../../researcher-handoff-templates';
 import { getEntryPointToReviewerHandoffTemplate } from '../../reviewer-handoff-templates';
+import { REVIEWER_VERDICTS } from '../../reviewer-verification';
 import { getEntryPointToTriageHandoffTemplate } from '../../triage-handoff-templates';
 import { getEntryPointToUiuxEngineerHandoffTemplate } from '../../uiux-engineer-handoff-templates';
-import { getEntryPointToVerifierHandoffTemplate } from '../../verifier-handoff-templates';
+
+const [, NOT_ACHIEVED] = REVIEWER_VERDICTS;
 
 function getCoordinatorArchitectTemplate(query: HandoffTemplateQuery): string {
   return getEntryPointToArchitectHandoffTemplate(query, { planPublishing: true });
@@ -63,10 +65,6 @@ function getCoordinatorReviewerTemplate(query: HandoffTemplateQuery): string {
 
 function getCoordinatorGameAssetDesignerTemplate(query: HandoffTemplateQuery): string {
   return getEntryPointToGameAssetDesignerHandoffTemplate(query);
-}
-
-function getCoordinatorVerifierTemplate(query: HandoffTemplateQuery): string {
-  return getEntryPointToVerifierHandoffTemplate(query);
 }
 
 function getCoordinatorPrimeTemplate(_query: HandoffTemplateQuery): string {
@@ -116,7 +114,7 @@ ${getFileReferenceGuidanceComment()}
 
 function getCoordinatorRefineTemplate(_query: HandoffTemplateQuery): string {
   const exampleCli = getCliInvocation(undefined);
-  return `Instructions (not part of the message): Send existing-change rework to \`refine\`. Use this route for verifier findings, reviewer findings, and a user request to improve delivered work. Give the existing change range and the findings to fix. Do not ask for new scope: new scoped implementation goes to \`prime\`. Refine reworks in the Project Stability Pyramid order and returns to you free-form.
+  return `Instructions (not part of the message): Send existing-change rework to \`refine\`. Use this route for reviewer findings, a ${NOT_ACHIEVED} reviewer verdict, and a user request to improve delivered work. Give the existing change range and the findings to fix. Do not ask for new scope: new scoped implementation goes to \`prime\`. Refine reworks in the Project Stability Pyramid order and returns to you free-form.
 
 \`\`\`markdown
 ## Summary
@@ -126,7 +124,7 @@ function getCoordinatorRefineTemplate(_query: HandoffTemplateQuery): string {
 <commit hashes, branch, PR URL, file paths, or message ids that name the existing change>
 
 ## Findings to fix
-<each verifier, reviewer, or user finding with its source message id, file, and line where known>
+<each reviewer or user finding with its source message id, file, and line where known>
 
 ## In scope
 - <what Refine must rework>
@@ -156,7 +154,7 @@ ${USER_REPLY_DECISIONS_RULE}
 
 ${USER_REPLY_RISKS_RULE}
 
-Read the Prime handoff and the Refine return for an open decision. Read the Refine return for a changed file, a commit hash, or a pull request. Read the verifier's Missing or unmet items and each specialist Escalation item.
+Read the Prime handoff and the Refine return for an open decision. Read the Refine return for a changed file, a commit hash, or a pull request. Read each \`## Missing or unmet\` item from a reviewer verification, and each specialist Escalation item.
 
 Use your own item when no message records one and the item meets the section condition. Skip a source that does not exist. ${USER_REPLY_FORMAT_RULES} Write the outcome in the opening paragraph.
 \`\`\`markdown
@@ -186,7 +184,6 @@ export const trioV2CoordinatorHandoffContract = {
     'researcher',
     'reviewer',
     'game-asset-designer',
-    'verifier',
   ],
   returnsTo: [
     'user',
@@ -200,7 +197,6 @@ export const trioV2CoordinatorHandoffContract = {
     'researcher',
     'reviewer',
     'game-asset-designer',
-    'verifier',
   ],
   outboundTemplates: {
     user: getTrioV2UserReplyTemplate,
@@ -214,6 +210,5 @@ export const trioV2CoordinatorHandoffContract = {
     researcher: getCoordinatorResearcherTemplate,
     reviewer: getCoordinatorReviewerTemplate,
     'game-asset-designer': getCoordinatorGameAssetDesignerTemplate,
-    verifier: getCoordinatorVerifierTemplate,
   },
 } as const satisfies BuiltinTeamRoleHandoffContract<'trio-v2', 'coordinator'>;

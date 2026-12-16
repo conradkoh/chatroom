@@ -30,7 +30,7 @@ ${USER_REPLY_DECISIONS_RULE}
 
 ${USER_REPLY_RISKS_RULE}
 
-Read the delivery report you received for an open decision and a risk. Read these decision sections when present: Key Technical Decisions, Key Tradeoffs, Unresolved Decisions, and Blockers / questions. Read these risk sections when present: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Also read Anomalies and Notes for review when present. Read the verifier's Missing or unmet items and each specialist Escalation item.
+Read the delivery report you received for an open decision and a risk. Read these decision sections when present: Key Technical Decisions, Key Tradeoffs, Unresolved Decisions, and Blockers / questions. Read these risk sections when present: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Also read Anomalies and Notes for review when present. Read each \`## Missing or unmet\` item from a reviewer verification, and each specialist Escalation item.
 
 Use your own item when no source records one and the item meets the section condition. Skip a source that does not exist. Take only \`[high]\` and \`[medium]\` tech debt. ${USER_REPLY_FORMAT_RULES} Write the outcome in the opening paragraph.
 \`\`\`markdown

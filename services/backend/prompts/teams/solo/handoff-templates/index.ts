@@ -10,10 +10,10 @@
 import { soloArchitectHandoffContract } from './architect';
 import { soloProductManagerHandoffContract } from './product-manager';
 import { soloPromptEngineerHandoffContract } from './prompt-engineer';
+import { soloReviewerHandoffContract } from './reviewer';
 import { soloHandoffContract } from './solo';
 import { soloTriageHandoffContract } from './triage';
 import { soloUiuxEngineerHandoffContract } from './uiux-engineer';
-import { soloVerifierHandoffContract } from './verifier';
 import type {
   BuiltinTeamHandoffCatalog,
   RoleHandoffContract,
@@ -22,7 +22,7 @@ import { validateBuiltinTeamRoleHandoffContracts } from '../../../cli/handoff-te
 
 export type { HandoffTemplateQuery as SoloHandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 
-/** Role-owned solo catalog, including ephemeral architect, prompt engineer, product manager, triage, UI/UX, and verifier roles. */
+/** Role-owned solo catalog, including ephemeral architect, prompt engineer, product manager, triage, UI/UX, and reviewer roles. */
 export const SOLO_ROLE_HANDOFF_CATALOG = {
   solo: soloHandoffContract,
   architect: soloArchitectHandoffContract,
@@ -30,7 +30,7 @@ export const SOLO_ROLE_HANDOFF_CATALOG = {
   'product-manager': soloProductManagerHandoffContract,
   'uiux-engineer': soloUiuxEngineerHandoffContract,
   triage: soloTriageHandoffContract,
-  verifier: soloVerifierHandoffContract,
+  reviewer: soloReviewerHandoffContract,
 } satisfies BuiltinTeamHandoffCatalog<'solo'>;
 
 export const SOLO_ROLE_HANDOFF_CONTRACTS: readonly RoleHandoffContract[] =

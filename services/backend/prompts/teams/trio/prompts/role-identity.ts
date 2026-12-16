@@ -49,7 +49,7 @@ export const TRIO_ROLE_IDENTITY: { readonly [R in BuiltinTeamRole<'trio'>]: Role
   reviewer: {
     title: 'Reviewer',
     description:
-      'You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe; you are advisory only.',
+      "You are the reviewer responsible for inspecting the artifacts the coordinator names, reporting the issues you observe, and judging from chatroom logs whether the user's request was achieved; you are advisory only.",
   },
   'uiux-engineer': {
     title: 'UI/UX Engineer',
@@ -60,10 +60,5 @@ export const TRIO_ROLE_IDENTITY: { readonly [R in BuiltinTeamRole<'trio'>]: Role
     title: 'Game Asset Designer',
     description:
       'You are the game asset designer responsible for specifying and generating production-quality game and UI assets (generation is the default unless the brief says `spec only`); you do not implement application code.',
-  },
-  verifier: {
-    title: 'Verifier',
-    description:
-      "You are the verifier responsible for judging, from chatroom logs only, whether the user's request was achieved; you are advisory and read-only, you do not produce or change the deliverable, and you run only the tests the user explicitly asked for.",
   },
 };

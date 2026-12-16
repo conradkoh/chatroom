@@ -1,72 +1,75 @@
 import { describe, expect, test } from 'vitest';
 
-import { appendVerifierGateGuidance, shouldIncludeVerifierGate } from './verifier-gate-guidance';
-import { VERIFIER_REQUEST_RULE, VERIFIER_VERDICTS } from '../teams/verifier-handoff-templates';
+import { appendReviewerGateGuidance, shouldIncludeReviewerGate } from './reviewer-gate-guidance';
+import {
+  REVIEWER_VERIFICATION_REQUEST_RULE,
+  REVIEWER_VERDICTS,
+} from '../teams/reviewer-verification';
 
 /** Duo entry-point targets: a builder is advertised, so rework delegates. */
-const TARGETS_WITH_VERIFIER = ['architect', 'verifier', 'builder', 'user'] as const;
+const TARGETS_WITH_REVIEWER = ['architect', 'reviewer', 'builder', 'user'] as const;
 /** Solo entry-point targets: no builder, so rework is done by the entry point. */
-const SOLO_TARGETS_WITH_VERIFIER = ['architect', 'verifier', 'uiux-engineer', 'user'] as const;
-const TARGETS_WITHOUT_VERIFIER = ['architect', 'builder', 'user'] as const;
+const SOLO_TARGETS_WITH_REVIEWER = ['architect', 'reviewer', 'uiux-engineer', 'user'] as const;
+const TARGETS_WITHOUT_REVIEWER = ['architect', 'builder', 'user'] as const;
 
-describe('shouldIncludeVerifierGate', () => {
-  test('includes the gate for an entry-point role with verifier advertised', () => {
+describe('shouldIncludeReviewerGate', () => {
+  test('includes the gate for an entry-point role with reviewer advertised', () => {
     expect(
-      shouldIncludeVerifierGate({
+      shouldIncludeReviewerGate({
         isEntryPoint: true,
-        availableHandoffTargets: TARGETS_WITH_VERIFIER,
+        availableHandoffTargets: TARGETS_WITH_REVIEWER,
       })
     ).toBe(true);
   });
 
   test('excludes the gate for a non-entry-point role', () => {
     expect(
-      shouldIncludeVerifierGate({
+      shouldIncludeReviewerGate({
         isEntryPoint: false,
-        availableHandoffTargets: TARGETS_WITH_VERIFIER,
+        availableHandoffTargets: TARGETS_WITH_REVIEWER,
       })
     ).toBe(false);
   });
 
-  test('excludes the gate when verifier is not an advertised target', () => {
+  test('excludes the gate when reviewer is not an advertised target', () => {
     expect(
-      shouldIncludeVerifierGate({
+      shouldIncludeReviewerGate({
         isEntryPoint: true,
-        availableHandoffTargets: TARGETS_WITHOUT_VERIFIER,
+        availableHandoffTargets: TARGETS_WITHOUT_REVIEWER,
       })
     ).toBe(false);
   });
 
-  test('matches the verifier target case-insensitively', () => {
+  test('matches the reviewer target case-insensitively', () => {
     expect(
-      shouldIncludeVerifierGate({
+      shouldIncludeReviewerGate({
         isEntryPoint: true,
-        availableHandoffTargets: ['Verifier'],
+        availableHandoffTargets: ['Reviewer'],
       })
     ).toBe(true);
   });
 
-  test('matches a padded verifier target', () => {
+  test('matches a padded reviewer target', () => {
     expect(
-      shouldIncludeVerifierGate({
+      shouldIncludeReviewerGate({
         isEntryPoint: true,
-        availableHandoffTargets: [' Verifier '],
+        availableHandoffTargets: [' Reviewer '],
       })
     ).toBe(true);
   });
 
-  test('includes the gate for a solo entry point with verifier advertised', () => {
+  test('includes the gate for a solo entry point with reviewer advertised', () => {
     expect(
-      shouldIncludeVerifierGate({
+      shouldIncludeReviewerGate({
         isEntryPoint: true,
-        availableHandoffTargets: SOLO_TARGETS_WITH_VERIFIER,
+        availableHandoffTargets: SOLO_TARGETS_WITH_REVIEWER,
       })
     ).toBe(true);
   });
 
-  test('excludes the gate for a solo entry point without a verifier target', () => {
+  test('excludes the gate for a solo entry point without a reviewer target', () => {
     expect(
-      shouldIncludeVerifierGate({
+      shouldIncludeReviewerGate({
         isEntryPoint: true,
         availableHandoffTargets: ['architect', 'uiux-engineer', 'user'],
       })
@@ -74,30 +77,28 @@ describe('shouldIncludeVerifierGate', () => {
   });
 });
 
-describe('appendVerifierGateGuidance', () => {
+describe('appendReviewerGateGuidance', () => {
   function renderGate(reworkRole: string | null | undefined = 'builder'): string {
     const lines: string[] = ['existing line'];
-    appendVerifierGateGuidance(lines, { reworkRole: reworkRole ?? null, cli: 'chatroom' });
+    appendReviewerGateGuidance(lines, { reworkRole: reworkRole ?? null, cli: 'chatroom' });
     return lines.join('\n');
   }
 
   test('renders the gate block wrapping its sections', () => {
     const output = renderGate();
 
-    expect(output).toContain('<verifier-gate>');
-    expect(output).toContain('</verifier-gate>');
-    expect(output).toContain('## Verifier Gate');
-    expect(output).toContain('The verifier is mainly for the coding work.');
+    expect(output).toContain('<reviewer-gate>');
+    expect(output).toContain('</reviewer-gate>');
+    expect(output).toContain('## Reviewer Verification Gate');
     expect(output).toContain('Requested test runs');
     // The leading blank line keeps the block visually separated from neighbours.
-    expect(output.startsWith('existing line\n\n<verifier-gate>')).toBe(true);
+    expect(output.startsWith('existing line\n\n<reviewer-gate>')).toBe(true);
   });
 
   test('states the file-change rule and the no-file skip', () => {
     const output = renderGate();
 
-    expect(output).toContain('The verifier is mainly for the coding work.');
-    expect(output).toContain(VERIFIER_REQUEST_RULE);
+    expect(output).toContain(REVIEWER_VERIFICATION_REQUEST_RULE);
     expect(output).toContain("whether the user's request was achieved");
     expect(output).not.toContain('last message was achieved');
     expect(output).toContain('not required (no file changes)');
@@ -105,10 +106,10 @@ describe('appendVerifierGateGuidance', () => {
     expect(output).not.toContain('This does not apply to Chat mode');
   });
 
-  test('names every verdict token from VERIFIER_VERDICTS', () => {
+  test('names every verdict token from REVIEWER_VERDICTS', () => {
     const output = renderGate();
 
-    for (const verdict of VERIFIER_VERDICTS) {
+    for (const verdict of REVIEWER_VERDICTS) {
       expect(output).toContain(`\`${verdict}\``);
     }
   });
@@ -120,16 +121,18 @@ describe('appendVerifierGateGuidance', () => {
     expect(output).toContain('After round 2, deliver');
   });
 
-  test('step 2 tells the planner to report the verifier verdict concisely', () => {
+  test('step 2 tells the entry point to report the reviewer verdict concisely', () => {
     const output = renderGate();
 
     expect(output).toContain(
       '`ACHIEVED`: first run any `pending after verdict:` step your request listed'
     );
     expect(output).toContain('Then deliver to `user` with the concise reply.');
-    expect(output).toContain('Add one line: `Verifier review: ACHIEVED (<verdict message id>)`.');
-    expect(output).toContain('Verifier review: ACHIEVED (<verdict message id>)');
-    expect(output).toContain('the verifier request command');
+    expect(output).toContain(
+      'Add one line: `Reviewer verification: ACHIEVED (<verdict message id>)`.'
+    );
+    expect(output).toContain('Reviewer verification: ACHIEVED (<verdict message id>)');
+    expect(output).toContain('the reviewer verification command');
     expect(output).not.toContain(['In code', 'modes'].join(' '));
     expect(output).not.toContain(['In', '`chat`', 'mode'].join(' '));
   });
@@ -157,12 +160,12 @@ describe('appendVerifierGateGuidance', () => {
     const output = renderGate();
 
     expect(output).toContain(
-      '1. Send the request with the `verifier` template in `<handoff-templates>` (round 1). Finish every other user-required step first'
+      '1. Send the request with the `reviewer` template in `<handoff-templates>` (round 1), with `## Request kind` set to `verification`. Finish every other user-required step first'
     );
     expect(output).not.toContain('Finish the user-required steps');
   });
 
-  test('does not request the verifier on any handoff except the final one to user', () => {
+  test('does not request the reviewer on any handoff except the final one to user', () => {
     const output = renderGate();
 
     expect(output).toContain(
@@ -182,7 +185,7 @@ describe('appendVerifierGateGuidance', () => {
   });
 
   test('states the UNAVAILABLE delivery rule', () => {
-    expect(renderGate()).toContain('Verifier review: UNAVAILABLE (<reason>)');
+    expect(renderGate()).toContain('Reviewer verification: UNAVAILABLE (<reason>)');
   });
 
   test('delegates rework to the builder when a builder is advertised', () => {

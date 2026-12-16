@@ -61,18 +61,18 @@ describe('getHistoryRetrievalGuidance', () => {
     }
   });
 
-  test('renders the same source bullets for the verifier and other roles', () => {
+  test('renders the same source bullets for the reviewer and other roles', () => {
     const render = (role: string) =>
       getHistoryRetrievalGuidance({ chatroomId: 'room-1', role, cli: 'chatroom' });
     expect(render('builder').replaceAll('builder', '<role>')).toBe(
-      render('verifier').replaceAll('verifier', '<role>')
+      render('reviewer').replaceAll('reviewer', '<role>')
     );
   });
 
   test('names no removed context command', () => {
     const text = getHistoryRetrievalGuidance({
       chatroomId: 'room-1',
-      role: 'verifier',
+      role: 'reviewer',
       cli: 'chatroom',
     });
     expect(text).not.toMatch(/chatroom context|context read/i);
