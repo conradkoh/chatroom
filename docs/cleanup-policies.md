@@ -153,7 +153,10 @@ Ephemeral chatroom setup no longer uses ephemeral machines. The Docker-era
 queries and deleted by the Phase 1 `purgeEphemeralFleetMachines` migration. The
 same release runs `purgeEphemeralMachineCredentials`,
 `unsetEphemeralSetupMachineId` and `unsetMachineDockerAvailability` to clear the
-other retired fields. Phase 2 drops the legacy schema fields and table after the
+other retired fields. On startup, the daemon removes legacy credential files
+left on disk under the retired fleet roots, as described in
+[`docs/features/ephemeral-chatroom.md`](features/ephemeral-chatroom.md).
+Phase 2 drops the legacy schema fields and table after the
 verification queries in
 [`docs/migrations/v1.174.0-remove-ephemeral-machine-fleet.md`](migrations/v1.174.0-remove-ephemeral-machine-fleet.md)
 report no remaining rows.

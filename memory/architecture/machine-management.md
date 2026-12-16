@@ -50,6 +50,13 @@ status: stable
   `listMachineLastSeen`, `listMachineConnectivity`, `listMachines` and
   `getMachineUsage` filter out retired ephemeral rows. Phase 2 removes the legacy
   members after the verification queries in the migration record pass.
+- No production path writes ephemeral machine credential files to disk. The main
+  daemon and the workspace host daemon run `cleanupLegacyEphemeralCredentials`
+  on startup. It removes legacy `.token`, `.auth-token` and `.github-token`
+  files and empty `credentials/` directories under `~/.chatroom/fleets/*`,
+  `~/.chatroom/fleet` and `~/.chatroom/fleet-retired-*`. It keeps workspaces,
+  outbox, state, logs and unrelated data. Missing roots are a no-op; errors warn
+  without blocking startup.
 - The 90-day cleanup still scans the capability `lastSeenAt` index for active
   registered machines. Phase 2 removes the legacy machine type filter and retired
   helpers after the verification queries pass.

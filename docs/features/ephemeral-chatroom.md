@@ -287,6 +287,17 @@ child's agents in the copied selected directory through the registered primary
 workspace. For nested Git workspaces, that directory is
 `<copy-root>/<selected-relative-path>`; cleanup removes `<copy-root>`.
 
+No production path writes an ephemeral machine credential file to disk. The
+host GitHub token stays in memory, and the copied repository uses the host `gh`
+credential helper. On startup, the main daemon and the workspace host daemon
+remove legacy credential files from retired fleet roots:
+`~/.chatroom/fleets/*/credentials`, `~/.chatroom/fleet/credentials` and
+`~/.chatroom/fleet-retired-*/credentials`. Cleanup removes only `.token`,
+`.auth-token` and `.github-token` files and empty `credentials/` directories.
+It keeps `state.json`, `workspaces/`, `outbox/`, logs, unrelated files and other
+`~/.chatroom` data. A missing root is a no-op, and a cleanup error warns
+without blocking startup.
+
 Credential warning codes are fixed: `git-missing`, `gh-missing`,
 `gh-unauthenticated` and `gh-check-failed`. The host never sends user-facing
 text.
