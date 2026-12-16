@@ -48,12 +48,11 @@ describe('DOCUMENT_AUTHORS', () => {
     ['research', 'researcher'],
     ['research', 'triage'],
     ['review', 'reviewer'],
-    ['review', 'verifier'],
     ['note', 'coordinator'],
     ['note', 'specifier'],
     ['note', 'builder'],
     ['note', 'planner'],
-    ['coding-standards-audit', 'verifier'],
+    ['coding-standards-audit', 'reviewer'],
   ];
   it.each(allowed)('lets %s be published by %s', (kind, role) => {
     expect(isDocumentAuthor(kind, role)).toBe(true);
@@ -68,6 +67,7 @@ describe('DOCUMENT_AUTHORS', () => {
     ['ux-design', 'architect'],
     ['research', 'reviewer'],
     ['review', 'researcher'],
+    ['review', 'verifier'],
     ['note', 'user'],
     ['note', ''],
     ...(
@@ -80,8 +80,8 @@ describe('DOCUMENT_AUTHORS', () => {
         'builder',
         'refine',
         'solo',
-        'reviewer',
         'coordinator',
+        'verifier',
         'user',
         '',
       ] as const
@@ -95,8 +95,9 @@ describe('DOCUMENT_AUTHORS', () => {
     expect(isDocumentAuthor('prd', ' Product-Manager ')).toBe(true);
   });
 
-  it('lets only the verifier publish coding standards audits', () => {
-    expect(isDocumentAuthor('coding-standards-audit', 'verifier')).toBe(true);
+  it('lets only the reviewer publish coding standards audits', () => {
+    expect(isDocumentAuthor('coding-standards-audit', 'reviewer')).toBe(true);
+    expect(isDocumentAuthor('coding-standards-audit', 'verifier')).toBe(false);
     expect(isDocumentAuthor('coding-standards-audit', 'prime')).toBe(false);
     expect(isDocumentAuthor('coding-standards-audit', 'refine')).toBe(false);
     expect(defaultDocumentKindForRole('prime')).toBe('note');
@@ -120,7 +121,7 @@ describe('defaultDocumentKindForRole', () => {
     ['researcher', 'research'],
     ['triage', 'research'],
     ['reviewer', 'review'],
-    ['verifier', 'review'],
+    ['verifier', 'note'],
     ['coordinator', 'note'],
     ['planner', 'note'],
     ['solo', 'note'],

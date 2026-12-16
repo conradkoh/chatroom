@@ -79,7 +79,6 @@ const PUBLISHING_ROLES = [
   'researcher',
   'triage',
   'reviewer',
-  'verifier',
   'planner',
 ] as const;
 
@@ -197,7 +196,7 @@ describe('documents.publish', () => {
       ['research', 'researcher', FREE_FORM],
       ['research', 'triage', FREE_FORM],
       ['review', 'reviewer', FREE_FORM],
-      ['review', 'verifier', FREE_FORM],
+      ['coding-standards-audit', 'reviewer', FREE_FORM],
       ['note', 'planner', FREE_FORM],
     ];
 

@@ -48,9 +48,9 @@ export const DOCUMENT_AUTHORS: Record<DocumentKind, readonly string[]> = {
   design: ['architect', 'prompt-engineer'],
   'ux-design': ['uiux-engineer'],
   research: ['researcher', 'triage'],
-  review: ['reviewer', 'verifier'],
+  review: ['reviewer'],
   note: [ANY_AGENT_ROLE],
-  'coding-standards-audit': ['verifier'],
+  'coding-standards-audit': ['reviewer'],
 };
 
 /** The kind a role publishes by default; roles with no owned kind publish `note`. */
@@ -62,7 +62,6 @@ const DOCUMENT_KIND_FROM_ROLE: Readonly<Record<string, DocumentKind>> = {
   researcher: 'research',
   triage: 'research',
   reviewer: 'review',
-  verifier: 'review',
 };
 
 /** The only role that may author a `type: 'plan'` message. */
