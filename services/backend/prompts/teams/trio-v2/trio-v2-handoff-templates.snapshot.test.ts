@@ -11,7 +11,6 @@ const SPECIALISTS = [
   'researcher',
   'reviewer',
   'game-asset-designer',
-  'verifier',
 ] as const;
 
 const trioV2Pairs = listHandoffTemplatePairs('trio-v2');
@@ -37,7 +36,7 @@ describe('trio-v2 handoff template snapshots', () => {
     }
   });
 
-  test('declares the enforced graph including the nine specialist returns', () => {
+  test('declares the enforced graph including the eight specialist returns', () => {
     const pairs = trioV2Pairs.map((pair) => `${pair.fromRole}→${pair.toRole}`);
     expect(pairs).toContain('coordinator→prime');
     expect(pairs).toContain('coordinator→refine');
@@ -88,8 +87,8 @@ describe('trio-v2 handoff template snapshots', () => {
     expect(body).not.toContain('the builder already verified');
   });
 
-  test('the coordinator verifier request carries the deliverable type', () => {
-    expect(render('coordinator', 'verifier')).toContain('## Deliverable type');
+  test('the coordinator reviewer request carries the deliverable type', () => {
+    expect(render('coordinator', 'reviewer')).toContain('## Deliverable type');
   });
 
   test('the coordinator user reply names no Trio work role', () => {

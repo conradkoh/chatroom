@@ -52,7 +52,7 @@ ${getFileReferenceGuidanceComment()}
 <earlier packages in this task: report message ids, what landed, and open items; or \`Nothing yet.\`>
 
 ## Rework findings (prior delivery)
-<message id of the specifier, reviewer, or verifier report and the blocking findings to fix (paste each with file and line where known); or \`None.\`>
+<message id of the specifier or reviewer report and the blocking findings to fix (paste each with file and line where known); or \`None.\`>
 
 ## Acceptance criteria
 - <verifiable outcome; include at least one end-to-end check>

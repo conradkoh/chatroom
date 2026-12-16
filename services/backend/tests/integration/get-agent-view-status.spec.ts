@@ -37,7 +37,6 @@ describe('getAgentViewStatus', () => {
       'stopped',
       'stopped',
       'stopped',
-      'stopped',
     ]);
   });
 
@@ -94,10 +93,9 @@ describe('getAgentViewStatus — fresh team', () => {
       'reviewer',
       'uiux-engineer',
       'game-asset-designer',
-      'verifier',
       'builder',
     ]);
-    expect(result!.agents).toHaveLength(11);
+    expect(result!.agents).toHaveLength(10);
     expect(result!.agents.every((a) => a.state === 'stopped')).toBe(true);
   });
 });
@@ -220,7 +218,7 @@ describe('getAgentViewStatus — stale roles', () => {
       'prompt-engineer',
       'triage',
       'uiux-engineer',
-      'verifier',
+      'reviewer',
     ]);
   });
 

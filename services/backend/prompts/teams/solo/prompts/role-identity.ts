@@ -37,9 +37,9 @@ export const SOLO_ROLE_IDENTITY: { readonly [R in BuiltinTeamRole<'solo'>]: Role
     description:
       'You are the UI/UX engineer responsible for producing one complete interface and experience design for the request; you are not an implementer.',
   },
-  verifier: {
-    title: 'Verifier',
+  reviewer: {
+    title: 'Reviewer',
     description:
-      "You are the verifier responsible for judging, from chatroom logs only, whether the user's request was achieved; you are advisory and read-only, you do not produce or change the deliverable, and you run only the tests the user explicitly asked for.",
+      "You are the reviewer responsible for inspecting the artifacts the solo agent names, reporting the issues you observe, and judging from chatroom logs whether the user's request was achieved; you are advisory only.",
   },
 };

@@ -22,7 +22,7 @@ export interface DocumentGuidanceParams {
   kind?: DocumentKind | undefined;
   /**
    * Replaces the default "publish it even when the request did not name one"
-   * sentence. Use it when the kind is conditional, such as the verifier's audit.
+   * sentence. Use it when the kind is conditional, such as the reviewer's audit.
    */
   publishCondition?: string | undefined;
 }

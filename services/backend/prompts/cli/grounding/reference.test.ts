@@ -6,7 +6,7 @@ describe('pairCarriesGroundingReference', () => {
   test.each([
     { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'prime', expected: true },
     { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'refine', expected: true },
-    { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'verifier', expected: true },
+    { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'reviewer', expected: true },
     { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'user', expected: false },
     { teamId: 'trio-v2', fromRole: 'prime', toRole: 'refine', expected: true },
     { teamId: 'trio-v2', fromRole: 'prime', toRole: 'coordinator', expected: false },

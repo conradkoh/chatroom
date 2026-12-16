@@ -74,7 +74,7 @@ describe('Duo Team > Planner > System Prompt', () => {
     // Planner CAN hand off to user in duo team
     expect(prompt).toContain('### Handoff Options');
     expect(prompt).toContain(
-      'Available targets: product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, builder, user'
+      'Available targets: product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, builder, user'
     );
     // Researcher nudge points to the researcher handoff template rather than restating its criteria
     expect(prompt).toContain('Ground new work first');
@@ -306,11 +306,11 @@ describe('Duo Team > Planner > System Prompt', () => {
       - **All asset generation via designer:** when the request creates or changes any asset file, or the code that loads it, hand off to \`game-asset-designer\`. Asset files include game art or audio, models, textures, sprites, sound, and non-game UI icons or illustrations. The designer generates the asset files itself: 2D assets with \`chatroom generate-image --platform=fal\`, and 3D models (mesh, texture, rig, and animation clips) with \`chatroom generate-3d --platform=fal\`. It edits only the asset-integration paths you name (for example manifests, import settings, loader registration). Do not assign asset generation or those asset-integration edits to \`builder\` or \`uiux-engineer\`. The builder owns application logic outside those paths, and the \`uiux-engineer\` owns UI layout, components, and styling only. The \`game-asset-designer\` handoff template defines the request, including the brief fields, the \`## Lighting contract\`, and the verification-only brief.
       - **Bug reports go to triage first:** when the user reports a bug (something broken or behaving differently than expected), always hand off to \`triage\` to investigate before any builder delegation. Never delegate a bug fix straight to the builder. The \`triage\` handoff template defines what to send.
       - **Show the user an existing file:** to show the user a file that already exists (for example an image), attach it with \`--attach-file=<path>\` on the handoff to \`user\`. Viewing a file does not go through \`game-asset-designer\`. Do not say a file is attached unless your handoff to \`user\` sent it with \`--attach-file\`; if you cannot attach it, say so. When the request does not say how the user wants to view a file (inline, as an attachment, or as a path), ask before choosing.
-      - **Verify before delivering:** when task delivery includes a \`<verifier-gate>\` block, follow it after any review and before handing off to \`user\`. The \`verifier\` handoff template defines the request.
+      - **Verify before delivering:** when task delivery includes a \`<reviewer-gate>\` block, follow it after any review and before handing off to \`user\`. The \`reviewer\` handoff template defines the verification request.
       - **Read each cited document before you act on it:** \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --document-id "<documentId>" --expect-version "<n>"\`. The command prints \`⚠ Revised since the package: version <n>\` when the document changed after the package was written. Read it again and follow the latest version. Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`coding-standards-audit\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document revise\`.
       - **Only you can hand off to \`user\`**
 
-      **Team composition:** Duo team — you coordinate with \`product-manager\`, \`architect\`, \`prompt-engineer\`, \`researcher\`, \`triage\`, \`reviewer\`, \`uiux-engineer\`, \`game-asset-designer\`, \`verifier\`, \`builder\` for implementation.
+      **Team composition:** Duo team — you coordinate with \`product-manager\`, \`architect\`, \`prompt-engineer\`, \`researcher\`, \`triage\`, \`reviewer\`, \`uiux-engineer\`, \`game-asset-designer\`, \`builder\` for implementation.
 
       **Agent presence:** This prompt does **not** tell you who is online. Other agents may be offline. Delegate code-changing work by handing off when appropriate; do not infer availability from team configuration or prior chat history.
 
@@ -352,7 +352,6 @@ describe('Duo Team > Planner > System Prompt', () => {
       chatroom handoff view-template --from="planner" --to="researcher" --team-id="duo"
       chatroom handoff view-template --from="planner" --to="reviewer" --team-id="duo"
       chatroom handoff view-template --from="planner" --to="game-asset-designer" --team-id="duo"
-      chatroom handoff view-template --from="planner" --to="verifier" --team-id="duo"
       \`\`\`
       All of --from and --to are required. This lists who you receive work from, who you return to, and every outbound handoff template you can use.
 
@@ -420,7 +419,7 @@ describe('Duo Team > Planner > System Prompt', () => {
 
       \`\`\`
 
-      **Delivery reports:** When the builder hands back, collect its delivery report citation. Relay it under \`## Delivery reports\` in the verifier request. When you reply to \`user\`, read the builder delivery report. Use the user reply template, which sets when \`## Decisions\` and \`## Risks\` render.
+      **Delivery reports:** When the builder hands back, collect its delivery report citation. Relay it under \`## Delivery reports\` in the reviewer verification request. When you reply to \`user\`, read the builder delivery report. Use the user reply template, which sets when \`## Decisions\` and \`## Risks\` render.
 
       **Handoff Rules:**
 
@@ -435,7 +434,7 @@ describe('Duo Team > Planner > System Prompt', () => {
 
       **When you receive work back from team members:**
       1. Review the completed work against the original user request
-      2. If requirements are met → complete any required review and \`<verifier-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
+      2. If requirements are met → complete any required review and \`<reviewer-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
       3. If requirements are NOT met (including partial work) → hand back to \`builder\` for rework
       4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role.
 
@@ -449,7 +448,7 @@ describe('Duo Team > Planner > System Prompt', () => {
       **Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
       ### Handoff Options
-      Available targets: product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, builder, user
+      Available targets: product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, builder, user
 
       ### Commands
 

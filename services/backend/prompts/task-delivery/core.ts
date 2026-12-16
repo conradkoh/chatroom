@@ -5,7 +5,7 @@
 
 import { isRetiredAgentRole } from '@workspace/shared/domain/agent-role';
 
-import { appendVerifierGateGuidance, shouldIncludeVerifierGate } from './verifier-gate-guidance.js';
+import { appendReviewerGateGuidance, shouldIncludeReviewerGate } from './reviewer-gate-guidance.js';
 import type { PrimaryDeliveryAttachments } from '../../src/domain/entities/message-attachments.js';
 import { inferPrimaryHandoffTarget } from '../../src/domain/handoff/infer-primary-handoff-target';
 import { cliCommand, getCliInvocation } from '../cli/command-surface';
@@ -209,12 +209,12 @@ export function appendTaskDeliveryHandoffSections(
   const activeParams = { ...params, availableHandoffTargets: activeHandoffTargets };
 
   if (
-    shouldIncludeVerifierGate({
+    shouldIncludeReviewerGate({
       isEntryPoint: params.isEntryPoint,
       availableHandoffTargets: activeHandoffTargets,
     })
   ) {
-    appendVerifierGateGuidance(lines, {
+    appendReviewerGateGuidance(lines, {
       reworkRole:
         activeHandoffTargets.find((target) => target.trim().toLowerCase() === 'refine') ??
         activeHandoffTargets.find((target) => target.trim().toLowerCase() === 'builder') ??

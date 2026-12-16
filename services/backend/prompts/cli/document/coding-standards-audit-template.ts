@@ -1,7 +1,7 @@
 /**
  * Canonical coding standards audit skeleton.
  *
- * One template body for the verifier's per-round audit: the verification
+ * One template body for the reviewer's per-round audit: the verification
  * request and the logged evidence. The live document is evidence only;
  * authority stays with the user request and the existing product documents.
  */

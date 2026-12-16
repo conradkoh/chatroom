@@ -8,9 +8,9 @@
 import { getSoloArchitectCodeTemplate } from './solo-architect-code';
 import { getSoloProductManagerCodeTemplate } from './solo-product-manager-code';
 import { getSoloPromptEngineerCodeTemplate } from './solo-prompt-engineer-code';
+import { getSoloReviewerCodeTemplate } from './solo-reviewer-code';
 import { getSoloTriageCodeTemplate } from './solo-triage-code';
 import { getSoloUiuxEngineerCodeTemplate } from './solo-uiux-engineer-code';
-import { getSoloVerifierCodeTemplate } from './solo-verifier-code';
 import { getUserReplyTemplate } from '../../../cli/handoff/user-reply-template';
 import { type BuiltinTeamRoleHandoffContract } from '../../../cli/handoff-templates/contracts';
 
@@ -23,7 +23,7 @@ export const soloHandoffContract = {
     'product-manager',
     'uiux-engineer',
     'triage',
-    'verifier',
+    'reviewer',
   ],
   returnsTo: [
     'user',
@@ -32,7 +32,7 @@ export const soloHandoffContract = {
     'product-manager',
     'uiux-engineer',
     'triage',
-    'verifier',
+    'reviewer',
   ],
   outboundTemplates: {
     architect: getSoloArchitectCodeTemplate,
@@ -40,7 +40,7 @@ export const soloHandoffContract = {
     'product-manager': getSoloProductManagerCodeTemplate,
     'uiux-engineer': getSoloUiuxEngineerCodeTemplate,
     triage: getSoloTriageCodeTemplate,
-    verifier: getSoloVerifierCodeTemplate,
+    reviewer: getSoloReviewerCodeTemplate,
     user: getUserReplyTemplate,
   },
 } as const satisfies BuiltinTeamRoleHandoffContract<'solo', 'solo'>;

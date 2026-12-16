@@ -74,7 +74,6 @@ describe('appendNativeDeliveryHandoffTemplates — pair headings in returnsTo or
       'planner→researcher',
       'planner→reviewer',
       'planner→game-asset-designer',
-      'planner→verifier',
     ]);
   });
 

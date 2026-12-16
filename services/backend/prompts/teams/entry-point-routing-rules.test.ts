@@ -29,7 +29,7 @@ const ARCHITECTURE_GATE_PREFIX = '- **Architect before backend design changes:**
 
 /** The approved verify gate, pinned so its one rendering site cannot drift. */
 const VERIFY_BEFORE_DELIVERING_GATE =
-  '- **Verify before delivering:** when task delivery includes a `<verifier-gate>` block, follow it after any review and before handing off to `user`. The `verifier` handoff template defines the request.';
+  '- **Verify before delivering:** when task delivery includes a `<reviewer-gate>` block, follow it after any review and before handing off to `user`. The `reviewer` handoff template defines the verification request.';
 
 /** Rendered guidance for a preset team's declared entry point. */
 function renderPresetEntryPoint(teamId: TeamPresetId): string {

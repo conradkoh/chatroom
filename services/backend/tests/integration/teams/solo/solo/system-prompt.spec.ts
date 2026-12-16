@@ -87,7 +87,7 @@ describe('Solo Team > Solo > System Prompt', () => {
     // Solo can hand off to user
     expect(prompt).toContain('### Handoff Options');
     expect(prompt).toContain(
-      'Available targets: product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user'
+      'Available targets: product-manager, architect, prompt-engineer, triage, uiux-engineer, reviewer, user'
     );
 
     // Commands reference
@@ -309,7 +309,7 @@ describe('Solo Team > Solo > System Prompt', () => {
       **Solo Team Context:**
       - You are the only implementer — you plan, implement, and deliver
       - You communicate directly with the user (single point of contact)
-      - There is no separate builder or planner. Specialist roles (\`architect\`, \`prompt-engineer\`, \`product-manager\`, \`uiux-engineer\`, \`triage\`, \`verifier\`) advise you through handoffs and do not implement
+      - There is no separate builder or planner. Specialist roles (\`architect\`, \`prompt-engineer\`, \`product-manager\`, \`uiux-engineer\`, \`triage\`, \`reviewer\`) advise you through handoffs and do not implement
       - You hand off to the user when work is complete and every required gate has passed
       - **Answer first, then work:** when the user's message asks a question, seeks information, or asks for clarification, answer it in a handoff to \`user\` and ask them to confirm nothing is left unclear. Start the work that message implies — delegating, briefing, or editing — after the answer has settled it. When the answer is all the message asked for, the answer is the deliverable and no work starts.
       - **Routing rules (\`solo\`), apply the first that matches:** These rules, the decision routing rule, and the specialist gates govern delegated development work: a request to change code, behavior, or docs in this repository. Conversation is yours: answer questions, explanations, opinions, brainstorming, status, the wording of your own reply, and non-development topics yourself, without routing them to a specialist. When the user's own intent is genuinely unclear, ask one focused question in chat, not a list. \`product-manager\` answers *what* and *whether* (scope, user stories, in and out of scope, consistency with existing behavior) and never designs layout. \`uiux-engineer\` answers *how it looks and behaves* (user flows, screens, layout, component ownership, loading, empty, error and success states, keyboard and responsive behavior). It never decides scope.
@@ -323,10 +323,10 @@ describe('Solo Team > Solo > System Prompt', () => {
       - **Decision routing (\`solo\`):** for delegated development work, every behaviour question goes to the role that owns it. That includes a question that is missing, unclear, or conflicting, and a gap you notice while packaging. Route *what* and *whether* to \`product-manager\` (scope, user stories, in and out of scope, consistency with existing behavior). Route *how* and contracts to \`architect\` (approach, design, contracts, schema, libraries, trade-offs). Route *how it looks and behaves* to \`uiux-engineer\`. Route agent-facing prompt text to \`prompt-engineer\`. Cite the owner's answer by its document or message id in the next delegation. Beyond the reply the answer-first rule requires, reach \`user\` only for a decision the user owns. That covers an irreversible or destructive action: deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money. It also covers a *what*/\`whether\` question when your team composition has no \`product-manager\`. Conversation that is not delegated development work is not routed under this rule.
       - **Product manager before scoping a new ambiguous feature:** this gate applies when the user asks for a new feature to be built in this repository. When the feature's scope is ambiguous or undecided, hand off to \`product-manager\` for a product specification before you plan or implement it. Do this also when the user has not set its in-scope boundary. Do this when its completeness depends on existing behavior you cannot settle from the code you have read. A question, an opinion, or brainstorming about a possible feature is conversation: answer it yourself, without a specialist handoff. Only the entry point (\`solo\`) activates it. Skip it for small bug fixes, for unambiguous requests with an agreed scope, and for pure asset requests that have their own gate. A bug fix activates it only when the fix itself needs a scope decision, and the handoff must say so. When the PRD returns, read the document it cites (\`chatroom document read --document-id <id> --expect-version <n>\`) and follow its \`## UI and UX review\` section (the new-UI-feature routing rule). Check its \`## In scope\`, \`## Out of scope\`, and \`## Consistency with existing functionality\` sections before you delegate. Settle any open question it raises under the decision-routing rule before you delegate; only an item that meets its escalation criteria goes to \`user\`. Use the accepted PRD as the scope of the work you delegate next. The \`product-manager\` handoff template defines the request.
       - **Architect before backend design changes:** for backend contract, API or schema/persistence changes, hand off to \`architect\` after any required triage or research. Ask for the smallest viable change first. Before starting or delegating implementation, read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof. If proof is unavailable, record the gap and pause the affected work or request a verifiable recommendation. For Refactor-first, advance only the refactor and return for a new recommendation after verifying it.
-      - **Verify before delivering:** when task delivery includes a \`<verifier-gate>\` block, follow it after any review and before handing off to \`user\`. The \`verifier\` handoff template defines the request.
+      - **Verify before delivering:** when task delivery includes a \`<reviewer-gate>\` block, follow it after any review and before handing off to \`user\`. The \`reviewer\` handoff template defines the verification request.
       - **Read each cited document before you act on it:** \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --document-id "<documentId>" --expect-version "<n>"\`. The command prints \`⚠ Revised since the package: version <n>\` when the document changed after the package was written. Read it again and follow the latest version. Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`coding-standards-audit\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document revise\`.
 
-      **Team composition:** Duo team — you coordinate with \`solo\`, \`product-manager\`, \`architect\`, \`prompt-engineer\`, \`triage\`, \`uiux-engineer\`, \`verifier\` for implementation.
+      **Team composition:** Duo team — you coordinate with \`solo\`, \`product-manager\`, \`architect\`, \`prompt-engineer\`, \`triage\`, \`uiux-engineer\`, \`reviewer\` for implementation.
 
       **Agent presence:** This prompt does **not** tell you who is online. Other agents may be offline. Delegate code-changing work by handing off when appropriate; do not infer availability from team configuration or prior chat history.
 
@@ -351,7 +351,7 @@ describe('Solo Team > Solo > System Prompt', () => {
       chatroom handoff view-template --from="solo" --to="product-manager" --team-id="solo"
       chatroom handoff view-template --from="solo" --to="uiux-engineer" --team-id="solo"
       chatroom handoff view-template --from="solo" --to="triage" --team-id="solo"
-      chatroom handoff view-template --from="solo" --to="verifier" --team-id="solo"
+      chatroom handoff view-template --from="solo" --to="reviewer" --team-id="solo"
       \`\`\`
       All of --from and --to are required. This lists who you receive work from, who you return to, and every outbound handoff template you can use.
 
@@ -388,7 +388,7 @@ describe('Solo Team > Solo > System Prompt', () => {
 
       **When you receive work back from team members:**
       1. Review the completed work against the original user request
-      2. If requirements are met → complete any required review and \`<verifier-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
+      2. If requirements are met → complete any required review and \`<reviewer-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
       3. If requirements are NOT met (including partial work) → revise and re-validate
       4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role.
 
@@ -402,7 +402,7 @@ describe('Solo Team > Solo > System Prompt', () => {
       **Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
       ### Handoff Options
-      Available targets: product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user
+      Available targets: product-manager, architect, prompt-engineer, triage, uiux-engineer, reviewer, user
 
       ### Commands
 

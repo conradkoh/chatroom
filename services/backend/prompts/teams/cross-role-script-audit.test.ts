@@ -30,14 +30,13 @@ const GROUNDING_REFERENCE_PAIRS: readonly GroundingReferencePair[] = [
   { teamId: 'duo', fromRole: 'planner', toRole: 'researcher' },
   { teamId: 'duo', fromRole: 'planner', toRole: 'reviewer' },
   { teamId: 'duo', fromRole: 'planner', toRole: 'game-asset-designer' },
-  { teamId: 'duo', fromRole: 'planner', toRole: 'verifier' },
   // solo: solo is the entry point.
   { teamId: 'solo', fromRole: 'solo', toRole: 'architect' },
   { teamId: 'solo', fromRole: 'solo', toRole: 'prompt-engineer' },
   { teamId: 'solo', fromRole: 'solo', toRole: 'product-manager' },
   { teamId: 'solo', fromRole: 'solo', toRole: 'uiux-engineer' },
   { teamId: 'solo', fromRole: 'solo', toRole: 'triage' },
-  { teamId: 'solo', fromRole: 'solo', toRole: 'verifier' },
+  { teamId: 'solo', fromRole: 'solo', toRole: 'reviewer' },
   // trio: coordinator is the entry point; specifier → builder is the extra edge.
   { teamId: 'trio', fromRole: 'coordinator', toRole: 'specifier' },
   { teamId: 'trio', fromRole: 'coordinator', toRole: 'architect' },
@@ -48,7 +47,6 @@ const GROUNDING_REFERENCE_PAIRS: readonly GroundingReferencePair[] = [
   { teamId: 'trio', fromRole: 'coordinator', toRole: 'researcher' },
   { teamId: 'trio', fromRole: 'coordinator', toRole: 'reviewer' },
   { teamId: 'trio', fromRole: 'coordinator', toRole: 'game-asset-designer' },
-  { teamId: 'trio', fromRole: 'coordinator', toRole: 'verifier' },
   { teamId: 'trio', fromRole: 'specifier', toRole: 'builder' },
   // trio-v2: coordinator is the entry point; prime → refine is the extra edge.
   { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'prime' },
@@ -61,7 +59,6 @@ const GROUNDING_REFERENCE_PAIRS: readonly GroundingReferencePair[] = [
   { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'researcher' },
   { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'reviewer' },
   { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'game-asset-designer' },
-  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'verifier' },
   { teamId: 'trio-v2', fromRole: 'prime', toRole: 'refine' },
 ];
 
@@ -140,18 +137,18 @@ describe('cross-role script audit', () => {
     }
   });
 
-  test('only the verifier prompt publishes a coding standards audit', () => {
+  test('only the reviewer prompt publishes a coding standards audit', () => {
     const prompts = collectedInput().rolePrompts;
     const publishers = new Set(
       prompts
         .filter((prompt) => prompt.text.includes('`coding-standards-audit` document'))
         .map((prompt) => prompt.role)
     );
-    expect([...publishers]).toEqual(['verifier']);
+    expect([...publishers]).toEqual(['reviewer']);
 
-    const verifier = prompts.find((prompt) => prompt.role === 'verifier');
-    expect(verifier).toBeDefined();
-    expect(verifier?.text).toContain(
+    const reviewer = prompts.find((prompt) => prompt.role === 'reviewer');
+    expect(reviewer).toBeDefined();
+    expect(reviewer?.text).toContain(
       'Publish one `coding-standards-audit` document per verification round'
     );
   });
@@ -165,7 +162,7 @@ describe('cross-role script audit', () => {
       ['specifier', 'builder'],
       ['builder', 'specifier'],
       ['specifier', 'coordinator'],
-      ['coordinator', 'verifier'],
+      ['coordinator', 'reviewer'],
     ] as const) {
       const teamId =
         pair[0] === 'specifier' || pair[0] === 'coordinator' || pair[1] === 'specifier'
@@ -187,6 +184,19 @@ describe('cross-role script audit', () => {
     expect(input.templates.some((template) => /(?:^|\n)## Mode(?:\n|$)/.test(template.text))).toBe(
       false
     );
+  });
+
+  test('no preset prompt or template names the retired verifier role', () => {
+    const input = collectedInput();
+    for (const prompt of input.rolePrompts) {
+      expect(prompt.text, `${prompt.teamId}: ${prompt.role}`).not.toContain('verifier');
+    }
+    for (const template of input.templates) {
+      expect(
+        template.text,
+        `${template.teamId}: ${template.fromRole} → ${template.toRole}`
+      ).not.toContain('verifier');
+    }
   });
 
   test('audits every preset team', () => {
@@ -469,7 +479,7 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
     }
   });
 
-  test('every entry point and the verifier read history by conversation session', () => {
+  test('every entry point and the reviewer read history by conversation session', () => {
     const input = collectedInput();
 
     const renderedRolePrompt = (teamId: string, role: string): string => {
@@ -516,15 +526,15 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
         expect(text, label).not.toContain(forbidden);
       }
 
-      const template = renderedTemplateText(input, teamId, entryRole, 'verifier');
-      expect(template, `${label} → verifier`).toContain('## User message id');
-      expect(template, `${label} → verifier`).toContain("whether the user's request was achieved");
-      expect(template, `${label} → verifier`).not.toContain('messages pages');
+      const template = renderedTemplateText(input, teamId, entryRole, 'reviewer');
+      expect(template, `${label} → reviewer`).toContain('## User message id');
+      expect(template, `${label} → reviewer`).toContain("whether the user's request was achieved");
+      expect(template, `${label} → reviewer`).not.toContain('messages pages');
     }
 
     for (const teamId of ['duo', 'solo', 'trio', 'trio-v2'] as const) {
-      const label = `${teamId}: verifier`;
-      const text = renderedRolePrompt(teamId, 'verifier');
+      const label = `${teamId}: reviewer`;
+      const text = renderedRolePrompt(teamId, 'reviewer');
       for (const anchor of [
         'messages sessions',
         'the session that contains the message',

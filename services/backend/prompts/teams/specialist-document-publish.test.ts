@@ -15,7 +15,6 @@ const SPECIALIST_ROLES = [
   'researcher',
   'triage',
   'reviewer',
-  'verifier',
   'uiux-engineer',
 ] as const;
 
@@ -56,7 +55,9 @@ describe('specialist report templates publish their document', () => {
       expect(body).toContain(`--kind ${kind}`);
       expect(body).toContain('## Document ids');
       expect(body).toContain('## Escalation items');
-      expect(body).not.toContain('Instructions after the body');
+      if (pair.fromRole !== 'reviewer') {
+        expect(body).not.toContain('Instructions after the body');
+      }
     }
   );
 

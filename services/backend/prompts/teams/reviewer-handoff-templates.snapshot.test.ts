@@ -34,11 +34,11 @@ describe('reviewer handoff template snapshots', () => {
 
     expect(template).toContain('commit range, branch, pull request, or file list');
     expect(template).toContain('review focus');
-    expect(template).toContain('### When to review');
+    expect(template).toContain('#### When to request a review');
     expect(template).toContain('a builder slice has just completed');
     expect(template).toContain('the builder already verified with a test or command');
     expect(template).toContain('the user asks for a code review');
-    expect(template).toContain('Skip review only for an edit of a few lines in one file');
+    expect(template).toContain('Skip a review only for an edit of a few lines in one file');
     expect(template).toContain('report only');
     expect(template).toContain('do not edit files');
     expect(template).toContain('next-role="reviewer"');
@@ -97,7 +97,7 @@ describe('reviewer handoff template snapshots', () => {
     expect(template).toContain('that `prime` or `refine` already verified with a test or command');
     expect(template).not.toContain('builder slice');
     expect(template).not.toContain('the builder already verified');
-    expect(template).toContain('### When to review');
+    expect(template).toContain('#### When to request a review');
     expect(template).toContain('next-role="reviewer"');
   });
 });

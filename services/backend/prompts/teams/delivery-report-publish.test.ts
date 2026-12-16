@@ -47,7 +47,7 @@ describe('delivery report handoffs', () => {
     ['trio', 'coordinator'],
     ['duo', 'planner'],
     ['solo', 'solo'],
-  ])('%s %s verifier request relays delivery reports', (teamId, fromRole) => {
-    expect(render(teamId, fromRole, 'verifier')).toContain('## Delivery reports');
+  ])('%s %s reviewer request relays delivery reports', (teamId, fromRole) => {
+    expect(render(teamId, fromRole, 'reviewer')).toContain('## Delivery reports');
   });
 });
