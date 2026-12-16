@@ -121,7 +121,7 @@ describe('LifecycleConfirmDialog', () => {
     expect(screen.getByText('The following applies to this chatroom:')).toBeDefined();
     for (const fact of [
       'Running agents and command runs stop. In-flight work is lost.',
-      'Its ephemeral machine and copied workspace are removed.',
+      'Its copied workspace is removed.',
       'The chatroom leaves the list. Its history stays readable at its direct link.',
       'It is not moved to the Completed tab.',
     ]) {

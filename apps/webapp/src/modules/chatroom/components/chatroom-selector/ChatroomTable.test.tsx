@@ -239,7 +239,7 @@ describe('ChatroomTable ephemeral children', () => {
     const group = screen.getByTestId('listing-ephemeral-children');
     expect(group).toHaveAttribute('data-surface', 'table');
     expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Failed workspace cleanup' })).toBeInTheDocument();
     expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('chr_child_failed copy');
   });
 
@@ -269,7 +269,7 @@ describe('ChatroomTable ephemeral children', () => {
     renderTable(makeChatroom());
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Retry machine cleanup for chr_child_failed copy' })
+      screen.getByRole('button', { name: 'Retry workspace cleanup for chr_child_failed copy' })
     );
 
     await waitFor(() => {

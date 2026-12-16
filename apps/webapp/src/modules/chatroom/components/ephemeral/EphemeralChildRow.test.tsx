@@ -182,7 +182,7 @@ describe('EphemeralChildRow', () => {
           data-cleanup-state="pending"
           data-testid="ephemeral-child-cleanup"
         >
-          Removing the ephemeral machine…
+          Removing the copied workspace…
         </p>
       </div>
     `);
@@ -238,7 +238,7 @@ describe('EphemeralChildRow', () => {
           data-cleanup-state="pending"
           data-testid="ephemeral-child-cleanup"
         >
-          Removing the ephemeral machine…
+          Removing the copied workspace…
         </p>
       </div>
     `);
@@ -377,7 +377,7 @@ describe('EphemeralChildRow', () => {
   it('renders Retry setup and Retry delete and no trash', () => {
     const { unmount } = render(
       <EphemeralChildRow
-        child={child({ phase: 'failed', errorCategory: 'docker-unavailable' })}
+        child={child({ phase: 'failed', errorCategory: 'workspace-copy-failed' })}
         onOpen={vi.fn()}
       />
     );
@@ -397,7 +397,7 @@ describe('EphemeralChildRow', () => {
   });
 
   it('retries a failed setup through the setup mutation', () => {
-    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' });
+    renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
 
@@ -416,7 +416,7 @@ describe('EphemeralChildRow', () => {
 
   it('reports a failed setup retry inline', async () => {
     mockRetrySetup.mockRejectedValueOnce(new Error('conflict'));
-    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' });
+    renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
 
@@ -484,9 +484,7 @@ describe('EphemeralChildRow', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
 
     expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
-    expect(
-      screen.getByText('Its ephemeral machine and copied workspace are removed.')
-    ).toBeInTheDocument();
+    expect(screen.getByText('Its copied workspace is removed.')).toBeInTheDocument();
     expect(mockArchive).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
@@ -519,9 +517,9 @@ describe('EphemeralChildRow', () => {
       />
     );
     openContextMenu();
-    expect(screen.getByRole('menuitem', { name: 'Retry machine cleanup' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Retry workspace cleanup' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry machine cleanup' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry workspace cleanup' }));
     expect(mockRetryCleanup).toHaveBeenCalledWith({ chatroomId: 'child-1' });
     unmount();
   });
@@ -535,7 +533,7 @@ describe('EphemeralChildRow', () => {
     );
     const pending = screen.getByTestId('ephemeral-child-cleanup');
     expect(pending).toHaveAttribute('data-cleanup-state', 'pending');
-    expect(pending).toHaveTextContent('Removing the ephemeral machine…');
+    expect(pending).toHaveTextContent('Removing the copied workspace…');
     unmount();
 
     render(
@@ -551,7 +549,7 @@ describe('EphemeralChildRow', () => {
     );
     const failed = screen.getByTestId('ephemeral-child-cleanup');
     expect(failed).toHaveAttribute('data-cleanup-state', 'failed');
-    expect(failed).toHaveTextContent('The machine was not removed. The host is offline.');
+    expect(failed).toHaveTextContent('The copied workspace was not removed. The host is offline.');
     expect(screen.queryByTestId('ephemeral-child-failure')).toBeNull();
   });
 
@@ -593,16 +591,16 @@ describe('EphemeralChildRow', () => {
     mockRetryCleanup.mockRejectedValueOnce(new Error('unavailable'));
     renderRow({ archived: true, cleanupState: 'failed' });
     openContextMenu();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry machine cleanup' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry workspace cleanup' }));
     await waitFor(() =>
       expect(screen.getByTestId('ephemeral-child-feedback')).toHaveTextContent(
-        'Could not retry the machine cleanup. Try again.'
+        'Could not retry the workspace cleanup. Try again.'
       )
     );
   });
 
   it('returns focus to the name region when Escape closes its menu', async () => {
-    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' });
+    renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' });
     const region = screen.getByRole('button', { name: 'Alpha copy, Failed' });
     region.focus();
     fireEvent.keyDown(region, { key: 'F10', shiftKey: true });
@@ -666,7 +664,7 @@ describe('EphemeralChildRow', () => {
   });
 
   it('uses the label and body tiers for the listing state word and note', () => {
-    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' }, { density: 'listing' });
+    renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' }, { density: 'listing' });
     expect(screen.getByTestId('ephemeral-child-state')).toHaveClass(
       'text-[10px]',
       'font-bold',
@@ -707,7 +705,7 @@ describe('EphemeralChildRow', () => {
   });
 
   it('offers the listing row menu and keeps non-navigable rows non-focusable', () => {
-    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' }, { density: 'listing' });
+    renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' }, { density: 'listing' });
 
     expect(nameRegion()).toBeNull();
     expect(screen.getByRole('button', { name: 'Chatroom actions' })).toBeInTheDocument();
@@ -724,7 +722,7 @@ describe('EphemeralChildRow', () => {
   });
 
   it('makes a non-navigable row with a menu focusable and announces it as a menu button', () => {
-    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' });
+    renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' });
 
     const region = screen.getByRole('button', { name: 'Alpha copy, Failed' });
     expect(region).toHaveAttribute('tabindex', '0');
@@ -732,7 +730,7 @@ describe('EphemeralChildRow', () => {
   });
 
   it('opens the menu with Enter and Space on a non-navigable row', () => {
-    const { onOpen } = renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' });
+    const { onOpen } = renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' });
     const region = screen.getByRole('button', { name: 'Alpha copy, Failed' });
 
     fireEvent.keyDown(region, { key: 'Enter' });
@@ -777,7 +775,7 @@ describe('EphemeralChildRow', () => {
   });
 
   it('does not make the panel row focusable when it is not navigable', () => {
-    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' }, { density: 'panel' });
+    renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' }, { density: 'panel' });
 
     expect(nameRegion()).toBeNull();
     expect(screen.getByRole('button', { name: 'Chatroom actions' })).toBeInTheDocument();
@@ -828,11 +826,13 @@ describe('EphemeralChildRow', () => {
   it('shows only the failure line when a failed row also carries a code', () => {
     renderRow({
       phase: 'failed',
-      errorCategory: 'docker-unavailable',
+      errorCategory: 'workspace-copy-failed',
       credentialWarning: 'git-missing',
     });
 
-    expect(screen.getByTestId('ephemeral-child-failure')).toHaveTextContent('Docker unavailable');
+    expect(screen.getByTestId('ephemeral-child-failure')).toHaveTextContent(
+      'Workspace copy failed'
+    );
     expect(screen.queryByTestId('ephemeral-child-credential-warning')).toBeNull();
     expect(screen.queryByText('Git is not installed on the host')).toBeNull();
   });

@@ -60,17 +60,13 @@ describe('useConnectedMachines', () => {
   });
 
   it('keeps ephemeral machines out of every picker, even when connectivity reports them', () => {
-    const ephemeral = {
+    const ephemeral: UserMachine = {
       machineId: 'machine-ephemeral',
       hostname: 'fleet-host',
+      os: 'linux',
+      registeredAt: 1,
       type: 'ephemeral',
-      fleet: {
-        state: 'running',
-        image: 'chatroom-ephemeral:1.166.0',
-        createdAt: 1,
-        syncedAt: 2,
-      },
-    } as UserMachine;
+    };
 
     mocks.machines = [online, ephemeral];
     mocks.isLoading = false;

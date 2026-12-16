@@ -107,9 +107,7 @@ function child(id: string, phase: EphemeralChild['phase'], name = `${phase} copy
     archived: false,
     hasUnread: false,
     createdAt: 1,
-    ...(phase === 'failed'
-      ? { errorCategory: 'docker-unavailable' as const, failedStep: 'prepare-image' as const }
-      : {}),
+    ...(phase === 'failed' ? { errorCategory: 'workspace-copy-failed' as const } : {}),
     ...(phase === 'delete-failed' ? { deleteError: 'host-offline' } : {}),
   };
 }
@@ -227,7 +225,7 @@ describe('EphemeralChatroomsSheet', () => {
 
     const lines = screen.getAllByTestId('ephemeral-child-failure');
     expect(lines.map((line) => line.textContent)).toEqual([
-      'Docker unavailable · Prepare the image',
+      'Workspace copy failed',
       'Host is not connected. Start it, then retry.',
     ]);
   });
@@ -245,9 +243,9 @@ describe('EphemeralChatroomsSheet', () => {
 
     expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
     expect(screen.queryByTestId('ephemeral-sheet-empty')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Failed workspace cleanup' })).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Retry machine cleanup for deleting copy' })
+      screen.getByRole('button', { name: 'Retry workspace cleanup for deleting copy' })
     ).toHaveClass('h-11');
   });
 
@@ -278,7 +276,7 @@ describe('EphemeralChatroomsSheet', () => {
     expect(rows[0]).not.toHaveTextContent('deleting copy');
     expect(screen.queryByRole('button', { name: 'deleting copy' })).toBeNull();
     expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('deleting copy');
-    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Failed workspace cleanup' })).toBeInTheDocument();
   });
 
   it('shows an inline error under a failed cleanup retry and keeps focus on its button', async () => {
@@ -293,18 +291,18 @@ describe('EphemeralChatroomsSheet', () => {
     ];
     renderSheet();
     await waitFor(() => expect(screen.getByTestId('ephemeral-sheet')).toHaveFocus());
-    const retry = screen.getByRole('button', { name: 'Retry machine cleanup for deleting copy' });
+    const retry = screen.getByRole('button', { name: 'Retry workspace cleanup for deleting copy' });
 
     retry.focus();
     fireEvent.click(retry);
 
     await waitFor(() =>
       expect(screen.getByTestId('ephemeral-cleanup-feedback')).toHaveTextContent(
-        'Could not retry the machine cleanup. Try again.'
+        'Could not retry the workspace cleanup. Try again.'
       )
     );
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Could not retry the machine cleanup. Try again.'
+      'Could not retry the workspace cleanup. Try again.'
     );
     expect(retry).toHaveFocus();
   });
@@ -321,7 +319,7 @@ describe('EphemeralChatroomsSheet', () => {
     renderSheet();
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Retry machine cleanup for deleting copy' })
+      screen.getByRole('button', { name: 'Retry workspace cleanup for deleting copy' })
     );
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());

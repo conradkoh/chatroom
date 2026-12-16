@@ -123,7 +123,7 @@ describe('MachineActionsMenu', () => {
       disabled: {
         export: 'Needs a machine daemon to read chatrooms',
         import: 'Needs a machine daemon to create chatrooms',
-        delete: 'Delete it on the host: chatroom ephemeral machine delete',
+        delete: 'Delete is unavailable for this machine',
       },
     });
     await openMenu();
@@ -133,7 +133,7 @@ describe('MachineActionsMenu', () => {
       'Rename',
       'Export chatroomsNeeds a machine daemon to read chatrooms',
       'Import chatrooms…Needs a machine daemon to create chatrooms',
-      'Delete machine…Delete it on the host: chatroom ephemeral machine delete',
+      'Delete machine…Delete is unavailable for this machine',
     ]);
 
     const menu = await screen.findByRole('menu');
@@ -159,7 +159,7 @@ describe('MachineActionsMenu', () => {
       'Needs a machine daemon to create chatrooms'
     );
     expect(screen.getByTestId('machine-action-reason-delete').textContent).toBe(
-      'Delete it on the host: chatroom ephemeral machine delete'
+      'Delete is unavailable for this machine'
     );
   });
 
@@ -186,7 +186,7 @@ describe('MachineActionsMenu', () => {
       disabled: {
         export: 'Needs a machine daemon to read chatrooms',
         import: 'Needs a machine daemon to create chatrooms',
-        delete: 'Delete it on the host: chatroom ephemeral machine delete',
+        delete: 'Delete is unavailable for this machine',
       },
     });
     const user = await openMenu();

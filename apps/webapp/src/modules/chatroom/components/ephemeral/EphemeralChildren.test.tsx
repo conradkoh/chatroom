@@ -142,10 +142,10 @@ describe('EphemeralChildren', () => {
     expect(screen.queryByText('Pending copy')).toBeNull();
     expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('Archived copy');
     expect(rows[0]).not.toHaveTextContent('Archived copy');
-    const recovery = screen.getByRole('group', { name: 'Failed machine cleanup' });
+    const recovery = screen.getByRole('group', { name: 'Failed workspace cleanup' });
     expect(recovery).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Retry machine cleanup for Archived copy' })
+      screen.getByRole('button', { name: 'Retry workspace cleanup for Archived copy' })
     ).toBeInTheDocument();
   });
 
@@ -179,7 +179,7 @@ describe('EphemeralChildren', () => {
 
     expect(screen.queryAllByTestId('ephemeral-child-row')).toEqual([]);
     expect(screen.getByRole('group', { name: 'Ephemeral chatrooms' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Failed workspace cleanup' })).toBeInTheDocument();
     expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('Archived copy');
   });
 });

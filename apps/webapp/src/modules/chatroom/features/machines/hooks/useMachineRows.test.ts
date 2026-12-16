@@ -129,43 +129,22 @@ describe('useMachineRows', () => {
     });
   });
 
-  it('marks ephemeral rows and joins no fleet fields to them', () => {
-    const ephemeral = machine({
-      machineId: 'm-ephemeral',
-      hostname: 'fleet-host',
-      type: 'ephemeral',
-      fleet: { state: 'running', image: 'chatroom-ephemeral:1.166.0', createdAt: 1, syncedAt: 2 },
-    });
-    mocks.registry = { machines: [MACHINE_A, ephemeral] };
-    mocks.connectivity = { machines: [{ machineId: 'm-ephemeral', connected: true }] };
+  it('joins connectivity, usage and last-seen to every row', () => {
+    mocks.registry = { machines: [MACHINE_A] };
+    mocks.connectivity = { machines: [{ machineId: 'm-a', connected: true }] };
     mocks.usage = {
       machines: [
-        {
-          machineId: 'm-ephemeral',
-          activeWorkspaceCount: 3,
-          activeChatroomCount: 2,
-          capped: false,
-        },
         { machineId: 'm-a', activeWorkspaceCount: 1, activeChatroomCount: 0, capped: false },
       ],
     };
-    mocks.lastSeen = { machines: [{ machineId: 'm-ephemeral', lastSeenAt: 1234 }] };
+    mocks.lastSeen = { machines: [{ machineId: 'm-a', lastSeenAt: 1234 }] };
 
     const { result } = renderHook(() => useMachineRows());
-    const row = result.current.rows.find(
-      (candidate) => candidate.machine.machineId === 'm-ephemeral'
-    );
-    const registered = result.current.rows.find(
-      (candidate) => candidate.machine.machineId === 'm-a'
-    );
+    const row = result.current.rows[0]!;
 
-    expect(row!.isEphemeral).toBe(true);
-    expect(row!.connected).toBeUndefined();
-    expect(row!.lastSeenAt).toBeUndefined();
-    expect(row!.usage).toBeUndefined();
-    expect(registered!.isEphemeral).toBe(false);
-    expect(registered!.connected).toBeUndefined();
-    expect(registered!.usage).toEqual({
+    expect(row.connected).toBe(true);
+    expect(row.lastSeenAt).toBe(1234);
+    expect(row.usage).toEqual({
       activeWorkspaceCount: 1,
       activeChatroomCount: 0,
       capped: false,
@@ -179,6 +158,9 @@ describe('useMachineRows', () => {
 
     const { result } = renderHook(() => useMachineRows());
 
-    expect(result.current.rows.map((row) => row.isEphemeral)).toEqual([false, false]);
+    expect(result.current.rows.map((row) => row.machine.machineId).sort()).toEqual([
+      'm-a',
+      'm-typed',
+    ]);
   });
 });

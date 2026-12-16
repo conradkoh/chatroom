@@ -206,7 +206,7 @@ export function orderEphemeralChildren(children: readonly EphemeralChild[]): Eph
 export interface EphemeralListingSplit<T extends EphemeralChild = EphemeralChild> {
   /** Active children that may render as listing rows, in query order. */
   rows: T[];
-  /** Archived children whose machine cleanup failed, in query order. */
+  /** Archived children whose workspace cleanup failed, in query order. */
   cleanupRecovery: T[];
 }
 

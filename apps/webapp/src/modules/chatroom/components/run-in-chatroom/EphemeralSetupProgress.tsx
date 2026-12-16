@@ -39,6 +39,14 @@ const STEP_LABEL = {
   skipped: 'text-chatroom-text-muted',
 } as const satisfies Record<EphemeralStartStepState, string>;
 
+function stepLabel(id: string): string {
+  return (STEP_LABELS as Record<string, string>)[id] ?? id;
+}
+
+function errorLabel(category: string): string {
+  return (ERROR_CATEGORY_LABELS as Record<string, string>)[category] ?? 'Setup failed';
+}
+
 interface EphemeralSetupProgressProps {
   record: EphemeralStartRecord | null;
   onClose: () => void;
@@ -80,7 +88,7 @@ export function EphemeralSetupProgress({
               feedback={{
                 id: 1,
                 tone: 'error',
-                title: ERROR_CATEGORY_LABELS[record.errorCategory],
+                title: errorLabel(record.errorCategory),
                 message: record.errorMessage,
               }}
             />
@@ -89,7 +97,7 @@ export function EphemeralSetupProgress({
                 data-testid="run-failed-step"
                 className="mt-2 text-[10px] uppercase tracking-wide text-chatroom-text-muted"
               >
-                {WAITING_COPY.failedStepPrefix} {STEP_LABELS[record.failedStep]}
+                {WAITING_COPY.failedStepPrefix} {stepLabel(record.failedStep)}
               </p>
             )}
           </div>
@@ -113,7 +121,7 @@ export function EphemeralSetupProgress({
               >
                 <Icon size={14} aria-hidden className={`shrink-0 ${className}`} />
                 <span className={`min-w-0 flex-1 text-xs ${STEP_LABEL[step.state]}`}>
-                  {STEP_LABELS[step.id]}
+                  {stepLabel(step.id)}
                 </span>
                 <span
                   className={`shrink-0 text-[10px] uppercase tracking-wide ${STEP_WORD[step.state]}`}
