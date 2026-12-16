@@ -5,13 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RemoteTabContent, useAgentControls } from './AgentControls';
 import { CAPABILITIES_REFRESH_HINT } from '../direct-harness/components/harness-selectors/select-empty-states';
 import type { AgentConfig, AgentHarness, MachineInfo, SendCommandFn } from '../types/machine';
-import { getGatewayUnavailableMessage } from '../utils/modelProviders';
 
 const CHATROOM_ID = 'jd7testchatroom0000000000000001';
 const MACHINE_ID = 'machine-a';
 const GATEWAY_MODEL = 'chatroom-local-ai-gateway/deepseek-v4.1-flash';
 const UNAVAILABLE_MODEL_LABEL =
   'Selected model is unavailable — check the AI Gateway or choose another model';
+const GATEWAY_WARNING =
+  'AI Gateway is not available for chatroom-local-ai-gateway/deepseek-v4.1-flash. Open the AI Gateway app to check its status, or choose an opencode-go model.';
 
 /** The machine catalog and its pending flag. */
 const machineModels = vi.hoisted(() => ({
@@ -157,11 +158,11 @@ describe('AgentControls pending field labels', () => {
       />
     );
 
-    expect(screen.queryByText(getGatewayUnavailableMessage(GATEWAY_MODEL))).toBeNull();
+    expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
     expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
     expect(screen.queryByText('No models available')).toBeNull();
     expect(await screen.findByText('Loading models…')).toBeInTheDocument();
-    expect(screen.queryByText(getGatewayUnavailableMessage(GATEWAY_MODEL))).toBeNull();
+    expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
     expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
   });
 
@@ -170,7 +171,7 @@ describe('AgentControls pending field labels', () => {
     render(<PendingPanel harnesses={['claude-sdk']} agentConfigs={[mkSavedGatewayConfig()]} />);
 
     expect(await screen.findByText('Loading models…')).toBeInTheDocument();
-    expect(screen.queryByText(getGatewayUnavailableMessage(GATEWAY_MODEL))).toBeNull();
+    expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
     expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
   });
 
@@ -181,9 +182,7 @@ describe('AgentControls pending field labels', () => {
     };
     render(<PendingPanel harnesses={['claude-sdk']} agentConfigs={[mkSavedGatewayConfig()]} />);
 
-    expect(
-      await screen.findByText(getGatewayUnavailableMessage(GATEWAY_MODEL))
-    ).toBeInTheDocument();
+    expect(await screen.findByText(GATEWAY_WARNING)).toBeInTheDocument();
     expect(screen.getByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeInTheDocument();
     expect(screen.queryByText('Loading models…')).toBeNull();
   });
@@ -200,8 +199,41 @@ describe('AgentControls pending field labels', () => {
     expect(await screen.findByTitle('Select model')).toHaveTextContent(
       'Chatroom Local AI Gateway / Deepseek V4.1 Flash'
     );
-    expect(screen.queryByText(getGatewayUnavailableMessage(GATEWAY_MODEL))).toBeNull();
+    expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
     expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
     expect(screen.queryByText('Loading models…')).toBeNull();
+  });
+
+  it('shows the running saved gateway model without a warning once the settled catalog includes it', async () => {
+    machineModels.current = {
+      availableModels: { 'claude-sdk': [GATEWAY_MODEL] },
+      isLoading: false,
+    };
+    render(
+      <PendingPanel
+        harnesses={['claude-sdk']}
+        agentConfigs={[mkSavedGatewayConfig({ spawnedAgentPid: 4242 })]}
+      />
+    );
+
+    expect(
+      await screen.findByText('Chatroom Local AI Gateway / Deepseek V4.1 Flash')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
+    expect(screen.queryByText('Loading models…')).toBeNull();
+  });
+
+  it('does not claim the harness has no models while the catalog loads', async () => {
+    machineModels.current = { availableModels: {}, isLoading: true };
+    render(
+      <PendingPanel
+        harnesses={['opencode-sdk']}
+        agentConfigs={[mkSavedGatewayConfig({ agentType: 'opencode-sdk' })]}
+      />
+    );
+
+    expect(await screen.findByText('Loading models…')).toBeInTheDocument();
+    expect(screen.queryByTestId('harness-model-hint')).toBeNull();
+    expect(screen.queryByText(/has no models on this machine/)).toBeNull();
   });
 });
