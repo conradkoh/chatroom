@@ -27,7 +27,7 @@ export interface RequestEphemeralStartInput {
   userId: Id<'users'>;
   idempotencyKey: string;
   /**
-   * The fleet host that must claim the request. Absent keeps the any-host
+   * The workspace host that must claim the request. Absent keeps the any-host
    * claim. A workspace copy pins the request to the host with the source.
    */
   targetHostId?: string | undefined;

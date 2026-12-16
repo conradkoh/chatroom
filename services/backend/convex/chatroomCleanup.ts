@@ -128,10 +128,9 @@ export const cleanupReadCursors = internalMutation({
 /**
  * Delete machines whose capability projection is older than 90 days.
  *
- * The capability index is the single source of stale recency. Every machine that
- * registers writes a capability row, including an ephemeral machine whose daemon
- * registers it, so this scan covers both kinds and no second ephemeral-only scan
- * is needed.
+ * The capability index is the single source of stale recency. Every registered
+ * machine writes a capability row, so this scan covers every active machine and
+ * no second ephemeral-only scan is needed.
  *
  * Each stale machine is handed to the shared `startMachineDeletion` use case
  * (the same path as the user-facing `machines.deleteMachine`) with

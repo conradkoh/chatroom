@@ -146,7 +146,7 @@ async function assignTeam(chatroomId: ChatroomId, userId: Id<'users'>): Promise<
   );
 }
 
-/** A parent with one workspace, a fresh host bound to it, and Docker reported. */
+/** A parent with one workspace and a fresh host bound to it. */
 async function seedEligibleParent(
   session: Owner,
   label: string

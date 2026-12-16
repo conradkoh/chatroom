@@ -91,7 +91,6 @@ describe('deriveEphemeralPhase', () => {
       deriveEphemeralPhase({
         requestStatus: 'cancelled',
         copyCompletedAt: 1,
-        machineId: 'machine-1',
       })
     ).toBe('preparing');
   });

@@ -957,8 +957,7 @@ export const getMachineUsage = query({
  * Last-seen for OFFLINE machines only; null when online. Never reads
  * chatroom_machineLiveness for online machines (so online rows take no dependency
  * on the 90-second liveness write). Offline with no liveness row → null.
- * Ephemeral rows take the same path as registered rows: the in-machine daemon
- * writes their status and liveness.
+ * Retired ephemeral machine rows are filtered out until Phase 2.
  */
 export const listMachineLastSeen = query({
   args: {
