@@ -188,10 +188,13 @@ rejected before any write.
 
 `chatrooms.retryEphemeralChatroom({ chatroomId })` starts one new request for
 the same child. A child that is not `failed` returns its current request id and
-creates nothing. A retry clears the copy facts (`copyCompletedAt`, `copyHostId`)
-and the credential warning, so the phase returns to `preparing` and no stale
-warning describes the new attempt. A requestless setup that already has a copy
-refuses a retry with `CONFLICT`.
+creates nothing. A retry removes the child's old workspace and primary rows and
+clears the copy facts (`copyCompletedAt`, `copyHostId`) and the credential
+warning, so the phase returns to `preparing` and no stale warning describes the
+new attempt. It preserves every prior host that may still hold a copied folder
+in `staleCopyHostIds`. A new copy on the same host removes that host from the
+list. A requestless setup that already has a copy refuses a retry with
+`CONFLICT`.
 
 ## Team inheritance
 
@@ -387,25 +390,30 @@ Deleting a child is host-pulled. No backend-to-host control path is added.
 
 1. `chatrooms.deleteEphemeralChatroom({ chatroomId })` checks the owner and the
    type.
-2. A setup with no copy (`copyCompletedAt` absent), no `copyHostId` and no
-   claimed request host deletes at once.
-3. Otherwise the mutation sets `deleteState: requested`, the target host
-   (`copyHostId` or the claimed request host), the request time and a zero
-   attempt count. The child phase reads `deleting`.
+2. A setup with no copy, no recorded cleanup host and no claimed request host
+   deletes at once.
+3. Otherwise the mutation queues cleanup for every recorded host: the current
+   copy host, the claimed request host and any stale retry host, with duplicates
+   removed. It sets `deleteState: requested`, names the first host in
+   `deleteHostId`, stores the rest in `remainingCleanupHostIds`, and sets the
+   request time and a zero attempt count. The child phase reads `deleting`.
 4. The workspace host daemon claims the delete before any start request. A
    claim sets `claimed`, records the claiming host and takes a two-minute lease.
-   The recorded host is the only host that can acknowledge or fail the delete.
+   The named host is the only host that can acknowledge or fail the current
+   cleanup step.
 5. The host removes the copied workspace folder, then acknowledges.
-6. `chatrooms.writeEphemeralDeleteAcknowledged` deletes the setup, primary
-   selection, workspace rows and chatroom row in one transaction.
+6. `chatrooms.writeEphemeralDeleteAcknowledged` moves cleanup to the next host
+   in `remainingCleanupHostIds`, one acknowledgement at a time, until no host
+   remains. The final acknowledgement deletes the setup, primary selection,
+   workspace rows and chatroom row in one transaction.
 
 A folder that is already gone is a success. A host failure records
 `deleteState: failed` with a reason, and the phase reads `delete-failed`. A
 repeat delete call returns the current state; on a failed delete it is the
-explicit user retry that requeues it. The retry keeps the recorded host, so only
-the same host claims the cleanup again. A lost lease requeues the delete; at
-three lost claims it fails with `host-lost`. A requested delete that no host
-claims within five minutes fails with `host-offline`.
+explicit user retry that requeues it. The retry keeps the recorded host and host
+queue, so only the same host claims the current cleanup step again. A lost lease
+requeues the delete; at three lost claims it fails with `host-lost`. A requested
+delete that no host claims within five minutes fails with `host-offline`.
 
 A confirmed delete moves focus after the confirm dialog closes: the sidebar moves
 it to the parent row, and the sheet moves it to `Close`. The row hands that
@@ -427,12 +435,15 @@ owner.
 4. It sets `chatroom_rooms.status` to `completed` in the same transaction.
 5. A child with no host work finishes locally: the setup facts are removed.
 6. Otherwise the setup row records `cleanupKind: 'archive'` and
-   `deleteState: 'requested'` for the copy host. The existing workspace host
-   claim and sweep then run the host cleanup.
+   `deleteState: 'requested'` for every recorded host (current copy host,
+   claimed request host and stale retry hosts). The existing workspace host
+   claim and sweep then run the host cleanup one host at a time through
+   `remainingCleanupHostIds`.
 
-The host removes the copied workspace folder. The acknowledgement removes the
-setup, primary selection and workspace rows, and keeps the chatroom row with its
-messages and its read state.
+The host removes the copied workspace folder. Each acknowledgement moves cleanup
+to the next recorded host through `remainingCleanupHostIds`. The final
+acknowledgement removes the setup, primary selection and workspace rows, and
+keeps the chatroom row with its messages and its read state.
 
 Archive takes effect even when the host is offline. While the cleanup waits, the
 child view reports `cleanupState: 'pending'`. A cleanup that no host claims
@@ -440,9 +451,9 @@ within five minutes fails with `host-offline`; three lost claims fail it with
 `host-lost`. A failed cleanup keeps the room archived and reports
 `cleanupState: 'failed'` with the reason. The owner then retries it with
 `chatrooms.retryEphemeralArchiveCleanup({ chatroomId })`, which requeues the
-same cleanup kind to the same host. The retry requires an archived child. An
-active child is refused with `CONFLICT`, even when its delete is queued or
-claimed; the delete path owns that cleanup.
+same cleanup kind, recorded host and remaining host queue. The retry requires an
+archived child. An active child is refused with `CONFLICT`, even when its delete
+is queued or claimed; the delete path owns that cleanup.
 
 A repeated archive returns success and repeats no destructive work. A delete on
 an archived child is refused. Archive never cascades: archiving a parent leaves
