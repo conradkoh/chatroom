@@ -1,0 +1,377 @@
+/**
+ * Daemon startup progress end-to-end test.
+ *
+ * Runs the real composition root (`startDaemon`), initialization (`initDaemon`)
+ * and runtime (`createDaemonRuntime`) against fake external ports, and captures
+ * startup entries at the recording log sink.
+ */
+
+import { getFunctionName } from 'convex/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  commandInboundReadiness,
+  unregisterCommandInboundHandler,
+} from './command-inbound-registry.js';
+import { startDaemon } from './start-daemon.js';
+import { type DaemonStartupPhase } from './startup-progress.js';
+import { api } from '../../api.js';
+import type * as OutputStoreModule from './handlers/process/output-store.js';
+import type * as AuthStorageModule from '../../infrastructure/auth/storage.js';
+import type * as ConvexClientModule from '../../infrastructure/convex/client.js';
+import type * as LogServerModule from '../../infrastructure/log-server/index.js';
+import type * as MachineModule from '../../infrastructure/machine/index.js';
+import type * as AIGatewayModule from '../ai-gateway/index.js';
+import type * as RefreshCapabilitiesModule from '../domain/usecase/refresh-machine-capabilities.js';
+import type * as HarnessRegistryModule from '../infrastructure/local/harness/registry.js';
+import type * as ClaudeSdkPackageModule from '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js';
+import type * as HarnessServicesModule from '../infrastructure/local/harness/services/index.js';
+
+const DAEMON_STARTUP_LOG_SOURCE = 'daemon.startup';
+
+interface RecordedEntry {
+  timestamp: number;
+  level: string;
+  source: string;
+  message: string;
+  metadata?: Record<string, unknown> | undefined;
+}
+
+const fixture = vi.hoisted(() => ({
+  machineId: 'machine-startup-log',
+  machineConfig: {
+    machineId: 'machine-startup-log',
+    hostname: 'test-host',
+    os: 'darwin',
+    registeredAt: '2026-01-01T00:00:00Z',
+    lastSyncedAt: '2026-01-01T00:00:00Z',
+    availableHarnesses: [] as string[],
+    harnessVersions: {},
+  },
+}));
+
+const mocks = vi.hoisted(() => ({
+  entries: [] as RecordedEntry[],
+  httpQuery: vi.fn(),
+  httpMutation: vi.fn(),
+  wsOnUpdate: vi.fn(),
+  wsMutation: vi.fn(),
+  wsQuery: vi.fn(),
+  fleetStart: vi.fn(),
+  fleetStop: vi.fn(),
+  startLocalWebServer: vi.fn(),
+  aiGatewayStart: vi.fn(),
+  aiGatewayStop: vi.fn(),
+}));
+
+vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof LogServerModule>();
+  return {
+    ...actual,
+    createLogServer: vi.fn(() => ({
+      write: (entry: RecordedEntry) => {
+        mocks.entries.push(entry);
+      },
+      flush: vi.fn(),
+      close: vi.fn(),
+      db: {},
+    })),
+    resolveLogsDbPath: vi.fn(() => '/tmp/chatroom-startup-log-test.sqlite'),
+  };
+});
+
+vi.mock('../infrastructure/persistence/index.js', () => ({
+  createPersistenceStore: vi.fn(() => ({ close: vi.fn() })),
+}));
+
+vi.mock('./fleet-ownership.js', () => ({
+  createFleetOwnership: vi.fn(() => ({ start: mocks.fleetStart, stop: mocks.fleetStop })),
+}));
+
+vi.mock('../ai-gateway/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof AIGatewayModule>();
+  return {
+    ...actual,
+    createAIGateway: vi.fn(() => ({
+      start: mocks.aiGatewayStart,
+      stop: mocks.aiGatewayStop,
+      getRouting: vi.fn(() => ({ baseUrl: 'http://127.0.0.1:49999', token: 'gateway-token' })),
+      getPiModelsPath: vi.fn(() => '/tmp/ai-gateway/pi-models.json'),
+      getOpencodeModels: vi.fn(() => []),
+    })),
+    setActiveAIGatewayRouting: vi.fn(),
+  };
+});
+
+vi.mock('../local-web/server/create-local-web-server.js', () => ({
+  startLocalWebServer: mocks.startLocalWebServer,
+}));
+
+vi.mock('../local-web/client/lib/socket.js', () => ({
+  ingestChatroomEvent: vi.fn(async () => undefined),
+}));
+
+vi.mock('../ephemeral/application/legacy-credentials-cleanup.js', () => ({
+  cleanupLegacyEphemeralCredentials: vi.fn(async () => ({
+    removedFiles: [],
+    removedDirectories: [],
+    warnings: [],
+  })),
+}));
+
+vi.mock('../domain/usecase/refresh-machine-capabilities.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof RefreshCapabilitiesModule>();
+  return {
+    ...actual,
+    startBackgroundMachineCapabilitiesDiscovery: vi.fn(),
+  };
+});
+
+vi.mock(
+  '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js',
+  async (importOriginal) => {
+    const actual = await importOriginal<typeof ClaudeSdkPackageModule>();
+    return {
+      ...actual,
+      resolvePathToClaudeCodeExecutable: vi.fn(async () => '/tmp/claude'),
+    };
+  }
+);
+
+vi.mock('../infrastructure/local/harness/registry.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof HarnessRegistryModule>();
+  return { ...actual, initHarnessRegistry: vi.fn() };
+});
+
+vi.mock('../infrastructure/local/harness/services/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof HarnessServicesModule>();
+  return { ...actual, getAllHarnesses: vi.fn(() => []) };
+});
+
+vi.mock('../../commands/machine/pid.js', () => ({
+  acquireLockWithRetry: vi.fn(async () => true),
+  releaseLock: vi.fn(),
+  isDaemonRunning: vi.fn(() => ({ running: false, pid: null })),
+}));
+
+vi.mock('../../infrastructure/auth/storage.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof AuthStorageModule>();
+  return {
+    ...actual,
+    getSessionId: vi.fn(async () => 'session-123'),
+    getOtherSessionUrls: vi.fn(async () => []),
+  };
+});
+
+vi.mock('../../infrastructure/convex/client.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof ConvexClientModule>();
+  return {
+    ...actual,
+    getConvexUrl: vi.fn(() => 'https://chatroom-cloud.duskfare.com'),
+    getConvexClient: vi.fn(async () => ({
+      query: mocks.httpQuery,
+      mutation: mocks.httpMutation,
+    })),
+    getConvexWsClient: vi.fn(async () => ({
+      onUpdate: mocks.wsOnUpdate,
+      mutation: mocks.wsMutation,
+      query: mocks.wsQuery,
+    })),
+  };
+});
+
+vi.mock('../../infrastructure/machine/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof MachineModule>();
+  const { machineConfig } = fixture;
+  return {
+    ...actual,
+    ensureMachineRegistered: vi.fn(async () => ({
+      machineId: machineConfig.machineId,
+      hostname: machineConfig.hostname,
+      os: machineConfig.os,
+      availableHarnesses: machineConfig.availableHarnesses,
+      harnessVersions: machineConfig.harnessVersions,
+    })),
+    loadMachineConfig: vi.fn(async () => machineConfig),
+    clearAgentPid: vi.fn(),
+    persistAgentPid: vi.fn(),
+    listAgentEntries: vi.fn(async () => []),
+    persistEventCursor: vi.fn(),
+    loadEventCursor: vi.fn(async () => null),
+    rotateMachineIdentity: vi.fn(),
+  };
+});
+
+vi.mock('./agent-lifecycle-outbox-runtime.js', () => ({
+  createAgentLifecycleOutboxForSession: vi.fn(() => ({
+    enqueue: vi.fn(async () => ({ success: true })),
+    stopAll: vi.fn(async () => undefined),
+  })),
+  enqueueAgentLifecycleFact: vi.fn(),
+}));
+
+vi.mock('./handlers/orphan-tracker.js', async () => {
+  const { Effect } = await import('effect');
+  return {
+    reapOrphanedProcessGroupsEffect: Effect.succeed({ reaped: 0, checked: 0 }),
+    forceKillAllTrackedProcessGroupsEffect: Effect.void,
+    clearTrackedPidsEffect: Effect.void,
+    reapOrphanedProcessGroups: vi.fn(async () => ({ reaped: 0, checked: 0 })),
+    forceKillAllTrackedProcessGroups: vi.fn(),
+    clearTrackedPids: vi.fn(),
+    getChildPidsFilePath: vi.fn(() => '/tmp/child-pids.json'),
+    trackChildPid: vi.fn(),
+    untrackChildPid: vi.fn(),
+  };
+});
+
+vi.mock('./handlers/process/output-store.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof OutputStoreModule>();
+  return { ...actual, cleanOrphanTempFiles: vi.fn(async () => 0) };
+});
+
+vi.mock('../infrastructure/outbox/workspace-state-outbox.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createWorkspaceStateOutboxRegistry: () => ({
+    enqueue: async () => undefined,
+    enqueueAndWait: async () => ({ applied: true }),
+    flushNow: async () => undefined,
+    stop: async () => undefined,
+    stopAll: async () => undefined,
+  }),
+}));
+
+vi.mock('./task-handoff-repository-path.js', async () => {
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  return {
+    resolveTaskHandoffRepositoryPath: (machineId: string) =>
+      join(tmpdir(), `chatroom-startup-log-test-${process.pid}-${machineId}.sqlite`),
+  };
+});
+
+vi.mock('./repository-ledger-runtime.js', () => ({
+  getRepositoryLedgerService: vi.fn(() => ({
+    refresh: vi.fn(async () => ({ kind: 'noop' })),
+  })),
+}));
+
+vi.mock('../../events/lifecycle/on-daemon-shutdown.js', async () => {
+  const { Effect } = await import('effect');
+  return { onDaemonShutdownEffect: Effect.void };
+});
+
+function endpointIs(fn: unknown, reference: unknown): boolean {
+  return getFunctionName(fn as never) === getFunctionName(reference as never);
+}
+
+function setupHttpBackend(): void {
+  mocks.httpQuery.mockImplementation(async (fn: unknown) => {
+    if (endpointIs(fn, api.cliAuth.validateSession)) {
+      return { valid: true, userId: 'user-1', userName: 'Test User' };
+    }
+    if (endpointIs(fn, api.machines.getMachineModels)) return { availableModels: {} };
+    if (endpointIs(fn, api.machineProjectRoots.list)) return { roots: [] };
+    return [];
+  });
+  mocks.httpMutation.mockImplementation(async (fn: unknown) => {
+    if (endpointIs(fn, api.commands.reapOrphansForDaemonRestart)) return { reapedCount: 0 };
+    if (endpointIs(fn, api.daemon.agentConfigInbox.markProcessed)) return { processed: true };
+    return undefined;
+  });
+}
+
+describe('daemon startup progress log', () => {
+  let consoleLogSpy: ReturnType<typeof vi.spyOn>;
+  let claimReadiness: boolean[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.entries.length = 0;
+    claimReadiness = [];
+
+    setupHttpBackend();
+    mocks.wsOnUpdate.mockImplementation(() => () => {});
+    mocks.wsMutation.mockImplementation(async (fn: unknown) => {
+      if (endpointIs(fn, api.daemon.machineCommandInbox.claimNext)) {
+        claimReadiness.push(commandInboundReadiness.isReady());
+      }
+      return null;
+    });
+    mocks.wsQuery.mockResolvedValue(null);
+    mocks.fleetStart.mockResolvedValue(undefined);
+    mocks.fleetStop.mockResolvedValue(null);
+    mocks.aiGatewayStart.mockResolvedValue(undefined);
+    mocks.aiGatewayStop.mockResolvedValue(undefined);
+    mocks.startLocalWebServer.mockImplementation(async () => ({
+      port: 18765,
+      streamHub: {},
+      stop: vi.fn(async () => undefined),
+    }));
+    consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    unregisterCommandInboundHandler();
+    consoleLogSpy.mockRestore();
+    vi.restoreAllMocks();
+  });
+
+  it('records one entry per startup phase in order and becomes ready', async () => {
+    const daemonPromise = startDaemon();
+
+    await vi.waitFor(
+      () => {
+        const phases = mocks.entries
+          .filter((entry) => entry.source === DAEMON_STARTUP_LOG_SOURCE)
+          .map((entry) => entry.metadata?.phase);
+        expect(phases).toContain('command-ready');
+      },
+      { timeout: 5_000 }
+    );
+
+    const startupEntries = mocks.entries.filter(
+      (entry) => entry.source === DAEMON_STARTUP_LOG_SOURCE
+    );
+    const phases = startupEntries.map((entry) => entry.metadata?.phase);
+    expect(phases).toEqual([
+      'lock-cleanup',
+      'auth-machine',
+      'ai-gateway',
+      'local-web',
+      'subscribers',
+      'task-inbox',
+      'workspace-service',
+      'agent-config-start',
+      'agent-config-end',
+      'command-ready',
+    ] satisfies DaemonStartupPhase[]);
+
+    for (const entry of startupEntries) {
+      expect(entry.metadata?.machineId).toBe(fixture.machineId);
+      expect(entry.metadata).not.toHaveProperty('chatroomId');
+      expect(entry.message.length).toBeGreaterThan(0);
+    }
+    for (let index = 1; index < startupEntries.length; index += 1) {
+      expect(startupEntries[index]!.timestamp).toBeGreaterThan(
+        startupEntries[index - 1]!.timestamp
+      );
+    }
+
+    const finalEntry = startupEntries.at(-1)!;
+    expect(finalEntry.message).toContain('command processing ready');
+    expect(finalEntry.message).toMatch(/\d+ ms/);
+    expect(finalEntry.metadata?.elapsedMs).toBeTypeOf('number');
+
+    // Existing startup stdout lines remain.
+    expect(consoleLogSpy.mock.calls.flat().join('\n')).toContain('🚀 Daemon started');
+
+    // No machine command is claimed before command readiness; the first claim
+    // runs after the handler is registered.
+    expect(claimReadiness.length).toBeGreaterThanOrEqual(1);
+    expect(claimReadiness.every((ready) => ready)).toBe(true);
+
+    process.emit('SIGTERM', 'SIGTERM');
+    await daemonPromise;
+  });
+});

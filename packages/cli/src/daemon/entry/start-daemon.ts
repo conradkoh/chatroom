@@ -11,6 +11,7 @@ import { initDaemon } from './init-daemon.js';
 import { resolvePersistenceDbPath } from './persistence-path.js';
 import { resolveLocalHandoffWake } from './resolve-local-handoff-wake.js';
 import { resolveLocalWebPort } from './resolve-local-web-port.js';
+import { createDaemonStartupProgress } from './startup-progress.js';
 import { startAllSubscribers } from './subscriber-registry.js';
 import { api, type Id } from '../../api.js';
 import { isDaemonRunning } from '../../commands/machine/pid.js';
@@ -46,6 +47,7 @@ export interface StartDaemonOptions {
 }
 
 export async function startDaemon(options: StartDaemonOptions = {}): Promise<void> {
+  const startedAt = Date.now();
   const homeDir = options.fleetOwnership?.homeDir;
   try {
     await cleanupLegacyEphemeralCredentials({
@@ -65,6 +67,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
   const logServer = createLogServer(resolveLogsDbPath(), {
     onWrite: (entry) => logStreamHub.publish(entry),
   });
+  const startupProgress = createDaemonStartupProgress({ startedAt, logSink: logServer });
   let init: Awaited<ReturnType<typeof initDaemon>>;
   try {
     init = await initDaemon({
@@ -73,15 +76,19 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
         const port = await localWebPortReady;
         return ingestChatroomEvent(event, port);
       },
+      startupProgress,
     });
   } catch (error) {
     logServer.close();
     throw error;
   }
+  startupProgress.bindMachineId(init.machineId);
   const aiGateway = createAIGateway({ machineId: init.machineId });
   try {
     await aiGateway.start();
+    startupProgress.record('ai-gateway', 'AI gateway started');
   } catch (error) {
+    startupProgress.record('ai-gateway', 'AI gateway did not start', { level: 'warn', error });
     console.warn(`[daemon] AI gateway did not start: ${errorMessageOf(error)}`);
   }
 
@@ -191,40 +198,58 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
         backendState,
       };
     };
-    localWeb = await startLocalWebServer(
-      { host: '127.0.0.1', port: localWebPort },
-      {
-        persistence,
-        streamHub: daemonDeps.streamHub,
-        logRepo: createLogRepository(logServer.db),
-        logStreamHub,
-        eventStreamHub,
-        backend: init.backend,
-        sessionId: init.sessionId,
-        debugState,
-        cliGateway,
-        aiGateway,
-      }
-    );
+    try {
+      localWeb = await startLocalWebServer(
+        { host: '127.0.0.1', port: localWebPort },
+        {
+          persistence,
+          streamHub: daemonDeps.streamHub,
+          logRepo: createLogRepository(logServer.db),
+          logStreamHub,
+          eventStreamHub,
+          backend: init.backend,
+          sessionId: init.sessionId,
+          debugState,
+          cliGateway,
+          aiGateway,
+        }
+      );
+    } catch (error) {
+      startupProgress.record('local-web', 'local web server failed to bind', {
+        level: 'error',
+        error,
+      });
+      throw error;
+    }
     resolveBoundPort(localWeb.port);
+    startupProgress.record('local-web', `local web server listening on port ${localWeb.port}`);
 
-    subscribers = startAllSubscribers({
-      wsClient,
-      sessionId: asConvexSessionId(init.sessionId),
-      machineId: init.machineId,
-      router: createDefaultEventRouterDeps(),
-      onAgentStopCommand: (claim) => {
-        if (!nativeDelivery)
-          throw new Error('native task delivery is not ready; retrying agent.stop command');
-        return executeClaimedChatroomStopCommand({
-          apm: init.agentProcessManager,
-          claim,
-          runSerializedForAgent: init.agentProcessManagerService.runSerializedForAgent,
-          nativeDelivery,
-          taskService: init.taskService,
-        });
-      },
-    });
+    try {
+      subscribers = startAllSubscribers({
+        wsClient,
+        sessionId: asConvexSessionId(init.sessionId),
+        machineId: init.machineId,
+        router: createDefaultEventRouterDeps(),
+        onAgentStopCommand: (claim) => {
+          if (!nativeDelivery)
+            throw new Error('native task delivery is not ready; retrying agent.stop command');
+          return executeClaimedChatroomStopCommand({
+            apm: init.agentProcessManager,
+            claim,
+            runSerializedForAgent: init.agentProcessManagerService.runSerializedForAgent,
+            nativeDelivery,
+            taskService: init.taskService,
+          });
+        },
+      });
+    } catch (error) {
+      startupProgress.record('subscribers', 'subscribers failed to start', {
+        level: 'error',
+        error,
+      });
+      throw error;
+    }
+    startupProgress.record('subscribers', 'subscribers started');
 
     console.log(`[daemon] Local web UI: http://127.0.0.1:${localWeb.port}/`);
 
@@ -250,6 +275,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       onNativeDeliveryReady: (manager) => {
         nativeDelivery = manager;
       },
+      startupProgress,
     });
 
     const fleetOwner = createFleetOwnership({

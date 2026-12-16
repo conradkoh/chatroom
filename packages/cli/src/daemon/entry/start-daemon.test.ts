@@ -7,6 +7,7 @@ import {
 } from './command-inbound-registry.js';
 import { createDaemonRuntime } from './daemon-runtime.js';
 import { startDaemon } from './start-daemon.js';
+import type * as LogServerModule from '../../infrastructure/log-server/index.js';
 
 const {
   getConvexWsClient,
@@ -79,6 +80,22 @@ vi.mock('../../infrastructure/convex/client.js', () => ({
   getConvexUrl,
 }));
 
+const recordedStartupEntries = vi.hoisted(() => [] as Record<string, unknown>[]);
+vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof LogServerModule>();
+  return {
+    ...actual,
+    createLogServer: vi.fn(() => ({
+      write: (entry: Record<string, unknown>) => {
+        recordedStartupEntries.push(entry);
+      },
+      flush: vi.fn(),
+      close: vi.fn(),
+      db: {},
+    })),
+  };
+});
+
 vi.mock('./init-daemon.js', () => ({
   initDaemon,
 }));
@@ -145,6 +162,7 @@ describe('startDaemon', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     order.length = 0;
+    recordedStartupEntries.length = 0;
     runPromise.mockResolvedValue(undefined);
     cleanupLegacyCredentials.mockResolvedValue({
       removedFiles: [],
@@ -470,6 +488,14 @@ describe('startDaemon', () => {
       ).toBe(false);
       expect(warn).toHaveBeenCalledWith('[daemon] AI gateway did not start: bind failed');
       expect(aiGatewayStop).toHaveBeenCalledOnce();
+      expect(recordedStartupEntries).toContainEqual(
+        expect.objectContaining({
+          level: 'warn',
+          source: 'daemon.startup',
+          message: 'AI gateway did not start: bind failed',
+          metadata: expect.objectContaining({ phase: 'ai-gateway', machineId: 'machine-1' }),
+        })
+      );
     } finally {
       warn.mockRestore();
     }
@@ -485,6 +511,14 @@ describe('startDaemon', () => {
     expect(startAllSubscribers).not.toHaveBeenCalled();
     expect(localWebStop).not.toHaveBeenCalled();
     expect(persistenceClose).toHaveBeenCalledOnce();
+    expect(recordedStartupEntries).toContainEqual(
+      expect.objectContaining({
+        level: 'error',
+        source: 'daemon.startup',
+        message: 'local web server failed to bind: bind failed',
+        metadata: expect.objectContaining({ phase: 'local-web', machineId: 'machine-1' }),
+      })
+    );
   });
 
   function mockHandoffInit() {

@@ -39,6 +39,7 @@ import { startFolderBrowse } from './folder-browse/start-folder-browse.js';
 import { forceKillAllCommands } from './handlers/command-runner.js';
 import { forceKillAllTrackedProcessGroupsEffect } from './handlers/orphan-tracker.js';
 import { getRepositoryLedgerService } from './repository-ledger-runtime.js';
+import type { DaemonStartupProgress } from './startup-progress.js';
 import {
   registerWorkspaceGitInboundHandler,
   unregisterWorkspaceGitInboundHandler,
@@ -90,7 +91,50 @@ export type DaemonRuntimeDeps = {
     | AgentLifecycleOutboxService
   >;
   onNativeDeliveryReady?: (nativeDelivery: AgentWorkManager | null) => void;
+  /** Records timestamped startup phase entries; omitted in tests. */
+  startupProgress?: DaemonStartupProgress | undefined;
 };
+
+function recordTaskInboxProgress(
+  progress: DaemonStartupProgress | undefined,
+  error: unknown
+): void {
+  if (progress === undefined) return;
+  if (error === undefined) {
+    progress.record('task-inbox', 'task inbox started');
+    return;
+  }
+  progress.record('task-inbox', 'task inbox did not start', { level: 'warn', error });
+}
+
+function recordWorkspaceServiceProgress(
+  progress: DaemonStartupProgress | undefined,
+  error: unknown
+): void {
+  if (progress === undefined) return;
+  if (error === undefined) {
+    progress.record('workspace-service', 'workspace service started');
+    return;
+  }
+  progress.record('workspace-service', 'workspace service did not start', { level: 'warn', error });
+}
+
+function recordAgentConfigEndProgress(
+  progress: DaemonStartupProgress | undefined,
+  durationMs: number,
+  error: unknown
+): void {
+  if (progress === undefined) return;
+  if (error === undefined) {
+    progress.record('agent-config-end', 'agent config bootstrap complete', { durationMs });
+    return;
+  }
+  progress.record('agent-config-end', 'agent config bootstrap failed', {
+    level: 'warn',
+    error,
+    durationMs,
+  });
+}
 
 export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandle {
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -295,8 +339,12 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       }
     });
 
-    taskInboxHandle = yield* startTaskInboxEffect(deps.wsClient);
+    let taskInboxError: unknown;
+    taskInboxHandle = yield* startTaskInboxEffect(deps.wsClient, (error) => {
+      taskInboxError = error;
+    });
     deps.onNativeDeliveryReady?.(taskInboxHandle.nativeDelivery);
+    recordTaskInboxProgress(deps.startupProgress, taskInboxError);
 
     // Reap agents whose process died without onExit, so they stop counting as present.
     const agentProcessManager = yield* DaemonAgentProcessManagerService;
@@ -304,17 +352,20 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     livenessSweepOwner = agentProcessManager;
 
     workspaceServiceHandle = session.workspaceService;
+    let workspaceServiceError: unknown;
     yield* Effect.try({
       try: () => session.workspaceService.start(),
       catch: (error) => error,
     }).pipe(
       Effect.catch((error) => {
+        workspaceServiceError = error;
         console.warn(
           `[${formatTimestamp()}] ⚠️  Workspace service start failed: ${getErrorMessage(error)}`
         );
         return Effect.void;
       })
     );
+    recordWorkspaceServiceProgress(deps.startupProgress, workspaceServiceError);
 
     // Fire-and-forget: the local ledger refresh must never delay startup or the heartbeat.
     yield* Effect.sync(() => {
@@ -334,16 +385,25 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     });
 
     agentConfigRegistryHandle = session.agentConfigRegistry;
+    deps.startupProgress?.record('agent-config-start', 'agent config bootstrap started');
+    const agentConfigStartedAt = Date.now();
+    let agentConfigError: unknown;
     yield* Effect.tryPromise({
       try: () => session.agentConfigRegistry.start(deps.wsClient),
       catch: (error) => error,
     }).pipe(
       Effect.catch((error) => {
+        agentConfigError = error;
         console.warn(
           `[${formatTimestamp()}] ⚠️  Agent config inbox bootstrap failed: ${getErrorMessage(error)}`
         );
         return Effect.void;
       })
+    );
+    recordAgentConfigEndProgress(
+      deps.startupProgress,
+      Date.now() - agentConfigStartedAt,
+      agentConfigError
     );
 
     logObserverSubscriptionHandle = startLogObserverSubscription(
@@ -369,9 +429,6 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       harnesses
     );
 
-    console.log(`\nListening for commands...`);
-    console.log(`Press Ctrl+C to stop\n`);
-
     const dedupTracker = createDedupTracker();
 
     registerCommandInboundHandler(async (event) => {
@@ -393,6 +450,10 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
         await drainActionableCommandRuns(session, commandRunContext);
       }
     });
+
+    console.log(`\nListening for commands...`);
+    console.log(`Press Ctrl+C to stop\n`);
+    deps.startupProgress?.recordCommandReady();
   });
 
   return {
