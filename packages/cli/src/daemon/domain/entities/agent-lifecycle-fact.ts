@@ -3,6 +3,7 @@ import type {
   AgentLaunchConfiguration,
   CurrentSpawnedFact,
   LegacySpawnedFact,
+  TaskReadFact,
 } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 
 import { decodedAgentLifecycleFactSchema } from './agent-lifecycle-fact-schema.js';
@@ -41,19 +42,17 @@ type LocalLegacySpawn = Omit<
   model?: string | undefined;
 };
 
-export type TaskReadReason = 'turn_progress' | 'discrepancy';
-export type TaskReadExpectedStatus = 'pending' | 'acknowledged';
+export type TaskReadReason = NonNullable<TaskReadFact['reason']>;
+export type TaskReadExpectedStatus = TaskReadFact['expectedStatus'];
 
-export type TaskReadLifecycleFact = {
-  kind: 'task_read';
+/**
+ * CLI-produced task read intent: the backend wire shape with the table IDs
+ * widened to plain strings before the outbox send brands them.
+ */
+export type TaskReadLifecycleFact = Omit<TaskReadFact, 'chatroomId' | 'taskId' | 'reason'> & {
   chatroomId: string;
-  role: string;
   taskId: string;
-  expectedStatus: TaskReadExpectedStatus;
-  expectedUpdatedAt: number;
   reason?: TaskReadReason | undefined;
-  revisionKey: string;
-  emittedAt: number;
 };
 
 export type AgentLifecycleFact =

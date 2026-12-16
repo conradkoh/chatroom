@@ -9,6 +9,7 @@
 import { transitionTask } from './transition-task';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import type { TaskReadFact } from '../../../../convex/validators/agent_lifecycle_fact';
 
 export type TaskReadIntentSkipReason =
   | 'task_not_found'
@@ -51,7 +52,7 @@ type TaskReadIntentArgs = {
   chatroomId: Id<'chatroom_rooms'>;
   role: string;
   taskId: Id<'chatroom_tasks'>;
-  expectedStatus: 'pending' | 'acknowledged';
+  expectedStatus: TaskReadFact['expectedStatus'];
   expectedUpdatedAt: number;
 };
 
@@ -83,7 +84,7 @@ export async function applyTaskReadIntent(
 
 function hasExpectedRevision(
   task: Doc<'chatroom_tasks'>,
-  expectedStatus: 'pending' | 'acknowledged',
+  expectedStatus: TaskReadFact['expectedStatus'],
   expectedUpdatedAt: number
 ): boolean {
   return task.status === expectedStatus && task.updatedAt === expectedUpdatedAt;

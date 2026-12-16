@@ -152,6 +152,8 @@ const taskReadFact = v.object({
   emittedAt: v.number(),
 });
 
+export type TaskReadFact = Readonly<Infer<typeof taskReadFact>>;
+
 /**
  * Causal position of a daemon lifecycle fact in its durable SQLite outbox.
  * The endpoint validates a positive safe-integer sequence; the journal id is
