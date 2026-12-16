@@ -80,6 +80,7 @@ let cliEnv: NodeJS.ProcessEnv = process.env;
 let home = '';
 let fleetConvexUrl = '';
 let dockerMarker = '';
+let dockerShimInstalled = false;
 const allOutput: string[] = [];
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -197,10 +198,17 @@ async function installDockerShim(root: string): Promise<void> {
   const path = join(binDir, 'docker');
   writeFileSync(path, script, { mode: 0o755 });
   await chmod(path, 0o755);
+  dockerShimInstalled = true;
   cliEnv = {
     ...cliEnv,
     PATH: `${binDir}:${process.env['PATH'] ?? ''}`,
   };
+}
+
+/** Prove the shim is active and no command reached it. */
+function assertNoDockerCall(message: string): void {
+  assert(dockerShimInstalled, 'the docker shim is installed');
+  assert(!existsSync(dockerMarker), message);
 }
 
 async function createSession(convexUrl: string): Promise<string> {
@@ -350,8 +358,14 @@ async function main(): Promise<void> {
 
   daemonStop();
   must(run(['ephemeral', 'daemon', 'start']), 'daemon start');
-  assert(dockerMarker.length > 0 && !existsSync(dockerMarker), 'daemon start called no Docker');
-  const hostId = hostIdFromState();
+  const hostId = await waitFor('the host state file', async () => {
+    try {
+      return hostIdFromState();
+    } catch {
+      return null;
+    }
+  });
+  assertNoDockerCall('daemon start called no Docker');
   console.log('✅ the workspace host daemon started without Docker');
 
   // ── A main parent with a primary workspace on that machine ───────────────
@@ -601,7 +615,7 @@ async function main(): Promise<void> {
   console.log('✅ archive queued cleanup for the copy host and kept the completed room');
 
   must(run(['ephemeral', 'daemon', 'start']), 'daemon restart for cleanup');
-  assert(dockerMarker.length > 0 && !existsSync(dockerMarker), 'daemon restart called no Docker');
+  assertNoDockerCall('daemon restart called no Docker');
   await waitFor('the archived cleanup to settle', async () => {
     const setup = convexData('chatroom_ephemeralSetups').find(
       (row) => row['chatroomId'] === first.chatroomId
@@ -657,11 +671,11 @@ async function main(): Promise<void> {
     ),
     'no machine credential was created by delete'
   );
-  assert(dockerMarker.length > 0 && !existsSync(dockerMarker), 'delete called no Docker');
+  assertNoDockerCall('delete called no Docker');
   console.log('✅ the user delete removed the copy and all rows');
 
   must(run(['ephemeral', 'daemon', 'stop']), 'final daemon stop');
-  assert(dockerMarker.length > 0 && !existsSync(dockerMarker), 'the whole proof called no Docker');
+  assertNoDockerCall('the whole proof called no Docker');
   await rm(home, { recursive: true, force: true });
   await rm(fixtureRoot, { recursive: true, force: true });
   console.log('\nPASS: host-only ephemeral chatroom proof');
