@@ -15,6 +15,7 @@ const localActionValidator = v.union(
       'open-github-desktop',
       'open-cursor',
       'open-daemon-logs',
+      'open-ai-gateway',
       'git-discard-file',
       'git-discard-all',
       'git-pull',

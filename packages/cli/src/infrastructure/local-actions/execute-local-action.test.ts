@@ -113,4 +113,29 @@ describe('executeLocalAction', () => {
       else process.env.CHATROOM_LOCAL_WEB_PORT = previous;
     }
   });
+
+  it('opens the AI Gateway URL on the configured port with no chatroom id or token fragment', async () => {
+    mockSpawnChild();
+    vi.mocked(access).mockRejectedValue(new Error('ENOENT'));
+    const previous = process.env.CHATROOM_LOCAL_WEB_PORT;
+    process.env.CHATROOM_LOCAL_WEB_PORT = '12345';
+    try {
+      const result = await executeLocalAction('open-ai-gateway', '/nonexistent/workspace');
+
+      expect(result).toEqual({ success: true });
+      expect(access).not.toHaveBeenCalled();
+      expect(spawn).toHaveBeenCalledTimes(1);
+      const [command, args, options] = vi.mocked(spawn).mock.calls[0] ?? [];
+      expect(command).toContain('"http://127.0.0.1:12345/?tab=ai-gateway"');
+      expect(command).not.toContain('#token=');
+      expect(command).not.toContain('chatroomId');
+      expect(args).toEqual([]);
+      expect(options).toEqual(
+        expect.objectContaining({ stdio: 'ignore', detached: true, shell: true })
+      );
+    } finally {
+      if (previous === undefined) delete process.env.CHATROOM_LOCAL_WEB_PORT;
+      else process.env.CHATROOM_LOCAL_WEB_PORT = previous;
+    }
+  });
 });
