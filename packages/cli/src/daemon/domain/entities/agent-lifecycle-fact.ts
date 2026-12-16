@@ -41,6 +41,21 @@ type LocalLegacySpawn = Omit<
   model?: string | undefined;
 };
 
+export type TaskReadReason = 'turn_progress' | 'discrepancy';
+export type TaskReadExpectedStatus = 'pending' | 'acknowledged';
+
+export type TaskReadLifecycleFact = {
+  kind: 'task_read';
+  chatroomId: string;
+  role: string;
+  taskId: string;
+  expectedStatus: TaskReadExpectedStatus;
+  expectedUpdatedAt: number;
+  reason?: TaskReadReason | undefined;
+  revisionKey: string;
+  emittedAt: number;
+};
+
 export type AgentLifecycleFact =
   | {
       kind: 'activity';
@@ -65,6 +80,7 @@ export type AgentLifecycleFact =
       revisionKey: string;
       emittedAt: number;
     }
+  | TaskReadLifecycleFact
   | {
       kind: 'turn_failed';
       chatroomId: string;
@@ -171,6 +187,37 @@ export function buildActivityLifecycleFact(params: {
     action: params.action,
     ...(params.taskId ? { taskId: params.taskId } : {}),
     revisionKey: buildAgentLifecycleRevisionKey('activity', { ...params, emittedAt }),
+    emittedAt,
+  };
+}
+
+export function buildTaskReadLifecycleFact(params: {
+  chatroomId: string;
+  role: string;
+  taskId: string;
+  expectedStatus: TaskReadExpectedStatus;
+  expectedUpdatedAt: number;
+  reason: TaskReadReason;
+  emittedAt?: number;
+}): TaskReadLifecycleFact {
+  const emittedAt = params.emittedAt ?? Date.now();
+  return {
+    kind: 'task_read',
+    chatroomId: params.chatroomId,
+    role: params.role,
+    taskId: params.taskId,
+    expectedStatus: params.expectedStatus,
+    expectedUpdatedAt: params.expectedUpdatedAt,
+    reason: params.reason,
+    revisionKey: buildAgentLifecycleRevisionKey('task_read', {
+      chatroomId: params.chatroomId,
+      role: params.role,
+      taskId: params.taskId,
+      expectedStatus: params.expectedStatus,
+      expectedUpdatedAt: params.expectedUpdatedAt,
+      reason: params.reason,
+      emittedAt,
+    }),
     emittedAt,
   };
 }

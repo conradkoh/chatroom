@@ -41,6 +41,19 @@ const legacySpawnFact = (): DecodedAgentLifecycleFact => ({
   emittedAt: 500,
 });
 
+const taskReadFact = (): AgentLifecycleFact => ({
+  kind: 'task_read',
+  chatroomId: 'room',
+  role: 'builder',
+  taskId: 'task-1',
+  expectedStatus: 'acknowledged',
+  expectedUpdatedAt: 10_000,
+  reason: 'turn_progress',
+  revisionKey:
+    'task_read:chatroomId=room:role=builder:taskId=task-1:expectedStatus=acknowledged:expectedUpdatedAt=10000:reason=turn_progress:emittedAt=1000',
+  emittedAt: 1_000,
+});
+
 describe('agent lifecycle outbox', () => {
   it('replays durable facts after restart without another enqueue or explicit flush', async () => {
     const machineId = `test-auto-replay-${Date.now()}-${Math.random()}`;
@@ -174,6 +187,75 @@ describe('agent lifecycle outbox', () => {
     expect(attempts).toBe(2);
     await registry.stopAll();
     vi.useRealTimers();
+  });
+
+  it('replays a persisted task_read row and marks a skipped result done', async () => {
+    const machineId = `test-task-read-replay-${Date.now()}-${Math.random()}`;
+    const key = 'machine:room:builder';
+    const path = resolveOutboxDbPath(machineId, 'agent-lifecycle');
+    const fact = taskReadFact();
+    const store = openDurableFifoQueueStore(path);
+    const journalId = store.getOrCreateJournalId();
+    const sequence = store.enqueue(key, JSON.stringify(fact));
+    store.close();
+
+    const received: { fact: DecodedAgentLifecycleFact; order?: LifecycleOutboxOrder }[] = [];
+    const send = vi.fn(
+      async (delivered: DecodedAgentLifecycleFact, order?: LifecycleOutboxOrder) => {
+        received.push({ fact: delivered, ...(order === undefined ? {} : { order }) });
+        return { success: true as const, skipped: true };
+      }
+    );
+    const registry = createAgentLifecycleOutboxRegistry(machineId, () => send, {
+      logger: { error: vi.fn() },
+    });
+    await registry.flushNow(key);
+    await registry.flushNow(key);
+    await registry.stopAll();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(received).toEqual([{ fact, order: { journalId, sequence } }]);
+    const reopened = openDurableFifoQueueStore(path);
+    expect(reopened.listPendingForRecovery(key)).toEqual([]);
+    reopened.close();
+  });
+
+  it('retries a transient send failure for task_read and keeps the row pending', async () => {
+    vi.useFakeTimers();
+    try {
+      const machineId = `test-task-read-retry-${Date.now()}-${Math.random()}`;
+      const key = 'machine:room:builder';
+      const path = resolveOutboxDbPath(machineId, 'agent-lifecycle');
+      const store = openDurableFifoQueueStore(path);
+      store.enqueue(key, JSON.stringify(taskReadFact()));
+      store.close();
+
+      let attempts = 0;
+      const send = vi.fn(async () => {
+        attempts++;
+        if (attempts === 1) throw new Error('temporary');
+        return { success: true as const };
+      });
+      const registry = createAgentLifecycleOutboxRegistry(machineId, () => send, {
+        logger: { error: vi.fn() },
+      });
+      await vi.runOnlyPendingTimersAsync();
+      expect(attempts).toBe(1);
+
+      const pending = openDurableFifoQueueStore(path);
+      expect(pending.listPendingForRecovery(key)).toHaveLength(1);
+      pending.close();
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(attempts).toBe(2);
+
+      const delivered = openDurableFifoQueueStore(path);
+      expect(delivered.listPendingForRecovery(key)).toEqual([]);
+      delivered.close();
+      await registry.stopAll();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('strips legacy audit fields when replaying persisted exited facts', async () => {
