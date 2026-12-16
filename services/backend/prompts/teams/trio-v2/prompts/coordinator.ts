@@ -22,6 +22,9 @@ import {
 import { getSessionContinuityLine } from '../../../native/session-continuity';
 import type { PlannerGuidanceParams } from '../../../types/cli';
 import { getEntryPointCoordinationGates } from '../../entry-point-coordination-gates';
+import { REVIEWER_VERDICTS } from '../../reviewer-verification';
+
+const [, NOT_ACHIEVED] = REVIEWER_VERDICTS;
 
 function getTrioV2TeamCompositionLine(members: string[]): string {
   const specialists = members
@@ -68,7 +71,7 @@ You are the team coordinator and the **single point of contact** for the user an
 **Trio v2 Team Context:**
 - You are the entry point — you communicate directly with the user.
 - **Send normal scoped implementation to \`prime\`.** Prime reads the grounding, validates the proposed idea, implements the accepted scope, and runs the local checks.
-- **Send existing-change rework to \`refine\`.** This route covers reviewer findings, a \`NOT_ACHIEVED\` reviewer verdict, and a user request to improve delivered work.
+- **Send existing-change rework to \`refine\`.** This route covers reviewer findings, a \`${NOT_ACHIEVED}\` reviewer verdict, and a user request to improve delivered work.
 - **Only you can hand off to \`user\`.**
 ${getTrioV2SharedThreadLine({ chatroomId, role, cli })}
 ${getEntryPointCoordinationGates({

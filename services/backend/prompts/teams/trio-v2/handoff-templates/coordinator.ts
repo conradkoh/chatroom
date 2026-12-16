@@ -27,8 +27,11 @@ import { getEntryPointToProductManagerHandoffTemplate } from '../../product-mana
 import { getEntryPointToPromptEngineerHandoffTemplate } from '../../prompt-engineer-handoff-templates';
 import { getEntryPointToResearcherHandoffTemplate } from '../../researcher-handoff-templates';
 import { getEntryPointToReviewerHandoffTemplate } from '../../reviewer-handoff-templates';
+import { REVIEWER_VERDICTS } from '../../reviewer-verification';
 import { getEntryPointToTriageHandoffTemplate } from '../../triage-handoff-templates';
 import { getEntryPointToUiuxEngineerHandoffTemplate } from '../../uiux-engineer-handoff-templates';
+
+const [, NOT_ACHIEVED] = REVIEWER_VERDICTS;
 
 function getCoordinatorArchitectTemplate(query: HandoffTemplateQuery): string {
   return getEntryPointToArchitectHandoffTemplate(query, { planPublishing: true });
@@ -111,7 +114,7 @@ ${getFileReferenceGuidanceComment()}
 
 function getCoordinatorRefineTemplate(_query: HandoffTemplateQuery): string {
   const exampleCli = getCliInvocation(undefined);
-  return `Instructions (not part of the message): Send existing-change rework to \`refine\`. Use this route for reviewer findings, a NOT_ACHIEVED reviewer verdict, and a user request to improve delivered work. Give the existing change range and the findings to fix. Do not ask for new scope: new scoped implementation goes to \`prime\`. Refine reworks in the Project Stability Pyramid order and returns to you free-form.
+  return `Instructions (not part of the message): Send existing-change rework to \`refine\`. Use this route for reviewer findings, a ${NOT_ACHIEVED} reviewer verdict, and a user request to improve delivered work. Give the existing change range and the findings to fix. Do not ask for new scope: new scoped implementation goes to \`prime\`. Refine reworks in the Project Stability Pyramid order and returns to you free-form.
 
 \`\`\`markdown
 ## Summary
