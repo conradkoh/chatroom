@@ -33,7 +33,6 @@ const expectedStructures = {
     { role: 'reviewer', lifecycle: 'ephemeral', optional: true },
     { role: 'uiux-engineer', lifecycle: 'ephemeral', optional: true },
     { role: 'game-asset-designer', lifecycle: 'ephemeral', optional: true },
-    { role: 'verifier', lifecycle: 'ephemeral', optional: true },
     { role: 'builder', lifecycle: 'permanent', optional: false },
   ],
   solo: [
@@ -43,7 +42,7 @@ const expectedStructures = {
     { role: 'prompt-engineer', lifecycle: 'ephemeral', optional: true },
     { role: 'triage', lifecycle: 'ephemeral', optional: true },
     { role: 'uiux-engineer', lifecycle: 'ephemeral', optional: true },
-    { role: 'verifier', lifecycle: 'ephemeral', optional: true },
+    { role: 'reviewer', lifecycle: 'ephemeral', optional: true },
   ],
   trio: [
     { role: 'coordinator', lifecycle: 'permanent', optional: false },
@@ -55,7 +54,6 @@ const expectedStructures = {
     { role: 'reviewer', lifecycle: 'ephemeral', optional: true },
     { role: 'uiux-engineer', lifecycle: 'ephemeral', optional: true },
     { role: 'game-asset-designer', lifecycle: 'ephemeral', optional: true },
-    { role: 'verifier', lifecycle: 'ephemeral', optional: true },
     { role: 'specifier', lifecycle: 'permanent', optional: false },
     { role: 'builder', lifecycle: 'permanent', optional: false },
   ],
@@ -69,7 +67,6 @@ const expectedStructures = {
     { role: 'reviewer', lifecycle: 'ephemeral', optional: true },
     { role: 'uiux-engineer', lifecycle: 'ephemeral', optional: true },
     { role: 'game-asset-designer', lifecycle: 'ephemeral', optional: true },
-    { role: 'verifier', lifecycle: 'ephemeral', optional: true },
     { role: 'prime', lifecycle: 'permanent', optional: false },
     { role: 'refine', lifecycle: 'permanent', optional: false },
   ],
@@ -81,7 +78,7 @@ describe('team presets', () => {
       name: 'Duo',
       structureId: 'duo@1',
       description:
-        'A planner and builder working as a pair, planner as coordinator, with optional ephemeral architect, prompt-engineer, product-manager, researcher, triage, reviewer, uiux-engineer, game-asset-designer, and verifier roles',
+        'A planner and builder working as a pair, planner as coordinator, with optional ephemeral architect, prompt-engineer, product-manager, researcher, triage, reviewer, uiux-engineer, and game-asset-designer roles',
       roles: [
         'planner',
         'product-manager',
@@ -92,7 +89,6 @@ describe('team presets', () => {
         'reviewer',
         'uiux-engineer',
         'game-asset-designer',
-        'verifier',
         'builder',
       ],
       entryPoint: 'planner',
@@ -101,7 +97,7 @@ describe('team presets', () => {
       name: 'Solo',
       structureId: 'solo@1',
       description:
-        'A single agent working independently, with optional ephemeral architect, prompt-engineer, product-manager, triage, uiux-engineer, and verifier roles',
+        'A single agent working independently, with optional ephemeral architect, prompt-engineer, product-manager, triage, uiux-engineer, and reviewer roles',
       roles: [
         'solo',
         'product-manager',
@@ -109,7 +105,7 @@ describe('team presets', () => {
         'prompt-engineer',
         'triage',
         'uiux-engineer',
-        'verifier',
+        'reviewer',
       ],
       entryPoint: 'solo',
     });
@@ -117,7 +113,7 @@ describe('team presets', () => {
       name: 'Trio',
       structureId: 'trio@1',
       description:
-        'A coordinator, specifier, and builder: the coordinator owns the user conversation and routes all work, the specifier turns each work package into one code-level builder brief, with optional ephemeral architect, prompt-engineer, product-manager, researcher, triage, reviewer, uiux-engineer, game-asset-designer, and verifier roles',
+        'A coordinator, specifier, and builder: the coordinator owns the user conversation and routes all work, the specifier turns each work package into one code-level builder brief, with optional ephemeral architect, prompt-engineer, product-manager, researcher, triage, reviewer, uiux-engineer, and game-asset-designer roles',
       roles: [
         'coordinator',
         'product-manager',
@@ -128,7 +124,6 @@ describe('team presets', () => {
         'reviewer',
         'uiux-engineer',
         'game-asset-designer',
-        'verifier',
         'specifier',
         'builder',
       ],
@@ -151,7 +146,6 @@ describe('team presets', () => {
         'reviewer',
         'uiux-engineer',
         'game-asset-designer',
-        'verifier',
         'prime',
         'refine',
       ],
@@ -257,7 +251,6 @@ describe('team presets', () => {
         'reviewer',
         'uiux-engineer',
         'game-asset-designer',
-        'verifier',
         'builder',
       ],
     ],
@@ -276,7 +269,6 @@ describe('team presets', () => {
         'reviewer',
         'uiux-engineer',
         'game-asset-designer',
-        'verifier',
         'builder',
       ],
     ],
@@ -292,7 +284,7 @@ describe('team presets', () => {
         'prompt-engineer',
         'triage',
         'uiux-engineer',
-        'verifier',
+        'reviewer',
       ],
     ],
     [
@@ -307,7 +299,7 @@ describe('team presets', () => {
         'prompt-engineer',
         'triage',
         'uiux-engineer',
-        'verifier',
+        'reviewer',
       ],
     ],
   ] as const)(
@@ -333,7 +325,6 @@ describe('team presets', () => {
             'reviewer',
             'uiux-engineer',
             'game-asset-designer',
-            'verifier',
           ].includes(role)
             ? 'ephemeral'
             : 'permanent',
@@ -346,7 +337,6 @@ describe('team presets', () => {
             'reviewer',
             'uiux-engineer',
             'game-asset-designer',
-            'verifier',
           ].includes(role),
         })),
       });
@@ -380,7 +370,6 @@ describe('start-all role order', () => {
       'reviewer',
       'uiux-engineer',
       'game-asset-designer',
-      'verifier',
     ]);
   });
 
@@ -391,7 +380,7 @@ describe('start-all role order', () => {
         { role: 'planner', lifecycle: AgentRoleLifecycleTag.Permanent, optional: false },
         { role: 'architect', lifecycle: AgentRoleLifecycleTag.Ephemeral, optional: true },
         { role: 'designer', lifecycle: AgentRoleLifecycleTag.Permanent, optional: false },
-        { role: 'verifier', lifecycle: AgentRoleLifecycleTag.Ephemeral, optional: true },
+        { role: 'reviewer', lifecycle: AgentRoleLifecycleTag.Ephemeral, optional: true },
         { role: 'builder', lifecycle: AgentRoleLifecycleTag.Permanent, optional: false },
       ],
     };
@@ -401,13 +390,13 @@ describe('start-all role order', () => {
       'planner',
       'designer',
       'builder',
-      'verifier',
+      'reviewer',
     ]);
     expect(structure.roles.map(({ role }) => role)).toEqual([
       'planner',
       'architect',
       'designer',
-      'verifier',
+      'reviewer',
       'builder',
     ]);
   });
