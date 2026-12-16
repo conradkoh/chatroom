@@ -56,7 +56,6 @@ export function MessagesPanel({
             <MessageInput
               key={chatroomId}
               chatroomId={chatroomId}
-              consumePendingRun={false}
               onRegisterFocus={onRegisterSendFormFocus}
               onMessageSent={onMessageSent}
               files={autocompleteFiles}

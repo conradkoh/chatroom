@@ -81,7 +81,6 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
     chatrooms: {
       createEphemeralChatroom: 'chatrooms:createEphemeralChatroom',
       retryEphemeralChatroom: 'chatrooms:retryEphemeralChatroom',
-      listByUser: 'chatrooms:listByUser',
     },
     ephemeralStarts: {
       get: 'ephemeralStarts:get',
