@@ -14,6 +14,12 @@ on:
     branches:
       - master
 
+# Serialise pushes to master so two runs cannot publish the same version at once.
+# Do not cancel a run in progress: a cancelled mid-publish run leaves a half-published release.
+concurrency:
+  group: publish-cli-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   check-version:
     runs-on: ubuntu-latest
@@ -92,8 +98,22 @@ jobs:
       - name: Prepare npm publish staging
         run: pnpm --filter chatroom-cli publish:prepare
 
+      # npm can take minutes to expose a new version. Re-read the registry here, immediately
+      # before the publish, so a stale reading in `check-version` cannot cause a failed check.
+      - name: Skip when the registry already has this version
+        id: registry-guard
+        run: |
+          LOCAL_VERSION="${{ needs.check-version.outputs.local_version }}"
+          if [ "$(npm view chatroom-cli@$LOCAL_VERSION version 2>/dev/null)" = "$LOCAL_VERSION" ]; then
+            echo "already_published=true" >> $GITHUB_OUTPUT
+            echo "chatroom-cli@$LOCAL_VERSION is already on npm; skipping publish."
+          else
+            echo "already_published=false" >> $GITHUB_OUTPUT
+          fi
+
       # --ignore-scripts: build/test already ran above; staging has no workspace deps.
       - name: Publish to npm
+        if: steps.registry-guard.outputs.already_published == 'false'
         working-directory: packages/cli/.npm-publish
         run: |
           echo "Publishing version ${{ needs.check-version.outputs.local_version }}"
