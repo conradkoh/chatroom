@@ -324,9 +324,11 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(page.getByRole('alertdialog')).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Setting up a new chatroom' })).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`[?&]id=${parentChatroomId}`));
 
       // Finish the setup on the host. The child still runs the item.
       await finishSetup(client, sessionId, eligibility.targetHostId as string, childId);
+      await expect(page).toHaveURL(new RegExp(`[?&]id=${parentChatroomId}`));
 
       await page.goto(`/app/chatroom?id=${childId}`);
       await dismissSetupChecklistIfShown(page);
