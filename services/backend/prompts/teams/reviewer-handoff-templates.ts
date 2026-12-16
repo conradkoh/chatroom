@@ -17,7 +17,8 @@ import { getDeliveryReportRelayBlock } from '../utils/delivery-report';
 /**
  * Optional wording for the entry-point to reviewer request.
  * The default keeps the Trio and duo reviewer requests byte-identical. Use the
- * label only for a team whose work roles have other names.
+ * label only for a team whose work roles have other names, and the
+ * self-implemented option for an entry point with no builder.
  */
 const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = REVIEWER_VERDICTS;
 
@@ -27,6 +28,11 @@ export interface ReviewerHandoffWording {
    * Omit it to keep the Trio and duo builder wording.
    */
   implementationRoleLabel?: string | undefined;
+  /**
+   * True when the entry point implements the change itself, as `solo` does.
+   * The review trigger then names its own change and its own verification.
+   */
+  selfImplemented?: boolean | undefined;
 }
 
 /** Body for an entry point sending a review or verification request to the reviewer. */
@@ -38,10 +44,14 @@ export function getEntryPointToReviewerHandoffTemplate(
   const entryPoint = query.fromRole;
   // The default path keeps the Trio and duo sentences byte-identical. An explicit
   // label names the requesting team's work roles instead of the builder.
-  const reviewTrigger = wording.implementationRoleLabel
-    ? `a ${wording.implementationRoleLabel} change`
-    : 'a builder slice';
-  const verifiedActor = wording.implementationRoleLabel ?? 'the builder';
+  const reviewTrigger = wording.selfImplemented
+    ? 'your change'
+    : wording.implementationRoleLabel
+      ? `a ${wording.implementationRoleLabel} change`
+      : 'a builder slice';
+  const verifiedActor = wording.selfImplemented
+    ? 'you'
+    : (wording.implementationRoleLabel ?? 'the builder');
 
   return `Instructions (not part of the message): The \`reviewer\` answers two request kinds. Name the kind under \`## Request kind\` as \`review\` or \`verification\`. Send one kind per handoff, and send only the block for the kind you name. The \`reviewer\` returns its report to \`${entryPoint}\`.
 

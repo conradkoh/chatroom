@@ -360,11 +360,11 @@ Pass the review target and the review focus. State the exact commit range, branc
 #### When to request a review
 
 Request a review before delivery for code-producing work:
-- a builder slice has just completed and is about to be delivered;
+- your change has just completed and is about to be delivered;
 - the user asks for a code review;
 - a change is large, risky, or touches security-sensitive or shared code.
 
-Skip a review only for an edit of a few lines in one file that the builder already verified with a test or command.
+Skip a review only for an edit of a few lines in one file that you already verified with a test or command.
 
 Send this body:
 

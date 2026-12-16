@@ -85,6 +85,16 @@ describe('reviewer handoff template snapshots', () => {
     expect(template).toContain('do not edit files, implement fixes');
   });
 
+  test('the solo request names the solo change and its own verification, not a builder', () => {
+    const template = renderPair({ teamId: 'solo', fromRole: 'solo', toRole: 'reviewer' });
+
+    expect(template).toContain('your change has just completed and is about to be delivered');
+    expect(template).toContain('that you already verified with a test or command');
+    expect(template).not.toContain('builder slice');
+    expect(template).not.toContain('the builder already verified');
+    expect(template).toContain('next-role="reviewer"');
+  });
+
   test('an explicit work-role label replaces only the two builder phrases', () => {
     const template = getEntryPointToReviewerHandoffTemplate(
       { fromRole: 'coordinator', toRole: 'reviewer', teamId: 'trio-v2' },
