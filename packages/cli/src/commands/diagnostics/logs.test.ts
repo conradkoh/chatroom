@@ -127,6 +127,12 @@ describe('logs command', () => {
     });
   });
 
+  it('rejects an empty chatroomId instead of reading daemon-scoped logs', async () => {
+    await expect(logs({ chatroomId: '', since: '15m', format: 'json' })).rejects.toThrow(
+      '--chatroom-id must not be empty; omit it to select daemon-scoped logs'
+    );
+  });
+
   it('keeps chatroom-scoped output limited to that chatroom', async () => {
     await logs({ chatroomId: 'room-1', since: '15m', format: 'json' });
 

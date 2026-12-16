@@ -157,6 +157,9 @@ async function readAllLogs(options: LogOptions, fromTimestamp: number, toTimesta
 
 // fallow-ignore-next-line complexity
 export async function logs(options: LogOptions): Promise<void> {
+  // An empty id is a shell mistake, not a request for daemon-scoped logs.
+  if (options.chatroomId !== undefined && options.chatroomId.trim() === '')
+    throw new Error('--chatroom-id must not be empty; omit it to select daemon-scoped logs');
   const now = Date.now();
   const fromTimestamp = options.from
     ? parseTimestamp(options.from, '--from')
