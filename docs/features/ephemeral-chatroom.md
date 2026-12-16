@@ -463,9 +463,9 @@ pnpm typecheck
 pnpm --filter chatroom-cli proof:ephemeral-chatroom
 ```
 
-The proof needs the local Convex deployment (pushed by the dev watcher) and the
-workspace host daemon. It needs no Docker and pulls no image. It uses a
-temporary HOME and an anonymous session.
+The proof starts its own workspace host daemon in a temporary HOME and needs
+only the local Convex deployment (pushed by the dev watcher). It needs no Docker
+and pulls no image. It uses an anonymous session.
 
 When a main daemon runs, it starts the workspace host daemon with its own
 backend URL. Use the manual command only for a standalone workspace host with
