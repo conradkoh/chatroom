@@ -40,17 +40,22 @@ function fakeClient(): StartRequestClient {
   };
 }
 
-async function listPaths(root: string): Promise<string[]> {
-  const paths: string[] = [];
+interface ListedEntry {
+  path: string;
+  isFile: boolean;
+}
+
+async function listEntries(root: string): Promise<ListedEntry[]> {
+  const entries: ListedEntry[] = [];
   async function visit(directory: string): Promise<void> {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name);
-      paths.push(path);
+      entries.push({ path, isFile: entry.isFile() });
       if (entry.isDirectory()) await visit(path);
     }
   }
   await visit(root);
-  return paths;
+  return entries;
 }
 
 describe('host-only setup writes no credential files', () => {
@@ -100,11 +105,17 @@ describe('host-only setup writes no credential files', () => {
     await expect(stat(join(fleetDir(home, SCOPE), 'state.json'))).resolves.toBeTruthy();
 
     const chatroomRoot = join(home, '.chatroom');
-    for (const path of await listPaths(chatroomRoot)) {
-      const segments = relative(chatroomRoot, path).split(sep);
+    const entries = await listEntries(chatroomRoot);
+    const files = entries.filter((entry) => entry.isFile).map((entry) => entry.path);
+    expect(files.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      const segments = relative(chatroomRoot, entry.path).split(sep);
       expect(segments).not.toContain('credentials');
       expect(segments).not.toContain('outbox');
-      expect(path).not.toMatch(/\.(token|auth-token|github-token)$/);
+      expect(entry.path).not.toMatch(/\.(token|auth-token|github-token)$/);
+    }
+    for (const file of files) {
+      expect(await readFile(file, 'utf8')).not.toContain('ghp_secret_value');
     }
   });
 });
