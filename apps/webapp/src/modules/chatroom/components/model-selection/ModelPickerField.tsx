@@ -6,7 +6,7 @@ import { getUnresolvedHarnessModelLabel } from './modelKeys';
 import { ModelSelect } from './ModelSelect';
 import type { ModelSelectTriggerVariant } from './types';
 import { useHarnessModelPicker } from './useHarnessModelPicker';
-import { isLocalGatewayModel } from '../../utils/modelProviders';
+import { getGatewayModelAvailability } from '../../utils/modelProviders';
 
 import { cn } from '@/lib/utils';
 
@@ -19,10 +19,13 @@ export interface ModelPickerFieldProps {
   disabled?: boolean;
   triggerVariant?: ModelSelectTriggerVariant;
   allowDeselect?: boolean;
+  /** The machine model catalog is still resolving, so availability is not known yet. */
+  isLoading?: boolean;
   /**
-   * Trigger label override. Wins over the built-in strings, so a caller can say "loading" instead
-   * of asserting "no models". When omitted, an empty catalog reads `No models available` and a
-   * populated one falls through to `ModelSelect`'s `Model...`.
+   * Trigger label override. While `isLoading` is true it replaces the loading label; once settled
+   * it wins over the built-in strings. When omitted, a loading catalog reads `Loading models…`,
+   * an empty settled catalog reads `No models available`, and a populated one falls through to
+   * `ModelSelect`'s `Model...`.
    */
   placeholder?: string;
   className?: string;
@@ -37,6 +40,7 @@ export function ModelPickerField({
   disabled = false,
   triggerVariant = 'chatroom',
   allowDeselect = false,
+  isLoading = false,
   placeholder,
   className,
 }: ModelPickerFieldProps) {
@@ -49,9 +53,12 @@ export function ModelPickerField({
 
   const resolvedPlaceholder =
     placeholder ??
-    (!machineId || !harness || modelGroups.length === 0 ? 'No models available' : undefined);
+    (!isLoading && (!machineId || !harness || modelGroups.length === 0)
+      ? 'No models available'
+      : undefined);
 
-  const selectedUnavailable = isLocalGatewayModel(value) && !availableModels.includes(value);
+  const selectedUnavailable =
+    getGatewayModelAvailability(value, availableModels, isLoading) === 'unavailable';
 
   return (
     <div className={cn('flex items-center gap-2', className)}>
@@ -64,6 +71,7 @@ export function ModelPickerField({
           disabled={disabled || !machineId || !harness}
           triggerVariant={triggerVariant}
           contentClassName={MODEL_PICKER_PANEL_WIDTH}
+          isLoading={isLoading}
           selectedHidden={isSelectedModelHidden}
           selectedUnavailable={selectedUnavailable}
           getTriggerLabel={(groups, val) =>

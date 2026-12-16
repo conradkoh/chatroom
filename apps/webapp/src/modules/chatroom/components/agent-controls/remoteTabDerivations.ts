@@ -58,6 +58,19 @@ export function deriveHarnessDisabled(
   return isBusy || !machineId || harnessCount === 0;
 }
 
+/**
+ * True while the model catalog for the displayed model is unresolved: the catalog query is in
+ * flight, or machines exist and initialization has not applied the initial selection yet.
+ */
+export function deriveModelCatalogLoading(args: {
+  queryLoading: boolean;
+  initialized: boolean;
+  hasMachines: boolean;
+}): boolean {
+  if (args.queryLoading) return true;
+  return args.hasMachines && !args.initialized;
+}
+
 /** The warning tone applies to a model that the machine filter hides, when models are available. */
 export function deriveModelWarning(
   modelUnavailable: boolean,
@@ -195,11 +208,16 @@ function missingModelsHintFor(harness: AgentHarness | null): string | undefined 
   return harness ? MISSING_MODELS_HINT.get(harness) : undefined;
 }
 
-/** Why the selected harness has no models on this machine, or null when it has models. */
+/**
+ * Why the selected harness has no models on this machine, or null when it has models or the
+ * catalog is still loading.
+ */
 export function harnessModelHint(args: {
   harness: AgentHarness | null;
   hasModels: boolean;
+  modelsLoading: boolean;
 }): string | null {
+  if (args.modelsLoading) return null;
   const hint = args.hasModels ? undefined : missingModelsHintFor(args.harness);
   return hint ?? null;
 }

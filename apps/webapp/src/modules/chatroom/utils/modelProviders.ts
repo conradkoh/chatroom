@@ -16,6 +16,23 @@ export function isLocalGatewayModel(value: string | null | undefined): boolean {
   );
 }
 
+/** Availability of a selected AI Gateway model in the machine model catalog. */
+export type GatewayModelAvailability = 'not-gateway' | 'loading' | 'available' | 'unavailable';
+
+/**
+ * Derive the gateway availability of a selected model. An unresolved catalog has not proven the
+ * model unavailable, so it reads `loading` instead of `unavailable`.
+ */
+export function getGatewayModelAvailability(
+  model: string | null | undefined,
+  availableModels: readonly string[],
+  modelsLoading: boolean
+): GatewayModelAvailability {
+  if (!model || !isLocalGatewayModel(model)) return 'not-gateway';
+  if (modelsLoading) return 'loading';
+  return availableModels.includes(model) ? 'available' : 'unavailable';
+}
+
 export function getGatewayUnavailableMessage(model: string): string {
   return `AI Gateway is not available for ${model}. Open the AI Gateway app to check its status, or choose an opencode-go model.`;
 }

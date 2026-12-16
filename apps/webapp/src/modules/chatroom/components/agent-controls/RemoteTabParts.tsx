@@ -36,7 +36,12 @@ import type { useAgentControls } from '../AgentControls';
 import { MachineConfigQuickPick } from '../AgentPanel/MachineConfigQuickPick';
 import { CopyButton } from '../CopyButton';
 import { MachineCapabilitiesRefreshButton } from '../MachineCapabilitiesRefreshButton';
-import { ModelFilterButton, ModelPickerField, ModelPickerMeta } from '../model-selection';
+import {
+  MODELS_LOADING_LABEL,
+  ModelFilterButton,
+  ModelPickerField,
+  ModelPickerMeta,
+} from '../model-selection';
 import { PickerOptionRow, PickerScrollBody, PickerSearch, ResponsivePickerShell } from '../picker';
 
 import {
@@ -66,7 +71,12 @@ function harnessLabelFor(
 }
 
 /** Label of the read-only model while an agent runs. */
-function runningModelText(modelUnavailable: boolean, displayModel: string | null): string {
+function runningModelText(
+  modelCatalogLoading: boolean,
+  modelUnavailable: boolean,
+  displayModel: string | null
+): string {
+  if (modelCatalogLoading) return MODELS_LOADING_LABEL;
   if (modelUnavailable) return 'No models available';
   return displayModel ? getModelDisplayLabel(displayModel) : 'Model...';
 }
@@ -82,8 +92,6 @@ const OPTIONAL_ROLE_READY_HINT = 'Optional role: will start with the team.';
 
 /** Placeholder while the machine harness report is unresolved. */
 const HARNESSES_PENDING_LABEL = 'Loading harnesses…';
-/** Placeholder while the machine's model catalog is unresolved. */
-const MODELS_PENDING_LABEL = 'Loading models…';
 
 /** The harness trigger's text. A pending list is not an empty one, so it never reads as none. */
 function harnessTriggerLabel(
@@ -437,7 +445,8 @@ function OptionalRoleHint({
 
 /** The model while an agent runs. It is read-only, and warns when the machine filter hides it. */
 function ReadOnlyModelField({ model }: { model: RemoteTabModel }) {
-  const { display, isSelectedModelHidden, modelUnavailable, modelFilter } = model;
+  const { display, isSelectedModelHidden, modelUnavailable, modelCatalogLoading, modelFilter } =
+    model;
   return (
     <div className="flex-1 min-w-0">
       <div
@@ -447,7 +456,9 @@ function ReadOnlyModelField({ model }: { model: RemoteTabModel }) {
             'text-chatroom-status-warning'
         )}
       >
-        <span className="truncate">{runningModelText(modelUnavailable, display.model)}</span>
+        <span className="truncate">
+          {runningModelText(modelCatalogLoading, modelUnavailable, display.model)}
+        </span>
         {!modelUnavailable && (
           <ModelPickerMeta
             isSelectedModelHidden={isSelectedModelHidden}
@@ -463,7 +474,7 @@ function ReadOnlyModelField({ model }: { model: RemoteTabModel }) {
 function ModelField({ controls, model }: RowProps) {
   if (controls.isAgentRunning) return <ReadOnlyModelField model={model} />;
   const { isBusy, availableModelsForHarness, handleModelChange } = controls;
-  const { display, modelUnavailable } = model;
+  const { display, modelUnavailable, modelCatalogLoading } = model;
   return (
     <div className="flex-1 min-w-0">
       <ModelPickerField
@@ -475,7 +486,7 @@ function ModelField({ controls, model }: RowProps) {
         disabled={isBusy || modelUnavailable}
         triggerVariant="chatroom"
         allowDeselect={false}
-        placeholder={controls.modelsLoading ? MODELS_PENDING_LABEL : undefined}
+        isLoading={modelCatalogLoading}
         className="gap-1"
       />
     </div>
@@ -836,6 +847,7 @@ export function RemoteTabBody({
         text={harnessModelHint({
           harness: model.display.harness,
           hasModels: controls.hasModels,
+          modelsLoading: model.modelCatalogLoading,
         })}
       />
       <StatusLine

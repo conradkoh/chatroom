@@ -54,6 +54,23 @@ describe('ModelPickerField gateway states', () => {
     expect(screen.queryByText('chatroom-local-ai-gateway')).toBeNull();
   });
 
+  it('shows a loading state without the unavailable warning while the catalog resolves', () => {
+    render(
+      <ModelPickerField
+        machineId="machine-1"
+        harness="opencode-sdk"
+        availableModels={[]}
+        value="chatroom-local-ai-gateway/deepseek-v4.1-flash"
+        onValueChange={vi.fn()}
+        isLoading
+      />
+    );
+
+    const trigger = screen.getByTitle('Loading models…');
+    expect(trigger).toHaveTextContent('Loading models…');
+    expect(screen.queryByLabelText(UNAVAILABLE_LABEL)).toBeNull();
+  });
+
   it('shows no unavailable warning when the saved gateway model is present', () => {
     render(
       <ModelPickerField

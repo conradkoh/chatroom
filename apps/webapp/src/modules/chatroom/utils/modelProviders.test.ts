@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  getGatewayModelAvailability,
   getGatewayUnavailableMessage,
   getProviderPathLabel,
   isLocalGatewayModel,
@@ -31,6 +32,35 @@ describe('isLocalGatewayModel', () => {
     expect(isLocalGatewayModel('')).toBe(false);
     expect(isLocalGatewayModel(null)).toBe(false);
     expect(isLocalGatewayModel(undefined)).toBe(false);
+  });
+});
+
+describe('getGatewayModelAvailability', () => {
+  const gateway = 'chatroom-local-ai-gateway/deepseek-v4.1-flash';
+
+  it('reports loading while the catalog resolves, even against an empty list', () => {
+    expect(getGatewayModelAvailability(gateway, [], true)).toBe('loading');
+    expect(getGatewayModelAvailability(gateway, ['opencode-go/deepseek-v4.1-flash'], true)).toBe(
+      'loading'
+    );
+  });
+
+  it('reports unavailable only after a settled catalog omits the gateway model', () => {
+    expect(getGatewayModelAvailability(gateway, ['opencode-go/deepseek-v4.1-flash'], false)).toBe(
+      'unavailable'
+    );
+  });
+
+  it('reports available when the settled catalog includes the gateway model', () => {
+    expect(getGatewayModelAvailability(gateway, [gateway], false)).toBe('available');
+  });
+
+  it('ignores non-gateway and empty model values', () => {
+    expect(getGatewayModelAvailability('opencode-go/deepseek-v4.1-flash', [], false)).toBe(
+      'not-gateway'
+    );
+    expect(getGatewayModelAvailability(null, [], false)).toBe('not-gateway');
+    expect(getGatewayModelAvailability('', [], false)).toBe('not-gateway');
   });
 });
 

@@ -1,18 +1,38 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RemoteTabContent, useAgentControls } from './AgentControls';
 import { CAPABILITIES_REFRESH_HINT } from '../direct-harness/components/harness-selectors/select-empty-states';
-import type { AgentHarness, MachineInfo, SendCommandFn } from '../types/machine';
+import type { AgentConfig, AgentHarness, MachineInfo, SendCommandFn } from '../types/machine';
 
 const CHATROOM_ID = 'jd7testchatroom0000000000000001';
 const MACHINE_ID = 'machine-a';
+const MACHINE_B_ID = 'machine-b';
+const GATEWAY_MODEL = 'chatroom-local-ai-gateway/deepseek-v4.1-flash';
+const UNAVAILABLE_MODEL_LABEL =
+  'Selected model is unavailable — check the AI Gateway or choose another model';
+const GATEWAY_WARNING =
+  'AI Gateway is not available for chatroom-local-ai-gateway/deepseek-v4.1-flash. Open the AI Gateway app to check its status, or choose an opencode-go model.';
+const DIRECT_MODEL = 'opencode-go/deepseek-v4.1-flash[thinking=high]';
 
-/** The machine catalog and its pending flag. */
+type MachineModelsSnapshot = {
+  availableModels: Record<string, string[]>;
+  isLoading: boolean;
+};
+
+/** The machine catalog and its pending flag, keyed by machineId. */
 const machineModels = vi.hoisted(() => ({
-  current: { availableModels: {} as Record<string, string[]>, isLoading: false },
+  byMachine: {} as Record<string, MachineModelsSnapshot>,
+  fallback: { availableModels: {} as Record<string, string[]>, isLoading: false },
 }));
+
+function setMachineModels(machineId: string, snapshot: Partial<MachineModelsSnapshot>): void {
+  machineModels.byMachine[machineId] = {
+    availableModels: snapshot.availableModels ?? {},
+    isLoading: snapshot.isLoading ?? false,
+  };
+}
 
 vi.mock('../workspace/hooks/useChatroomWorkspaces', () => ({
   useChatroomWorkspaces: () => ({ workspaces: [], isLoading: false, removeWorkspace: vi.fn() }),
@@ -41,7 +61,8 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
 }));
 
 vi.mock('../../../hooks/useMachineModels', () => ({
-  useMachineModels: () => machineModels.current,
+  useMachineModels: (machineId?: string) =>
+    (machineId && machineModels.byMachine[machineId]) || machineModels.fallback,
 }));
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => true }));
@@ -60,30 +81,62 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
-function mkMachine(availableHarnesses: AgentHarness[]): MachineInfo {
+function mkMachine(
+  availableHarnesses: AgentHarness[],
+  machineId = MACHINE_ID,
+  hostname = 'host-a'
+): MachineInfo {
   return {
-    machineId: MACHINE_ID,
-    hostname: 'host-a',
+    machineId,
+    hostname,
     os: 'linux',
     availableHarnesses,
     harnessVersions: {},
   };
 }
 
-function PendingPanel({ harnesses }: { harnesses: AgentHarness[] }) {
-  const machines = [mkMachine(harnesses)];
+function mkSavedGatewayConfig(overrides: Partial<AgentConfig> = {}): AgentConfig {
+  return {
+    machineId: MACHINE_ID,
+    hostname: 'host-a',
+    role: 'builder',
+    agentType: 'claude-sdk',
+    workingDir: '/workspace',
+    model: GATEWAY_MODEL,
+    availableHarnesses: ['claude-sdk'],
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
+function PendingPanel({
+  harnesses = ['claude-sdk'],
+  machines,
+  agentConfigs = [],
+  configurationLoading = false,
+  harnessesLoading = false,
+}: {
+  harnesses?: AgentHarness[];
+  machines?: MachineInfo[];
+  agentConfigs?: AgentConfig[];
+  configurationLoading?: boolean;
+  harnessesLoading?: boolean;
+}) {
+  const resolvedMachines = machines ?? [mkMachine(harnesses)];
   const controls = useAgentControls({
     role: 'builder',
     chatroomId: CHATROOM_ID as never,
-    connectedMachines: machines,
-    agentConfigs: [],
+    connectedMachines: resolvedMachines,
+    agentConfigs,
     sendCommand: vi.fn().mockResolvedValue(undefined) as unknown as SendCommandFn,
     teamConfigMachineId: MACHINE_ID,
+    configurationLoading,
+    harnessesLoading,
   });
   return (
     <RemoteTabContent
       controls={controls}
-      connectedMachines={machines}
+      connectedMachines={resolvedMachines}
       isLoadingMachines={false}
       daemonStartCommand="chatroom daemon"
       chatroomId={CHATROOM_ID}
@@ -95,11 +148,11 @@ function PendingPanel({ harnesses }: { harnesses: AgentHarness[] }) {
 describe('AgentControls pending field labels', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    machineModels.current = { availableModels: {}, isLoading: false };
+    machineModels.byMachine = {};
   });
 
   it('shows a pending model label until the catalog resolves', async () => {
-    machineModels.current = { availableModels: {}, isLoading: true };
+    setMachineModels(MACHINE_ID, { isLoading: true });
     render(<PendingPanel harnesses={['claude-sdk']} />);
 
     await waitFor(() =>
@@ -109,8 +162,33 @@ describe('AgentControls pending field labels', () => {
     expect(screen.queryByText('No models available')).toBeNull();
   });
 
-  it('shows No models available once the catalog settles empty', async () => {
-    render(<PendingPanel harnesses={['claude-sdk']} />);
+  it('shows the model loading state while initialization is pending', async () => {
+    setMachineModels(MACHINE_ID, {
+      availableModels: { 'claude-sdk': [DIRECT_MODEL] },
+    });
+    const { rerender } = render(<PendingPanel harnesses={['claude-sdk']} harnessesLoading />);
+
+    expect(screen.getByText('Loading models…')).toBeInTheDocument();
+    expect(screen.queryByText('No models available')).toBeNull();
+
+    rerender(<PendingPanel harnesses={['claude-sdk']} />);
+
+    await waitFor(() => expect(screen.getByTitle('Select model')).toBeInTheDocument());
+    expect(screen.queryByText('Loading models…')).toBeNull();
+    expect(screen.queryByText('No models available')).toBeNull();
+  });
+
+  it('transitions from loading to No models available on the same tree', async () => {
+    setMachineModels(MACHINE_ID, { isLoading: true });
+    const { rerender } = render(<PendingPanel harnesses={['claude-sdk']} />);
+
+    await waitFor(() =>
+      expect(screen.getByTitle('Select Harness')).toHaveTextContent('Claude (SDK)')
+    );
+    expect(screen.getByText('Loading models…')).toBeInTheDocument();
+
+    setMachineModels(MACHINE_ID, { availableModels: {}, isLoading: false });
+    rerender(<PendingPanel harnesses={['claude-sdk']} />);
 
     expect(await screen.findByText('No models available', { exact: true })).toBeInTheDocument();
     expect(screen.queryByText('Loading models…')).toBeNull();
@@ -122,5 +200,163 @@ describe('AgentControls pending field labels', () => {
     const trigger = await screen.findByRole('button', { name: 'No harnesses available' });
     expect(trigger).toBeDisabled();
     expect(trigger).toHaveAttribute('title', CAPABILITIES_REFRESH_HINT);
+  });
+
+  it('shows loading instead of a gateway warning for a running saved gateway model', async () => {
+    setMachineModels(MACHINE_ID, { isLoading: true });
+    const agentConfigs = [mkSavedGatewayConfig({ spawnedAgentPid: 4242 })];
+    const { rerender } = render(
+      <PendingPanel harnesses={['claude-sdk']} agentConfigs={agentConfigs} />
+    );
+
+    expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
+    expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
+    expect(screen.queryByText('No models available')).toBeNull();
+    expect(await screen.findByText('Loading models…')).toBeInTheDocument();
+    expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
+    expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
+
+    setMachineModels(MACHINE_ID, {
+      availableModels: { 'claude-sdk': [DIRECT_MODEL] },
+      isLoading: false,
+    });
+    rerender(<PendingPanel harnesses={['claude-sdk']} agentConfigs={agentConfigs} />);
+
+    expect(await screen.findByText(GATEWAY_WARNING)).toBeInTheDocument();
+    expect(screen.queryByText('Loading models…')).toBeNull();
+  });
+
+  it('shows the gateway warning and unavailable indicator once a pending catalog settles without it', async () => {
+    setMachineModels(MACHINE_ID, { isLoading: true });
+    const agentConfigs = [mkSavedGatewayConfig()];
+    const { rerender } = render(
+      <PendingPanel harnesses={['claude-sdk']} agentConfigs={agentConfigs} />
+    );
+
+    expect(await screen.findByText('Loading models…')).toBeInTheDocument();
+    expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
+    expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
+
+    setMachineModels(MACHINE_ID, {
+      availableModels: { 'claude-sdk': [DIRECT_MODEL] },
+      isLoading: false,
+    });
+    rerender(<PendingPanel harnesses={['claude-sdk']} agentConfigs={agentConfigs} />);
+
+    expect(await screen.findByText(GATEWAY_WARNING)).toBeInTheDocument();
+    expect(screen.getByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeInTheDocument();
+    expect(screen.queryByText('Loading models…')).toBeNull();
+  });
+
+  it('transitions from loading to a settled catalog that includes the saved gateway model', async () => {
+    setMachineModels(MACHINE_ID, { isLoading: true });
+    const agentConfigs = [mkSavedGatewayConfig()];
+    const { rerender } = render(
+      <PendingPanel harnesses={['claude-sdk']} agentConfigs={agentConfigs} />
+    );
+
+    expect(await screen.findByText('Loading models…')).toBeInTheDocument();
+    expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
+    expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
+
+    setMachineModels(MACHINE_ID, {
+      availableModels: { 'claude-sdk': [DIRECT_MODEL, GATEWAY_MODEL] },
+      isLoading: false,
+    });
+    rerender(<PendingPanel harnesses={['claude-sdk']} agentConfigs={agentConfigs} />);
+
+    expect(await screen.findByTitle('Select model')).toHaveTextContent(
+      'Chatroom Local AI Gateway / Deepseek V4.1 Flash'
+    );
+    expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
+    expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
+    expect(screen.queryByText('Loading models…')).toBeNull();
+  });
+
+  it('shows the running saved gateway model without a warning once the settled catalog includes it', async () => {
+    setMachineModels(MACHINE_ID, {
+      availableModels: { 'claude-sdk': [GATEWAY_MODEL] },
+      isLoading: false,
+    });
+    render(
+      <PendingPanel
+        harnesses={['claude-sdk']}
+        agentConfigs={[mkSavedGatewayConfig({ spawnedAgentPid: 4242 })]}
+      />
+    );
+
+    expect(
+      await screen.findByText('Chatroom Local AI Gateway / Deepseek V4.1 Flash')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
+    expect(screen.queryByText('Loading models…')).toBeNull();
+  });
+
+  it('shows loading again when the machine selection changes', async () => {
+    const machines = [
+      mkMachine(['claude-sdk'], MACHINE_ID, 'host-a'),
+      mkMachine(['claude-sdk'], MACHINE_B_ID, 'host-b'),
+    ];
+    setMachineModels(MACHINE_ID, {
+      availableModels: { 'claude-sdk': [DIRECT_MODEL] },
+      isLoading: false,
+    });
+    setMachineModels(MACHINE_B_ID, { isLoading: true });
+
+    render(<PendingPanel machines={machines} />);
+
+    expect(await screen.findByTitle('Select model')).toBeInTheDocument();
+    expect(screen.queryByText('Loading models…')).toBeNull();
+
+    fireEvent.click(screen.getByTitle('Select Machine'));
+    fireEvent.click(await screen.findByRole('option', { name: 'host-b' }));
+
+    expect(await screen.findByText('Loading models…')).toBeInTheDocument();
+  });
+
+  it('uses the running machine catalog when it differs from the form selection', async () => {
+    const machines = [
+      mkMachine(['claude-sdk'], MACHINE_ID, 'host-a'),
+      mkMachine(['claude-sdk'], MACHINE_B_ID, 'host-b'),
+    ];
+    // The form machine has the gateway model, but the running machine does not.
+    setMachineModels(MACHINE_ID, {
+      availableModels: { 'claude-sdk': [GATEWAY_MODEL] },
+      isLoading: false,
+    });
+    setMachineModels(MACHINE_B_ID, {
+      availableModels: { 'claude-sdk': [DIRECT_MODEL] },
+      isLoading: false,
+    });
+    const runningOnB = [
+      mkSavedGatewayConfig({
+        machineId: MACHINE_B_ID,
+        hostname: 'host-b',
+        spawnedAgentPid: 4242,
+      }),
+    ];
+    const { rerender } = render(<PendingPanel machines={machines} />);
+
+    await waitFor(() => expect(screen.getByTitle('Select model')).toBeInTheDocument());
+    expect(screen.queryByText('Loading models…')).toBeNull();
+
+    rerender(<PendingPanel machines={machines} agentConfigs={runningOnB} />);
+
+    expect(await screen.findByText(GATEWAY_WARNING)).toBeInTheDocument();
+    expect(screen.queryByText('Loading models…')).toBeNull();
+  });
+
+  it('does not claim the harness has no models while the catalog loads', async () => {
+    setMachineModels(MACHINE_ID, { isLoading: true });
+    render(
+      <PendingPanel
+        harnesses={['opencode-sdk']}
+        agentConfigs={[mkSavedGatewayConfig({ agentType: 'opencode-sdk' })]}
+      />
+    );
+
+    expect(await screen.findByText('Loading models…')).toBeInTheDocument();
+    expect(screen.queryByTestId('harness-model-hint')).toBeNull();
+    expect(screen.queryByText(/has no models on this machine/)).toBeNull();
   });
 });
