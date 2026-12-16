@@ -56,8 +56,8 @@ permission that lives only in prose drifts silently the moment a role file is ed
     prohibitions were removed from the seven advisory role bodies, the thirteen identity descriptions
     across the four per-team `role-identity.ts` catalogues, and
     `services/backend/prompts/teams/trio/prompts/specifier.ts`. Each role keeps the stance only it can
-    state. The architect hands back one design and does not implement it, and the verifier produces no
-    deliverable and runs no builds or linters. The class sentence is the only authored source of
+    state. The architect hands back one design and does not implement it, and the reviewer produces no
+    deliverable and never builds, lints, or edits files. The class sentence is the only authored source of
     the file-edit rule. Auditing the two copies together instead was rejected: two sources may
     disagree, and identical copies invite drift.
 11. **The `triage` regression-test grant is an accepted exception, recorded rather than violated or
@@ -120,7 +120,7 @@ permission that lives only in prose drifts silently the moment a role file is ed
   invariants. Permanent rows render once, in team order, capped at `SIDEBAR_PREVIEW_LIMIT`, and there
   is exactly one ephemeral disclosure for the whole section.
 - The duplicated file-edit prohibitions were removed from the seven advisory role bodies (`architect`,
-  `product-manager`, `researcher`, `reviewer`, `triage`, `verifier`, `uiux-engineer`). They were also removed from the
+  `product-manager`, `researcher`, `reviewer`, `triage`, `uiux-engineer`). They were also removed from the
   thirteen identity descriptions across the four per-team `role-identity.ts` catalogues. The class
   sentence is the only authored source.
 - `services/backend/prompts/cli/roles/role-edit-stance.test.ts` pins each role's surviving stance, the
