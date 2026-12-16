@@ -256,7 +256,7 @@ function BacklogItemDetailForm({
     dismissFromChrome();
   }, [phase, creating, runningTarget, setupFailed, cancelPicker, dismissFromChrome, onClose]);
 
-  /** Land in a child the backend already ran: no draft, no pending run. */
+  /** Land in the child chatroom after the backend accepted the run. */
   const landInRunChatroom = useCallback(
     (chatroomId: Id<'chatroom_rooms'>) => {
       if (navigatedRef.current) return;
