@@ -29,13 +29,7 @@ type DialogState =
   | { kind: 'delete'; connection: ConnectionView }
   | null;
 
-export function AIGatewayPage({
-  focusHeadingRequest = false,
-  onFocusHeadingRequestHandled,
-}: {
-  focusHeadingRequest?: boolean;
-  onFocusHeadingRequestHandled?: () => void;
-} = {}) {
+export function AIGatewayPage() {
   const snapshotQuery = useAIGatewaySnapshot();
   const snapshot = snapshotQuery.snapshot;
   const isReady = snapshot?.gateway.state === 'ready';
@@ -77,22 +71,15 @@ export function AIGatewayPage({
 
   useEffect(() => {
     if (dialog !== null || !headingVisible) return;
-    if (!focusHeadingRequest && !focusHeadingRef.current) return;
+    if (!focusHeadingRef.current) return;
     const heading = headingRef.current;
     if (!heading) return;
     focusHeadingRef.current = false;
     const timer = window.setTimeout(() => {
       heading.focus();
-      if (focusHeadingRequest) onFocusHeadingRequestHandled?.();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [
-    dialog,
-    headingVisible,
-    focusHeadingRequest,
-    onFocusHeadingRequestHandled,
-    snapshot?.connections.length,
-  ]);
+  }, [dialog, headingVisible, snapshot?.connections.length]);
 
   const showAddButton = isEnabled && (snapshot?.connections.length ?? 0) > 0;
   const connections = snapshot?.connections ?? [];

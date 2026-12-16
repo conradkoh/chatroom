@@ -1,15 +1,9 @@
 import { Activity, ScrollText, Waypoints } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
 
 import { ConnectionStatus } from '@/components/layout/ConnectionStatus';
 import { DaemonAppShell } from '@/components/layout/DaemonAppShell';
 import { DaemonHeader } from '@/components/layout/DaemonHeader';
 import { DaemonNav, NavTab } from '@/components/layout/DaemonNav';
-import {
-  getAIGatewayShortcutLabel,
-  isMacPlatform,
-  useAIGatewayShortcut,
-} from '@/hooks/use-ai-gateway-shortcut';
 import { useAppUrl } from '@/hooks/use-app-url';
 import { useDaemonHealth } from '@/hooks/use-daemon-health';
 import { buildAppUrl } from '@/lib/app-url';
@@ -26,17 +20,6 @@ const APPS = [
 export function App() {
   const { activeTab, setActiveTab } = useAppUrl();
   const health = useDaemonHealth();
-  const [headingFocusRequest, setHeadingFocusRequest] = useState(false);
-  const requestHeadingFocus = useCallback(() => setHeadingFocusRequest(true), []);
-  const clearHeadingFocusRequest = useCallback(() => setHeadingFocusRequest(false), []);
-  const shortcutLabel = getAIGatewayShortcutLabel(isMacPlatform());
-  const shortcutAria = isMacPlatform() ? 'Meta+Shift+P' : 'Control+Shift+P';
-
-  useAIGatewayShortcut({ activeTab, setActiveTab, requestHeadingFocus });
-
-  useEffect(() => {
-    if (activeTab !== 'ai-gateway') setHeadingFocusRequest(false);
-  }, [activeTab]);
 
   return (
     <DaemonAppShell
@@ -60,8 +43,6 @@ export function App() {
               active={activeTab === app.id}
               href={buildAppUrl(app.id)}
               icon={app.icon}
-              title={app.id === 'ai-gateway' ? `AI Gateway (${shortcutLabel})` : undefined}
-              ariaKeyshortcuts={app.id === 'ai-gateway' ? shortcutAria : undefined}
               onClick={(event) => {
                 if (
                   event.metaKey ||
@@ -87,10 +68,7 @@ export function App() {
       ) : activeTab === 'event-stream' ? (
         <EventStreamPage />
       ) : (
-        <AIGatewayPage
-          focusHeadingRequest={headingFocusRequest}
-          onFocusHeadingRequestHandled={clearHeadingFocusRequest}
-        />
+        <AIGatewayPage />
       )}
     </DaemonAppShell>
   );

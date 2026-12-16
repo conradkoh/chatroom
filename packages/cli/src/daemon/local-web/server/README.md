@@ -81,7 +81,7 @@ Additional events: `logs.history` accepts `chatroomId`, `role`, and `harness` fi
 The local web server is open on `127.0.0.1` by POC decision. Static assets, `GET /health`, `/api/*`, `/events/*`, and every Socket.IO handshake work with no token header, query parameter, `auth.token`, or URL fragment.
 
 - **No token file:** the daemon creates and reads no `local-web.token` file. Stale token files from older builds are ignored and left untouched.
-- **Printed URL:** the daemon prints `Local web UI: http://127.0.0.1:<port>/` with no fragment. `chatroom debug` and the `open-daemon-logs` action use the fragmentless loopback URL.
+- **Printed URL:** the daemon prints `Local web UI: http://127.0.0.1:<port>/` with no fragment. `chatroom debug` and the `open-daemon-logs` action use the fragmentless loopback URL. The `open-ai-gateway` action opens `http://127.0.0.1:<port>/?tab=ai-gateway` on the daemon host with no chatroom id or token fragment.
 - **Loopback only:** the server still rejects any bind host other than `127.0.0.1`.
 - **Accepted risk:** any local process that can reach loopback can call the local web API and management events. The separate AI Gateway inference proxy keeps its per-start token, as described above.
 

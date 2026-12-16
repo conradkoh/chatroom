@@ -28,7 +28,7 @@ The shell imports only `AIGatewayPage` and public view types from `client/module
 - App selection uses `history.pushState`; browser back and forward restore the app from `window.location.search`.
 - Filter changes use `history.replaceState` and preserve `chatroomId` and unrelated query params.
 - `useAppUrl` exposes `activeTab` and `setActiveTab`; selecting the active app adds no history entry.
-- The local-web shell binds `Cmd+Shift+P` on macOS and `Ctrl+Shift+P` elsewhere to `?tab=ai-gateway`. The shortcut works from any local-web app or input and focuses the AI Gateway heading after a tab change. When the snapshot is still loading, focus moves to the heading when it mounts. On the AI Gateway app it prevents the browser default and makes no state or history change. The AI Gateway nav link carries a platform `title` and `aria-keyshortcuts`; it has no visible shortcut badge. The webapp command palette keeps its own `Cmd+Shift+P` shortcut and does not change.
+- The local-web shell binds no keyboard shortcut. The AI Gateway app stays reachable from the nav link and at `?tab=ai-gateway`. The main webapp command palette command `Machine: Manage AI Gateway` opens `?tab=ai-gateway` on the daemon host. Heading focus applies only after the user deletes the last connection.
 
 ## AI Gateway states, key checks, rotations, and traffic
 
