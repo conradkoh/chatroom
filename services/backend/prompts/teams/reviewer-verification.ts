@@ -8,7 +8,6 @@ import { cliCommand } from '../cli/command-surface';
  * set cannot drift.
  */
 export const REVIEWER_VERDICTS = ['ACHIEVED', 'NOT_ACHIEVED', 'INCONCLUSIVE'] as const;
-export type ReviewerVerdict = (typeof REVIEWER_VERDICTS)[number];
 
 /**
  * The reviewer's single execution exception, shared by the reviewer role
