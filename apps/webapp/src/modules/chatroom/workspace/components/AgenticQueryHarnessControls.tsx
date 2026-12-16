@@ -8,12 +8,14 @@ import {
   groupProviderOptions,
   harnessModelKey,
   getHarnessModelLabel,
+  getUnresolvedHarnessModelLabel,
   findModelLabel,
 } from '@/modules/chatroom/components/model-selection';
 import type { ModelGroup } from '@/modules/chatroom/components/model-selection/types';
 import { HarnessHarnessSelect } from '@/modules/chatroom/direct-harness/components/harness-selectors/HarnessHarnessSelect';
 import type { ProviderOption } from '@/modules/chatroom/direct-harness/components/harness-selectors/types';
 import type { HarnessOption } from '@/modules/chatroom/direct-harness/hooks/useHarnessConfig';
+import { isLocalGatewayModel } from '@/modules/chatroom/utils/modelProviders';
 
 export interface AgenticQueryHarnessControlsProps {
   harnesses: HarnessOption[];
@@ -45,9 +47,18 @@ export function AgenticQueryHarnessControls({
     [providers]
   );
 
+  const selectedUnavailable =
+    isLocalGatewayModel(selectedModel) && getHarnessModelLabel(providers, selectedModel) === null;
+
   const getTriggerLabel = useCallback(
-    (_groups: ModelGroup[], val: string) =>
-      getHarnessModelLabel(providers, val) ?? findModelLabel(_groups, val),
+    (_groups: ModelGroup[], val: string) => {
+      if (!val) return undefined;
+      return (
+        getHarnessModelLabel(providers, val) ??
+        findModelLabel(_groups, val) ??
+        getUnresolvedHarnessModelLabel(val)
+      );
+    },
     [providers]
   );
 
@@ -72,6 +83,7 @@ export function AgenticQueryHarnessControls({
             value={selectedModel}
             onValueChange={onModelChange}
             isHidden={isModelHidden}
+            selectedUnavailable={selectedUnavailable}
             getTriggerLabel={getTriggerLabel}
             disabled={disabled}
             triggerVariant="harness"

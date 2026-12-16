@@ -589,6 +589,41 @@ describe('useCommandPaletteCommands', () => {
     });
   });
 
+  describe('Machine: Manage AI Gateway command', () => {
+    it('adds the legacy command when the callback is provided and matches Gateway search', () => {
+      const onManageAIGateway = vi.fn();
+
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({
+          ...baseProps,
+          onManageAIGateway,
+        })
+      );
+
+      const command = result.current.find((c) => c.id === 'action-manage-ai-gateway');
+      expect(command).toBeDefined();
+      expect(command).toMatchObject({
+        label: 'Machine: Manage AI Gateway',
+        category: 'Actions',
+        keywords: expect.arrayContaining(['gateway', 'ai gateway', 'local web', 'daemon']),
+      });
+      expect(fuzzyFilter(command!.label, 'Gateway', command!.keywords)).toBeGreaterThan(0);
+
+      command?.action();
+      expect(onManageAIGateway).toHaveBeenCalledTimes(1);
+    });
+
+    it('omits the legacy command when the callback is null or undefined', () => {
+      const { result: nullResult } = renderHook(() =>
+        useCommandPaletteCommands({ ...baseProps, onManageAIGateway: null })
+      );
+      expect(nullResult.current.some((c) => c.id === 'action-manage-ai-gateway')).toBe(false);
+
+      const { result: undefinedResult } = renderHook(() => useCommandPaletteCommands(baseProps));
+      expect(undefinedResult.current.some((c) => c.id === 'action-manage-ai-gateway')).toBe(false);
+    });
+  });
+
   describe('Agentic Search command', () => {
     it('adds agentic search command when callback is provided', () => {
       const { result } = renderHook(() =>

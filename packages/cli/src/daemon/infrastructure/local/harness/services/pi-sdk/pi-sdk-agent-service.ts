@@ -23,6 +23,12 @@ import {
 } from './pi-sdk-package.js';
 import { PiSdkStreamAdapter, type PiSessionEvent } from './pi-sdk-stream-adapter.js';
 import {
+  assertGatewayModelSelection,
+  getActiveAIGatewayRouting,
+  getActivePiModelRuntimeOptions,
+  GATEWAY_PROVIDER_ID,
+} from '../../../../../ai-gateway/index.js';
+import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
 } from '../../../../../services/service-interfaces.js';
@@ -135,7 +141,7 @@ function waitForResumeOrAbort(session: SdkSession): Promise<QueuedTurn | null> {
  */
 async function createModelRuntime(): Promise<ModelRuntime> {
   const sdk = await loadSdk();
-  return sdk.ModelRuntime.create();
+  return sdk.ModelRuntime.create(getActivePiModelRuntimeOptions());
 }
 
 /**
@@ -222,10 +228,11 @@ export class PiSdkAgentService extends BaseCLIAgentService {
 
   async listModels(): Promise<string[]> {
     try {
+      const gatewayActive = getActiveAIGatewayRouting() !== undefined;
       const modelRuntime = await createModelRuntime();
-      return (await modelRuntime.getAvailable()).flatMap((entry) =>
-        expandPiModelVariantIds(`${entry.provider}/${entry.id}`, entry)
-      );
+      return (await modelRuntime.getAvailable())
+        .filter((entry) => gatewayActive || entry.provider !== GATEWAY_PROVIDER_ID)
+        .flatMap((entry) => expandPiModelVariantIds(`${entry.provider}/${entry.id}`, entry));
     } catch (err) {
       console.warn(`[pi-sdk] listModels failed:`, err instanceof Error ? err.message : err);
       return [];
@@ -621,6 +628,7 @@ export class PiSdkAgentService extends BaseCLIAgentService {
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
     const deferInitialTurn = options.deferInitialTurn ?? false;
     const model = requireHarnessModel(options.model, 'pi-sdk spawn');
+    assertGatewayModelSelection(model, 'pi-sdk');
     return this.spawnOnHost({ options, model, deferInitialTurn });
   }
 

@@ -30,7 +30,11 @@ import { requireHarnessModel } from '../require-harness-model.js';
 import { withTimeout } from '../with-timeout.js';
 import { OpenCodeBinaryAgentService, OPENCODE_COMMAND } from './binary-agent-service.js';
 import { ensureLocation } from './ensure-location.js';
-import { fetchOpencodeProviderModelCatalog } from './opencode-model-catalog.js';
+import {
+  expandGatewayProviderCatalog,
+  expandOpencodeProviderCatalog,
+  fetchOpencodeRawModelCatalog,
+} from './opencode-model-catalog.js';
 import { serverAuthHeaders, waitForListeningUrl } from './parse-listening-url.js';
 import {
   isInfoLine,
@@ -51,6 +55,12 @@ import {
 } from './session-metadata-store.js';
 import { StderrLineBuffer } from './stderr-line-buffer.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
+import {
+  applyActiveOpencodeGatewayEnv,
+  assertGatewayModelSelection,
+  getActiveAIGatewayOpencodeModels,
+  getActiveAIGatewayRouting,
+} from '../../../../../ai-gateway/index.js';
 import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
@@ -154,9 +164,12 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     // `opencode serve`: a missing binary would emit an unhandled `error` event on the child. Only a
     // definitive miss skips it — a transient detection failure still reports as it always has.
     if (this.isCommandTerminallyMissing(OPENCODE_COMMAND)) return [];
-    const fromProvider = await fetchOpencodeProviderModelCatalog(this.deps, process.cwd());
-    if (fromProvider.length > 0) return fromProvider;
-    return super.listModels();
+    const raw = await fetchOpencodeRawModelCatalog(this.deps, process.cwd());
+    const direct = expandOpencodeProviderCatalog(raw);
+    const gateway = getActiveAIGatewayRouting()
+      ? expandGatewayProviderCatalog(getActiveAIGatewayOpencodeModels())
+      : [];
+    return direct.length > 0 || gateway.length > 0 ? [...direct, ...gateway] : super.listModels();
   }
 
   override async stop(pid: number): Promise<void> {
@@ -194,7 +207,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: false,
       detached: true,
-      env: buildAgentSpawnEnv(resolvedConvexUrl),
+      env: applyActiveOpencodeGatewayEnv(buildAgentSpawnEnv(resolvedConvexUrl)),
     });
 
     if (!childProcess.pid) {
@@ -664,6 +677,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
     const { prompt, systemPrompt, context } = options;
     const model = requireHarnessModel(options.model, 'opencode-sdk spawn');
+    assertGatewayModelSelection(model, 'opencode-sdk');
     const deferInitialTurn = options.deferInitialTurn ?? false;
     // Whitespace-only overlays are treated as absent (mirrors the V1 composer).
     const roleSystem = systemPrompt.trim().length > 0 ? systemPrompt : undefined;

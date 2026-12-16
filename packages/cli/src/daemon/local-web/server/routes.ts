@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { tokensEqual } from './local-web-token.js';
 import type { HarnessStreamEvent, StreamHub } from './stream-hub.js';
 import type { PersistenceStore } from '../../infrastructure/persistence/index.js';
 
@@ -57,28 +56,14 @@ export function handleHarnessStreamSse(
   });
 }
 
-/** Bearer header, else the query form (EventSource cannot set headers). */
-function presentedToken(req: IncomingMessage, url: URL): string | undefined {
-  const header = req.headers.authorization;
-  if (header?.startsWith('Bearer ')) return header.slice('Bearer '.length).trim();
-  return url.searchParams.get('token') ?? undefined;
-}
-
 // fallow-ignore-next-line complexity
 export function routeRequest(
   req: IncomingMessage,
   res: ServerResponse,
-  deps: { persistence?: PersistenceStore | undefined; streamHub: StreamHub; token: string }
+  deps: { persistence?: PersistenceStore | undefined; streamHub: StreamHub }
 ): void {
-  const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-  const pathname = url.pathname;
+  const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
   if (req.method === 'GET' && pathname === '/health') return handleHealth(req, res);
-
-  const gated = pathname.startsWith('/api/') || pathname.startsWith('/events/');
-  if (gated && !tokensEqual(presentedToken(req, url), deps.token)) {
-    sendJson(res, 401, { error: 'unauthorized' });
-    return;
-  }
 
   if (req.method === 'GET' && pathname === '/api/harness/history')
     return handleHarnessHistory(req, res, deps.persistence);

@@ -14,6 +14,7 @@ import { useNativeHarnessWorkspace } from '@/modules/chatroom/direct-harness/hoo
 import { useSearchConfigFavorites } from '@/modules/chatroom/features/search-config/hooks/useSearchConfigFavorites';
 import { useSearchConfigUsage } from '@/modules/chatroom/features/search-config/hooks/useSearchConfigUsage';
 import type { SearchConfigEntry } from '@/modules/chatroom/features/search-config/types/searchConfig';
+import { getProviderPathLabel, isLocalGatewayModel } from '@/modules/chatroom/utils/modelProviders';
 
 export interface AgenticQueryHarnessSelection {
   harnessName: string;
@@ -79,7 +80,7 @@ function buildModelOptions(
       if (isModelHidden?.(key)) continue;
       list.push({
         value: key,
-        label: `${provider.name} · ${getProviderModelLabel(provider, model)}`,
+        label: `${getProviderPathLabel(provider.providerID, provider.name)} · ${getProviderModelLabel(provider, model)}`,
       });
     }
   }
@@ -134,6 +135,7 @@ export function useAgenticQueryHarnessSelection(workspaceId: string) {
 
   const resolvedModel =
     modelOptions.find((option) => option.value === selectedModel)?.value ??
+    (isLocalGatewayModel(selectedModel) ? selectedModel : undefined) ??
     modelOptions[0]?.value ??
     '';
 

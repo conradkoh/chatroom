@@ -14,51 +14,32 @@ import type {
   DaemonDebugStateAck,
 } from '../api/types.js';
 
-const TOKEN_STORAGE_KEY = 'chatroom.localWebToken';
-
-function isBrowser(): boolean {
-  return typeof window !== 'undefined';
-}
-
-/**
- * Reads the daemon's `#token=` link, persists it, strips the hash, else returns the stored token.
- *
- * The daemon prints `http://127.0.0.1:<port>/#token=<token>` at startup and rotates the token on
- * every start, so a stale stored token only ever fails the handshake with `LOCAL_WEB_UNAUTHORIZED`.
- */
-export function getLocalWebToken(): string | null {
-  if (!isBrowser()) return null;
-  const rawHash = window.location.hash.startsWith('#')
-    ? window.location.hash.slice(1)
-    : window.location.hash;
-  const fromHash = new URLSearchParams(rawHash).get('token');
-  if (fromHash) {
-    window.sessionStorage.setItem(TOKEN_STORAGE_KEY, fromHash);
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-    return fromHash;
-  }
-  return window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
-}
-
 let socket: Socket | null = null;
 let daemonSocket: Socket | null = null;
 
 export function getSocket(): Socket {
   if (!socket) {
-    socket = io({
-      transports: ['websocket'],
-      autoConnect: true,
-      auth: { token: getLocalWebToken() ?? undefined },
-    });
-    socket.on('connect_error', (error: Error) => {
-      if (error.message === 'LOCAL_WEB_UNAUTHORIZED') {
-        console.error(
-          'Daemon UI unauthorized. Open the daemon UI from the link the daemon prints at startup.'
-        );
-      }
-    });
+    socket = io({ transports: ['websocket'], autoConnect: true });
   }
   return socket;
+}
+
+export async function emitWithAck<T>(event: string, payload?: unknown): Promise<T> {
+  const s = getSocket();
+  await ensureConnected(s);
+  if (payload === undefined) {
+    return s.emitWithAck(event) as Promise<T>;
+  }
+  return s.emitWithAck(event, payload) as Promise<T>;
+}
+
+export function subscribeEvent<T>(event: string, listener: (data: T) => void): () => void {
+  const s = getSocket();
+  s.connect();
+  s.on(event, listener);
+  return () => {
+    s.off(event, listener);
+  };
 }
 
 export async function fetchHealth(): Promise<HealthGetAck> {
@@ -117,20 +98,15 @@ export async function fetchLogSources(limit?: number): Promise<LogsSourcesAck> {
   return s.emitWithAck('logs.sources', { limit }) as Promise<LogsSourcesAck>;
 }
 
-/**
- * The daemon's own ingestion client. The token is passed explicitly: the daemon process has just
- * rotated it, and the token file is not readable from a room container.
- */
+/** The daemon's own ingestion client for event-stream ingestion on loopback. */
 export async function ingestChatroomEvent(
   event: Record<string, unknown>,
-  port: number,
-  token: string
+  port: number
 ): Promise<void> {
   if (!daemonSocket) {
     daemonSocket = io(`http://127.0.0.1:${port}`, {
       transports: ['websocket'],
       autoConnect: true,
-      auth: { token },
     });
   }
   const s = daemonSocket;

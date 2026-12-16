@@ -1470,6 +1470,12 @@ function ChatroomDashboardContent({
       );
   }, [activeWorkspace?.machineId, activeWorkspace?.workingDir, sendAction]);
 
+  const handleManageAIGateway = useCallback(() => {
+    if (activeWorkspace?.machineId && activeWorkspace?.workingDir) {
+      sendAction(activeWorkspace.machineId, 'open-ai-gateway', activeWorkspace.workingDir);
+    }
+  }, [activeWorkspace?.machineId, activeWorkspace?.workingDir, sendAction]);
+
   const handleOpenPROnGitHub = useCallback(() => {
     if (prUrl) openExternalUrl(prUrl);
   }, [prUrl]);
@@ -1705,6 +1711,7 @@ function ChatroomDashboardContent({
     onOpenInVSCode: handleOpenInVSCode,
     onOpenInGitHubDesktop: handleOpenInGitHubDesktop,
     onOpenDaemonLogs: handleOpenDaemonLogs,
+    onManageAIGateway: handleManageAIGateway,
     onOpenPROnGitHub: prUrl ? handleOpenPROnGitHub : null,
     onViewGitHubPullRequests: gitHubRepoUrl ? handleViewGitHubPullRequests : null,
     onViewAllGitHubPullRequests: gitHubRepoUrl ? handleViewAllGitHubPullRequests : null,

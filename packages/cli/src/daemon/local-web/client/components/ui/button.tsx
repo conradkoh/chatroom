@@ -13,6 +13,8 @@ const buttonVariants = cva(
         outline:
           'border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:border-input',
         ghost: 'hover:bg-accent hover:text-accent-foreground',
+        destructive:
+          'border border-chatroom-status-error/40 bg-chatroom-status-error/10 text-chatroom-status-error hover:bg-chatroom-status-error/20',
       },
       size: {
         default: 'h-9 px-4 py-2',

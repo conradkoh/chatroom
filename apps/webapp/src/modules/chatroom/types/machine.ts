@@ -175,11 +175,14 @@ export function getMachineDisplayName(machine: { hostname: string; alias?: strin
  * "github-copilot" → "Github Copilot"
  * "gpt-4o" → "Gpt 4o"
  * "claude-sonnet-4.5" → "Claude Sonnet 4.5"
+ * "chatroom-local-ai-gateway" → "Chatroom Local AI Gateway"
  */
 function slugToLabel(slug: string): string {
   return slug
     .split('-')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .map((part) =>
+      part.toLowerCase() === 'ai' ? 'AI' : part.charAt(0).toUpperCase() + part.slice(1)
+    )
     .join(' ');
 }
 

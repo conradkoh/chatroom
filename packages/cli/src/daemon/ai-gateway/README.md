@@ -1,0 +1,110 @@
+# AI Gateway (daemon module)
+
+Local loopback proxy and connection router for the `chatroom-local-ai-gateway` provider. The daemon starts it with `startDaemon` and stops it before the local web server.
+
+## Activation lifecycle
+
+- The gateway is disabled by default. Enabled state derives from the stored config: zero saved connections means disabled, and any saved connection (enabled or disabled) means enabled. Stored config version `1` has no enable flag and needs no migration; an existing config with connections starts enabled.
+- While disabled, the runtime is `ready` with `enabled: false`. It does not publish active routing or provider declarations to OpenCode or Pi. The dedicated Pi models file stays dormant at its daemon-managed path: Pi reads the user models file when active routing is absent, so it never consumes the gateway provider.
+- `AIGatewayRuntime` is the only publisher of active routing and availability. It publishes routing on start when connections exist, updates it after every config mutation, and clears it on stop, start failure, or the last deletion.
+- Saving the first connection activates routing live without a daemon restart. Deleting the last connection disables the gateway live and clears routing. Disabling one or all saved connections keeps `enabled: true` and keeps the provider listed; requests then use the existing all-connections-unavailable behavior.
+- The loopback proxy listener stays bound while disabled. Every request still requires the per-start gateway token first; an authenticated request while disabled returns `503` with `error.type = "gateway_disabled"` before route or body handling. It makes zero upstream requests and records no traffic entry.
+- The runtime rotates the gateway token and holds it while ready, including while disabled. Saving the first connection publishes active routing with the same held token; no new token write or rotation is needed.
+
+## Proxy authentication
+
+- `AIGatewayRuntime` writes a fresh per-start token to `~/.chatroom/daemon/<machineId>/ai-gateway.token` (file mode `0600`, directory mode `0700`, atomic write and rename). A restart rotates the token and overwrites the file. The token has 32 random bytes encoded as base64url.
+- Every proxy request must send `x-chatroom-gateway-token` with the current token. Missing, empty, wrong, or stale tokens return `401 { "error": "unauthorized" }` before method, route, body, disabled, or unconfigured handling. Rejected requests make zero upstream requests and record no traffic entry or rotation.
+- Generated OpenCode `OPENCODE_CONFIG_CONTENT` and Pi gateway provider declarations include `headers: { "x-chatroom-gateway-token": <token> }` for `chatroom-local-ai-gateway` only. `providers["opencode-go"]` stays untouched. Active routing carries `{ baseUrl, token }` only while the gateway is ready and enabled.
+- The proxy strips `x-chatroom-gateway-token` before upstream forwarding. Tokens never appear in logs, traffic entries, rotation events, key-check results, connection views, snapshots, or error messages. A start failure replaces the token with `[redacted]` and clears runtime token state.
+- The dormant Pi models file written while disabled carries the gateway token header at its daemon-managed path. Pi does not read it until active routing is published.
+
+## Provider paths
+
+- `chatroom-local-ai-gateway/<model>` routes through the local gateway with configured connections, precedence, session affinity, cooldowns, and failover. Variant tags stay `chatroom-local-ai-gateway/<model>[variant=...]` for `opencode-sdk` and `chatroom-local-ai-gateway/<model>[thinking=...]` for `pi-sdk`.
+- `opencode-go/<model>` stays direct to upstream with the caller's existing OpenCode and Pi configuration. The child OpenCode env and generated Pi models file never rewrite `providers["opencode-go"]`.
+- Both harness listings show `opencode-go` and `chatroom-local-ai-gateway` models only while the gateway is enabled and ready. `opencode-sdk` listings also require a non-empty OpenCode catalog: when that catalog is unavailable, gateway entries are omitted from OpenCode listings and a saved OpenCode gateway selection fails before spawn or session creation with the catalog-unavailable error. `pi-sdk` uses bundled definitions, so its gateway listings stay available while the gateway is enabled and ready even when only the OpenCode catalog is missing. OpenCode and Pi adapters also filter stale `chatroom-local-ai-gateway` entries from already-spawned processes while active routing is absent, and they keep `opencode-go` entries unchanged.
+- When the gateway is stopped, failed (including unavailable Pi definitions), or disabled, gateway entries are omitted from both listings. A saved gateway selection fails before spawn or session creation with a clear error and never falls back to `opencode-go`. When the gateway is ready and disabled, the error is `AI Gateway is disabled because no connection is configured. Add a connection in the AI Gateway app to run model <model>.` When the gateway is not ready, the error names the AI Gateway as unavailable.
+- A `chatroom-local-ai-gateway/<model>` request while enabled with no enabled connection returns `400` with `error.type = "gateway_unconfigured_model"`, names the model and the AI Gateway app, and sends zero upstream requests. The gateway does not pass through unconfigured requests.
+- A wire model with another provider prefix returns `400` with `error.type = "gateway_provider_mismatch"`. Bare base model ids and gateway-prefixed ids are accepted and resolved to the base model id.
+- Precedence stays keyed by base model id (for example `deepseek-v4.1-flash`) in stored config version `1`. The AI Gateway read model carries `baseModel` and `model` (`chatroom-local-ai-gateway/<baseModel>`). Existing saved precedence loads with no migration.
+
+## Bulk precedence apply
+
+- The socket event `aiGateway.precedence.apply` accepts `{ sourceBaseModel, sourceConnectionIds, targetBaseModels }` and returns `{ sourceBaseModel, updatedBaseModels }` in `targetBaseModels` order. Model IDs normalize to base model IDs with the existing precedence normalization.
+- The runtime validates the source model and every target model against the currently loaded model catalog. It rejects an empty model, duplicate or source targets, unknown models, invalid or empty source connections, and a source order that differs from the stored source list. Every rejection returns `validation_error` and changes no config or pin.
+- One config-store mutation replaces each changed target's `precedence[target]` with the exact validated source order, including disabled connections. Targets that already match the source order are skipped and left out of `updatedBaseModels`. The source model and unlisted models stay unchanged.
+- The store writes the existing version `1` config in one atomic file write. Validation or write failure leaves all target orders, current runtime state, and pins unchanged. The runtime emits one existing `aiGateway.configChanged` push after a successful commit and adds no new push event.
+- After a successful commit, the runtime invalidates session pins only for connection IDs removed from each changed target's previous list, matching manual `aiGateway.precedence.set`. Retained connections, skipped targets, and the source keep their pins. Apply changes no traffic entry or counter, failover event, key rotation, key check, connection status, cooldown, enabled state, key, label, or active routing.
+
+## Rate-limit rotation and in-request retry
+
+- A `rate_limit` or `quota`/exhaustion failure moves the failed connection to the bottom of the requested base model's stored precedence list. The bump writes the existing version `1` config with no schema change or migration. Other model lists stay unchanged, missing connections are not added, already-last connections keep their order, and enabled state, key, label, failure status, and cooldown stay unchanged.
+- The bump happens when the failure is recorded, with or without a cooldown hint. It persists across daemon restarts. Cooldown expiry, a later success, and key replacement do not promote the connection; only a manual `precedence.set` or a later failure bump changes its position. Manual reorder saves the full order and wins until the next failure bump.
+- The same inbound request retries immediately on the next eligible enabled connection. Each eligible connection is tried at most once per request in candidate order. Cooling connections stay skipped, an aborted request stops retry, and retry stops before response streaming starts. The client sees `503` only when no eligible connection succeeds. A single configured connection and `400 gateway_unconfigured_model` behavior stay unchanged. A bump applies to later requests; the current request keeps its original candidate order.
+- Session pinning stays sticky. A bump does not move or invalidate a healthy pin; a failure keeps the existing failover behavior, and a successful failover re-pins to the serving connection.
+- Only `rate_limit` and `quota` failures bump and record rotations. `auth`, `overload`, and `network` failures keep existing retry and status behavior without a bump or rotation. Non-connection client errors return without retry.
+- A `quota` failure may also occur on `403` when the response body carries quota markers; `classifyGatewayResponse` still decides the failure kind.
+- `GatewaySnapshot.keyRotations` carries `{ total, recent }`, where `total` counts every rate-limit or quota failure that enters bump handling and `recent` is a newest-first copy list capped at 100. Each `KeyRotationEventView` stores `id`, `at`, base `model`, optional hashed `sessionKey`, `connectionId`, `connectionLabel`, `failureKind` (`rate_limit` or `quota`), optional `retryTargetConnectionId` and `retryTargetLabel`, and `outcome` (`success`, `failure`, or `no_next`).
+- One rotation event is recorded for every rate-limit or quota failure. A failure records one event even when the connection is already last and stored order does not change; the outcome follows the target attempt when another eligible target exists (including a pinned session) or is `no_next` with no retry target when no eligible target remains. A pending failure records `success` when the target connection succeeds and `failure` when the target fails, returns a client error, aborts, or is prevented by a client abort. All rate-limited connections in one request record events in failure order with no retry loop.
+- Rotation events emit live `aiGateway.keyRotation` pushes with `{ total, event }` and remain visible alongside existing failover events and traffic attempts. Rotations are metadata-only and volatile for the current daemon run; they reset on runtime start and stop (including restart). They never include API keys, tokens, headers, prompts, request or response bodies, or raw session ids. Proxy logs may include a sanitized `key_rotation` line with model, connection ID, failure kind, outcome, and target ID only.
+
+## Key validation
+
+- `AIGatewayRuntime.checkConnectionKey({ id })` checks one saved connection key, enabled or disabled. The socket event `aiGateway.connection.checkKey` accepts Zod input `{ id }` and returns an ack with a `KeyCheckEntryView` result or `null` when a result became stale. An unknown connection returns the existing `not_found` error.
+- The probe calls `GET /v1/usage` on the configured upstream base URL with the saved key as `Authorization: Bearer <key>` and `Accept: application/json`, with an empty body. It sends no model completion request and consumes no model tokens. The default timeout is 5000 ms (`keyCheckTimeoutMs` is a test option), and the response body is capped at 64 KiB.
+- The pure classifier maps a probe to `valid`, `invalid`, `rate_limited`, or `could_not_verify`. Healthy `2xx` usage meters or malformed `2xx` bodies return `valid` with reason `Key accepted`; a `2xx` meter with `status: "rate-limited"` or `percent >= 100` returns `rate_limited` with the meter name and optional reset time. `401` returns `invalid`; `402` and `429` return `rate_limited`; `403` returns `rate_limited` for usage-limit markers or text and `invalid` for entitlement or auth rejection; `400` with an auth marker returns `invalid`; `408`, `409`, `5xx`, and other unexpected statuses return `could_not_verify`; timeout and network failures return `could_not_verify` with sanitized text. An aborted probe is discarded.
+- `KeyCheckEntryView` stores `connectionId`, `status` (`checking`, `valid`, `invalid`, `rate_limited`, or `could_not_verify`), `startedAt`, and optional `checkedAt`, `httpStatus`, and `reason`. Reasons are constructed from status codes, sanitized meter names, and error codes only; no key, header, or raw body text appears in results, pushes, errors, logs, or snapshots.
+- The runtime tracks one in-flight check promise per connection. A second call during the same check returns the existing promise with no second upstream request. Checks on different connections run independently. Pending and final states push `aiGateway.keyCheck` with `{ connectionId, check }`; a `null` check clears the row state.
+- `GatewaySnapshot.keyChecks` lists stored entries for the current run; an absent entry means no result. `checking` shows while the probe runs, and a final entry replaces it.
+- Replacing a key or deleting a connection aborts any in-flight check, increments the connection's generation, clears stored state, and emits a `null` check push. A stale completion is discarded and returns `null` without overwriting newer state. Renaming, enabling or disabling, and precedence changes keep the existing result.
+- Validation is diagnostic only. It never changes precedence, enabled state, cooldowns, failure status, session pins, traffic counters, failover events, or rotation state, and it emits no `configChanged` push. Results stay volatile in memory for the current daemon run and clear on start, stop, and restart.
+
+## Traffic observability
+
+- The runtime keeps a volatile traffic read model for the current daemon run. `GatewaySnapshot` carries `enabled` and `traffic`; `traffic` has a summary with four counters (`total`, `firstAttemptSuccess`, `failoverSuccess`, `failed`) and a newest-first `recent` list of at most 100 entries.
+- Counters map each completed valid request: `success` increments `total` and `firstAttemptSuccess`; `failover_success` increments `total` and `failoverSuccess`; every other outcome (`all_failed`, `unconfigured`, `client_error`, `aborted`) increments `total` and `failed`.
+- Each traffic entry stores operational metadata only: `id`, `at`, base `model`, optional hashed `sessionKey`, `outcome`, ordered `attempts` (`connectionId`, `label`, optional `kind` and `status`), optional `failureKind` for `all_failed`, optional `httpStatus`, and `latencyMs`. Records never store API keys, gateway tokens, authorization headers, prompts, request or response bodies, other headers, or raw session ids.
+- The proxy records exactly one entry for each valid enabled request. Disabled `503 gateway_disabled` rejections, invalid routes or methods, oversized bodies, body read errors, and invalid-model `400` errors are not recorded. Aborted requests record `aborted` only when no outcome was recorded earlier; success is recorded before response piping starts, so a success response stays `success` if the client disconnects while streaming.
+- Traffic and counters stay in memory only. They are not written to SQLite or config files. They reset on daemon start and stop (including restart) and persist across disable and re-enable within the same daemon run.
+- Each completed valid request emits one `aiGateway.traffic` push event with `{ summary, entry }` after the entry is recorded. The snapshot and push event contain the same metadata-only entry.
+
+## Belongs here
+
+| Subfolder  | Role                                                                              |
+| ---------- | --------------------------------------------------------------------------------- |
+| `config/`  | Config file store, owner-only file writes, Zod schemas, port lookup               |
+| `runtime/` | Loopback HTTP proxy, protocol mapping, failure classification, cooldowns, routing |
+| `harness/` | OpenCode child-env routing, generated Pi models file, selection pre-check         |
+| `socket/`  | `aiGateway.*` Socket.IO handlers and Zod input validation                         |
+
+## Does not belong here
+
+| Kind                                                        | Home instead                       |
+| ----------------------------------------------------------- | ---------------------------------- |
+| Local web server transport and static assets                | `../local-web/server/`             |
+| Harness spawn and SDK session code                          | `../infrastructure/local/harness/` |
+| Daemon composition and shutdown ordering                    | `../entry/start-daemon.ts`         |
+| User config edits (`~/.config/opencode/*`, `~/.pi/agent/*`) | Forbidden; never mutate them       |
+
+## Entry
+
+`index.ts` is the public slice entry. It exports the runtime factory, shared types (including `GATEWAY_PROVIDER_ID` and traffic types), socket handler registration, the OpenCode env helper (`applyActiveOpencodeGatewayEnv`), the Pi runtime options helper (`getActivePiModelRuntimeOptions`), the saved-selection pre-check (`assertGatewayModelSelection`), and active routing and availability accessors (`setActiveAIGatewayRouting`, `getActiveAIGatewayRouting`, `getActiveAIGatewayOpencodeModels`, `setActiveAIGatewayAvailability`, `getActiveAIGatewayAvailability`).
+
+## Boundaries
+
+- Only the `chatroom-local-ai-gateway` provider routes through the gateway. There is no cross-model fallback, pass-through upstream access, remote sync, SQLite, keychain, or persisted failover history.
+- Provider definitions are immutable for one daemon run. Configuration changes affect activation, precedence, and pins, not model definitions.
+- Raw connection keys live only in `config.json`. Connection views, snapshots, HTTP errors, failover events, traffic entries, key rotation events, key check entries, push events, and logs expose masked keys or labels only.
+- `config.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/config.json`), `pi-models.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json`), and `ai-gateway.token` (`~/.chatroom/daemon/<machineId>/ai-gateway.token`) use file mode `0600` and directory mode `0700`. The runtime writes the Pi models file with a loopback provider declaration and gateway token header at start even while disabled; active routing stays absent so Pi reads only the user models file until activation. The generated Pi models file preserves user providers and declares `providers["chatroom-local-ai-gateway"]`; it never writes `~/.pi/agent/models.json`.
+- The proxy binds to `127.0.0.1` only and requires `x-chatroom-gateway-token` matching the per-start token file. The local web management surface (UI, `/api/*`, `/events/*`, and Socket.IO) is open on loopback by POC decision and requires no token.
+- Startup failure records a sanitized error state with the token redacted, clears runtime token state, active routing, and availability, and resets traffic. It does not stop the daemon, local web UI, direct `opencode-go` path, or agent spawn.
+- Session pins, connection health, cooldowns, the 100-entry failover ring, traffic counters, the 100-entry recent traffic list, key rotation counter and list, and key check results are volatile for one daemon run. Automatic precedence bumps are the only request-failure mutation persisted to `config.json`.
+
+## Tests
+
+Focused suites sit next to each source file as `*.test.ts`. Run them with:
+
+```bash
+pnpm --filter chatroom-cli exec vitest run src/daemon/ai-gateway
+```

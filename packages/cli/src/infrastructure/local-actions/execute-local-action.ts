@@ -18,8 +18,6 @@ import {
   gitPush,
   gitSync,
 } from '../../daemon/infrastructure/git/index.js';
-import { readLocalWebTokenSync } from '../../daemon/local-web/server/local-web-token.js';
-import { getMachineId } from '../machine/storage.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -150,29 +148,22 @@ function daemonLogsQuery(chatroomId: string | undefined): string {
   return chatroomId ? `?${new URLSearchParams({ chatroomId }).toString()}` : '';
 }
 
-/**
- * The `#token=` fragment the UI reads at startup, or an empty string when no token is on disk.
- * The daemon opens this same form itself, so the link always works on the host.
- */
-async function daemonLogsHash(): Promise<string> {
-  const machineId = await getMachineId();
-  if (!machineId) return '';
-  const token = readLocalWebTokenSync(machineId);
-  return token ? `#token=${encodeURIComponent(token)}` : '';
+function openLocalWebUrl(url: string, logTag: string): LocalActionResult {
+  execFireAndForget(`${resolveOpenUrlCommand(process.platform)} ${escapeShellArg(url)}`, logTag);
+  return { success: true };
 }
 
 async function openDaemonLogs(
   _workingDir: string,
   options?: LocalActionOptions
 ): Promise<LocalActionResult> {
-  const url = `http://127.0.0.1:${resolveLocalWebPort()}/${daemonLogsQuery(
-    options?.chatroomId
-  )}${await daemonLogsHash()}`;
-  execFireAndForget(
-    `${resolveOpenUrlCommand(process.platform)} ${escapeShellArg(url)}`,
-    'open-daemon-logs'
-  );
-  return { success: true };
+  const url = `http://127.0.0.1:${resolveLocalWebPort()}/${daemonLogsQuery(options?.chatroomId)}`;
+  return openLocalWebUrl(url, 'open-daemon-logs');
+}
+
+async function openAIGateway(): Promise<LocalActionResult> {
+  const url = `http://127.0.0.1:${resolveLocalWebPort()}/?tab=ai-gateway`;
+  return openLocalWebUrl(url, 'open-ai-gateway');
 }
 
 async function gitDiscardFileAction(workingDir: string): Promise<LocalActionResult> {
@@ -230,12 +221,18 @@ async function gitSyncAction(workingDir: string): Promise<LocalActionResult> {
  * Validates the directory exists, checks CLI availability where needed,
  * and fires the appropriate shell command.
  */
+const earlyActionHandlers: Partial<
+  Record<LocalActionType, (dir: string, options?: LocalActionOptions) => Promise<LocalActionResult>>
+> = {
+  'open-daemon-logs': openDaemonLogs,
+  'open-ai-gateway': openAIGateway,
+};
+
 const actionHandlers: Record<string, (dir: string) => Promise<LocalActionResult>> = {
   'open-vscode': openVscode,
   'open-finder': openFinder,
   'open-cursor': openCursor,
   'open-github-desktop': openGithubDesktop,
-  'open-daemon-logs': openDaemonLogs,
   'git-discard-file': gitDiscardFileAction,
   'git-discard-all': gitDiscardAllAction,
   'git-pull': gitPullAction,
@@ -248,7 +245,8 @@ export async function executeLocalAction(
   workingDir: string,
   options?: LocalActionOptions
 ): Promise<LocalActionResult> {
-  if (action === 'open-daemon-logs') return openDaemonLogs(workingDir, options);
+  const earlyHandler = earlyActionHandlers[action];
+  if (earlyHandler) return earlyHandler(workingDir, options);
   try {
     await access(workingDir);
   } catch {

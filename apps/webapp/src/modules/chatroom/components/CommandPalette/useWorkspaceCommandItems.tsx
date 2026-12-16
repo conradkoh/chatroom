@@ -9,6 +9,7 @@ import {
   PanelBottomOpen,
   Terminal,
   ScrollText,
+  Waypoints,
 } from 'lucide-react';
 import { useMemo } from 'react';
 import { SiGithub } from 'react-icons/si';
@@ -162,6 +163,25 @@ export function useWorkspaceCommandItems(
         keywords: ['daemon', 'logs', 'local web', hostname, workingDirBasename],
         action: () =>
           sendAction(machineId, 'open-daemon-logs' as LocalActionType, workingDir, { chatroomId }),
+      });
+      items.push({
+        id: `ws-${wsKey}-manage-ai-gateway`,
+        blacklistKey: workspaceCommandBlacklistKey('manage-ai-gateway'),
+        label: 'Machine: Manage AI Gateway',
+        detail,
+        icon: <Waypoints size={14} />,
+        category: 'Actions',
+        keywords: [
+          'gateway',
+          'ai gateway',
+          'ai',
+          'keys',
+          'local web',
+          'daemon',
+          hostname,
+          workingDirBasename,
+        ],
+        action: () => sendAction(machineId, 'open-ai-gateway' as LocalActionType, workingDir),
       });
     }
 

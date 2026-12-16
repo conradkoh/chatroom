@@ -16,6 +16,7 @@ import { isDaemonRunning } from '../../commands/machine/pid.js';
 import { getConvexWsClient } from '../../infrastructure/convex/client.js';
 import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
+import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
 import {
   formatClaudeSdkLoadError,
@@ -26,7 +27,6 @@ import { createLogRepository } from '../infrastructure/repository/log-repository
 import { ingestChatroomEvent } from '../local-web/client/lib/socket.js';
 import { startLocalWebServer } from '../local-web/server/create-local-web-server.js';
 import { createEventStreamHub } from '../local-web/server/event-stream-hub.js';
-import { rotateLocalWebToken } from '../local-web/server/local-web-token.js';
 import { createLogStreamHub } from '../local-web/server/log-stream-hub.js';
 import {
   createCliGatewayService,
@@ -54,225 +54,245 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     onWrite: (entry) => logStreamHub.publish(entry),
   });
   let init: Awaited<ReturnType<typeof initDaemon>>;
-  // Rotated once per daemon start, before any event can be ingested or any client can connect.
-  let localWebToken = '';
   try {
     init = await initDaemon({
       logSink: logServer,
       logEvent: async (event) => {
         const port = await localWebPortReady;
-        return ingestChatroomEvent(event, port, localWebToken);
+        return ingestChatroomEvent(event, port);
       },
     });
   } catch (error) {
     logServer.close();
     throw error;
   }
-  // `localWebPortReady` only resolves once the server is listening, which is after this line, so
-  // the first `ingestChatroomEvent` always sees the rotated token.
-  localWebToken = await rotateLocalWebToken(init.machineId);
-  const wsClient = await getConvexWsClient();
-  let nativeDelivery: AgentWorkManager | null = null;
+  const aiGateway = createAIGateway({ machineId: init.machineId });
+  try {
+    await aiGateway.start();
+  } catch (error) {
+    console.warn(`[daemon] AI gateway did not start: ${errorMessageOf(error)}`);
+  }
 
-  const persistence = createPersistenceStore(resolvePersistenceDbPath(init.machineId));
-  const daemonDeps = createDaemonDeps({
-    persistence,
-    backend: init.backend,
-    sessionId: init.sessionId,
-    machineId: init.machineId,
-    logEvent: init.logEvent,
-  });
-
-  const localWebPort = resolveLocalWebPort();
-  // Snapshot = the harness/model of the agent running in this role's slot. An ambiguous
-  // lookup (the role has slots in several working directories and no workingDir is passed)
-  // returns undefined, so that handoff carries no snapshot. See
-  // memory/architecture/handoff-sender-agent.md ("Known limits").
-  const cliGateway = createCliGatewayService({
-    backend: init.backend,
-    port: localWebPort,
-    taskService: init.taskService,
-    resolveSenderAgent: (chatroomId, role) =>
-      snapshotSenderAgent(init.agentProcessManager.getSlot(chatroomId, role)),
-  });
-  // fallow-ignore-next-line complexity
-  const debugState = async (chatroomId: string) => {
-    const persisted = await loadDaemonState(init.machineId);
-    const persistedAgents = Object.fromEntries(
-      Object.entries(persisted?.agents ?? {}).filter(([key]) => key.startsWith(`${chatroomId}/`))
-    );
-
-    // Server-side models are queried in one place (`api.daemon.chatroom.debug`),
-    // keyed by table name, so the dump states which model each value came from.
-    let backendState: Record<string, unknown> = {};
-    try {
-      backendState = (await init.backend.query(api.daemon.chatroom.debug, {
-        sessionId: asConvexSessionId(init.sessionId),
-        machineId: init.machineId,
-        chatroomId: chatroomId as Id<'chatroom_rooms'>,
-      })) as Record<string, unknown>;
-    } catch (error) {
-      backendState = { error: error instanceof Error ? error.message : String(error) };
-    }
-
-    return {
-      capturedAt: new Date().toISOString(),
-      chatroomId,
-      process: {
-        pid: process.pid,
-        uptimeSeconds: process.uptime(),
-        nodeVersion: process.version,
-        platform: process.platform,
-      },
-      daemon: {
-        machineId: init.machineId,
-        convexUrl: init.convexUrl,
-        localWebPort,
-        config: init.config
-          ? {
-              hostname: init.config.hostname,
-              os: init.config.os,
-              registeredAt: init.config.registeredAt,
-              lastSyncedAt: init.config.lastSyncedAt,
-              availableHarnesses: init.config.availableHarnesses,
-              harnessVersions: init.config.harnessVersions,
-            }
-          : null,
-      },
-      /**
-       * In-memory daemon state. Authoritative for "does this daemon know the task",
-       * and the source of every delivery decision — no server query can show it.
-       */
-      localState: {
-        /** Slot mirror: what the daemon believes each chatroom/role process is. */
-        slots: init.agentProcessManager.getDebugState(chatroomId),
-        agentProcessService: init.agentProcessManagerService.debugState?.() ?? null,
-        /** In-memory task read model that native delivery reads. */
-        taskInboxReadModel: init.taskService.debugState(chatroomId),
-        /** PIDs the daemon last persisted, restored across restarts. */
-        persistedAgents: {
-          version: persisted?.version ?? null,
-          updatedAt: persisted?.updatedAt ?? null,
-          lastSeenEventId: persisted?.lastSeenEventId ?? null,
-          agents: persistedAgents,
-        },
-      },
-      /**
-       * Server-authoritative rows per model. Compare with `localState` to see what
-       * the daemon has not been told about. Task status lives in `chatroom_tasks`;
-       * notification queue state lives in `chatroomWorkspaceTaskInbox`.
-       */
-      backendState,
-    };
-  };
-  const localWeb = await startLocalWebServer(
-    { host: '127.0.0.1', port: localWebPort },
-    {
-      token: localWebToken,
-      persistence,
-      streamHub: daemonDeps.streamHub,
-      logRepo: createLogRepository(logServer.db),
-      logStreamHub,
-      eventStreamHub,
-      backend: init.backend,
-      sessionId: init.sessionId,
-      debugState,
-      cliGateway,
-    }
-  );
-  resolveBoundPort(localWeb.port);
-
-  const subscribers = startAllSubscribers({
-    wsClient,
-    sessionId: asConvexSessionId(init.sessionId),
-    machineId: init.machineId,
-    router: createDefaultEventRouterDeps(),
-    onAgentStopCommand: (claim) => {
-      if (!nativeDelivery)
-        throw new Error('native task delivery is not ready; retrying agent.stop command');
-      return executeClaimedChatroomStopCommand({
-        apm: init.agentProcessManager,
-        claim,
-        runSerializedForAgent: init.agentProcessManagerService.runSerializedForAgent,
-        nativeDelivery,
-        taskService: init.taskService,
-      });
-    },
-  });
-
-  // The token is the only credential the UI has; it is printed to the host terminal and never logged.
-  console.log(`[daemon] Local web UI: http://127.0.0.1:${localWeb.port}/#token=${localWebToken}`);
-
-  const layers = daemonSessionToLayers(init);
-  init.agentProcessManagerService.startProcessing();
-  startBackgroundMachineCapabilitiesDiscovery(
-    createStartBackgroundCapabilitiesDiscoveryDeps(layers)
-  );
-  // Pin the Claude SDK native binary now, while the install it came from is still in place.
-  // Optional: a failure only means the claude-sdk harness is unavailable.
-  resolvePathToClaudeCodeExecutable().catch((err: unknown) => {
-    console.warn(
-      `[daemon] Claude SDK binary not pinned at startup: ${formatClaudeSdkLoadError(err)}`
-    );
-  });
-
-  const runtime = createDaemonRuntime({
-    wsClient,
-    layers,
-    agentLifecycleOutbox: init.agentLifecycleOutbox,
-    workspaceStateOutbox: init.workspaceStateOutbox,
-    agentProcessManagerService: init.agentProcessManagerService,
-    onNativeDeliveryReady: (manager) => {
-      nativeDelivery = manager;
-    },
-  });
-
-  const fleet = createFleetOwnership({
-    ...options.fleetOwnership,
-    convexUrl: init.convexUrl,
-    warn: (message) => console.warn(`[daemon] ${message}`),
-    // Shutdown releases this PID lock before the finally block runs, so another
-    // main daemon for the same URL can own the fleet by then.
-    hasNewOwner: () => {
-      const owner = isDaemonRunning();
-      return owner.running && owner.pid !== process.pid;
-    },
-  });
-
-  // The fleet child takes up to 10 seconds to become ready, before the runtime
-  // installs its signal handlers. A stop in that window must still stop the
-  // child, so install one minimal handler first and remove it once the runtime
-  // takes over.
-  const earlyStop = (signal: NodeJS.Signals): void => {
-    process.exitCode = signal === 'SIGINT' ? 130 : 143;
-    void fleet.stop().finally(() => process.exit(process.exitCode ?? 0));
-  };
-  process.on('SIGINT', earlyStop);
-  process.on('SIGTERM', earlyStop);
+  let persistence: ReturnType<typeof createPersistenceStore> | undefined;
+  let localWeb: Awaited<ReturnType<typeof startLocalWebServer>> | undefined;
+  let subscribers: ReturnType<typeof startAllSubscribers> | undefined;
+  let runtime: ReturnType<typeof createDaemonRuntime> | undefined;
+  let fleet: ReturnType<typeof createFleetOwnership> | undefined;
+  let earlyStop: ((signal: NodeJS.Signals) => void) | undefined;
 
   try {
+    const wsClient = await getConvexWsClient();
+    let nativeDelivery: AgentWorkManager | null = null;
+
+    persistence = createPersistenceStore(resolvePersistenceDbPath(init.machineId));
+    const daemonDeps = createDaemonDeps({
+      persistence,
+      backend: init.backend,
+      sessionId: init.sessionId,
+      machineId: init.machineId,
+      logEvent: init.logEvent,
+    });
+
+    const localWebPort = resolveLocalWebPort();
+    // Snapshot = the harness/model of the agent running in this role's slot. An ambiguous
+    // lookup (the role has slots in several working directories and no workingDir is passed)
+    // returns undefined, so that handoff carries no snapshot. See
+    // memory/architecture/handoff-sender-agent.md ("Known limits").
+    const cliGateway = createCliGatewayService({
+      backend: init.backend,
+      port: localWebPort,
+      taskService: init.taskService,
+      resolveSenderAgent: (chatroomId, role) =>
+        snapshotSenderAgent(init.agentProcessManager.getSlot(chatroomId, role)),
+    });
+    // fallow-ignore-next-line complexity
+    const debugState = async (chatroomId: string) => {
+      const persisted = await loadDaemonState(init.machineId);
+      const persistedAgents = Object.fromEntries(
+        Object.entries(persisted?.agents ?? {}).filter(([key]) => key.startsWith(`${chatroomId}/`))
+      );
+
+      // Server-side models are queried in one place (`api.daemon.chatroom.debug`),
+      // keyed by table name, so the dump states which model each value came from.
+      let backendState: Record<string, unknown> = {};
+      try {
+        backendState = (await init.backend.query(api.daemon.chatroom.debug, {
+          sessionId: asConvexSessionId(init.sessionId),
+          machineId: init.machineId,
+          chatroomId: chatroomId as Id<'chatroom_rooms'>,
+        })) as Record<string, unknown>;
+      } catch (error) {
+        backendState = { error: error instanceof Error ? error.message : String(error) };
+      }
+
+      return {
+        capturedAt: new Date().toISOString(),
+        chatroomId,
+        process: {
+          pid: process.pid,
+          uptimeSeconds: process.uptime(),
+          nodeVersion: process.version,
+          platform: process.platform,
+        },
+        daemon: {
+          machineId: init.machineId,
+          convexUrl: init.convexUrl,
+          localWebPort,
+          config: init.config
+            ? {
+                hostname: init.config.hostname,
+                os: init.config.os,
+                registeredAt: init.config.registeredAt,
+                lastSyncedAt: init.config.lastSyncedAt,
+                availableHarnesses: init.config.availableHarnesses,
+                harnessVersions: init.config.harnessVersions,
+              }
+            : null,
+        },
+        /**
+         * In-memory daemon state. Authoritative for "does this daemon know the task",
+         * and the source of every delivery decision — no server query can show it.
+         */
+        localState: {
+          /** Slot mirror: what the daemon believes each chatroom/role process is. */
+          slots: init.agentProcessManager.getDebugState(chatroomId),
+          agentProcessService: init.agentProcessManagerService.debugState?.() ?? null,
+          /** In-memory task read model that native delivery reads. */
+          taskInboxReadModel: init.taskService.debugState(chatroomId),
+          /** PIDs the daemon last persisted, restored across restarts. */
+          persistedAgents: {
+            version: persisted?.version ?? null,
+            updatedAt: persisted?.updatedAt ?? null,
+            lastSeenEventId: persisted?.lastSeenEventId ?? null,
+            agents: persistedAgents,
+          },
+        },
+        /**
+         * Server-authoritative rows per model. Compare with `localState` to see what
+         * the daemon has not been told about. Task status lives in `chatroom_tasks`;
+         * notification queue state lives in `chatroomWorkspaceTaskInbox`.
+         */
+        backendState,
+      };
+    };
+    localWeb = await startLocalWebServer(
+      { host: '127.0.0.1', port: localWebPort },
+      {
+        persistence,
+        streamHub: daemonDeps.streamHub,
+        logRepo: createLogRepository(logServer.db),
+        logStreamHub,
+        eventStreamHub,
+        backend: init.backend,
+        sessionId: init.sessionId,
+        debugState,
+        cliGateway,
+        aiGateway,
+      }
+    );
+    resolveBoundPort(localWeb.port);
+
+    subscribers = startAllSubscribers({
+      wsClient,
+      sessionId: asConvexSessionId(init.sessionId),
+      machineId: init.machineId,
+      router: createDefaultEventRouterDeps(),
+      onAgentStopCommand: (claim) => {
+        if (!nativeDelivery)
+          throw new Error('native task delivery is not ready; retrying agent.stop command');
+        return executeClaimedChatroomStopCommand({
+          apm: init.agentProcessManager,
+          claim,
+          runSerializedForAgent: init.agentProcessManagerService.runSerializedForAgent,
+          nativeDelivery,
+          taskService: init.taskService,
+        });
+      },
+    });
+
+    console.log(`[daemon] Local web UI: http://127.0.0.1:${localWeb.port}/`);
+
+    const layers = daemonSessionToLayers(init);
+    init.agentProcessManagerService.startProcessing();
+    startBackgroundMachineCapabilitiesDiscovery(
+      createStartBackgroundCapabilitiesDiscoveryDeps(layers)
+    );
+    // Pin the Claude SDK native binary now, while the install it came from is still in place.
+    // Optional: a failure only means the claude-sdk harness is unavailable.
+    resolvePathToClaudeCodeExecutable().catch((err: unknown) => {
+      console.warn(
+        `[daemon] Claude SDK binary not pinned at startup: ${formatClaudeSdkLoadError(err)}`
+      );
+    });
+
+    runtime = createDaemonRuntime({
+      wsClient,
+      layers,
+      agentLifecycleOutbox: init.agentLifecycleOutbox,
+      workspaceStateOutbox: init.workspaceStateOutbox,
+      agentProcessManagerService: init.agentProcessManagerService,
+      onNativeDeliveryReady: (manager) => {
+        nativeDelivery = manager;
+      },
+    });
+
+    const fleetOwner = createFleetOwnership({
+      ...options.fleetOwnership,
+      convexUrl: init.convexUrl,
+      warn: (message) => console.warn(`[daemon] ${message}`),
+      // Shutdown releases this PID lock before the finally block runs, so another
+      // main daemon for the same URL can own the fleet by then.
+      hasNewOwner: () => {
+        const owner = isDaemonRunning();
+        return owner.running && owner.pid !== process.pid;
+      },
+    });
+    fleet = fleetOwner;
+
+    // The fleet child takes up to 10 seconds to become ready, before the runtime
+    // installs its signal handlers. A stop in that window must still stop the
+    // child, so install one minimal handler first and remove it once the runtime
+    // takes over.
+    const earlyStopHandler = (signal: NodeJS.Signals): void => {
+      process.exitCode = signal === 'SIGINT' ? 130 : 143;
+      void fleetOwner.stop().finally(() => process.exit(process.exitCode ?? 0));
+    };
+    earlyStop = earlyStopHandler;
+    process.on('SIGINT', earlyStopHandler);
+    process.on('SIGTERM', earlyStopHandler);
+
     // The fleet is an auxiliary process. A defect in its supervisor must never
     // stop the main daemon from serving this backend.
     try {
-      await fleet.start();
+      await fleetOwner.start();
     } catch (error) {
       console.warn(`[daemon] The fleet supervisor did not start: ${errorMessageOf(error)}`);
     }
-    process.removeListener('SIGINT', earlyStop);
-    process.removeListener('SIGTERM', earlyStop);
+    process.removeListener('SIGINT', earlyStopHandler);
+    process.removeListener('SIGTERM', earlyStopHandler);
     await runtime.run();
   } finally {
-    process.removeListener('SIGINT', earlyStop);
-    process.removeListener('SIGTERM', earlyStop);
-    await runtime.shutdown();
-    try {
-      await fleet.stop();
-    } catch (error) {
-      console.warn(`[daemon] The fleet supervisor did not stop: ${errorMessageOf(error)}`);
+    if (earlyStop) {
+      process.removeListener('SIGINT', earlyStop);
+      process.removeListener('SIGTERM', earlyStop);
     }
-    await subscribers.stopAll();
-    await localWeb.stop();
-    persistence.close();
+    if (runtime) await runtime.shutdown();
+    if (fleet) {
+      try {
+        await fleet.stop();
+      } catch (error) {
+        console.warn(`[daemon] The fleet supervisor did not stop: ${errorMessageOf(error)}`);
+      }
+    }
+    if (subscribers) await subscribers.stopAll();
+    setActiveAIGatewayRouting(undefined);
+    try {
+      await aiGateway.stop();
+    } catch (error) {
+      console.warn(`[daemon] AI gateway did not stop: ${errorMessageOf(error)}`);
+    }
+    if (localWeb) await localWeb.stop();
+    persistence?.close();
     logServer.flush();
     logServer.close();
   }

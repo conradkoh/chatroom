@@ -1,9 +1,12 @@
 'use client';
 
 import { MODEL_PICKER_PANEL_WIDTH } from './constants';
+import { findModelLabel } from './modelGroups';
+import { getUnresolvedHarnessModelLabel } from './modelKeys';
 import { ModelSelect } from './ModelSelect';
 import type { ModelSelectTriggerVariant } from './types';
 import { useHarnessModelPicker } from './useHarnessModelPicker';
+import { isLocalGatewayModel } from '../../utils/modelProviders';
 
 import { cn } from '@/lib/utils';
 
@@ -48,6 +51,8 @@ export function ModelPickerField({
     placeholder ??
     (!machineId || !harness || modelGroups.length === 0 ? 'No models available' : undefined);
 
+  const selectedUnavailable = isLocalGatewayModel(value) && !availableModels.includes(value);
+
   return (
     <div className={cn('flex items-center gap-2', className)}>
       <div className="flex-1 min-w-0">
@@ -60,6 +65,10 @@ export function ModelPickerField({
           triggerVariant={triggerVariant}
           contentClassName={MODEL_PICKER_PANEL_WIDTH}
           selectedHidden={isSelectedModelHidden}
+          selectedUnavailable={selectedUnavailable}
+          getTriggerLabel={(groups, val) =>
+            val ? (findModelLabel(groups, val) ?? getUnresolvedHarnessModelLabel(val)) : undefined
+          }
           filter={modelFilter.filter}
           allowDeselect={allowDeselect}
           placeholder={resolvedPlaceholder}

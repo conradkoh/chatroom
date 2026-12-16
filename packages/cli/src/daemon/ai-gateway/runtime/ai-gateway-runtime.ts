@@ -1,0 +1,784 @@
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  getActiveAIGatewayRouting,
+  setActiveAIGatewayAvailability,
+  setActiveAIGatewayRouting,
+} from './active-routing.js';
+import { classifyKeyCheck } from './key-check.js';
+import { AIGatewayKeyRotationState } from './key-rotation-state.js';
+import { groupOpencodeGoModels, toPrecedenceModelId } from './model-catalog.js';
+import type { ModelGroup } from './model-catalog.js';
+import { createAIGatewayProxyServer } from './proxy.js';
+import type { ProxyServerHandle } from './proxy.js';
+import { AIGatewayRoutingState, connectionStatusEquals } from './routing-state.js';
+import { AIGatewayTrafficState } from './traffic-state.js';
+import { DEFAULT_KEY_CHECK_TIMEOUT_MS, NodeHttpUpstream } from './upstream.js';
+import type { CLIAgentServiceDeps } from '../../infrastructure/local/harness/services/base-cli-agent-service.js';
+import { fetchOpencodeRawModelCatalog } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
+import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
+import {
+  AIGatewayConfigStore,
+  moveConnectionToBottomInDraft,
+  removeConnectionFromDraft,
+} from '../config/file-store.js';
+import { aiGatewayConfigPath, aiGatewayPiModelsPath, aiGatewayTokenPath } from '../config/paths.js';
+import { resolveAIGatewayPort } from '../config/port.js';
+import {
+  assertValidApiKey,
+  assertValidLabel,
+  assertValidPrecedenceConnections,
+} from '../config/schema.js';
+import type {
+  ConnectionCreateInput,
+  ConnectionDeleteInput,
+  ConnectionRenameInput,
+  ConnectionReplaceKeyInput,
+  ConnectionSetEnabledInput,
+  PrecedenceApplyInput,
+  PrecedenceSetInput,
+  StoredConfig,
+  StoredConnection,
+} from '../config/schema.js';
+import { rotateAIGatewayToken } from '../config/token.js';
+import { AIGatewayError } from '../errors.js';
+import { loadPiGatewayModelDefinitions, writePiGatewayModels } from '../harness/pi-routing.js';
+import type { PiGatewayModelDefinition } from '../harness/pi-routing.js';
+import type {
+  AIGatewayPushEvent,
+  ConnectionView,
+  DeleteConnectionResult,
+  GatewaySnapshot,
+  GatewayStatusView,
+  HarnessGatewayRouting,
+  KeyCheckEntryView,
+  ModelListResult,
+  PrecedenceApplyResult,
+  PrecedenceSetResult,
+} from '../types.js';
+
+export interface CreateAIGatewayOptions {
+  machineId: string;
+  homeDir?: string;
+  upstreamBaseUrl?: string;
+  port?: number;
+  userPiModelsPath?: string;
+  log?: (line: string) => void;
+  /** Override the default 5000 ms timeout for saved-key validation probes. */
+  keyCheckTimeoutMs?: number;
+  /** Test seam for the raw opencode-go catalog source. */
+  fetchRawModelCatalog?: () => Promise<OpencodeProviderModel[]>;
+  /** Test seam for the bundled Pi gateway model definitions. */
+  loadPiGatewayModelDefinitions?: () => Promise<PiGatewayModelDefinition[]>;
+}
+
+export interface AIGatewayRuntime {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  getStatus(): GatewayStatusView;
+  getRouting(): HarnessGatewayRouting | undefined;
+  getPiModelsPath(): string;
+  getOpencodeModels(): readonly OpencodeProviderModel[];
+  getSnapshot(): GatewaySnapshot;
+  listModels(): Promise<ModelListResult>;
+  createConnection(input: ConnectionCreateInput): Promise<ConnectionView>;
+  renameConnection(input: ConnectionRenameInput): Promise<ConnectionView>;
+  replaceConnectionKey(input: ConnectionReplaceKeyInput): Promise<ConnectionView>;
+  setConnectionEnabled(input: ConnectionSetEnabledInput): Promise<ConnectionView>;
+  deleteConnection(input: ConnectionDeleteInput): Promise<DeleteConnectionResult>;
+  setPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetResult>;
+  applyPrecedence(input: PrecedenceApplyInput): Promise<PrecedenceApplyResult>;
+  checkConnectionKey(input: { id: string }): Promise<KeyCheckEntryView | null>;
+  subscribe(listener: (event: AIGatewayPushEvent) => void): () => void;
+}
+
+const DEFAULT_UPSTREAM_BASE_URL = 'https://opencode.ai/inference/go';
+
+interface InFlightKeyCheck {
+  promise: Promise<KeyCheckEntryView | null>;
+  controller: AbortController;
+  generation: number;
+  lifecycle: number;
+  apiKey: string;
+}
+
+function normalizeKeyCheckTimeout(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_KEY_CHECK_TIMEOUT_MS;
+  if (!Number.isFinite(value) || value <= 0) return DEFAULT_KEY_CHECK_TIMEOUT_MS;
+  return value;
+}
+
+function cloneKeyCheck(entry: KeyCheckEntryView): KeyCheckEntryView {
+  return { ...entry };
+}
+
+interface CatalogResult {
+  groups: ModelGroup[];
+  raw: OpencodeProviderModel[];
+  warning?: string;
+}
+
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function sameOrder(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+function normalizeApplyTargets(rawTargets: string[]): string[] {
+  const targets: string[] = [];
+  for (const rawTarget of rawTargets) {
+    const target = toPrecedenceModelId(rawTarget);
+    if (!target) {
+      throw new AIGatewayError('validation_error', 'Target model is required');
+    }
+    targets.push(target);
+  }
+  return targets;
+}
+
+function assertApplyTargetsDistinct(sourceBaseModel: string, targets: string[]): void {
+  if (new Set(targets).size !== targets.length) {
+    throw new AIGatewayError('validation_error', 'Target models must be unique');
+  }
+  if (targets.includes(sourceBaseModel)) {
+    throw new AIGatewayError('validation_error', 'Target models must not include the source model');
+  }
+}
+
+function assertApplyCatalogModels(
+  catalogBaseModels: Set<string>,
+  sourceBaseModel: string,
+  targets: string[]
+): void {
+  if (!catalogBaseModels.has(sourceBaseModel)) {
+    throw new AIGatewayError('validation_error', 'Source model is not in the model catalog');
+  }
+  for (const target of targets) {
+    if (!catalogBaseModels.has(target)) {
+      throw new AIGatewayError(
+        'validation_error',
+        `Target model ${target} is not in the model catalog`
+      );
+    }
+  }
+}
+
+function assertApplySourceOrder(
+  draft: StoredConfig,
+  sourceBaseModel: string,
+  sourceConnectionIds: string[]
+): string[] {
+  const validatedSource = assertValidPrecedenceConnections(sourceConnectionIds, draft.connections);
+  if (validatedSource.length === 0) {
+    throw new AIGatewayError(
+      'validation_error',
+      'Source precedence requires at least one connection'
+    );
+  }
+  const storedSource = draft.precedence[sourceBaseModel] ?? [];
+  if (!sameOrder(storedSource, validatedSource)) {
+    throw new AIGatewayError(
+      'validation_error',
+      'Source model precedence changed. Review the current order and try again.'
+    );
+  }
+  return validatedSource;
+}
+
+interface ApplyPrecedenceOutcome {
+  changed: { baseModel: string; removedIds: string[] }[];
+  updatedBaseModels: string[];
+}
+
+function applyPrecedenceInDraft(
+  draft: StoredConfig,
+  sourceBaseModel: string,
+  sourceConnectionIds: string[],
+  targets: string[]
+): ApplyPrecedenceOutcome {
+  const validatedSource = assertApplySourceOrder(draft, sourceBaseModel, sourceConnectionIds);
+  const outcome: ApplyPrecedenceOutcome = { changed: [], updatedBaseModels: [] };
+  for (const target of targets) {
+    const previous = draft.precedence[target] ?? [];
+    if (sameOrder(previous, validatedSource)) continue;
+    draft.precedence[target] = [...validatedSource];
+    outcome.changed.push({
+      baseModel: target,
+      removedIds: previous.filter((id) => !validatedSource.includes(id)),
+    });
+    outcome.updatedBaseModels.push(target);
+  }
+  return outcome;
+}
+
+function sanitizeStartError(error: unknown, token?: string): string {
+  let message = errorMessageOf(error).trim() || 'AI Gateway failed to start';
+  if (token) message = message.split(token).join('[redacted]');
+  return message;
+}
+
+function gatewayStatusKey(status: GatewayStatusView): string {
+  if (status.state === 'ready') return `ready:${status.port}`;
+  if (status.state === 'error') return `error:${status.message}`;
+  return 'stopped';
+}
+
+const defaultCatalogDeps: Pick<CLIAgentServiceDeps, 'spawn' | 'kill'> = {
+  spawn,
+  kill: (pid, signal) => process.kill(pid, signal),
+};
+
+// fallow-ignore-next-line complexity
+export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRuntime {
+  const homeDir = options.homeDir ?? homedir();
+  const configPath = aiGatewayConfigPath(options.machineId, homeDir);
+  const tokenPath = aiGatewayTokenPath(options.machineId, homeDir);
+  const piModelsPath = aiGatewayPiModelsPath(options.machineId, homeDir);
+  const userPiModelsPath = options.userPiModelsPath ?? join(homeDir, '.pi', 'agent', 'models.json');
+  const log = options.log ?? ((line: string) => console.log(line));
+
+  const store = new AIGatewayConfigStore(configPath);
+  const state = new AIGatewayRoutingState();
+  const traffic = new AIGatewayTrafficState();
+  const keyRotations = new AIGatewayKeyRotationState();
+  const upstream = new NodeHttpUpstream(options.upstreamBaseUrl ?? DEFAULT_UPSTREAM_BASE_URL);
+  const keyCheckTimeoutMs = normalizeKeyCheckTimeout(options.keyCheckTimeoutMs);
+  const keyChecks = new Map<string, KeyCheckEntryView>();
+  const inFlightChecks = new Map<string, InFlightKeyCheck>();
+  const keyCheckGenerations = new Map<string, number>();
+  let keyCheckLifecycle = 0;
+  const listeners = new Set<(event: AIGatewayPushEvent) => void>();
+
+  let status: GatewayStatusView = { state: 'stopped' };
+  let proxyHandle: ProxyServerHandle | undefined;
+  let token: string | undefined;
+  let activeRouting: HarnessGatewayRouting | undefined;
+  let startPromise: Promise<void> | undefined;
+  let stopPromise: Promise<void> | undefined;
+  let catalogPromise: Promise<CatalogResult> | undefined;
+  let opencodeModels: OpencodeProviderModel[] = [];
+
+  function emit(event: AIGatewayPushEvent): void {
+    for (const listener of [...listeners]) {
+      try {
+        listener(event);
+      } catch {
+        log('[ai-gateway] event listener failed');
+      }
+    }
+  }
+
+  function emitKeyCheck(connectionId: string, check: KeyCheckEntryView | null): void {
+    emit({
+      name: 'aiGateway.keyCheck',
+      data: { connectionId, check: check ? cloneKeyCheck(check) : null },
+    });
+  }
+
+  function clearKeyCheck(connectionId: string): void {
+    keyCheckGenerations.set(connectionId, (keyCheckGenerations.get(connectionId) ?? 0) + 1);
+    const inFlight = inFlightChecks.get(connectionId);
+    if (inFlight) inFlight.controller.abort();
+    inFlightChecks.delete(connectionId);
+    keyChecks.delete(connectionId);
+    emitKeyCheck(connectionId, null);
+  }
+
+  function abortAllKeyChecks(): void {
+    keyCheckLifecycle += 1;
+    for (const inFlight of inFlightChecks.values()) {
+      inFlight.controller.abort();
+    }
+    inFlightChecks.clear();
+    keyChecks.clear();
+    keyCheckGenerations.clear();
+  }
+
+  // fallow-ignore-next-line complexity
+  async function runKeyCheck(ctx: {
+    connectionId: string;
+    apiKey: string;
+    startedAt: string;
+    generation: number;
+    lifecycle: number;
+    controller: AbortController;
+  }): Promise<KeyCheckEntryView | null> {
+    try {
+      const probe = await upstream.checkKey(ctx.apiKey, {
+        signal: ctx.controller.signal,
+        timeoutMs: keyCheckTimeoutMs,
+      });
+      if (
+        ctx.generation !== (keyCheckGenerations.get(ctx.connectionId) ?? 0) ||
+        ctx.lifecycle !== keyCheckLifecycle
+      ) {
+        return null;
+      }
+      const current = store
+        .getSnapshot()
+        .connections.find((entry) => entry.id === ctx.connectionId);
+      if (!current || current.apiKey !== ctx.apiKey) return null;
+      const result = classifyKeyCheck({ probe, timeoutMs: keyCheckTimeoutMs, now: Date.now() });
+      if (!result) return null;
+      if (
+        ctx.generation !== (keyCheckGenerations.get(ctx.connectionId) ?? 0) ||
+        ctx.lifecycle !== keyCheckLifecycle
+      ) {
+        return null;
+      }
+      const finalEntry: KeyCheckEntryView = {
+        connectionId: ctx.connectionId,
+        status: result.status,
+        startedAt: ctx.startedAt,
+        checkedAt: new Date().toISOString(),
+        ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
+        ...(result.reason !== undefined ? { reason: result.reason } : {}),
+      };
+      keyChecks.set(ctx.connectionId, finalEntry);
+      emitKeyCheck(ctx.connectionId, finalEntry);
+      return cloneKeyCheck(finalEntry);
+    } catch {
+      return null;
+    } finally {
+      const inFlight = inFlightChecks.get(ctx.connectionId);
+      if (
+        inFlight &&
+        inFlight.generation === ctx.generation &&
+        inFlight.lifecycle === ctx.lifecycle &&
+        inFlight.controller === ctx.controller
+      ) {
+        inFlightChecks.delete(ctx.connectionId);
+      }
+    }
+  }
+
+  function checkConnectionKey(input: { id: string }): Promise<KeyCheckEntryView | null> {
+    const existing = inFlightChecks.get(input.id);
+    if (existing) return existing.promise;
+    let connection: StoredConnection;
+    try {
+      connection = requireConnection(store.getSnapshot(), input.id);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const generation = (keyCheckGenerations.get(connection.id) ?? 0) + 1;
+    keyCheckGenerations.set(connection.id, generation);
+    const controller = new AbortController();
+    const startedAt = new Date().toISOString();
+    const checking: KeyCheckEntryView = {
+      connectionId: connection.id,
+      status: 'checking',
+      startedAt,
+    };
+    keyChecks.set(connection.id, checking);
+    const lifecycle = keyCheckLifecycle;
+    const apiKey = connection.apiKey;
+    const promise = runKeyCheck({
+      connectionId: connection.id,
+      apiKey,
+      startedAt,
+      generation,
+      lifecycle,
+      controller,
+    });
+    inFlightChecks.set(connection.id, { promise, controller, generation, lifecycle, apiKey });
+    emitKeyCheck(connection.id, checking);
+    return promise;
+  }
+
+  async function moveConnectionToBottom(
+    model: string,
+    connectionId: string
+  ): Promise<{ changed: boolean; inList: boolean }> {
+    let inList = false;
+    let changed = false;
+    await store.mutate((draft) => {
+      const result = moveConnectionToBottomInDraft(draft, model, connectionId);
+      inList = result.inList;
+      changed = result.changed;
+    });
+    if (changed) {
+      emit({ name: 'aiGateway.configChanged', data: {} });
+    }
+    return { inList, changed };
+  }
+
+  function setStatus(next: GatewayStatusView): void {
+    if (gatewayStatusKey(status) === gatewayStatusKey(next)) return;
+    status = next;
+    emit({ name: 'aiGateway.gatewayStatus', data: next });
+  }
+
+  function getStatus(): GatewayStatusView {
+    return { ...status };
+  }
+
+  function isEnabled(): boolean {
+    return store.getSnapshot().connections.length > 0;
+  }
+
+  function getRouting(): HarnessGatewayRouting | undefined {
+    if (status.state !== 'ready' || !proxyHandle || !token || !isEnabled()) return undefined;
+    return { baseUrl: `http://127.0.0.1:${proxyHandle.port}`, token };
+  }
+
+  function clearActiveRoutingIfOwned(): void {
+    if (!activeRouting) return;
+    const clearedToken = activeRouting.token;
+    activeRouting = undefined;
+    if (getActiveAIGatewayRouting()?.token === clearedToken) {
+      setActiveAIGatewayRouting(undefined);
+    }
+  }
+
+  function syncActivation(): void {
+    if (status.state !== 'ready' || !proxyHandle || !token) {
+      clearActiveRoutingIfOwned();
+      setActiveAIGatewayAvailability({ ready: false, enabled: false });
+      return;
+    }
+    if (!isEnabled()) {
+      clearActiveRoutingIfOwned();
+      setActiveAIGatewayAvailability({ ready: true, enabled: false });
+      return;
+    }
+    const routing: HarnessGatewayRouting = {
+      baseUrl: `http://127.0.0.1:${proxyHandle.port}`,
+      token,
+    };
+    activeRouting = routing;
+    setActiveAIGatewayRouting(routing, piModelsPath, opencodeModels);
+    setActiveAIGatewayAvailability({ ready: true, enabled: true });
+  }
+
+  async function start(): Promise<void> {
+    if (status.state === 'ready') return;
+    if (startPromise) return startPromise;
+    startPromise = (async () => {
+      let pendingProxy: ProxyServerHandle | undefined;
+      let rotatedToken: string | undefined;
+      try {
+        await store.load();
+        await loadCatalog();
+        rotatedToken = await rotateAIGatewayToken(tokenPath);
+        const port = resolveAIGatewayPort(options.port);
+        state.reset();
+        traffic.reset();
+        keyRotations.reset();
+        abortAllKeyChecks();
+        pendingProxy = await createAIGatewayProxyServer({
+          token: rotatedToken,
+          upstream,
+          getConfig: () => store.getSnapshot(),
+          state,
+          traffic,
+          keyRotations,
+          moveConnectionToBottom,
+          emit,
+          log,
+          port,
+        });
+        const routing: HarnessGatewayRouting = {
+          baseUrl: `http://127.0.0.1:${pendingProxy.port}`,
+          token: rotatedToken,
+        };
+        const loadGatewayModels =
+          options.loadPiGatewayModelDefinitions ?? loadPiGatewayModelDefinitions;
+        const gatewayModels = await loadGatewayModels();
+        if (gatewayModels.length === 0) {
+          throw new Error('AI Gateway Pi model definitions are unavailable');
+        }
+        await writePiGatewayModels({
+          userModelsPath: userPiModelsPath,
+          targetPath: piModelsPath,
+          routing,
+          gatewayModels,
+        });
+        token = rotatedToken;
+        proxyHandle = pendingProxy;
+        setStatus({ state: 'ready', port: pendingProxy.port });
+        syncActivation();
+      } catch (error) {
+        if (pendingProxy) {
+          await pendingProxy.stop().catch(() => undefined);
+        }
+        const message = sanitizeStartError(error, rotatedToken);
+        token = undefined;
+        clearActiveRoutingIfOwned();
+        setActiveAIGatewayAvailability({ ready: false, enabled: false });
+        traffic.reset();
+        keyRotations.reset();
+        abortAllKeyChecks();
+        proxyHandle = undefined;
+        log(`[ai-gateway] start failed: ${message}`);
+        setStatus({ state: 'error', message });
+        throw new Error(message);
+      }
+    })();
+    try {
+      await startPromise;
+    } finally {
+      startPromise = undefined;
+    }
+  }
+
+  async function stop(): Promise<void> {
+    if (stopPromise) return stopPromise;
+    stopPromise = (async () => {
+      const handle = proxyHandle;
+      proxyHandle = undefined;
+      if (handle) {
+        await handle.stop().catch((error: unknown) => {
+          log(`[ai-gateway] stop failed: ${sanitizeStartError(error, token)}`);
+        });
+      }
+      state.reset();
+      traffic.reset();
+      keyRotations.reset();
+      abortAllKeyChecks();
+      clearActiveRoutingIfOwned();
+      token = undefined;
+      setActiveAIGatewayAvailability({ ready: false, enabled: false });
+      setStatus({ state: 'stopped' });
+    })();
+    try {
+      await stopPromise;
+    } finally {
+      stopPromise = undefined;
+    }
+  }
+
+  function getSnapshot(): GatewaySnapshot {
+    const config = store.getSnapshot();
+    const now = Date.now();
+    const connections = config.connections.map((connection) => store.toConnectionView(connection));
+    const statuses = connections.map((view) => state.getStatus(view.id, now));
+    return {
+      gateway: getStatus(),
+      enabled: isEnabled(),
+      connections,
+      statuses,
+      failoverEvents: state.listFailoverEvents(),
+      traffic: traffic.getView(),
+      keyRotations: keyRotations.getView(),
+      keyChecks: [...keyChecks.values()].map(cloneKeyCheck),
+    };
+  }
+
+  function loadCatalog(): Promise<CatalogResult> {
+    if (!catalogPromise) {
+      catalogPromise = (async () => {
+        try {
+          const fetchRaw =
+            options.fetchRawModelCatalog ??
+            (() => fetchOpencodeRawModelCatalog(defaultCatalogDeps, process.cwd()));
+          const raw = await fetchRaw();
+          opencodeModels = [...raw];
+          const groups = groupOpencodeGoModels(raw);
+          if (groups.length === 0) {
+            log('[ai-gateway] OpenCode model catalog is unavailable.');
+            return { groups: [], raw, warning: 'OpenCode model catalog is unavailable.' };
+          }
+          return { groups, raw };
+        } catch (error) {
+          opencodeModels = [];
+          log(`[ai-gateway] OpenCode model catalog failed: ${errorMessageOf(error)}`);
+          return { groups: [], raw: [], warning: 'OpenCode model catalog is unavailable.' };
+        }
+      })();
+    }
+    return catalogPromise;
+  }
+
+  async function listModels(): Promise<ModelListResult> {
+    const catalog = await loadCatalog();
+    const config = store.getSnapshot();
+    const models = catalog.groups.map((group) => ({
+      baseModel: group.baseModel,
+      model: group.model,
+      variants: [...group.variants],
+      connectionIds: [...(config.precedence[group.baseModel] ?? [])],
+    }));
+    return catalog.warning ? { models, warning: catalog.warning } : { models };
+  }
+
+  async function mutateAndEmit(
+    fn: (draft: StoredConfig) => void,
+    afterCommit?: () => void
+  ): Promise<StoredConfig> {
+    const result = await store.mutate(fn);
+    afterCommit?.();
+    syncActivation();
+    emit({ name: 'aiGateway.configChanged', data: {} });
+    return result;
+  }
+
+  function requireConnection(config: StoredConfig, id: string): StoredConnection {
+    const connection = config.connections.find((entry) => entry.id === id);
+    if (!connection) {
+      throw new AIGatewayError('not_found', 'Connection not found');
+    }
+    return connection;
+  }
+
+  async function createConnection(input: ConnectionCreateInput): Promise<ConnectionView> {
+    const id = randomUUID();
+    const timestamp = new Date().toISOString();
+    const snapshot = await mutateAndEmit((draft) => {
+      const label = assertValidLabel(input.label, draft.connections);
+      const apiKey = assertValidApiKey(input.apiKey);
+      draft.connections.push({
+        id,
+        label,
+        apiKey,
+        enabled: true,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+    });
+    return store.toConnectionView(requireConnection(snapshot, id));
+  }
+
+  async function renameConnection(input: ConnectionRenameInput): Promise<ConnectionView> {
+    const snapshot = await mutateAndEmit((draft) => {
+      const connection = requireConnection(draft, input.id);
+      const label = assertValidLabel(input.label, draft.connections, connection.id);
+      connection.label = label;
+      connection.updatedAt = new Date().toISOString();
+    });
+    return store.toConnectionView(requireConnection(snapshot, input.id));
+  }
+
+  async function replaceConnectionKey(input: ConnectionReplaceKeyInput): Promise<ConnectionView> {
+    const existing = requireConnection(store.getSnapshot(), input.id);
+    const nextApiKey = assertValidApiKey(input.apiKey);
+    const before = state.getStatus(existing.id, Date.now());
+    clearKeyCheck(existing.id);
+    const clearedGeneration = keyCheckGenerations.get(existing.id) ?? 0;
+    const snapshot = await mutateAndEmit(
+      (draft) => {
+        const connection = requireConnection(draft, input.id);
+        connection.apiKey = nextApiKey;
+        connection.updatedAt = new Date().toISOString();
+      },
+      () => {
+        if ((keyCheckGenerations.get(existing.id) ?? 0) !== clearedGeneration) {
+          clearKeyCheck(existing.id);
+        }
+      }
+    );
+    const updated = requireConnection(snapshot, input.id);
+    const updatedView = store.toConnectionView(updated);
+    state.clearConnectionFailure(updated.id);
+    const after = state.getStatus(updated.id, Date.now());
+    if (!connectionStatusEquals(before, after)) {
+      emit({ name: 'aiGateway.connectionStatus', data: after });
+    }
+    return updatedView;
+  }
+
+  async function setConnectionEnabled(input: ConnectionSetEnabledInput): Promise<ConnectionView> {
+    const snapshot = await mutateAndEmit((draft) => {
+      const connection = requireConnection(draft, input.id);
+      connection.enabled = input.enabled;
+      connection.updatedAt = new Date().toISOString();
+    });
+    if (!input.enabled) {
+      state.invalidateConnection(input.id);
+    }
+    return store.toConnectionView(requireConnection(snapshot, input.id));
+  }
+
+  async function deleteConnection(input: ConnectionDeleteInput): Promise<DeleteConnectionResult> {
+    requireConnection(store.getSnapshot(), input.id);
+    clearKeyCheck(input.id);
+    const clearedGeneration = keyCheckGenerations.get(input.id) ?? 0;
+    await mutateAndEmit(
+      (draft) => {
+        const removed = removeConnectionFromDraft(draft, input.id);
+        if (!removed) throw new AIGatewayError('not_found', 'Connection not found');
+      },
+      () => {
+        if ((keyCheckGenerations.get(input.id) ?? 0) !== clearedGeneration) {
+          clearKeyCheck(input.id);
+        }
+      }
+    );
+    state.forgetConnection(input.id);
+    return { deleted: true };
+  }
+
+  async function setPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetResult> {
+    const baseModel = toPrecedenceModelId(input.model);
+    if (!baseModel) {
+      throw new AIGatewayError('validation_error', 'Model is required');
+    }
+    let validatedIds: string[] = [];
+    let removedIds: string[] = [];
+    await mutateAndEmit((draft) => {
+      validatedIds = assertValidPrecedenceConnections(input.connectionIds, draft.connections);
+      const previous = draft.precedence[baseModel] ?? [];
+      removedIds = previous.filter((id) => !validatedIds.includes(id));
+      draft.precedence[baseModel] = [...validatedIds];
+    });
+    for (const id of removedIds) {
+      state.invalidateModelPin(baseModel, id);
+    }
+    return { model: baseModel, connectionIds: [...validatedIds] };
+  }
+
+  async function applyPrecedence(input: PrecedenceApplyInput): Promise<PrecedenceApplyResult> {
+    const sourceBaseModel = toPrecedenceModelId(input.sourceBaseModel);
+    if (!sourceBaseModel) {
+      throw new AIGatewayError('validation_error', 'Source model is required');
+    }
+    const targets = normalizeApplyTargets(input.targetBaseModels);
+    assertApplyTargetsDistinct(sourceBaseModel, targets);
+    const catalog = await loadCatalog();
+    const catalogBaseModels = new Set(catalog.groups.map((group) => group.baseModel));
+    assertApplyCatalogModels(catalogBaseModels, sourceBaseModel, targets);
+
+    let outcome: ApplyPrecedenceOutcome = { changed: [], updatedBaseModels: [] };
+    await mutateAndEmit((draft) => {
+      outcome = applyPrecedenceInDraft(draft, sourceBaseModel, input.sourceConnectionIds, targets);
+    });
+    for (const change of outcome.changed) {
+      for (const id of change.removedIds) {
+        state.invalidateModelPin(change.baseModel, id);
+      }
+    }
+    return { sourceBaseModel, updatedBaseModels: outcome.updatedBaseModels };
+  }
+
+  function subscribe(listener: (event: AIGatewayPushEvent) => void): () => void {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+
+  return {
+    start,
+    stop,
+    getStatus,
+    getRouting,
+    getPiModelsPath: () => piModelsPath,
+    getOpencodeModels: () => [...opencodeModels],
+    getSnapshot,
+    listModels,
+    createConnection,
+    renameConnection,
+    replaceConnectionKey,
+    setConnectionEnabled,
+    deleteConnection,
+    setPrecedence,
+    applyPrecedence,
+    checkConnectionKey,
+    subscribe,
+  };
+}

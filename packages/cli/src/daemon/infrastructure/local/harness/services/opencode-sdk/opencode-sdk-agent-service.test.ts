@@ -11,6 +11,10 @@ import {
 import { startSessionEventForwarder as realStartForwarder } from './session-event-forwarder.js';
 import { InMemorySessionMetadataStore } from './session-metadata-store.js';
 import { TEST_MODEL_OPENCODE } from '../../../../../../testing/test-models.js';
+import {
+  setActiveAIGatewayAvailability,
+  setActiveAIGatewayRouting,
+} from '../../../../../ai-gateway/index.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
 import type { SpawnContext } from '../remote-agent-service.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
@@ -238,6 +242,8 @@ describe('OpenCodeSdkAgentService', () => {
 
   afterEach(() => {
     stderrWriteSpy.mockRestore();
+    setActiveAIGatewayRouting(undefined);
+    setActiveAIGatewayAvailability({ ready: false, enabled: false });
   });
 
   describe('isInstalled', () => {
@@ -275,16 +281,107 @@ describe('OpenCodeSdkAgentService', () => {
   });
 
   describe('listModels', () => {
-    it('returns provider catalog when fetch succeeds', async () => {
-      vi.spyOn(opencodeCatalog, 'fetchOpencodeProviderModelCatalog').mockResolvedValue([
-        'opencode-go/gpt-5.6-luna[variant=max]',
-      ]);
+    const rawModel = {
+      id: 'deepseek-v4.1-flash',
+      modelID: 'deepseek-v4.1-flash',
+      providerID: 'opencode-go',
+      name: 'DeepSeek V4.1 Flash',
+      variants: [{ id: 'max' }],
+    };
+
+    it('returns direct and gateway providers while routing is ready', async () => {
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
+      setActiveAIGatewayRouting(
+        { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' },
+        undefined,
+        [rawModel]
+      );
+      try {
+        const service = new OpenCodeSdkAgentService(createMockDeps());
+        expect(await service.listModels()).toEqual([
+          'opencode-go/deepseek-v4.1-flash',
+          'opencode-go/deepseek-v4.1-flash[variant=max]',
+          'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+          'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
+        ]);
+      } finally {
+        setActiveAIGatewayRouting(undefined);
+      }
+    });
+
+    it('keeps cached gateway models when the raw catalog fetch returns empty', async () => {
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([]);
+      setActiveAIGatewayRouting(
+        { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' },
+        undefined,
+        [rawModel]
+      );
+      try {
+        const service = new OpenCodeSdkAgentService(createMockDeps());
+        expect(await service.listModels()).toEqual([
+          'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+          'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
+        ]);
+      } finally {
+        setActiveAIGatewayRouting(undefined);
+      }
+    });
+
+    it('omits gateway models when active routing has no OpenCode catalog', async () => {
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
+      setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
+      try {
+        const service = new OpenCodeSdkAgentService(createMockDeps());
+        expect(await service.listModels()).toEqual([
+          'opencode-go/deepseek-v4.1-flash',
+          'opencode-go/deepseek-v4.1-flash[variant=max]',
+        ]);
+      } finally {
+        setActiveAIGatewayRouting(undefined);
+      }
+    });
+
+    it('returns only direct models when gateway routing is not active', async () => {
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
+      setActiveAIGatewayRouting(undefined);
       const service = new OpenCodeSdkAgentService(createMockDeps());
-      expect(await service.listModels()).toEqual(['opencode-go/gpt-5.6-luna[variant=max]']);
+      expect(await service.listModels()).toEqual([
+        'opencode-go/deepseek-v4.1-flash',
+        'opencode-go/deepseek-v4.1-flash[variant=max]',
+      ]);
+    });
+
+    it('updates gateway listing live when active routing is added and removed', async () => {
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([rawModel]);
+      setActiveAIGatewayRouting(undefined);
+      try {
+        const service = new OpenCodeSdkAgentService(createMockDeps());
+        const direct = [
+          'opencode-go/deepseek-v4.1-flash',
+          'opencode-go/deepseek-v4.1-flash[variant=max]',
+        ];
+        expect(await service.listModels()).toEqual(direct);
+
+        setActiveAIGatewayRouting(
+          { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' },
+          undefined,
+          [rawModel]
+        );
+        expect(await service.listModels()).toEqual([
+          ...direct,
+          'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+          'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
+        ]);
+
+        setActiveAIGatewayRouting(undefined);
+        expect(await service.listModels()).toEqual(direct);
+      } finally {
+        setActiveAIGatewayRouting(undefined);
+      }
     });
 
     it('falls back to CLI when provider fetch is empty', async () => {
-      vi.spyOn(opencodeCatalog, 'fetchOpencodeProviderModelCatalog').mockResolvedValue([]);
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([]);
       const deps = createMockDeps({
         execSync: vi.fn().mockReturnValue(Buffer.from(`${TEST_MODEL_OPENCODE}\nopenai/gpt-4o\n`)),
       });
@@ -294,7 +391,7 @@ describe('OpenCodeSdkAgentService', () => {
     });
 
     it('returns empty array and warns when CLI also fails', async () => {
-      vi.spyOn(opencodeCatalog, 'fetchOpencodeProviderModelCatalog').mockResolvedValue([]);
+      vi.spyOn(opencodeCatalog, 'fetchOpencodeRawModelCatalog').mockResolvedValue([]);
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const deps = createMockDeps({
         execSync: vi.fn(() => {
@@ -594,6 +691,46 @@ describe('OpenCodeSdkAgentService', () => {
       const service = new OpenCodeSdkAgentService(deps);
 
       await expect(service.spawn(spawnOptions())).rejects.toThrow(/not on this machine's PATH/);
+      expect(deps.spawn).not.toHaveBeenCalled();
+    });
+
+    it('refuses a saved gateway model before spawn when routing is absent', async () => {
+      setActiveAIGatewayRouting(undefined);
+      const deps = createMockDeps({ spawn: vi.fn() });
+      const service = new OpenCodeSdkAgentService(deps);
+
+      await expect(
+        service.spawn(spawnOptions({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' }))
+      ).rejects.toThrow(
+        'AI Gateway is unavailable, so model chatroom-local-ai-gateway/deepseek-v4.1-flash cannot run. Start the AI Gateway in the daemon and try again.'
+      );
+      expect(deps.spawn).not.toHaveBeenCalled();
+    });
+
+    it('refuses a saved gateway model with the disabled error before spawn when ready and disabled', async () => {
+      setActiveAIGatewayRouting(undefined);
+      setActiveAIGatewayAvailability({ ready: true, enabled: false });
+      const deps = createMockDeps({ spawn: vi.fn() });
+      const service = new OpenCodeSdkAgentService(deps);
+
+      await expect(
+        service.spawn(spawnOptions({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' }))
+      ).rejects.toThrow(
+        'AI Gateway is disabled because no connection is configured. Add a connection in the AI Gateway app to run model chatroom-local-ai-gateway/deepseek-v4.1-flash.'
+      );
+      expect(deps.spawn).not.toHaveBeenCalled();
+    });
+
+    it('refuses a saved gateway model when the OpenCode gateway catalog is absent', async () => {
+      setActiveAIGatewayRouting({ baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' });
+      const deps = createMockDeps({ spawn: vi.fn() });
+      const service = new OpenCodeSdkAgentService(deps);
+
+      await expect(
+        service.spawn(spawnOptions({ model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash' }))
+      ).rejects.toThrow(
+        'AI Gateway model catalog is unavailable, so model chatroom-local-ai-gateway/deepseek-v4.1-flash cannot run. Retry when OpenCode is available.'
+      );
       expect(deps.spawn).not.toHaveBeenCalled();
     });
 

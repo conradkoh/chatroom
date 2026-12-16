@@ -31,6 +31,7 @@ import {
   type HarnessVersionInfo,
   type MachineInfo,
 } from '../../types/machine';
+import { getGatewayUnavailableMessage } from '../../utils/modelProviders';
 import type { useAgentControls } from '../AgentControls';
 import { MachineConfigQuickPick } from '../AgentPanel/MachineConfigQuickPick';
 import { CopyButton } from '../CopyButton';
@@ -394,6 +395,20 @@ function HarnessModelHint({ text }: { text: string | null }) {
   );
 }
 
+function SavedGatewayWarning({ model }: { model: string }) {
+  return (
+    <p
+      role="status"
+      className="flex items-start gap-1.5 text-[10px] leading-snug text-chatroom-status-warning"
+    >
+      <AlertCircle className="mt-px size-3 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-words line-clamp-4">
+        {getGatewayUnavailableMessage(model)}
+      </span>
+    </p>
+  );
+}
+
 /**
  * The setup wizard's marker that an optional role starts only when it is configured. Only the
  * wizard must start roles, so the room panel (`setupMode` false) never shows it.
@@ -654,8 +669,13 @@ function ActionButtons({ controls }: { controls: Controls }) {
 function ModelRow({ controls, model, setupMode }: RowProps & { setupMode: boolean }) {
   return (
     <div className="flex items-center gap-2">
-      <div className="flex items-center gap-1 flex-1 min-w-0">
-        <ModelField controls={controls} model={model} />
+      <div className="flex flex-col gap-1 flex-1 min-w-0">
+        <div className="flex items-center gap-1 min-w-0">
+          <ModelField controls={controls} model={model} />
+        </div>
+        {model.savedGatewayUnavailable && model.display.model ? (
+          <SavedGatewayWarning model={model.display.model} />
+        ) : null}
       </div>
       <FavoriteSlot controls={controls} model={model} />
       <ModelFilterSlot controls={controls} model={model} />

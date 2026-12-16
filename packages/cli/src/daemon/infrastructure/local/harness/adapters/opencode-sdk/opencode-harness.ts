@@ -31,6 +31,12 @@ import { Effect, Fiber } from 'effect';
 
 import { OpencodeSdkSession } from './opencode-session.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
+import {
+  applyActiveOpencodeGatewayEnv,
+  assertGatewayModelSelection,
+  getActiveAIGatewayRouting,
+  GATEWAY_PROVIDER_ID,
+} from '../../../../../ai-gateway/index.js';
 import type {
   BoundHarness,
   ModelInfo,
@@ -127,9 +133,11 @@ export class OpencodeSdkHarness implements BoundHarness {
   async models(): Promise<readonly ModelInfo[]> {
     const result = await this.client.model.list({ location: { directory: this.cwd } });
     const models = result.data ?? [];
+    const gatewayActive = getActiveAIGatewayRouting() !== undefined;
 
     return models
       .filter((model) => model.enabled !== false)
+      .filter((model) => gatewayActive || model.providerID !== GATEWAY_PROVIDER_ID)
       .map((model) => ({
         id: `${model.providerID}/${model.modelID}`,
         name: model.name,
@@ -158,8 +166,14 @@ export class OpencodeSdkHarness implements BoundHarness {
       this.client.provider.list({ location: { directory: this.cwd } }),
       this.client.model.list({ location: { directory: this.cwd } }),
     ]);
-    const providers = providersResult.data ?? [];
-    const modelsByProvider = groupModelsByProvider(modelsResult.data ?? []);
+    const gatewayActive = getActiveAIGatewayRouting() !== undefined;
+    const providers = (providersResult.data ?? []).filter(
+      (provider) => gatewayActive || provider.id !== GATEWAY_PROVIDER_ID
+    );
+    const models = (modelsResult.data ?? []).filter(
+      (model) => gatewayActive || model.providerID !== GATEWAY_PROVIDER_ID
+    );
+    const modelsByProvider = groupModelsByProvider(models);
 
     return providers
       .map((provider) => ({
@@ -174,6 +188,7 @@ export class OpencodeSdkHarness implements BoundHarness {
   async newSession(config: NewSessionConfig): Promise<DirectHarnessSession> {
     if (this.closed) throw new Error('Harness is closed');
     requireHarnessModel(config.model, 'opencode-sdk newSession');
+    assertGatewayModelSelection(config.model, 'opencode-sdk');
 
     const created = await this.client.session.create({
       ...(config.title ? { title: config.title } : {}),
@@ -208,9 +223,10 @@ export class OpencodeSdkHarness implements BoundHarness {
   /** Resume an existing session by its session ID. */
   async resumeSession(
     sessionId: OpenCodeSessionId,
-    _options?: ResumeHarnessSessionOptions
+    options?: ResumeHarnessSessionOptions
   ): Promise<DirectHarnessSession> {
     if (this.closed) throw new Error('Harness is closed');
+    if (options?.model) assertGatewayModelSelection(options.model, 'opencode-sdk');
 
     // Verify the session still exists
     let sessionTitle = '';
@@ -440,7 +456,7 @@ export const startOpencodeSdkHarness: BoundHarnessFactory = async (config) => {
     cwd: config.workingDir,
     stdio: ['pipe', 'pipe', 'pipe'],
     shell: false,
-    env: buildAgentSpawnEnv(config.resolvedConvexUrl),
+    env: applyActiveOpencodeGatewayEnv(buildAgentSpawnEnv(config.resolvedConvexUrl)),
   });
 
   if (!childProcess.pid) {

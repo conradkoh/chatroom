@@ -6,6 +6,7 @@ import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import type { ChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
 import { deriveChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
+import { AlertCircle } from 'lucide-react';
 import React, { memo, useState, useMemo, useEffect, useRef } from 'react';
 
 import type { AgentConfig, AgentHarness, MachineInfo } from '../../types/machine';
@@ -48,6 +49,11 @@ export function resolveMachineHostname(
  */
 function isDefaultHarnessAllowed(role: string, setupMode: boolean): boolean {
   return !(setupMode && isEphemeralAgentRole(role));
+}
+
+/** Gateway status errors use the fixed `AI Gateway ...` prefix from the daemon. */
+function isGatewayStatusMessage(message: string): boolean {
+  return message.startsWith('AI Gateway ');
 }
 
 // ─── InlineAgentCard ─────────────────────────────────────────────────────────
@@ -201,6 +207,11 @@ export const InlineAgentCard = memo(function InlineAgentCard({
     ? statusLabelForWorkspaceStatus(statusValue)
     : (statusLabel ?? 'OFFLINE');
   const resolvedLastSeenAt = workspaceStatus?.lastSeenAt ?? lastSeenAt;
+  const statusErrorMessage = workspaceStatus?.error?.message?.trim();
+  const gatewayErrorMessage =
+    statusErrorMessage && isGatewayStatusMessage(statusErrorMessage)
+      ? statusErrorMessage
+      : undefined;
 
   const roleConfig = agentConfigs.find((c) => c.role.toLowerCase() === role.toLowerCase());
   const defaultHarnessAllowed = isDefaultHarnessAllowed(role, setupMode);
@@ -291,6 +302,18 @@ export const InlineAgentCard = memo(function InlineAgentCard({
               </span>
             </div>
           </div>
+          {gatewayErrorMessage ? (
+            <div
+              role="alert"
+              data-testid="agent-status-error"
+              className="mt-2 flex items-start gap-1.5 border border-chatroom-status-error/40 bg-chatroom-status-error/10 px-2 py-1.5 text-[10px] leading-snug text-chatroom-status-error"
+            >
+              <AlertCircle className="mt-px size-3 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-words line-clamp-5 xl:line-clamp-4">
+                {gatewayErrorMessage}
+              </span>
+            </div>
+          ) : null}
         </div>
 
         <AgentControlsSection

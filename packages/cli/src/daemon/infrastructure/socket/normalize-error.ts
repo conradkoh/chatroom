@@ -26,7 +26,10 @@ export function normalizeError(err: unknown): AppError {
         ? ((err as { code: string }).code as AppError['code'])
         : 'internal_error';
     if (code === 'not_found' || code === 'validation_error' || code === 'unauthorized') {
-      return { code, message: err.message };
+      const details = (err as { details?: unknown }).details;
+      return details === undefined
+        ? { code, message: err.message }
+        : { code, message: err.message, details };
     }
     return { code: 'internal_error', message: err.message };
   }

@@ -4,12 +4,12 @@ import type { AddressInfo } from 'node:net';
 import { Server as SocketIOServer } from 'socket.io';
 
 import type { EventStreamHub } from './event-stream-hub.js';
-import { tokensEqual } from './local-web-token.js';
 import type { LogStreamHub } from './log-stream-hub.js';
 import { routeRequest } from './routes.js';
 import { resolveClientDistDir, tryServeStatic } from './serve-static.js';
 import { createStreamHub, type StreamHub } from './stream-hub.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
+import type { AIGatewayRuntime } from '../../ai-gateway/index.js';
 import type { PersistenceStore } from '../../infrastructure/persistence/index.js';
 import {
   createHarnessStreamRepository,
@@ -25,11 +25,6 @@ export type LocalWebServerConfig = {
 };
 
 export type LocalWebServerDeps = {
-  /**
-   * The token the daemon rotated at startup. Every Socket.IO handshake and every `/api/*`
-   * or `/events/*` request must present it; only host-side processes can read the file.
-   */
-  token: string;
   persistence?: PersistenceStore | undefined;
   streamHub?: StreamHub | undefined;
   logRepo?: LogRepository | undefined;
@@ -40,6 +35,7 @@ export type LocalWebServerDeps = {
   clientDistDir?: string | undefined;
   debugState?: ((chatroomId: string) => unknown | Promise<unknown>) | undefined;
   cliGateway?: CliGatewayService | undefined;
+  aiGateway?: AIGatewayRuntime | undefined;
 };
 
 export type LocalWebServerHandle = {
@@ -51,7 +47,7 @@ export type LocalWebServerHandle = {
 // fallow-ignore-next-line complexity
 export async function startLocalWebServer(
   config: LocalWebServerConfig,
-  deps: LocalWebServerDeps
+  deps: LocalWebServerDeps = {}
 ): Promise<LocalWebServerHandle> {
   if (config.host !== '127.0.0.1') {
     throw new Error(`local-web must bind to 127.0.0.1 only (got ${config.host})`);
@@ -61,9 +57,8 @@ export async function startLocalWebServer(
   const clientDistDir = deps.clientDistDir ?? resolveClientDistDir();
 
   const server = createServer((req, res) => {
-    // Static assets stay open: the SPA must load before it can present its token.
     if (tryServeStatic(req, res, clientDistDir)) return;
-    routeRequest(req, res, { persistence: deps.persistence, streamHub, token: deps.token });
+    routeRequest(req, res, { persistence: deps.persistence, streamHub });
   });
 
   const port = config.port ?? 0;
@@ -84,17 +79,6 @@ export async function startLocalWebServer(
     serveClient: false,
   });
 
-  // The Socket.IO endpoint exposes every event. Reject the handshake unless the client presents
-  // the token the daemon rotated at startup; the browser reads it from the printed `#token=` link.
-  io.use((socket, next) => {
-    const presented = (socket.handshake.auth as { token?: string | undefined } | undefined)?.token;
-    if (tokensEqual(presented, deps.token)) {
-      next();
-      return;
-    }
-    next(new Error('LOCAL_WEB_UNAUTHORIZED'));
-  });
-
   const harnessStreamRepo = deps.persistence
     ? createHarnessStreamRepository(deps.persistence)
     : createEmptyHarnessStreamRepository();
@@ -110,6 +94,7 @@ export async function startLocalWebServer(
     sessionId: deps.sessionId,
     debugState: deps.debugState,
     cliGateway: deps.cliGateway,
+    aiGateway: deps.aiGateway,
   });
 
   return {
@@ -132,7 +117,7 @@ export async function startLocalWebServer(
 
 export async function createLocalWebServer(
   config: LocalWebServerConfig & { port: number },
-  deps: LocalWebServerDeps
+  deps: LocalWebServerDeps = {}
 ): Promise<LocalWebServerHandle> {
   return startLocalWebServer(config, deps);
 }

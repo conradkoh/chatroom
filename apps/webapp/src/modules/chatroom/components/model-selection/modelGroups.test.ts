@@ -18,7 +18,11 @@ describe('titleCaseProvider', () => {
   });
 
   it('title-cases a hyphenated provider', () => {
-    expect(titleCaseProvider('github-copilot')).toBe('Github-Copilot');
+    expect(titleCaseProvider('github-copilot')).toBe('Github Copilot');
+  });
+
+  it('renders exact ai segments as AI', () => {
+    expect(titleCaseProvider('chatroom-local-ai-gateway')).toBe('Chatroom Local AI Gateway');
   });
 
   it('handles empty string', () => {
@@ -33,6 +37,10 @@ describe('getProviderDisplayName', () => {
 
   it('title-cases normal provider keys', () => {
     expect(getProviderDisplayName('openai')).toBe('Openai');
+  });
+
+  it('renders AI acronyms for the local gateway provider', () => {
+    expect(getProviderDisplayName('chatroom-local-ai-gateway')).toBe('Chatroom Local AI Gateway');
   });
 });
 
@@ -328,5 +336,80 @@ describe('hasVisibleModels', () => {
 
   it('returns false for empty groups', () => {
     expect(hasVisibleModels([])).toBe(false);
+  });
+});
+
+describe('gateway provider groups', () => {
+  it('returns distinct direct and gateway groups with canonical labels', () => {
+    const groups = groupFlatModels([
+      'opencode-go/deepseek-v4.1-flash',
+      'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+    ]);
+
+    expect(groups.map((group) => group.providerLabel)).toEqual([
+      'opencode-go · direct',
+      'chatroom-local-ai-gateway',
+    ]);
+    expect(groups.map((group) => group.providerKey)).toEqual([
+      'opencode-go',
+      'chatroom-local-ai-gateway',
+    ]);
+    const gateway = groups.find((group) => group.providerKey === 'chatroom-local-ai-gateway');
+    expect(gateway?.options[0]?.label).toBe('Chatroom Local AI Gateway / Deepseek V4.1 Flash');
+  });
+
+  it('keeps the same variant tag under both provider groups', () => {
+    const groups = groupFlatModels([
+      'opencode-go/deepseek-v4.1-flash[thinking=high]',
+      'chatroom-local-ai-gateway/deepseek-v4.1-flash[thinking=high]',
+    ]);
+    const direct = groups.find((group) => group.providerKey === 'opencode-go');
+    const gateway = groups.find((group) => group.providerKey === 'chatroom-local-ai-gateway');
+
+    expect(direct?.options).toHaveLength(1);
+    expect(gateway?.options).toHaveLength(1);
+    expect(direct?.options[0]?.label).toContain('[thinking=high]');
+    expect(gateway?.options[0]?.label).toContain('[thinking=high]');
+  });
+
+  it('omits the gateway group when gateway entries are absent', () => {
+    const groups = groupFlatModels(['opencode-go/deepseek-v4.1-flash']);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.providerKey).toBe('opencode-go');
+    expect(groups[0]?.providerLabel).toBe('opencode-go · direct');
+  });
+
+  it('uses canonical labels for provider options regardless of reported provider name', () => {
+    const opencode = groupProviderOptions([
+      {
+        providerID: 'opencode-go',
+        name: 'OpenCode Go',
+        models: [
+          { modelID: 'deepseek-v4.1-flash[variant=max]', name: 'Deepseek V4.1 Flash (max)' },
+        ],
+      },
+      {
+        providerID: 'chatroom-local-ai-gateway',
+        name: 'Chatroom Local AI Gateway',
+        models: [
+          { modelID: 'deepseek-v4.1-flash[variant=max]', name: 'Deepseek V4.1 Flash (max)' },
+        ],
+      },
+    ]);
+    const pi = groupProviderOptions([
+      {
+        providerID: 'opencode-go',
+        name: 'opencode-go',
+        models: [
+          { modelID: 'deepseek-v4.1-flash[variant=max]', name: 'Deepseek V4.1 Flash (max)' },
+        ],
+      },
+    ]);
+
+    expect(opencode.map((group) => group.providerLabel)).toEqual([
+      'opencode-go · direct',
+      'chatroom-local-ai-gateway',
+    ]);
+    expect(pi[0]?.providerLabel).toBe('opencode-go · direct');
   });
 });

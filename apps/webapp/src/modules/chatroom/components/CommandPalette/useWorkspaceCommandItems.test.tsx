@@ -63,6 +63,7 @@ describe('useWorkspaceCommandItems', () => {
       'open-finder',
       'open-cursor',
       'view-daemon-logs',
+      'manage-ai-gateway',
     ];
     const commandIds = result.current.map((command) => command.id);
 
@@ -79,6 +80,7 @@ describe('useWorkspaceCommandItems', () => {
     act(() => command('open-finder')?.action());
     act(() => command('open-cursor')?.action());
     act(() => command('view-daemon-logs')?.action());
+    act(() => command('manage-ai-gateway')?.action());
 
     expect(callbacks.sendAction).toHaveBeenNthCalledWith(1, MACHINE_ID, 'open-vscode', WORKING_DIR);
     expect(callbacks.sendAction).toHaveBeenNthCalledWith(
@@ -96,9 +98,40 @@ describe('useWorkspaceCommandItems', () => {
       WORKING_DIR,
       { chatroomId: 'chatroom-1' }
     );
+    expect(callbacks.sendAction).toHaveBeenNthCalledWith(
+      6,
+      MACHINE_ID,
+      'open-ai-gateway',
+      WORKING_DIR
+    );
 
     act(() => command('copy-workspace-path')?.action());
     expect(globalThis.navigator.clipboard.writeText).toHaveBeenCalledWith(WORKING_DIR);
+  });
+
+  it('exposes Machine: Manage AI Gateway with workspace detail and Gateway search matching', () => {
+    const callbacks = mkCallbacks();
+    const workspace = mkWorkspace();
+    const { result } = renderHook(() => useWorkspaceCommandItems(workspace, true, callbacks));
+
+    const item = result.current.find(
+      (command) => command.id === `ws-${workspace.id}-manage-ai-gateway`
+    );
+
+    expect(item).toMatchObject({
+      id: `ws-${workspace.id}-manage-ai-gateway`,
+      blacklistKey: 'ws-manage-ai-gateway',
+      label: 'Machine: Manage AI Gateway',
+      detail: 'host-a — chatroom',
+      category: 'Actions',
+    });
+    expect(item?.keywords).toEqual(
+      expect.arrayContaining(['gateway', 'ai gateway', 'local web', 'host-a', 'chatroom'])
+    );
+    expect(fuzzyFilter(item!.label, 'Gateway', item!.keywords)).toBeGreaterThan(0);
+
+    act(() => item?.action());
+    expect(callbacks.sendAction).toHaveBeenCalledWith(MACHINE_ID, 'open-ai-gateway', WORKING_DIR);
   });
 
   it('reports a rejected workspace-path copy to onCopyError', async () => {
@@ -172,6 +205,7 @@ describe('useWorkspaceCommandItems', () => {
       'open-finder',
       'open-cursor',
       'view-daemon-logs',
+      'manage-ai-gateway',
     ]) {
       expect(commandIds).not.toContain(`ws-${workspace.id}-${suffix}`);
     }

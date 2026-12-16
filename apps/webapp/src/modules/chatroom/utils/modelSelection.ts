@@ -5,6 +5,8 @@
  * Model visibility (filter/blacklist) is defined in the backend domain and re-exported here.
  */
 
+import { isLocalGatewayModel } from './modelProviders';
+
 export {
   UNPREFIXED_PROVIDER_KEY,
   getBaseModelId,
@@ -44,7 +46,17 @@ export interface ModelSelectionInput {
  *   3. Team config model — must be in visibleModels
  *   4. Saved user preference model — must be in visibleModels
  *   5. First visible model (fallback to first available if all hidden)
+ *
+ * A saved chatroom-local-ai-gateway model that is absent from the catalog is kept at its
+ * priority level instead of falling back to an opencode-go model.
  */
+function isUnavailableGatewayModel(
+  model: string | undefined,
+  availableModels: string[]
+): model is string {
+  return !!model && isLocalGatewayModel(model) && !availableModels.includes(model);
+}
+
 export function selectModel(input: ModelSelectionInput): string | null {
   const {
     selectedHarness,
@@ -56,7 +68,7 @@ export function selectModel(input: ModelSelectionInput): string | null {
     preferenceModel,
   } = input;
 
-  if (!selectedHarness || availableModels.length === 0) {
+  if (!selectedHarness) {
     return null;
   }
 
@@ -64,22 +76,34 @@ export function selectModel(input: ModelSelectionInput): string | null {
   if (userChoice && availableModels.includes(userChoice)) {
     return userChoice;
   }
+  if (isUnavailableGatewayModel(userChoice, availableModels)) {
+    return userChoice;
+  }
 
-  // 2. Machine config model — must be visible
+  // 2. Machine config model — must be visible, or kept when it is an unavailable gateway model
+  if (isUnavailableGatewayModel(machineConfigModel, availableModels)) {
+    return machineConfigModel;
+  }
   if (machineConfigModel && visibleModels.includes(machineConfigModel)) {
     return machineConfigModel;
   }
 
-  // 3. Team config model — must be visible
+  // 3. Team config model — same gateway preservation rule
+  if (isUnavailableGatewayModel(teamConfigModel, availableModels)) {
+    return teamConfigModel;
+  }
   if (teamConfigModel && visibleModels.includes(teamConfigModel)) {
     return teamConfigModel;
   }
 
-  // 4. Saved user preference — must be visible
+  // 4. Saved user preference — same gateway preservation rule
+  if (isUnavailableGatewayModel(preferenceModel, availableModels)) {
+    return preferenceModel;
+  }
   if (preferenceModel && visibleModels.includes(preferenceModel)) {
     return preferenceModel;
   }
 
   // 5. First visible, fallback to first available
-  return visibleModels[0] ?? availableModels[0];
+  return visibleModels[0] ?? availableModels[0] ?? null;
 }
