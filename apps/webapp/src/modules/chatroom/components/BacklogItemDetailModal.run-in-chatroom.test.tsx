@@ -216,10 +216,14 @@ function clickBackdrop() {
   fireEvent.click(backdrop!);
 }
 
-/** The footer Close button, not the header close icon. */
+/** The setup footer Close button. The header close icon has the same name. */
 function footerCloseButton() {
-  const matches = screen.getAllByRole('button', { name: 'Close' });
-  return matches[matches.length - 1];
+  const headerClose = screen.getByLabelText('Close');
+  const footerClose = screen
+    .getAllByRole('button', { name: 'Close' })
+    .filter((button) => button !== headerClose);
+  expect(footerClose).toHaveLength(1);
+  return footerClose[0];
 }
 
 beforeEach(() => {
@@ -464,6 +468,30 @@ describe('Run in Chatroom existing ephemeral child', () => {
     }
   );
 
+  it('does not navigate when the run result arrives after the dialog closes', async () => {
+    children = [ephemeralChild('room-child', 'Alpha child')];
+    let resolveRun: (value: { status: string }) => void = () => {};
+    mockRunBacklogItem.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRun = resolve;
+        })
+    );
+    const { onClose } = renderModal();
+
+    await openPicker();
+    fireEvent.click(await screen.findByRole('radio', { name: /Alpha child/ }));
+    fireEvent.click(screen.getByTestId('run-confirm'));
+
+    fireEvent.click(screen.getByLabelText('Close'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await act(async () => resolveRun({ status: 'sent' }));
+
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('does not set the focus seam when the child room is already open', async () => {
     children = [ephemeralChild('room-child', 'Alpha child')];
     const { onClose } = renderModal(makeItem('backlog'), {
@@ -656,6 +684,27 @@ describe('Run in Chatroom ephemeral setup', () => {
 
     rerender(<BacklogItemDetailModal isOpen item={item} itemId={item._id} onClose={onClose} />);
     expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not land when the setup becomes ready after the dialog closes', async () => {
+    mockCreateEphemeral.mockResolvedValue({
+      chatroomId: 'room-child',
+      startRequestId: 'request-1',
+    });
+    const { rerender, onClose, item } = renderModal();
+
+    await openPicker();
+    fireEvent.click(screen.getByTestId('run-create-ephemeral'));
+    await screen.findByRole('heading', { name: 'Setting up a new chatroom' });
+
+    fireEvent.click(footerCloseButton());
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    record = { status: 'ready', steps: [] };
+    rerender(<BacklogItemDetailModal isOpen item={item} itemId={item._id} onClose={onClose} />);
+
+    expect(mockPush).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

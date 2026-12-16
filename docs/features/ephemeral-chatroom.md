@@ -366,7 +366,7 @@ create transaction validates the item against the parent and stores
 idempotent, so a repeated key never arms a second run.
 
 Closing the dialog during setup is immediate, and the child still runs the item
-when setup becomes ready.
+when setup becomes ready. A closed dialog does not navigate to the child.
 
 When the start request becomes ready, `internal.ephemeralRuns.dispatch` runs
 once. It starts the child's agents from the parent's saved launch

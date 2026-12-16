@@ -137,6 +137,7 @@ function BacklogItemDetailForm({
   const [runningTarget, setRunningTarget] = useState<Id<'chatroom_rooms'> | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const navigatedRef = useRef(false);
+  const dismissedRef = useRef(false);
   const creatingRef = useRef(false);
   const retryingRef = useRef(false);
   const runningRef = useRef(false);
@@ -170,14 +171,26 @@ function BacklogItemDetailForm({
     setInitialClickCoords(null);
   }, [item]);
 
+  /** True while a run mutation is in flight. The picker keeps its buttons disabled. */
+  const pickerBusy = creating || runningTarget !== null;
+
+  /**
+   * Close on a user action and record the leave. The run and the setup continue
+   * on the host, and a late result must not navigate the user away.
+   */
+  const dismissDialog = useCallback(() => {
+    dismissedRef.current = true;
+    onClose();
+  }, [onClose]);
+
   /** Close-from-chrome: exit edit first (with reset), then close. */
   const dismissFromChrome = useCallback(() => {
     if (isEditing) {
       cancelEdit();
     } else {
-      onClose();
+      dismissDialog();
     }
-  }, [isEditing, cancelEdit, onClose]);
+  }, [isEditing, cancelEdit, dismissDialog]);
 
   const handleSave = useCallback(async () => {
     if (!item || !editedContent.trim()) return;
@@ -244,17 +257,17 @@ function BacklogItemDetailForm({
       dismissFromChrome();
       return;
     }
-    if (phase === 'picker' && !creating && runningTarget === null) {
+    if (phase === 'picker' && !pickerBusy) {
       cancelPicker();
       return;
     }
-    onClose();
-  }, [phase, creating, runningTarget, cancelPicker, dismissFromChrome, onClose]);
+    dismissDialog();
+  }, [phase, pickerBusy, cancelPicker, dismissFromChrome, dismissDialog]);
 
-  /** Land in the child chatroom after the backend accepted the run. */
+  /** Land in the child chatroom after the backend accepted the run, unless the user left. */
   const landInRunChatroom = useCallback(
     (chatroomId: Id<'chatroom_rooms'>) => {
-      if (navigatedRef.current) return;
+      if (navigatedRef.current || dismissedRef.current) return;
       if (!item || item.status !== 'backlog') {
         setRunError(PICKER_COPY.itemGone);
         return;
@@ -350,9 +363,9 @@ function BacklogItemDetailForm({
 
   if (itemMissing) {
     return (
-      <FixedModal isOpen={isOpen} onClose={onClose} maxWidth="max-w-2xl">
+      <FixedModal isOpen={isOpen} onClose={dismissDialog} maxWidth="max-w-2xl">
         <FixedModalContent>
-          <FixedModalHeader onClose={onClose}>
+          <FixedModalHeader onClose={dismissDialog}>
             <div className="flex items-center gap-2">
               <ListChecks size={16} className="text-chatroom-text-muted" />
               <FixedModalTitle>Backlog Item</FixedModalTitle>
@@ -367,7 +380,7 @@ function BacklogItemDetailForm({
             </p>
           </FixedModalBody>
           <div className="flex flex-wrap items-center gap-2 border-t-2 border-chatroom-border-strong bg-chatroom-bg-surface p-4 flex-shrink-0">
-            <button type="button" onClick={onClose} className={RUN_SECONDARY_BUTTON}>
+            <button type="button" onClick={dismissDialog} className={RUN_SECONDARY_BUTTON}>
               {WAITING_COPY.close}
             </button>
           </div>
@@ -704,12 +717,15 @@ function BacklogItemDetailForm({
           <ErrorBoundary
             resetKey={String(retryKey)}
             fallback={
-              <ProgressFallback onRetry={() => setRetryKey((key) => key + 1)} onClose={onClose} />
+              <ProgressFallback
+                onRetry={() => setRetryKey((key) => key + 1)}
+                onClose={dismissDialog}
+              />
             }
           >
             <EphemeralSetupProgress
               record={record ?? null}
-              onClose={onClose}
+              onClose={dismissDialog}
               onRetry={() => void retrySetup()}
               retrying={retrying}
               notice={runError}
