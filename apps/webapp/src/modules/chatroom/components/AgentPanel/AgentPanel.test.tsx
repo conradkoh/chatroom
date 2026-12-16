@@ -56,7 +56,6 @@ const DUO_EPHEMERAL_RENDER_ORDER = [
   'researcher',
   'triage',
   'reviewer',
-  'verifier',
   'game-asset-designer',
   'prompt-engineer',
 ];
@@ -245,7 +244,7 @@ describe('AgentPanel', () => {
     ['trio', DUO_EPHEMERAL_RENDER_ORDER],
     [
       'solo',
-      ['architect', 'product-manager', 'uiux-engineer', 'triage', 'verifier', 'prompt-engineer'],
+      ['architect', 'product-manager', 'uiux-engineer', 'triage', 'reviewer', 'prompt-engineer'],
     ],
   ] as const)(
     'renders every %s role exactly once, ephemerals in class order then by name',
@@ -273,6 +272,7 @@ describe('AgentPanel', () => {
         expect(rows[0]).toHaveTextContent(/OFFLINE/i);
       }
       expect(screen.queryByLabelText(/^enhancer/i)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('agent-sidebar-row-verifier')).toBeNull();
       expect(screen.queryByText(/View More/)).not.toBeInTheDocument();
     }
   );
@@ -299,11 +299,11 @@ describe('AgentPanel', () => {
       />
     );
     expect(screen.getByText('1 online')).toBeInTheDocument();
-    expect(screen.getByText('7 offline')).toBeInTheDocument();
+    expect(screen.getByText('6 offline')).toBeInTheDocument();
     expect(screen.getByText('1 errored')).toBeInTheDocument();
     expect(
       screen.getByRole('button', {
-        name: 'Ephemeral (9): 1 online, 7 offline, 1 errored. Show group.',
+        name: 'Ephemeral (8): 1 online, 6 offline, 1 errored. Show group.',
       })
     ).toHaveAttribute('aria-expanded', 'false');
   });
@@ -335,7 +335,7 @@ describe('AgentPanel', () => {
         teamStructure={duoStructure}
         statusReadModel={[
           statusRow('prompt-engineer', 'working', true),
-          statusRow('verifier', 'working', true),
+          statusRow('reviewer', 'working', true),
           statusRow('architect', 'working', true),
         ]}
       />
@@ -344,7 +344,7 @@ describe('AgentPanel', () => {
       'planner',
       'builder',
       'architect',
-      'verifier',
+      'reviewer',
       'prompt-engineer',
     ]);
   });
@@ -369,7 +369,7 @@ describe('AgentPanel', () => {
 
     expect(screen.queryByTestId('agent-sidebar-row-architect')).toBeNull();
     expect(screen.getByText('1 online')).toBeInTheDocument();
-    expect(screen.getByText('8 offline')).toBeInTheDocument();
+    expect(screen.getByText('7 offline')).toBeInTheDocument();
     expandEphemerals();
     expect(screen.getByTestId('agent-sidebar-row-architect')).toHaveTextContent('WORKING');
   });
@@ -429,7 +429,7 @@ describe('AgentPanel', () => {
       'data-agent-class',
       'exploration'
     );
-    expect(screen.getByTestId('agent-sidebar-row-verifier')).toHaveAttribute(
+    expect(screen.getByTestId('agent-sidebar-row-reviewer')).toHaveAttribute(
       'data-agent-class',
       'review'
     );
@@ -517,7 +517,7 @@ describe('AgentPanel', () => {
 
   it('shows the loading line once while statuses load, then resolves', () => {
     render(<AgentPanel {...panelProps} teamStructure={duoStructure} statusReadModel={undefined} />);
-    expect(screen.getByText('Agents (11)')).toBeInTheDocument();
+    expect(screen.getByText('Agents (10)')).toBeInTheDocument();
     expect(screen.getAllByText('Loading statuses…')).toHaveLength(1);
     expandEphemerals();
     const triage = screen.getByLabelText(/^triage \(Exploration\): Loading\.\.\./i);

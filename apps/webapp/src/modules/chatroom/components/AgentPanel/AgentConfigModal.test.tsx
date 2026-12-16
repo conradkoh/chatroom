@@ -32,6 +32,12 @@ describe('AgentConfigModal', () => {
     expect(screen.getByTestId('agent-config-modal-lifecycle')).toHaveTextContent('Ephemeral');
   });
 
+  it('renders the ephemeral lifecycle chip for the reviewer role', () => {
+    render(<AgentConfigModal {...baseProps} role="reviewer" />);
+
+    expect(screen.getByTestId('agent-config-modal-lifecycle')).toHaveTextContent('Ephemeral');
+  });
+
   it('renders the permanent lifecycle chip for permanent roles', () => {
     render(<AgentConfigModal {...baseProps} role="planner" />);
 

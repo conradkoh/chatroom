@@ -67,6 +67,17 @@ describe('describePresetPlanLead', () => {
     expect(describePresetPlanLead([{ kind: 'failed' }])).toBe('1 role cannot be applied.');
   });
 
+  it('counts the failed legacy role beside the changing agents', () => {
+    expect(
+      describePresetPlanLead([
+        { kind: 'change' },
+        { kind: 'change' },
+        { kind: 'change' },
+        { kind: 'failed' },
+      ])
+    ).toBe('3 agents will change and 1 role cannot be applied.');
+  });
+
   it('reports an all-unchanged plan', () => {
     expect(describePresetPlanLead([{ kind: 'unchanged' }])).toBe(
       'Every agent already matches this preset.'
@@ -95,6 +106,14 @@ describe('describePresetApplySummary', () => {
     ]);
     expect(view.rows[1]?.reason).toBe('model unavailable');
     expect(view.rows[0]?.className).toBe('text-chatroom-status-info');
+  });
+
+  it('reports a failed slot as a failure', () => {
+    const view = describePresetApplySummary({
+      name: 'Deep work',
+      slots: [slot('verifier', 'failed', 'Role "verifier" is not part of the active team')],
+    });
+    expect(view.hasFailure).toBe(true);
   });
 
   it('renders only the counts line when every slot is unchanged', () => {

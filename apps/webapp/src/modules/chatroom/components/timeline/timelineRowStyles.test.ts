@@ -323,7 +323,6 @@ describe('getSenderClasses', () => {
     'builder',
     'specifier',
     'reviewer',
-    'verifier',
     'triage',
     'architect',
     'uiux-engineer',
