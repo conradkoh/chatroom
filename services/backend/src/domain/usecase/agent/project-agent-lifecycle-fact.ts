@@ -299,6 +299,7 @@ export async function projectAgentLifecycleFact(
     const outcome = await applyTaskReadIntent(ctx, {
       chatroomId: fact.chatroomId,
       role: fact.role,
+      machineId,
       taskId: fact.taskId,
       expectedStatus: fact.expectedStatus,
       expectedUpdatedAt: fact.expectedUpdatedAt,

@@ -33,7 +33,7 @@ type Setup = Awaited<ReturnType<typeof setup>>;
 
 // The status branch only projects for a role whose last-sent launch request is
 // owned by the reporting machine; without one it returns `not_configured`.
-async function recordLaunchRequestFor(s: Setup, role: string) {
+async function recordLaunchRequestFor(s: Setup, role: string, machineId = s.machineId) {
   await t.run(async (ctx) => {
     const user = await ctx.db.query('users').first();
     await recordLastSentLaunchRequest(ctx, {
@@ -43,7 +43,7 @@ async function recordLaunchRequestFor(s: Setup, role: string) {
       teamStructureId: 'duo@1',
       role,
       agentType: 'remote',
-      machineId: s.machineId,
+      machineId,
       agentHarness: 'opencode-sdk',
       model: 'test',
       workingDir: '/tmp',
@@ -674,6 +674,7 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('treats a repeated fact as idempotent and does not transition twice', async () => {
     const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s);
     const fact = taskReadFact(s, taskId);
 
@@ -694,6 +695,7 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('transitions a pending task at the expected revision to in_progress', async () => {
     const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'pending', updatedAt: 10_000 });
 
     const result = await project(
@@ -710,6 +712,7 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a stale updatedAt without changing the task', async () => {
     const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { updatedAt: 20_000 });
 
     const result = await project(s, taskReadFact(s, taskId, { expectedUpdatedAt: 10_000 }));
@@ -727,6 +730,7 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a stale status without changing the task', async () => {
     const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'acknowledged', updatedAt: 10_000 });
 
     const result = await project(
@@ -744,6 +748,7 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a completed task as task_terminal', async () => {
     const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'completed' });
 
     const result = await project(s, taskReadFact(s, taskId));
@@ -758,6 +763,7 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a legacy status as status_not_startable', async () => {
     const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'closed' });
 
     const result = await project(s, taskReadFact(s, taskId));
@@ -841,5 +847,59 @@ describe('projectAgentLifecycleFact task_read branch', () => {
       rejectionReason: 'role_not_in_team',
     });
     expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('rejects the user role even for a task assigned to user', async () => {
+    const s = await setup();
+    const taskId = await seedTask(s, { assignedTo: 'user' });
+
+    const result = await project(s, taskReadFact(s, taskId, { role: 'user' }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'role_not_in_team',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('skips an assigned task whose role launch machine is a different machine', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder', 'other-machine');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'not_configured',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('skips an assigned task when the role has no launch request', async () => {
+    const s = await setup();
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'not_configured',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('applies an assigned task when the role launch request belongs to the reporting machine', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
+
+    expect(result).toEqual({ success: true });
+    expect((await taskById(taskId))?.status).toBe('in_progress');
   });
 });

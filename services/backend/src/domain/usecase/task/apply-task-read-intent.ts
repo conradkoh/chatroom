@@ -10,11 +10,15 @@ import { transitionTask } from './transition-task';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { TaskReadFact } from '../../../../convex/validators/agent_lifecycle_fact';
+import { getLastSentLaunchRequestForRole } from '../agent/get-last-sent-launch-request';
+import { isActiveTeamMemberRole } from '../team/active-team-structure';
 
 export type TaskReadIntentSkipReason =
+  | 'role_not_in_team'
   | 'task_not_found'
   | 'chatroom_mismatch'
   | 'assigned_elsewhere'
+  | 'not_configured'
   | 'task_terminal'
   | 'status_not_startable'
   | 'stale_revision';
@@ -51,10 +55,32 @@ function scopeSkipReason(
 type TaskReadIntentArgs = {
   chatroomId: Id<'chatroom_rooms'>;
   role: string;
+  machineId: string;
   taskId: Id<'chatroom_tasks'>;
   expectedStatus: TaskReadFact['expectedStatus'];
   expectedUpdatedAt: number;
 };
+
+async function isAuthorizedRole(
+  ctx: MutationCtx,
+  args: { chatroomId: Id<'chatroom_rooms'>; role: string }
+): Promise<boolean> {
+  if (args.role.trim().toLowerCase() === 'user') return false;
+  return isActiveTeamMemberRole(ctx, args.chatroomId, args.role);
+}
+
+async function isLaunchMachineForAssignedTask(
+  ctx: MutationCtx,
+  args: TaskReadIntentArgs,
+  task: Doc<'chatroom_tasks'>
+): Promise<boolean> {
+  if (!task.assignedTo) return true;
+  const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
+    chatroomId: args.chatroomId,
+    role: args.role,
+  });
+  return launchRequest !== null && launchRequest.machineId === args.machineId;
+}
 
 async function loadScopedTask(
   ctx: MutationCtx,
@@ -64,6 +90,9 @@ async function loadScopedTask(
   if (!task) return { outcome: { kind: 'skipped', reason: 'task_not_found' } };
   const skipReason = scopeSkipReason(task, args);
   if (skipReason) return { outcome: { kind: 'skipped', reason: skipReason } };
+  if (!(await isLaunchMachineForAssignedTask(ctx, args, task))) {
+    return { outcome: { kind: 'skipped', reason: 'not_configured' } };
+  }
   return { task };
 }
 
@@ -71,6 +100,9 @@ export async function applyTaskReadIntent(
   ctx: MutationCtx,
   args: TaskReadIntentArgs
 ): Promise<ApplyTaskReadIntentOutcome> {
+  if (!(await isAuthorizedRole(ctx, args))) {
+    return { kind: 'skipped', reason: 'role_not_in_team' };
+  }
   const loaded = await loadScopedTask(ctx, args);
   if ('outcome' in loaded) return loaded.outcome;
   const statusOutcome = TASK_STATUS_OUTCOMES[loaded.task.status];
