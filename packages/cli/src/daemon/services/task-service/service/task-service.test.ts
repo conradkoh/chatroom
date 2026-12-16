@@ -2368,6 +2368,147 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
     ]);
     service.stopTaskInbox();
   });
+
+  async function startAcknowledgedWithEvidence(args: {
+    clock: { value: number };
+    enqueue: (fact: unknown) => Promise<unknown>;
+    mutation?: ReturnType<typeof vi.fn>;
+  }) {
+    const query = vi.fn().mockResolvedValueOnce([acknowledged]);
+    const { wsClient } = createStatusWatcher();
+    const service = trackerService(
+      args.mutation ?? vi.fn(async () => ({ processed: true, marked: true, cleared: true })),
+      query,
+      { lifecycleOutbox: { enqueue: args.enqueue }, now: () => args.clock.value }
+    );
+    await service.startTaskInbox(wsClient as never);
+    await service.handleAgentTurnProgress({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      isFirstForTurn: false,
+    });
+    return service;
+  }
+
+  test('release clears work evidence and allows a new fact on later progress', async () => {
+    vi.useFakeTimers();
+    let service: ReturnType<typeof createTaskService> | undefined;
+    try {
+      const clock = { value: 5_000 };
+      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
+      const mutation = vi.fn(async (_fn: unknown, _args?: unknown) => ({
+        released: true,
+        status: 'pending',
+        updatedAt: 3_000,
+        processed: true,
+        marked: true,
+        cleared: true,
+      }));
+      service = await startAcknowledgedWithEvidence({ clock, enqueue, mutation });
+
+      clock.value = 10_000;
+      await service.releaseTaskAfterTurnFailure({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      });
+
+      clock.value = 45_000;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(enqueue).not.toHaveBeenCalled();
+
+      clock.value = 50_000;
+      await service.handleAgentTurnProgress({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        isFirstForTurn: true,
+      });
+
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(enqueue.mock.calls[0]?.[0]).toMatchObject({
+        kind: 'task_read',
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        expectedStatus: 'pending',
+        expectedUpdatedAt: 3_000,
+        reason: 'turn_progress',
+        emittedAt: 50_000,
+      });
+    } finally {
+      service?.stopTaskInbox();
+      vi.useRealTimers();
+    }
+  });
+
+  test('recordHandoffOutcome clears work evidence for the handed-off task', async () => {
+    vi.useFakeTimers();
+    let service: ReturnType<typeof createTaskService> | undefined;
+    try {
+      const clock = { value: 5_000 };
+      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
+      service = await startAcknowledgedWithEvidence({ clock, enqueue });
+
+      await service.recordHandoffOutcome({
+        chatroomId: 'room-1',
+        role: 'builder',
+        targetRole: 'planner',
+        taskIds: ['task-1'],
+      });
+
+      clock.value = 45_000;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(enqueue).not.toHaveBeenCalled();
+    } finally {
+      service?.stopTaskInbox();
+      vi.useRealTimers();
+    }
+  });
+
+  test('forgetStaleTask clears work evidence for the removed task', async () => {
+    vi.useFakeTimers();
+    let service: ReturnType<typeof createTaskService> | undefined;
+    try {
+      const clock = { value: 5_000 };
+      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
+      service = await startAcknowledgedWithEvidence({ clock, enqueue });
+
+      service.forgetStaleTask({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      });
+
+      clock.value = 45_000;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(enqueue).not.toHaveBeenCalled();
+    } finally {
+      service?.stopTaskInbox();
+      vi.useRealTimers();
+    }
+  });
+
+  test('stopTaskInbox clears work evidence and enqueues no fact after the threshold', async () => {
+    vi.useFakeTimers();
+    let service: ReturnType<typeof createTaskService> | undefined;
+    try {
+      const clock = { value: 5_000 };
+      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
+      service = await startAcknowledgedWithEvidence({ clock, enqueue });
+
+      service.stopTaskInbox();
+      service = undefined;
+
+      clock.value = 45_000;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(enqueue).not.toHaveBeenCalled();
+    } finally {
+      service?.stopTaskInbox();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('TaskService delivery snapshot eviction', () => {
