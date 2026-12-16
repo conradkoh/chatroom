@@ -20,7 +20,28 @@ const SPECIALIST_ROLES = [
 
 const ENTRY_POINT_BY_TEAM = { duo: 'planner', solo: 'solo', trio: 'coordinator' } as const;
 
+const INSTRUCTIONS_AFTER_BODY = 'Instructions after the body';
+
 type HandoffPair = ReturnType<typeof listHandoffTemplatePairs>[number];
+
+function countOf(text: string, needle: string): number {
+  return text.split(needle).length - 1;
+}
+
+/** The template lines outside every fenced code block. The agent copies a fenced
+ *  block verbatim as the handoff body, so instructions inside it reach the recipient. */
+function unfencedText(template: string): string {
+  const lines: string[] = [];
+  let fenced = false;
+  for (const line of template.split('\n')) {
+    if (line.startsWith('```')) {
+      fenced = !fenced;
+      continue;
+    }
+    if (!fenced) lines.push(line);
+  }
+  return lines.join('\n');
+}
 
 function renderReport(pair: HandoffPair): string {
   const template = renderHandoffTemplate(pair, {
@@ -55,8 +76,13 @@ describe('specialist report templates publish their document', () => {
       expect(body).toContain(`--kind ${kind}`);
       expect(body).toContain('## Document ids');
       expect(body).toContain('## Escalation items');
-      if (pair.fromRole !== 'reviewer') {
-        expect(body).not.toContain('Instructions after the body');
+      if (pair.fromRole === 'reviewer') {
+        // The reviewer report is the specialist template that carries an
+        // after-body block. Keep it whole and outside the fenced body.
+        expect(countOf(body, INSTRUCTIONS_AFTER_BODY)).toBe(1);
+        expect(countOf(unfencedText(body), INSTRUCTIONS_AFTER_BODY)).toBe(1);
+      } else {
+        expect(body).not.toContain(INSTRUCTIONS_AFTER_BODY);
       }
     }
   );
