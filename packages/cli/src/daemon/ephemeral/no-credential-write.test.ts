@@ -99,9 +99,9 @@ describe('host-only setup writes no credential files', () => {
     expect(await readFile(copiedFile, 'utf8')).toBe('hello\n');
     await expect(stat(join(fleetDir(home, SCOPE), 'state.json'))).resolves.toBeTruthy();
 
-    const scopeDir = fleetDir(home, SCOPE);
-    for (const path of await listPaths(scopeDir)) {
-      const segments = relative(scopeDir, path).split(sep);
+    const chatroomRoot = join(home, '.chatroom');
+    for (const path of await listPaths(chatroomRoot)) {
+      const segments = relative(chatroomRoot, path).split(sep);
       expect(segments).not.toContain('credentials');
       expect(segments).not.toContain('outbox');
       expect(path).not.toMatch(/\.(token|auth-token|github-token)$/);

@@ -277,8 +277,12 @@ describe('startDaemon', () => {
     expect(cleanupLegacyCredentials).toHaveBeenCalledWith({
       warn: expect.any(Function),
     });
+    expect(initDaemon).toHaveBeenCalledOnce();
     expect(cleanupLegacyCredentials.mock.invocationCallOrder[0]).toBeLessThan(
-      initDaemon.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
+      initDaemon.mock.invocationCallOrder[0] as number
+    );
+    expect(cleanupLegacyCredentials.mock.invocationCallOrder[0]).toBeLessThan(
+      fleetStart.mock.invocationCallOrder[0] as number
     );
   });
 
