@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { EPHEMERAL_START_STEPS } from '@workspace/backend/src/domain/entities/ephemeral-start';
@@ -71,6 +71,25 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(
     false
   );
+}
+
+interface MeasuredBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The rendered box of one locator, in rounded CSS pixels. */
+async function measureBox(locator: Locator): Promise<MeasuredBox> {
+  const box = await locator.boundingBox();
+  expect(box).not.toBeNull();
+  return {
+    x: Math.round(box!.x),
+    y: Math.round(box!.y),
+    width: Math.round(box!.width),
+    height: Math.round(box!.height),
+  };
 }
 
 async function reportSucceededSteps(
@@ -150,13 +169,29 @@ for (const viewport of VIEWPORTS) {
       await openBacklogItem(page, isMobile);
       await openPicker(page);
 
-      // Geometry: full screen below 640 px, the 672 px dialog above it.
+      // Geometry: full screen below 640 px, the 672x700 dialog centered above it.
       const dialog = page.getByRole('dialog').filter({
         has: page.getByText('Run this item in a new ephemeral chatroom or an existing one.'),
       });
-      const box = await dialog.boundingBox();
-      expect(box).not.toBeNull();
-      expect(Math.round(box?.width ?? 0)).toBe(isMobile ? viewport.width : 672);
+      const dialogBox = await measureBox(dialog);
+      expect(dialogBox).toEqual({
+        x: isMobile ? 0 : 384,
+        y: isMobile ? 0 : 150,
+        width: isMobile ? viewport.width : 672,
+        height: isMobile ? viewport.height : 700,
+      });
+
+      // The primary action is inset 16 px and keeps a 64 px minimum height.
+      const primaryBox = await measureBox(dialog.getByTestId('run-create-ephemeral'));
+      const insetLeft = primaryBox.x - dialogBox.x;
+      const insetRight = dialogBox.x + dialogBox.width - (primaryBox.x + primaryBox.width);
+      expect(insetLeft).toBe(insetRight);
+      expect(insetLeft).toBeGreaterThanOrEqual(16);
+      expect(primaryBox.height).toBeGreaterThanOrEqual(64);
+
+      // The footer keeps an 84 px minimum height.
+      const footerBox = await measureBox(dialog.getByTestId('run-picker-footer'));
+      expect(footerBox.height).toBeGreaterThanOrEqual(84);
 
       // Only ephemeral children are targets: the main chatroom has no row or tag.
       await expect(dialog.getByRole('radio', { name: new RegExp(sourceName) })).toHaveCount(0);
@@ -309,6 +344,14 @@ for (const viewport of VIEWPORTS) {
       }
       await expect(dialog.getByTestId('run-confirm')).toBeDisabled();
       await expectNoHorizontalScroll(page);
+
+      // The populated list keeps the same minimum heights.
+      expect(
+        (await measureBox(dialog.getByTestId('run-create-ephemeral'))).height
+      ).toBeGreaterThanOrEqual(64);
+      expect(
+        (await measureBox(dialog.getByTestId('run-picker-footer'))).height
+      ).toBeGreaterThanOrEqual(84);
 
       // Select the ready child and confirm: the backend sends at once.
       await dialog.locator('label', { hasText: 'Ready child' }).click();
