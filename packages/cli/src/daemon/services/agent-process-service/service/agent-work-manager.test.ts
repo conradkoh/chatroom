@@ -53,6 +53,7 @@ function createService(
     readonly decideUncoveredTurnEnd?: ReturnType<typeof vi.fn>;
     readonly confirmNudgeSent?: ReturnType<typeof vi.fn>;
     readonly resetTurnTracking?: ReturnType<typeof vi.fn>;
+    readonly handleAgentTurnProgress?: ReturnType<typeof vi.fn>;
     readonly startAgent?: ReturnType<typeof vi.fn>;
     readonly probeStart?: ReturnType<typeof vi.fn>;
     readonly runSerializedForAgent?: ReturnType<typeof vi.fn>;
@@ -144,6 +145,7 @@ function createService(
       clearRedeliveryTracking: options.clearRedeliveryTracking ?? (() => undefined),
       markTurnFailureReleasePending: options.markTurnFailureReleasePending ?? vi.fn(),
       clearTurnFailureReleasePending: options.clearTurnFailureReleasePending ?? vi.fn(),
+      handleAgentTurnProgress: options.handleAgentTurnProgress ?? vi.fn(async () => undefined),
       explainNativeDeliveryBlock: () => null,
     } as never,
   });
@@ -3203,6 +3205,67 @@ describe('handoff-committed local wake', () => {
       source: 'handoff',
     });
     expect(confirmation).toEqual({ deliveredTaskIds: [], skipReason: 'not_delivered' });
+    service.dispose();
+  });
+
+  test('forwards turn progress with the active task and isFirstForTurn flag', () => {
+    let progressHandler: ((event: never) => void) | undefined;
+    const handleAgentTurnProgress = vi.fn(async () => undefined);
+    const service = createService({
+      onTurnProgress: (handler) => {
+        progressHandler = handler;
+      },
+      handleAgentTurnProgress,
+    });
+    service.recordTaskDelivered({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-progress',
+    });
+
+    progressHandler?.({
+      chatroomId: 'room-1',
+      role: 'builder',
+      isFirstForTurn: true,
+    } as never);
+    progressHandler?.({
+      chatroomId: 'room-1',
+      role: 'builder',
+      isFirstForTurn: false,
+    } as never);
+
+    expect(handleAgentTurnProgress).toHaveBeenNthCalledWith(1, {
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-progress',
+      isFirstForTurn: true,
+    });
+    expect(handleAgentTurnProgress).toHaveBeenNthCalledWith(2, {
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-progress',
+      isFirstForTurn: false,
+    });
+    service.dispose();
+  });
+
+  test('does not forward turn progress without an active task', () => {
+    let progressHandler: ((event: never) => void) | undefined;
+    const handleAgentTurnProgress = vi.fn(async () => undefined);
+    const service = createService({
+      onTurnProgress: (handler) => {
+        progressHandler = handler;
+      },
+      handleAgentTurnProgress,
+    });
+
+    progressHandler?.({
+      chatroomId: 'room-1',
+      role: 'builder',
+      isFirstForTurn: true,
+    } as never);
+
+    expect(handleAgentTurnProgress).not.toHaveBeenCalled();
     service.dispose();
   });
 

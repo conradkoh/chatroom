@@ -25,6 +25,7 @@ export {
   type HandoffWakeSkipReason,
   type TaskService,
   type TaskServiceCompositionDependencies,
+  type TaskLifecycleOutboxPort,
   type TaskServiceDeliveryConfirmation,
   type TaskServiceNotification,
   type WorkspaceTaskInboxEvent,

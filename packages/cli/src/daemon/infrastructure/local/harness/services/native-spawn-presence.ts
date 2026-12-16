@@ -32,7 +32,8 @@ export interface WireTokenActivityReportingOpts {
    * Daemon-local turn-progress notification (agent process service → task
    * service). Without it, progress is observed but not reported.
    */
-  onTurnProgress?: ((event: { chatroomId: string; role: string }) => void) | undefined;
+  onTurnProgress?:
+    ((event: { chatroomId: string; role: string; isFirstForTurn: boolean }) => void) | undefined;
 }
 
 /**
@@ -65,13 +66,14 @@ export async function emitNativeWaitingAfterSpawn(
 
 /**
  * Wire harness output to turn-progress notifications.
- * When activityEmitter is present, reports first typed progress per turn only;
- * otherwise reports raw output throttled (default 30s). The notification is a
- * daemon-local callback — the task service decides what it means; the backend
- * is never written from here.
+ * When activityEmitter is present, reports first typed progress per turn and
+ * forwards ongoing progress throttled (default 30s); otherwise reports raw
+ * output throttled (default 30s). The notification is a daemon-local callback
+ * — the task service decides what it means; the backend is never written from
+ * here.
  */
 function fireTokenActivity(
-  onTurnProgress: (event: { chatroomId: string; role: string }) => void,
+  onTurnProgress: (event: { chatroomId: string; role: string; isFirstForTurn: boolean }) => void,
   chatroomId: string,
   role: string,
   now: () => number,
@@ -80,8 +82,9 @@ function fireTokenActivity(
 ): void {
   const t = now();
   if (lastReportedTokenAt.value === 0 || t - lastReportedTokenAt.value >= throttleMs) {
+    const isFirstForTurn = lastReportedTokenAt.value === 0;
     lastReportedTokenAt.value = t;
-    onTurnProgress({ chatroomId, role });
+    onTurnProgress({ chatroomId, role, isFirstForTurn });
   }
 }
 
@@ -90,16 +93,27 @@ export function wireTokenActivityReporting(opts: WireTokenActivityReportingOpts)
   const onTurnProgress = opts.onTurnProgress;
   if (!onTurnProgress) return;
 
+  const now = opts.now ?? (() => Date.now());
+  const throttleMs = opts.throttleMs ?? NATIVE_TOKEN_ACTIVITY_THROTTLE_MS;
+
   if (opts.activityEmitter) {
+    let lastReportedAt = 0;
     opts.activityEmitter.onActivity((signal) => {
-      if (signal.kind !== 'progress' || !signal.isFirstForTurn) return;
-      onTurnProgress({ chatroomId: opts.chatroomId, role: opts.role });
+      if (signal.kind !== 'progress') return;
+      const t = now();
+      if (signal.isFirstForTurn) {
+        lastReportedAt = t;
+        onTurnProgress({ chatroomId: opts.chatroomId, role: opts.role, isFirstForTurn: true });
+        return;
+      }
+      if (t - lastReportedAt >= throttleMs) {
+        lastReportedAt = t;
+        onTurnProgress({ chatroomId: opts.chatroomId, role: opts.role, isFirstForTurn: false });
+      }
     });
     return;
   }
 
-  const now = opts.now ?? (() => Date.now());
-  const throttleMs = opts.throttleMs ?? NATIVE_TOKEN_ACTIVITY_THROTTLE_MS;
   const lastReportedTokenAt = { value: 0 };
   const register = opts.spawnResult.onOutput;
   if (!register) return;

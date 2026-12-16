@@ -182,6 +182,7 @@ function createHarness(options: {
     configurationService: { get: () => CONFIG, state: () => configState } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
     snapshots,
+    lifecycleOutbox: { enqueue: vi.fn(async () => ({ success: true })) },
   });
   const taskServiceForWorkManager = options.loadBarrier
     ? {

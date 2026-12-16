@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildExitedLifecycleFact, normalizeAgentLifecycleFact } from './agent-lifecycle-fact.js';
+import {
+  agentLifecycleDeliveryKey,
+  buildExitedLifecycleFact,
+  buildTaskReadLifecycleFact,
+  normalizeAgentLifecycleFact,
+} from './agent-lifecycle-fact.js';
 
 /** A complete, valid current spawn payload; tests clone and mutate it. */
 function currentSpawn() {
@@ -113,6 +118,89 @@ describe('agent lifecycle fact helpers', () => {
       },
     };
     expect(normalizeAgentLifecycleFact(payload)).toEqual(payload);
+  });
+
+  it('builds a task_read fact with revision, reason, and role-keyed delivery', () => {
+    const fact = buildTaskReadLifecycleFact({
+      chatroomId: 'room',
+      role: 'builder',
+      taskId: 'task-1',
+      expectedStatus: 'acknowledged',
+      expectedUpdatedAt: 1_000,
+      reason: 'turn_progress',
+      emittedAt: 5_000,
+    });
+    expect(fact).toEqual({
+      kind: 'task_read',
+      chatroomId: 'room',
+      role: 'builder',
+      taskId: 'task-1',
+      expectedStatus: 'acknowledged',
+      expectedUpdatedAt: 1_000,
+      reason: 'turn_progress',
+      revisionKey:
+        'task_read:chatroomId=room:role=builder:taskId=task-1:expectedStatus=acknowledged:expectedUpdatedAt=1000:reason=turn_progress:emittedAt=5000',
+      emittedAt: 5_000,
+    });
+    expect(agentLifecycleDeliveryKey('machine', fact)).toBe('machine:room:builder');
+  });
+
+  it('accepts a task_read payload with and without an explicit reason', () => {
+    const withReason = buildTaskReadLifecycleFact({
+      chatroomId: 'room',
+      role: 'builder',
+      taskId: 'task-1',
+      expectedStatus: 'pending',
+      expectedUpdatedAt: 2_000,
+      reason: 'discrepancy',
+      emittedAt: 6_000,
+    });
+    expect(normalizeAgentLifecycleFact(withReason)).toEqual(withReason);
+    const { reason: _reason, ...withoutReason } = withReason;
+    expect(normalizeAgentLifecycleFact(withoutReason)).toEqual(withoutReason);
+  });
+
+  it.each([
+    {
+      label: 'missing expectedUpdatedAt',
+      mutate: (raw: Record<string, unknown>) => {
+        const { expectedUpdatedAt: _expectedUpdatedAt, ...rest } = raw;
+        return rest;
+      },
+    },
+    {
+      label: 'missing revisionKey',
+      mutate: (raw: Record<string, unknown>) => {
+        const { revisionKey: _revisionKey, ...rest } = raw;
+        return rest;
+      },
+    },
+    {
+      label: 'missing emittedAt',
+      mutate: (raw: Record<string, unknown>) => {
+        const { emittedAt: _emittedAt, ...rest } = raw;
+        return rest;
+      },
+    },
+    {
+      label: 'unsupported expectedStatus',
+      mutate: (raw: Record<string, unknown>) => ({ ...raw, expectedStatus: 'in_progress' }),
+    },
+    {
+      label: 'unknown kind',
+      mutate: (raw: Record<string, unknown>) => ({ ...raw, kind: 'task_unknown' }),
+    },
+  ])('rejects a task_read payload with $label', ({ mutate }) => {
+    const raw = buildTaskReadLifecycleFact({
+      chatroomId: 'room',
+      role: 'builder',
+      taskId: 'task-1',
+      expectedStatus: 'acknowledged',
+      expectedUpdatedAt: 1_000,
+      reason: 'turn_progress',
+      emittedAt: 5_000,
+    });
+    expect(() => normalizeAgentLifecycleFact(mutate({ ...raw }))).toThrow();
   });
 
   it('accepts a legacy spawn with a top-level model and no configuration', () => {

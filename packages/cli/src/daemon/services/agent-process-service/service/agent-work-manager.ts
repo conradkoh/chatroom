@@ -313,7 +313,12 @@ export class AgentWorkManager {
       const activeTask = this.deps.agentTaskState.get(event);
       if (!activeTask) return;
       void this.deps.taskService
-        .handleAgentTurnProgress({ ...event, taskId: activeTask.taskId })
+        .handleAgentTurnProgress({
+          chatroomId: event.chatroomId,
+          role: event.role,
+          taskId: activeTask.taskId,
+          isFirstForTurn: event.isFirstForTurn,
+        })
         .catch((error: unknown) => {
           console.warn(
             `[AgentProcessManager] turn-progress handling failed for ${event.role}@${event.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
