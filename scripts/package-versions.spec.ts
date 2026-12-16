@@ -1,6 +1,7 @@
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'bun:test';
 
@@ -8,9 +9,12 @@ import {
   bumpMinorAndSyncAll,
   bumpMinorVersion,
   parseSemver,
+  readPackageJson,
   syncAllPackageVersions,
   WORKSPACE_PACKAGE_JSON_RELATIVE_PATHS,
 } from './package-versions';
+
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 function createPackages(rootVersion = '0.0.0'): string {
   const repoRoot = mkdtempSync(join(tmpdir(), 'pkg-versions-'));
@@ -54,5 +58,25 @@ describe('package-versions', () => {
     } finally {
       rmSync(repoRoot, { recursive: true, force: true });
     }
+  });
+});
+
+describe('tracked workspace manifests', () => {
+  it('share the root version', () => {
+    // A release that edits only some manifests fails here. Root is the version SSOT.
+    const rootVersion = readPackageJson(REPO_ROOT, 'package.json').version;
+    expect(rootVersion).toMatch(/^\d+\.\d+\.\d+$/);
+
+    const versionsByManifest = Object.fromEntries(
+      WORKSPACE_PACKAGE_JSON_RELATIVE_PATHS.map((rel) => [
+        rel,
+        readPackageJson(REPO_ROOT, rel).version,
+      ])
+    );
+    const expectedVersions = Object.fromEntries(
+      WORKSPACE_PACKAGE_JSON_RELATIVE_PATHS.map((rel) => [rel, rootVersion])
+    );
+
+    expect(versionsByManifest).toEqual(expectedVersions);
   });
 });
