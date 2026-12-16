@@ -26,7 +26,7 @@ describe('log queries', () => {
     const db = openLogDatabase(join(tmpdir(), `logs-${randomUUID()}.sqlite`));
     const now = Date.now();
     const history = buildHistoryQuery({
-      chatroomId: 'room-a',
+      scope: { kind: 'chatroom', chatroomId: 'room-a' },
       role: 'prime',
       fromTimestamp: now - 3_600_000,
       toTimestamp: now,
@@ -35,7 +35,7 @@ describe('log queries', () => {
     expect(plan(db, history)).toContain('idx_log_entries_chatroom_timestamp_id');
 
     const afterId = buildAfterIdQuery({
-      chatroomId: 'room-a',
+      scope: { kind: 'chatroom', chatroomId: 'room-a' },
       fromTimestamp: now - 3_600_000,
       toTimestamp: now,
       limit: 500,
@@ -55,7 +55,7 @@ describe('log queries', () => {
     const query = buildHistoryQuery({
       beforeId: 42,
       source: 'harness:opencode',
-      chatroomId: 'room-a',
+      scope: { kind: 'chatroom', chatroomId: 'room-a' },
       role: 'prime',
       harness: 'opencode',
       fromTimestamp: 100,
@@ -80,5 +80,21 @@ describe('log queries', () => {
       200,
       1000,
     ]);
+  });
+
+  it('filters daemon-scoped history to entries with no chatroomId metadata', () => {
+    const query = buildHistoryQuery({
+      source: 'daemon.startup',
+      scope: { kind: 'daemon' },
+      fromTimestamp: 100,
+      toTimestamp: 200,
+      limit: 500,
+    });
+    expect(query.sql).toBe(
+      'SELECT * FROM log_entries WHERE 1=1 AND source = ? ' +
+        "AND json_extract(metadata_json, '$.chatroomId') IS NULL " +
+        'AND timestamp >= ? AND timestamp <= ? ORDER BY id DESC LIMIT ?'
+    );
+    expect(query.params).toEqual(['daemon.startup', 100, 200, 500]);
   });
 });

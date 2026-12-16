@@ -11,6 +11,11 @@ import { initDaemon } from './init-daemon.js';
 import { resolvePersistenceDbPath } from './persistence-path.js';
 import { resolveLocalHandoffWake } from './resolve-local-handoff-wake.js';
 import { resolveLocalWebPort } from './resolve-local-web-port.js';
+import {
+  createDaemonStartupProgress,
+  type DaemonStartupPhase,
+  type DaemonStartupProgress,
+} from './startup-progress.js';
 import { startAllSubscribers } from './subscriber-registry.js';
 import { api, type Id } from '../../api.js';
 import { isDaemonRunning } from '../../commands/machine/pid.js';
@@ -42,10 +47,29 @@ function errorMessageOf(error: unknown): string {
 
 export interface StartDaemonOptions {
   /** External workspace host process and clock ports used by the host daemon. */
-  fleetOwnership?: Pick<FleetOwnershipOptions, 'homeDir' | 'start' | 'stop' | 'intervalMs'>;
+  fleetOwnership?: Pick<
+    FleetOwnershipOptions,
+    'homeDir' | 'start' | 'stop' | 'intervalMs' | 'stopInFlightTimeoutMs'
+  >;
+}
+
+/** Records the failing startup phase, then rethrows so the abort still reaches the caller. */
+async function recordStartupFailure<T>(
+  progress: DaemonStartupProgress,
+  phase: DaemonStartupPhase,
+  message: string,
+  run: () => T | Promise<T>
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    progress.record(phase, message, { level: 'error', error });
+    throw error;
+  }
 }
 
 export async function startDaemon(options: StartDaemonOptions = {}): Promise<void> {
+  const startedAt = Date.now();
   const homeDir = options.fleetOwnership?.homeDir;
   try {
     await cleanupLegacyEphemeralCredentials({
@@ -65,6 +89,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
   const logServer = createLogServer(resolveLogsDbPath(), {
     onWrite: (entry) => logStreamHub.publish(entry),
   });
+  const startupProgress = createDaemonStartupProgress({ startedAt, logSink: logServer });
   let init: Awaited<ReturnType<typeof initDaemon>>;
   try {
     init = await initDaemon({
@@ -73,15 +98,19 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
         const port = await localWebPortReady;
         return ingestChatroomEvent(event, port);
       },
+      startupProgress,
     });
   } catch (error) {
     logServer.close();
     throw error;
   }
+  startupProgress.bindMachineId(init.machineId);
   const aiGateway = createAIGateway({ machineId: init.machineId });
   try {
     await aiGateway.start();
+    startupProgress.record('ai-gateway', 'AI gateway started');
   } catch (error) {
+    startupProgress.record('ai-gateway', 'AI gateway did not start', { level: 'warn', error });
     console.warn(`[daemon] AI gateway did not start: ${errorMessageOf(error)}`);
   }
 
@@ -90,7 +119,6 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
   let subscribers: ReturnType<typeof startAllSubscribers> | undefined;
   let runtime: ReturnType<typeof createDaemonRuntime> | undefined;
   let fleet: ReturnType<typeof createFleetOwnership> | undefined;
-  let earlyStop: ((signal: NodeJS.Signals) => void) | undefined;
 
   try {
     const wsClient = await getConvexWsClient();
@@ -192,40 +220,54 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
         backendState,
       };
     };
-    localWeb = await startLocalWebServer(
-      { host: '127.0.0.1', port: localWebPort },
-      {
-        persistence,
-        streamHub: daemonDeps.streamHub,
-        logRepo: createLogRepository(logServer.db),
-        logStreamHub,
-        eventStreamHub,
-        backend: init.backend,
-        sessionId: init.sessionId,
-        debugState,
-        cliGateway,
-        aiGateway,
-      }
+    localWeb = await recordStartupFailure(
+      startupProgress,
+      'local-web',
+      'local web server failed to bind',
+      () =>
+        startLocalWebServer(
+          { host: '127.0.0.1', port: localWebPort },
+          {
+            persistence,
+            streamHub: daemonDeps.streamHub,
+            logRepo: createLogRepository(logServer.db),
+            logStreamHub,
+            eventStreamHub,
+            backend: init.backend,
+            sessionId: init.sessionId,
+            debugState,
+            cliGateway,
+            aiGateway,
+          }
+        )
     );
     resolveBoundPort(localWeb.port);
+    startupProgress.record('local-web', `local web server listening on port ${localWeb.port}`);
 
-    subscribers = startAllSubscribers({
-      wsClient,
-      sessionId: asConvexSessionId(init.sessionId),
-      machineId: init.machineId,
-      router: createDefaultEventRouterDeps(),
-      onAgentStopCommand: (claim) => {
-        if (!nativeDelivery)
-          throw new Error('native task delivery is not ready; retrying agent.stop command');
-        return executeClaimedChatroomStopCommand({
-          apm: init.agentProcessManager,
-          claim,
-          runSerializedForAgent: init.agentProcessManagerService.runSerializedForAgent,
-          nativeDelivery,
-          taskService: init.taskService,
-        });
-      },
-    });
+    subscribers = await recordStartupFailure(
+      startupProgress,
+      'subscribers',
+      'subscribers failed to start',
+      () =>
+        startAllSubscribers({
+          wsClient,
+          sessionId: asConvexSessionId(init.sessionId),
+          machineId: init.machineId,
+          router: createDefaultEventRouterDeps(),
+          onAgentStopCommand: (claim) => {
+            if (!nativeDelivery)
+              throw new Error('native task delivery is not ready; retrying agent.stop command');
+            return executeClaimedChatroomStopCommand({
+              apm: init.agentProcessManager,
+              claim,
+              runSerializedForAgent: init.agentProcessManagerService.runSerializedForAgent,
+              nativeDelivery,
+              taskService: init.taskService,
+            });
+          },
+        })
+    );
+    startupProgress.record('subscribers', 'subscribers started');
 
     console.log(`[daemon] Local web UI: http://127.0.0.1:${localWeb.port}/`);
 
@@ -251,6 +293,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       onNativeDeliveryReady: (manager) => {
         nativeDelivery = manager;
       },
+      startupProgress,
     });
 
     const fleetOwner = createFleetOwnership({
@@ -266,35 +309,21 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     });
     fleet = fleetOwner;
 
-    // The workspace host child takes up to 10 seconds to become ready, before the runtime
-    // installs its signal handlers. A stop in that window must still stop the
-    // child, so install one minimal handler first and remove it once the runtime
-    // takes over.
-    const earlyStopHandler = (signal: NodeJS.Signals): void => {
-      process.exitCode = signal === 'SIGINT' ? 130 : 143;
-      void fleetOwner.stop().finally(() => process.exit(process.exitCode ?? 0));
-    };
-    earlyStop = earlyStopHandler;
-    process.on('SIGINT', earlyStopHandler);
-    process.on('SIGTERM', earlyStopHandler);
-
-    // The workspace host is an auxiliary process. A defect in its supervisor must never
-    // stop the main daemon from serving this backend.
-    try {
-      await fleetOwner.start();
-    } catch (error) {
+    // The workspace host is an auxiliary process and its first start attempt
+    // can take up to 10 seconds. Do not await it here: command readiness must
+    // come first. A defect in its supervisor must never stop the main daemon
+    // from serving this backend.
+    // Why no early signal handler here: the runtime installs its SIGINT and
+    // SIGTERM handlers before its first awaited step, and `startFleetDaemon`
+    // spawns the child only after an awaited directory create. A signal that
+    // lands before those handlers finds no child to orphan.
+    void fleetOwner.start().catch((error) => {
       console.warn(
         `[daemon] The workspace host supervisor did not start: ${errorMessageOf(error)}`
       );
-    }
-    process.removeListener('SIGINT', earlyStopHandler);
-    process.removeListener('SIGTERM', earlyStopHandler);
+    });
     await runtime.run();
   } finally {
-    if (earlyStop) {
-      process.removeListener('SIGINT', earlyStop);
-      process.removeListener('SIGTERM', earlyStop);
-    }
     if (runtime) await runtime.shutdown();
     if (fleet) {
       try {

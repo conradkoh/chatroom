@@ -39,6 +39,7 @@ import { startFolderBrowse } from './folder-browse/start-folder-browse.js';
 import { forceKillAllCommands } from './handlers/command-runner.js';
 import { forceKillAllTrackedProcessGroupsEffect } from './handlers/orphan-tracker.js';
 import { getRepositoryLedgerService } from './repository-ledger-runtime.js';
+import type { DaemonStartupPhase, DaemonStartupProgress } from './startup-progress.js';
 import {
   registerWorkspaceGitInboundHandler,
   unregisterWorkspaceGitInboundHandler,
@@ -90,7 +91,25 @@ export type DaemonRuntimeDeps = {
     | AgentLifecycleOutboxService
   >;
   onNativeDeliveryReady?: (nativeDelivery: AgentWorkManager | null) => void;
+  /** Records timestamped startup phase entries; omitted in tests. */
+  startupProgress?: DaemonStartupProgress | undefined;
 };
+
+/** Records one startup step: its success message, or a warning with the error. */
+function recordStepOutcome(
+  progress: DaemonStartupProgress | undefined,
+  phase: DaemonStartupPhase,
+  messages: { done: string; failed: string },
+  error: unknown,
+  durationMs?: number
+): void {
+  if (progress === undefined) return;
+  if (error === undefined) {
+    progress.record(phase, messages.done, { durationMs });
+    return;
+  }
+  progress.record(phase, messages.failed, { level: 'warn', error, durationMs });
+}
 
 export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandle {
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -295,8 +314,17 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       }
     });
 
-    taskInboxHandle = yield* startTaskInboxEffect(deps.wsClient);
+    let taskInboxError: unknown;
+    taskInboxHandle = yield* startTaskInboxEffect(deps.wsClient, (error) => {
+      taskInboxError = error;
+    });
     deps.onNativeDeliveryReady?.(taskInboxHandle.nativeDelivery);
+    recordStepOutcome(
+      deps.startupProgress,
+      'task-inbox',
+      { done: 'task inbox started', failed: 'task inbox did not start' },
+      taskInboxError
+    );
 
     // Reap agents whose process died without onExit, so they stop counting as present.
     const agentProcessManager = yield* DaemonAgentProcessManagerService;
@@ -304,16 +332,24 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     livenessSweepOwner = agentProcessManager;
 
     workspaceServiceHandle = session.workspaceService;
+    let workspaceServiceError: unknown;
     yield* Effect.try({
       try: () => session.workspaceService.start(),
       catch: (error) => error,
     }).pipe(
       Effect.catch((error) => {
+        workspaceServiceError = error;
         console.warn(
           `[${formatTimestamp()}] ⚠️  Workspace service start failed: ${getErrorMessage(error)}`
         );
         return Effect.void;
       })
+    );
+    recordStepOutcome(
+      deps.startupProgress,
+      'workspace-service',
+      { done: 'workspace service started', failed: 'workspace service did not start' },
+      workspaceServiceError
     );
 
     // Fire-and-forget: the local ledger refresh must never delay startup or the heartbeat.
@@ -334,17 +370,32 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     });
 
     agentConfigRegistryHandle = session.agentConfigRegistry;
+    deps.startupProgress?.record('agent-config-start', 'agent config bootstrap started');
+    const agentConfigStartedAt = Date.now();
+    let agentConfigError: unknown;
     yield* Effect.tryPromise({
       try: () => session.agentConfigRegistry.start(deps.wsClient),
       catch: (error) => error,
     }).pipe(
       Effect.catch((error) => {
+        agentConfigError = error;
         console.warn(
           `[${formatTimestamp()}] ⚠️  Agent config inbox bootstrap failed: ${getErrorMessage(error)}`
         );
         return Effect.void;
       })
     );
+    recordStepOutcome(
+      deps.startupProgress,
+      'agent-config-end',
+      { done: 'agent config bootstrap complete', failed: 'agent config bootstrap failed' },
+      agentConfigError,
+      Date.now() - agentConfigStartedAt
+    );
+
+    // A stop signal can start shutdown while an awaited step above is in flight.
+    // Shutdown stops workers once, so do not install workers after that pass.
+    if (isShuttingDown) return;
 
     logObserverSubscriptionHandle = startLogObserverSubscription(
       { sessionId: session.sessionId, machineId: session.machineId },
@@ -369,10 +420,11 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       harnesses
     );
 
-    console.log(`\nListening for commands...`);
-    console.log(`Press Ctrl+C to stop\n`);
-
     const dedupTracker = createDedupTracker();
+
+    // Command readiness ends here: a stop that started during startup must not
+    // register a handler that claims commands nothing will run.
+    if (isShuttingDown) return;
 
     registerCommandInboundHandler(async (event) => {
       evictStaleDedupEntries(dedupTracker);
@@ -393,14 +445,22 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
         await drainActionableCommandRuns(session, commandRunContext);
       }
     });
+
+    console.log(`\nListening for commands...`);
+    console.log(`Press Ctrl+C to stop\n`);
+    deps.startupProgress?.recordCommandReady();
   });
 
   return {
     async run(): Promise<void> {
-      await Effect.runPromise(startRuntimeEffect.pipe(Effect.provide(deps.layers)));
-      await new Promise<void>((resolve) => {
+      // Assign the stop promise before the effect runs. A stop signal that lands
+      // while the effect is still awaiting then ends this run, instead of
+      // clearing the watchdog and leaving the caller blocked here.
+      const stopped = new Promise<void>((resolve) => {
         runResolve = resolve;
       });
+      await Effect.runPromise(startRuntimeEffect.pipe(Effect.provide(deps.layers)));
+      await stopped;
     },
     shutdown,
   };

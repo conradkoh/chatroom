@@ -22,7 +22,9 @@ export type DiagnosticOptions = {
   output?: string | undefined;
 };
 
-export type LogOptions = DiagnosticOptions & {
+export type LogOptions = Omit<DiagnosticOptions, 'chatroomId'> & {
+  /** Omitted selects daemon-scoped entries (no `chatroomId` metadata). */
+  chatroomId?: string | undefined;
   since?: string | undefined;
   from?: string | undefined;
   to?: string | undefined;
@@ -109,19 +111,31 @@ async function readAllLogs(options: LogOptions, fromTimestamp: number, toTimesta
   const db = openLogDatabase(dbPath);
   try {
     const repository = createLogRepository(db);
+    const readPage = (beforeId: number | undefined) =>
+      options.chatroomId
+        ? repository.queryHistory(
+            beforeId,
+            MAX_PAGE_SIZE,
+            options.source,
+            options.chatroomId,
+            options.role,
+            options.harness,
+            fromTimestamp,
+            toTimestamp
+          )
+        : repository.queryDaemonHistory({
+            beforeId,
+            limit: MAX_PAGE_SIZE,
+            source: options.source,
+            role: options.role,
+            harness: options.harness,
+            fromTimestamp,
+            toTimestamp,
+          });
     const entries = [];
     let beforeId: number | undefined;
     while (entries.length < MAX_LOG_ENTRIES) {
-      const page = repository.queryHistory(
-        beforeId,
-        MAX_PAGE_SIZE,
-        options.source,
-        options.chatroomId,
-        options.role,
-        options.harness,
-        fromTimestamp,
-        toTimestamp
-      );
+      const page = readPage(beforeId);
       if (page.length === 0) break;
       entries.unshift(...page);
       const oldestId = page[0]?.id;
@@ -143,6 +157,9 @@ async function readAllLogs(options: LogOptions, fromTimestamp: number, toTimesta
 
 // fallow-ignore-next-line complexity
 export async function logs(options: LogOptions): Promise<void> {
+  // An empty id is a shell mistake, not a request for daemon-scoped logs.
+  if (options.chatroomId !== undefined && options.chatroomId.trim() === '')
+    throw new Error('--chatroom-id must not be empty; omit it to select daemon-scoped logs');
   const now = Date.now();
   const fromTimestamp = options.from
     ? parseTimestamp(options.from, '--from')

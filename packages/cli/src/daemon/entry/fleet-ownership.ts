@@ -33,6 +33,15 @@ export const FLEET_SUPERVISION_MAX_INTERVAL_MS = 300_000;
 export const FLEET_STOP_EXIT_TIMEOUT_MS = 10_000;
 // fallow-ignore-next-line unused-export
 export const FLEET_STOP_KILL_TIMEOUT_MS = 3_000;
+/**
+ * Longest `stop()` waits for an in-flight start attempt before it stops the
+ * child anyway. An attempt that has not settled by then cannot win the race.
+ */
+// fallow-ignore-next-line unused-export
+export const FLEET_STOP_IN_FLIGHT_TIMEOUT_MS = 3_000;
+/** Total budget for one `stop()`: the in-flight wait, then the stop itself. */
+// fallow-ignore-next-line unused-export
+export const FLEET_STOP_BUDGET_MS = FLEET_STOP_EXIT_TIMEOUT_MS + FLEET_STOP_KILL_TIMEOUT_MS;
 
 export interface FleetOwnershipOptions {
   /** The backend URL of the main daemon. The workspace host child inherits it. */
@@ -46,6 +55,8 @@ export interface FleetOwnershipOptions {
   stop?: (options: FleetDaemonStopOptions) => Promise<StopFleetResult>;
   /** First supervision interval. Defaults to 30 seconds. */
   intervalMs?: number;
+  /** Longest `stop()` waits for an in-flight start attempt. Defaults to 3 seconds. */
+  stopInFlightTimeoutMs?: number;
   /**
    * True when another main daemon now owns this URL's PID lock. `stop()` then
    * leaves the workspace host child for that daemon. Defaults to "no successor".
@@ -101,6 +112,23 @@ function clearTimer(state: SupervisorState): void {
   state.timer = null;
 }
 
+/**
+ * Resolves when `promise` settles or after `ms`, whichever comes first. The
+ * timer is `unref()`ed, so this wait never keeps the process alive.
+ */
+async function settleWithin(promise: Promise<unknown>, ms: number): Promise<void> {
+  await Promise.race([
+    promise.then(
+      () => undefined,
+      () => undefined
+    ),
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      timer.unref?.();
+    }),
+  ]);
+}
+
 /** Run one attempt now or after the current delay. */
 function schedule(state: SupervisorState, runAttempt: () => void, delayMs: number): void {
   if (state.stopped) return;
@@ -143,8 +171,13 @@ async function stopOwnedFleet(
   if (state.stopped) return null;
   state.stopped = true;
   clearTimer(state);
-  // One attempt may be in flight. Let it settle so two starts cannot race.
-  if (state.inFlight !== null) await state.inFlight.catch(() => undefined);
+  const deadlineAt = Date.now() + FLEET_STOP_BUDGET_MS;
+  // One attempt may be in flight. Let it settle so two starts cannot race, but
+  // not past its slice of the budget: the child must still stop.
+  if (state.inFlight !== null) {
+    const inFlightMs = options.stopInFlightTimeoutMs ?? FLEET_STOP_IN_FLIGHT_TIMEOUT_MS;
+    await settleWithin(state.inFlight, inFlightMs);
+  }
   const hasNewOwner = options.hasNewOwner ?? ((): boolean => false);
   // The successor adopted the child and now supervises it. Stopping it here
   // would stop a workspace host this process no longer owns.
@@ -152,13 +185,16 @@ async function stopOwnedFleet(
     options.warn('A new main daemon owns this backend; leaving its workspace host daemon running.');
     return null;
   }
+  // The in-flight wait spent part of the budget. Reserve the kill slice, so
+  // the SIGKILL escalation still has time to run.
+  const gracefulMs = Math.max(0, deadlineAt - Date.now() - FLEET_STOP_KILL_TIMEOUT_MS);
   try {
     // The stop core re-checks this predicate before the shutdown request, before
     // each signal and before file cleanup, because a successor can appear in any
     // of those windows.
     return await ports.stop({
       ...scopeOf(options),
-      exitTimeoutMs: FLEET_STOP_EXIT_TIMEOUT_MS,
+      exitTimeoutMs: Math.min(FLEET_STOP_EXIT_TIMEOUT_MS, gracefulMs),
       killTimeoutMs: FLEET_STOP_KILL_TIMEOUT_MS,
       hasSuccessor: hasNewOwner,
     });

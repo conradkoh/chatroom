@@ -134,7 +134,7 @@ vi.mock('../../../daemon/entry/handlers/process/output-store.js', async (importO
 }));
 
 vi.mock('../../../infrastructure/log-server/index.js', () => ({
-  createLogServer: () => ({ db: {}, flush: vi.fn(), close: logClose }),
+  createLogServer: () => ({ db: {}, write: vi.fn(), flush: vi.fn(), close: logClose }),
   resolveLogsDbPath: () => '/tmp/daemon-start-routing.sqlite',
 }));
 vi.mock('../../../daemon/infrastructure/persistence/index.js', () => ({

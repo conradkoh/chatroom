@@ -9,6 +9,7 @@ import {
   appendChatroomEvent,
   listLogDimensions,
   queryAfterId,
+  queryDaemonHistory,
   queryEventStream,
   queryHistory,
 } from './log-store.js';
@@ -78,6 +79,36 @@ describe('log store', () => {
       roles: ['planner'],
       harnesses: ['codex'],
     });
+    db.close();
+  });
+
+  it('selects daemon-scoped rows by named filters and leaves chatroom rows out', () => {
+    const db = openLogDatabase(join(tmpdir(), `logs-${randomUUID()}.sqlite`));
+    appendBatch(db, [
+      {
+        timestamp: 1,
+        level: 'info',
+        source: 'daemon.startup',
+        message: 'startup',
+        metadata: { machineId: 'machine-1', phase: 'lock-cleanup' },
+      },
+      { timestamp: 2, level: 'info', source: 'daemon.misc', message: 'no metadata' },
+      {
+        timestamp: 3,
+        level: 'info',
+        source: 'harness:x',
+        message: 'room row',
+        metadata: { chatroomId: 'room-a', role: 'builder' },
+      },
+    ]);
+
+    expect(queryDaemonHistory(db).map((row) => row.message)).toEqual(['startup', 'no metadata']);
+    expect(
+      queryDaemonHistory(db, { source: 'daemon.startup', limit: 1 }).map((row) => row.message)
+    ).toEqual(['startup']);
+    expect(queryDaemonHistory(db, { beforeId: 2 }).map((row) => row.message)).toEqual(['startup']);
+    // A role filter cannot pull a chatroom-scoped row into the daemon view.
+    expect(queryDaemonHistory(db, { role: 'builder' })).toEqual([]);
     db.close();
   });
 

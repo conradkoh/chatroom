@@ -2,12 +2,14 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import {
   queryAfterId,
+  queryDaemonHistory,
   queryHistory,
   listDistinctSources,
   listLogDimensions,
   appendChatroomEvent,
   queryEventStream,
   type ChatroomEventRecord,
+  type DaemonHistoryQuery,
   type EventStreamEntry,
   type StoredLogEntry,
   type LogDimensions,
@@ -16,6 +18,8 @@ import type { EventStreamQuery } from '../../domain/entities/event-stream-query.
 import type { LogHistoryReader } from '../../domain/usecase/list-log-history.js';
 
 export type LogRepository = LogHistoryReader & {
+  /** Daemon-scoped history: entries that carry no `chatroomId` metadata. */
+  queryDaemonHistory(filter?: DaemonHistoryQuery): StoredLogEntry[];
   listDimensions(chatroomId: string, limit?: number): LogDimensions;
   writeChatroomEvent(event: ChatroomEventRecord): EventStreamEntry;
   queryEventStream(input: EventStreamQuery): EventStreamEntry[];
@@ -65,6 +69,9 @@ export function createLogRepository(db: DatabaseSync): LogRepository {
         fromTimestamp,
         toTimestamp
       );
+    },
+    queryDaemonHistory(filter: DaemonHistoryQuery = {}): StoredLogEntry[] {
+      return queryDaemonHistory(db, filter);
     },
     listSources(limit = 100): string[] {
       return listDistinctSources(db, limit);

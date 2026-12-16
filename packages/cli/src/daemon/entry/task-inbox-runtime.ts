@@ -16,7 +16,8 @@ import {
 import { createAgentTaskStateService } from '../services/service-interfaces.js';
 
 export const startTaskInboxEffect = (
-  wsClient: ConvexClient
+  wsClient: ConvexClient,
+  onError?: (error: unknown) => void
 ): Effect.Effect<
   { stop: () => Promise<void>; nativeDelivery: AgentWorkManager },
   never,
@@ -60,6 +61,7 @@ export const startTaskInboxEffect = (
     });
     yield* Effect.tryPromise(() => session.taskService.startTaskInbox(wsClient)).pipe(
       Effect.catch((error) => {
+        onError?.(error);
         console.warn('[TaskService] task inbox bootstrap failed:', error);
         return Effect.void;
       })

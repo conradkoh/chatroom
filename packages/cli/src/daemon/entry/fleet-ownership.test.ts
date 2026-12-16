@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createFleetOwnership } from './fleet-ownership.js';
+import {
+  createFleetOwnership,
+  FLEET_STOP_EXIT_TIMEOUT_MS,
+  FLEET_STOP_IN_FLIGHT_TIMEOUT_MS,
+  FLEET_STOP_KILL_TIMEOUT_MS,
+} from './fleet-ownership.js';
 import type { FleetStartResult } from '../../commands/ephemeral/daemon-start.js';
 
 const STARTED: FleetStartResult = {
@@ -137,6 +142,53 @@ describe('createFleetOwnership', () => {
     expect(await ownership.stop()).toBeNull();
     expect(stop).not.toHaveBeenCalled();
     expect(String(warn.mock.calls.at(-1)?.[0])).toContain('new main daemon');
+  });
+
+  it('gives the whole stop budget to the stop when no attempt is in flight', async () => {
+    const stop = vi.fn().mockResolvedValue({ wasRunning: true });
+    const ownership = createFleetOwnership({
+      convexUrl: STARTED.convexUrl,
+      warn: vi.fn(),
+      start: vi.fn().mockResolvedValue(STARTED),
+      stop,
+    });
+
+    await ownership.start();
+    await ownership.stop();
+
+    expect(stop).toHaveBeenCalledWith(
+      expect.objectContaining({
+        exitTimeoutMs: FLEET_STOP_EXIT_TIMEOUT_MS,
+        killTimeoutMs: FLEET_STOP_KILL_TIMEOUT_MS,
+      })
+    );
+  });
+
+  it('gives up on a start attempt that never settles and stops with the rest of the budget', async () => {
+    vi.useFakeTimers();
+    const stop = vi.fn().mockResolvedValue({ wasRunning: true });
+    const ownership = createFleetOwnership({
+      convexUrl: STARTED.convexUrl,
+      warn: vi.fn(),
+      start: vi.fn(() => new Promise<FleetStartResult>(() => undefined)),
+      stop,
+    });
+
+    void ownership.start();
+    const stopping = ownership.stop();
+
+    await vi.advanceTimersByTimeAsync(FLEET_STOP_IN_FLIGHT_TIMEOUT_MS - 1);
+    expect(stop).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await stopping).toEqual({ wasRunning: true });
+    expect(stop).toHaveBeenCalledWith(
+      expect.objectContaining({
+        // 13 s budget - 3 s wait for the stuck attempt - 3 s reserved for the SIGKILL.
+        exitTimeoutMs: 7_000,
+        killTimeoutMs: FLEET_STOP_KILL_TIMEOUT_MS,
+      })
+    );
   });
 
   it('warns instead of throwing when the stop fails', async () => {

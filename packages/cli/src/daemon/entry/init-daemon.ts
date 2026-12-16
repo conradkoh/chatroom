@@ -19,6 +19,8 @@ import { daemonSessionToLayers } from './daemon-layers.js';
 import { asConvexSessionId } from './daemon-types.js';
 import type { DaemonSessionInit, SessionId } from './daemon-types.js';
 import { formatTimestamp } from './daemon-utils.js';
+import { reapOrphanedProcessGroupsEffect } from './handlers/orphan-tracker.js';
+import { resolveTaskHandoffRepositoryPath } from './task-handoff-repository-path.js';
 import { api } from '../../api.js';
 import { DaemonEventBus } from './events/event-bus.js';
 import { registerEventListenersEffect } from './events/register-listeners.js';
@@ -27,9 +29,8 @@ import {
   reapOrphanCommandRunsEffect,
 } from './handlers/daemon-restart-cleanup.js';
 import { logStartupEffect } from './handlers/daemon-startup-log.js';
-import { reapOrphanedProcessGroupsEffect } from './handlers/orphan-tracker.js';
 import { cleanOrphanTempFiles } from './handlers/process/output-store.js';
-import { resolveTaskHandoffRepositoryPath } from './task-handoff-repository-path.js';
+import type { DaemonStartupProgress } from './startup-progress.js';
 import { formatIdentityRotationNotice } from '../../commands/machine/identity-change-notice.js';
 import { acquireLockWithRetry, releaseLock } from '../../commands/machine/pid.js';
 import { getSessionId, getOtherSessionUrls } from '../../infrastructure/auth/storage.js';
@@ -218,6 +219,10 @@ const waitForAuthenticationEffect = (_convexUrl: string): Effect.Effect<string, 
       }
     }
     return yield* Effect.sync(() => {
+      activeStartupProgress?.record('auth-machine', 'authentication timed out', {
+        level: 'error',
+        error: 'no session after 5 minutes',
+      });
       console.error(`\n❌ Authentication timeout (5 minutes). Exiting.`);
       releaseLock();
       process.exit(1);
@@ -285,6 +290,10 @@ const validateSessionEffect = (
 
     if (!revalidation.valid) {
       return yield* Effect.sync(() => {
+        activeStartupProgress?.record('auth-machine', 'session validation failed', {
+          level: 'error',
+          error: revalidation.reason,
+        });
         console.error(`❌ New session is also invalid: ${revalidation.reason}`);
         console.error(`\nRun: ${formatAuthLoginCommand(convexUrl)}`);
         releaseLock();
@@ -348,6 +357,7 @@ const attemptMachineRegister = (
 /** Print one real error, release the lock and exit 1. Never returns in production. */
 const failDaemonStartup = (label: string, error: unknown): Effect.Effect<never> =>
   Effect.gen(function* () {
+    activeStartupProgress?.record('auth-machine', label, { level: 'error', error });
     console.error(`❌ ${label}: ${getErrorMessage(error)}`);
     yield* Effect.sync(() => {
       releaseLock();
@@ -473,6 +483,7 @@ const connectOnceEffect = (
 
 let activeLogSink: AgentLogSink | undefined;
 let activeLogEvent: ((event: Record<string, unknown>) => Promise<void>) | undefined;
+let activeStartupProgress: DaemonStartupProgress | undefined;
 
 /** Logs a rejected outbox call. The outbox keeps its own retry policy, so this only reports. */
 function warnOnRejection(label: string, pending: Promise<unknown>): void {
@@ -666,6 +677,10 @@ const connectDaemonEffect = (
         return Effect.fail(error);
       }
       return Effect.sync(() => {
+        activeStartupProgress?.record('auth-machine', 'daemon online update failed', {
+          level: 'error',
+          error,
+        });
         console.error(`❌ Failed to update daemon status: ${getErrorMessage(error)}`);
         releaseLock();
         process.exit(1);
@@ -748,11 +763,16 @@ const connectWithRetryEffect = (
       return yield* connectOnceEffect(client, sessionId, convexUrl, rotationUsed);
     }).pipe(
       Effect.catch((error) =>
-        Effect.flatMap(Ref.get(attemptRef), (currentAttempt) =>
-          isNetworkError(error)
-            ? Effect.fail(new NetworkRetryError(error, currentAttempt))
-            : Effect.die(error)
-        )
+        Effect.flatMap(Ref.get(attemptRef), (currentAttempt) => {
+          if (isNetworkError(error))
+            return Effect.fail(new NetworkRetryError(error, currentAttempt));
+          activeStartupProgress?.record(
+            'auth-machine',
+            'authentication or machine registration failed',
+            { level: 'error', error }
+          );
+          return Effect.die(error);
+        })
       )
     );
 
@@ -796,11 +816,31 @@ const connectWithRetryEffect = (
  */
 export const initDaemonEffect: Effect.Effect<DaemonSessionInit, unknown, never> = Effect.gen(
   function* () {
+    // Best-effort: attach the local machine id before the first entry, so early
+    // progress is visible while authentication and registration run.
+    const localMachineId = yield* Effect.promise(async () => {
+      try {
+        return (await loadMachineConfig())?.machineId;
+      } catch {
+        return undefined;
+      }
+    });
+    if (localMachineId) activeStartupProgress?.bindMachineId(localMachineId);
+
     const lockAcquired = yield* Effect.tryPromise({
       try: () => acquireLockWithRetry(),
-      catch: (e) => e,
+      catch: (error) => {
+        activeStartupProgress?.record('lock-cleanup', 'startup lock acquire failed', {
+          level: 'error',
+          error,
+        });
+        return error;
+      },
     });
     if (!lockAcquired) {
+      activeStartupProgress?.record('lock-cleanup', 'startup lock is held by another process', {
+        level: 'error',
+      });
       return yield* Effect.sync(() => {
         process.exit(1);
       });
@@ -815,8 +855,15 @@ export const initDaemonEffect: Effect.Effect<DaemonSessionInit, unknown, never> 
 
     yield* Effect.tryPromise({
       try: () => cleanOrphanTempFiles(),
-      catch: (e) => e,
+      catch: (error) => {
+        activeStartupProgress?.record('lock-cleanup', 'startup cleanup failed', {
+          level: 'error',
+          error,
+        });
+        return error;
+      },
     });
+    activeStartupProgress?.record('lock-cleanup', 'startup lock acquired and cleanup complete');
 
     const convexUrl = getConvexUrl();
     console.log(`[${formatTimestamp()}] 🌐 Resolved Convex URL: ${convexUrl}`);
@@ -836,6 +883,11 @@ export const initDaemonEffect: Effect.Effect<DaemonSessionInit, unknown, never> 
 
     const { typedSessionId, config, machineId, agentServices, cachedModels } =
       yield* connectWithRetryEffect(client, sessionId, convexUrl);
+    activeStartupProgress?.bindMachineId(machineId);
+    activeStartupProgress?.record(
+      'auth-machine',
+      'authentication and machine registration complete'
+    );
 
     const init = assembleDaemonSessionInit({
       client,
@@ -862,9 +914,11 @@ export const initDaemonEffect: Effect.Effect<DaemonSessionInit, unknown, never> 
 export type InitDaemonOptions = {
   logSink?: AgentLogSink | undefined;
   logEvent?: ((event: Record<string, unknown>) => Promise<void>) | undefined;
+  startupProgress?: DaemonStartupProgress | undefined;
 };
 export async function initDaemon(options: InitDaemonOptions = {}): Promise<DaemonSessionInit> {
   activeLogSink = options.logSink;
   activeLogEvent = options.logEvent;
+  activeStartupProgress = options.startupProgress;
   return Effect.runPromise(initDaemonEffect);
 }

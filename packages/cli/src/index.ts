@@ -113,8 +113,10 @@ program
 
 program
   .command('logs')
-  .description('Show daemon logs for a chatroom (defaults to the last hour)')
-  .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
+  .description(
+    'Show daemon logs (defaults to the last hour; omit --chatroom-id for daemon-scoped logs)'
+  )
+  .option('--chatroom-id <id>', 'Chatroom identifier (omit for daemon-scoped logs)')
   .option('--since <duration>', 'Time window, e.g. 15m, 1h, or 2d', '1h')
   .option('--from <timestamp>', 'Start time as epoch milliseconds or ISO timestamp')
   .option('--to <timestamp>', 'End time as epoch milliseconds or ISO timestamp')
@@ -126,7 +128,7 @@ program
   .option('--output <path>', 'Write output to a file')
   .action(
     async (options: {
-      chatroomId: string;
+      chatroomId?: string;
       since: string;
       from?: string;
       to?: string;

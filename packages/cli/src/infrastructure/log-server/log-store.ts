@@ -135,6 +135,12 @@ export function queryEventStream(db: DatabaseSync, input: EventStreamQuery): Eve
 function selectEntries(db: DatabaseSync, query: SqlQuery): StoredLogEntry[] {
   return (db.prepare(query.sql).all(...query.params) as LogEntryRow[]).map(map);
 }
+/** The chatroom scope of a positional query: absent id means every chatroom. */
+const chatroomScope = (chatroomId?: string) =>
+  chatroomId === undefined || chatroomId === ''
+    ? undefined
+    : ({ kind: 'chatroom', chatroomId } as const);
+
 export function queryAfterId(
   db: DatabaseSync,
   afterId = 0,
@@ -150,7 +156,7 @@ export function queryAfterId(
     afterId,
     limit,
     source,
-    chatroomId,
+    scope: chatroomScope(chatroomId),
     role,
     harness,
     fromTimestamp,
@@ -173,12 +179,36 @@ export function queryHistory(
     beforeId,
     limit,
     source,
-    chatroomId,
+    scope: chatroomScope(chatroomId),
     role,
     harness,
     fromTimestamp,
     toTimestamp,
   });
+  return selectEntries(db, query).reverse();
+}
+
+/**
+ * Filters for daemon-scoped history. Named rather than positional: the
+ * chatroom-scoped `queryHistory` argument order has no `chatroomId` slot here,
+ * so a copied positional call would silently shift every filter by one.
+ */
+export type DaemonHistoryQuery = {
+  beforeId?: number | undefined;
+  limit?: number | undefined;
+  source?: string | undefined;
+  role?: string | undefined;
+  harness?: string | undefined;
+  fromTimestamp?: number | undefined;
+  toTimestamp?: number | undefined;
+};
+
+/** Daemon-scoped history: entries with no `chatroomId` metadata, newest last. */
+export function queryDaemonHistory(
+  db: DatabaseSync,
+  filter: DaemonHistoryQuery = {}
+): StoredLogEntry[] {
+  const query = buildHistoryQuery({ ...filter, scope: { kind: 'daemon' } });
   return selectEntries(db, query).reverse();
 }
 export function listLogDimensions(

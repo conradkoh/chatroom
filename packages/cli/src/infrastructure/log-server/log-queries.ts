@@ -1,8 +1,15 @@
 export type SqlQuery = { sql: string; params: (string | number)[] };
 
+/**
+ * Rows the query selects: one chatroom, or the daemon-scoped rows that carry no
+ * `chatroomId` metadata. One named union keeps "both scopes at once" out of the
+ * type, so a caller cannot pick a winner by accident. Omit `scope` for all rows.
+ */
+export type LogScope = { kind: 'chatroom'; chatroomId: string } | { kind: 'daemon' };
+
 export type LogFilter = {
   source?: string | undefined;
-  chatroomId?: string | undefined;
+  scope?: LogScope | undefined;
   role?: string | undefined;
   harness?: string | undefined;
   fromTimestamp?: number | undefined;
@@ -32,14 +39,20 @@ function harnessFilter(harness?: string): FilterPart {
     : { clause: '', params: [] };
 }
 
+function scopeFilter(scope?: LogScope): FilterPart {
+  if (scope === undefined) return { clause: '', params: [] };
+  if (scope.kind === 'chatroom')
+    return {
+      clause: "AND json_extract(metadata_json, '$.chatroomId') = ?",
+      params: [scope.chatroomId],
+    };
+  return { clause: "AND json_extract(metadata_json, '$.chatroomId') IS NULL", params: [] };
+}
+
 function identityFilter(input: LogFilter): FilterPart {
   const conditions: FilterPart[] = [];
   if (input.source) conditions.push({ clause: 'AND source = ?', params: [input.source] });
-  if (input.chatroomId)
-    conditions.push({
-      clause: "AND json_extract(metadata_json, '$.chatroomId') = ?",
-      params: [input.chatroomId],
-    });
+  conditions.push(scopeFilter(input.scope));
   if (input.role)
     conditions.push({
       clause: "AND json_extract(metadata_json, '$.role') = ?",

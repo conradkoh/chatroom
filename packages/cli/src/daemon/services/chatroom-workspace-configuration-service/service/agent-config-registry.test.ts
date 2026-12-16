@@ -93,7 +93,8 @@ describe('AgentConfigRegistry', () => {
     expect(registry.get('room-1', 'builder', '/repo/b')).toMatchObject({ model: 'model-b' });
     // Role-only reads resolve to the newest directory.
     expect(registry.get('room-1', 'builder')).toMatchObject({ model: 'model-b' });
-    expect(harness.processed).toEqual(['a', 'b']);
+    // Processed rows are already acknowledged; boot replay only rehydrates state.
+    expect(harness.processed).toEqual([]);
   });
 
   test('an older pending directory event cannot move the role-only pointer backwards', async () => {
@@ -123,6 +124,142 @@ describe('AgentConfigRegistry', () => {
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a2' });
     expect(registry.get('room-1', 'builder')).toMatchObject({ model: 'model-b' });
     expect(registry.get('room-1', 'builder', '/repo/b')).toMatchObject({ model: 'model-b' });
+  });
+
+  test('pending rows are applied, acknowledged once each, and expose syncing, ready, and absent', async () => {
+    const pendingRows = [
+      row({
+        _id: 'p1',
+        _creationTime: 100,
+        workingDir: '/repo/a',
+        model: 'model-a',
+        status: 'pending',
+      }),
+      row({
+        _id: 'p2',
+        _creationTime: 200,
+        workingDir: '/repo/b',
+        model: 'model-b',
+        status: 'pending',
+      }),
+    ];
+    const harness = createBackend({ latest: [], pending: pendingRows });
+    let releaseAcks!: () => void;
+    const ackGate = new Promise<void>((resolve) => {
+      releaseAcks = resolve;
+    });
+    let firstAckStarted!: () => void;
+    const acksStarted = new Promise<void>((resolve) => {
+      firstAckStarted = resolve;
+    });
+    const originalMutation = harness.backend.mutation.getMockImplementation();
+    harness.backend.mutation.mockImplementation(
+      async (fn: unknown, args: Record<string, unknown>) => {
+        const result = originalMutation?.(fn, args);
+        firstAckStarted();
+        await ackGate;
+        return result as Promise<{ processed: boolean }>;
+      }
+    );
+    const registry = createRegistry(harness.backend);
+
+    const startPromise = registry.start();
+    await acksStarted;
+
+    // Applied state is readable while pending acknowledgements are still in flight.
+    expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
+    expect(registry.get('room-1', 'builder', '/repo/b')).toMatchObject({ model: 'model-b' });
+    expect(registry.state?.('room-1', 'builder', '/repo/a')).toBe('syncing');
+    expect(registry.state?.('room-1', 'builder', '/unknown')).toBe('syncing');
+
+    releaseAcks();
+    await startPromise;
+
+    expect(harness.processed.sort()).toEqual(['p1', 'p2']);
+    expect(registry.state?.('room-1', 'builder', '/repo/a')).toBe('ready');
+    expect(registry.state?.('room-1', 'builder', '/repo/b')).toBe('ready');
+    expect(registry.state?.('room-1', 'builder', '/repo/missing')).toBe('absent');
+  });
+
+  test('a failed pending acknowledgement retries until the backend confirms', async () => {
+    vi.useFakeTimers();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const harness = createBackend({
+        latest: [],
+        pending: [
+          row({
+            _id: 'p1',
+            _creationTime: 100,
+            workingDir: '/repo/a',
+            model: 'model-a',
+            status: 'pending',
+          }),
+        ],
+      });
+      const originalMutation = harness.backend.mutation.getMockImplementation();
+      let failedOnce = false;
+      harness.backend.mutation.mockImplementation(
+        async (fn: unknown, args: Record<string, unknown>) => {
+          if (!failedOnce) {
+            failedOnce = true;
+            throw new Error('network blip');
+          }
+          return (await originalMutation?.(fn, args)) as { processed: boolean };
+        }
+      );
+      const registry = createRegistry(harness.backend);
+
+      const startPromise = registry.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
+      expect(registry.state?.('room-1', 'builder', '/repo/a')).toBe('syncing');
+      expect(harness.processed).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      await startPromise;
+
+      expect(harness.processed).toEqual(['p1']);
+      expect(registry.state?.('room-1', 'builder', '/repo/a')).toBe('ready');
+      expect(registry.state?.('room-1', 'builder', '/repo/missing')).toBe('absent');
+      expect(warnSpy).toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('acknowledges a large pending batch with bounded concurrency', async () => {
+    const pendingRows = Array.from({ length: 40 }, (_, index) =>
+      row({
+        _id: `p${index}`,
+        _creationTime: index + 1,
+        workingDir: `/repo/${index}`,
+        status: 'pending',
+      })
+    );
+    const harness = createBackend({ latest: [], pending: pendingRows });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const originalMutation = harness.backend.mutation.getMockImplementation();
+    harness.backend.mutation.mockImplementation(
+      async (fn: unknown, args: Record<string, unknown>) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        inFlight -= 1;
+        return (await originalMutation?.(fn, args)) as { processed: boolean };
+      }
+    );
+    const registry = createRegistry(harness.backend);
+
+    await registry.start();
+
+    expect(harness.processed).toHaveLength(pendingRows.length);
+    expect(new Set(harness.processed)).toEqual(new Set(pendingRows.map((r) => r._id)));
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(8);
+    expect(registry.state?.('room-1', 'builder', '/repo/0')).toBe('ready');
   });
 
   test('the live watch boot replay also keeps every directory', async () => {
