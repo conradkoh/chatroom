@@ -7,7 +7,7 @@
  * that Phase 1 accepts the legacy shapes.
  */
 
-import { beforeAll, describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 
 import { t } from '../test.setup';
 import { api, internal } from './_generated/api';
@@ -114,15 +114,40 @@ describe('migration: purgeEphemeralFleetMachines', () => {
         lastTransitionAt: 1,
       })
     );
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_machineProjectRoots', {
+        machineId: 'retired-fleet-machine',
+        userId: ownerId,
+        path: '/Users/proof/project',
+        addedAt: 1,
+      })
+    );
 
-    await t.mutation(internal.migrations.purgeEphemeralFleetMachines, {
-      cursor: null,
-      batchSize: 100,
-      reset: true,
-    });
-    await t.finishAllScheduledFunctions(() => undefined);
+    vi.useFakeTimers();
+    try {
+      await t.mutation(internal.migrations.purgeEphemeralFleetMachines, {
+        cursor: null,
+        batchSize: 100,
+        reset: true,
+      });
 
-    expect(await t.run((ctx) => ctx.db.get('chatroom_machines', ephemeralId))).toBeNull();
+      // The migration transaction removes authority and schedules the batch
+      // purge; the machine-scoped project root leaves in the scheduled work.
+      expect(await t.run((ctx) => ctx.db.get('chatroom_machines', ephemeralId))).toBeNull();
+      expect(
+        await t.run((ctx) =>
+          ctx.db
+            .query('chatroom_machineProjectRoots')
+            .withIndex('by_machineId', (q) => q.eq('machineId', 'retired-fleet-machine'))
+            .first()
+        )
+      ).not.toBeNull();
+
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    } finally {
+      vi.useRealTimers();
+    }
+
     expect(await t.run((ctx) => ctx.db.get('chatroom_machines', registeredId))).not.toBeNull();
     expect(
       await t.run((ctx) =>
@@ -136,6 +161,14 @@ describe('migration: purgeEphemeralFleetMachines', () => {
       await t.run((ctx) =>
         ctx.db
           .query('chatroom_machineStatus')
+          .withIndex('by_machineId', (q) => q.eq('machineId', 'retired-fleet-machine'))
+          .first()
+      )
+    ).toBeNull();
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query('chatroom_machineProjectRoots')
           .withIndex('by_machineId', (q) => q.eq('machineId', 'retired-fleet-machine'))
           .first()
       )

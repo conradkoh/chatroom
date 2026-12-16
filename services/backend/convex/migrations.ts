@@ -26,7 +26,6 @@ import { getTeamStructure } from '../src/domain/entities/team-presets';
 import { isActiveWorkspace } from '../src/domain/entities/workspace';
 import { syncDocumentHeader } from '../src/domain/usecase/document/document-header';
 import { startMachineDeletion } from '../src/domain/usecase/machine/delete-machine';
-import { MACHINE_PURGE_BUDGET } from '../src/domain/usecase/machine/machine-scoped-tables';
 import {
   upsertMessageReadModel,
   ensureMessageReadModelState,
@@ -1191,18 +1190,23 @@ export const purgeEphemeralMachineCredentials = migrations.define({
  * Delete every retired ephemeral machine row and its machine-scoped data.
  *
  * Uses the shared tombstone-first deletion path so projections, model rows and
- * machine-scoped tables are purged in budgeted batches. A registered machine is
- * left untouched. Idempotent: a row already gone is skipped by the scan.
+ * machine-scoped tables are purged in budgeted batches. The inline purge budget
+ * is zero and the batch is small, so one migration transaction cannot exhaust
+ * the Convex document budget while processing several machines; the scheduler
+ * drains each tombstone through `machineDeletion.purgeBatch`. A registered
+ * machine is left untouched. Idempotent: a row already gone is skipped by the
+ * scan.
  */
 export const purgeEphemeralFleetMachines = migrations.define({
   table: 'chatroom_machines',
+  batchSize: 25,
   migrateOne: async (ctx, machine) => {
     if (machine.type !== 'ephemeral') return;
     await startMachineDeletion(ctx, {
       machineId: machine.machineId,
       userId: machine.userId,
       initiatedBy: 'system',
-      inlineBudget: MACHINE_PURGE_BUDGET,
+      inlineBudget: 0,
       requireOffline: false,
     });
   },
