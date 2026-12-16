@@ -15,7 +15,20 @@ import {
 import { createPendingTaskReconciliationWatcher } from './watchers/pending-task-reconciliation-watcher.js';
 import { createTaskInboxAcknowledgementRetryWatcher } from './watchers/task-inbox-acknowledgement-retry-watcher.js';
 import { createTaskInboxDeliveryRetryWatcher } from './watchers/task-inbox-delivery-retry-watcher.js';
+import {
+  createTaskReadDiscrepancyWatcher,
+  decideTaskReadDiscrepancy,
+  TASK_READ_DISCREPANCY_THRESHOLD_MS,
+  TASK_WORK_EVIDENCE_FRESHNESS_MS,
+  type BackendTaskStatusView,
+  type TaskWorkEvidence,
+} from './watchers/task-read-discrepancy-watcher.js';
 import { api } from '../../../../api.js';
+import type {
+  AgentLifecycleFact,
+  TaskReadReason,
+} from '../../../domain/entities/agent-lifecycle-fact.js';
+import { buildTaskReadLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { TaskAssigneeType, AssignedTask } from '../../../domain/entities/assigned-task.js';
 import {
   computeBackoffDelay,
@@ -186,19 +199,24 @@ export interface TaskService extends TaskDeliveryOperations {
   }): Promise<{ released: number; skipped: number }>;
   /**
    * Notifies the task service that a delivered task's agent turn is producing
-   * output (agent process service reports first turn progress). The task
-   * service decides what that means: apply the read intent (pending/
-   * acknowledged → in_progress, idempotent) and mark the open delivery
-   * receipt started, so the backend never infers state from raw signals.
-   * Turn progress also proves the agent accepted the task, so the handler
-   * clears a stale transport delivery failure (best-effort, after the receipt
-   * mark). An unconditional clear leaves a `delivery_retrying` warning in place.
+   * output (agent process service reports first and throttled ongoing turn
+   * progress). The task service records work evidence and enqueues a durable
+   * read intent through the lifecycle outbox; the backend never infers state
+   * from raw signals. First progress also marks the open delivery receipt
+   * started and clears a stale transport delivery failure (best-effort, after
+   * the receipt mark). An unconditional clear leaves a `delivery_retrying`
+   * warning in place.
    */
   handleAgentTurnProgress(args: {
     chatroomId: string;
     role: string;
     taskId: string;
+    isFirstForTurn?: boolean | undefined;
   }): Promise<void>;
+}
+
+export interface TaskLifecycleOutboxPort {
+  enqueue(fact: AgentLifecycleFact): Promise<unknown>;
 }
 
 export interface TaskServiceCompositionDependencies extends NativeDeliverySessionHandles {
@@ -209,6 +227,10 @@ export interface TaskServiceCompositionDependencies extends NativeDeliverySessio
   handoffRepository: TaskHandoffRepository;
   /** Shared in-memory delivery snapshots staged by the CLI gateway. */
   snapshots?: TaskDeliverySnapshotStore | undefined;
+  /** Durable lifecycle outbox that carries daemon task read intents. */
+  lifecycleOutbox: TaskLifecycleOutboxPort;
+  /** Clock override for tests. */
+  now?: (() => number) | undefined;
 }
 
 export function createTaskService(deps: TaskServiceCompositionDependencies): TaskService {
@@ -273,6 +295,136 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const pendingTurnFailureReleases = new Set<string>();
   const redeliveryKey = (chatroomId: string, role: string, taskId: string): string =>
     `${chatroomId}:${role.toLowerCase()}:${taskId}`;
+  const now = deps.now ?? (() => Date.now());
+  const backendTaskStatuses = new Map<string, BackendTaskStatusView>();
+  const workEvidence = new Map<string, TaskWorkEvidence>();
+  const taskReadIntentTokens = new Map<string, string>();
+
+  const clearWorkEvidenceAndToken = (key: string): void => {
+    workEvidence.delete(key);
+    taskReadIntentTokens.delete(key);
+  };
+
+  const clearTaskProgressTracking = (args: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+  }): void => {
+    const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
+    backendTaskStatuses.delete(key);
+    clearWorkEvidenceAndToken(key);
+  };
+
+  const pruneTaskReadTokenIfRevisionChanged = (
+    key: string,
+    status: 'pending' | 'acknowledged',
+    updatedAt: number
+  ): void => {
+    const currentToken = taskReadIntentTokens.get(key);
+    if (currentToken !== undefined && currentToken !== `${status}:${updatedAt}`) {
+      taskReadIntentTokens.delete(key);
+    }
+  };
+
+  const setBackendTaskStatus = (key: string, status: string, updatedAt: number): void => {
+    if (status === 'pending' || status === 'acknowledged' || status === 'in_progress') {
+      backendTaskStatuses.set(key, { status, updatedAt });
+      return;
+    }
+    backendTaskStatuses.delete(key);
+  };
+
+  const recordWorkEvidence = (args: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    at: number;
+  }): void => {
+    const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
+    const current = workEvidence.get(key);
+    if (!current || args.at - current.lastEvidenceAt > TASK_WORK_EVIDENCE_FRESHNESS_MS) {
+      workEvidence.set(key, {
+        chatroomId: args.chatroomId,
+        role: args.role,
+        taskId: args.taskId,
+        firstEvidenceAt: args.at,
+        lastEvidenceAt: args.at,
+      });
+      return;
+    }
+    workEvidence.set(key, {
+      ...current,
+      lastEvidenceAt: Math.max(current.lastEvidenceAt, args.at),
+    });
+  };
+
+  const requestTaskReadIntent = async (args: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    reason: TaskReadReason;
+  }): Promise<boolean> => {
+    const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
+    const backendStatus = backendTaskStatuses.get(key);
+    if (!backendStatus) return false;
+    if (backendStatus.status !== 'pending' && backendStatus.status !== 'acknowledged') {
+      return false;
+    }
+    const token = `${backendStatus.status}:${backendStatus.updatedAt}`;
+    if (taskReadIntentTokens.get(key) === token) return false;
+    taskReadIntentTokens.set(key, token);
+    const fact = buildTaskReadLifecycleFact({
+      chatroomId: args.chatroomId,
+      role: args.role,
+      taskId: args.taskId,
+      expectedStatus: backendStatus.status,
+      expectedUpdatedAt: backendStatus.updatedAt,
+      reason: args.reason,
+      emittedAt: now(),
+    });
+    try {
+      await deps.lifecycleOutbox.enqueue(fact);
+      console.log(
+        `[TaskService] task-read intent enqueued chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} expectedStatus=${backendStatus.status} expectedUpdatedAt=${backendStatus.updatedAt} reason=${args.reason}`
+      );
+      return true;
+    } catch (error) {
+      if (taskReadIntentTokens.get(key) === token) taskReadIntentTokens.delete(key);
+      console.warn(
+        `[TaskService] task-read intent enqueue failed chatroom=${args.chatroomId} role=${args.role} task=${args.taskId}: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return false;
+    }
+  };
+
+  const evaluateTaskReadDiscrepancies = async (): Promise<void> => {
+    const currentNow = now();
+    for (const [key, evidence] of [...workEvidence.entries()]) {
+      try {
+        const decision = decideTaskReadDiscrepancy({
+          now: currentNow,
+          evidence,
+          backendStatus: backendTaskStatuses.get(key),
+          requestedToken: taskReadIntentTokens.get(key),
+          thresholdMs: TASK_READ_DISCREPANCY_THRESHOLD_MS,
+        });
+        if (decision.action === 'drop-evidence') {
+          workEvidence.delete(key);
+        } else if (decision.action === 'enqueue') {
+          await requestTaskReadIntent({
+            chatroomId: evidence.chatroomId,
+            role: evidence.role,
+            taskId: evidence.taskId,
+            reason: 'discrepancy',
+          });
+        }
+      } catch (error) {
+        console.warn(
+          `[TaskService] task-read discrepancy failed chatroom=${evidence.chatroomId} role=${evidence.role} task=${evidence.taskId}: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+    }
+  };
 
   /** Writes (or re-writes) the backend exhaustion record. Best effort; the in-memory key is authoritative. */
   const recordExhaustedOnBackend = async (args: {
@@ -475,6 +627,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     taskInboxState.remove(chatroomId, role, taskId, Date.now());
     pendingTaskReconciliationWatcher.clear(chatroomId, role, taskId);
     clearRedeliveryTrackingForTask(chatroomId, role, taskId);
+    clearTaskProgressTracking({ chatroomId, role, taskId });
     snapshots.evict({ chatroomId, role, taskId });
   };
 
@@ -494,6 +647,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       result.status,
       result.updatedAt
     );
+    const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
+    setBackendTaskStatus(key, result.status, result.updatedAt);
+    clearWorkEvidenceAndToken(key);
     const currentTask = taskInboxState.getForRole(args.chatroomId, args.role, args.taskId);
     if (currentTask?.status === 'pending') {
       pendingTaskReconciliationWatcher.watch(currentTask);
@@ -567,9 +723,36 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     await notifyForDelivery(notification);
   };
 
+  const applyBackendTaskStatusFromInboxEvent = (event: WorkspaceTaskInboxEvent): void => {
+    const key = redeliveryKey(event.chatroomId, event.role, event.taskId);
+    const status = event.task.status;
+    if (event.eventType === WorkspaceTaskInboxEventType.TaskDeleted || status === 'completed') {
+      backendTaskStatuses.delete(key);
+      clearWorkEvidenceAndToken(key);
+      return;
+    }
+    if (status === 'pending' || status === 'acknowledged') {
+      backendTaskStatuses.set(key, { status, updatedAt: event.task.updatedAt });
+      if (event.eventType === WorkspaceTaskInboxEventType.TaskAssigned) {
+        clearWorkEvidenceAndToken(key);
+      } else {
+        pruneTaskReadTokenIfRevisionChanged(key, status, event.task.updatedAt);
+      }
+      return;
+    }
+    if (status === 'in_progress') {
+      backendTaskStatuses.set(key, { status, updatedAt: event.task.updatedAt });
+      clearWorkEvidenceAndToken(key);
+      return;
+    }
+    backendTaskStatuses.delete(key);
+    clearWorkEvidenceAndToken(key);
+  };
+
   const applyInboxEvent = (
     event: WorkspaceTaskInboxEvent
   ): TaskStateApplicationResult | 'handled' => {
+    applyBackendTaskStatusFromInboxEvent(event);
     // A staged snapshot may only be served while it matches the authoritative
     // inbox revision; a status or updatedAt change proves it stale.
     const stagedSnapshot = snapshots.peek({
@@ -733,6 +916,35 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   });
 
   const reconcileTaskStatuses = (tasks: readonly AssignedTask[]): void => {
+    const snapshotKeys = new Set<string>();
+    for (const task of tasks) {
+      snapshotKeys.add(redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId));
+    }
+    const trackedKeys = new Set([
+      ...backendTaskStatuses.keys(),
+      ...workEvidence.keys(),
+      ...taskReadIntentTokens.keys(),
+    ]);
+    for (const key of trackedKeys) {
+      if (!snapshotKeys.has(key)) {
+        backendTaskStatuses.delete(key);
+        clearWorkEvidenceAndToken(key);
+      }
+    }
+    for (const task of tasks) {
+      const key = redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId);
+      const status = task.status;
+      if (status === 'pending' || status === 'acknowledged') {
+        backendTaskStatuses.set(key, { status, updatedAt: task.updatedAt });
+        pruneTaskReadTokenIfRevisionChanged(key, status, task.updatedAt);
+      } else if (status === 'in_progress') {
+        backendTaskStatuses.set(key, { status, updatedAt: task.updatedAt });
+        clearWorkEvidenceAndToken(key);
+      } else {
+        backendTaskStatuses.delete(key);
+        clearWorkEvidenceAndToken(key);
+      }
+    }
     taskInboxState.reconcileStatuses(tasks);
     void runBootstrapRecovery();
     for (const task of tasks) {
@@ -747,6 +959,11 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const pendingTaskReconciliationWatcher = createPendingTaskReconciliationWatcher({
     taskState: taskInboxState,
     notify,
+    isStopped: () => inboxStopped,
+  });
+
+  const taskReadDiscrepancyWatcher = createTaskReadDiscrepancyWatcher({
+    evaluate: evaluateTaskReadDiscrepancies,
     isStopped: () => inboxStopped,
   });
 
@@ -772,6 +989,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const service: TaskService = {
     startTaskInbox: async (wsClient) => {
       inboxStopped = false;
+      taskReadDiscrepancyWatcher.start();
       try {
         const statusTasks = await gateway.listActiveTaskStatuses({
           sessionId: deps.sessionId,
@@ -828,6 +1046,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       deliveryRetryWatcher.stop();
       acknowledgementRetryWatcher.stop();
       pendingTaskReconciliationWatcher.stop();
+      taskReadDiscrepancyWatcher.stop();
+      backendTaskStatuses.clear();
+      workEvidence.clear();
+      taskReadIntentTokens.clear();
       taskChains.clear();
       handoffRepository.close();
     },
@@ -871,17 +1093,18 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           .listForRole(chatroomId, role)
           .filter((task) => task.status === 'acknowledged' || task.status === 'in_progress')
           .map((task) => task.taskId);
+      const handedOffAt = now();
       await handoffRepository.record({
         chatroomId,
         role,
         taskIds,
         ...(nextTask?.taskId ? { nextTaskId: nextTask.taskId } : {}),
         targetRole,
-        handedOffAt: Date.now(),
+        handedOffAt,
       });
-      const now = Date.now();
       for (const taskId of taskIds) {
-        taskInboxState.remove(chatroomId, role, taskId, now);
+        taskInboxState.remove(chatroomId, role, taskId, handedOffAt);
+        clearTaskProgressTracking({ chatroomId, role, taskId });
         snapshots.evict({ chatroomId, role, taskId });
       }
       if (nextTask) taskInboxState.upsert([nextTask]);
@@ -1003,26 +1226,19 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         taskId,
         ...(expectedRevision !== undefined ? { expectedRevision } : {}),
       }),
-    handleAgentTurnProgress: async ({ chatroomId, role, taskId }) => {
-      const task = taskInboxState.getForRole(chatroomId, role, taskId);
-      if (!task) return;
-      if (task.status !== 'acknowledged' && task.status !== 'in_progress') return;
+    handleAgentTurnProgress: async ({ chatroomId, role, taskId, isFirstForTurn = true }) => {
+      const at = now();
+      recordWorkEvidence({ chatroomId, role, taskId, at });
+      if (!isFirstForTurn) return;
 
-      if (task.status === 'acknowledged') {
-        try {
-          await gateway.readTask({ sessionId: deps.sessionId, chatroomId, role, taskId });
-          taskInboxState.markStatus(chatroomId, role, taskId, 'in_progress', Date.now());
-        } catch (error) {
-          console.warn(
-            `[TaskService] turn-progress read failed chatroom=${chatroomId} role=${role} task=${taskId}: ${error instanceof Error ? error.message : String(error)}`
-          );
-          return;
-        }
-      }
+      await requestTaskReadIntent({
+        chatroomId,
+        role,
+        taskId,
+        reason: 'turn_progress',
+      });
 
-      // The receipt may still be open (e.g. readTask succeeded but the receipt
-      // mark failed on an earlier progress signal) — markStarted is a no-op
-      // when nothing is open.
+      // The receipt may still be open — markStarted is a no-op when nothing is open.
       try {
         await gateway.markReceiptStarted({ sessionId: deps.sessionId, chatroomId, role, taskId });
       } catch (error) {

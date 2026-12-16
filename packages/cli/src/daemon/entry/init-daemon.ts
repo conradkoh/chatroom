@@ -607,6 +607,9 @@ function assembleDaemonSessionInit(args: {
     handoffRepository: createTaskHandoffRepository(resolveTaskHandoffRepositoryPath(machineId)),
     snapshots,
     logEvent: activeLogEvent ?? (async () => undefined),
+    lifecycleOutbox: {
+      enqueue: (fact) => enqueueAgentLifecycleFact(agentLifecycleOutbox, machineId, fact),
+    },
   });
   const { workspaceService, workspaceStateOutbox } = createWorkspaceSync({
     wsClient,

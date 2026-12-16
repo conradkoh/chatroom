@@ -119,8 +119,6 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
         // Passive capture (prd R7).
       }
     },
-    readTask: async (args) =>
-      (await backend.mutation(api.tasks.readTask, args)) as { status: 'in_progress' },
     markReceiptStarted: async (args) =>
       (await backend.mutation(api.taskDeliveryReceipts.markStarted, args)) as { marked: boolean },
     joinWaitingParticipant: async (args) => {
