@@ -317,23 +317,20 @@ for (const viewport of VIEWPORTS) {
           parentChatroomId,
         });
         expect(afterRetry.map((child) => child.chatroomId)).toEqual([childId]);
-
-        // Closing during setup states that the run continues automatically.
-        await page.getByLabel('Close').click();
-        await expect(page.getByText('Close while setup continues?')).toBeVisible();
-        await expect(
-          page.getByText(
-            'Setup continues on the host. When it finishes, the agents start and receive this item automatically.'
-          )
-        ).toBeVisible();
-        await page.getByRole('button', { name: 'Keep waiting' }).click();
-        await expect(page.getByText('Close while setup continues?')).toHaveCount(0);
       }
 
-      // Finish the setup. The backend sends the item; the user does nothing.
-      await finishSetup(client, sessionId, eligibility.targetHostId as string, childId);
+      // Closing during setup is immediate: one click closes the dialog with no warning.
+      await page.getByLabel('Close').click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Setting up a new chatroom' })).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`[?&]id=${parentChatroomId}`));
 
-      await expect(page).toHaveURL(new RegExp(`id=${childId}`));
+      // Finish the setup on the host. The child still runs the item.
+      await finishSetup(client, sessionId, eligibility.targetHostId as string, childId);
+      await expect(page).toHaveURL(new RegExp(`[?&]id=${parentChatroomId}`));
+
+      await page.goto(`/app/chatroom?id=${childId}`);
       await dismissSetupChecklistIfShown(page);
       await expect(page.getByTestId('timeline-user-message')).toHaveCount(1);
       await expect(page.getByTestId('timeline-user-message')).toContainText(
