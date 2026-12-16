@@ -5,6 +5,7 @@ import { EphemeralChildRow } from './EphemeralChildRow';
 import type { EphemeralChild } from './types';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
+import { contextMenuPositionerStyle, domRect } from '@/test-utils';
 
 const {
   mockRetrySetup,
@@ -130,25 +131,12 @@ function openContextMenu() {
   fireEvent.contextMenu(screen.getByText('Alpha copy'));
 }
 
-function rect(left: number, top: number, width: number, height: number): DOMRect {
-  return {
-    left,
-    top,
-    width,
-    height,
-    right: left + width,
-    bottom: top + height,
-    x: left,
-    y: top,
-    toJSON: () => ({}),
-  } as DOMRect;
-}
-
-/** The Base UI positioner holds the anchor CSS variables that the popup reads. */
-function menuPositionerStyle() {
-  const popup = document.querySelector('[data-slot="context-menu-content"]');
-  if (!popup?.parentElement) throw new Error('The row menu is closed.');
-  return popup.parentElement.getAttribute('style') ?? '';
+/**
+ * Give the row root a 200x28 rect and leave every other element at its jsdom zero
+ * rect. A `--anchor-width: 200px` reading then proves the menu anchors to the row root.
+ */
+function stubRowRect() {
+  vi.spyOn(row(), 'getBoundingClientRect').mockReturnValue(domRect(16, 320, 200, 28));
 }
 
 describe('EphemeralChildRow', () => {
@@ -801,30 +789,26 @@ describe('EphemeralChildRow', () => {
       (region: HTMLElement) => fireEvent.keyDown(region, { key: 'ContextMenu' }),
     ],
   ])('anchors the row menu to the row when %s opens it', async (_gesture, openRowMenu) => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-      rect(16, 320, 200, 28)
-    );
     renderRow({ phase: 'starting', credentialWarning: 'gh-missing' });
+    stubRowRect();
 
     openRowMenu(screen.getByRole('button', { name: 'Alpha copy, Starting' }));
 
     await waitFor(() => {
-      const style = menuPositionerStyle();
+      const style = contextMenuPositionerStyle();
       expect(style).toContain('--anchor-width: 200px');
       expect(style).toContain('--anchor-height: 28px');
     });
   });
 
   it('anchors the row menu at the pointer on a right click', async () => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-      rect(16, 320, 200, 28)
-    );
     renderRow({ phase: 'starting', credentialWarning: 'gh-missing' });
+    stubRowRect();
 
     fireEvent.contextMenu(screen.getByText('Alpha copy'), { clientX: 40, clientY: 340 });
 
     await waitFor(() => {
-      const style = menuPositionerStyle();
+      const style = contextMenuPositionerStyle();
       expect(style).toContain('--anchor-width: 0px');
       expect(style).toContain('--anchor-height: 0px');
       expect(style).toContain('--transform-origin: 1px 334px');
@@ -832,19 +816,17 @@ describe('EphemeralChildRow', () => {
   });
 
   it('returns to the pointer anchor after a row-opened menu closes', async () => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-      rect(16, 320, 200, 28)
-    );
     renderRow({ phase: 'starting', credentialWarning: 'gh-missing' });
+    stubRowRect();
 
     fireEvent.click(screen.getByRole('button', { name: 'Alpha copy, Starting' }));
-    await waitFor(() => expect(menuPositionerStyle()).toContain('--anchor-width: 200px'));
+    await waitFor(() => expect(contextMenuPositionerStyle()).toContain('--anchor-width: 200px'));
 
     fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Archive Chat' }), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
 
     fireEvent.contextMenu(screen.getByText('Alpha copy'), { clientX: 40, clientY: 340 });
-    await waitFor(() => expect(menuPositionerStyle()).toContain('--anchor-width: 0px'));
+    await waitFor(() => expect(contextMenuPositionerStyle()).toContain('--anchor-width: 0px'));
   });
 
   it('gives deleting and delete-failed rows no tab stop and no aria-haspopup', () => {

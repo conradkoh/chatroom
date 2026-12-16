@@ -8,25 +8,7 @@ import {
   ContextMenuTrigger,
 } from './context-menu';
 
-function rect(left: number, top: number, width: number, height: number): DOMRect {
-  return {
-    left,
-    top,
-    width,
-    height,
-    right: left + width,
-    bottom: top + height,
-    x: left,
-    y: top,
-    toJSON: () => ({}),
-  } as DOMRect;
-}
-
-function menuPositionerStyle() {
-  const popup = document.querySelector('[data-slot="context-menu-content"]');
-  if (!popup?.parentElement) throw new Error('The context menu is closed.');
-  return popup.parentElement.getAttribute('style') ?? '';
-}
+import { contextMenuPositionerStyle, domRect } from '@/test-utils';
 
 describe('ContextMenu', () => {
   afterEach(() => {
@@ -53,10 +35,9 @@ describe('ContextMenu', () => {
   });
 
   it('anchors the content to the given anchor element', async () => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-      rect(16, 320, 200, 28)
-    );
+    // Only the anchor reports a rect, so a 200x28 reading proves the prop is used.
     const anchor = document.createElement('div');
+    vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(domRect(16, 320, 200, 28));
     render(
       <ContextMenu open>
         <ContextMenuTrigger>Open</ContextMenuTrigger>
@@ -67,7 +48,7 @@ describe('ContextMenu', () => {
     );
 
     await waitFor(() => {
-      const style = menuPositionerStyle();
+      const style = contextMenuPositionerStyle();
       expect(style).toContain('--anchor-width: 200px');
       expect(style).toContain('--anchor-height: 28px');
     });

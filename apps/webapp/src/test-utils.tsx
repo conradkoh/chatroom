@@ -47,6 +47,29 @@ export function renderWithUser(ui: ReactElement, options?: Omit<RenderOptions, '
 export * from '@testing-library/react';
 export { userEvent };
 
+/**
+ * Build the element geometry that a test stubs into `getBoundingClientRect`.
+ *
+ * @example
+ * ```ts
+ * vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(domRect(16, 320, 200, 28));
+ * ```
+ */
+export function domRect(left: number, top: number, width: number, height: number): DOMRect {
+  return new DOMRect(left, top, width, height);
+}
+
+/**
+ * Read the style of the Base UI positioner that holds the open context menu. The
+ * positioner carries the anchor CSS variables, so a test observes the anchor that
+ * positions the popup.
+ */
+export function contextMenuPositionerStyle(): string {
+  const popup = document.querySelector('[data-slot="context-menu-content"]');
+  if (!popup?.parentElement) throw new Error('The context menu is closed.');
+  return popup.parentElement.getAttribute('style') ?? '';
+}
+
 export async function waitForOpenContent(testIdOrSelector: string, isSelector = false) {
   await waitFor(() => {
     const el = isSelector
