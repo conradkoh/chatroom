@@ -74,7 +74,7 @@ describe('getTestTeamAgentRoles', () => {
 
   test('never names a user, custom, retired, or fallback-only role', () => {
     const roles = getAllTestTeamAgents().map(({ role }) => role);
-    for (const excluded of ['user', 'tester', 'designer', 'enhancer', 'legacy-role']) {
+    for (const excluded of ['user', 'tester', 'designer', 'enhancer', 'verifier', 'legacy-role']) {
       expect(roles).not.toContain(excluded);
     }
   });

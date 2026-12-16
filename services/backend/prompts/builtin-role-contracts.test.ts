@@ -64,6 +64,7 @@ describe('builtin role capability contracts', () => {
         const contract = contracts.find((entry) => entry.role === role)!;
         expect(role).not.toBe('user');
         expect(role).not.toBe('enhancer');
+        expect(role).not.toBe('verifier');
         expect(TEAM_PROMPT_MODULES[teamId].roleIdentity).toHaveProperty([role]);
         expect(identity.title.trim()).not.toBe('');
         expect(identity.description.trim()).not.toBe('');
