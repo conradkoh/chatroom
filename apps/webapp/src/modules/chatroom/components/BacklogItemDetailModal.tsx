@@ -135,7 +135,6 @@ function BacklogItemDetailForm({
   const [runError, setRunError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [runningTarget, setRunningTarget] = useState<Id<'chatroom_rooms'> | null>(null);
-  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const navigatedRef = useRef(false);
   const creatingRef = useRef(false);
@@ -163,7 +162,6 @@ function BacklogItemDetailForm({
   const retryEphemeralChatroom = useSessionMutation(api.chatrooms.retryEphemeralChatroom);
   const runBacklogItem = useSessionMutation(api.chatrooms.runBacklogItemInEphemeralChatroom);
   const record = useSessionQuery(api.ephemeralStarts.get, requestId ? { requestId } : 'skip');
-  const setupFailed = record?.status === 'failed' || record?.status === 'timed_out';
 
   /** Cancel an in-progress edit, restoring the source content. */
   const cancelEdit = useCallback(() => {
@@ -237,24 +235,21 @@ function BacklogItemDetailForm({
     setRunError(null);
   }, []);
 
-  /** Close from the chrome: back one phase, confirm during setup, or close. */
+  /**
+   * Close from the chrome: leave the picker when idle, otherwise close at once.
+   * An in-flight run and a running setup both continue on the host after close.
+   */
   const requestClose = useCallback(() => {
-    // A run mutation's response decides the landing; closing now loses it.
-    if (runningTarget !== null || creating) return;
-    if (phase === 'waiting') {
-      if (setupFailed) {
-        onClose();
-        return;
-      }
-      setCloseConfirmOpen(true);
+    if (phase === 'view') {
+      dismissFromChrome();
       return;
     }
-    if (phase === 'picker') {
+    if (phase === 'picker' && !creating && runningTarget === null) {
       cancelPicker();
       return;
     }
-    dismissFromChrome();
-  }, [phase, creating, runningTarget, setupFailed, cancelPicker, dismissFromChrome, onClose]);
+    onClose();
+  }, [phase, creating, runningTarget, cancelPicker, dismissFromChrome, onClose]);
 
   /** Land in the child chatroom after the backend accepted the run. */
   const landInRunChatroom = useCallback(
@@ -709,21 +704,12 @@ function BacklogItemDetailForm({
           <ErrorBoundary
             resetKey={String(retryKey)}
             fallback={
-              <ProgressFallback
-                onRetry={() => setRetryKey((key) => key + 1)}
-                onClose={() => setCloseConfirmOpen(true)}
-              />
+              <ProgressFallback onRetry={() => setRetryKey((key) => key + 1)} onClose={onClose} />
             }
           >
             <EphemeralSetupProgress
               record={record ?? null}
-              onClose={() => {
-                if (setupFailed) {
-                  onClose();
-                  return;
-                }
-                setCloseConfirmOpen(true);
-              }}
+              onClose={onClose}
               onRetry={() => void retrySetup()}
               retrying={retrying}
               notice={runError}
@@ -743,20 +729,6 @@ function BacklogItemDetailForm({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={handleDelete}>Delete</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Close during setup: state the cost before leaving. */}
-      <AlertDialog open={closeConfirmOpen} onOpenChange={setCloseConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{WAITING_COPY.closeConfirmTitle}</AlertDialogTitle>
-            <AlertDialogDescription>{WAITING_COPY.closeConfirmBody}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{WAITING_COPY.keepWaiting}</AlertDialogCancel>
-            <AlertDialogAction onClick={onClose}>{WAITING_COPY.closeDialog}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

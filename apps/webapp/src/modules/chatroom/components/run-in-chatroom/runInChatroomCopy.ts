@@ -74,9 +74,4 @@ export const WAITING_COPY = {
   tryAgain: 'Try again',
   retryFailed: 'Could not start a new setup. Try again.',
   failedStepPrefix: 'Failed at',
-  closeConfirmTitle: 'Close while setup continues?',
-  closeConfirmBody:
-    'Setup continues on the host. When it finishes, the agents start and receive this item automatically.',
-  keepWaiting: 'Keep waiting',
-  closeDialog: 'Close dialog',
 } as const;

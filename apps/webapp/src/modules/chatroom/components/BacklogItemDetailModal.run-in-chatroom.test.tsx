@@ -216,6 +216,12 @@ function clickBackdrop() {
   fireEvent.click(backdrop!);
 }
 
+/** The footer Close button, not the header close icon. */
+function footerCloseButton() {
+  const matches = screen.getAllByRole('button', { name: 'Close' });
+  return matches[matches.length - 1];
+}
+
 beforeEach(() => {
   resetPendingComposerFocusForTests();
   queriedRefs.length = 0;
@@ -428,38 +434,35 @@ describe('Run in Chatroom existing ephemeral child', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('calls the run mutation once and blocks close, escape and radios while in flight', async () => {
-    children = [ephemeralChild('room-child', 'Alpha child')];
-    let resolveRun: (value: { status: string }) => void = () => {};
-    mockRunBacklogItem.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveRun = resolve;
-        })
-    );
-    const { onClose } = renderModal();
+  it.each([
+    ['header Close', () => fireEvent.click(screen.getByLabelText('Close'))],
+    ['Escape', () => fireEvent.keyDown(window, { key: 'Escape' })],
+    ['backdrop click', () => clickBackdrop()],
+  ])(
+    'calls the run mutation once and closes the dialog on %s while in flight',
+    async (_name, leave) => {
+      children = [ephemeralChild('room-child', 'Alpha child')];
+      mockRunBacklogItem.mockImplementation(() => new Promise(() => {}));
+      const { onClose } = renderModal();
 
-    await openPicker();
-    const radio = await screen.findByRole('radio', { name: /Alpha child/ });
-    fireEvent.click(radio);
-    fireEvent.click(screen.getByTestId('run-confirm'));
-    fireEvent.click(screen.getByTestId('run-confirm'));
+      await openPicker();
+      const radio = await screen.findByRole('radio', { name: /Alpha child/ });
+      fireEvent.click(radio);
+      fireEvent.click(screen.getByTestId('run-confirm'));
+      fireEvent.click(screen.getByTestId('run-confirm'));
 
-    expect(mockRunBacklogItem).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('run-confirm')).toBeDisabled();
-    expect(screen.getByTestId('run-confirm')).toHaveTextContent('Running…');
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    expect(screen.getByRole('radio', { name: /Alpha child/ })).toBeDisabled();
+      expect(mockRunBacklogItem).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('run-confirm')).toBeDisabled();
+      expect(screen.getByTestId('run-confirm')).toHaveTextContent('Running…');
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByRole('radio', { name: /Alpha child/ })).toBeDisabled();
 
-    fireEvent.click(screen.getByLabelText('Close'));
-    fireEvent.keyDown(window, { key: 'Escape' });
-    clickBackdrop();
-    expect(screen.getByTestId('run-confirm')).toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
+      leave();
 
-    await act(async () => resolveRun({ status: 'sent' }));
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=room-child'));
-  });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(mockPush).not.toHaveBeenCalled();
+    }
+  );
 
   it('does not set the focus seam when the child room is already open', async () => {
     children = [ephemeralChild('room-child', 'Alpha child')];
@@ -536,7 +539,7 @@ describe('Run in Chatroom ephemeral setup', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('blocks close, cancel and navigation while create is in flight', async () => {
+  it('keeps the picker busy and reaches the waiting phase after create settles', async () => {
     let resolveCreate: (value: { chatroomId: string; startRequestId: string }) => void = () => {};
     mockCreateEphemeral.mockImplementation(
       () =>
@@ -552,12 +555,7 @@ describe('Run in Chatroom ephemeral setup', () => {
     expect(screen.getByTestId('run-create-ephemeral')).toBeDisabled();
     expect(screen.getByTestId('run-create-ephemeral')).toHaveTextContent('Starting setup…');
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    fireEvent.click(screen.getByLabelText('Close'));
-    fireEvent.keyDown(window, { key: 'Escape' });
-    clickBackdrop();
-    expect(screen.getByTestId('run-create-ephemeral')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
-    expect(mockPush).not.toHaveBeenCalled();
 
     await act(async () => resolveCreate({ chatroomId: 'room-child', startRequestId: 'request-1' }));
     await waitFor(() =>
@@ -565,32 +563,30 @@ describe('Run in Chatroom ephemeral setup', () => {
     );
   });
 
-  it('asks for confirmation before closing a running setup', async () => {
-    mockCreateEphemeral.mockResolvedValue({
-      chatroomId: 'room-child',
-      startRequestId: 'request-1',
-    });
+  it.each([
+    ['header Close', () => fireEvent.click(screen.getByLabelText('Close'))],
+    ['Escape', () => fireEvent.keyDown(window, { key: 'Escape' })],
+    ['backdrop click', () => clickBackdrop()],
+  ])('closes at once while the create request is in flight on %s', async (_name, leave) => {
+    mockCreateEphemeral.mockImplementation(() => new Promise(() => {}));
     const { onClose } = renderModal();
 
     await openPicker();
     fireEvent.click(screen.getByTestId('run-create-ephemeral'));
-    await screen.findByRole('heading', { name: 'Setting up a new chatroom' });
 
-    fireEvent.click(screen.getByLabelText('Close'));
-    expect(screen.getByText('Close while setup continues?')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Setup continues on the host. When it finishes, the agents start and receive this item automatically.'
-      )
-    ).toBeInTheDocument();
+    leave();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Keep waiting' }));
-    expect(screen.queryByText('Close while setup continues?')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Setting up a new chatroom' })).toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(mockCreateEphemeral).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('alert-dialog')).not.toBeInTheDocument();
   });
 
-  it('closes from the confirmation without navigating', async () => {
+  it.each([
+    ['footer Close', () => fireEvent.click(footerCloseButton())],
+    ['header Close', () => fireEvent.click(screen.getByLabelText('Close'))],
+    ['Escape', () => fireEvent.keyDown(window, { key: 'Escape' })],
+    ['backdrop click', () => clickBackdrop()],
+  ])('closes at once from the setup screen on %s', async (_name, leave) => {
     mockCreateEphemeral.mockResolvedValue({
       chatroomId: 'room-child',
       startRequestId: 'request-1',
@@ -601,11 +597,11 @@ describe('Run in Chatroom ephemeral setup', () => {
     fireEvent.click(screen.getByTestId('run-create-ephemeral'));
     await screen.findByRole('heading', { name: 'Setting up a new chatroom' });
 
-    fireEvent.click(screen.getByLabelText('Close'));
-    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    leave();
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(mockPush).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('alert-dialog')).not.toBeInTheDocument();
   });
 
   it('shows the slice 4 failure and retries the same child', async () => {
