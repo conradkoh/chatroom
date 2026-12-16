@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  applyAIGatewayPrecedence,
   checkAIGatewayConnectionKey,
   createAIGatewayConnection,
   deleteAIGatewayConnection,
@@ -181,6 +182,39 @@ describe('AI Gateway socket api', () => {
       data: { ...keyCheck, status: 'unknown' },
     });
     await expect(checkAIGatewayConnectionKey({ id: 'c1' })).resolves.toEqual({
+      ok: false,
+      error: { code: 'internal_error', message: 'Unexpected response from AI Gateway.' },
+    });
+  });
+
+  it('applies precedence through one atomic event and parses result and failure acks', async () => {
+    const input = {
+      sourceBaseModel: 'deepseek-v4.1-flash',
+      sourceConnectionIds: ['c1', 'c2'],
+      targetBaseModels: ['gpt-5-mini', 'qwen-3'],
+    };
+    socket.emitWithAck.mockResolvedValueOnce({
+      ok: true,
+      data: { sourceBaseModel: 'deepseek-v4.1-flash', updatedBaseModels: ['gpt-5-mini', 'qwen-3'] },
+    });
+    await expect(applyAIGatewayPrecedence(input)).resolves.toEqual({
+      ok: true,
+      data: { sourceBaseModel: 'deepseek-v4.1-flash', updatedBaseModels: ['gpt-5-mini', 'qwen-3'] },
+    });
+    expect(socket.emitWithAck).toHaveBeenCalledWith('aiGateway.precedence.apply', input);
+
+    const error = {
+      code: 'validation_error',
+      message: 'Source model precedence changed. Review the current order and try again.',
+    };
+    socket.emitWithAck.mockResolvedValueOnce({ ok: false, error });
+    await expect(applyAIGatewayPrecedence(input)).resolves.toEqual({ ok: false, error });
+
+    socket.emitWithAck.mockResolvedValueOnce({
+      ok: true,
+      data: { sourceBaseModel: 'deepseek-v4.1-flash' },
+    });
+    await expect(applyAIGatewayPrecedence(input)).resolves.toEqual({
       ok: false,
       error: { code: 'internal_error', message: 'Unexpected response from AI Gateway.' },
     });

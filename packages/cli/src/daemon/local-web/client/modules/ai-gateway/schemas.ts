@@ -181,6 +181,17 @@ export const precedenceSetResultSchema = z.object({
   connectionIds: z.array(z.string()),
 });
 
+export const precedenceApplyInputSchema = z.object({
+  sourceBaseModel: z.string(),
+  sourceConnectionIds: z.array(z.string()),
+  targetBaseModels: z.array(z.string()),
+});
+
+export const precedenceApplyResultSchema = z.object({
+  sourceBaseModel: z.string(),
+  updatedBaseModels: z.array(z.string()),
+});
+
 export const deleteConnectionResultSchema = z.object({ deleted: z.literal(true) });
 
 export type FailureKind = z.infer<typeof failureKindSchema>;
@@ -209,9 +220,11 @@ export type KeyCheckPushPayload = z.infer<typeof keyCheckPushPayloadSchema>;
 export type GatewaySnapshot = z.infer<typeof gatewaySnapshotSchema>;
 export type ModelsResult = z.infer<typeof modelsResultSchema>;
 export type PrecedenceSetResult = z.infer<typeof precedenceSetResultSchema>;
+export type PrecedenceApplyResult = z.infer<typeof precedenceApplyResultSchema>;
 export type DeleteConnectionResult = z.infer<typeof deleteConnectionResultSchema>;
 
 export type PrecedenceSetInput = { model: string; connectionIds: string[] };
+export type PrecedenceApplyInput = z.infer<typeof precedenceApplyInputSchema>;
 export type CreateConnectionInput = { label: string; apiKey: string };
 export type RenameConnectionInput = { id: string; label: string };
 export type ReplaceConnectionKeyInput = { id: string; apiKey: string };
@@ -223,6 +236,7 @@ export type AIGatewayModelsAck = SocketAck<ModelsResult>;
 export type ConnectionAck = SocketAck<ConnectionView>;
 export type DeleteConnectionAck = SocketAck<DeleteConnectionResult>;
 export type PrecedenceSetAck = SocketAck<PrecedenceSetResult>;
+export type PrecedenceApplyAck = SocketAck<PrecedenceApplyResult>;
 
 export type AIGatewayEventHandlers = {
   onGatewayStatus?: (view: GatewayStatusView) => void;

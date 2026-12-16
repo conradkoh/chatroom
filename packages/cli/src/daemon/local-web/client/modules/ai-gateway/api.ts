@@ -13,6 +13,7 @@ import {
   keyCheckPushPayloadSchema,
   keyRotationPushPayloadSchema,
   modelsResultSchema,
+  precedenceApplyResultSchema,
   precedenceSetResultSchema,
   trafficPushPayloadSchema,
 } from './schemas';
@@ -31,6 +32,8 @@ import type {
   KeyCheckPushPayload,
   KeyRotationPushPayload,
   KeyCheckEntryView,
+  PrecedenceApplyAck,
+  PrecedenceApplyInput,
   PrecedenceSetAck,
   PrecedenceSetInput,
   RenameConnectionInput,
@@ -154,6 +157,12 @@ export async function checkAIGatewayConnectionKey(input: {
 
 export async function setAIGatewayPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetAck> {
   return emitParsed('aiGateway.precedence.set', input, precedenceSetResultSchema);
+}
+
+export async function applyAIGatewayPrecedence(
+  input: PrecedenceApplyInput
+): Promise<PrecedenceApplyAck> {
+  return emitParsed('aiGateway.precedence.apply', input, precedenceApplyResultSchema);
 }
 
 export function readFieldError(details: unknown): FieldValidationDetails | null {

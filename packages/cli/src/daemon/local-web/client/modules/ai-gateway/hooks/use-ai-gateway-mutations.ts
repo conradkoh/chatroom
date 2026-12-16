@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 
 import {
+  applyAIGatewayPrecedence,
   checkAIGatewayConnectionKey,
   createAIGatewayConnection,
   deleteAIGatewayConnection,
@@ -20,6 +21,8 @@ import type {
   GatewaySnapshot,
   KeyCheckEntryView,
   ModelsResult,
+  PrecedenceApplyAck,
+  PrecedenceApplyInput,
   PrecedenceSetAck,
   PrecedenceSetInput,
   RenameConnectionInput,
@@ -173,6 +176,28 @@ export function useAIGatewayMutations() {
     [queryClient]
   );
 
+  const applyPrecedence = useCallback(
+    async (input: PrecedenceApplyInput): Promise<PrecedenceApplyAck> => {
+      const ack = await applyAIGatewayPrecedence(input);
+      if (ack.ok) {
+        const updated = new Set(ack.data.updatedBaseModels);
+        queryClient.setQueryData<ModelsResult>(aiGatewayQueryKeys.models, (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            models: old.models.map((model) =>
+              updated.has(model.baseModel)
+                ? { ...model, connectionIds: [...input.sourceConnectionIds] }
+                : model
+            ),
+          };
+        });
+      }
+      return ack;
+    },
+    [queryClient]
+  );
+
   return {
     createConnection,
     renameConnection,
@@ -181,5 +206,6 @@ export function useAIGatewayMutations() {
     deleteConnection,
     checkConnectionKey,
     setPrecedence,
+    applyPrecedence,
   };
 }
