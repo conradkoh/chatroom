@@ -183,6 +183,7 @@ function createDaemon(options: { agents?: ReturnType<typeof createFakeAgents> } 
     configurationService: { get: () => CONFIG } as never,
     handoffRepository,
     backend: { mutation: backend.mutation as never, query: backend.query as never },
+    lifecycleOutbox: { enqueue: vi.fn(async () => ({ success: true })) },
   } as never);
   // Seed the inbox the way the TaskService's own inbox does; its reader type is read-only.
   (taskService.taskInboxState as unknown as { upsert(tasks: unknown[]): void }).upsert([task]);

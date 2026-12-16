@@ -33,7 +33,7 @@ type Setup = Awaited<ReturnType<typeof setup>>;
 
 // The status branch only projects for a role whose last-sent launch request is
 // owned by the reporting machine; without one it returns `not_configured`.
-async function recordLaunchRequestFor(s: Setup, role: string) {
+async function recordLaunchRequestFor(s: Setup, role: string, machineId = s.machineId) {
   await t.run(async (ctx) => {
     const user = await ctx.db.query('users').first();
     await recordLastSentLaunchRequest(ctx, {
@@ -43,7 +43,7 @@ async function recordLaunchRequestFor(s: Setup, role: string) {
       teamStructureId: 'duo@1',
       role,
       agentType: 'remote',
-      machineId: s.machineId,
+      machineId,
       agentHarness: 'opencode-sdk',
       model: 'test',
       workingDir: '/tmp',
@@ -541,5 +541,365 @@ describe('projectAgentLifecycleFact exited branch', () => {
     const task = await taskById(taskId);
     expect(task?.status).toBe('pending');
     expect(task?.assignedTo).toBe('planner');
+  });
+});
+
+describe('projectAgentLifecycleFact task_read branch', () => {
+  type TaskStatus =
+    | 'pending'
+    | 'acknowledged'
+    | 'in_progress'
+    | 'completed'
+    | 'closed'
+    | 'backlog'
+    | 'pending_user_review'
+    | 'backlog_acknowledged';
+
+  async function seedTask(
+    s: Setup,
+    overrides: {
+      chatroomId?: Id<'chatroom_rooms'>;
+      status?: TaskStatus;
+      assignedTo?: string | undefined;
+      updatedAt?: number;
+    } = {}
+  ) {
+    const status = overrides.status ?? 'acknowledged';
+    const updatedAt = overrides.updatedAt ?? 10_000;
+    return t.run((ctx) =>
+      ctx.db.insert('chatroom_tasks', {
+        chatroomId: overrides.chatroomId ?? s.chatroomId,
+        createdBy: 'user',
+        content: 'task read intent',
+        status,
+        ...(overrides.assignedTo === undefined && 'assignedTo' in overrides
+          ? {}
+          : { assignedTo: overrides.assignedTo ?? 'builder' }),
+        queuePosition: 0,
+        createdAt: 9_000,
+        updatedAt,
+        ...(status === 'acknowledged' || status === 'in_progress'
+          ? { acknowledgedAt: updatedAt }
+          : {}),
+        ...(status === 'in_progress' ? { startedAt: updatedAt } : {}),
+        ...(status === 'completed' ? { completedAt: updatedAt } : {}),
+      })
+    );
+  }
+
+  function taskReadFact(
+    s: Setup,
+    taskId: Id<'chatroom_tasks'>,
+    overrides: {
+      chatroomId?: Id<'chatroom_rooms'>;
+      role?: string;
+      expectedStatus?: 'pending' | 'acknowledged';
+      expectedUpdatedAt?: number;
+      reason?: 'turn_progress' | 'discrepancy';
+    } = {}
+  ) {
+    const expectedStatus = overrides.expectedStatus ?? 'acknowledged';
+    const expectedUpdatedAt = overrides.expectedUpdatedAt ?? 10_000;
+    return {
+      kind: 'task_read' as const,
+      chatroomId: overrides.chatroomId ?? s.chatroomId,
+      role: overrides.role ?? 'builder',
+      taskId,
+      expectedStatus,
+      expectedUpdatedAt,
+      ...(overrides.reason === undefined ? {} : { reason: overrides.reason }),
+      revisionKey: `task_read:${taskId}:${expectedStatus}:${expectedUpdatedAt}`,
+      emittedAt: 11_000,
+    };
+  }
+
+  function project(s: Setup, fact: ReturnType<typeof taskReadFact>) {
+    return t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: s.sessionId,
+      machineId: s.machineId,
+      fact,
+    });
+  }
+
+  function taskById(taskId: Id<'chatroom_tasks'>) {
+    return t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+  }
+
+  function headerByTaskId(taskId: Id<'chatroom_tasks'>) {
+    return t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTaskHeaders')
+        .withIndex('by_taskId', (q) => q.eq('taskId', taskId))
+        .first()
+    );
+  }
+
+  function signalsForTask(taskId: Id<'chatroom_tasks'>) {
+    return t.run((ctx) =>
+      ctx.db
+        .query('chatroom_timelineTaskStatusSignals')
+        .collect()
+        .then((rows) => rows.filter((row) => row.taskId === taskId))
+    );
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('transitions an acknowledged task at the expected revision to in_progress', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
+
+    expect(result).toEqual({ success: true });
+    const task = await taskById(taskId);
+    expect(task?.status).toBe('in_progress');
+    expect(task?.startedAt).toBeTypeOf('number');
+    expect(task?.updatedAt).toBeGreaterThan(10_000);
+    const header = await headerByTaskId(taskId);
+    expect(header).toMatchObject({ status: 'in_progress', updatedAt: task?.updatedAt });
+    const signals = await signalsForTask(taskId);
+    expect(signals.map((row) => row.taskStatus)).toEqual(['in_progress']);
+    const events = await t.run((ctx) => ctx.db.query('chatroomWorkspaceTaskInbox').collect());
+    expect(
+      events.some((event) => event.taskId === taskId && event.task.status === 'in_progress')
+    ).toBe(true);
+  });
+
+  test('treats a repeated fact as idempotent and does not transition twice', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
+    const taskId = await seedTask(s);
+    const fact = taskReadFact(s, taskId);
+
+    expect(await project(s, fact)).toEqual({ success: true });
+    const afterFirst = await taskById(taskId);
+    const signalsAfterFirst = await signalsForTask(taskId);
+
+    const repeated = await project(s, fact);
+
+    expect(repeated).toEqual({ success: true });
+    expect(repeated).not.toMatchObject({ skipped: true });
+    const afterRepeated = await taskById(taskId);
+    expect(afterRepeated?.status).toBe('in_progress');
+    expect(afterRepeated?.startedAt).toBe(afterFirst?.startedAt);
+    expect(afterRepeated?.updatedAt).toBe(afterFirst?.updatedAt);
+    expect(await signalsForTask(taskId)).toHaveLength(signalsAfterFirst.length);
+  });
+
+  test('transitions a pending task at the expected revision to in_progress', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
+    const taskId = await seedTask(s, { status: 'pending', updatedAt: 10_000 });
+
+    const result = await project(
+      s,
+      taskReadFact(s, taskId, { expectedStatus: 'pending', expectedUpdatedAt: 10_000 })
+    );
+
+    expect(result).toEqual({ success: true });
+    const task = await taskById(taskId);
+    expect(task?.status).toBe('in_progress');
+    expect(task?.acknowledgedAt).toBeTypeOf('number');
+    expect(task?.startedAt).toBeTypeOf('number');
+  });
+
+  test('skips a stale updatedAt without changing the task', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
+    const taskId = await seedTask(s, { updatedAt: 20_000 });
+
+    const result = await project(s, taskReadFact(s, taskId, { expectedUpdatedAt: 10_000 }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'stale_revision',
+    });
+    const task = await taskById(taskId);
+    expect(task?.status).toBe('acknowledged');
+    expect(task?.updatedAt).toBe(20_000);
+    expect(await signalsForTask(taskId)).toEqual([]);
+  });
+
+  test('skips a stale status without changing the task', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
+    const taskId = await seedTask(s, { status: 'acknowledged', updatedAt: 10_000 });
+
+    const result = await project(
+      s,
+      taskReadFact(s, taskId, { expectedStatus: 'pending', expectedUpdatedAt: 10_000 })
+    );
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'stale_revision',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('skips a completed task as task_terminal', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
+    const taskId = await seedTask(s, { status: 'completed' });
+
+    const result = await project(s, taskReadFact(s, taskId));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'task_terminal',
+    });
+    expect((await taskById(taskId))?.status).toBe('completed');
+  });
+
+  test('skips a legacy status as status_not_startable', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
+    const taskId = await seedTask(s, { status: 'closed' });
+
+    const result = await project(s, taskReadFact(s, taskId));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'status_not_startable',
+    });
+    expect((await taskById(taskId))?.status).toBe('closed');
+  });
+
+  test('skips a task assigned to another role as assigned_elsewhere', async () => {
+    const s = await setup();
+    const taskId = await seedTask(s, { assignedTo: 'planner' });
+
+    const result = await project(s, taskReadFact(s, taskId, { role: 'builder' }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'assigned_elsewhere',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('accepts an unassigned task like readTask does', async () => {
+    const s = await setup();
+    const taskId = await seedTask(s, { assignedTo: undefined });
+
+    const result = await project(s, taskReadFact(s, taskId));
+
+    expect(result).toEqual({ success: true });
+    expect((await taskById(taskId))?.status).toBe('in_progress');
+  });
+
+  test('skips a task in another chatroom as chatroom_mismatch', async () => {
+    const s = await setup();
+    const taskId = await seedTask(s);
+    const otherChatroomId = await t.mutation(api.chatrooms.create, {
+      sessionId: s.sessionId,
+      teamId: 'duo',
+      teamName: 'Duo',
+      teamRoles: ['planner', 'builder'],
+      teamEntryPoint: 'planner',
+    });
+
+    const result = await project(s, taskReadFact(s, taskId, { chatroomId: otherChatroomId }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'chatroom_mismatch',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('skips a missing task as task_not_found', async () => {
+    const s = await setup();
+    const taskId = await seedTask(s);
+    await t.run((ctx) => ctx.db.delete('chatroom_tasks', taskId));
+
+    const result = await project(s, taskReadFact(s, taskId));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'task_not_found',
+    });
+  });
+
+  test('skips a role that is not in the active team', async () => {
+    const s = await setup();
+    const taskId = await seedTask(s, { assignedTo: 'outsider' });
+
+    const result = await project(s, taskReadFact(s, taskId, { role: 'outsider' }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'role_not_in_team',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('rejects the user role even for a task assigned to user', async () => {
+    const s = await setup();
+    const taskId = await seedTask(s, { assignedTo: 'user' });
+
+    const result = await project(s, taskReadFact(s, taskId, { role: 'user' }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'role_not_in_team',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('skips an assigned task whose role launch machine is a different machine', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder', 'other-machine');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'not_configured',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('skips an assigned task when the role has no launch request', async () => {
+    const s = await setup();
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'not_configured',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('applies an assigned task when the role launch request belongs to the reporting machine', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
+
+    expect(result).toEqual({ success: true });
+    expect((await taskById(taskId))?.status).toBe('in_progress');
   });
 });

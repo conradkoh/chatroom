@@ -79,6 +79,25 @@ describe('buildChatroomSwitcherRows', () => {
     const rows = buildChatroomSwitcherRows(chatrooms, 'zzz');
     expect(rows).toEqual([]);
   });
+
+  it('matches a hyphenated chatroom name with a multi-word query', () => {
+    const chatrooms = [makeChatroom({ _id: 'c1', name: 'dh-adtech-cli' })];
+    const rows = buildChatroomSwitcherRows(chatrooms, 'adtech cli');
+    expect(rows.map((row) => row.id)).toEqual(['c1']);
+  });
+
+  it('matches a hyphenated chatroom name with reversed tokens and multiple spaces', () => {
+    const chatrooms = [makeChatroom({ _id: 'c1', name: 'dh-adtech-cli' })];
+    expect(buildChatroomSwitcherRows(chatrooms, 'cli adtech').map((row) => row.id)).toEqual(['c1']);
+    expect(buildChatroomSwitcherRows(chatrooms, 'adtech   cli').map((row) => row.id)).toEqual([
+      'c1',
+    ]);
+  });
+
+  it('filters out a chatroom when one query token does not match', () => {
+    const chatrooms = [makeChatroom({ _id: 'c1', name: 'dh-adtech-cli' })];
+    expect(buildChatroomSwitcherRows(chatrooms, 'adtech xyz')).toEqual([]);
+  });
 });
 
 function makeChild(

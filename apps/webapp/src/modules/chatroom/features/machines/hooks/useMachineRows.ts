@@ -24,14 +24,12 @@ export interface MachineRowModel {
   machine: UserMachine;
   /** alias || hostname */
   displayName: string;
-  /** undefined until connectivity resolves for this machine. Ephemeral rows never join it. */
+  /** undefined until connectivity resolves for this machine. */
   connected: boolean | undefined;
-  /** undefined while loading, null = unknown / online. Ephemeral rows never join it. */
+  /** undefined while loading, null = unknown / online. */
   lastSeenAt: number | null | undefined;
-  /** undefined while loading. Ephemeral rows never join it. */
+  /** undefined while loading. */
   usage: MachineUsage | undefined;
-  /** machine.type === 'ephemeral'. Registered cards ignore it. */
-  isEphemeral: boolean;
 }
 
 export function useMachineRows(): { rows: MachineRowModel[]; isLoading: boolean } {
@@ -42,25 +40,13 @@ export function useMachineRows(): { rows: MachineRowModel[]; isLoading: boolean 
 
   const rows = useMemo(
     () =>
-      sortMachinesByDisplayName(machines).map((machine) => {
-        const base = { machine, displayName: getMachineDisplayName(machine) };
-        if (machine.type === 'ephemeral') {
-          return {
-            ...base,
-            connected: undefined,
-            lastSeenAt: undefined,
-            usage: undefined,
-            isEphemeral: true,
-          };
-        }
-        return {
-          ...base,
-          connected: connectivity.get(machine.machineId)?.connected,
-          lastSeenAt: lastSeen.get(machine.machineId),
-          usage: usage.get(machine.machineId),
-          isEphemeral: false,
-        };
-      }),
+      sortMachinesByDisplayName(machines).map((machine) => ({
+        machine,
+        displayName: getMachineDisplayName(machine),
+        connected: connectivity.get(machine.machineId)?.connected,
+        lastSeenAt: lastSeen.get(machine.machineId),
+        usage: usage.get(machine.machineId),
+      })),
     [machines, connectivity, lastSeen, usage]
   );
 

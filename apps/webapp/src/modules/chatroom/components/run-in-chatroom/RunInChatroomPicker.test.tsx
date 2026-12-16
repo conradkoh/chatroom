@@ -592,7 +592,7 @@ describe('RunInChatroomPicker loading and list states', () => {
     expect(loading.querySelector('[aria-hidden="true"]')?.children).toHaveLength(4);
     expect(screen.queryByTestId('run-picker-empty')).not.toBeInTheDocument();
     expect(screen.queryByText('No existing ephemeral chatrooms')).not.toBeInTheDocument();
-    expect(screen.queryByText(/No fleet host is connected/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No workspace host is connected/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('run-target-note')).not.toBeInTheDocument();
     expect(screen.getByTestId('run-confirm')).toBeDisabled();
     expect(screen.getByTestId('run-create-ephemeral')).toBeEnabled();
@@ -658,14 +658,16 @@ describe('RunInChatroomPicker loading and list states', () => {
     host = undefined;
     const view = renderPicker();
     expect(screen.getByTestId('run-create-ephemeral')).toBeDisabled();
-    expect(screen.getByTestId('run-create-reason')).toHaveTextContent('Checking for a fleet host…');
-    expect(screen.queryByText(/No fleet host is connected/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('run-create-reason')).toHaveTextContent(
+      'Checking for a workspace host…'
+    );
+    expect(screen.queryByText(/No workspace host is connected/)).not.toBeInTheDocument();
 
     host = { connected: false, hostCount: 0 };
     view.rerender(<PickerHarness />);
     expect(screen.getByTestId('run-create-ephemeral')).toBeDisabled();
     expect(screen.getByTestId('run-create-reason')).toHaveTextContent(
-      'No fleet host is connected. Start the fleet daemon on a host.'
+      'No workspace host is connected. Start the chatroom daemon on a host.'
     );
 
     host = { connected: true, hostCount: 1 };
@@ -716,7 +718,7 @@ describe('RunInChatroomPicker loading and list states', () => {
     expect(screen.getByTestId('run-picker-footer')).toHaveClass('min-h-[84px]');
   });
 
-  it('keeps an existing child run enabled when no fleet host is connected', async () => {
+  it('keeps an existing child run enabled when no workspace host is connected', async () => {
     host = { connected: false, hostCount: 0 };
     children = [child('child-ready', 'ready', { name: 'Ready child' })];
     renderPicker();

@@ -21,11 +21,12 @@ interface Call {
 class FakeBackendClient {
   readonly calls: Call[] = [];
   claimResult: unknown = null;
+  mutateResult: unknown = null;
 
   async mutation(name: unknown, args: Record<string, unknown>): Promise<unknown> {
     this.calls.push({ name, args });
-    if (this.calls.length === 1) return this.claimResult;
-    return null;
+    if ('hostId' in args) return this.claimResult;
+    return this.mutateResult;
   }
 }
 
@@ -46,15 +47,21 @@ function clientWith(sessionId: SessionId | null = SESSION): {
 describe('createConvexStartRequestClient', () => {
   it('claims with the stored session and the host identity', async () => {
     const { client, backend } = clientWith();
-    backend.claimResult = { requestId: REQUEST_ID, attemptCount: 1, runDeadline: 100 };
-
-    await expect(
-      client.claimNext({ hostId: 'host-1', hostName: 'host-one', servedMachineId: 'machine-1' })
-    ).resolves.toEqual({
+    backend.claimResult = {
       requestId: REQUEST_ID,
       attemptCount: 1,
       runDeadline: 100,
-    });
+      setup: {
+        chatroomId: CHATROOM_ID,
+        parentChatroomId: CHATROOM_ID,
+        sourceMachineId: 'machine-1',
+        sourceWorkingDir: '/tmp/source',
+      },
+    };
+
+    await expect(
+      client.claimNext({ hostId: 'host-1', hostName: 'host-one', servedMachineId: 'machine-1' })
+    ).resolves.toMatchObject({ requestId: REQUEST_ID, attemptCount: 1, runDeadline: 100 });
     expect(backend.calls).toEqual([
       {
         name: api.ephemeralStarts.claimNext,
@@ -80,11 +87,11 @@ describe('createConvexStartRequestClient', () => {
 
     await expect(client.renew(REQUEST_ID)).rejects.toThrow('No stored CLI session');
     await expect(
-      client.reportStep({ requestId: REQUEST_ID, step: 'prepare-image', state: 'succeeded' })
+      client.reportStep({ requestId: REQUEST_ID, step: 'copy-workspace', state: 'succeeded' })
     ).rejects.toThrow('No stored CLI session');
-    await expect(
-      client.complete({ requestId: REQUEST_ID, status: 'ready', machineId: 'machine-1' })
-    ).rejects.toThrow('No stored CLI session');
+    await expect(client.complete({ requestId: REQUEST_ID, status: 'ready' })).rejects.toThrow(
+      'No stored CLI session'
+    );
   });
 
   it('renews with the request id', async () => {
@@ -100,16 +107,10 @@ describe('createConvexStartRequestClient', () => {
     ]);
   });
 
-  it('reports a step with and without a machine id', async () => {
+  it('reports a step without a machine id', async () => {
     const { client, backend } = clientWith();
 
-    await client.reportStep({ requestId: REQUEST_ID, step: 'prepare-image', state: 'succeeded' });
-    await client.reportStep({
-      requestId: REQUEST_ID,
-      step: 'deliver-credentials',
-      state: 'running',
-      machineId: 'machine-1',
-    });
+    await client.reportStep({ requestId: REQUEST_ID, step: 'copy-workspace', state: 'succeeded' });
 
     expect(backend.calls).toEqual([
       {
@@ -117,79 +118,49 @@ describe('createConvexStartRequestClient', () => {
         args: {
           sessionId: SESSION,
           requestId: REQUEST_ID,
-          step: 'prepare-image',
+          step: 'copy-workspace',
           state: 'succeeded',
         },
       },
-      {
-        name: api.ephemeralStarts.reportStep,
-        args: {
-          sessionId: SESSION,
-          requestId: REQUEST_ID,
-          step: 'deliver-credentials',
-          state: 'running',
-          machineId: 'machine-1',
-        },
-      },
     ]);
   });
 
-  it('reports the workspace copy and its host path on the setup mutation', async () => {
+  it('reports the workspace copy and returns the backend registration result', async () => {
     const { client, backend } = clientWith();
-    await client.markWorkspaceCopied({ chatroomId: CHATROOM_ID });
-    await client.markWorkspaceCopied({
-      chatroomId: CHATROOM_ID,
-      machineId: 'machine-1',
-      workingDir: '/Users/proof/.chatroom/fleet/workspaces/chatroom-1',
+    backend.mutateResult = { ok: true, registered: true };
+    await expect(
+      client.markWorkspaceCopied({
+        chatroomId: CHATROOM_ID,
+        workingDir: '/Users/proof/.chatroom/fleets/hash/workspaces/chatroom-1',
+      })
+    ).resolves.toBe(true);
+
+    backend.mutateResult = { ok: true, registered: false };
+    await expect(
+      client.markWorkspaceCopied({
+        chatroomId: CHATROOM_ID,
+        workingDir: '/Users/proof/.chatroom/fleets/hash/workspaces/chatroom-1',
+      })
+    ).resolves.toBe(false);
+
+    expect(backend.calls[0]).toEqual({
+      name: api.chatrooms.writeEphemeralWorkspaceCopied,
+      args: {
+        sessionId: SESSION,
+        chatroomId: 'chatroom-1',
+        workingDir: '/Users/proof/.chatroom/fleets/hash/workspaces/chatroom-1',
+      },
     });
-
-    expect(backend.calls).toEqual([
-      {
-        name: api.chatrooms.writeEphemeralWorkspaceCopied,
-        args: { sessionId: SESSION, chatroomId: 'chatroom-1' },
-      },
-      {
-        name: api.chatrooms.writeEphemeralWorkspaceCopied,
-        args: {
-          sessionId: SESSION,
-          chatroomId: 'chatroom-1',
-          machineId: 'machine-1',
-          workingDir: '/Users/proof/.chatroom/fleet/workspaces/chatroom-1',
-        },
-      },
-    ]);
   });
 
-  it('completes a workspace failure without a failed step', async () => {
+  it('completes ready with no machine id and failed with the category', async () => {
     const { client, backend } = clientWith();
+
+    await client.complete({ requestId: REQUEST_ID, status: 'ready' });
     await client.complete({
       requestId: REQUEST_ID,
       status: 'failed',
-      errorCategory: 'workspace-copy-failed',
-    });
-
-    expect(backend.calls).toEqual([
-      {
-        name: api.ephemeralStarts.complete,
-        args: {
-          sessionId: SESSION,
-          requestId: REQUEST_ID,
-          status: 'failed',
-          errorCategory: 'workspace-copy-failed',
-        },
-      },
-    ]);
-  });
-
-  it('completes ready with the machine id and failed with the category', async () => {
-    const { client, backend } = clientWith();
-
-    await client.complete({ requestId: REQUEST_ID, status: 'ready', machineId: 'machine-1' });
-    await client.complete({
-      requestId: REQUEST_ID,
-      status: 'failed',
-      errorCategory: 'image-unavailable',
-      failedStep: 'prepare-image',
+      errorCategory: 'workspace-register-failed',
     });
 
     expect(backend.calls).toEqual([
@@ -199,7 +170,6 @@ describe('createConvexStartRequestClient', () => {
           sessionId: SESSION,
           requestId: REQUEST_ID,
           status: 'ready',
-          machineId: 'machine-1',
         },
       },
       {
@@ -208,9 +178,21 @@ describe('createConvexStartRequestClient', () => {
           sessionId: SESSION,
           requestId: REQUEST_ID,
           status: 'failed',
-          errorCategory: 'image-unavailable',
-          failedStep: 'prepare-image',
+          errorCategory: 'workspace-register-failed',
         },
+      },
+    ]);
+  });
+
+  it('reports the credential warning for one chatroom', async () => {
+    const { client, backend } = clientWith();
+
+    await client.reportCredentialWarning({ chatroomId: CHATROOM_ID, warning: 'gh-missing' });
+
+    expect(backend.calls).toEqual([
+      {
+        name: api.chatrooms.writeEphemeralCredentialWarning,
+        args: { sessionId: SESSION, chatroomId: 'chatroom-1', warning: 'gh-missing' },
       },
     ]);
   });

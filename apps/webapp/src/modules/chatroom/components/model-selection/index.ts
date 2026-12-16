@@ -1,4 +1,8 @@
-export { MODEL_PICKER_PANEL_WIDTH, MODEL_PICKER_SCROLL_MAX_H } from './constants';
+export {
+  MODEL_PICKER_PANEL_WIDTH,
+  MODEL_PICKER_SCROLL_MAX_H,
+  MODELS_LOADING_LABEL,
+} from './constants';
 export type { ModelOption, ModelGroup, ModelSelectTriggerVariant, ModelFilterState } from './types';
 export { ModelSelect } from './ModelSelect';
 export type { ModelSelectProps } from './ModelSelect';

@@ -500,7 +500,7 @@ describe('Run in Chatroom ephemeral setup', () => {
       idempotencyKey: expect.any(String),
       runBacklogItemId: 'bl-1',
     });
-    expect(screen.getAllByTestId(/^run-step-/)).toHaveLength(6);
+    expect(screen.getAllByTestId(/^run-step-/)).toHaveLength(3);
   });
 
   it('calls the create mutation once when the primary action is double-clicked', async () => {
@@ -622,16 +622,15 @@ describe('Run in Chatroom ephemeral setup', () => {
 
     record = {
       status: 'failed',
-      errorCategory: 'docker-unavailable',
-      failedStep: 'prepare-image',
-      errorMessage: 'The host cannot reach Docker. Check Docker on the host, then try again.',
+      errorCategory: 'workspace-copy-failed',
+      errorMessage: 'The workspace could not be copied on the host. Try again.',
       steps: [],
     };
     rerender(<BacklogItemDetailModal isOpen item={item} itemId={item._id} onClose={onClose} />);
 
     const failure = await screen.findByTestId('run-setup-failure');
-    expect(failure).toHaveAttribute('data-category', 'docker-unavailable');
-    expect(screen.getByTestId('run-failed-step')).toHaveTextContent('Failed at Prepare the image');
+    expect(failure).toHaveAttribute('data-category', 'workspace-copy-failed');
+    expect(screen.queryByTestId('run-failed-step')).not.toBeInTheDocument();
     expect(screen.getByTestId('run-retry')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('run-retry'));

@@ -1,12 +1,12 @@
 /**
- * Fleet-host presence for the ephemeral create gate.
+ * Workspace-host presence for the ephemeral create gate.
  *
  * The picker enables "New ephemeral chatroom" only when the owner has a host
- * whose last-seen time is inside the slice 4 window. The read is bounded: the
+ * whose last-seen time is inside the presence window. The read is bounded: the
  * gate needs presence, not a full inventory.
  *
- * Host presence is the only signal the UI has. It never claims Docker is
- * unavailable, because presence and capability are different questions.
+ * Presence only proves a host is connected. Eligibility separately checks that
+ * a fresh host serves the parent workspace's machine.
  */
 
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';

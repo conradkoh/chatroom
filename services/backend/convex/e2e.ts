@@ -6,7 +6,6 @@ import type { Doc, Id } from './_generated/dataModel';
 import { mutation } from './_generated/server';
 import type { MutationCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
-import { requireSession } from './auth/session';
 import {
   ephemeralCleanupStateValidator,
   isMainChatroom,
@@ -28,7 +27,6 @@ import {
   templateSnapshotRow,
   type PromptSnapshotRow,
 } from '../src/domain/entities/prompt-record';
-import { deleteMachineProjectionRows } from '../src/domain/usecase/machine/machine-projections';
 import {
   inheritedTeamRoomFields,
   resolveInheritedTeamAssignment,
@@ -232,15 +230,6 @@ export const seedPromptRecord = mutation({
   },
 });
 
-interface SeedEphemeralMachineArgs {
-  machineId: string;
-  hostname: string;
-  fleetImage: string;
-  fleetCreatedAt: number;
-  online: boolean;
-  lastSeenAt?: number | undefined;
-}
-
 /**
  * Read the seeded machine row for one owner and deny a foreign owner, never
  * adopt it. A missing row returns `null`, so callers may insert it.
@@ -263,100 +252,6 @@ async function readSeededMachineForOwner(
   return existing;
 }
 
-/** Insert or patch the seeded row. A foreign owner is denied, never adopted. */
-async function upsertSeededEphemeralMachine(
-  ctx: MutationCtx,
-  input: SeedEphemeralMachineArgs,
-  userId: Id<'users'>
-): Promise<void> {
-  const existing = await readSeededMachineForOwner(ctx, input.machineId, userId);
-
-  const fleet = {
-    type: 'ephemeral' as const,
-    hostname: input.hostname,
-    fleetImage: input.fleetImage,
-    fleetCreatedAt: input.fleetCreatedAt,
-    // The transitional slice 2 projection still reads these fields. The card
-    // package removes them from the projection and this seed can drop them then.
-    fleetState: 'running' as const,
-    fleetSyncedAt: Date.now(),
-  };
-  if (existing) {
-    await ctx.db.patch('chatroom_machines', existing._id, fleet);
-    return;
-  }
-  await ctx.db.insert('chatroom_machines', {
-    machineId: input.machineId,
-    userId,
-    os: 'linux',
-    registeredAt: Date.now(),
-    ...fleet,
-  });
-}
-
-/** Write the requested leg: online, or offline with an optional last-seen value. */
-async function seedMachinePresence(
-  ctx: MutationCtx,
-  input: SeedEphemeralMachineArgs
-): Promise<void> {
-  if (input.online) {
-    const now = Date.now();
-    await ctx.db.insert('chatroom_machineStatus', {
-      machineId: input.machineId,
-      status: 'online',
-      lastTransitionAt: now,
-    });
-    await ctx.db.insert('chatroom_machineLiveness', {
-      machineId: input.machineId,
-      lastSeenAt: now,
-    });
-    return;
-  }
-  if (input.lastSeenAt !== undefined) {
-    await ctx.db.insert('chatroom_machineLiveness', {
-      machineId: input.machineId,
-      lastSeenAt: input.lastSeenAt,
-    });
-  }
-}
-
-/**
- * Seeds one ephemeral machine row for the Machines-card specs, so a Playwright
- * spec can exercise the card without a host fleet or a container. Gated by
- * E2E_SEEDING_ENABLED (must be "true"); throws FORBIDDEN otherwise.
- *
- * `online: true` writes a fresh status and liveness row. `online: false` removes
- * them, so the card reads offline; an optional `lastSeenAt` then gives it a
- * relative last-seen value. Consumer: the webapp package's Machines spec.
- */
-export const seedEphemeralMachine = mutation({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    hostname: v.optional(v.string()),
-    fleetImage: v.string(),
-    fleetCreatedAt: v.number(),
-    online: v.optional(v.boolean()),
-    lastSeenAt: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    assertE2eSeedingEnabled();
-    const auth = await requireSession(ctx, args.sessionId);
-    const input: SeedEphemeralMachineArgs = {
-      ...args,
-      hostname: args.hostname ?? 'ephemeral-e2e',
-      online: args.online ?? true,
-    };
-
-    await upsertSeededEphemeralMachine(ctx, input, auth.userId);
-    // Reset the projections so the seed owns the status leg it asks for.
-    await deleteMachineProjectionRows(ctx, args.machineId);
-    await seedMachinePresence(ctx, input);
-
-    return { machineId: args.machineId };
-  },
-});
-
 // ─── Ephemeral chatroom surfaces ────────────────────────────────────────────
 
 /** The eligibility outcomes the palette spec can seed. */
@@ -364,9 +259,7 @@ const seededEligibilityScenarioValidator = v.union(
   v.literal('eligible'),
   v.literal('workspace-missing'),
   v.literal('host-offline'),
-  v.literal('host-unbound'),
-  v.literal('docker-unknown'),
-  v.literal('docker-unavailable')
+  v.literal('host-unbound')
 );
 
 /** The six setup phases the nested-row spec can seed. */
@@ -382,14 +275,7 @@ const seededEphemeralPhaseValidator = v.union(
 export interface SeedEphemeralChatroomArgs {
   sessionId: string;
   parentChatroomId: Id<'chatroom_rooms'>;
-  eligibility?:
-    | 'eligible'
-    | 'workspace-missing'
-    | 'host-offline'
-    | 'host-unbound'
-    | 'docker-unknown'
-    | 'docker-unavailable'
-    | undefined;
+  eligibility?: 'eligible' | 'workspace-missing' | 'host-offline' | 'host-unbound' | undefined;
   children?: SeedEphemeralChildSpec[] | undefined;
 }
 
@@ -565,22 +451,12 @@ async function seedEligibilityScenario(
   await ctx.db.insert('chatroom_fleetHosts', {
     userId: input.userId,
     fleetHostId: `e2e-fleet-${crypto.randomUUID()}`,
-    hostName: 'e2e-fleet-host',
+    hostName: 'e2e-workspace-host',
     servedMachineId: input.scenario === 'host-unbound' ? 'e2e-unbound-machine' : machineId,
     // A future timestamp keeps the seeded presence fresh for the whole spec;
     // no real host writes this row.
     lastSeenAt: input.now + 10 * 60_000,
     createdAt: input.now,
-  });
-
-  if (input.scenario === 'host-unbound' || input.scenario === 'docker-unknown') return;
-
-  await ctx.db.insert('chatroom_machineCapabilities', {
-    machineId,
-    lastSeenAt: input.now,
-    dockerAvailable: input.scenario === 'eligible',
-    dockerCheckedAt: input.now,
-    updatedAt: input.now,
   });
 }
 
@@ -596,14 +472,7 @@ async function seedOneEphemeralChild(
   }
 ): Promise<Id<'chatroom_rooms'>> {
   const { spec, now } = input;
-  const machineId = `e2e-ephemeral-child-${crypto.randomUUID()}`;
-  // The setup records this machine, so the machine must exist and be owned too.
-  await registerSeededMachine(ctx, {
-    userId: input.userId,
-    machineId,
-    hostname: 'e2e-ephemeral-host',
-    registeredAt: now,
-  });
+  const machineId = 'e2e-seed-source';
   const inherited = await resolveInheritedTeamAssignment(ctx, input.parentChatroomId);
   const chatroomId = await ctx.db.insert('chatroom_rooms', {
     status: spec.archived ? 'completed' : 'active',
@@ -636,26 +505,37 @@ async function seedOneEphemeralChild(
           : spec.phase === 'ready'
             ? 'ready'
             : 'failed';
+    const steps =
+      spec.phase === 'ready'
+        ? initialSteps().map((step) => ({ ...step, state: 'succeeded' as const }))
+        : spec.phase === 'starting'
+          ? initialSteps().map((step, index) =>
+              index === 0
+                ? { ...step, state: 'succeeded' as const }
+                : index === 1
+                  ? { ...step, state: 'running' as const }
+                  : step
+            )
+          : initialSteps();
     startRequestId = await ctx.db.insert('chatroom_ephemeralStartRequests', {
       userId: input.userId,
       idempotencyKey: `e2e-${crypto.randomUUID()}`,
       status,
-      steps: initialSteps(),
+      steps,
       attemptCount: 1,
       hostId: 'e2e-seed-host',
       hostName: 'e2e-seed-host',
       queueDeadline: now + 5 * 60_000,
       createdAt: now,
       updatedAt: now,
-      ...(spec.phase === 'ready'
-        ? { machineId, completedAt: now }
-        : spec.phase === 'failed'
-          ? {
-              errorCategory: spec.errorCategory ?? 'workspace-copy-failed',
-              errorMessage: 'seeded failure',
-              ...(spec.failedStep === undefined ? {} : { failedStep: spec.failedStep }),
-            }
-          : {}),
+      ...(spec.phase === 'ready' ? { completedAt: now } : {}),
+      ...(spec.phase === 'failed'
+        ? {
+            errorCategory: spec.errorCategory ?? 'workspace-copy-failed',
+            errorMessage: 'seeded failure',
+            ...(spec.failedStep === undefined ? {} : { failedStep: spec.failedStep }),
+          }
+        : {}),
       ...(spec.phase === 'starting'
         ? {
             // A live claim holds both deadlines, so the sweep leaves it running.
@@ -674,11 +554,10 @@ async function seedOneEphemeralChild(
     idempotencyKey: `e2e-${crypto.randomUUID()}`,
     sourceMachineId: 'e2e-seed-source',
     sourceWorkingDir: '/tmp/e2e-seed-source',
-    machineId,
     createdAt: now,
     updatedAt: now,
     ...(startRequestId === undefined ? {} : { startRequestId }),
-    ...(copyCompleted ? { copyCompletedAt: now } : {}),
+    ...(copyCompleted ? { copyCompletedAt: now, copyHostId: 'e2e-seed-host' } : {}),
     ...(spec.credentialWarning === undefined ? {} : { credentialWarning: spec.credentialWarning }),
     ...(spec.archived ? { cleanupKind: 'archive' as const } : {}),
     ...(spec.phase === 'deleting' || spec.cleanupState === 'pending'

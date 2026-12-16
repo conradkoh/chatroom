@@ -160,6 +160,8 @@ describe('ModelSelect', () => {
 });
 
 describe('ModelSelect gateway provider states', () => {
+  const UNAVAILABLE_LABEL =
+    'Selected model is unavailable — check the AI Gateway or choose another model';
   const READY_GROUPS: ModelGroup[] = [
     {
       providerKey: 'opencode-go',
@@ -198,6 +200,24 @@ describe('ModelSelect gateway provider states', () => {
     expect(trigger).not.toHaveTextContent('Model...');
   });
 
+  it('shows a loading state without the unavailable warning icon while loading', () => {
+    render(
+      <ModelSelect
+        groups={GROUPS}
+        value="chatroom-local-ai-gateway/deepseek-v4.1-flash"
+        onValueChange={vi.fn()}
+        getTriggerLabel={(_groups, value) => getUnresolvedHarnessModelLabel(value)}
+        isLoading
+        selectedUnavailable
+      />
+    );
+
+    const trigger = screen.getByTitle('Loading models…');
+    expect(trigger).toHaveTextContent('Loading models…');
+    expect(trigger).toBeDisabled();
+    expect(screen.queryByLabelText(UNAVAILABLE_LABEL)).toBeNull();
+  });
+
   it('renders the unavailable warning icon with its accessible label', () => {
     render(
       <ModelSelect
@@ -209,11 +229,35 @@ describe('ModelSelect gateway provider states', () => {
       />
     );
 
-    expect(
-      screen.getByLabelText(
-        'Selected model is unavailable — check the AI Gateway or choose another model'
-      )
-    ).toBeInTheDocument();
+    expect(screen.getByLabelText(UNAVAILABLE_LABEL)).toBeInTheDocument();
+  });
+
+  it('shows no unavailable warning icon once the settled catalog includes the gateway model', () => {
+    const settledGroups: ModelGroup[] = [
+      {
+        providerKey: 'chatroom-local-ai-gateway',
+        providerLabel: 'chatroom-local-ai-gateway',
+        options: [
+          {
+            value: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+            label: 'Deepseek V4.1 Flash',
+          },
+        ],
+      },
+    ];
+
+    render(
+      <ModelSelect
+        groups={settledGroups}
+        value="chatroom-local-ai-gateway/deepseek-v4.1-flash"
+        onValueChange={vi.fn()}
+        getTriggerLabel={(_groups, value) => getUnresolvedHarnessModelLabel(value)}
+      />
+    );
+
+    const trigger = screen.getByTitle('Select model');
+    expect(trigger).toHaveTextContent('chatroom-local-ai-gateway / Deepseek V4.1 Flash');
+    expect(screen.queryByLabelText(UNAVAILABLE_LABEL)).toBeNull();
   });
 
   it('renders both provider headers and both paths options when the gateway is ready', () => {

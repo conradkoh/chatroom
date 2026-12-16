@@ -89,7 +89,11 @@ describe('wireTokenActivityReporting', () => {
     spawnResult._fireOutput();
 
     expect(onTurnProgress).toHaveBeenCalledTimes(1);
-    expect(onTurnProgress).toHaveBeenCalledWith({ chatroomId: 'c', role: 'builder' });
+    expect(onTurnProgress).toHaveBeenCalledWith({
+      chatroomId: 'c',
+      role: 'builder',
+      isFirstForTurn: true,
+    });
   });
 
   it('notifies turn progress for an architect team role', async () => {
@@ -105,7 +109,11 @@ describe('wireTokenActivityReporting', () => {
     spawnResult._fireOutput();
 
     expect(onTurnProgress).toHaveBeenCalledTimes(1);
-    expect(onTurnProgress).toHaveBeenCalledWith({ chatroomId: 'c', role: 'architect' });
+    expect(onTurnProgress).toHaveBeenCalledWith({
+      chatroomId: 'c',
+      role: 'architect',
+      isFirstForTurn: true,
+    });
   });
 
   it('notifies turn progress on first output, throttled afterwards', async () => {
@@ -127,7 +135,16 @@ describe('wireTokenActivityReporting', () => {
     spawnResult._fireOutput(); // after 30s from last — should fire again
 
     expect(onTurnProgress).toHaveBeenCalledTimes(2);
-    expect(onTurnProgress).toHaveBeenCalledWith({ chatroomId: 'c', role: 'builder' });
+    expect(onTurnProgress).toHaveBeenNthCalledWith(1, {
+      chatroomId: 'c',
+      role: 'builder',
+      isFirstForTurn: true,
+    });
+    expect(onTurnProgress).toHaveBeenNthCalledWith(2, {
+      chatroomId: 'c',
+      role: 'builder',
+      isFirstForTurn: false,
+    });
   });
 
   it('handles gracefully when onOutput is not available', () => {
@@ -142,6 +159,7 @@ describe('wireTokenActivityReporting', () => {
   });
 
   it('notifies exactly once for first progress in a turn', () => {
+    const clock = 1000;
     const onTurnProgress = vi.fn();
     const emitter = createHarnessActivityEmitter();
     wireTokenActivityReporting({
@@ -149,15 +167,23 @@ describe('wireTokenActivityReporting', () => {
       role: 'builder',
       spawnResult: mockSpawnResult(),
       activityEmitter: emitter,
+      now: () => clock,
+      throttleMs: 30_000,
       onTurnProgress,
     });
 
     emitter.emit({ kind: 'progress', source: 'test', at: 1000 });
 
     expect(onTurnProgress).toHaveBeenCalledTimes(1);
+    expect(onTurnProgress).toHaveBeenCalledWith({
+      chatroomId: 'c',
+      role: 'builder',
+      isFirstForTurn: true,
+    });
   });
 
   it('does not notify for transport, waiting, or failure signals', () => {
+    let clock = 1000;
     const onTurnProgress = vi.fn();
     const emitter = createHarnessActivityEmitter();
     wireTokenActivityReporting({
@@ -165,17 +191,22 @@ describe('wireTokenActivityReporting', () => {
       role: 'builder',
       spawnResult: mockSpawnResult(),
       activityEmitter: emitter,
+      now: () => clock,
+      throttleMs: 30_000,
       onTurnProgress,
     });
 
     emitter.emit({ kind: 'transport', source: 'test', at: 1000 });
     emitter.emit({ kind: 'waiting', source: 'test', at: 2000 });
     emitter.emit({ kind: 'failure', source: 'test', at: 3000 });
+    clock = 100_000;
+    emitter.emit({ kind: 'transport', source: 'test', at: 100_000 });
 
     expect(onTurnProgress).not.toHaveBeenCalled();
   });
 
-  it('notifies only once for multiple progress signals in the same turn', () => {
+  it('does not forward repeated progress inside the throttle window', () => {
+    let clock = 1000;
     const onTurnProgress = vi.fn();
     const emitter = createHarnessActivityEmitter();
     wireTokenActivityReporting({
@@ -183,16 +214,25 @@ describe('wireTokenActivityReporting', () => {
       role: 'builder',
       spawnResult: mockSpawnResult(),
       activityEmitter: emitter,
+      now: () => clock,
+      throttleMs: 30_000,
       onTurnProgress,
     });
 
     emitter.emit({ kind: 'progress', source: 'test', at: 1000 });
-    emitter.emit({ kind: 'progress', source: 'test', at: 2000 });
+    clock = 30_999;
+    emitter.emit({ kind: 'progress', source: 'test', at: 30_999 });
 
     expect(onTurnProgress).toHaveBeenCalledTimes(1);
+    expect(onTurnProgress).toHaveBeenCalledWith({
+      chatroomId: 'c',
+      role: 'builder',
+      isFirstForTurn: true,
+    });
   });
 
-  it('beginTurn permits one new progress update', () => {
+  it('forwards throttled ongoing progress with isFirstForTurn false', () => {
+    let clock = 1000;
     const onTurnProgress = vi.fn();
     const emitter = createHarnessActivityEmitter();
     wireTokenActivityReporting({
@@ -200,14 +240,67 @@ describe('wireTokenActivityReporting', () => {
       role: 'builder',
       spawnResult: mockSpawnResult(),
       activityEmitter: emitter,
+      now: () => clock,
+      throttleMs: 30_000,
+      onTurnProgress,
+    });
+
+    emitter.emit({ kind: 'progress', source: 'test', at: 1000 });
+    clock = 31_000;
+    emitter.emit({ kind: 'progress', source: 'test', at: 31_000 });
+    clock = 40_000;
+    emitter.emit({ kind: 'progress', source: 'test', at: 40_000 });
+    clock = 61_000;
+    emitter.emit({ kind: 'progress', source: 'test', at: 61_000 });
+
+    expect(onTurnProgress).toHaveBeenCalledTimes(3);
+    expect(onTurnProgress).toHaveBeenNthCalledWith(1, {
+      chatroomId: 'c',
+      role: 'builder',
+      isFirstForTurn: true,
+    });
+    expect(onTurnProgress).toHaveBeenNthCalledWith(2, {
+      chatroomId: 'c',
+      role: 'builder',
+      isFirstForTurn: false,
+    });
+    expect(onTurnProgress).toHaveBeenNthCalledWith(3, {
+      chatroomId: 'c',
+      role: 'builder',
+      isFirstForTurn: false,
+    });
+  });
+
+  it('beginTurn permits a new isFirstForTurn true progress update', () => {
+    let clock = 1000;
+    const onTurnProgress = vi.fn();
+    const emitter = createHarnessActivityEmitter();
+    wireTokenActivityReporting({
+      chatroomId: 'c',
+      role: 'builder',
+      spawnResult: mockSpawnResult(),
+      activityEmitter: emitter,
+      now: () => clock,
+      throttleMs: 30_000,
       onTurnProgress,
     });
 
     emitter.emit({ kind: 'progress', source: 'test', at: 1000 });
     emitter.beginTurn();
+    clock = 2000;
     emitter.emit({ kind: 'progress', source: 'test', at: 2000 });
 
     expect(onTurnProgress).toHaveBeenCalledTimes(2);
+    expect(onTurnProgress).toHaveBeenNthCalledWith(1, {
+      chatroomId: 'c',
+      role: 'builder',
+      isFirstForTurn: true,
+    });
+    expect(onTurnProgress).toHaveBeenNthCalledWith(2, {
+      chatroomId: 'c',
+      role: 'builder',
+      isFirstForTurn: true,
+    });
   });
 
   it('subscribes to the typed emitter only once', () => {

@@ -11,7 +11,6 @@ import { internalMutation } from './_generated/server';
 import { deleteCliSessionLastUsedAt } from './lib/lastAtProjections';
 import { startMachineDeletion } from '../src/domain/usecase/machine/delete-machine';
 import { deleteMachineAvailableModels } from '../src/domain/usecase/machine/machine-available-models';
-import { revokeCredentialsForCliSession } from '../src/domain/usecase/machine/machine-credential';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -129,10 +128,9 @@ export const cleanupReadCursors = internalMutation({
 /**
  * Delete machines whose capability projection is older than 90 days.
  *
- * The capability index is the single source of stale recency. Every machine that
- * registers writes a capability row, including an ephemeral machine whose daemon
- * registers it, so this scan covers both kinds and no second ephemeral-only scan
- * is needed.
+ * The capability index is the single source of stale recency. Every registered
+ * machine writes a capability row, so this scan covers every active machine and
+ * no second ephemeral-only scan is needed.
  *
  * Each stale machine is handed to the shared `startMachineDeletion` use case
  * (the same path as the user-facing `machines.deleteMachine`) with
@@ -231,11 +229,6 @@ export const cleanupParticipants = internalMutation({
  * - Inactive (isActive === false) AND older than 30 days
  * - OR have a last-used projection older than 90 days (stale active sessions)
  *
- * Every deleted session first revokes the machine credentials it delegated, with
- * the same cascade as `cliAuth.revokeSession`. Otherwise a credential would
- * outlive the session that minted it and keep working until its machine is
- * deleted.
- *
  * Uses a Set to track deleted IDs and prevent double-delete between passes.
  */
 export const cleanupCliSessions = internalMutation({
@@ -256,7 +249,6 @@ export const cleanupCliSessions = internalMutation({
       .take(BATCH_SIZE);
 
     for (const session of inactiveSessions) {
-      await revokeCredentialsForCliSession(ctx, session._id, 'host-session-revoked');
       await ctx.db.delete('cliSessions', session._id);
       await deleteCliSessionLastUsedAt(ctx, session._id);
       deletedIds.add(session._id);
@@ -280,7 +272,6 @@ export const cleanupCliSessions = internalMutation({
       if (!deletedIds.has(session._id)) {
         // Revoke before the delete, so a failure cannot remove the session and
         // leave its delegated credential usable.
-        await revokeCredentialsForCliSession(ctx, session._id, 'host-session-revoked');
         await ctx.db.delete('cliSessions', session._id);
         deletedIds.add(session._id);
       }

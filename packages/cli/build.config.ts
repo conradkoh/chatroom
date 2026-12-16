@@ -45,10 +45,6 @@ const config: BuildConfig = {
     '@gltf-transform/core',
     '@gltf-transform/extensions',
     '@llamaindex/liteparse',
-    // dockerode reaches the optional native `cpu-features` binary through
-    // ssh2. Keep it external so Bun does not bundle that binary; Node resolves
-    // the installed package at runtime.
-    'dockerode',
   ],
 };
 

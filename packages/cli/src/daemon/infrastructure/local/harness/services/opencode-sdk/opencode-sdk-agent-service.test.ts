@@ -911,24 +911,118 @@ describe('OpenCodeSdkAgentService', () => {
       expect(sdk.create.mock.calls[0][0].agent).toBe('general');
     });
 
-    it('rejects spawn and writes role-prefixed spawn-error when agent list is empty', async () => {
-      const child = makeFakeChild(4321);
-      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
-      stubSdkClient();
-      sharedAgentListFn.mockImplementation(() => Promise.resolve({ data: [] }));
-      const service = new OpenCodeSdkAgentService(deps);
+    it.each([
+      { label: 'is empty', data: [] },
+      {
+        label: 'has no usable agent (only a subagent and a hidden primary)',
+        data: [
+          makeAgent('build', 'subagent', 'SUBAGENT'),
+          makeAgent('title', 'primary', 'TITLE', true),
+        ],
+      },
+    ])(
+      'rejects spawn and writes role-prefixed spawn-error when the agent list $label',
+      async ({ data }) => {
+        vi.useFakeTimers();
+        try {
+          const child = makeFakeChild(4321);
+          const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+          stubSdkClient();
+          sharedAgentListFn.mockImplementation(() => Promise.resolve({ data }));
+          const service = new OpenCodeSdkAgentService(deps);
 
-      const spawnPromise = service.spawn(spawnOptions({}, { role: 'planner' }));
-      child.stdout.emit(
-        'data',
-        Buffer.from('opencode server listening on http://127.0.0.1:5678\n')
-      );
+          const spawnPromise = service.spawn(spawnOptions({}, { role: 'planner' }));
+          child.stdout.emit(
+            'data',
+            Buffer.from('opencode server listening on http://127.0.0.1:5678\n')
+          );
+          const settled = spawnPromise.catch((e) => e);
+          await vi.advanceTimersByTimeAsync(11_000); // past the 10s poll budget
 
-      await expect(spawnPromise).rejects.toThrow(/No usable opencode agent available/);
-      expect(child.kill).toHaveBeenCalled();
-      expect(stderrWriteSpy).toHaveBeenCalledWith(
-        expect.stringMatching(/role:planner spawn-error\] No usable opencode agent available/)
-      );
+          const err = await settled;
+          expect(err).toBeInstanceOf(Error);
+          expect((err as Error).message).toMatch(/No usable opencode agent available/);
+          expect(child.kill).toHaveBeenCalled();
+          expect(stderrWriteSpy).toHaveBeenCalledWith(
+            expect.stringMatching(/role:planner spawn-error\] No usable opencode agent available/)
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      }
+    );
+
+    it('selects a primary agent when the first agent read after a failed warm-up is empty', async () => {
+      // Regression: a fresh `opencode serve` returns 0 agents on its first
+      // location-scoped read until the location load finishes. `ensureLocation`
+      // gives up on its first failed probe, so `listAvailableAgents` can read
+      // an empty list once and then throw from `selectAgent`.
+      vi.useFakeTimers();
+      try {
+        const child = makeFakeChild(4321);
+        const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+        const sdk = stubSdkClient();
+        sharedLocationGetFn.mockRejectedValue(new Error('no location resource'));
+        sharedAgentListFn
+          .mockImplementationOnce(() => Promise.reject(new Error('fetch failed')))
+          .mockResolvedValueOnce({ data: [] })
+          .mockResolvedValue({ data: DEFAULT_AGENTS });
+        const service = new OpenCodeSdkAgentService(deps);
+
+        const outcome = service.spawn(spawnOptions({}, { role: 'coordinator' })).then(
+          () => 'spawned',
+          (error: unknown) => `spawn failed: ${error instanceof Error ? error.message : error}`
+        );
+        child.stdout.emit(
+          'data',
+          Buffer.from('opencode server listening on http://127.0.0.1:5678\n')
+        );
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(await outcome).toBe('spawned');
+        expect(sdk.create.mock.calls[0][0].agent).toBe('build');
+        expect(stderrWriteSpy).not.toHaveBeenCalledWith(
+          expect.stringMatching(/spawn-error\] No usable opencode agent available/)
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('propagates a rejected agent.list read instead of polling again', async () => {
+      // Scope decision: the poll retries an empty list only. A rejected read is a
+      // transport failure, so it ends the poll at once even when the next read
+      // would return a usable agent.
+      vi.useFakeTimers();
+      try {
+        const child = makeFakeChild(4321);
+        const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+        const sdk = stubSdkClient();
+        sharedAgentListFn
+          .mockImplementationOnce(() => Promise.reject(new Error('transport error')))
+          .mockImplementationOnce(() => Promise.reject(new Error('transport error')))
+          .mockResolvedValue({ data: DEFAULT_AGENTS });
+        const service = new OpenCodeSdkAgentService(deps);
+
+        const outcome = service.spawn(spawnOptions({}, { role: 'planner' })).then(
+          () => 'spawned',
+          (error: unknown) => `spawn failed: ${error instanceof Error ? error.message : error}`
+        );
+        child.stdout.emit(
+          'data',
+          Buffer.from('opencode server listening on http://127.0.0.1:5678\n')
+        );
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(await outcome).toBe('spawn failed: transport error');
+        expect(sdk.create).not.toHaveBeenCalled();
+        expect(child.kill).toHaveBeenCalled();
+        expect(stderrWriteSpy).toHaveBeenCalledWith(
+          expect.stringMatching(/role:planner spawn-error\] transport error/)
+        );
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('rejects spawn and writes role-prefixed spawn-error when agent.list times out', async () => {

@@ -1,13 +1,19 @@
 /**
  * Ephemeral start request — the status, step and error vocabulary.
  *
- * One row records one attempt to start one ephemeral machine from the backend.
- * The row is owner-scoped and host-claimed. The host writes progress and the
- * terminal outcome; the backend sweep writes every time-based transition.
+ * One row records one attempt to prepare an ephemeral chatroom's copied
+ * workspace on its workspace host. The row is owner-scoped and host-claimed.
+ * The host writes progress and the terminal outcome; the backend sweep writes
+ * every time-based transition.
  *
- * The six steps are a projection of the create core order
- * (`packages/cli/src/daemon/ephemeral/application/create-machine.ts`). Steps
- * move forward only, and `ready` requires all six succeeded plus a machine id.
+ * The three active steps are the host-only setup order: claim the host, copy
+ * the workspace, register the copied workspace on the source machine. Steps
+ * move forward only, and `ready` requires all three succeeded plus the copy and
+ * workspace facts.
+ *
+ * Phase 1 stored validators also accept the retired Docker-era step and error
+ * literals, so a deploy with existing rows succeeds. Phase 2 narrows them after
+ * the verification queries in the migration record prove the rows are gone.
  *
  * The fixed copy lives here so the host can never send user-facing text. The
  * category and the failed step are the only error inputs the host sends.
@@ -22,8 +28,20 @@ import { toLiteralValidators } from './_shared/v-literals-of';
 
 // ─── Steps ──────────────────────────────────────────────────────────────────
 
-/** The six setup steps, in the order the create core runs them. */
-const ephemeralStartStepIdSchema = z.enum([
+/** The three active host-only setup steps, in host execution order. */
+const ephemeralStartStepIdSchema = z.enum(['claim-host', 'copy-workspace', 'register-workspace']);
+
+/** TS type of one active setup step id. */
+export type EphemeralStartStepId = z.infer<typeof ephemeralStartStepIdSchema>;
+
+/** Readonly tuple of every active setup step id. */
+export const EPHEMERAL_START_STEPS = ephemeralStartStepIdSchema.options;
+
+/** Convex validator for one active setup step id. */
+export const ephemeralStartStepIdValidator = v.union(...toLiteralValidators(EPHEMERAL_START_STEPS));
+
+/** The retired six-step vocabulary still present on stored request rows. */
+const legacyEphemeralStartStepIdSchema = z.enum([
   'claim-host',
   'prepare-image',
   'deliver-credentials',
@@ -32,15 +50,29 @@ const ephemeralStartStepIdSchema = z.enum([
   'register-daemon',
 ]);
 
-/** TS type of one setup step id. */
-export type EphemeralStartStepId = z.infer<typeof ephemeralStartStepIdSchema>;
+/** TS type of one legacy stored step id. */
+export type LegacyEphemeralStartStepId = z.infer<typeof legacyEphemeralStartStepIdSchema>;
 
-/** Readonly tuple of every setup step id. */
+/** Readonly tuple of the retired six-step vocabulary. */
 // fallow-ignore-next-line unused-export
-export const EPHEMERAL_START_STEPS = ephemeralStartStepIdSchema.options;
+export const LEGACY_EPHEMERAL_START_STEPS = legacyEphemeralStartStepIdSchema.options;
 
-/** Convex validator for one setup step id. */
-export const ephemeralStartStepIdValidator = v.union(...toLiteralValidators(EPHEMERAL_START_STEPS));
+/** Every literal a stored start request step id may carry in Phase 1. */
+const STORED_START_STEPS = [
+  ...EPHEMERAL_START_STEPS,
+  ...LEGACY_EPHEMERAL_START_STEPS.filter(
+    (step): step is LegacyEphemeralStartStepId =>
+      !(EPHEMERAL_START_STEPS as readonly string[]).includes(step)
+  ),
+] as const;
+
+/** TS type of one stored start request step id. */
+export type StoredEphemeralStartStepId = (typeof STORED_START_STEPS)[number];
+
+/** Convex validator for a stored step id. Accepts legacy literals until Phase 2. */
+export const ephemeralStartStoredStepIdValidator = v.union(
+  ...toLiteralValidators(STORED_START_STEPS)
+);
 
 /** The state of one setup step. */
 const ephemeralStartStepStateSchema = z.enum([
@@ -62,7 +94,7 @@ export const ephemeralStartStepStateValidator = v.union(
 
 /** Convex validator for one stored setup step. */
 export const ephemeralStartStepValidator = v.object({
-  id: ephemeralStartStepIdValidator,
+  id: ephemeralStartStoredStepIdValidator,
   state: ephemeralStartStepStateValidator,
   startedAt: v.optional(v.number()),
   finishedAt: v.optional(v.number()),
@@ -112,8 +144,27 @@ export function isTerminalStartStatus(status: EphemeralStartStatus): boolean {
 
 // ─── Errors ─────────────────────────────────────────────────────────────────
 
-/** Every terminal error category. The host never sends the three time causes. */
+/** Every active terminal error category. The host never sends the three time causes. */
 const ephemeralStartErrorSchema = z.enum([
+  'no-host',
+  'host-lost',
+  'setup-timeout',
+  'workspace-missing',
+  'workspace-copy-failed',
+  'workspace-register-failed',
+]);
+
+/** TS type of one active terminal error category. */
+export type EphemeralStartError = z.infer<typeof ephemeralStartErrorSchema>;
+
+/** Readonly tuple of every active terminal error category. */
+export const EPHEMERAL_START_ERRORS = ephemeralStartErrorSchema.options;
+
+/** Convex validator for an active terminal error category. */
+export const ephemeralStartErrorValidator = v.union(...toLiteralValidators(EPHEMERAL_START_ERRORS));
+
+/** The retired error categories still present on stored request rows. */
+const legacyEphemeralStartErrorSchema = z.enum([
   'no-host',
   'host-lost',
   'setup-timeout',
@@ -127,15 +178,29 @@ const ephemeralStartErrorSchema = z.enum([
   'workspace-copy-failed',
 ]);
 
-/** TS type of one terminal error category. */
-export type EphemeralStartError = z.infer<typeof ephemeralStartErrorSchema>;
+/** TS type of one legacy stored error category. */
+export type LegacyEphemeralStartError = z.infer<typeof legacyEphemeralStartErrorSchema>;
 
-/** Readonly tuple of every terminal error category. */
+/** Readonly tuple of the retired error vocabulary. */
 // fallow-ignore-next-line unused-export
-export const EPHEMERAL_START_ERRORS = ephemeralStartErrorSchema.options;
+export const LEGACY_EPHEMERAL_START_ERRORS = legacyEphemeralStartErrorSchema.options;
 
-/** Convex validator for `chatroom_ephemeralStartRequests.errorCategory`. */
-export const ephemeralStartErrorValidator = v.union(...toLiteralValidators(EPHEMERAL_START_ERRORS));
+/** Every literal a stored error category may carry in Phase 1. */
+const STORED_START_ERRORS = [
+  ...EPHEMERAL_START_ERRORS,
+  ...LEGACY_EPHEMERAL_START_ERRORS.filter(
+    (category): category is LegacyEphemeralStartError =>
+      !(EPHEMERAL_START_ERRORS as readonly string[]).includes(category)
+  ),
+] as const;
+
+/** TS type of one stored error category. */
+export type StoredEphemeralStartError = (typeof STORED_START_ERRORS)[number];
+
+/** Convex validator for a stored error category. Accepts legacy literals until Phase 2. */
+export const ephemeralStartStoredErrorValidator = v.union(
+  ...toLiteralValidators(STORED_START_ERRORS)
+);
 
 /** Causes that only the backend sweep may write. */
 const EPHEMERAL_START_TIME_ERRORS = [
@@ -150,16 +215,20 @@ export function isTimeError(category: EphemeralStartError): boolean {
 }
 
 /**
- * The two categories the workspace copy owns. The copy runs before the six
- * machine steps, so a failure has no step to name.
+ * The three categories the workspace copy and registration own. They carry no
+ * failed step, because they run before any host step that can fail separately.
  */
-const WORKSPACE_ERRORS = ['workspace-missing', 'workspace-copy-failed'] as const;
+const WORKSPACE_ERRORS = [
+  'workspace-missing',
+  'workspace-copy-failed',
+  'workspace-register-failed',
+] as const;
 
 /** Readonly tuple of the workspace-owned categories. */
 // fallow-ignore-next-line unused-export
 export const WORKSPACE_CATEGORIES = WORKSPACE_ERRORS;
 
-/** False only for the two workspace categories, which carry no failed step. */
+/** False for the three step-less workspace categories. */
 export function requiresFailedStep(category: EphemeralStartError): boolean {
   return !WORKSPACE_ERRORS.some((value) => value === category);
 }
@@ -191,22 +260,14 @@ export const ephemeralCredentialWarningValidator = v.union(
 
 /** Fixed user-facing copy. The host never sends text. */
 export const EPHEMERAL_START_ERROR_MESSAGES: Record<EphemeralStartError, string> = {
-  'no-host': 'No machine host is connected. Start the fleet daemon on a host, then try again.',
+  'no-host': 'No workspace host is connected. Start the chatroom daemon on a host, then try again.',
   'host-lost': 'The host stopped responding during setup. Try again.',
   'setup-timeout':
-    'Machine setup took longer than allowed and stopped. The host is still connected, so try again.',
-  'image-unavailable':
-    'The machine image could not be prepared on the host. Check the host network and access to the image registry, then try again.',
-  'docker-unavailable': 'The host cannot reach Docker. Check Docker on the host, then try again.',
-  'credential-failed':
-    'The machine could not get its credential. Sign in on the host, then try again.',
-  'channel-failed': 'The host could not open a command channel to the machine. Try again.',
-  'registration-failed': 'The machine started, but its daemon did not register. Try again.',
-  'credential-revoked':
-    'The machine credential was revoked, so setup stopped. Start a new request.',
+    'Chatroom setup took longer than allowed and stopped. The host is still connected, so try again.',
   'workspace-missing':
     'The parent workspace is no longer on the host. Check the workspace, then try again.',
-  'workspace-copy-failed': 'The workspace could not be copied to the machine. Try again.',
+  'workspace-copy-failed': 'The workspace could not be copied on the host. Try again.',
+  'workspace-register-failed': 'The copied workspace could not be registered. Try again.',
 };
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -243,12 +304,12 @@ export const MAX_FLEET_HOST_LENGTH = 255;
 
 // ─── Derived helpers ────────────────────────────────────────────────────────
 
-/** The six steps in their initial `pending` state. */
+/** The three steps in their initial `pending` state. */
 export function initialSteps(): EphemeralStartStep[] {
   return EPHEMERAL_START_STEPS.map((id) => ({ id, state: 'pending' }));
 }
 
-/** Zero-based position of a step. */
+/** Zero-based position of an active step. */
 export function stepIndex(step: EphemeralStartStepId): number {
   return EPHEMERAL_START_STEPS.indexOf(step);
 }

@@ -59,7 +59,7 @@ describe('buildMachineActions', () => {
     const actions = buildMachineActions(handlers(), {
       disabled: {
         export: 'Needs a machine daemon to read chatrooms',
-        delete: 'Delete it on the host: chatroom ephemeral machine delete',
+        delete: 'Delete is unavailable for this machine',
       },
     });
 
@@ -71,7 +71,7 @@ describe('buildMachineActions', () => {
     });
     expect(action(actions, 'delete')).toMatchObject({
       disabled: true,
-      disabledReason: 'Delete it on the host: chatroom ephemeral machine delete',
+      disabledReason: 'Delete is unavailable for this machine',
     });
   });
 

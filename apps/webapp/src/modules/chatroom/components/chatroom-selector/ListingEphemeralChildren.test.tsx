@@ -167,7 +167,7 @@ describe('ListingEphemeralChildren', () => {
 
   it('uses the listing density and child phase copy', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
-      listedChild('chr_child_failed', { phase: 'failed', errorCategory: 'docker-unavailable' }),
+      listedChild('chr_child_failed', { phase: 'failed', errorCategory: 'workspace-copy-failed' }),
     ];
     renderChildren();
 
@@ -177,7 +177,9 @@ describe('ListingEphemeralChildren', () => {
     expect(rowBox).toHaveClass('min-h-11', 'px-3', 'py-2');
     expect(rowBox).not.toHaveClass('min-h-14');
     expect(screen.getByTestId('ephemeral-child-state')).toHaveTextContent('Failed');
-    expect(screen.getByTestId('ephemeral-child-failure')).toHaveTextContent('Docker unavailable');
+    expect(screen.getByTestId('ephemeral-child-failure')).toHaveTextContent(
+      'Workspace copy failed'
+    );
     expect(screen.getByRole('button', { name: 'Retry setup' })).toBeInTheDocument();
 
     const actions = screen.getByRole('button', { name: 'Chatroom actions' });
@@ -259,9 +261,9 @@ describe('ListingEphemeralChildren', () => {
     const group = screen.getByTestId('listing-ephemeral-children');
     expect(group).toHaveClass('border-t', 'border-chatroom-border');
     expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Failed workspace cleanup' })).toBeInTheDocument();
     const retry = screen.getByRole('button', {
-      name: 'Retry machine cleanup for chr_child_failed copy',
+      name: 'Retry workspace cleanup for chr_child_failed copy',
     });
     expect(retry).toHaveClass('min-h-11');
   });
@@ -291,7 +293,7 @@ describe('ListingEphemeralChildren', () => {
     expect(screen.getAllByTestId('ephemeral-child-row')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'chr_active copy' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'chr_failed copy' })).toBeNull();
-    expect(screen.getByRole('group', { name: 'Failed machine cleanup' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Failed workspace cleanup' })).toBeInTheDocument();
     expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('chr_failed copy');
   });
 
@@ -308,7 +310,7 @@ describe('ListingEphemeralChildren', () => {
       renderChildrenWithFallback(surface);
 
       fireEvent.click(
-        screen.getByRole('button', { name: 'Retry machine cleanup for chr_child_failed copy' })
+        screen.getByRole('button', { name: 'Retry workspace cleanup for chr_child_failed copy' })
       );
 
       await waitFor(() =>

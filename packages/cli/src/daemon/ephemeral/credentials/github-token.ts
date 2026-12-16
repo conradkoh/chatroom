@@ -1,12 +1,12 @@
 /**
- * Read the host's GitHub token for one ephemeral machine.
+ * Read the host's GitHub token for one copied ephemeral workspace.
  *
  * `gh auth token` is spawned with an argument array and no shell, so no token
  * value can become an argument. The read is time-bounded and never throws: a
  * missing `gh`, an unauthenticated `gh`, or an expired deadline becomes a named
- * reason plus one warning code the backend can store. Create reports a missing
- * token as one warning and continues, because a machine without a GitHub token
- * is still usable.
+ * reason plus one warning code the backend can store. Setup reports a missing
+ * token as one warning and continues, because a workspace without a GitHub
+ * token is still usable.
  *
  * The token value is returned to the caller only. Nothing in this module logs
  * it, and no error message includes it.

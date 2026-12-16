@@ -15,7 +15,8 @@ import { readSessionId } from '../../support/wizard-seed';
  * Run in Chatroom from an open backlog item.
  *
  * The picker lists only runnable ephemeral children. Its primary action starts
- * a new ephemeral chatroom; an existing child requires explicit selection.
+ * a new ephemeral chatroom through the three-step host-only setup; an existing
+ * child requires explicit selection.
  */
 
 const ITEM_CONTENT = 'Run this item in a chatroom';
@@ -192,14 +193,12 @@ async function finishSetup(
   await client.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
     sessionId,
     chatroomId: childId,
-    machineId: 'e2e-run-child-machine',
     workingDir: `/tmp/e2e-run-${childId}`,
   });
   await client.mutation(api.ephemeralStarts.complete, {
     sessionId,
     requestId: claimed!.requestId,
     status: 'ready',
-    machineId: 'e2e-run-child-machine',
   });
 }
 
@@ -270,17 +269,10 @@ for (const viewport of VIEWPORTS) {
 
       await page.getByTestId('run-create-ephemeral').click();
       await expect(page.getByRole('heading', { name: 'Setting up a new chatroom' })).toBeVisible();
-      await expect(page.getByTestId(/^run-step-/)).toHaveCount(6);
+      await expect(page.getByTestId(/^run-step-/)).toHaveCount(3);
 
       // The UI does not claim progress: every step starts pending.
-      for (const step of [
-        'claim-host',
-        'prepare-image',
-        'deliver-credentials',
-        'create-machine',
-        'open-channel',
-        'register-daemon',
-      ]) {
+      for (const step of ['claim-host', 'copy-workspace', 'register-workspace']) {
         await expect(page.getByTestId(`run-step-${step}`)).toHaveAttribute('data-state', 'pending');
       }
 
@@ -303,22 +295,21 @@ for (const viewport of VIEWPORTS) {
           sessionId,
           requestId: claimed!.requestId,
           status: 'failed',
-          errorCategory: 'docker-unavailable',
-          failedStep: 'prepare-image',
+          errorCategory: 'workspace-copy-failed',
         });
 
         const failure = page.getByTestId('run-setup-failure');
-        await expect(failure).toHaveAttribute('data-category', 'docker-unavailable');
-        await expect(failure).toContainText('The host cannot reach Docker.');
-        await expect(page.getByTestId('run-failed-step')).toContainText(
-          'Failed at Prepare the image'
+        await expect(failure).toHaveAttribute('data-category', 'workspace-copy-failed');
+        await expect(failure).toContainText(
+          'The workspace could not be copied on the host. Try again.'
         );
+        await expect(page.getByTestId('run-failed-step')).toHaveCount(0);
         await expect(page.getByTestId('run-retry')).toBeVisible();
         await expect(page.getByTestId('run-retry')).toBeEnabled();
 
         await page.getByTestId('run-retry').click();
         await expect(page.getByTestId('run-setup-failure')).toHaveCount(0);
-        await expect(page.getByTestId(/^run-step-/)).toHaveCount(6);
+        await expect(page.getByTestId(/^run-step-/)).toHaveCount(3);
 
         // Retry reuses the child; it never creates a second one.
         const afterRetry = await client.query(api.chatrooms.listEphemeralChildren, {

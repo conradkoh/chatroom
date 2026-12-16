@@ -13,6 +13,8 @@ import { EPHEMERAL_STATE_LABELS } from '../ephemeral/ephemeralCopy';
 
 export {
   EPHEMERAL_ERROR_LABELS as ERROR_CATEGORY_LABELS,
+  EPHEMERAL_FAILURE_FALLBACK as ERROR_CATEGORY_FALLBACK,
+  EPHEMERAL_STEP_FALLBACK as STEP_FALLBACK,
   EPHEMERAL_STEP_LABELS as STEP_LABELS,
 } from '../ephemeral/ephemeralCopy';
 
@@ -33,8 +35,8 @@ export const PICKER_COPY = {
   subline: 'Run this item in a new ephemeral chatroom or an existing one.',
   newChatroomLabel: 'Run in a new ephemeral chatroom',
   newChatroomBody: 'Starts a new ephemeral chatroom and runs this item there.',
-  newChatroomCheckingHost: 'Checking for a fleet host…',
-  newChatroomNoHost: 'No fleet host is connected. Start the fleet daemon on a host.',
+  newChatroomCheckingHost: 'Checking for a workspace host…',
+  newChatroomNoHost: 'No workspace host is connected. Start the chatroom daemon on a host.',
   newChatroomStarting: 'Starting setup…',
   existingHeading: 'Existing ephemeral chatrooms',
   existingEmptyTitle: 'No existing ephemeral chatrooms',

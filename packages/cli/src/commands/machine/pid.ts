@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { listMatchingDaemonPids } from './daemon-process-scan.js';
-import { processStartMarker } from '../../daemon/ephemeral/liveness.js';
+import { processStartMarker } from '../../daemon/ephemeral/application/daemon-lifecycle.js';
 import { getConvexUrl } from '../../infrastructure/convex/client.js';
 import { convexUrlScopeHash } from '../../infrastructure/convex/url-scope.js';
 

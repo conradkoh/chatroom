@@ -3,7 +3,7 @@
 import { AlertCircle, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 
-import { MODEL_PICKER_SCROLL_MAX_H } from './constants';
+import { MODEL_PICKER_SCROLL_MAX_H, MODELS_LOADING_LABEL } from './constants';
 import { findModelLabel, hasVisibleModels } from './modelGroups';
 import { ModelPickerMeta } from './ModelPickerMeta';
 import { ModelSelectList } from './ModelSelectList';
@@ -30,6 +30,8 @@ export interface ModelSelectProps {
   title?: string;
   contentClassName?: string;
   triggerVariant?: ModelSelectTriggerVariant;
+  /** The model catalog is still resolving, so availability is not known yet. */
+  isLoading?: boolean;
   selectedHidden?: boolean;
   selectedUnavailable?: boolean;
   filter?: ModelFilterState | null;
@@ -49,6 +51,7 @@ export function ModelSelect({
   title = 'Select model',
   contentClassName,
   triggerVariant = 'harness',
+  isLoading = false,
   selectedHidden = false,
   selectedUnavailable = false,
   filter,
@@ -61,9 +64,17 @@ export function ModelSelect({
 
   const selectedLabel = getTriggerLabel?.(groups, value) ?? findModelLabel(groups, value);
   const anyVisible = hasVisibleModels(groups, isHidden);
-  const isDisabled = !anyVisible || disabled;
-  const triggerLabel =
-    selectedLabel ?? placeholder ?? (anyVisible ? 'Model...' : (emptyLabel ?? 'No models yet'));
+  const isDisabled = isLoading || !anyVisible || disabled;
+  const loadingLabel = placeholder ?? MODELS_LOADING_LABEL;
+  const triggerLabel = isLoading
+    ? loadingLabel
+    : (selectedLabel ?? placeholder ?? (anyVisible ? 'Model...' : (emptyLabel ?? 'No models yet')));
+  const triggerTitle = isLoading
+    ? loadingLabel
+    : anyVisible
+      ? 'Select model'
+      : 'No models available yet';
+  const showUnavailable = selectedUnavailable && !isLoading;
 
   const trigger =
     triggerVariant === 'harness' ? (
@@ -71,11 +82,11 @@ export function ModelSelect({
         type="button"
         disabled={isDisabled}
         className={pickerTriggerClassName}
-        title={anyVisible ? 'Select model' : 'No models available yet'}
-        aria-label={anyVisible ? 'Select model' : 'No models available yet'}
+        title={triggerTitle}
+        aria-label={triggerTitle}
       >
         <span className="truncate">{triggerLabel}</span>
-        {selectedUnavailable ? (
+        {showUnavailable ? (
           <AlertCircle
             size={12}
             className="text-chatroom-status-warning shrink-0"
@@ -89,13 +100,13 @@ export function ModelSelect({
         type="button"
         disabled={isDisabled}
         className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary px-2 py-1.5 h-auto cursor-pointer hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between"
-        title={anyVisible ? 'Select model' : 'No models available yet'}
-        aria-label={anyVisible ? 'Select model' : 'No models available yet'}
+        title={triggerTitle}
+        aria-label={triggerTitle}
       >
         <span className="truncate">{triggerLabel}</span>
         <ModelPickerMeta
           isSelectedModelHidden={selectedHidden}
-          isSelectedModelUnavailable={selectedUnavailable}
+          isSelectedModelUnavailable={showUnavailable}
           filter={filter}
           showChevron
           chevronSize={10}

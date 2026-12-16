@@ -3,6 +3,7 @@ import type {
   AgentLaunchConfiguration,
   CurrentSpawnedFact,
   LegacySpawnedFact,
+  TaskReadFact,
 } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 
 import { decodedAgentLifecycleFactSchema } from './agent-lifecycle-fact-schema.js';
@@ -41,6 +42,19 @@ type LocalLegacySpawn = Omit<
   model?: string | undefined;
 };
 
+export type TaskReadReason = NonNullable<TaskReadFact['reason']>;
+export type TaskReadExpectedStatus = TaskReadFact['expectedStatus'];
+
+/**
+ * CLI-produced task read intent: the backend wire shape with the table IDs
+ * widened to plain strings before the outbox send brands them.
+ */
+export type TaskReadLifecycleFact = Omit<TaskReadFact, 'chatroomId' | 'taskId' | 'reason'> & {
+  chatroomId: string;
+  taskId: string;
+  reason?: TaskReadReason | undefined;
+};
+
 export type AgentLifecycleFact =
   | {
       kind: 'activity';
@@ -65,6 +79,7 @@ export type AgentLifecycleFact =
       revisionKey: string;
       emittedAt: number;
     }
+  | TaskReadLifecycleFact
   | {
       kind: 'turn_failed';
       chatroomId: string;
@@ -171,6 +186,37 @@ export function buildActivityLifecycleFact(params: {
     action: params.action,
     ...(params.taskId ? { taskId: params.taskId } : {}),
     revisionKey: buildAgentLifecycleRevisionKey('activity', { ...params, emittedAt }),
+    emittedAt,
+  };
+}
+
+export function buildTaskReadLifecycleFact(params: {
+  chatroomId: string;
+  role: string;
+  taskId: string;
+  expectedStatus: TaskReadExpectedStatus;
+  expectedUpdatedAt: number;
+  reason: TaskReadReason;
+  emittedAt?: number;
+}): TaskReadLifecycleFact {
+  const emittedAt = params.emittedAt ?? Date.now();
+  return {
+    kind: 'task_read',
+    chatroomId: params.chatroomId,
+    role: params.role,
+    taskId: params.taskId,
+    expectedStatus: params.expectedStatus,
+    expectedUpdatedAt: params.expectedUpdatedAt,
+    reason: params.reason,
+    revisionKey: buildAgentLifecycleRevisionKey('task_read', {
+      chatroomId: params.chatroomId,
+      role: params.role,
+      taskId: params.taskId,
+      expectedStatus: params.expectedStatus,
+      expectedUpdatedAt: params.expectedUpdatedAt,
+      reason: params.reason,
+      emittedAt,
+    }),
     emittedAt,
   };
 }

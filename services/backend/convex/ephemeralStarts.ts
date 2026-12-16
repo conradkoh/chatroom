@@ -1,9 +1,9 @@
 /**
- * Ephemeral start requests (`api.ephemeralStarts.*`) — slice 4.
+ * Ephemeral start requests (`api.ephemeralStarts.*`).
  *
- * One mutation accepts a start request for the owner. A connected fleet host
- * claims it over its own session, reports the six steps, and writes one
- * terminal outcome. One query returns the whole record for the UI.
+ * One mutation accepts a start request for the owner. A connected workspace
+ * host claims it over its own session, reports the three host-only steps, and
+ * writes one terminal outcome. One query returns the whole record for the UI.
  *
  * The backend never calls the host. The host pulls. Every time-based state is
  * written by `internal.sweep`, never by the host.
@@ -74,9 +74,8 @@ export const get = query({
 });
 
 /**
- * Whether the caller has a fleet host inside the slice 4 presence window.
- * The create-ephemeral gate reads this; it is owner-scoped and says nothing
- * about Docker availability.
+ * Whether the caller has a workspace host inside the presence window.
+ * The create-ephemeral gate reads this; it is owner-scoped.
  */
 export const hasConnectedHost = query({
   args: {
@@ -136,7 +135,6 @@ export const reportStep = mutation({
     requestId: v.id('chatroom_ephemeralStartRequests'),
     step: ephemeralStartStepIdValidator,
     state: v.union(v.literal('running'), v.literal('succeeded'), v.literal('skipped')),
-    machineId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const auth = await requireSession(ctx, args.sessionId);
@@ -146,7 +144,6 @@ export const reportStep = mutation({
       sessionId: args.sessionId,
       step: args.step,
       state: args.state,
-      ...(args.machineId === undefined ? {} : { machineId: args.machineId }),
     });
   },
 });
@@ -157,7 +154,6 @@ export const complete = mutation({
     ...SessionIdArg,
     requestId: v.id('chatroom_ephemeralStartRequests'),
     status: v.union(v.literal('ready'), v.literal('failed')),
-    machineId: v.optional(v.string()),
     errorCategory: v.optional(ephemeralStartErrorValidator),
     failedStep: v.optional(ephemeralStartStepIdValidator),
   },
@@ -166,14 +162,11 @@ export const complete = mutation({
     const auth = await requireSession(ctx, args.sessionId);
 
     if (args.status === 'ready') {
-      if (args.machineId === undefined) {
-        throw validationError('A ready request needs a machine id', ['machineId']);
-      }
       const result = await completeStartRequest(ctx, {
         userId: auth.userId,
         requestId: args.requestId,
         sessionId: args.sessionId,
-        outcome: { status: 'ready', machineId: args.machineId },
+        outcome: { status: 'ready' },
       });
       // The dispatch no-ops when no run is pending, so a plain ready start pays
       // only one scheduled call. Schedule in the ready write's transaction.

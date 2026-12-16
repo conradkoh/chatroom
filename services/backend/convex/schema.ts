@@ -15,10 +15,10 @@ import { documentKindValidator } from '../src/domain/entities/document';
 import { ephemeralRunSkipReasonValidator } from '../src/domain/entities/ephemeral-run';
 import {
   ephemeralCredentialWarningValidator,
-  ephemeralStartErrorValidator,
   ephemeralStartStatusValidator,
-  ephemeralStartStepIdValidator,
   ephemeralStartStepValidator,
+  ephemeralStartStoredErrorValidator,
+  ephemeralStartStoredStepIdValidator,
 } from '../src/domain/entities/ephemeral-start';
 import { fileAttachmentStatusValidator } from '../src/domain/entities/file-attachment';
 import {
@@ -37,7 +37,6 @@ import {
   machineBackupStatusValidator,
 } from '../src/domain/entities/machine-backup';
 import { machineCommandPayloadValidator } from '../src/domain/entities/machine-command';
-import { machineCredentialRevocationReasonValidator } from '../src/domain/entities/machine-credential';
 import { messageTypeValidator } from '../src/domain/entities/message';
 import {
   promptDeliveryKindValidator,
@@ -463,10 +462,25 @@ export default defineSchema({
     sourceMachineId: v.string(),
     /** The parent workspace directory the copy reads from. */
     sourceWorkingDir: v.string(),
-    /** The machine this setup produced, once the host reports it. */
+    /**
+     * @deprecated The Docker-era ephemeral machine this setup produced.
+     * Retained so existing documents validate; `unsetEphemeralSetupMachineId`
+     * unsets it. Remove in Phase 2.
+     */
     machineId: v.optional(v.string()),
     /** Set by the host when the workspace copy finishes. */
     copyCompletedAt: v.optional(v.number()),
+    /**
+     * The workspace host that copied this setup's workspace. Delete and archive
+     * queue cleanup for this host. Absent on rows copied before it existed.
+     */
+    copyHostId: v.optional(v.string()),
+    /**
+     * Hosts whose earlier copied folder still needs cleanup after a retry
+     * cleared the current copy facts. Delete and archive queue cleanup for
+     * every recorded host; a new copy on the same host removes it here.
+     */
+    staleCopyHostIds: v.optional(v.array(v.string())),
     /** The backlog item this child must run when its setup becomes ready. */
     runBacklogItemId: v.optional(v.id('chatroom_backlog')),
     /** Pending marker. Set with the item. Cleared by the one dispatch or skip. */
@@ -486,12 +500,18 @@ export default defineSchema({
     deleteState: v.optional(ephemeralDeleteStateValidator),
     /**
      * What the queued host cleanup must do. `delete` removes the room with its
-     * facts; `archive` keeps the completed room and removes only machine facts.
-     * Absent on rows queued before archive existed, so it reads as `delete`.
+     * facts; `archive` keeps the completed room and removes only copied-workspace
+     * facts. Absent on rows queued before archive existed, so it reads as `delete`.
      */
     cleanupKind: v.optional(ephemeralCleanupKindValidator),
     deleteRequestedAt: v.optional(v.number()),
     deleteHostId: v.optional(v.string()),
+    /**
+     * Hosts still due folder cleanup after the current delete host
+     * acknowledges. Absent when one host or an any-host cleanup finishes the
+     * queue.
+     */
+    remainingCleanupHostIds: v.optional(v.array(v.string())),
     deleteLeaseExpiresAt: v.optional(v.number()),
     deleteAttemptCount: v.optional(v.number()),
     deleteError: v.optional(v.string()),
@@ -1405,26 +1425,18 @@ export default defineSchema({
     // Last time the user requested a capabilities refresh for this machine (cooldown)
     lastCapabilitiesRefreshRequestedAt: v.optional(v.number()),
     /**
-     * Machine kind. Absent means 'registered' (see `normalizeMachineType`). The
-     * fleet mirror writes 'ephemeral', and a machine credential adds it on
-     * registration. A row never changes kind.
+     * Machine kind. Absent means 'registered' (see `normalizeMachineType`).
+     * Phase 1 keeps the retired legacy `'ephemeral'` literal accepted until
+     * `purgeEphemeralFleetMachines` removes those rows. Phase 2 narrows it.
      */
     type: v.optional(machineTypeValidator),
-    /**
-     * Fleet mirror. Ephemeral rows only.
-     * @deprecated Transitional slice 2 field. The in-machine daemon status replaces
-     * it; no writer after the daemon package lands.
-     */
+    /** @deprecated Retired legacy ephemeral field, removed in Phase 2. */
     fleetState: v.optional(ephemeralFleetStateValidator),
-    /** Fleet image reference shown on the card. */
+    /** @deprecated Retired legacy ephemeral field, removed in Phase 2. */
     fleetImage: v.optional(v.string()),
-    /** When the host created the machine (epoch ms). Not registeredAt. */
+    /** @deprecated Retired legacy ephemeral field, removed in Phase 2. */
     fleetCreatedAt: v.optional(v.number()),
-    /**
-     * When the backend last accepted a mirror write (epoch ms, backend clock).
-     * @deprecated Transitional slice 2 field. Cleaning up by capability
-     * `lastSeenAt` replaces it.
-     */
+    /** @deprecated Retired legacy ephemeral field, removed in Phase 2. */
     fleetSyncedAt: v.optional(v.number()),
   })
     // machineId is client-generated (UUID). Convex doesn't support unique indexes,
@@ -1484,19 +1496,12 @@ export default defineSchema({
     .index('by_status_updatedAt', ['status', 'updatedAt']),
 
   /**
-   * Machine-scoped credential delegated by a host CLI session.
-   *
-   * The raw bearer value is never stored: `tokenHash` is its SHA-256 hex digest.
-   * A credential acts only for its own `machineId` and only on six machine
-   * endpoints; it never resolves on the shared session bundle, so it cannot reach
-   * chatrooms, documents, messages, workspace files or machine deletion.
-   *
-   * At most one credential is active per machine: a mint revokes the earlier one.
-   * Revoked rows are retained for idempotency and audit, and the purge removes
-   * them with the machine. See `machine-credential.ts`.
+   * @deprecated Retired ephemeral machine credential. Phase 1 keeps the table
+   * so existing rows validate and `purgeEphemeralMachineCredentials` can delete
+   * them. Phase 2 drops the table definition.
    */
   chatroom_machineCredentials: defineTable({
-    /** The ephemeral machine this credential acts for. */
+    /** The retired ephemeral machine this credential acted for. */
     machineId: v.string(),
     /** Owner, bound at mint from the delegating host CLI session. */
     userId: v.id('users'),
@@ -1506,41 +1511,55 @@ export default defineSchema({
     delegatingCliSessionId: v.id('cliSessions'),
     createdAt: v.number(),
     revokedAt: v.optional(v.number()),
-    revokedReason: v.optional(machineCredentialRevocationReasonValidator),
+    /** @deprecated Kept as a schema-local union until Phase 2 drops the table. */
+    revokedReason: v.optional(
+      v.union(
+        v.literal('superseded'),
+        v.literal('machine-deleted'),
+        v.literal('host-session-revoked'),
+        v.literal('start-request-lost'),
+        v.literal('setup-timeout')
+      )
+    ),
   })
     .index('by_tokenHash', ['tokenHash'])
     .index('by_machineId', ['machineId'])
     .index('by_delegatingCliSessionId', ['delegatingCliSessionId']),
 
   /**
-   * One attempt to start one ephemeral machine from the backend (slice 4).
+   * One attempt to prepare an ephemeral chatroom workspace from the backend.
    *
    * Owner-scoped and host-claimed. The host writes progress and the terminal
    * outcome; the backend sweep writes every time-based transition (queue
    * deadline, lease expiry, run deadline and retention). The row never contains
    * a credential, a token or a Docker command line.
+   *
+   * Phase 1 stored step and error validators accept both the active host-only
+   * literals and the retired Docker-era literals. `machineId` is retained as a
+   * deprecated optional field until Phase 2.
    */
   chatroom_ephemeralStartRequests: defineTable({
     userId: v.id('users'),
     idempotencyKey: v.string(),
     status: ephemeralStartStatusValidator,
     steps: v.array(ephemeralStartStepValidator),
-    currentStep: v.optional(ephemeralStartStepIdValidator),
+    currentStep: v.optional(ephemeralStartStoredStepIdValidator),
     attemptCount: v.number(),
     hostId: v.optional(v.string()),
     hostName: v.optional(v.string()),
     claimedBySessionId: v.optional(v.string()),
     leaseExpiresAt: v.optional(v.number()),
+    /** @deprecated Retired Docker-era machine id; no writer after Phase 1. */
     machineId: v.optional(v.string()),
     /**
-     * The fleet host that must claim this request. Absent keeps slice 4's
+     * The workspace host that must claim this request. Absent keeps the
      * any-host claim. Set when a workspace copy pins the source to one host.
      */
     targetHostId: v.optional(v.string()),
     queueDeadline: v.number(),
     runDeadline: v.optional(v.number()),
-    errorCategory: v.optional(ephemeralStartErrorValidator),
-    failedStep: v.optional(ephemeralStartStepIdValidator),
+    errorCategory: v.optional(ephemeralStartStoredErrorValidator),
+    failedStep: v.optional(ephemeralStartStoredStepIdValidator),
     errorMessage: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -3655,10 +3674,12 @@ export default defineSchema({
       v.record(v.string(), v.object({ version: v.string(), major: v.number() }))
     ),
     /**
-     * Whether the machine's host can reach Docker. Absent means unknown, which
-     * is not the same as unavailable. Reported with the other capabilities.
+     * @deprecated Docker is no longer required or reported. Retained so
+     * existing capability rows validate; `unsetMachineDockerAvailability`
+     * clears both fields. Remove in Phase 2.
      */
     dockerAvailable: v.optional(v.boolean()),
+    /** @deprecated See `dockerAvailable`. Retained until Phase 2. */
     dockerCheckedAt: v.optional(v.number()),
     /** @deprecated Models live in chatroom_machineHarnessModels. Kept as a transition fallback until the follow-up removal. */
     availableModels: v.optional(v.record(v.string(), v.array(v.string()))),

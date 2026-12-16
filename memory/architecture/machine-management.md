@@ -13,64 +13,54 @@ status: stable
 - One use case, `startMachineDeletion` (`services/backend/src/domain/usecase/machine/delete-machine.ts`), serves both callers:
   - user: `machines.deleteMachine` (`services/backend/convex/machines.ts`), offline-only (`requireOffline: true`), first purge slice inline with `MACHINE_PURGE_BUDGET`;
   - system: `chatroomCleanup.cleanupMachines` (90 days since `lastSeenAt`), `requireOffline: false`, `inlineBudget: 0`.
-- Tombstone-first: in one transaction the use case runs the guards (ownership always; offline proof for a session-initiated delete, never for the 90-day cleanup or the host ephemeral delete, which has already stopped the container). It inserts a `chatroom_machineDeletions` row (`status: 'purging'`) and deletes the `chatroom_machines` row. With `inlineBudget: 0` the purge is only scheduled. Every machine credential for the id is revoked in the same transaction, so a delete never leaves a working token.
-- Deleting the machine row revokes daemon authority: every daemon mutation authorizes through `requireMachineOwner` → `checkAccess`, whose `getMachineByMachineId` dependency reads `chatroom_machines` (`services/backend/modules/auth/accessCheck.ts`). The six credential-aware endpoints resolve the credential instead, and the credential is revoked in the same transaction.
+- Tombstone-first: in one transaction the use case runs the guards (ownership always; offline proof for a session-initiated delete, never for the 90-day cleanup). It inserts a `chatroom_machineDeletions` row (`status: 'purging'`) and deletes the `chatroom_machines` row. With `inlineBudget: 0` the purge is only scheduled.
+- Deleting the machine row revokes daemon authority: every daemon mutation authorizes through `requireMachineOwner` → `checkAccess`, whose `getMachineByMachineId` dependency reads `chatroom_machines` (`services/backend/modules/auth/accessCheck.ts`). Every machine endpoint is session-only.
 - `machines.register` only creates a machine when no `purging` tombstone exists for that `machineId`; otherwise it throws `MACHINE_DELETION_IN_PROGRESS`. Repeating a delete after completion returns `already_deleted`.
 - A daemon that is still running but was marked offline by a stale heartbeat can re-register as a new machine after a purge completes. So a "deleted" machine can reappear until the daemon is stopped.
 - Purge runs in budgeted batches through `machineDeletion.purgeBatch`; an empty verification pass marks the tombstone `completed`. `machineDeletion.sweepMachineDeletions` (every 5 minutes) restarts dead chains, fails them after `MACHINE_PURGE_MAX_RESTARTS` (10), and prunes completed tombstones after `MACHINE_DELETION_RETENTION_MS` (7 days). Failed tombstones are kept.
 
-## Ephemeral machines and machine credentials
+## Ephemeral chatrooms and retired machine fleet
 
-- An ephemeral machine row has `type: 'ephemeral'`. The slice 3 in-container
-  daemon is the single writer: it registers, marks online, heartbeats and
-  reports capabilities with its machine credential. The slice 2 host mirror
-  (`machines.writeEphemeralMachine`) is removed. The host keeps only the delete
-  (`machines.deleteEphemeralMachine` →
-  `services/backend/src/domain/usecase/machine/delete-ephemeral-machine.ts`).
-- `chatroom_machineCredentials` is the delegated, machine-scoped principal. A host
-  `cliSessions` row mints one credential per machine through
-  `machines.createMachineCredential` → `mintMachineCredential`
-  (`services/backend/src/domain/usecase/machine/machine-credential.ts`). The raw
-  token (`crm_` + 43 base64url characters) is returned once; only its SHA-256 hex is
-  stored. A second mint revokes the first, so one active credential exists per id.
-  A mint for a machine id that another user owns is refused, so a caller cannot
-  revoke that owner's live credential.
-- A credential never resolves on the shared `sessionId → userId` bundle. Only
-  `modules/auth/machine-credential.ts` resolves it, and only six endpoints accept it:
-  `register`, `markDaemonOnline`, `markDaemonOffline`, `daemonHeartbeat`,
-  `refreshCapabilities`, `reportCapabilitiesRefreshResult`, each for its own
-  `machineId` only. Every other machine endpoint keeps `requireMachineOwner`, so
-  chatrooms, documents, messages, workspace files, command inboxes and deletion
-  stay session-only. Delegation is one level deep by construction: a credential is
-  not a `cliSessions` row, so it cannot mint another.
-- `machines.register` accepts a credential and inserts `type: 'ephemeral'` with
-  `fleetImage` and `fleetCreatedAt`, or upgrades a slice 2 row in place while
-  keeping its id, type and alias. A credential on a registered row, a session on an
-  ephemeral row, and either path on another user's row are refused and change
-  nothing. A session that sends `fleetImage` or `fleetCreatedAt` is refused
-  (`VALIDATION_ERROR`), and a credential's image length and creation clock are
-  bounded by `isValidFleetImage` and `isValidFleetCreatedAt`.
-- Revocation is a patch (`revokedAt`, `revokedReason`), never a delete, so a repeat
-  revoke is idempotent and auditable. `revokeMachineAuthority` revokes every
-  credential for the machine inside the delete transaction, and
-  `cliAuth.revokeSession` and `chatroomCleanup.cleanupCliSessions` both cascade to
-  every credential their session minted. The machine purge removes the rows later
-  through `MACHINE_SCOPED_TABLES`.
-- `register` never writes `alias`. A rename stays backend-owned and survives a
-  re-registration.
-- Deletion reuses `startMachineDeletion` with a user tombstone and the purge
-  budget. The host path does not require an offline status, because the host is the
-  deletion authority and has already stopped the container. A `purging` tombstone
-  blocks a registration and a mint.
-- `getUserMachines` returns a discriminated `type` and, for an ephemeral row, a
-  `fleet` projection. `listMachineConnectivity` and `listMachineLastSeen` include
-  ephemeral rows, so the card reads real status and last seen; `listMachines` and
-  `getMachineUsage` still omit them.
-- The 90-day cleanup has one scan: the capability `lastSeenAt` index. Register
-  writes a capability row for ephemeral rows too, so the slice 2
-  `by_type_fleetSyncedAt` scan and index are gone. A slice 2 row that never
-  registers has no capability row, so that scan cannot see it; it stays until the
-  host deletes it.
+- Ephemeral chatroom setup is host-only. It creates no ephemeral machine row and
+  mints no machine credential. The workspace host copies the parent workspace
+  under `~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>` and registers that
+  copy as the child's primary workspace on the parent's source machine. The
+  source machine daemon runs the child agents in the copied folder.
+- The workspace host is not a registered machine. It publishes presence in
+  `chatroom_fleetHosts` and claims start and delete requests over its own stored
+  CLI session. `machines.register` refuses a retired ephemeral machine id, and
+  `machines.deleteMachine` refuses an ephemeral row.
+- Retry after a failed attempt removes the child's old workspace and primary rows
+  and clears `copyCompletedAt` and `copyHostId`. Every host that may hold an
+  earlier copied folder stays in `staleCopyHostIds`. A new copy on the same host
+  removes that host from the list.
+- Delete and archive queue host cleanup for every recorded host (current copy
+  host, claimed request host and stale retry hosts). The first host acknowledges,
+  then the queue moves to the next host through `remainingCleanupHostIds`. The
+  final acknowledgement removes the setup and workspace facts. Archive keeps the
+  completed room; delete removes it.
+- `writeEphemeralWorkspaceCopied` validates an existing primary workspace against
+  the reported source machine and normalized path. A matching primary is
+  idempotent; a mismatched primary is removed and rebound to the new copy.
+- Phase 1 keeps the legacy schema shapes for old deployments. The
+  `purgeEphemeralFleetMachines` migration deletes `type: 'ephemeral'` machine rows,
+  `purgeEphemeralMachineCredentials` deletes every `chatroom_machineCredentials`
+  row, `unsetEphemeralSetupMachineId` unsets the setup field, and
+  `unsetMachineDockerAvailability` clears the deprecated Docker capability fields.
+  `listMachineLastSeen`, `listMachineConnectivity`, `listMachines` and
+  `getMachineUsage` filter out retired ephemeral rows. Phase 2 removes the legacy
+  members after the verification queries in the migration record pass.
+- No production path writes ephemeral machine credential files to disk. The main
+  daemon and the workspace host daemon run `cleanupLegacyEphemeralCredentials`
+  on startup. It removes legacy `.token`, `.auth-token` and `.github-token`
+  files and empty `credentials/` directories under
+  `~/.chatroom/fleets/*/credentials`, `~/.chatroom/fleet/credentials` and
+  `~/.chatroom/fleet-retired-*/credentials`. It keeps workspaces,
+  outbox, state, logs and unrelated data. Missing roots are a no-op; errors warn
+  without blocking startup.
+- The 90-day cleanup still scans the capability `lastSeenAt` index for active
+  registered machines. Phase 2 removes the legacy machine type filter and retired
+  helpers after the verification queries pass.
 
 ## Machine backup requests
 

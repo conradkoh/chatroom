@@ -443,6 +443,11 @@ export function useAgentControls({
     setSelectedHarness,
   });
 
+  // While an agent runs, its config drives the displayed machine and harness. Derive model
+  // options from the same values so the catalog query and the displayed model always agree.
+  const displayMachineId = displayAgentConfig?.machineId ?? selectedMachineId;
+  const displayHarness = displayAgentConfig?.agentType ?? selectedHarness;
+
   const {
     availableModelsForHarness,
     visibleModels,
@@ -450,8 +455,8 @@ export function useAgentControls({
     selectedModel,
     machineModelsLoading,
   } = useModelOptions({
-    selectedMachineId,
-    selectedHarness,
+    machineId: displayMachineId,
+    harness: displayHarness,
     roleConfigs,
     teamConfigModel,
     userModelByHarness,
@@ -543,6 +548,7 @@ export function useAgentControls({
     selectedMachineId,
     selectedHarness,
     selectedModel,
+    isInitialized,
     workingDir,
     isStarting,
     isSaving,

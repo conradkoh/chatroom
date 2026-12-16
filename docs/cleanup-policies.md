@@ -145,14 +145,21 @@ projection scan, and the job reschedules itself while a batch is full. The purge
 itself is not inline: each machine schedules its own
 `machineDeletion.purgeBatch` chain.
 
-Every machine that registers writes a capability row with `lastSeenAt`, including
-an ephemeral machine registered by its in-machine daemon. The capability scan is
-therefore the only 90-day machine scan; the slice 2 `by_type_fleetSyncedAt`
-ephemeral scan and its index are gone.
+Every registered machine writes a capability row with `lastSeenAt`, so the
+capability scan is the only 90-day machine scan.
 
-One transitional exception: a slice 2 row that never registered has no
-capability row, so this scan cannot see it. Such a row stays until the host
-deletes it.
+Ephemeral chatroom setup no longer uses ephemeral machines. The Docker-era
+`chatroom_machines` rows with `type: 'ephemeral'` are filtered out of machine
+queries and deleted by the Phase 1 `purgeEphemeralFleetMachines` migration. The
+same release runs `purgeEphemeralMachineCredentials`,
+`unsetEphemeralSetupMachineId` and `unsetMachineDockerAvailability` to clear the
+other retired fields. On startup, the daemon removes legacy credential files
+left on disk under the retired fleet roots, as described in
+[`docs/features/ephemeral-chatroom.md`](features/ephemeral-chatroom.md).
+Phase 2 drops the legacy schema fields and table after the
+verification queries in
+[`docs/migrations/v1.174.0-remove-ephemeral-machine-fleet.md`](migrations/v1.174.0-remove-ephemeral-machine-fleet.md)
+report no remaining rows.
 
 ## Source Files
 

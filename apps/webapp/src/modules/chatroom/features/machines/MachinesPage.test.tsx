@@ -117,19 +117,6 @@ function machine(overrides: Partial<UserMachine> & { machineId: string }): UserM
 const ALPHA = machine({ machineId: 'm-alpha', alias: 'Alpha', registeredAt: 1 });
 const BRAVO = machine({ machineId: 'm-bravo', hostname: 'Bravo', registeredAt: 2 });
 const CHARLIE = machine({ machineId: 'm-charlie', alias: 'charlie', registeredAt: 3 });
-const FLEET = machine({
-  machineId: 'm-fleet',
-  hostname: 'fleet-host',
-  registeredAt: 4,
-  type: 'ephemeral',
-  fleet: {
-    state: 'running',
-    image: 'chatroom-ephemeral:1.166.0',
-    createdAt: Date.UTC(2026, 10, 3, 12),
-    syncedAt: Date.UTC(2026, 10, 3, 12, 5),
-  },
-});
-
 function cardIds(): (string | null)[] {
   return screen.getAllByTestId('machine-card').map((card) => card.getAttribute('data-machine-id'));
 }
@@ -162,29 +149,22 @@ describe('MachinesPage', () => {
     expect(within(loading).getAllByRole('listitem')).toHaveLength(3);
   });
 
-  it('states the page subtitle for both machine kinds', () => {
+  it('states the registered hosts subtitle', () => {
     mocks.registry = { machines: [] };
     render(<MachinesPage />);
 
-    expect(screen.getByText('Hosts and ephemeral machines for your account.')).toBeDefined();
-    expect(screen.queryByText('Computers running the daemon for your account')).toBeNull();
+    expect(screen.getByText('Registered hosts for your account.')).toBeDefined();
   });
 
-  it('renders the empty state with both ways to get a machine', () => {
+  it('renders the empty state with the daemon start command', () => {
     mocks.registry = { machines: [] };
     render(<MachinesPage />);
 
     const empty = screen.getByTestId('machines-empty');
     expect(screen.getByText('No machines yet')).toBeDefined();
-    expect(screen.queryByText('No machines registered')).toBeNull();
     expect(screen.getByTestId('machines-empty-body').textContent).toBe(
-      'Start the chatroom daemon on a host, or create an ephemeral machine with chatroom ephemeral machine create.'
+      'Start the chatroom daemon on a host to register it here.'
     );
-    expect(
-      within(screen.getByTestId('machines-empty-body')).getByText(
-        'chatroom ephemeral machine create'
-      ).className
-    ).toContain('font-mono');
     expect(screen.getByTestId('machines-empty-command').textContent).toBe(getDaemonStartCommand());
     expect(within(empty).getByTitle('Copy Copy')).toBeDefined();
     expect(screen.getByTestId('machines-empty-import-hint')).toBeDefined();
@@ -224,32 +204,13 @@ describe('MachinesPage', () => {
     expect(cardIds()).toEqual(['m-alpha', 'm-bravo', 'm-charlie']);
   });
 
-  it('renders one card per type in one mixed list, in display-name order', () => {
-    mocks.registry = { machines: [FLEET, ALPHA] };
+  it('renders registered cards only with no ephemeral type label', () => {
+    mocks.registry = { machines: [CHARLIE, ALPHA] };
     render(<MachinesPage />);
 
-    expect(cardIds()).toEqual(['m-alpha', 'm-fleet']);
-    expect(
-      screen.getAllByTestId('machine-card').map((card) => card.getAttribute('data-machine-type'))
-    ).toEqual(['registered', 'ephemeral']);
-    expect(screen.getAllByTestId('machine-type-label')).toHaveLength(1);
-    expect(screen.getAllByTestId('machine-expander')).toHaveLength(1);
-  });
-
-  it('renders only ephemeral machines without an empty state or a daemon surface', () => {
-    mocks.registry = { machines: [FLEET] };
-    render(<MachinesPage />);
-
-    expect(screen.queryByTestId('machines-empty')).toBeNull();
-    expect(screen.getAllByTestId('machine-card')).toHaveLength(1);
-    expect(screen.getByTestId('machine-card').getAttribute('data-machine-type')).toBe('ephemeral');
-    expect(screen.queryByTestId('machine-expander')).toBeNull();
-    expect(screen.queryByTestId('machine-status-dot')).toBeNull();
-    expect(screen.queryByTestId('machine-harness-chip')).toBeNull();
-    expect(screen.getByTestId('machine-status').textContent).toBe('Running');
-    expect(screen.getByTestId('machine-sync-line').textContent).toMatch(/^Synced /);
-    expect(mocks.capabilityMachineIds).toEqual([]);
-    expect(mocks.rootsMachineIds).toEqual([]);
+    expect(cardIds()).toEqual(['m-alpha', 'm-charlie']);
+    expect(screen.queryByTestId('machine-type-label')).toBeNull();
+    expect(screen.getAllByTestId('machine-expander')).toHaveLength(2);
   });
 
   it('keeps card order when connectivity flips', () => {

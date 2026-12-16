@@ -1,13 +1,13 @@
 /**
  * Host-pulled ephemeral chatroom deletion.
  *
- * The fleet daemon already polls for start requests. A delete is one more
+ * The workspace host already polls for start requests. A delete is one more
  * claim in the same loop: the setup row is the queue entry, so no second queue
  * table and no backend-to-host push is added.
  *
- * Order is the invariant: the host removes the container and the temp folder
- * first. An acknowledgement removes setup and workspace facts. Archive cleanup
- * keeps the completed room, its messages and its read state.
+ * Order is the invariant: the host removes the copied workspace folder first.
+ * An acknowledgement removes setup and workspace facts. Archive cleanup keeps
+ * the completed room, its messages and its read state.
  */
 
 import { ConvexError } from 'convex/values';
@@ -20,14 +20,12 @@ import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { EPHEMERAL_DELETE_LEASE_MS } from '../../entities/chatroom';
-import { deleteEphemeralMachine } from '../machine/delete-ephemeral-machine';
 
 /** How many requested deletes one claim pass inspects. */
 const DELETE_CLAIM_BATCH = 20;
 
 export interface ClaimedEphemeralDelete {
   chatroomId: Id<'chatroom_rooms'>;
-  machineId?: string;
   attemptCount: number;
 }
 
@@ -45,7 +43,7 @@ async function setupForChatroom(ctx: MutationCtx, chatroomId: Id<'chatroom_rooms
 
 /**
  * Claim the owner's oldest requested delete for this host. A delete targeted
- * at another host is skipped, so two hosts never remove the same machine.
+ * at another host is skipped, so two hosts never remove the same copy.
  */
 export async function claimNextEphemeralDelete(
   ctx: MutationCtx,
@@ -79,7 +77,6 @@ export async function claimNextEphemeralDelete(
   return {
     chatroomId: row.chatroomId,
     attemptCount,
-    ...(row.machineId === undefined ? {} : { machineId: row.machineId }),
   };
 }
 
@@ -112,20 +109,14 @@ async function finishArchiveCleanup(
 }
 
 /**
- * Apply one claimed cleanup: remove the machine, then either keep the archived
- * room or delete the room with its facts.
+ * Apply one claimed cleanup: either keep the archived room or delete the room
+ * with its facts.
  */
 async function applyCleanupOutcome(
   ctx: MutationCtx,
   input: { userId: Id<'users'>; chatroomId: Id<'chatroom_rooms'> },
   setup: Doc<'chatroom_ephemeralSetups'>
 ): Promise<void> {
-  if (setup.machineId !== undefined) {
-    await deleteEphemeralMachine(ctx, {
-      userId: input.userId,
-      machineId: setup.machineId,
-    });
-  }
   if (setup.cleanupKind === 'archive') {
     await finishArchiveCleanup(ctx, input);
     return;
@@ -135,8 +126,8 @@ async function applyCleanupOutcome(
 
 /**
  * Acknowledge one cleanup. This is the only place the chatroom, setup and
- * workspace rows are removed, so the machine row cannot outlive the chatroom.
- * A cleanup queued by archive keeps the completed room and removes only facts.
+ * workspace rows are removed. A cleanup queued by archive keeps the completed
+ * room and removes only facts.
  */
 export async function acknowledgeEphemeralDelete(
   ctx: MutationCtx,
@@ -147,6 +138,21 @@ export async function acknowledgeEphemeralDelete(
   if (setup === null) return { deleted: true };
   if (setup.userId !== input.userId) throw conflict('This delete belongs to another user');
   assertClaimHolder(setup, input.hostId);
+  const [nextHostId, ...restHostIds] = setup.remainingCleanupHostIds ?? [];
+  if (nextHostId !== undefined) {
+    // Another host still holds a copied folder. Hand the cleanup to that host
+    // before the final acknowledgement removes the chatroom facts.
+    await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
+      deleteState: 'requested',
+      deleteHostId: nextHostId,
+      remainingCleanupHostIds: restHostIds.length > 0 ? restHostIds : undefined,
+      deleteRequestedAt: input.now,
+      deleteLeaseExpiresAt: undefined,
+      deleteAttemptCount: 0,
+      updatedAt: input.now,
+    });
+    return { deleted: true };
+  }
   await applyCleanupOutcome(ctx, input, setup);
   return { deleted: true };
 }

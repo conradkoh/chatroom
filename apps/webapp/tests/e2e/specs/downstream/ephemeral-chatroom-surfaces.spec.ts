@@ -11,10 +11,10 @@ import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 import { readSessionId } from '../../support/wizard-seed';
 
 /**
- * The ephemeral chatroom surfaces, proved without a host or Docker.
+ * The ephemeral chatroom surfaces, proved without a workspace host.
  *
  * The gated `e2e.seedEphemeralChatroomSurfaces` mutation owns the parent
- * workspace, the fleet presence, the Docker capability and every child phase,
+ * workspace, the workspace host presence and every child phase,
  * so these specs read the same queries the product reads. A real palette click
  * still creates one child through `chatrooms.createEphemeralChatroom`.
  */
@@ -66,9 +66,7 @@ async function seedAllPhases(room: SeededRoom): Promise<void> {
       phase: phase as keyof typeof CHILD_NAMES,
       name,
       ...(phase === 'ready' ? { agentStatus: 'working' as const, hasUnread: true } : {}),
-      ...(phase === 'failed'
-        ? { errorCategory: 'docker-unavailable' as const, failedStep: 'prepare-image' as const }
-        : {}),
+      ...(phase === 'failed' ? { errorCategory: 'workspace-copy-failed' as const } : {}),
       ...(phase === 'delete-failed' ? { deleteError: 'host-offline' } : {}),
     })),
   });
@@ -88,7 +86,7 @@ async function seedWarning(room: SeededRoom): Promise<void> {
       {
         phase: 'failed',
         name: 'Failed child',
-        errorCategory: 'docker-unavailable',
+        errorCategory: 'workspace-copy-failed',
         credentialWarning: 'git-missing',
       },
     ],
@@ -533,20 +531,20 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await openParent(page, room.parentChatroomId);
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
     await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(0);
-    const recovery = group.getByRole('group', { name: 'Failed machine cleanup' });
+    const recovery = group.getByRole('group', { name: 'Failed workspace cleanup' });
     await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText('Archived child');
     await expect(recovery.getByTestId('ephemeral-cleanup-reason')).toHaveText(
-      'The machine was not removed. The host is offline.'
+      'The copied workspace was not removed. The host is offline.'
     );
     const retry = recovery.getByRole('button', {
-      name: 'Retry machine cleanup for Archived child',
+      name: 'Retry workspace cleanup for Archived child',
     });
     await retry.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('group', { name: 'Ephemeral chatrooms' })).toHaveCount(0, {
       timeout: 15_000,
     });
-    await expect(page.getByRole('group', { name: 'Failed machine cleanup' })).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Failed workspace cleanup' })).toHaveCount(0);
   });
 
   test('shows failed cleanup recovery, rejected retry feedback, and parent focus in the sidebar', async ({
@@ -563,19 +561,19 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText(RECOVERY_NAMES.active);
 
-    const recovery = group.getByRole('group', { name: 'Failed machine cleanup' });
+    const recovery = group.getByRole('group', { name: 'Failed workspace cleanup' });
     await expect(recovery).toBeVisible();
-    await expect(recovery.getByText('Machine cleanup failed')).toBeVisible();
+    await expect(recovery.getByText('Workspace cleanup failed')).toBeVisible();
     await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(2);
     await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText([
       RECOVERY_NAMES.failedNew,
       RECOVERY_NAMES.failedOld,
     ]);
     await expect(recovery.getByTestId('ephemeral-cleanup-reason').first()).toHaveText(
-      'The machine was not removed. The host is offline.'
+      'The copied workspace was not removed. The host is offline.'
     );
     const firstRetry = recovery.getByRole('button', {
-      name: `Retry machine cleanup for ${RECOVERY_NAMES.failedNew}`,
+      name: `Retry workspace cleanup for ${RECOVERY_NAMES.failedNew}`,
     });
     await expect(firstRetry).toBeVisible();
     await expect(
@@ -589,7 +587,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await firstRetry.focus();
     await page.keyboard.press('Enter');
     await expect(recovery.getByTestId('ephemeral-cleanup-feedback')).toHaveText(
-      'Could not retry the machine cleanup. Try again.',
+      'Could not retry the workspace cleanup. Try again.',
       { timeout: 15_000 }
     );
     await expect(recovery.getByRole('alert')).toHaveCount(1);
@@ -607,7 +605,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expect(parentRow).toBeFocused();
 
     const secondRetry = recovery.getByRole('button', {
-      name: `Retry machine cleanup for ${RECOVERY_NAMES.failedOld}`,
+      name: `Retry workspace cleanup for ${RECOVERY_NAMES.failedOld}`,
     });
     await secondRetry.focus();
     await page.keyboard.press('Enter');
@@ -631,7 +629,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expect(dialog.getByText(RECOVERY_NAMES.active, { exact: true })).toHaveCount(1);
     await expect(dialog.getByText(RECOVERY_NAMES.failedNew, { exact: true })).toHaveCount(0);
     await expect(dialog.getByText(RECOVERY_NAMES.failedOld, { exact: true })).toHaveCount(0);
-    await expect(dialog.getByRole('group', { name: 'Failed machine cleanup' })).toHaveCount(0);
+    await expect(dialog.getByRole('group', { name: 'Failed workspace cleanup' })).toHaveCount(0);
 
     await search.fill(RECOVERY_NAMES.failedNew);
     await expect(dialog.getByRole('option')).toHaveCount(0);
@@ -696,7 +694,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expect(ready.getByRole('button', { name: 'Delete ephemeral chatroom' })).toHaveCount(0);
 
     const failed = group.locator('[data-testid="ephemeral-child-row"][data-phase="failed"]');
-    await expect(failed.getByTestId('ephemeral-child-failure')).toHaveText('Docker unavailable');
+    await expect(failed.getByTestId('ephemeral-child-failure')).toHaveText('Workspace copy failed');
     await expect(failed.getByTestId('ephemeral-child-credential-warning')).toHaveCount(0);
     await expectNoHorizontalScroll(page);
     const readyChatroomId = await ready.getAttribute('data-chatroom-id');
@@ -799,9 +797,7 @@ for (const viewport of MOBILE_VIEWPORTS) {
         await expect(page.getByRole('menuitem', { name: 'Mark as Unread' })).toBeVisible();
         await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
         await expect(page.getByText('Archive this ephemeral chatroom?')).toBeVisible();
-        await expect(
-          page.getByText('Its ephemeral machine and copied workspace are removed.')
-        ).toBeVisible();
+        await expect(page.getByText('Its copied workspace is removed.')).toBeVisible();
         await page.getByRole('button', { name: 'Archive', exact: true }).click();
         await expect(page.getByText('Archive this ephemeral chatroom?')).toHaveCount(0);
         await expect(reopened.sheet.getByRole('button', { name: 'Close' })).toBeFocused();
@@ -832,7 +828,7 @@ for (const viewport of MOBILE_VIEWPORTS) {
 
         await expect(sheet.getByTestId('ephemeral-child-row')).toHaveCount(1);
         await expect(sheet.getByTestId('ephemeral-child-row')).toContainText(RECOVERY_NAMES.active);
-        const recovery = sheet.getByRole('group', { name: 'Failed machine cleanup' });
+        const recovery = sheet.getByRole('group', { name: 'Failed workspace cleanup' });
         await expect(recovery).toBeVisible();
         await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText([
           RECOVERY_NAMES.failedNew,
@@ -840,7 +836,7 @@ for (const viewport of MOBILE_VIEWPORTS) {
         ]);
         await expect(sheet.getByTestId('ephemeral-sheet-empty')).toHaveCount(0);
         const retry = recovery.getByRole('button', {
-          name: `Retry machine cleanup for ${RECOVERY_NAMES.failedNew}`,
+          name: `Retry workspace cleanup for ${RECOVERY_NAMES.failedNew}`,
         });
         const box = await retry.boundingBox();
         expect(box).not.toBeNull();
@@ -1000,7 +996,7 @@ for (const viewport of APP_LISTING_VIEWPORTS) {
                 `[data-testid="ephemeral-child-row"]:has-text("${RECOVERY_NAMES.failedNew}")`
               )
             ).toHaveCount(0);
-            const recovery = group.getByRole('group', { name: 'Failed machine cleanup' });
+            const recovery = group.getByRole('group', { name: 'Failed workspace cleanup' });
             await expect(recovery).toBeVisible();
             await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(2);
             await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText([
@@ -1008,7 +1004,7 @@ for (const viewport of APP_LISTING_VIEWPORTS) {
               RECOVERY_NAMES.failedOld,
             ]);
             const retry = recovery.getByRole('button', {
-              name: `Retry machine cleanup for ${RECOVERY_NAMES.failedNew}`,
+              name: `Retry workspace cleanup for ${RECOVERY_NAMES.failedNew}`,
             });
             const retryBox = await retry.boundingBox();
             expect(retryBox).not.toBeNull();
@@ -1053,17 +1049,17 @@ test.describe(
       const group = page.locator(
         `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.parentChatroomId}"]`
       );
-      const recovery = group.getByRole('group', { name: 'Failed machine cleanup' });
+      const recovery = group.getByRole('group', { name: 'Failed workspace cleanup' });
       await expect(recovery).toBeVisible({ timeout: 15_000 });
       const firstRetry = recovery.getByRole('button', {
-        name: `Retry machine cleanup for ${RECOVERY_NAMES.failedNew}`,
+        name: `Retry workspace cleanup for ${RECOVERY_NAMES.failedNew}`,
       });
 
       await enableNextRetryCleanupFailure(page);
       await firstRetry.focus();
       await page.keyboard.press('Enter');
       await expect(recovery.getByTestId('ephemeral-cleanup-feedback')).toHaveText(
-        'Could not retry the machine cleanup. Try again.',
+        'Could not retry the workspace cleanup. Try again.',
         { timeout: 15_000 }
       );
       await expect(recovery.getByRole('alert')).toHaveCount(1);
@@ -1097,9 +1093,9 @@ test.describe(
       );
       await expect(group).toBeVisible({ timeout: 15_000 });
       await expect(group).toHaveAttribute('data-surface', 'table');
-      const recovery = group.getByRole('group', { name: 'Failed machine cleanup' });
+      const recovery = group.getByRole('group', { name: 'Failed workspace cleanup' });
       const firstRetry = recovery.getByRole('button', {
-        name: `Retry machine cleanup for ${RECOVERY_NAMES.failedNew}`,
+        name: `Retry workspace cleanup for ${RECOVERY_NAMES.failedNew}`,
       });
       await firstRetry.focus();
       await page.keyboard.press('Enter');
@@ -1193,12 +1189,12 @@ test.describe(
         timeout: 15_000,
       });
       await expect(page.getByTestId('listing-ephemeral-children')).toHaveCount(0);
-      await expect(page.getByRole('group', { name: 'Failed machine cleanup' })).toHaveCount(0);
+      await expect(page.getByRole('group', { name: 'Failed workspace cleanup' })).toHaveCount(0);
 
       await page.getByTitle('Table view').click();
       await expect(page.getByText('Name', { exact: true })).toBeVisible();
       await expect(page.getByTestId('listing-ephemeral-children')).toHaveCount(0);
-      await expect(page.getByRole('group', { name: 'Failed machine cleanup' })).toHaveCount(0);
+      await expect(page.getByRole('group', { name: 'Failed workspace cleanup' })).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     });
   }

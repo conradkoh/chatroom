@@ -20,7 +20,11 @@ export const EPHEMERAL_GROUP_LABEL = 'Ephemeral chatrooms';
 /** Shown when a child has no name yet, so a row never renders an empty label. */
 export const EPHEMERAL_CHILD_FALLBACK_NAME = 'Ephemeral chatroom';
 
-/** The five non-`not-main` eligibility reasons and their one-line palette text. */
+/** Shown when a retained request has no active failure category or step label. */
+export const EPHEMERAL_FAILURE_FALLBACK = 'Setup failed';
+export const EPHEMERAL_STEP_FALLBACK = 'Unknown setup step';
+
+/** The three non-`not-main` eligibility reasons and their one-line palette text. */
 export const ELIGIBILITY_REASON_LABELS: Record<
   Exclude<EphemeralEligibilityReason, 'not-main'>,
   string
@@ -28,23 +32,16 @@ export const ELIGIBILITY_REASON_LABELS: Record<
   'workspace-missing': 'This chatroom has no workspace to copy.',
   'host-offline': 'The workspace host is offline.',
   'host-unbound': 'The workspace host does not report its machine id.',
-  'docker-unknown': 'Checking Docker on the workspace host.',
-  'docker-unavailable': 'Docker is not available on the workspace host.',
 };
 
-/** The eleven failure categories: the two workspace ones and slice 4's nine. */
+/** The six failure categories: three time causes and three workspace causes. */
 export const EPHEMERAL_ERROR_LABELS: Record<EphemeralStartError, string> = {
-  'workspace-missing': 'Workspace not found',
-  'workspace-copy-failed': 'Workspace copy failed',
   'no-host': 'No host connected',
   'host-lost': 'Host lost',
   'setup-timeout': 'Setup timed out',
-  'image-unavailable': 'Image unavailable',
-  'docker-unavailable': 'Docker unavailable',
-  'credential-failed': 'Credential failed',
-  'channel-failed': 'Command channel failed',
-  'registration-failed': 'Daemon registration failed',
-  'credential-revoked': 'Credential revoked',
+  'workspace-missing': 'Workspace not found',
+  'workspace-copy-failed': 'Workspace copy failed',
+  'workspace-register-failed': 'Workspace registration failed',
 };
 
 /**
@@ -58,14 +55,11 @@ export const EPHEMERAL_CREDENTIAL_WARNING_LABELS: Record<EphemeralCredentialWarn
   'gh-check-failed': 'Host GitHub sign-in could not be used',
 };
 
-/** The six setup step labels, in the create-core order. */
+/** The three host-only setup step labels, in host execution order. */
 export const EPHEMERAL_STEP_LABELS: Record<EphemeralStartStepId, string> = {
   'claim-host': 'Claim a host',
-  'prepare-image': 'Prepare the image',
-  'deliver-credentials': 'Mint and deliver credentials',
-  'create-machine': 'Create and start the machine',
-  'open-channel': 'Open the command channel',
-  'register-daemon': 'Register the daemon',
+  'copy-workspace': 'Copy the workspace',
+  'register-workspace': 'Register the workspace',
 };
 
 /**
@@ -97,12 +91,12 @@ export function lookupDeleteFailure(reason: string | undefined): string {
   return DELETE_FAILED_LABELS.fallback;
 }
 
-/** One muted line under an archived child while its machine cleanup runs or fails. */
+/** One muted line under an archived child while its workspace cleanup runs or fails. */
 export const EPHEMERAL_CLEANUP_COPY = {
-  pending: 'Removing the ephemeral machine…',
-  failedOffline: 'The machine was not removed. The host is offline.',
-  failedLost: 'The machine was not removed. The host stopped responding.',
-  failedFallback: 'The machine was not removed.',
+  pending: 'Removing the copied workspace…',
+  failedOffline: 'The copied workspace was not removed. The host is offline.',
+  failedLost: 'The copied workspace was not removed. The host stopped responding.',
+  failedFallback: 'The copied workspace was not removed.',
 } as const;
 
 /** One host code, never display text. */
@@ -112,19 +106,19 @@ export function lookupCleanupFailure(reason: string | undefined): string {
   return EPHEMERAL_CLEANUP_COPY.failedFallback;
 }
 
-/** The parent-level recovery block for archived children whose machine cleanup failed. */
+/** The parent-level recovery block for archived children whose workspace cleanup failed. */
 export const EPHEMERAL_CLEANUP_RECOVERY = {
-  heading: 'Machine cleanup failed',
-  groupLabel: 'Failed machine cleanup',
+  heading: 'Workspace cleanup failed',
+  groupLabel: 'Failed workspace cleanup',
 } as const;
 
 /** The one child menu item that is not a normal room item. */
-export const EPHEMERAL_CLEANUP_RETRY_LABEL = 'Retry machine cleanup';
+export const EPHEMERAL_CLEANUP_RETRY_LABEL = 'Retry workspace cleanup';
 
 /** Inline reports, shown under the child row. */
 export const EPHEMERAL_CHILD_FEEDBACK = {
   readStatusFailed: 'Could not update the read status. Try again.',
-  cleanupRetryFailed: 'Could not retry the machine cleanup. Try again.',
+  cleanupRetryFailed: 'Could not retry the workspace cleanup. Try again.',
   setupRetryFailed: 'Could not retry the setup. Try again.',
   deleteRetryFailed: 'Could not retry the delete. Try again.',
 } as const;
@@ -140,7 +134,7 @@ export const EPHEMERAL_ARCHIVE_CONFIRM = {
   title: 'Archive this ephemeral chatroom?',
   facts: [
     'Running agents and command runs stop. In-flight work is lost.',
-    'Its ephemeral machine and copied workspace are removed.',
+    'Its copied workspace is removed.',
     'The chatroom leaves the list. Its history stays readable at its direct link.',
     'It is not moved to the Completed tab.',
   ],
