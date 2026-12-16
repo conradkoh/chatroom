@@ -53,8 +53,9 @@ status: stable
 - No production path writes ephemeral machine credential files to disk. The main
   daemon and the workspace host daemon run `cleanupLegacyEphemeralCredentials`
   on startup. It removes legacy `.token`, `.auth-token` and `.github-token`
-  files and empty `credentials/` directories under `~/.chatroom/fleets/*`,
-  `~/.chatroom/fleet` and `~/.chatroom/fleet-retired-*`. It keeps workspaces,
+  files and empty `credentials/` directories under
+  `~/.chatroom/fleets/*/credentials`, `~/.chatroom/fleet/credentials` and
+  `~/.chatroom/fleet-retired-*/credentials`. It keeps workspaces,
   outbox, state, logs and unrelated data. Missing roots are a no-op; errors warn
   without blocking startup.
 - The 90-day cleanup still scans the capability `lastSeenAt` index for active
