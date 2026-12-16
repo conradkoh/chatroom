@@ -23,7 +23,12 @@ export type SendLocalActionOptions = { chatroomId?: string };
 // Extended type that includes additional git actions
 // The actual type in Convex will be updated when the backend is deployed
 export type ExtendedLocalActionType =
-  LocalActionType | 'git-discard-file' | 'git-discard-all' | 'git-pull' | 'open-daemon-logs';
+  | LocalActionType
+  | 'git-discard-file'
+  | 'git-discard-all'
+  | 'git-pull'
+  | 'open-daemon-logs'
+  | 'open-ai-gateway';
 
 /**
  * Returns a callback to send a local action to a machine's daemon via Convex.

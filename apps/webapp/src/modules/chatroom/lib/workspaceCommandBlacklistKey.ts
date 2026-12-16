@@ -4,6 +4,7 @@ export const WORKSPACE_COMMAND_ACTIONS = [
   'open-finder',
   'open-cursor',
   'view-daemon-logs',
+  'manage-ai-gateway',
   'copy-workspace-path',
   'view-github-prs',
   'view-all-prs',

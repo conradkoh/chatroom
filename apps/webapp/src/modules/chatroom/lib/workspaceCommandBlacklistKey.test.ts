@@ -16,6 +16,10 @@ describe('workspaceCommandBlacklistKey', () => {
       'ws-view-review-requested-prs'
     );
   });
+
+  it('returns ws-manage-ai-gateway key', () => {
+    expect(workspaceCommandBlacklistKey('manage-ai-gateway')).toBe('ws-manage-ai-gateway');
+  });
 });
 
 describe('parseWorkspaceCommandBlacklistKeyFromId', () => {
@@ -71,5 +75,11 @@ describe('parseWorkspaceCommandBlacklistKeyFromId', () => {
         'ws-abc::/Users/foo/my-repo-view-review-requested-prs'
       )
     ).not.toBe('ws-review-prs');
+  });
+
+  it('parses manage-ai-gateway workspace ids to ws-manage-ai-gateway', () => {
+    expect(parseWorkspaceCommandBlacklistKeyFromId('ws-abc::/workspace-manage-ai-gateway')).toBe(
+      'ws-manage-ai-gateway'
+    );
   });
 });

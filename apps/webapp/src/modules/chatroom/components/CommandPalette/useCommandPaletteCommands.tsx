@@ -29,6 +29,7 @@ import {
   ScrollText,
   Terminal,
   Trash2,
+  Waypoints,
 } from 'lucide-react';
 import { useMemo } from 'react';
 import { SiGithub } from 'react-icons/si';
@@ -72,6 +73,7 @@ interface UseCommandPaletteCommandsProps {
   onOpenInVSCode?: (() => void) | null;
   onOpenInGitHubDesktop?: (() => void) | null;
   onOpenDaemonLogs?: (() => void) | null;
+  onManageAIGateway?: (() => void) | null;
   onOpenPROnGitHub?: (() => void) | null;
   /** @deprecated Use onSwitchToPullRequests instead. */
   onOpenPRReview?: (() => void) | null;
@@ -154,6 +156,7 @@ export function useCommandPaletteCommands({
   onOpenInVSCode,
   onOpenInGitHubDesktop,
   onOpenDaemonLogs,
+  onManageAIGateway,
   onOpenPROnGitHub,
   onOpenPRReview,
   onViewGitHubPullRequests,
@@ -387,6 +390,15 @@ export function useCommandPaletteCommands({
           category: 'Actions',
           keywords: ['daemon', 'logs', 'local web', 'viewer'],
           action: onOpenDaemonLogs,
+        });
+      if (onManageAIGateway)
+        commands.push({
+          id: 'action-manage-ai-gateway',
+          label: 'Machine: Manage AI Gateway',
+          icon: <Waypoints size={14} />,
+          category: 'Actions',
+          keywords: ['gateway', 'ai gateway', 'ai', 'keys', 'local web', 'daemon'],
+          action: onManageAIGateway,
         });
 
       if (onViewGitHubPullRequests) {
@@ -667,6 +679,7 @@ export function useCommandPaletteCommands({
     onOpenInVSCode,
     onOpenInGitHubDesktop,
     onOpenDaemonLogs,
+    onManageAIGateway,
     onOpenPROnGitHub,
     onOpenPRReview,
     onViewGitHubPullRequests,
