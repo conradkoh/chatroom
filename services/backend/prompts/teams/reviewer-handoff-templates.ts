@@ -20,8 +20,6 @@ import { getDeliveryReportRelayBlock } from '../utils/delivery-report';
  * label only for a team whose work roles have other names, and the
  * self-implemented option for an entry point with no builder.
  */
-const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = REVIEWER_VERDICTS;
-
 export interface ReviewerHandoffWording {
   /**
    * Work-role label that triggers the review, for example `` `prime` or `refine` ``.
@@ -34,6 +32,8 @@ export interface ReviewerHandoffWording {
    */
   selfImplemented?: boolean | undefined;
 }
+
+const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = REVIEWER_VERDICTS;
 
 /** Body for an entry point sending a review or verification request to the reviewer. */
 export function getEntryPointToReviewerHandoffTemplate(
