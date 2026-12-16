@@ -1,58 +1,225 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'bun:test';
 
-const WORKFLOW_PATH = join(process.cwd(), '.github/workflows/publish-cli.yml');
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const WORKFLOW_PATH = join(REPO_ROOT, '.github/workflows/publish-cli.yml');
 
-type Step = { name?: string; run?: string; uses?: string };
-type Job = { steps?: Step[] };
+const CHECK_VERSION_JOB = 'check-version';
+const PUBLISH_JOB = 'publish';
+const PUBLISH_STEP_NAME = 'Publish to npm';
+const STAGING_STEP_NAME = 'Prepare npm publish staging';
+const GUARD_STEP_ID = 'registry-guard';
+const GUARD_STEP_NAME = 'Skip when the registry already has this version';
 
-function readWorkflow() {
-  return Bun.YAML.parse(readFileSync(WORKFLOW_PATH, 'utf8')) as {
-    jobs?: Record<string, Job>;
-    concurrency?: unknown;
+type RecordValue = Record<string, unknown>;
+type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string };
+type Job = { steps: Step[]; needs?: unknown; if?: string };
+type Concurrency = { group?: string; cancelInProgress?: boolean };
+type Workflow = { jobs: Record<string, Job>; concurrency?: Concurrency };
+
+function asRecord(value: unknown): RecordValue | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as RecordValue)
+    : null;
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+function asBoolean(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+function readStep(value: unknown): Step {
+  const record = asRecord(value) ?? {};
+  return {
+    name: asString(record.name),
+    id: asString(record.id),
+    if: asString(record.if),
+    run: asString(record.run),
+    uses: asString(record.uses),
   };
 }
 
-function publishSteps(): Step[] {
-  return readWorkflow().jobs?.publish?.steps ?? [];
+function readJob(value: unknown): Job {
+  const record = asRecord(value) ?? {};
+  const steps = Array.isArray(record.steps) ? record.steps.map(readStep) : [];
+  return { steps, needs: record.needs, if: asString(record.if) };
 }
 
-function npmPublishStepIndex(steps: Step[]): number {
-  return steps.findIndex((step) => (step.run ?? '').includes('npm publish'));
+function readConcurrency(value: unknown): Concurrency | undefined {
+  const record = asRecord(value);
+  if (!record) {
+    return undefined;
+  }
+  return {
+    group: asString(record.group),
+    cancelInProgress: asBoolean(record['cancel-in-progress']),
+  };
 }
 
-/** A pre-publish guard must read the exact local version and branch on the result. */
-function hasPrePublishRegistryExistenceCheck(steps: Step[]): boolean {
-  const publishIndex = npmPublishStepIndex(steps);
-  if (publishIndex < 0) return false;
-  return steps.slice(0, publishIndex).some((step) => {
-    const run = step.run ?? '';
-    return /npm view\s+chatroom-cli@/.test(run) && /(if|case|grep|test|exit)/.test(run);
+/**
+ * Reads the checked-in workflow YAML as untrusted input and narrows the fields the
+ * tests assert. A structural change fails here with one clear message.
+ */
+function readWorkflow(): Workflow {
+  const parsed = asRecord(Bun.YAML.parse(readFileSync(WORKFLOW_PATH, 'utf8')));
+  if (!parsed) {
+    throw new Error(`Expected ${WORKFLOW_PATH} to parse to a YAML mapping`);
+  }
+
+  const jobRecords = asRecord(parsed.jobs) ?? {};
+  const jobs = Object.fromEntries(
+    Object.entries(jobRecords).map(([jobName, jobValue]) => [jobName, readJob(jobValue)])
+  );
+
+  return { jobs, concurrency: readConcurrency(parsed.concurrency) };
+}
+
+function stepsForJob(workflow: Workflow, jobName: string): Step[] {
+  const job = workflow.jobs[jobName];
+  if (!job) {
+    throw new Error(`Expected workflow job "${jobName}"`);
+  }
+  return job.steps;
+}
+
+function indexOfStepNamed(steps: Step[], name: string): number {
+  return steps.findIndex((step) => step.name === name);
+}
+
+function guardStepOf(workflow: Workflow): Step {
+  const guardStep = stepsForJob(workflow, PUBLISH_JOB).find((step) => step.id === GUARD_STEP_ID);
+  if (!guardStep) {
+    throw new Error(`Expected a publish step with id "${GUARD_STEP_ID}"`);
+  }
+  return guardStep;
+}
+
+function parseStepOutputs(outputPath: string): Record<string, string> {
+  const lines = readFileSync(outputPath, 'utf8')
+    .split('\n')
+    .filter((line) => line.includes('='));
+  return Object.fromEntries(
+    lines.map((line) => {
+      const separator = line.indexOf('=');
+      return [line.slice(0, separator), line.slice(separator + 1)];
+    })
+  );
+}
+
+/**
+ * Runs the guard step's inline shell against a stub `npm` and returns the step outputs
+ * it writes to `GITHUB_OUTPUT`. `registryVersion` is null to simulate a failed lookup.
+ */
+function runGuardStep(step: Step, registryVersion: string | null): Record<string, string> {
+  const localVersion = '1.2.3';
+  const tempDir = mkdtempSync(join(tmpdir(), 'publish-cli-guard-'));
+  try {
+    const outputPath = join(tempDir, 'github-output.txt');
+    writeFileSync(outputPath, '');
+
+    const script = (step.run ?? '').replace(
+      /\$\{\{\s*needs\.check-version\.outputs\.local_version\s*\}\}/g,
+      localVersion
+    );
+    const npmStub =
+      registryVersion === null
+        ? 'npm() { return 1; }'
+        : `npm() { printf '%s\\n' '${registryVersion}'; }`;
+    const result = spawnSync('bash', ['-e', '-c', `${npmStub}\n${script}`], {
+      cwd: tempDir,
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_OUTPUT: outputPath },
+    });
+    if (result.status !== 0) {
+      throw new Error(`guard step exited with ${result.status}: ${result.stderr}`);
+    }
+
+    return parseStepOutputs(outputPath);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+describe('publish-cli workflow: registry guard shape', () => {
+  it('keeps the check-version and publish job names for the required status check', () => {
+    expect(Object.keys(readWorkflow().jobs).sort()).toEqual([CHECK_VERSION_JOB, PUBLISH_JOB]);
   });
-}
 
-function hasGuardAfterPublish(steps: Step[]): boolean {
-  const publishIndex = npmPublishStepIndex(steps);
-  if (publishIndex < 0) return false;
-  return steps
-    .slice(publishIndex + 1)
-    .some((step) => /npm view\s+chatroom-cli@/.test(step.run ?? ''));
-}
+  it('still computes should_publish from a numeric version comparison', () => {
+    const checkStep = stepsForJob(readWorkflow(), CHECK_VERSION_JOB).find(
+      (step) => step.id === 'version-check'
+    );
+    const run = checkStep?.run ?? '';
 
-describe('publish-cli workflow: guard against an already-published version', () => {
-  it('re-checks the registry for the local version before npm publish', () => {
-    const steps = publishSteps();
-    expect(npmPublishStepIndex(steps)).toBeGreaterThanOrEqual(0);
-    expect(hasPrePublishRegistryExistenceCheck(steps)).toBe(true);
+    expect(run).toContain('local_version=');
+    expect(run).toContain('should_publish=');
+    expect(run).toMatch(/local\[\d\] > npm\[\d\]/);
+  });
+
+  it('re-reads npm for the exact local version between staging and publish', () => {
+    const steps = stepsForJob(readWorkflow(), PUBLISH_JOB);
+    const stagingIndex = indexOfStepNamed(steps, STAGING_STEP_NAME);
+    const guardIndex = steps.findIndex((step) => step.id === GUARD_STEP_ID);
+    const publishIndex = indexOfStepNamed(steps, PUBLISH_STEP_NAME);
+
+    expect(stagingIndex).toBeGreaterThanOrEqual(0);
+    expect(guardIndex).toBeGreaterThan(stagingIndex);
+    expect(publishIndex).toBeGreaterThan(guardIndex);
+
+    const guardStep = steps[guardIndex];
+    expect(guardStep.name).toBe(GUARD_STEP_NAME);
+    expect(guardStep.run ?? '').toContain('npm view chatroom-cli@$LOCAL_VERSION version');
+    expect(guardStep.run ?? '').toContain('already_published=true');
+    expect(guardStep.run ?? '').toContain('already_published=false');
+  });
+
+  it('conditions the publish step on the guard output', () => {
+    const publishStep = stepsForJob(readWorkflow(), PUBLISH_JOB).find(
+      (step) => step.name === PUBLISH_STEP_NAME
+    );
+
+    expect(publishStep?.run ?? '').toContain('npm publish');
+    expect(publishStep?.if).toBe(`steps.${GUARD_STEP_ID}.outputs.already_published == 'false'`);
   });
 
   it('does not place the registry re-check after the publish step', () => {
-    expect(hasGuardAfterPublish(publishSteps())).toBe(false);
+    const steps = stepsForJob(readWorkflow(), PUBLISH_JOB);
+    const publishIndex = indexOfStepNamed(steps, PUBLISH_STEP_NAME);
+    expect(publishIndex).toBeGreaterThanOrEqual(0);
+
+    const registryReadsAfterPublish = steps
+      .slice(publishIndex + 1)
+      .some((step) => /npm view\s+chatroom-cli@/.test(step.run ?? ''));
+    expect(registryReadsAfterPublish).toBe(false);
   });
 
-  it('serialises pushes to master so two runs cannot publish the same version', () => {
-    expect(readWorkflow().concurrency).toBeDefined();
+  it('serialises pushes to master without cancelling a run in progress', () => {
+    expect(readWorkflow().concurrency).toEqual({
+      group: 'publish-cli-${{ github.ref }}',
+      cancelInProgress: false,
+    });
+  });
+});
+
+describe('publish-cli workflow: registry guard behaviour', () => {
+  it('marks the version as already published when npm returns the same version', () => {
+    const guardStep = guardStepOf(readWorkflow());
+
+    expect(runGuardStep(guardStep, '1.2.3')).toEqual({ already_published: 'true' });
+  });
+
+  it('allows publish when npm returns a different version or the lookup fails', () => {
+    const guardStep = guardStepOf(readWorkflow());
+
+    expect(runGuardStep(guardStep, '1.2.2')).toEqual({ already_published: 'false' });
+    expect(runGuardStep(guardStep, null)).toEqual({ already_published: 'false' });
   });
 });
