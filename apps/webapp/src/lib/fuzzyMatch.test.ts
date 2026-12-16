@@ -191,7 +191,7 @@ describe('command palette keyword matching', () => {
 
 describe('multi-word fuzzy matching', () => {
   it('matches whitespace-separated tokens against a hyphenated target', () => {
-    expect(fuzzyMatch('adtech cli', 'dh-adtech-cli')).toBeGreaterThan(0);
+    expect(fuzzyMatch('adtech cli', 'dh-adtech-cli')).toBe(47.5);
   });
 
   it('matches tokens in reversed order', () => {
@@ -201,6 +201,7 @@ describe('multi-word fuzzy matching', () => {
   it('splits on multiple whitespace characters', () => {
     expect(fuzzyMatch('adtech  cli', 'dh-adtech-cli')).toBeGreaterThan(0);
     expect(fuzzyMatch('adtech\t cli', 'dh-adtech-cli')).toBeGreaterThan(0);
+    expect(fuzzyMatch('adtech cli ', 'dh-adtech-cli')).toBe(47.5);
   });
 
   it('returns 0 when any token does not match', () => {
@@ -208,8 +209,9 @@ describe('multi-word fuzzy matching', () => {
     expect(fuzzyMatch('xyz adtech', 'dh-adtech-cli')).toBe(0);
   });
 
-  it('matches tokens against path-separated targets', () => {
+  it('matches tokens against path- and underscore-separated targets', () => {
     expect(fuzzyMatch('adtech cli', 'src/dh-adtech-cli.ts')).toBeGreaterThan(0);
+    expect(fuzzyMatch('adtech cli', 'dh_adtech_cli')).toBeGreaterThan(0);
   });
 
   it('keeps whole-query scores unchanged when the literal query matches', () => {
