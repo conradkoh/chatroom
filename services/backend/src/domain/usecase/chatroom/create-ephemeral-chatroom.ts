@@ -275,16 +275,17 @@ export async function retryEphemeralChatroom(
   const phase = deriveEphemeralPhase({
     requestStatus: current?.status,
     copyCompletedAt: setup.copyCompletedAt,
-    machineId: setup.machineId,
     deleteState: setup.deleteState,
   });
   if (current !== null && phase !== 'failed') {
     return { startRequestId: current._id };
   }
-  // A legacy setup can lose its request to the old retention rule. When a machine
-  // was recorded, refuse the retry instead of starting a second one.
-  if (setup.machineId !== undefined && phase !== 'failed') {
-    throw conflict('The ephemeral chatroom already has a machine; delete it before retrying');
+  // A setup can lose its request after retention. When a copy is recorded,
+  // refuse the retry instead of starting a second one.
+  if (setup.copyCompletedAt !== undefined && phase !== 'failed') {
+    throw conflict(
+      'The ephemeral chatroom already has a copied workspace; delete it before retrying'
+    );
   }
 
   const eligibility = await getEphemeralEligibility(ctx, {
@@ -313,7 +314,7 @@ export async function retryEphemeralChatroom(
     sourceMachineId: eligibility.sourceMachineId,
     sourceWorkingDir: eligibility.sourceWorkingDir,
     copyCompletedAt: undefined,
-    machineId: undefined,
+    copyHostId: undefined,
     // A stale warning must never describe the new attempt.
     credentialWarning: undefined,
     updatedAt: input.now,

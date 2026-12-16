@@ -25,6 +25,8 @@ import { migrateFavoriteModelForHarness } from '../src/domain/entities/harness/m
 import { getTeamStructure } from '../src/domain/entities/team-presets';
 import { isActiveWorkspace } from '../src/domain/entities/workspace';
 import { syncDocumentHeader } from '../src/domain/usecase/document/document-header';
+import { startMachineDeletion } from '../src/domain/usecase/machine/delete-machine';
+import { MACHINE_PURGE_BUDGET } from '../src/domain/usecase/machine/machine-scoped-tables';
 import {
   upsertMessageReadModel,
   ensureMessageReadModelState,
@@ -1169,6 +1171,66 @@ export const purgeBreakoutMachineCommands = migrations.define({
   },
 });
 
+// --- Ephemeral machine fleet retirement (Phase 1; run before the schema narrowing ships) ---
+
+/**
+ * Delete every retired machine credential row.
+ *
+ * The table stays in the schema in Phase 1 so this paginated read works and
+ * existing documents validate. Phase 2 drops the table definition after the
+ * verification queries prove it is empty.
+ */
+export const purgeEphemeralMachineCredentials = migrations.define({
+  table: 'chatroom_machineCredentials',
+  migrateOne: async (ctx, row) => {
+    await ctx.db.delete('chatroom_machineCredentials', row._id);
+  },
+});
+
+/**
+ * Delete every retired ephemeral machine row and its machine-scoped data.
+ *
+ * Uses the shared tombstone-first deletion path so projections, model rows and
+ * machine-scoped tables are purged in budgeted batches. A registered machine is
+ * left untouched. Idempotent: a row already gone is skipped by the scan.
+ */
+export const purgeEphemeralFleetMachines = migrations.define({
+  table: 'chatroom_machines',
+  migrateOne: async (ctx, machine) => {
+    if (machine.type !== 'ephemeral') return;
+    await startMachineDeletion(ctx, {
+      machineId: machine.machineId,
+      userId: machine.userId,
+      initiatedBy: 'system',
+      inlineBudget: MACHINE_PURGE_BUDGET,
+      requireOffline: false,
+    });
+  },
+});
+
+/** Unset the retired ephemeral machine id from setup facts. The setup row stays. */
+export const unsetEphemeralSetupMachineId = migrations.define({
+  table: 'chatroom_ephemeralSetups',
+  migrateOne: async (_ctx, setup) => {
+    if (setup.machineId !== undefined) {
+      return migrationPatch<Doc<'chatroom_ephemeralSetups'>>({ machineId: undefined });
+    }
+  },
+});
+
+/** Unset the retired Docker capability report fields. The capability row stays. */
+export const unsetMachineDockerAvailability = migrations.define({
+  table: 'chatroom_machineCapabilities',
+  migrateOne: async (_ctx, capabilities) => {
+    if (capabilities.dockerAvailable !== undefined || capabilities.dockerCheckedAt !== undefined) {
+      return migrationPatch<Doc<'chatroom_machineCapabilities'>>({
+        dockerAvailable: undefined,
+        dockerCheckedAt: undefined,
+      });
+    }
+  },
+});
+
 /**
  * Run all migrations in order.
  * Usage: pnpm migrate  (from repo root; CI uses the same command with CONVEX_DEPLOY_KEY set)
@@ -1244,6 +1306,11 @@ const allMigrationReferences = [
   internal.migrations.unsetBacklogBreakoutClaim,
   internal.migrations.unsetWorkspaceBreakoutScope,
   internal.migrations.purgeBreakoutMachineCommands,
+  // Ephemeral machine fleet retirement (Phase 1; run before the schema narrowing ships)
+  internal.migrations.purgeEphemeralMachineCredentials,
+  internal.migrations.purgeEphemeralFleetMachines,
+  internal.migrations.unsetEphemeralSetupMachineId,
+  internal.migrations.unsetMachineDockerAvailability,
   // Active task header projection backfill (reads full task docs — run last)
   internal.migrations.backfillActiveTaskHeaders,
   // Document list header projection backfill (reads full artifact docs — run last)

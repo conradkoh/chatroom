@@ -1,9 +1,9 @@
 /**
  * Ephemeral start entity — validator sync.
  *
- * The step, state, status and error tuples are stored in the schema, so the
- * validator members are pinned against the source schema by hand. An edit to
- * one list alone fails this spec.
+ * The active step and error tuples are stored in the schema through Phase 1
+ * stored validators that also accept retired literals. An edit to one list
+ * alone fails this spec.
  */
 
 import { describe, expect, test } from 'vitest';
@@ -11,20 +11,24 @@ import { describe, expect, test } from 'vitest';
 import {
   EPHEMERAL_CREDENTIAL_WARNINGS,
   EPHEMERAL_START_ERRORS,
-  WORKSPACE_CATEGORIES,
-  requiresFailedStep,
   EPHEMERAL_START_ERROR_MESSAGES,
   EPHEMERAL_START_STEPS,
   EPHEMERAL_START_TERMINAL_STATUSES,
+  LEGACY_EPHEMERAL_START_ERRORS,
+  LEGACY_EPHEMERAL_START_STEPS,
+  WORKSPACE_CATEGORIES,
   ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
   ephemeralStartStatusValidator,
   ephemeralStartStepIdValidator,
   ephemeralStartStepStateValidator,
+  ephemeralStartStoredErrorValidator,
+  ephemeralStartStoredStepIdValidator,
   initialSteps,
   isTerminalStartStatus,
   isTimeError,
   isValidIdempotencyKey,
+  requiresFailedStep,
   stepIndex,
 } from './ephemeral-start';
 
@@ -35,8 +39,18 @@ function validatorMembers(validator: unknown): string[] {
 }
 
 describe('ephemeral start literal domains', () => {
-  test('step validator matches the step tuple', () => {
+  test('active step validator matches the three host-only steps', () => {
+    expect(EPHEMERAL_START_STEPS).toEqual(['claim-host', 'copy-workspace', 'register-workspace']);
     expect(validatorMembers(ephemeralStartStepIdValidator)).toEqual([...EPHEMERAL_START_STEPS]);
+  });
+
+  test('stored step validator accepts active and legacy literals', () => {
+    const stored = validatorMembers(ephemeralStartStoredStepIdValidator);
+    for (const step of EPHEMERAL_START_STEPS) expect(stored).toContain(step);
+    for (const step of LEGACY_EPHEMERAL_START_STEPS) expect(stored).toContain(step);
+    for (const legacy of ['prepare-image', 'deliver-credentials', 'create-machine']) {
+      expect(EPHEMERAL_START_STEPS).not.toContain(legacy);
+    }
   });
 
   test('step state validator matches the documented states', () => {
@@ -61,18 +75,39 @@ describe('ephemeral start literal domains', () => {
     ]);
   });
 
-  test('error validator matches the eleven categories', () => {
+  test('error validator matches the six active categories', () => {
     expect(validatorMembers(ephemeralStartErrorValidator)).toEqual([...EPHEMERAL_START_ERRORS]);
-    expect(EPHEMERAL_START_ERRORS).toHaveLength(11);
-    // The two workspace categories own no machine step.
-    expect(WORKSPACE_CATEGORIES).toEqual(['workspace-missing', 'workspace-copy-failed']);
+    expect(EPHEMERAL_START_ERRORS).toHaveLength(6);
+    expect(EPHEMERAL_START_ERRORS).toEqual([
+      'no-host',
+      'host-lost',
+      'setup-timeout',
+      'workspace-missing',
+      'workspace-copy-failed',
+      'workspace-register-failed',
+    ]);
+    // The three workspace categories own no host step.
+    expect(WORKSPACE_CATEGORIES).toEqual([
+      'workspace-missing',
+      'workspace-copy-failed',
+      'workspace-register-failed',
+    ]);
     for (const category of WORKSPACE_CATEGORIES) {
       expect(requiresFailedStep(category)).toBe(false);
     }
-    expect(requiresFailedStep('image-unavailable')).toBe(true);
+    expect(requiresFailedStep('host-lost')).toBe(true);
   });
 
-  test('every category has fixed copy', () => {
+  test('stored error validator accepts active and legacy literals', () => {
+    const stored = validatorMembers(ephemeralStartStoredErrorValidator);
+    for (const category of EPHEMERAL_START_ERRORS) expect(stored).toContain(category);
+    for (const category of LEGACY_EPHEMERAL_START_ERRORS) expect(stored).toContain(category);
+    for (const legacy of ['image-unavailable', 'docker-unavailable', 'credential-failed']) {
+      expect(EPHEMERAL_START_ERRORS).not.toContain(legacy);
+    }
+  });
+
+  test('every active category has fixed copy', () => {
     for (const category of EPHEMERAL_START_ERRORS) {
       expect(EPHEMERAL_START_ERROR_MESSAGES[category].length).toBeGreaterThan(0);
     }
@@ -97,14 +132,15 @@ describe('ephemeral credential warnings', () => {
 });
 
 describe('ephemeral start pure helpers', () => {
-  test('initial steps are the six pending steps in order', () => {
+  test('initial steps are the three pending steps in order', () => {
     expect(initialSteps()).toEqual(EPHEMERAL_START_STEPS.map((id) => ({ id, state: 'pending' })));
+    expect(initialSteps()).toHaveLength(3);
   });
 
   test('the step order drives the step index', () => {
     expect(stepIndex('claim-host')).toBe(0);
-    expect(stepIndex('prepare-image')).toBe(1);
-    expect(stepIndex('register-daemon')).toBe(5);
+    expect(stepIndex('copy-workspace')).toBe(1);
+    expect(stepIndex('register-workspace')).toBe(2);
   });
 
   test('terminal statuses are ready, failed, timed out and cancelled', () => {

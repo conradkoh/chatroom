@@ -43,7 +43,7 @@ async function owner(label: string): Promise<Owner> {
   return { sessionId, userId };
 }
 
-/** A main parent with one workspace, a fresh bound host and Docker available. */
+/** A main parent with one workspace and a fresh bound host. */
 async function seedParent(
   session: Owner,
   label: string
@@ -94,14 +94,6 @@ async function seedParent(
       createdAt: T0,
     })
   );
-  await t.run((ctx) =>
-    ctx.db.insert('chatroom_machineCapabilities', {
-      machineId,
-      dockerAvailable: true,
-      dockerCheckedAt: T0,
-      updatedAt: T0,
-    })
-  );
   return { parentId, hostId, machineId };
 }
 
@@ -128,11 +120,7 @@ async function claimStart(session: Owner, hostId: string, machineId: string): Pr
   return claimed!.requestId;
 }
 
-async function completeReady(
-  session: Owner,
-  requestId: RequestId,
-  machineId: string
-): Promise<void> {
+async function completeReady(session: Owner, requestId: RequestId): Promise<void> {
   for (const step of EPHEMERAL_START_STEPS.slice(1)) {
     await t.mutation(api.ephemeralStarts.reportStep, {
       sessionId: session.sessionId,
@@ -145,44 +133,26 @@ async function completeReady(
     sessionId: session.sessionId,
     requestId,
     status: 'ready',
-    machineId,
   });
 }
 
-/** A ready child with a machine row and one workspace row the delete must remove. */
+/** A ready child with a copied workspace on the source machine. */
 async function readyChild(
   session: Owner,
   seed: { parentId: ChatroomId; hostId: string; machineId: string },
-  key: string,
-  childMachineId: string
-): Promise<{ chatroomId: ChatroomId; startRequestId: RequestId }> {
+  key: string
+): Promise<{ chatroomId: ChatroomId; startRequestId: RequestId; workingDir: string }> {
   const child = await createChild(session, seed.parentId, key);
   const requestId = await claimStart(session, seed.hostId, seed.machineId);
   expect(requestId).toBe(child.startRequestId);
-  await completeReady(session, requestId, childMachineId);
-  await t.run((ctx) =>
-    ctx.db.insert('chatroom_machines', {
-      machineId: childMachineId,
-      userId: session.userId,
-      hostname: 'child-host',
-      os: 'linux',
-      registeredAt: T0,
-      type: 'ephemeral',
-      fleetImage: 'chatroom-ephemeral:proof',
-      fleetCreatedAt: T0,
-    })
-  );
-  await t.run((ctx) =>
-    ctx.db.insert('chatroom_workspaces', {
-      chatroomId: child.chatroomId,
-      machineId: childMachineId,
-      workingDir: '/workspace',
-      hostname: 'child-host',
-      registeredAt: T0,
-      registeredBy: 'user',
-    })
-  );
-  return child;
+  const workingDir = `/Users/proof/.chatroom/fleets/hash/workspaces/${key}`;
+  await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+    sessionId: session.sessionId,
+    chatroomId: child.chatroomId,
+    workingDir,
+  });
+  await completeReady(session, requestId);
+  return { ...child, workingDir };
 }
 
 async function setupFor(chatroomId: ChatroomId) {
@@ -245,10 +215,10 @@ describe('delete without host work', () => {
 // ─── Pending, claim and acknowledge ──────────────────────────────────────────
 
 describe('host-pulled delete', () => {
-  test('a machine-backed child waits for the host and only the target host claims', async () => {
+  test('a copied child waits for the host and only the target host claims', async () => {
     const session = await owner('delete-pending');
     const seed = await seedParent(session, 'delete-pending');
-    const child = await readyChild(session, seed, 'key-pending', 'machine-child-pending');
+    const child = await readyChild(session, seed, 'key-pending');
 
     await expect(
       t.mutation(api.chatrooms.deleteEphemeralChatroom, {
@@ -277,7 +247,6 @@ describe('host-pulled delete', () => {
     const claimed = await claimDelete(session, seed.hostId);
     expect(claimed).toMatchObject({
       chatroomId: child.chatroomId,
-      machineId: 'machine-child-pending',
       attemptCount: 1,
     });
 
@@ -307,21 +276,13 @@ describe('host-pulled delete', () => {
           .collect()
       )
     ).toEqual([]);
-    expect(
-      await t.run((ctx) =>
-        ctx.db
-          .query('chatroom_machines')
-          .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-pending'))
-          .first()
-      )
-    ).toBeNull();
     expect(await childView(session, seed.parentId)).toEqual([]);
   });
 
   test('a delete on an archived child is refused and leaves it archived', async () => {
     const session = await owner('delete-archived');
     const seed = await seedParent(session, 'delete-archived');
-    const child = await readyChild(session, seed, 'key-archived', 'machine-child-archived');
+    const child = await readyChild(session, seed, 'key-archived');
 
     await t.mutation(api.chatrooms.archive, {
       sessionId: session.sessionId,
@@ -345,7 +306,7 @@ describe('host-pulled delete', () => {
   test('a late copy report after a requested delete is ignored', async () => {
     const session = await owner('delete-late-copy');
     const seed = await seedParent(session, 'delete-late-copy');
-    const child = await readyChild(session, seed, 'key-late-copy', 'machine-child-late-copy');
+    const child = await readyChild(session, seed, 'key-late-copy');
 
     await t.mutation(api.chatrooms.deleteEphemeralChatroom, {
       sessionId: session.sessionId,
@@ -356,7 +317,6 @@ describe('host-pulled delete', () => {
       t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
-        machineId: 'machine-child-late-copy',
         workingDir: '/workspace/late',
       })
     ).resolves.toMatchObject({ ignored: true });
@@ -367,14 +327,16 @@ describe('host-pulled delete', () => {
         .withIndex('by_chatroom', (q) => q.eq('chatroomId', child.chatroomId))
         .collect()
     );
-    expect(workspaces.map((workspace) => workspace.workingDir)).toEqual(['/workspace']);
-    expect((await setupFor(child.chatroomId))?.copyCompletedAt).toBeUndefined();
+    expect(workspaces.map((workspace) => workspace.workingDir)).toEqual([
+      '/Users/proof/.chatroom/fleets/hash/workspaces/key-late-copy',
+    ]);
+    expect((await setupFor(child.chatroomId))?.copyCompletedAt).toBe(T0);
   });
 
   test('a failed delete shows its reason and a user retry resets it', async () => {
     const session = await owner('delete-failed');
     const seed = await seedParent(session, 'delete-failed');
-    const child = await readyChild(session, seed, 'key-failed', 'machine-child-failed');
+    const child = await readyChild(session, seed, 'key-failed');
 
     await t.mutation(api.chatrooms.deleteEphemeralChatroom, {
       sessionId: session.sessionId,
@@ -423,7 +385,7 @@ describe('host-pulled delete', () => {
   test('a lease expiry requeues the delete; a lost host at three attempts fails it', async () => {
     const session = await owner('delete-lease');
     const seed = await seedParent(session, 'delete-lease');
-    const child = await readyChild(session, seed, 'key-lease', 'machine-child-lease');
+    const child = await readyChild(session, seed, 'key-lease');
 
     await t.mutation(api.chatrooms.deleteEphemeralChatroom, {
       sessionId: session.sessionId,
@@ -452,7 +414,7 @@ describe('host-pulled delete', () => {
   test('a requested delete past the queue window fails with host-offline', async () => {
     const session = await owner('delete-offline');
     const seed = await seedParent(session, 'delete-offline');
-    const child = await readyChild(session, seed, 'key-offline', 'machine-child-offline');
+    const child = await readyChild(session, seed, 'key-offline');
 
     await t.mutation(api.chatrooms.deleteEphemeralChatroom, {
       sessionId: session.sessionId,
@@ -469,7 +431,7 @@ describe('host-pulled delete', () => {
     const session = await owner('delete-owner');
     const other = await owner('delete-intruder');
     const seed = await seedParent(session, 'delete-owner');
-    const child = await readyChild(session, seed, 'key-owner', 'machine-child-owner');
+    const child = await readyChild(session, seed, 'key-owner');
 
     await expect(
       t.mutation(api.chatrooms.deleteEphemeralChatroom, {

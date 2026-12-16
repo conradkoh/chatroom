@@ -66,7 +66,6 @@ describe('deriveEphemeralPhase', () => {
 
   test('an absent request reads ready from the setup facts', () => {
     expect(deriveEphemeralPhase({ copyCompletedAt: 1 })).toBe('ready');
-    expect(deriveEphemeralPhase({ machineId: 'machine-1' })).toBe('ready');
     expect(deriveEphemeralPhase({})).toBe('preparing');
   });
 

@@ -148,18 +148,7 @@ async function seedHost(
   );
 }
 
-async function seedDocker(machineId: string, dockerAvailable?: boolean): Promise<void> {
-  await t.run((ctx) =>
-    ctx.db.insert('chatroom_machineCapabilities', {
-      machineId,
-      dockerAvailable,
-      dockerCheckedAt: dockerAvailable === undefined ? undefined : T0,
-      updatedAt: T0,
-    })
-  );
-}
-
-/** A parent with one workspace, a fresh host bound to it, and Docker reported. */
+/** A parent with one workspace and a fresh host bound to it. */
 async function seedEligibleParent(
   session: Owner,
   label: string
@@ -170,7 +159,6 @@ async function seedEligibleParent(
   await seedMachine(machineId, session.userId);
   await seedWorkspace(parentId, machineId);
   await seedHost(session.userId, { hostId, servedMachineId: machineId });
-  await seedDocker(machineId, true);
   return { parentId, machineId, hostId };
 }
 
@@ -265,8 +253,7 @@ async function claim(
 
 async function completeReady(
   session: Owner,
-  requestId: Id<'chatroom_ephemeralStartRequests'>,
-  machineId: string
+  requestId: Id<'chatroom_ephemeralStartRequests'>
 ): Promise<void> {
   for (const step of EPHEMERAL_START_STEPS.slice(1)) {
     await t.mutation(api.ephemeralStarts.reportStep, {
@@ -280,7 +267,6 @@ async function completeReady(
     sessionId: session.sessionId,
     requestId,
     status: 'ready',
-    machineId,
   });
 }
 
@@ -407,8 +393,9 @@ describe('chatroom type and listing', () => {
     await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
       sessionId: session.sessionId,
       chatroomId: created.chatroomId,
+      workingDir: '/Users/proof/.chatroom/fleets/hash/workspaces/bulk',
     });
-    await completeReady(session, created.startRequestId, 'machine-bulk');
+    await completeReady(session, created.startRequestId);
 
     const archivedId = await seedChild(session.userId, parentId, 'archived');
     const unreadId = await seedChild(session.userId, parentId, 'unread');
@@ -469,7 +456,7 @@ describe('getEphemeralEligibility', () => {
     }
   });
 
-  test('reports workspace-missing, host-offline, host-unbound, docker-unknown and docker-unavailable', async () => {
+  test('reports workspace-missing, host-offline and host-unbound', async () => {
     const session = await owner('eligibility-reasons');
 
     const noWorkspace = await seedRoom(session.userId, 'no-workspace', 'main');
@@ -520,49 +507,9 @@ describe('getEphemeralEligibility', () => {
         parentChatroomId: unbound.parentId,
       })
     ).toMatchObject({ reason: 'host-unbound' });
-
-    const unknown = await seedEligibleParent(session, 'unknown');
-    const unknownMachine = `machine-${'unknown'}`;
-    await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_machineCapabilities')
-        .withIndex('by_machineId', (q) => q.eq('machineId', unknownMachine))
-        .first()
-        .then(
-          (row) =>
-            row &&
-            ctx.db.patch('chatroom_machineCapabilities', row._id, {
-              dockerAvailable: undefined,
-            })
-        )
-    );
-    expect(
-      await t.query(api.chatrooms.getEphemeralEligibility, {
-        sessionId: session.sessionId,
-        parentChatroomId: unknown.parentId,
-      })
-    ).toMatchObject({ reason: 'docker-unknown' });
-
-    const unavailable = await seedEligibleParent(session, 'unavailable');
-    await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_machineCapabilities')
-        .withIndex('by_machineId', (q) => q.eq('machineId', `machine-${'unavailable'}`))
-        .first()
-        .then(
-          (row) =>
-            row && ctx.db.patch('chatroom_machineCapabilities', row._id, { dockerAvailable: false })
-        )
-    );
-    expect(
-      await t.query(api.chatrooms.getEphemeralEligibility, {
-        sessionId: session.sessionId,
-        parentChatroomId: unavailable.parentId,
-      })
-    ).toMatchObject({ reason: 'docker-unavailable' });
   });
 
-  test('accepts a main parent with a fresh bound host and Docker available', async () => {
+  test('accepts a main parent with a fresh bound host and no Docker capability row', async () => {
     const session = await owner('eligibility-ok');
     const { parentId, machineId, hostId } = await seedEligibleParent(session, 'ok');
     expect(
@@ -624,7 +571,6 @@ describe('getEphemeralEligibility', () => {
     const machineId = 'machine-no-hosts';
     await seedMachine(machineId, session.userId);
     await seedWorkspace(parentId, machineId);
-    await seedDocker(machineId, true);
 
     expect(
       await t.query(api.chatrooms.getEphemeralEligibility, {
@@ -1271,6 +1217,7 @@ describe('phase, target and workspace categories', () => {
     await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
+      workingDir: '/Users/proof/.chatroom/fleets/hash/workspaces/child',
     });
     expect(
       (
@@ -1281,20 +1228,20 @@ describe('phase, target and workspace categories', () => {
       )[0]?.phase
     ).toBe('starting');
 
-    await completeReady(session, child.startRequestId, 'machine-child');
+    await completeReady(session, child.startRequestId);
     const ready = (
       await t.query(api.chatrooms.listEphemeralChildren, {
         sessionId: session.sessionId,
         parentChatroomId: parentId,
       })
     )[0];
-    expect(ready).toMatchObject({ phase: 'ready', machineId: 'machine-child' });
+    expect(ready).toMatchObject({ phase: 'ready' });
     expect(EPHEMERAL_SETUP_PHASES).toContain(ready?.phase);
   });
 
   test('the host copy registers the child workspace on the source machine', async () => {
     const session = await owner('workspace-copy');
-    const { parentId, machineId } = await seedEligibleParent(session, 'workspace-copy');
+    const { parentId, machineId, hostId } = await seedEligibleParent(session, 'workspace-copy');
     const child = await createChild(session, parentId, 'key-workspace-copy');
     await claim(session);
     const workingDir = '/Users/proof/.chatroom/fleet/workspaces/child-workspace-copy';
@@ -1302,14 +1249,12 @@ describe('phase, target and workspace categories', () => {
     await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
-      machineId: 'machine-child',
       workingDir,
     });
     // A retried report keeps one workspace and one primary selection.
     await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
-      machineId: 'machine-child',
       workingDir,
     });
 
@@ -1324,7 +1269,8 @@ describe('phase, target and workspace categories', () => {
 
     const primary = await primaryFor(child.chatroomId);
     expect(primary?.workspaceId).toBe(workspaces[0]!._id);
-    expect((await setupFor(child.chatroomId))?.machineId).toBe('machine-child');
+    expect((await setupFor(child.chatroomId))?.copyHostId).toBe(hostId);
+    expect((await setupFor(child.chatroomId))?.machineId).toBeUndefined();
   });
 
   test('a child that already has a primary workspace keeps it', async () => {
@@ -1338,7 +1284,6 @@ describe('phase, target and workspace categories', () => {
     await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
-      machineId: 'machine-child',
       workingDir: '/Users/proof/.chatroom/fleet/workspaces/child-workspace-kept',
     });
 
@@ -1358,10 +1303,9 @@ describe('phase, target and workspace categories', () => {
       t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
-        machineId: 'machine-child',
         workingDir: 'relative/copy',
       })
-    ).resolves.toEqual({ ok: true });
+    ).resolves.toEqual({ ok: true, registered: false });
 
     expect((await setupFor(child.chatroomId))?.copyCompletedAt).toBe(T0);
     expect(await workspacesFor(child.chatroomId)).toHaveLength(0);
@@ -1384,10 +1328,9 @@ describe('phase, target and workspace categories', () => {
       t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
-        machineId: 'machine-child',
         workingDir: '/Users/proof/.chatroom/fleet/workspaces/child-workspace-copy-no-machine',
       })
-    ).resolves.toEqual({ ok: true });
+    ).resolves.toEqual({ ok: true, registered: false });
 
     expect((await setupFor(child.chatroomId))?.copyCompletedAt).toBe(T0);
     expect(await workspacesFor(child.chatroomId)).toHaveLength(0);
@@ -1421,7 +1364,7 @@ describe('phase, target and workspace categories', () => {
     expect(parentId).toBeTruthy();
   });
 
-  test('a workspace failure stores no failed step; a machine failure still needs one', async () => {
+  test('a workspace failure stores no failed step and a retired category is rejected', async () => {
     const session = await owner('workspace-category');
     const { parentId } = await seedEligibleParent(session, 'workspace-category');
     const child = await createChild(session, parentId, 'key-workspace');
@@ -1455,9 +1398,9 @@ describe('phase, target and workspace categories', () => {
         sessionId: session.sessionId,
         requestId: direct.requestId,
         status: 'failed',
-        errorCategory: 'image-unavailable',
+        errorCategory: 'image-unavailable' as never,
       })
-    ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
+    ).rejects.toThrow(/Validator error/);
   });
 });
 
@@ -1480,8 +1423,9 @@ describe('request retention and the requestless setup', () => {
     await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
+      workingDir: '/Users/proof/.chatroom/fleets/hash/workspaces/child',
     });
-    await completeReady(session, child.startRequestId, 'machine-child');
+    await completeReady(session, child.startRequestId);
     return child;
   }
 
@@ -1506,7 +1450,7 @@ describe('request retention and the requestless setup', () => {
         parentChatroomId: parentId,
       })
     )[0];
-    expect(view).toMatchObject({ phase: 'ready', machineId: 'machine-child' });
+    expect(view).toMatchObject({ phase: 'ready' });
 
     await expect(
       t.mutation(api.chatrooms.retryEphemeralChatroom, {
@@ -1529,7 +1473,7 @@ describe('request retention and the requestless setup', () => {
         parentChatroomId: parentId,
       })
     )[0];
-    expect(view).toMatchObject({ phase: 'ready', machineId: 'machine-child' });
+    expect(view).toMatchObject({ phase: 'ready' });
 
     await expect(
       t.mutation(api.chatrooms.retryEphemeralChatroom, {
@@ -1635,8 +1579,9 @@ describe('credential warning', () => {
     await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
+      workingDir: '/Users/proof/.chatroom/fleets/hash/workspaces/child',
     });
-    await completeReady(session, child.startRequestId, 'machine-credential-warning');
+    await completeReady(session, child.startRequestId);
     expect(
       (
         await t.query(api.chatrooms.listEphemeralChildren, {
@@ -1651,8 +1596,7 @@ describe('credential warning', () => {
     await t.run(async (ctx) => {
       await ctx.db.patch('chatroom_ephemeralStartRequests', child.startRequestId, {
         status: 'failed',
-        errorCategory: 'credential-failed',
-        failedStep: 'deliver-credentials',
+        errorCategory: 'workspace-register-failed',
       });
     });
     await t.mutation(api.chatrooms.retryEphemeralChatroom, {

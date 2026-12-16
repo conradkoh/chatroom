@@ -21,7 +21,6 @@ import { ConvexError } from 'convex/values';
 
 import { latestMachineDeletion } from './latest-deletion';
 import { deleteMachineAvailableModels } from './machine-available-models';
-import { revokeMachineCredentials } from './machine-credential';
 import { deleteMachineProjectionRows } from './machine-projections';
 import { purgeMachineBatch } from './machine-scoped-tables';
 import { getMachineUsage, type MachineUsage } from './machine-usage';
@@ -29,7 +28,6 @@ import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import { internal } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { deleteStartRequestsForMachine } from '../ephemeral-start/sweep';
 
 export interface StartMachineDeletionInput {
   machineId: string;
@@ -134,8 +132,7 @@ async function resolveDeletionTarget(
 /**
  * Tombstone-first: deleting the machine row revokes every daemon mutation. The
  * status/liveness/capability projections are removed alongside it so a stale
- * "online" row cannot resurrect the machine in the UI. Every machine credential is
- * revoked in the same transaction, so a delete never leaves a working token.
+ * "online" row cannot resurrect the machine in the UI.
  */
 async function revokeMachineAuthority(
   ctx: MutationCtx,
@@ -145,9 +142,6 @@ async function revokeMachineAuthority(
   await ctx.db.delete('chatroom_machines', machineRowId);
   await deleteMachineProjectionRows(ctx, machineId);
   await deleteMachineAvailableModels(ctx, machineId);
-  await revokeMachineCredentials(ctx, machineId, 'machine-deleted');
-  // A deleted machine leaves no start history that points at a missing machine.
-  await deleteStartRequestsForMachine(ctx, machineId);
 }
 
 /** Persist batch counters and optionally close the tombstone. */

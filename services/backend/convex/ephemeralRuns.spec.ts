@@ -135,21 +135,6 @@ async function seedHost(
   );
 }
 
-async function seedDocker(machineId: string): Promise<void> {
-  await t.run(async (ctx) => {
-    const row = await ctx.db
-      .query('chatroom_machineCapabilities')
-      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-      .first();
-    if (row === null) throw new Error('seed the machine before its Docker report');
-    await ctx.db.patch('chatroom_machineCapabilities', row._id, {
-      dockerAvailable: true,
-      dockerCheckedAt: T0,
-      updatedAt: T0,
-    });
-  });
-}
-
 async function assignTeam(chatroomId: ChatroomId, userId: Id<'users'>): Promise<void> {
   await t.run((ctx) =>
     upsertActiveTeamStructure(ctx, {
@@ -177,7 +162,6 @@ async function seedEligibleParent(
   await seedMachine(machineId, session.userId);
   const workspaceId = await seedWorkspace(parentId, machineId);
   await seedHost(session.userId, hostId, machineId);
-  await seedDocker(machineId);
   await assignTeam(parentId, session.userId);
   return { parentId, machineId, hostId, workspaceId };
 }
@@ -254,7 +238,6 @@ async function copyChildWorkspace(
   await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
     sessionId: session.sessionId,
     chatroomId,
-    machineId: 'machine-child',
     workingDir: CHILD_WORKING_DIR,
   });
   const workspace = await t.run((ctx) =>
@@ -294,7 +277,6 @@ async function completeReady(
     sessionId: session.sessionId,
     requestId,
     status: 'ready',
-    machineId: 'machine-child',
   });
 }
 
@@ -414,7 +396,6 @@ describe('ephemeral run dispatch', () => {
       sessionId: session.sessionId,
       requestId: claimed!.requestId,
       status: 'ready',
-      machineId: 'machine-child',
     });
     await finishScheduled();
 
@@ -558,7 +539,6 @@ describe('ephemeral run sweep rescue', () => {
     await t.run(async (ctx) => {
       await ctx.db.patch('chatroom_ephemeralStartRequests', child.startRequestId, {
         status: 'ready',
-        machineId: 'machine-child',
         completedAt: T0,
         updatedAt: T0,
       });
@@ -568,8 +548,7 @@ describe('ephemeral run sweep rescue', () => {
         .first();
       await ctx.db.patch('chatroom_ephemeralSetups', setup!._id, {
         copyCompletedAt: T0,
-        machineId: 'machine-child',
-        updatedAt: T0,
+        copyHostId: parent.hostId,
       });
     });
 

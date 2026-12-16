@@ -8,7 +8,6 @@ import { requireMachineOwner } from './auth/cli/machineAccess';
 import { getSession, requireSession } from './auth/session';
 import { normalizeChatroomType } from '../src/domain/entities/chatroom';
 import { ephemeralCredentialWarningValidator } from '../src/domain/entities/ephemeral-start';
-import { isValidMachineId } from '../src/domain/entities/machine';
 import { toParticipantPresence } from '../src/domain/entities/participant';
 import {
   DEFAULT_TEAM_PRESET_ID,
@@ -106,6 +105,7 @@ export const createWithWorkspace = mutation({
     machineId: v.string(),
     workingDir: v.string(),
   },
+  // fallow-ignore-next-line complexity
   handler: async (ctx, args) => {
     // Checks the session and that the caller owns the machine.
     const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
@@ -486,48 +486,48 @@ export const deleteEphemeralChatroom = mutation({
 
 /**
  * Host-only: the workspace copy finished for one setup. A setup that was
- * deleted first makes this a no-op.
+ * deleted first makes this a no-op. The copy host comes from the claimed
+ * request. The registration result tells the host whether to finish ready.
  */
 export const writeEphemeralWorkspaceCopied = mutation({
   args: {
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
-    machineId: v.optional(v.string()),
     /**
      * The absolute host path of the copied directory. The host reports it so
      * the source machine's daemon can run the child's agents in the copy.
      */
-    workingDir: v.optional(v.string()),
+    workingDir: v.string(),
   },
+  // fallow-ignore-next-line complexity
   handler: async (ctx, args) => {
     const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    if (args.machineId !== undefined && !isValidMachineId(args.machineId)) {
-      throw new ConvexError({
-        code: 'VALIDATION_ERROR',
-        message: 'machineId is not valid',
-      });
-    }
     const setup = await getEphemeralSetup(ctx, args.chatroomId);
-    if (setup === null) return { ok: true as const, ignored: true as const };
+    if (setup === null) {
+      return { ok: true as const, ignored: true as const, registered: false as const };
+    }
     // A late copy must not revive an archived child or a queued cleanup.
     if (chatroom.status === 'completed' || setup.deleteState !== undefined) {
-      return { ok: true as const, ignored: true as const };
+      return { ok: true as const, ignored: true as const, registered: false as const };
     }
 
+    const request =
+      setup.startRequestId === undefined
+        ? null
+        : await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
+    const copyHostId = setup.copyHostId ?? request?.hostId;
     const now = Date.now();
     await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
       copyCompletedAt: setup.copyCompletedAt ?? now,
-      ...(args.machineId === undefined ? {} : { machineId: args.machineId }),
+      ...(copyHostId === undefined ? {} : { copyHostId }),
       updatedAt: now,
     });
-    if (args.workingDir !== undefined) {
-      await registerEphemeralWorkspace(ctx, {
-        chatroomId: args.chatroomId,
-        sourceMachineId: setup.sourceMachineId,
-        workingDir: args.workingDir,
-      });
-    }
-    return { ok: true as const };
+    const registration = await registerEphemeralWorkspace(ctx, {
+      chatroomId: args.chatroomId,
+      sourceMachineId: setup.sourceMachineId,
+      workingDir: args.workingDir,
+    });
+    return { ok: true as const, registered: registration.registered };
   },
 });
 
@@ -553,7 +553,7 @@ export const writeEphemeralCredentialWarning = mutation({
   },
 });
 
-/** Host-only: the machine, temp folder and credential are gone. Delete the rows. */
+/** Host-only: the copied workspace folder is gone. Delete the rows. */
 export const writeEphemeralDeleteAcknowledged = mutation({
   args: {
     ...SessionIdArg,

@@ -82,7 +82,7 @@ export const ephemeralDeleteStateValidator = v.union(
 
 /**
  * What the queued host cleanup must do. `delete` removes the room with its
- * facts; `archive` keeps the completed room and removes only machine facts.
+ * facts; `archive` keeps the completed room and removes only copied-workspace facts.
  */
 const ephemeralCleanupKindSchema = z.enum(['delete', 'archive']);
 
@@ -120,7 +120,6 @@ export function deriveEphemeralCleanupState(
 export interface DeriveEphemeralPhaseInput {
   requestStatus?: EphemeralPhaseRequestStatus | undefined;
   copyCompletedAt?: number | undefined;
-  machineId?: string | undefined;
   deleteState?: EphemeralDeleteState | undefined;
 }
 
@@ -141,12 +140,10 @@ export function deriveEphemeralPhase(input: DeriveEphemeralPhaseInput): Ephemera
   if (status === 'claimed' || status === 'running') {
     return input.copyCompletedAt === undefined ? 'preparing' : 'starting';
   }
-  // The request can be absent after retention. A recorded machine or copy still
-  // proves the child started, so a setup never falls back to `preparing`.
+  // The request can be absent after retention. A recorded copy still proves the
+  // child started, so a setup never falls back to `preparing`.
   if (status === undefined) {
-    return input.copyCompletedAt === undefined && input.machineId === undefined
-      ? 'preparing'
-      : 'ready';
+    return input.copyCompletedAt === undefined ? 'preparing' : 'ready';
   }
   // A `queued` or `cancelled` start has no setup phase left. A cancelled start
   // also keeps the archived flag, which wins at the row.

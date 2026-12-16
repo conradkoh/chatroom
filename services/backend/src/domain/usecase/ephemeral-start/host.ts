@@ -1,7 +1,7 @@
 /**
  * Ephemeral start request — host presence, claim, lease, step and terminal.
  *
- * A fleet host is not a registered machine, so these calls are owner-scoped
+ * A workspace host is not a registered machine, so these calls are owner-scoped
  * rather than machine-scoped. The first host of the owner that claims a queued
  * request runs it. Every later host sees a claimed row and gets `null`.
  *
@@ -33,7 +33,6 @@ import type {
   EphemeralStartStepState,
 } from '../../entities/ephemeral-start';
 import { MAX_MACHINE_ID_LENGTH, isValidMachineId } from '../../entities/machine';
-import { revokeMachineCredentialsForUser } from '../machine/machine-credential';
 
 /** How often an idle host refreshes its presence row. */
 const FLEET_HOST_PRESENCE_WRITE_MS = 10_000;
@@ -48,11 +47,10 @@ export interface ClaimedStartSetup {
   sourceWorkingDir: string;
 }
 
-/** The minimal claim the host needs to run one create. */
+/** The minimal claim the host needs to run one setup. */
 export interface ClaimedStartRequest {
   requestId: Id<'chatroom_ephemeralStartRequests'>;
   attemptCount: number;
-  machineId?: string;
   runDeadline?: number;
   setup?: ClaimedStartSetup;
 }
@@ -97,7 +95,7 @@ function patchStep(
   });
 }
 
-/** A queued row has six pending steps; a claim marks the first one succeeded. */
+/** A queued row has three pending steps; a claim marks the first one succeeded. */
 function claimedSteps(steps: readonly EphemeralStartStep[], now: number): EphemeralStartStep[] {
   return steps.map((entry, index) =>
     index === 0 ? { id: entry.id, state: 'succeeded', startedAt: now, finishedAt: now } : entry
@@ -122,7 +120,7 @@ function stepProblem(
   );
   if (earlier !== undefined) return `Step ${earlier.id} has not succeeded yet`;
   const current = row.steps[index];
-  if (current === undefined) return `Unknown step ${step}`;
+  if (current === undefined || current.id !== step) return `Unknown step ${step}`;
   if (current.state === 'failed' || current.state === 'skipped') {
     return `Step ${step} is already ${current.state}`;
   }
@@ -154,9 +152,26 @@ async function loadOwnedRow(
   return row;
 }
 
+/** Load a live claimed row held by this session, or null when it is terminal or absent. */
+async function loadActiveClaimedRow(
+  ctx: MutationCtx,
+  input: {
+    userId: Id<'users'>;
+    requestId: Id<'chatroom_ephemeralStartRequests'>;
+    sessionId: string;
+  }
+): Promise<StartRequestRow | null> {
+  const row = await loadOwnedRow(ctx, input.userId, input.requestId);
+  if (row === null || isTerminalStartStatus(row.status)) return null;
+  if (row.claimedBySessionId !== input.sessionId) {
+    throw notAuthorized('Another session holds this start request');
+  }
+  return row;
+}
+
 /**
- * Upsert one fleet host presence row. An idle host writes at most once per ten
- * seconds, so a five-second poll cannot spam the table.
+ * Upsert one workspace host presence row. An idle host writes at most once per
+ * ten seconds, so a five-second poll cannot spam the table.
  *
  * `servedMachineId` is tri-state: a string advertises the machine the host runs
  * beside, `null` clears it because the host has no machine, and `undefined`
@@ -266,7 +281,7 @@ export async function claimNextStartRequest(
     attemptCount,
     leaseExpiresAt: now + EPHEMERAL_START_LEASE_MS,
     runDeadline: now + EPHEMERAL_START_RUN_DEADLINE_MS,
-    currentStep: 'prepare-image',
+    currentStep: 'copy-workspace',
     steps: claimedSteps(row.steps, now),
     updatedAt: now,
   });
@@ -281,7 +296,6 @@ export async function claimNextStartRequest(
   return {
     requestId: row._id,
     attemptCount,
-    ...(row.machineId === undefined ? {} : { machineId: row.machineId }),
     runDeadline: now + EPHEMERAL_START_RUN_DEADLINE_MS,
     ...(setup === null
       ? {}
@@ -338,9 +352,8 @@ export async function renewStartLease(
 
 /**
  * Record one step transition from the claim holder. Late calls on a terminal
- * request return `ignored`. A cancelled archive may retain a machine id for cleanup.
+ * request return `ignored`.
  */
-// fallow-ignore-next-line complexity
 export async function reportStartStep(
   ctx: MutationCtx,
   input: {
@@ -349,24 +362,10 @@ export async function reportStartStep(
     sessionId: string;
     step: EphemeralStartStepId;
     state: 'running' | 'succeeded' | 'skipped';
-    machineId?: string;
   }
 ): Promise<{ ok: true; ignored?: boolean }> {
-  const row = await loadOwnedRow(ctx, input.userId, input.requestId);
+  const row = await loadActiveClaimedRow(ctx, input);
   if (row === null) return { ok: true, ignored: true };
-  if (isTerminalStartStatus(row.status)) {
-    if (row.status === 'cancelled' && input.machineId !== undefined) {
-      if (row.claimedBySessionId !== input.sessionId) {
-        throw notAuthorized('Another session holds this start request');
-      }
-      await preserveCancelledArchiveMachine(ctx, row, input.userId, input.machineId);
-    }
-    return { ok: true, ignored: true };
-  }
-  if (row.claimedBySessionId !== input.sessionId) {
-    throw notAuthorized('Another session holds this start request');
-  }
-  if (input.machineId !== undefined) assertValidStartMachineId(input.machineId);
 
   assertStepCanMove(row, input.step, input.state);
 
@@ -381,52 +380,10 @@ export async function reportStartStep(
     status: 'running',
     steps,
     ...(currentStep === undefined ? { currentStep: undefined } : { currentStep }),
-    ...(input.machineId === undefined ? {} : { machineId: input.machineId }),
     updatedAt: now,
   });
 
   return { ok: true };
-}
-
-/** Reject a machine identifier that cannot cross the host boundary. */
-function assertValidStartMachineId(machineId: string): void {
-  if (isValidMachineId(machineId)) return;
-  throw validationError(`machineId must be between 1 and ${MAX_MACHINE_ID_LENGTH} characters`, [
-    'machineId',
-  ]);
-}
-
-/** Return whether a setup has an active archive cleanup request. */
-function isArchiveCleanupSetup(
-  setup: Doc<'chatroom_ephemeralSetups'> | null
-): setup is Doc<'chatroom_ephemeralSetups'> {
-  return setup !== null && setup.cleanupKind === 'archive' && setup.deleteState !== undefined;
-}
-
-/** Keep a machine reported after archive available to the host cleanup queue. */
-async function preserveCancelledArchiveMachine(
-  ctx: MutationCtx,
-  row: StartRequestRow,
-  userId: Id<'users'>,
-  machineId: string
-): Promise<void> {
-  assertValidStartMachineId(machineId);
-
-  const setup = await ctx.db
-    .query('chatroom_ephemeralSetups')
-    .withIndex('by_startRequestId', (q) => q.eq('startRequestId', row._id))
-    .first();
-  if (!isArchiveCleanupSetup(setup)) return;
-  if (setup.machineId !== undefined && setup.machineId !== machineId) {
-    throw validationError('The cancelled start reported a different machineId', ['machineId']);
-  }
-  await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
-    machineId,
-    updatedAt: Date.now(),
-  });
-  // Revoke an already-issued credential now. The cleanup acknowledgement also
-  // revokes credentials, which covers a token minted after this report.
-  await revokeMachineCredentialsForUser(ctx, machineId, userId, 'machine-deleted');
 }
 
 /** Mark the failed step, when the category has one, and store the fixed copy. */
@@ -470,7 +427,7 @@ function failedPatch(
 
 /**
  * Write the terminal outcome for one claimed request. `ready` requires every
- * step succeeded and a machine id. A cancelled archive keeps a late machine id for cleanup.
+ * step succeeded, the workspace copy fact and a primary workspace row.
  */
 // fallow-ignore-next-line complexity
 export async function completeStartRequest(
@@ -480,7 +437,7 @@ export async function completeStartRequest(
     requestId: Id<'chatroom_ephemeralStartRequests'>;
     sessionId: string;
     outcome:
-      | { status: 'ready'; machineId: string }
+      | { status: 'ready' }
       | {
           status: 'failed';
           errorCategory: EphemeralStartError;
@@ -488,21 +445,8 @@ export async function completeStartRequest(
         };
   }
 ): Promise<{ ok: true; ignored?: boolean; chatroomId?: Id<'chatroom_rooms'> }> {
-  const row = await loadOwnedRow(ctx, input.userId, input.requestId);
+  const row = await loadActiveClaimedRow(ctx, input);
   if (row === null) return { ok: true, ignored: true };
-
-  if (isTerminalStartStatus(row.status)) {
-    if (row.status === 'cancelled' && input.outcome.status === 'ready') {
-      if (row.claimedBySessionId !== input.sessionId) {
-        throw notAuthorized('Another session holds this start request');
-      }
-      await preserveCancelledArchiveMachine(ctx, row, input.userId, input.outcome.machineId);
-    }
-    return { ok: true, ignored: true };
-  }
-  if (row.claimedBySessionId !== input.sessionId) {
-    throw notAuthorized('Another session holds this start request');
-  }
 
   const now = Date.now();
 
@@ -512,37 +456,44 @@ export async function completeStartRequest(
       row._id,
       failedPatch(row, input.outcome, now)
     );
-    await syncSetupMachineId(ctx, row._id, row.machineId, now);
     return { ok: true };
   }
 
-  const { machineId } = input.outcome;
-  if (!isValidMachineId(machineId)) {
-    throw validationError(`machineId must be between 1 and ${MAX_MACHINE_ID_LENGTH} characters`, [
-      'machineId',
-    ]);
-  }
   if (row.steps.some((step) => step.state !== 'succeeded')) {
     throw validationError('Every step must succeed before the request is ready', ['steps']);
   }
 
+  const setup = await ctx.db
+    .query('chatroom_ephemeralSetups')
+    .withIndex('by_startRequestId', (q) => q.eq('startRequestId', row._id))
+    .first();
+  if (setup === null || setup.copyCompletedAt === undefined) {
+    throw validationError('The workspace copy must finish before the request is ready', ['steps']);
+  }
+  const primary = await ctx.db
+    .query('chatroom_primaryWorkspaces')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', setup.chatroomId))
+    .first();
+  if (primary === null) {
+    throw validationError('The copied workspace must be registered before the request is ready', [
+      'steps',
+    ]);
+  }
+
   await ctx.db.patch('chatroom_ephemeralStartRequests', row._id, {
     status: 'ready',
-    machineId,
     currentStep: undefined,
     completedAt: now,
     expiresAt: now + EPHEMERAL_START_RETENTION_MS,
     updatedAt: now,
   });
   // The ready owner is the dispatch target for a pending run.
-  const chatroomId = await syncSetupMachineId(ctx, row._id, machineId, now);
-  return chatroomId === undefined ? { ok: true } : { ok: true, chatroomId };
+  return { ok: true, chatroomId: setup.chatroomId };
 }
 
 /**
- * Cancel one live start. The request becomes terminal and a recorded machine
- * credential is revoked, so a late report and a late registration cannot
- * resurrect the machine. The stored steps stay for audit.
+ * Cancel one live start. The request becomes terminal, so a late report and a
+ * late registration cannot revive it. The stored steps stay for audit.
  */
 export async function cancelEphemeralStart(
   ctx: MutationCtx,
@@ -554,10 +505,6 @@ export async function cancelEphemeralStart(
 ): Promise<{ ok: true; ignored?: boolean }> {
   const row = await loadOwnedRow(ctx, input.userId, input.requestId);
   if (row === null || isTerminalStartStatus(row.status)) return { ok: true, ignored: true };
-  if (row.machineId !== undefined) {
-    // Owner-scoped: a recorded id cannot revoke another user's machine token.
-    await revokeMachineCredentialsForUser(ctx, row.machineId, input.userId, 'machine-deleted');
-  }
   await ctx.db.patch('chatroom_ephemeralStartRequests', row._id, {
     status: 'cancelled',
     currentStep: undefined,
@@ -568,27 +515,4 @@ export async function cancelEphemeralStart(
     updatedAt: input.now,
   });
   return { ok: true };
-}
-
-/**
- * Copy the machine id onto the setup row so delete can find the machine. The
- * phase is still derived at read time; no phase field is written. Return the
- * setup's chatroom id when the setup exists.
- */
-async function syncSetupMachineId(
-  ctx: MutationCtx,
-  requestId: Id<'chatroom_ephemeralStartRequests'>,
-  machineId: string | undefined,
-  now: number
-): Promise<Id<'chatroom_rooms'> | undefined> {
-  const setup = await ctx.db
-    .query('chatroom_ephemeralSetups')
-    .withIndex('by_startRequestId', (q) => q.eq('startRequestId', requestId))
-    .first();
-  if (setup === null) return undefined;
-  await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
-    ...(machineId === undefined ? {} : { machineId }),
-    updatedAt: now,
-  });
-  return setup.chatroomId;
 }

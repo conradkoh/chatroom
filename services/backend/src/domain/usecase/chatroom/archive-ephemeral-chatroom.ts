@@ -1,11 +1,11 @@
 /**
- * Archive one ephemeral chatroom and retire its machine.
+ * Archive one ephemeral chatroom and retire its copied workspace.
  *
  * Archive is immediate: the room is marked `completed` in the caller's
- * transaction, so the owner is never blocked by an offline host. The machine,
- * its container and the copied workspace are removed by the existing
- * host-pulled delete queue, with the recorded `cleanupKind: archive` telling
- * the acknowledgement to keep the completed room.
+ * transaction, so the owner is never blocked by an offline host. The copied
+ * workspace is removed by the existing host-pulled delete queue, with the
+ * recorded `cleanupKind: archive` telling the acknowledgement to keep the
+ * completed room.
  *
  * Order is the invariant: stop the agents and the command runs while the
  * workspace rows still exist, cancel a live start, archive the room, then
@@ -19,8 +19,8 @@ import { ConvexError } from 'convex/values';
 
 import { requireOwnedChatroom } from './create-ephemeral-chatroom';
 import {
+  cleanupHostFor,
   deleteEphemeralChatroomFacts,
-  deleteSetupMachine,
   needsHostCleanup,
   requestEphemeralCleanup,
   requeueEphemeralCleanup,
@@ -106,28 +106,19 @@ export async function archiveEphemeralChatroom(
     });
   }
 
-  // 3. Learn the machine the host built, even when only the request recorded it.
-  const machineId = setup.machineId ?? request?.machineId;
-  const effectiveSetup = machineId === undefined ? setup : { ...setup, machineId };
-
-  // 4. Archive at once. This write does not depend on the host.
+  // 3. Archive at once. This write does not depend on the host.
   await ctx.db.patch('chatroom_rooms', input.chatroomId, { status: 'completed' });
 
-  // 5. Finish locally when no host work ever existed.
-  if (!(await needsHostCleanup(ctx, effectiveSetup))) {
-    await deleteSetupMachine(ctx, { userId: input.userId, machineId });
+  // 4. Finish locally when no host work ever existed.
+  if (!(await needsHostCleanup(ctx, setup))) {
     await deleteEphemeralChatroomFacts(ctx, input.chatroomId);
     return { cleanup: 'finished' };
   }
 
-  await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
-    ...(machineId === undefined ? {} : { machineId }),
-    updatedAt: input.now,
-  });
   await requestEphemeralCleanup(ctx, {
     setupId: setup._id,
     kind: 'archive',
-    hostId: request?.hostId,
+    hostId: await cleanupHostFor(ctx, setup),
     now: input.now,
   });
   return { cleanup: 'requested' };
@@ -151,7 +142,7 @@ export async function retryArchiveCleanup(
     return { status: 'pending' };
   }
   if (setup.deleteState !== 'failed') {
-    throw conflict('This chatroom has no machine cleanup to retry');
+    throw conflict('This chatroom has no workspace cleanup to retry');
   }
   await requeueEphemeralCleanup(ctx, setup, input.now);
   return { status: 'pending' };
