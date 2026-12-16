@@ -66,6 +66,24 @@ describe('usePrecedenceOrder apply behavior', () => {
     });
   });
 
+  it('treats a notice already present on initial mount as seen', () => {
+    vi.useFakeTimers();
+    const { result } = renderHook((input: HookInput) => usePrecedenceOrder(input), {
+      initialProps: {
+        ...baseInput,
+        connectionIds: ['b', 'a'],
+        applyNotice: { nonce: 1, sourceModel: 'chatroom-local-ai-gateway/a' },
+      },
+    });
+
+    expect(result.current.feedback).toBeNull();
+    expect(result.current.displayIds).toEqual(['b', 'a']);
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(result.current.feedback).toBeNull();
+  });
+
   it('suppresses automatic bump feedback and highlight during apply', () => {
     const input = { ...baseInput, connectionIds: ['a', 'b', 'c'] };
     const { result, rerender } = renderHook((next: HookInput) => usePrecedenceOrder(next), {

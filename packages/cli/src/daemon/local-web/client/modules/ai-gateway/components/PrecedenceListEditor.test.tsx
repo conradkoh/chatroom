@@ -550,7 +550,8 @@ describe('PrecedenceListEditor', () => {
     vi.useFakeTimers();
     const onSetPrecedence = vi.fn();
     const sourceModel = 'chatroom-local-ai-gateway/deepseek-v4.1-flash';
-    render(<Harness applyNotice={{ nonce: 1, sourceModel }} onSetPrecedence={onSetPrecedence} />);
+    const { rerender } = render(<Harness onSetPrecedence={onSetPrecedence} />);
+    rerender(<Harness applyNotice={{ nonce: 1, sourceModel }} onSetPrecedence={onSetPrecedence} />);
 
     const text = screen.getByText(`Precedence applied from ${sourceModel}`);
     expect(text.closest('[role="status"]')).toBeNull();

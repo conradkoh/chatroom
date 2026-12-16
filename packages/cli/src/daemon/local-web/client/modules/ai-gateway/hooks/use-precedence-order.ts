@@ -82,7 +82,7 @@ export function usePrecedenceOrder(input: {
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const appliedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastAppliedNonceRef = useRef<number | null>(null);
+  const lastAppliedNonceRef = useRef<number | null>(applyNotice?.nonce ?? null);
   const activeRef = useRef(true);
 
   useEffect(() => {

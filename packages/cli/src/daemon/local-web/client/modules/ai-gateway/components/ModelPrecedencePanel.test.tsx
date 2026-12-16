@@ -569,6 +569,106 @@ describe('ModelPrecedencePanel apply to all', () => {
     ).toBeNull();
   });
 
+  it('shows new order with no applied feedback when the filter is cleared within the notice window', async () => {
+    const pending = deferred<PrecedenceApplyAck>();
+    const onApplyPrecedence = vi.fn().mockReturnValue(pending.promise);
+    renderPanel(MODELS, { filter: 'm1', onApplyPrecedence });
+
+    const dialog = await openM1Dialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply precedence to 2 models' }));
+    await waitFor(() => expect(onApplyPrecedence).toHaveBeenCalledTimes(1));
+
+    vi.useFakeTimers();
+    await act(async () => {
+      pending.resolve({
+        ok: true,
+        data: { sourceBaseModel: 'm1', updatedBaseModels: ['m2', 'm3'] },
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(
+      screen.getByText('Applied precedence from chatroom-local-ai-gateway/m1 to 2 models.')
+    ).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 4, name: prefixed('m2') })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Filter models'), { target: { value: '' } });
+
+    expect(screen.getByRole('heading', { level: 4, name: prefixed('m2') })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 4, name: prefixed('m3') })).toBeTruthy();
+    expect(
+      within(cardFor('m2'))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual([
+      expect.stringContaining('Personal account'),
+      expect.stringContaining('Work account'),
+    ]);
+    expect(
+      within(cardFor('m3'))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual([
+      expect.stringContaining('Personal account'),
+      expect.stringContaining('Work account'),
+    ]);
+    expect(screen.queryAllByText(/Precedence applied from/)).toHaveLength(0);
+  });
+
+  it('shows no stale applied feedback for a target hidden and re-shown within the notice window', async () => {
+    const pending = deferred<PrecedenceApplyAck>();
+    const onApplyPrecedence = vi.fn().mockReturnValue(pending.promise);
+    renderPanel(MODELS, { onApplyPrecedence });
+
+    const dialog = await openM1Dialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply precedence to 2 models' }));
+    await waitFor(() => expect(onApplyPrecedence).toHaveBeenCalledTimes(1));
+
+    vi.useFakeTimers();
+    await act(async () => {
+      pending.resolve({
+        ok: true,
+        data: { sourceBaseModel: 'm1', updatedBaseModels: ['m2', 'm3'] },
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(
+      screen.getAllByText('Precedence applied from chatroom-local-ai-gateway/m1')
+    ).toHaveLength(2);
+
+    fireEvent.change(screen.getByLabelText('Filter models'), { target: { value: 'm1' } });
+    expect(screen.queryByRole('heading', { level: 4, name: prefixed('m2') })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Filter models'), { target: { value: '' } });
+
+    expect(
+      within(cardFor('m2'))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual([
+      expect.stringContaining('Personal account'),
+      expect.stringContaining('Work account'),
+    ]);
+    expect(
+      within(cardFor('m3'))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual([
+      expect.stringContaining('Personal account'),
+      expect.stringContaining('Work account'),
+    ]);
+    expect(screen.queryAllByText(/Precedence applied from/)).toHaveLength(0);
+  });
+
   it('shows an error on failure, keeps targets unchanged, and retries the same plan', async () => {
     const second = deferred<PrecedenceApplyAck>();
     const onApplyPrecedence = vi
