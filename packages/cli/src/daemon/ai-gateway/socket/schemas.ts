@@ -6,6 +6,7 @@ import {
   connectionRenameSchema,
   connectionReplaceKeySchema,
   connectionSetEnabledSchema,
+  precedenceApplySchema,
   precedenceSetSchema,
 } from '../config/schema.js';
 
@@ -23,5 +24,6 @@ export {
   connectionRenameSchema,
   connectionReplaceKeySchema,
   connectionSetEnabledSchema,
+  precedenceApplySchema,
   precedenceSetSchema,
 };

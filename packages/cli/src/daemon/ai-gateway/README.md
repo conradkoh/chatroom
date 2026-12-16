@@ -29,6 +29,14 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 - A wire model with another provider prefix returns `400` with `error.type = "gateway_provider_mismatch"`. Bare base model ids and gateway-prefixed ids are accepted and resolved to the base model id.
 - Precedence stays keyed by base model id (for example `deepseek-v4.1-flash`) in stored config version `1`. The AI Gateway read model carries `baseModel` and `model` (`chatroom-local-ai-gateway/<baseModel>`). Existing saved precedence loads with no migration.
 
+## Bulk precedence apply
+
+- The socket event `aiGateway.precedence.apply` accepts `{ sourceBaseModel, sourceConnectionIds, targetBaseModels }` and returns `{ sourceBaseModel, updatedBaseModels }` in `targetBaseModels` order. Model IDs normalize to base model IDs with the existing precedence normalization.
+- The runtime validates the source model and every target model against the currently loaded model catalog. It rejects an empty model, duplicate or source targets, unknown models, invalid or empty source connections, and a source order that differs from the stored source list. Every rejection returns `validation_error` and changes no config or pin.
+- One config-store mutation replaces each changed target's `precedence[target]` with the exact validated source order, including disabled connections. Targets that already match the source order are skipped and left out of `updatedBaseModels`. The source model and unlisted models stay unchanged.
+- The store writes the existing version `1` config in one atomic file write. Validation or write failure leaves all target orders, current runtime state, and pins unchanged. The runtime emits one existing `aiGateway.configChanged` push after a successful commit and adds no new push event.
+- After a successful commit, the runtime invalidates session pins only for connection IDs removed from each changed target's previous list, matching manual `aiGateway.precedence.set`. Retained connections, skipped targets, and the source keep their pins. Apply changes no traffic entry or counter, failover event, key rotation, key check, connection status, cooldown, enabled state, key, label, or active routing.
+
 ## Rate-limit rotation and in-request retry
 
 - A `rate_limit` or `quota`/exhaustion failure moves the failed connection to the bottom of the requested base model's stored precedence list. The bump writes the existing version `1` config with no schema change or migration. Other model lists stay unchanged, missing connections are not added, already-last connections keep their order, and enabled state, key, label, failure status, and cooldown stay unchanged.

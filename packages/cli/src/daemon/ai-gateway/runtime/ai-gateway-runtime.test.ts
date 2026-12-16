@@ -1596,3 +1596,385 @@ describe('createAIGateway rotation persistence and key checks', () => {
     expect(runtime.getSnapshot().keyChecks).toEqual([]);
   });
 });
+
+describe('createAIGateway precedence apply', () => {
+  const RAW_QWEN: OpencodeProviderModel = {
+    id: 'qwen-3',
+    modelID: 'qwen-3',
+    providerID: 'opencode-go',
+    name: 'Qwen 3',
+    variants: [],
+  };
+
+  const RAW_MISTRAL: OpencodeProviderModel = {
+    id: 'mistral-small',
+    modelID: 'mistral-small',
+    providerID: 'opencode-go',
+    name: 'Mistral Small',
+    variants: [],
+  };
+
+  const RAW_OTHER: OpencodeProviderModel = {
+    id: 'other-model',
+    modelID: 'other-model',
+    providerID: 'opencode-go',
+    name: 'Other Model',
+    variants: [],
+  };
+
+  const applyCatalog = [RAW_DEEPSEEK, RAW_GPT, RAW_QWEN, RAW_MISTRAL, RAW_OTHER];
+
+  function applyRuntime(
+    home: string,
+    fixture: { url: string },
+    options: { machineId: string; catalog?: OpencodeProviderModel[] }
+  ): AIGatewayRuntime {
+    return trackRuntime(
+      createAIGateway({
+        machineId: options.machineId,
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: async () => options.catalog ?? applyCatalog,
+      })
+    );
+  }
+
+  it('copies the exact saved source order to changed targets, skips identical ones, persists, and has no side effects', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const machineId = 'machine-apply-success';
+    const runtime = applyRuntime(home, fixture, { machineId });
+    const events: AIGatewayPushEvent[] = [];
+    runtime.subscribe((event) => events.push(event));
+    await runtime.start();
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-apply-1111' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-apply-2222' });
+    const c = await runtime.createConnection({ label: 'C', apiKey: 'key-C-apply-3333' });
+    await runtime.setConnectionEnabled({ id: b.id, enabled: false });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    await runtime.setPrecedence({ model: 'gpt-5.6-luna', connectionIds: [c.id] });
+    await runtime.setPrecedence({
+      model: 'mistral-small',
+      connectionIds: [a.id, b.id],
+    });
+    await runtime.setPrecedence({ model: 'other-model', connectionIds: [c.id] });
+
+    const beforeSnapshot = runtime.getSnapshot();
+    const eventCountBefore = events.length;
+    const result = await runtime.applyPrecedence({
+      sourceBaseModel: 'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
+      sourceConnectionIds: [a.id, b.id],
+      targetBaseModels: ['chatroom-local-ai-gateway/gpt-5.6-luna', 'qwen-3', 'mistral-small'],
+    });
+
+    expect(result).toEqual({
+      sourceBaseModel: 'deepseek-v4.1-flash',
+      updatedBaseModels: ['gpt-5.6-luna', 'qwen-3'],
+    });
+    const models = (await runtime.listModels()).models;
+    const orderByModel = Object.fromEntries(
+      models.map((model) => [model.baseModel, model.connectionIds])
+    );
+    expect(orderByModel).toEqual({
+      'deepseek-v4.1-flash': [a.id, b.id],
+      'gpt-5.6-luna': [a.id, b.id],
+      'qwen-3': [a.id, b.id],
+      'mistral-small': [a.id, b.id],
+      'other-model': [c.id],
+    });
+
+    const applyEvents = events.slice(eventCountBefore);
+    expect(applyEvents).toEqual([{ name: 'aiGateway.configChanged', data: {} }]);
+    expect(runtime.getSnapshot()).toEqual(beforeSnapshot);
+
+    const configPath = aiGatewayConfigPath(machineId, home);
+    const stored = JSON.parse(await fs.readFile(configPath, 'utf8')) as {
+      version: number;
+      precedence: Record<string, string[]>;
+      [key: string]: unknown;
+    };
+    expect(stored.version).toBe(1);
+    expect(Object.keys(stored).sort()).toEqual(['connections', 'precedence', 'version']);
+    expect(stored.precedence).toEqual(orderByModel);
+
+    await runtime.stop();
+    const restarted = applyRuntime(home, fixture, { machineId });
+    await restarted.start();
+    const restartedModels = (await restarted.listModels()).models;
+    expect(
+      Object.fromEntries(restartedModels.map((model) => [model.baseModel, model.connectionIds]))
+    ).toEqual(orderByModel);
+  });
+
+  it('returns an empty updated list and leaves config unchanged when all targets match', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const machineId = 'machine-apply-skip';
+    const runtime = applyRuntime(home, fixture, { machineId });
+    await runtime.start();
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-skip-1111' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-skip-2222' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    await runtime.setPrecedence({ model: 'gpt-5.6-luna', connectionIds: [a.id, b.id] });
+    const configPath = aiGatewayConfigPath(machineId, home);
+    const beforeFile = await fs.readFile(configPath, 'utf8');
+
+    const result = await runtime.applyPrecedence({
+      sourceBaseModel: 'deepseek-v4.1-flash',
+      sourceConnectionIds: [a.id, b.id],
+      targetBaseModels: ['gpt-5.6-luna'],
+    });
+
+    expect(result).toEqual({ sourceBaseModel: 'deepseek-v4.1-flash', updatedBaseModels: [] });
+    expect(await fs.readFile(configPath, 'utf8')).toBe(beforeFile);
+  });
+
+  it('rejects invalid input and stale source orders atomically without changing config or pins', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const machineId = 'machine-apply-invalid';
+    const runtime = applyRuntime(home, fixture, {
+      machineId,
+      catalog: [RAW_DEEPSEEK, RAW_GPT, RAW_QWEN],
+    });
+    await runtime.start();
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-invalid-1111' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-invalid-2222' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    await runtime.setPrecedence({ model: 'gpt-5.6-luna', connectionIds: [b.id] });
+
+    const configPath = aiGatewayConfigPath(machineId, home);
+    const beforeFile = await fs.readFile(configPath, 'utf8');
+    const events: AIGatewayPushEvent[] = [];
+    runtime.subscribe((event) => events.push(event));
+
+    const expectValidation = async (
+      input: Parameters<AIGatewayRuntime['applyPrecedence']>[0],
+      message: string,
+      details?: unknown
+    ) => {
+      await expect(runtime.applyPrecedence(input)).rejects.toMatchObject({
+        code: 'validation_error',
+        message,
+        ...(details === undefined ? {} : { details }),
+      });
+    };
+
+    await expectValidation(
+      {
+        sourceBaseModel: '   ',
+        sourceConnectionIds: [a.id, b.id],
+        targetBaseModels: ['gpt-5.6-luna'],
+      },
+      'Source model is required'
+    );
+    await expectValidation(
+      {
+        sourceBaseModel: 'deepseek-v4.1-flash',
+        sourceConnectionIds: [a.id, b.id],
+        targetBaseModels: ['  '],
+      },
+      'Target model is required'
+    );
+    await expectValidation(
+      {
+        sourceBaseModel: 'deepseek-v4.1-flash',
+        sourceConnectionIds: [a.id, b.id],
+        targetBaseModels: ['gpt-5.6-luna', 'chatroom-local-ai-gateway/gpt-5.6-luna'],
+      },
+      'Target models must be unique'
+    );
+    await expectValidation(
+      {
+        sourceBaseModel: 'deepseek-v4.1-flash',
+        sourceConnectionIds: [a.id, b.id],
+        targetBaseModels: ['deepseek-v4.1-flash'],
+      },
+      'Target models must not include the source model'
+    );
+    await expectValidation(
+      {
+        sourceBaseModel: 'missing-model',
+        sourceConnectionIds: [a.id, b.id],
+        targetBaseModels: ['gpt-5.6-luna'],
+      },
+      'Source model is not in the model catalog'
+    );
+    await expectValidation(
+      {
+        sourceBaseModel: 'deepseek-v4.1-flash',
+        sourceConnectionIds: [a.id, b.id],
+        targetBaseModels: ['missing-target'],
+      },
+      'Target model missing-target is not in the model catalog'
+    );
+    await expectValidation(
+      {
+        sourceBaseModel: 'deepseek-v4.1-flash',
+        sourceConnectionIds: [],
+        targetBaseModels: ['gpt-5.6-luna'],
+      },
+      'Source precedence requires at least one connection'
+    );
+    await expectValidation(
+      {
+        sourceBaseModel: 'deepseek-v4.1-flash',
+        sourceConnectionIds: [a.id, a.id],
+        targetBaseModels: ['gpt-5.6-luna'],
+      },
+      'Connection IDs must be unique',
+      { field: 'connectionIds', message: 'Connection IDs must be unique' }
+    );
+    await expectValidation(
+      {
+        sourceBaseModel: 'deepseek-v4.1-flash',
+        sourceConnectionIds: ['missing'],
+        targetBaseModels: ['gpt-5.6-luna'],
+      },
+      'One or more connections were not found'
+    );
+    await expectValidation(
+      {
+        sourceBaseModel: 'deepseek-v4.1-flash',
+        sourceConnectionIds: [''],
+        targetBaseModels: ['gpt-5.6-luna'],
+      },
+      'Connection ID is required'
+    );
+    await expectValidation(
+      {
+        sourceBaseModel: 'deepseek-v4.1-flash',
+        sourceConnectionIds: [b.id, a.id],
+        targetBaseModels: ['gpt-5.6-luna'],
+      },
+      'Source model precedence changed. Review the current order and try again.'
+    );
+    await expectValidation(
+      {
+        sourceBaseModel: 'qwen-3',
+        sourceConnectionIds: [a.id],
+        targetBaseModels: ['gpt-5.6-luna'],
+      },
+      'Source model precedence changed. Review the current order and try again.'
+    );
+
+    expect(events).toEqual([]);
+    expect(await fs.readFile(configPath, 'utf8')).toBe(beforeFile);
+    const models = (await runtime.listModels()).models;
+    expect(
+      Object.fromEntries(models.map((model) => [model.baseModel, model.connectionIds]))
+    ).toEqual({
+      'deepseek-v4.1-flash': [a.id, b.id],
+      'gpt-5.6-luna': [b.id],
+      'qwen-3': [],
+    });
+  });
+
+  it('leaves config, models, and event state unchanged when the atomic write fails', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const machineId = 'machine-apply-write-fail';
+    const runtime = applyRuntime(home, fixture, {
+      machineId,
+      catalog: [RAW_DEEPSEEK, RAW_GPT],
+    });
+    await runtime.start();
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-fail-1111' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-fail-2222' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    await runtime.setPrecedence({ model: 'gpt-5.6-luna', connectionIds: [b.id] });
+    const configPath = aiGatewayConfigPath(machineId, home);
+    const original = await fs.readFile(configPath, 'utf8');
+    const events: AIGatewayPushEvent[] = [];
+    runtime.subscribe((event) => events.push(event));
+
+    await fs.rm(configPath);
+    await fs.mkdir(configPath);
+    try {
+      await expect(
+        runtime.applyPrecedence({
+          sourceBaseModel: 'deepseek-v4.1-flash',
+          sourceConnectionIds: [a.id, b.id],
+          targetBaseModels: ['gpt-5.6-luna'],
+        })
+      ).rejects.toBeInstanceOf(Error);
+      expect(events).toEqual([]);
+      const models = (await runtime.listModels()).models;
+      expect(
+        Object.fromEntries(models.map((model) => [model.baseModel, model.connectionIds]))
+      ).toEqual({
+        'deepseek-v4.1-flash': [a.id, b.id],
+        'gpt-5.6-luna': [b.id],
+      });
+    } finally {
+      await fs.rm(configPath, { recursive: true, force: true });
+      await fs.writeFile(configPath, original, { mode: 0o600 });
+    }
+    expect(await fs.readFile(configPath, 'utf8')).toBe(original);
+  });
+
+  it('invalidates pins only for removed connection ids per targeted model', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture((req, res) => {
+      const auth = req.headers.authorization;
+      const which =
+        auth === 'Bearer key-A-pin-apply' ? 'A' : auth === 'Bearer key-B-pin-apply' ? 'B' : 'C';
+      res.writeHead(200, { 'content-type': 'application/json', 'x-fixture-connection': which });
+      res.end('{"ok":true}');
+    });
+    const machineId = 'machine-apply-pins';
+    const runtime = applyRuntime(home, fixture, {
+      machineId,
+      catalog: [RAW_DEEPSEEK, RAW_GPT, RAW_QWEN],
+    });
+    await runtime.start();
+    const status = runtime.getStatus();
+    if (status.state !== 'ready') throw new Error('expected ready gateway');
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-A-pin-apply' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-B-pin-apply' });
+    const c = await runtime.createConnection({ label: 'C', apiKey: 'key-C-pin-apply' });
+    await runtime.setPrecedence({
+      model: 'deepseek-v4.1-flash',
+      connectionIds: [a.id, b.id],
+    });
+    await runtime.setPrecedence({ model: 'gpt-5.6-luna', connectionIds: [c.id] });
+    await runtime.setPrecedence({ model: 'qwen-3', connectionIds: [b.id, c.id] });
+    const routing = runtime.getRouting();
+    if (!routing) throw new Error('expected routing');
+    const request = (model: string, session: string) =>
+      postRuntimeProxy(status.port, { model }, routing.token, { 'x-opencode-session': session });
+
+    expect((await request('gpt-5.6-luna', 'session-gpt')).headers['x-fixture-connection']).toBe(
+      'C'
+    );
+    expect((await request('qwen-3', 'session-qwen')).headers['x-fixture-connection']).toBe('B');
+
+    const result = await runtime.applyPrecedence({
+      sourceBaseModel: 'deepseek-v4.1-flash',
+      sourceConnectionIds: [a.id, b.id],
+      targetBaseModels: ['gpt-5.6-luna', 'qwen-3'],
+    });
+    expect(result.updatedBaseModels).toEqual(['gpt-5.6-luna', 'qwen-3']);
+
+    // gpt lost C, so its C pin was invalidated and the session follows the new order to A.
+    expect((await request('gpt-5.6-luna', 'session-gpt')).headers['x-fixture-connection']).toBe(
+      'A'
+    );
+    // qwen kept B, so its B pin survives even though A is now first.
+    expect((await request('qwen-3', 'session-qwen')).headers['x-fixture-connection']).toBe('B');
+  });
+});

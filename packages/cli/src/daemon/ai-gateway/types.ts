@@ -151,6 +151,11 @@ export interface PrecedenceSetResult {
   connectionIds: string[];
 }
 
+export interface PrecedenceApplyResult {
+  sourceBaseModel: string;
+  updatedBaseModels: string[];
+}
+
 export interface DeleteConnectionResult {
   deleted: true;
 }

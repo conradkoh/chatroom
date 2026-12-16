@@ -11,30 +11,15 @@ import {
   connectionRenameSchema,
   connectionReplaceKeySchema,
   connectionSetEnabledSchema,
+  precedenceApplySchema,
   precedenceSetSchema,
 } from './schemas.js';
 import type { AppError } from '../../domain/entities/app-error.js';
-import type { SocketAck } from '../../domain/entities/socket-ack.js';
 import { normalizeError } from '../../infrastructure/socket/normalize-error.js';
+import { callAck, extractAck } from '../../infrastructure/socket/socket-ack.js';
 import { AIGatewayError } from '../errors.js';
 import type { AIGatewayRuntime } from '../runtime/ai-gateway-runtime.js';
 import type { AIGatewayPushEvent, FieldName } from '../types.js';
-
-type AckFn = (response: SocketAck<unknown>) => void;
-
-function callAck(ack: unknown, response: SocketAck<unknown>): void {
-  if (typeof ack === 'function') {
-    (ack as AckFn)(response);
-  }
-}
-
-function extractAck(args: unknown[]): { payload: unknown; ack: unknown } {
-  const last = args[args.length - 1];
-  if (typeof last === 'function') {
-    return { payload: args.length > 1 ? args[0] : undefined, ack: last };
-  }
-  return { payload: args[0], ack: undefined };
-}
 
 const FIELD_NAMES: readonly FieldName[] = ['label', 'apiKey', 'connectionIds'];
 
@@ -147,6 +132,11 @@ export function registerAIGatewaySocketHandlers(
   registerEvent('aiGateway.precedence.set', (payload, runtime) => {
     const input = parseInput(precedenceSetSchema, payload);
     return runtime.setPrecedence(input);
+  });
+
+  registerEvent('aiGateway.precedence.apply', (payload, runtime) => {
+    const input = parseInput(precedenceApplySchema, payload);
+    return runtime.applyPrecedence(input);
   });
 
   const runtime = getRuntime();

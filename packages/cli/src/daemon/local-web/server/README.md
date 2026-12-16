@@ -38,6 +38,7 @@ All client events use the open loopback Socket.IO handshake and follow `ERROR_CO
 | `aiGateway.connection.delete`     | client→server | yes | Delete a connection, clean precedence, and clear its key check                           |
 | `aiGateway.connection.checkKey`   | client→server | yes | Check one saved connection key (`id`), ack `KeyCheckEntryView` or `null`                 |
 | `aiGateway.precedence.set`        | client→server | yes | Save ordered connection IDs for one base model                                           |
+| `aiGateway.precedence.apply`      | client→server | yes | Atomically copy one base model's saved order to other catalog base models                |
 | `aiGateway.gatewayStatus`         | server→client | no  | Gateway lifecycle status push                                                            |
 | `aiGateway.connectionStatus`      | server→client | no  | Connection health or cooldown push                                                       |
 | `aiGateway.configChanged`         | server→client | no  | Config mutation push                                                                     |

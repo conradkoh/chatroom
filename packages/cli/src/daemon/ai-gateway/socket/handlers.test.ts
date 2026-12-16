@@ -287,6 +287,100 @@ describe('registerAIGatewaySocketHandlers', () => {
     expect(invalidCheck).toMatchObject({ ok: false, error: { code: 'validation_error' } });
   });
 
+  it('applies precedence across catalog models and returns validation errors without leaking keys', async () => {
+    const home = await fs.mkdtemp(join(tmpdir(), 'ai-gateway-socket-apply-'));
+    const runtime = createAIGateway({
+      machineId: 'machine-socket-apply',
+      homeDir: home,
+      port: 0,
+      log: () => undefined,
+      fetchRawModelCatalog: async () => [
+        {
+          id: 'deepseek-v4.1-flash',
+          modelID: 'deepseek-v4.1-flash',
+          providerID: 'opencode-go',
+          name: 'DeepSeek V4.1 Flash',
+          variants: [],
+        },
+        {
+          id: 'gpt-5.6-luna',
+          modelID: 'gpt-5.6-luna',
+          providerID: 'opencode-go',
+          name: 'GPT 5.6 Luna',
+          variants: [],
+        },
+      ],
+    });
+    cleanups.push(async () => {
+      await runtime.stop();
+      await fs.rm(home, { recursive: true, force: true });
+    });
+    const { socket } = register(runtime);
+    const rawA = 'sk-socket-apply-secret-A-1111';
+    const rawB = 'sk-socket-apply-secret-B-2222';
+    const a = expectOk<{ id: string }>(
+      await socket.call('aiGateway.connection.create', { label: 'A', apiKey: rawA })
+    );
+    const b = expectOk<{ id: string }>(
+      await socket.call('aiGateway.connection.create', { label: 'B', apiKey: rawB })
+    );
+    expectOk(
+      await socket.call('aiGateway.precedence.set', {
+        model: 'deepseek-v4.1-flash',
+        connectionIds: [a.id, b.id],
+      })
+    );
+
+    const applied = await socket.call('aiGateway.precedence.apply', {
+      sourceBaseModel: 'deepseek-v4.1-flash',
+      sourceConnectionIds: [a.id, b.id],
+      targetBaseModels: ['gpt-5.6-luna'],
+    });
+    expect(applied).toEqual({
+      ok: true,
+      data: { sourceBaseModel: 'deepseek-v4.1-flash', updatedBaseModels: ['gpt-5.6-luna'] },
+    });
+    const models = expectOk<{ models: { baseModel: string; connectionIds: string[] }[] }>(
+      await socket.call('aiGateway.models.list', {})
+    );
+    expect(
+      models.models.find((model) => model.baseModel === 'gpt-5.6-luna')?.connectionIds
+    ).toEqual([a.id, b.id]);
+
+    const stale = await socket.call('aiGateway.precedence.apply', {
+      sourceBaseModel: 'deepseek-v4.1-flash',
+      sourceConnectionIds: [b.id, a.id],
+      targetBaseModels: ['gpt-5.6-luna'],
+    });
+    expect(stale).toEqual({
+      ok: false,
+      error: {
+        code: 'validation_error',
+        message: 'Source model precedence changed. Review the current order and try again.',
+      },
+    });
+    const unknownTarget = await socket.call('aiGateway.precedence.apply', {
+      sourceBaseModel: 'deepseek-v4.1-flash',
+      sourceConnectionIds: [a.id, b.id],
+      targetBaseModels: ['missing'],
+    });
+    expect(unknownTarget).toEqual({
+      ok: false,
+      error: {
+        code: 'validation_error',
+        message: 'Target model missing is not in the model catalog',
+      },
+    });
+    const invalidPayload = await socket.call('aiGateway.precedence.apply', {
+      sourceBaseModel: 42,
+    });
+    expect(invalidPayload).toMatchObject({ ok: false, error: { code: 'validation_error' } });
+
+    const serialized = JSON.stringify({ applied, models, stale, emitted: socket.emitted });
+    expect(serialized).not.toContain(rawA);
+    expect(serialized).not.toContain(rawB);
+  });
+
   it('never includes the gateway token in snapshots, acks, or pushes', async () => {
     const home = await fs.mkdtemp(join(tmpdir(), 'ai-gateway-socket-token-'));
     const runtime = createAIGateway({
@@ -361,6 +455,10 @@ describe('registerAIGatewaySocketHandlers', () => {
       ['aiGateway.connection.delete', { id: 'x' }],
       ['aiGateway.connection.checkKey', { id: 'x' }],
       ['aiGateway.precedence.set', { model: 'm', connectionIds: [] }],
+      [
+        'aiGateway.precedence.apply',
+        { sourceBaseModel: 'm', sourceConnectionIds: [], targetBaseModels: [] },
+      ],
     ] as const) {
       const ack = await socket.call(event, payload);
       expect(ack, event).toEqual({

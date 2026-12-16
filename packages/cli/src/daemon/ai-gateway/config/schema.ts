@@ -98,12 +98,19 @@ export const precedenceSetSchema = z.object({
   connectionIds: z.array(z.string()),
 });
 
+export const precedenceApplySchema = z.object({
+  sourceBaseModel: z.string(),
+  sourceConnectionIds: z.array(z.string()),
+  targetBaseModels: z.array(z.string()),
+});
+
 export type ConnectionCreateInput = z.infer<typeof connectionCreateSchema>;
 export type ConnectionRenameInput = z.infer<typeof connectionRenameSchema>;
 export type ConnectionReplaceKeyInput = z.infer<typeof connectionReplaceKeySchema>;
 export type ConnectionSetEnabledInput = z.infer<typeof connectionSetEnabledSchema>;
 export type ConnectionDeleteInput = z.infer<typeof connectionDeleteSchema>;
 export type PrecedenceSetInput = z.infer<typeof precedenceSetSchema>;
+export type PrecedenceApplyInput = z.infer<typeof precedenceApplySchema>;
 
 function fieldValidationError(field: FieldName, message: string): AIGatewayError {
   return new AIGatewayError('validation_error', message, { field, message });

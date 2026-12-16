@@ -38,6 +38,7 @@ import type {
   ConnectionRenameInput,
   ConnectionReplaceKeyInput,
   ConnectionSetEnabledInput,
+  PrecedenceApplyInput,
   PrecedenceSetInput,
   StoredConfig,
   StoredConnection,
@@ -55,6 +56,7 @@ import type {
   HarnessGatewayRouting,
   KeyCheckEntryView,
   ModelListResult,
+  PrecedenceApplyResult,
   PrecedenceSetResult,
 } from '../types.js';
 
@@ -88,6 +90,7 @@ export interface AIGatewayRuntime {
   setConnectionEnabled(input: ConnectionSetEnabledInput): Promise<ConnectionView>;
   deleteConnection(input: ConnectionDeleteInput): Promise<DeleteConnectionResult>;
   setPrecedence(input: PrecedenceSetInput): Promise<PrecedenceSetResult>;
+  applyPrecedence(input: PrecedenceApplyInput): Promise<PrecedenceApplyResult>;
   checkConnectionKey(input: { id: string }): Promise<KeyCheckEntryView | null>;
   subscribe(listener: (event: AIGatewayPushEvent) => void): () => void;
 }
@@ -120,6 +123,97 @@ interface CatalogResult {
 
 function errorMessageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function sameOrder(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+function normalizeApplyTargets(rawTargets: string[]): string[] {
+  const targets: string[] = [];
+  for (const rawTarget of rawTargets) {
+    const target = toPrecedenceModelId(rawTarget);
+    if (!target) {
+      throw new AIGatewayError('validation_error', 'Target model is required');
+    }
+    targets.push(target);
+  }
+  return targets;
+}
+
+function assertApplyTargetsDistinct(sourceBaseModel: string, targets: string[]): void {
+  if (new Set(targets).size !== targets.length) {
+    throw new AIGatewayError('validation_error', 'Target models must be unique');
+  }
+  if (targets.includes(sourceBaseModel)) {
+    throw new AIGatewayError('validation_error', 'Target models must not include the source model');
+  }
+}
+
+function assertApplyCatalogModels(
+  catalogBaseModels: Set<string>,
+  sourceBaseModel: string,
+  targets: string[]
+): void {
+  if (!catalogBaseModels.has(sourceBaseModel)) {
+    throw new AIGatewayError('validation_error', 'Source model is not in the model catalog');
+  }
+  for (const target of targets) {
+    if (!catalogBaseModels.has(target)) {
+      throw new AIGatewayError(
+        'validation_error',
+        `Target model ${target} is not in the model catalog`
+      );
+    }
+  }
+}
+
+function assertApplySourceOrder(
+  draft: StoredConfig,
+  sourceBaseModel: string,
+  sourceConnectionIds: string[]
+): string[] {
+  const validatedSource = assertValidPrecedenceConnections(sourceConnectionIds, draft.connections);
+  if (validatedSource.length === 0) {
+    throw new AIGatewayError(
+      'validation_error',
+      'Source precedence requires at least one connection'
+    );
+  }
+  const storedSource = draft.precedence[sourceBaseModel] ?? [];
+  if (!sameOrder(storedSource, validatedSource)) {
+    throw new AIGatewayError(
+      'validation_error',
+      'Source model precedence changed. Review the current order and try again.'
+    );
+  }
+  return validatedSource;
+}
+
+interface ApplyPrecedenceOutcome {
+  changed: { baseModel: string; removedIds: string[] }[];
+  updatedBaseModels: string[];
+}
+
+function applyPrecedenceInDraft(
+  draft: StoredConfig,
+  sourceBaseModel: string,
+  sourceConnectionIds: string[],
+  targets: string[]
+): ApplyPrecedenceOutcome {
+  const validatedSource = assertApplySourceOrder(draft, sourceBaseModel, sourceConnectionIds);
+  const outcome: ApplyPrecedenceOutcome = { changed: [], updatedBaseModels: [] };
+  for (const target of targets) {
+    const previous = draft.precedence[target] ?? [];
+    if (sameOrder(previous, validatedSource)) continue;
+    draft.precedence[target] = [...validatedSource];
+    outcome.changed.push({
+      baseModel: target,
+      removedIds: previous.filter((id) => !validatedSource.includes(id)),
+    });
+    outcome.updatedBaseModels.push(target);
+  }
+  return outcome;
 }
 
 function sanitizeStartError(error: unknown, token?: string): string {
@@ -638,6 +732,29 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     return { model: baseModel, connectionIds: [...validatedIds] };
   }
 
+  async function applyPrecedence(input: PrecedenceApplyInput): Promise<PrecedenceApplyResult> {
+    const sourceBaseModel = toPrecedenceModelId(input.sourceBaseModel);
+    if (!sourceBaseModel) {
+      throw new AIGatewayError('validation_error', 'Source model is required');
+    }
+    const targets = normalizeApplyTargets(input.targetBaseModels);
+    assertApplyTargetsDistinct(sourceBaseModel, targets);
+    const catalog = await loadCatalog();
+    const catalogBaseModels = new Set(catalog.groups.map((group) => group.baseModel));
+    assertApplyCatalogModels(catalogBaseModels, sourceBaseModel, targets);
+
+    let outcome: ApplyPrecedenceOutcome = { changed: [], updatedBaseModels: [] };
+    await mutateAndEmit((draft) => {
+      outcome = applyPrecedenceInDraft(draft, sourceBaseModel, input.sourceConnectionIds, targets);
+    });
+    for (const change of outcome.changed) {
+      for (const id of change.removedIds) {
+        state.invalidateModelPin(change.baseModel, id);
+      }
+    }
+    return { sourceBaseModel, updatedBaseModels: outcome.updatedBaseModels };
+  }
+
   function subscribe(listener: (event: AIGatewayPushEvent) => void): () => void {
     listeners.add(listener);
     return () => {
@@ -660,6 +777,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     setConnectionEnabled,
     deleteConnection,
     setPrecedence,
+    applyPrecedence,
     checkConnectionKey,
     subscribe,
   };
