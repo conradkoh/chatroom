@@ -58,6 +58,7 @@ export type AgentSessionLostHandler = (event: AgentSessionLostEvent) => void;
 export interface AgentTurnProgressEvent {
   readonly chatroomId: string;
   readonly role: string;
+  readonly isFirstForTurn: boolean;
 }
 
 export type AgentTurnProgressHandler = (event: AgentTurnProgressEvent) => void;
