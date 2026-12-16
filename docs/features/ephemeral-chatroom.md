@@ -365,6 +365,9 @@ create transaction validates the item against the parent and stores
 `runBacklogItemId` with the pending marker `runRequestedAt`. The create is
 idempotent, so a repeated key never arms a second run.
 
+Closing the dialog during setup is immediate, and the child still runs the item
+when setup becomes ready.
+
 When the start request becomes ready, `internal.ephemeralRuns.dispatch` runs
 once. It starts the child's agents from the parent's saved launch
 configuration. The parent supplies the model and harness. The child supplies
