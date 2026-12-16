@@ -309,14 +309,17 @@ the parent.
 
 ## Run a backlog item
 
-"Run in Chatroom" lists only the item's own main chatroom and that chatroom's
-ephemeral children. A child row appears in `preparing`, `starting` or `ready`.
-The picker hides `failed`, `deleting`, `delete-failed` and archived children,
-and states that rule in one muted line.
+"Run in Chatroom" lists only the item's runnable ephemeral children. It never
+lists the main chatroom or any non-ephemeral chatroom. A child row appears in
+`preparing`, `starting` or `ready`. The picker hides `failed`, `deleting`,
+`delete-failed` and archived children, and states that rule in one muted line.
 
-The main-chatroom row keeps the reviewed draft: one pending composer run, no
-server message. The ephemeral rows do not write a draft. The backend owns the
-run.
+The primary action is `Run in a new ephemeral chatroom`. It starts a new child
+without a child selection, requires a connected fleet host, and opens the
+waiting phase. Existing children have no preselection. A selected child exposes
+`Run in the selected chatroom`, which calls
+`runBacklogItemInEphemeralChatroom` with the child id and item id. The backend
+owns the run.
 
 `chatrooms.createEphemeralChatroom` accepts an optional `runBacklogItemId`. The
 create transaction validates the item against the parent and stores
