@@ -7,7 +7,9 @@ import { Check, Loader2, Minus, Square, X } from 'lucide-react';
 
 import { RUN_PRIMARY_BUTTON, RUN_SECONDARY_BUTTON } from './runInChatroomButtonStyles';
 import {
+  ERROR_CATEGORY_FALLBACK,
   ERROR_CATEGORY_LABELS,
+  STEP_FALLBACK,
   STEP_LABELS,
   STEP_STATE_LABELS,
   WAITING_COPY,
@@ -40,11 +42,11 @@ const STEP_LABEL = {
 } as const satisfies Record<EphemeralStartStepState, string>;
 
 function stepLabel(id: string): string {
-  return (STEP_LABELS as Record<string, string>)[id] ?? id;
+  return (STEP_LABELS as Record<string, string>)[id] ?? STEP_FALLBACK;
 }
 
 function errorLabel(category: string): string {
-  return (ERROR_CATEGORY_LABELS as Record<string, string>)[category] ?? 'Setup failed';
+  return (ERROR_CATEGORY_LABELS as Record<string, string>)[category] ?? ERROR_CATEGORY_FALLBACK;
 }
 
 interface EphemeralSetupProgressProps {

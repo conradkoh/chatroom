@@ -137,6 +137,28 @@ describe('EphemeralSetupProgress', () => {
     expect(screen.queryByTestId('run-failed-step')).not.toBeInTheDocument();
   });
 
+  it('keeps retired stored categories and steps behind fixed fallback copy', () => {
+    renderProgress({
+      record: record({
+        status: 'failed',
+        steps: [
+          { id: 'prepare-image' as never, state: 'failed' },
+          { id: 'register-daemon' as never, state: 'skipped' },
+        ],
+        errorCategory: 'docker-unavailable' as never,
+        failedStep: 'prepare-image' as never,
+        errorMessage: 'Legacy setup failed.',
+      }),
+    });
+
+    const failure = screen.getByTestId('run-setup-failure');
+    expect(failure).toHaveAttribute('data-category', 'docker-unavailable');
+    expect(failure).toHaveTextContent('Setup failed');
+    expect(screen.getByTestId('run-failed-step')).toHaveTextContent('Failed at Unknown setup step');
+    expect(screen.queryByText(/prepare-image/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/register-daemon/)).not.toBeInTheDocument();
+  });
+
   it('offers Try again only on a failed or timed-out record', () => {
     const { rerender } = renderProgress({ record: record({ status: 'running' }) });
     expect(screen.queryByTestId('run-retry')).not.toBeInTheDocument();

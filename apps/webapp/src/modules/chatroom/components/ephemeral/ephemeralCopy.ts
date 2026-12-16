@@ -20,6 +20,10 @@ export const EPHEMERAL_GROUP_LABEL = 'Ephemeral chatrooms';
 /** Shown when a child has no name yet, so a row never renders an empty label. */
 export const EPHEMERAL_CHILD_FALLBACK_NAME = 'Ephemeral chatroom';
 
+/** Shown when a retained request has no active failure category or step label. */
+export const EPHEMERAL_FAILURE_FALLBACK = 'Setup failed';
+export const EPHEMERAL_STEP_FALLBACK = 'Unknown setup step';
+
 /** The three non-`not-main` eligibility reasons and their one-line palette text. */
 export const ELIGIBILITY_REASON_LABELS: Record<
   Exclude<EphemeralEligibilityReason, 'not-main'>,

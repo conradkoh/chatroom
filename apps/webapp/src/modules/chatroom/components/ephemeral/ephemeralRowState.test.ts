@@ -72,6 +72,13 @@ describe('getEphemeralChildRowModel', () => {
       testId: 'ephemeral-child-failure',
       text: 'Workspace copy failed',
     });
+
+    const legacyFailed = getEphemeralChildRowModel(child({ phase: 'failed' }), undefined);
+    expect(legacyFailed.note).toEqual({
+      kind: 'failure',
+      testId: 'ephemeral-child-failure',
+      text: 'Setup failed',
+    });
   });
 
   it('maps failed and delete-failed to red with their note', () => {
