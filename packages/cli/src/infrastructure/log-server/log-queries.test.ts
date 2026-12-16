@@ -81,4 +81,20 @@ describe('log queries', () => {
       1000,
     ]);
   });
+
+  it('filters daemon-scoped history to entries with no chatroomId metadata', () => {
+    const query = buildHistoryQuery({
+      source: 'daemon.startup',
+      daemonScoped: true,
+      fromTimestamp: 100,
+      toTimestamp: 200,
+      limit: 500,
+    });
+    expect(query.sql).toBe(
+      'SELECT * FROM log_entries WHERE 1=1 AND source = ? ' +
+        "AND json_extract(metadata_json, '$.chatroomId') IS NULL " +
+        'AND timestamp >= ? AND timestamp <= ? ORDER BY id DESC LIMIT ?'
+    );
+    expect(query.params).toEqual(['daemon.startup', 100, 200, 500]);
+  });
 });

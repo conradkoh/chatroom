@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import {
   queryAfterId,
+  queryDaemonHistory,
   queryHistory,
   listDistinctSources,
   listLogDimensions,
@@ -16,6 +17,15 @@ import type { EventStreamQuery } from '../../domain/entities/event-stream-query.
 import type { LogHistoryReader } from '../../domain/usecase/list-log-history.js';
 
 export type LogRepository = LogHistoryReader & {
+  queryDaemonHistory(
+    beforeId?: number,
+    limit?: number,
+    source?: string,
+    role?: string,
+    harness?: string,
+    fromTimestamp?: number,
+    toTimestamp?: number
+  ): StoredLogEntry[];
   listDimensions(chatroomId: string, limit?: number): LogDimensions;
   writeChatroomEvent(event: ChatroomEventRecord): EventStreamEntry;
   queryEventStream(input: EventStreamQuery): EventStreamEntry[];
@@ -60,6 +70,26 @@ export function createLogRepository(db: DatabaseSync): LogRepository {
         limit,
         source,
         chatroomId,
+        role,
+        harness,
+        fromTimestamp,
+        toTimestamp
+      );
+    },
+    queryDaemonHistory(
+      beforeId?: number,
+      limit = 100,
+      source?: string,
+      role?: string,
+      harness?: string,
+      fromTimestamp?: number,
+      toTimestamp?: number
+    ): StoredLogEntry[] {
+      return queryDaemonHistory(
+        db,
+        beforeId,
+        limit,
+        source,
         role,
         harness,
         fromTimestamp,

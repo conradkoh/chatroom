@@ -181,6 +181,30 @@ export function queryHistory(
   });
   return selectEntries(db, query).reverse();
 }
+
+/** Daemon-scoped history: entries with no `chatroomId` metadata, newest last. */
+export function queryDaemonHistory(
+  db: DatabaseSync,
+  beforeId?: number,
+  limit = 100,
+  source?: string,
+  role?: string,
+  harness?: string,
+  fromTimestamp?: number,
+  toTimestamp?: number
+): StoredLogEntry[] {
+  const query = buildHistoryQuery({
+    beforeId,
+    limit,
+    source,
+    role,
+    harness,
+    fromTimestamp,
+    toTimestamp,
+    daemonScoped: true,
+  });
+  return selectEntries(db, query).reverse();
+}
 export function listLogDimensions(
   db: DatabaseSync,
   chatroomId: string,

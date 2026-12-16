@@ -3,6 +3,7 @@ export type SqlQuery = { sql: string; params: (string | number)[] };
 export type LogFilter = {
   source?: string | undefined;
   chatroomId?: string | undefined;
+  daemonScoped?: boolean | undefined;
   role?: string | undefined;
   harness?: string | undefined;
   fromTimestamp?: number | undefined;
@@ -32,14 +33,23 @@ function harnessFilter(harness?: string): FilterPart {
     : { clause: '', params: [] };
 }
 
+function scopeFilter(input: LogFilter): FilterPart[] {
+  if (input.chatroomId)
+    return [
+      {
+        clause: "AND json_extract(metadata_json, '$.chatroomId') = ?",
+        params: [input.chatroomId],
+      },
+    ];
+  if (input.daemonScoped)
+    return [{ clause: "AND json_extract(metadata_json, '$.chatroomId') IS NULL", params: [] }];
+  return [];
+}
+
 function identityFilter(input: LogFilter): FilterPart {
   const conditions: FilterPart[] = [];
   if (input.source) conditions.push({ clause: 'AND source = ?', params: [input.source] });
-  if (input.chatroomId)
-    conditions.push({
-      clause: "AND json_extract(metadata_json, '$.chatroomId') = ?",
-      params: [input.chatroomId],
-    });
+  conditions.push(...scopeFilter(input));
   if (input.role)
     conditions.push({
       clause: "AND json_extract(metadata_json, '$.role') = ?",
