@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  commandInboundReadiness,
+  registerCommandInboundHandler,
+  unregisterCommandInboundHandler,
+} from './command-inbound-registry.js';
+import { createDaemonRuntime } from './daemon-runtime.js';
 import { startDaemon } from './start-daemon.js';
 
 const {
@@ -210,6 +216,7 @@ describe('startDaemon', () => {
   });
 
   afterEach(() => {
+    unregisterCommandInboundHandler();
     if (originalConvexUrl === undefined) {
       delete process.env.CHATROOM_CONVEX_URL;
     } else {
@@ -262,13 +269,36 @@ describe('startDaemon', () => {
     expect(persistenceClose).toHaveBeenCalledOnce();
   });
 
-  it('starts the scoped fleet before the runtime and stops it in the finally', async () => {
+  it('starts the scoped fleet without blocking the runtime and stops it in the finally', async () => {
     await startDaemon();
 
     expect(createFleetOwnership).toHaveBeenCalledWith(
       expect.objectContaining({ convexUrl: 'https://chatroom-cloud.duskfare.com' })
     );
     expect(order).toEqual(['fleet-start', 'run', 'shutdown', 'fleet-stop']);
+  });
+
+  it('runs the runtime and becomes command-ready while the workspace host start never resolves', async () => {
+    fleetStart.mockImplementation(() => {
+      order.push('fleet-start');
+      return new Promise(() => {});
+    });
+    vi.mocked(createDaemonRuntime).mockReturnValueOnce({
+      run: vi.fn(async () => {
+        order.push('run');
+        expect(commandInboundReadiness.isReady()).toBe(false);
+        registerCommandInboundHandler(async () => {});
+        expect(commandInboundReadiness.isReady()).toBe(true);
+      }),
+      shutdown: vi.fn(async () => {
+        order.push('shutdown');
+      }),
+    });
+
+    await startDaemon();
+
+    expect(order).toEqual(['fleet-start', 'run', 'shutdown', 'fleet-stop']);
+    expect(commandInboundReadiness.isReady()).toBe(true);
   });
 
   it('cleans legacy ephemeral credentials before initializing the daemon', async () => {
@@ -313,12 +343,19 @@ describe('startDaemon', () => {
       order.push('fleet-start');
       throw new Error('supervisor exploded');
     });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      await startDaemon();
 
-    await startDaemon();
-
-    // The fleet is auxiliary: a supervisor defect must not block the runtime or
-    // skip the shutdown that stops it.
-    expect(order).toEqual(['fleet-start', 'run', 'shutdown', 'fleet-stop']);
+      // The fleet is auxiliary: a supervisor defect must not block the runtime or
+      // skip the shutdown that stops it.
+      expect(order).toEqual(['fleet-start', 'run', 'shutdown', 'fleet-stop']);
+      expect(warn).toHaveBeenCalledWith(
+        '[daemon] The workspace host supervisor did not start: supervisor exploded'
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('tells the supervisor how to detect a successor main daemon', async () => {

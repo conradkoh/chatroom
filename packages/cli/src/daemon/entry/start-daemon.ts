@@ -90,7 +90,6 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
   let subscribers: ReturnType<typeof startAllSubscribers> | undefined;
   let runtime: ReturnType<typeof createDaemonRuntime> | undefined;
   let fleet: ReturnType<typeof createFleetOwnership> | undefined;
-  let earlyStop: ((signal: NodeJS.Signals) => void) | undefined;
 
   try {
     const wsClient = await getConvexWsClient();
@@ -266,35 +265,17 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     });
     fleet = fleetOwner;
 
-    // The workspace host child takes up to 10 seconds to become ready, before the runtime
-    // installs its signal handlers. A stop in that window must still stop the
-    // child, so install one minimal handler first and remove it once the runtime
-    // takes over.
-    const earlyStopHandler = (signal: NodeJS.Signals): void => {
-      process.exitCode = signal === 'SIGINT' ? 130 : 143;
-      void fleetOwner.stop().finally(() => process.exit(process.exitCode ?? 0));
-    };
-    earlyStop = earlyStopHandler;
-    process.on('SIGINT', earlyStopHandler);
-    process.on('SIGTERM', earlyStopHandler);
-
-    // The workspace host is an auxiliary process. A defect in its supervisor must never
-    // stop the main daemon from serving this backend.
-    try {
-      await fleetOwner.start();
-    } catch (error) {
+    // The workspace host is an auxiliary process and its first start attempt
+    // can take up to 10 seconds. Do not await it here: command readiness must
+    // come first. A defect in its supervisor must never stop the main daemon
+    // from serving this backend.
+    void fleetOwner.start().catch((error) => {
       console.warn(
         `[daemon] The workspace host supervisor did not start: ${errorMessageOf(error)}`
       );
-    }
-    process.removeListener('SIGINT', earlyStopHandler);
-    process.removeListener('SIGTERM', earlyStopHandler);
+    });
     await runtime.run();
   } finally {
-    if (earlyStop) {
-      process.removeListener('SIGINT', earlyStop);
-      process.removeListener('SIGTERM', earlyStop);
-    }
     if (runtime) await runtime.shutdown();
     if (fleet) {
       try {
