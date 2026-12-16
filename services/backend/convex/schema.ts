@@ -475,6 +475,12 @@ export default defineSchema({
      * queue cleanup for this host. Absent on rows copied before it existed.
      */
     copyHostId: v.optional(v.string()),
+    /**
+     * Hosts whose earlier copied folder still needs cleanup after a retry
+     * cleared the current copy facts. Delete and archive queue cleanup for
+     * every recorded host; a new copy on the same host removes it here.
+     */
+    staleCopyHostIds: v.optional(v.array(v.string())),
     /** The backlog item this child must run when its setup becomes ready. */
     runBacklogItemId: v.optional(v.id('chatroom_backlog')),
     /** Pending marker. Set with the item. Cleared by the one dispatch or skip. */
@@ -500,6 +506,12 @@ export default defineSchema({
     cleanupKind: v.optional(ephemeralCleanupKindValidator),
     deleteRequestedAt: v.optional(v.number()),
     deleteHostId: v.optional(v.string()),
+    /**
+     * Hosts still due folder cleanup after the current delete host
+     * acknowledges. Absent when one host or an any-host cleanup finishes the
+     * queue.
+     */
+    remainingCleanupHostIds: v.optional(v.array(v.string())),
     deleteLeaseExpiresAt: v.optional(v.number()),
     deleteAttemptCount: v.optional(v.number()),
     deleteError: v.optional(v.string()),

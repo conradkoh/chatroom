@@ -7,8 +7,10 @@
  * under that root. Cleanup removes the copy root. The selected path is a host
  * path, so the host reports it; the backend cannot derive it.
  *
- * A child that already has a primary workspace keeps it. The report is
- * idempotent, so a retried copy never creates a second workspace.
+ * A child that already has a primary workspace on the same machine and path
+ * keeps it. The report is idempotent, so a retried copy never creates a second
+ * workspace. A primary that points at another machine or path is replaced, so
+ * `ready` always names the current copied workspace.
  *
  * Registration returns a result so the host can fail honestly with
  * `workspace-register-failed`. The copy fact stays stored either way.
@@ -17,6 +19,7 @@
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { normalizeWorkingDir } from '../../../../convex/workspacePathSecurity';
+import { deleteChatroomWorkspaceRows } from '../workspace/delete-chatroom-workspace-rows';
 import { insertInitialPrimaryWorkspace } from '../workspace/insert-initial-primary-workspace';
 import { registerWorkspace } from '../workspace/register-workspace';
 
@@ -64,7 +67,16 @@ export async function registerEphemeralWorkspace(
     .query('chatroom_primaryWorkspaces')
     .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId))
     .first();
-  if (primary !== null) return { registered: true };
+  if (primary !== null) {
+    const current = await ctx.db.get('chatroom_workspaces', primary.workspaceId);
+    const matches =
+      current !== null &&
+      current.removedAt === undefined &&
+      current.machineId === input.sourceMachineId &&
+      current.workingDir === workingDir;
+    if (matches) return { registered: true };
+    await deleteChatroomWorkspaceRows(ctx, input.chatroomId);
+  }
 
   const workspaceId = await registerWorkspace(ctx, {
     chatroomId: input.chatroomId,

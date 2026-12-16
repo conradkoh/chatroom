@@ -16,6 +16,7 @@ import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import type { EphemeralCleanupKind } from '../../entities/chatroom';
+import { deleteChatroomWorkspaceRows } from '../workspace/delete-chatroom-workspace-rows';
 
 export type DeleteEphemeralChatroomStatus = 'deleted' | 'pending' | 'delete-failed';
 
@@ -37,20 +38,7 @@ export async function deleteEphemeralChatroomFacts(
     .withIndex('by_chatroomId', (q) => q.eq('chatroomId', chatroomId))
     .first();
   if (setup !== null) await ctx.db.delete('chatroom_ephemeralSetups', setup._id);
-
-  const primary = await ctx.db
-    .query('chatroom_primaryWorkspaces')
-    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-    .first();
-  if (primary !== null) await ctx.db.delete('chatroom_primaryWorkspaces', primary._id);
-
-  const workspaces = await ctx.db
-    .query('chatroom_workspaces')
-    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-    .collect();
-  for (const workspace of workspaces) {
-    await ctx.db.delete('chatroom_workspaces', workspace._id);
-  }
+  await deleteChatroomWorkspaceRows(ctx, chatroomId);
 }
 
 /** Remove the facts, then the room. Unchanged behaviour for the delete outcome. */
@@ -64,18 +52,29 @@ export async function deleteEphemeralChatroomRows(
 
 type CleanupFacts = Pick<
   Doc<'chatroom_ephemeralSetups'>,
-  'copyCompletedAt' | 'copyHostId' | 'startRequestId'
+  'copyCompletedAt' | 'copyHostId' | 'staleCopyHostIds' | 'startRequestId'
 >;
 
-/** The host that copied or claimed this setup, when one is recorded. */
-export async function cleanupHostFor(
+/**
+ * Every host that may hold a copied folder for this setup, in cleanup order.
+ * The current copy host and claimed request host come first, then hosts whose
+ * earlier copy a retry discarded. Duplicates are removed.
+ */
+export async function cleanupHostsFor(
   ctx: Pick<MutationCtx, 'db'>,
   setup: CleanupFacts
-): Promise<string | undefined> {
-  if (setup.copyHostId !== undefined) return setup.copyHostId;
-  if (setup.startRequestId === undefined) return undefined;
-  const request = await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
-  return request?.hostId;
+): Promise<string[]> {
+  const hosts: string[] = [];
+  const add = (host: string | undefined): void => {
+    if (host !== undefined && !hosts.includes(host)) hosts.push(host);
+  };
+  add(setup.copyHostId);
+  if (setup.startRequestId !== undefined) {
+    const request = await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
+    add(request?.hostId);
+  }
+  for (const host of setup.staleCopyHostIds ?? []) add(host);
+  return hosts;
 }
 
 /** True when a host copied a workspace or claimed the setup, so host cleanup is required. */
@@ -84,24 +83,31 @@ export async function needsHostCleanup(
   setup: CleanupFacts
 ): Promise<boolean> {
   if (setup.copyCompletedAt !== undefined || setup.copyHostId !== undefined) return true;
-  return (await cleanupHostFor(ctx, setup)) !== undefined;
+  if ((setup.staleCopyHostIds ?? []).length > 0) return true;
+  return (await cleanupHostsFor(ctx, setup)).length > 0;
 }
 
-/** Queue one host cleanup and record what the acknowledgement must do. */
+/**
+ * Queue host cleanup for every recorded host and record what the ack must do.
+ * The first host claims first; each acknowledgement moves to the next host
+ * until every copied folder is gone.
+ */
 export async function requestEphemeralCleanup(
   ctx: MutationCtx,
   input: {
     setupId: Id<'chatroom_ephemeralSetups'>;
     kind: EphemeralCleanupKind;
-    hostId: string | undefined;
+    hostIds: readonly string[];
     now: number;
   }
 ): Promise<void> {
+  const [hostId, ...remainingHostIds] = input.hostIds;
   await ctx.db.patch('chatroom_ephemeralSetups', input.setupId, {
     deleteState: 'requested',
     cleanupKind: input.kind,
     deleteRequestedAt: input.now,
-    deleteHostId: input.hostId,
+    deleteHostId: hostId,
+    remainingCleanupHostIds: remainingHostIds.length > 0 ? remainingHostIds : undefined,
     deleteLeaseExpiresAt: undefined,
     deleteAttemptCount: 0,
     deleteError: undefined,
@@ -156,7 +162,7 @@ export async function deleteEphemeralChatroom(
   await requestEphemeralCleanup(ctx, {
     setupId: setup._id,
     kind: 'delete',
-    hostId: await cleanupHostFor(ctx, setup),
+    hostIds: await cleanupHostsFor(ctx, setup),
     now: input.now,
   });
   return { status: 'pending' };

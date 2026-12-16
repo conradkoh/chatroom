@@ -12,6 +12,7 @@
 
 import { ConvexError } from 'convex/values';
 
+import { cleanupHostsFor } from './delete-ephemeral-chatroom';
 import { getEphemeralEligibility, getEphemeralSetup } from './ephemeral-eligibility';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -33,6 +34,7 @@ import {
   resolveInheritedTeamAssignment,
   upsertActiveTeamStructure,
 } from '../team/active-team-structure';
+import { deleteChatroomWorkspaceRows } from '../workspace/delete-chatroom-workspace-rows';
 
 type SetupRow = Doc<'chatroom_ephemeralSetups'>;
 
@@ -302,6 +304,10 @@ export async function retryEphemeralChatroom(
     throw conflict(`The ephemeral chatroom cannot restart: ${eligibility.reason ?? 'unavailable'}`);
   }
 
+  // Keep every host that may hold an earlier folder as a cleanup obligation
+  // before the old request and copy facts are replaced.
+  const staleCopyHostIds = await cleanupHostsFor(ctx, setup);
+
   const request = await requestEphemeralStart(ctx, {
     userId: input.userId,
     idempotencyKey: requestKeyFor(input.chatroomId, input.now),
@@ -309,12 +315,16 @@ export async function retryEphemeralChatroom(
     now: input.now,
   });
 
+  // The new attempt must register its own copied workspace.
+  await deleteChatroomWorkspaceRows(ctx, input.chatroomId);
+
   await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
     startRequestId: request.requestId,
     sourceMachineId: eligibility.sourceMachineId,
     sourceWorkingDir: eligibility.sourceWorkingDir,
     copyCompletedAt: undefined,
     copyHostId: undefined,
+    staleCopyHostIds: staleCopyHostIds.length > 0 ? staleCopyHostIds : undefined,
     // A stale warning must never describe the new attempt.
     credentialWarning: undefined,
     updatedAt: input.now,

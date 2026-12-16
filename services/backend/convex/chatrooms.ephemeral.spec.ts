@@ -873,6 +873,228 @@ describe('createEphemeralChatroom', () => {
   });
 });
 
+// ─── Retry after a committed copy ───────────────────────────────────────────
+
+describe('retry after a committed copy', () => {
+  async function failedAfterCopy(
+    session: Owner,
+    seed: { parentId: ChatroomId; hostId: string },
+    key: string
+  ): Promise<{ chatroomId: ChatroomId; requestId: Id<'chatroom_ephemeralStartRequests'> }> {
+    const child = await createChild(session, seed.parentId, key);
+    const claimed = await claim(session, seed.hostId);
+    expect(claimed?.requestId).toBe(child.startRequestId);
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      workingDir: `/Users/proof/.chatroom/fleets/hash/workspaces/${key}-old`,
+    });
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: session.sessionId,
+      requestId: child.startRequestId,
+      status: 'failed',
+      errorCategory: 'workspace-register-failed',
+    });
+    return { chatroomId: child.chatroomId, requestId: child.startRequestId };
+  }
+
+  test('a retry removes the old workspace rows and keeps the old copy host for cleanup', async () => {
+    const session = await owner('retry-post-copy');
+    const seed = await seedEligibleParent(session, 'retry-post-copy');
+    const child = await failedAfterCopy(session, seed, 'key-retry-post-copy');
+    expect(await workspacesFor(child.chatroomId)).toHaveLength(1);
+
+    at(100);
+    const retried = await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(retried.startRequestId).not.toBe(child.requestId);
+    expect(await workspacesFor(child.chatroomId)).toEqual([]);
+    expect(await primaryFor(child.chatroomId)).toBeNull();
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      startRequestId: retried.startRequestId,
+      sourceMachineId: seed.machineId,
+      staleCopyHostIds: [seed.hostId],
+    });
+    expect((await setupFor(child.chatroomId))?.copyCompletedAt).toBeUndefined();
+    expect((await setupFor(child.chatroomId))?.copyHostId).toBeUndefined();
+
+    await claim(session, seed.hostId);
+    const workingDir = '/Users/proof/.chatroom/fleets/hash/workspaces/key-retry-post-copy-new';
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      workingDir,
+    });
+    const workspaces = await workspacesFor(child.chatroomId);
+    expect(workspaces).toHaveLength(1);
+    expect(workspaces[0]).toMatchObject({ machineId: seed.machineId, workingDir });
+    expect((await primaryFor(child.chatroomId))?.workspaceId).toBe(workspaces[0]!._id);
+    expect((await setupFor(child.chatroomId))?.staleCopyHostIds).toBeUndefined();
+    await completeReady(session, retried.startRequestId);
+  });
+
+  test('a delete before the retried request is claimed still cleans the old copy host', async () => {
+    const session = await owner('retry-delete');
+    const seed = await seedEligibleParent(session, 'retry-delete');
+    const child = await failedAfterCopy(session, seed, 'key-retry-delete');
+
+    at(100);
+    await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    await expect(
+      t.mutation(api.chatrooms.deleteEphemeralChatroom, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).resolves.toEqual({ status: 'pending' });
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      deleteState: 'requested',
+      deleteHostId: seed.hostId,
+      cleanupKind: 'delete',
+    });
+
+    const claimed = await t.mutation(api.ephemeralDeletes.claimNext, {
+      sessionId: session.sessionId,
+      hostId: seed.hostId,
+    });
+    expect(claimed).toMatchObject({ chatroomId: child.chatroomId });
+    await t.mutation(api.chatrooms.writeEphemeralDeleteAcknowledged, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      hostId: seed.hostId,
+    });
+    expect(await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId))).toBeNull();
+    expect(await setupFor(child.chatroomId)).toBeNull();
+  });
+
+  test('an archive before the retried request is claimed still cleans the old copy host', async () => {
+    const session = await owner('retry-archive');
+    const seed = await seedEligibleParent(session, 'retry-archive');
+    const child = await failedAfterCopy(session, seed, 'key-retry-archive');
+
+    at(100);
+    await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    await expect(
+      t.mutation(api.chatrooms.archive, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).resolves.toMatchObject({ success: true });
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      deleteState: 'requested',
+      deleteHostId: seed.hostId,
+      cleanupKind: 'archive',
+    });
+
+    await t.mutation(api.ephemeralDeletes.claimNext, {
+      sessionId: session.sessionId,
+      hostId: seed.hostId,
+    });
+    await t.mutation(api.chatrooms.writeEphemeralDeleteAcknowledged, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      hostId: seed.hostId,
+    });
+    expect(await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId))).toMatchObject({
+      status: 'completed',
+    });
+    expect(await setupFor(child.chatroomId)).toBeNull();
+  });
+
+  test('a different host claim keeps the old copy host as a cleanup obligation', async () => {
+    const session = await owner('retry-other-host');
+    const seed = await seedEligibleParent(session, 'retry-other-host');
+    const child = await failedAfterCopy(session, seed, 'key-retry-other-host');
+    const nextMachineId = 'machine-retry-other-host-next';
+    const nextHostId = 'host-retry-other-host-next';
+    await seedMachine(nextMachineId, session.userId);
+    await seedHost(session.userId, { hostId: nextHostId, servedMachineId: nextMachineId });
+    await t.run(async (ctx) => {
+      const parentWorkspace = await ctx.db
+        .query('chatroom_workspaces')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', seed.parentId))
+        .first();
+      expect(parentWorkspace).not.toBeNull();
+      await ctx.db.patch('chatroom_workspaces', parentWorkspace!._id, {
+        machineId: nextMachineId,
+        workingDir: '/Users/proof/repo-next',
+      });
+    });
+
+    at(100);
+    const retried = await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      sourceMachineId: nextMachineId,
+      sourceWorkingDir: '/Users/proof/repo-next',
+      staleCopyHostIds: [seed.hostId],
+    });
+    const claimedByNext = await claim(session, nextHostId);
+    expect(claimedByNext?.requestId).toBe(retried.startRequestId);
+    const nextWorkingDir =
+      '/Users/proof/.chatroom/fleets/hash/workspaces/key-retry-other-host-next';
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      workingDir: nextWorkingDir,
+    });
+    const workspaces = await workspacesFor(child.chatroomId);
+    expect(workspaces).toHaveLength(1);
+    expect(workspaces[0]).toMatchObject({ machineId: nextMachineId, workingDir: nextWorkingDir });
+    expect((await primaryFor(child.chatroomId))?.workspaceId).toBe(workspaces[0]!._id);
+    expect((await setupFor(child.chatroomId))?.staleCopyHostIds).toEqual([seed.hostId]);
+
+    await expect(
+      t.mutation(api.chatrooms.deleteEphemeralChatroom, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).resolves.toEqual({ status: 'pending' });
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      deleteState: 'requested',
+      deleteHostId: nextHostId,
+      remainingCleanupHostIds: [seed.hostId],
+    });
+
+    await t.mutation(api.ephemeralDeletes.claimNext, {
+      sessionId: session.sessionId,
+      hostId: nextHostId,
+    });
+    await t.mutation(api.chatrooms.writeEphemeralDeleteAcknowledged, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      hostId: nextHostId,
+    });
+    // The first host finished; the old copy host is still due cleanup.
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      deleteState: 'requested',
+      deleteHostId: seed.hostId,
+    });
+    expect(await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId))).not.toBeNull();
+
+    await t.mutation(api.ephemeralDeletes.claimNext, {
+      sessionId: session.sessionId,
+      hostId: seed.hostId,
+    });
+    await t.mutation(api.chatrooms.writeEphemeralDeleteAcknowledged, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      hostId: seed.hostId,
+    });
+    expect(await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId))).toBeNull();
+    expect(await setupFor(child.chatroomId)).toBeNull();
+  });
+});
+
 // ─── Team inheritance at create time ────────────────────────────────────────
 
 describe('createEphemeralChatroom team inheritance', () => {
@@ -1273,23 +1495,46 @@ describe('phase, target and workspace categories', () => {
     expect((await setupFor(child.chatroomId))?.machineId).toBeUndefined();
   });
 
-  test('a child that already has a primary workspace keeps it', async () => {
+  test('a primary workspace on another machine or path is rebound to the reported copy', async () => {
     const session = await owner('workspace-kept');
-    const { parentId } = await seedEligibleParent(session, 'workspace-kept');
+    const { parentId, machineId } = await seedEligibleParent(session, 'workspace-kept');
     const child = await createChild(session, parentId, 'key-workspace-kept');
     await claim(session);
-    // A workspace the user picked before the copy report arrives.
     const chosen = await seedWorkspace(child.chatroomId, 'machine-chosen', '/Users/me/picked');
+    const workingDir = '/Users/proof/.chatroom/fleet/workspaces/child-workspace-kept';
 
     await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
-      workingDir: '/Users/proof/.chatroom/fleet/workspaces/child-workspace-kept',
+      workingDir,
     });
 
     const workspaces = await workspacesFor(child.chatroomId);
-    expect(workspaces.map((row) => row._id)).toEqual([chosen]);
-    expect((await primaryFor(child.chatroomId))?.workspaceId).toBe(chosen);
+    expect(workspaces).toHaveLength(1);
+    expect(workspaces[0]).toMatchObject({ machineId, workingDir });
+    expect(workspaces[0]!._id).not.toBe(chosen);
+    expect((await primaryFor(child.chatroomId))?.workspaceId).toBe(workspaces[0]!._id);
+  });
+
+  test('a primary workspace on the same machine but another path is rebound to the reported copy', async () => {
+    const session = await owner('workspace-kept-path');
+    const { parentId, machineId } = await seedEligibleParent(session, 'workspace-kept-path');
+    const child = await createChild(session, parentId, 'key-workspace-kept-path');
+    await claim(session);
+    const chosen = await seedWorkspace(child.chatroomId, machineId, '/Users/me/picked');
+    const workingDir = '/Users/proof/.chatroom/fleet/workspaces/child-workspace-kept-path';
+
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      workingDir,
+    });
+
+    const workspaces = await workspacesFor(child.chatroomId);
+    expect(workspaces).toHaveLength(1);
+    expect(workspaces[0]).toMatchObject({ machineId, workingDir });
+    expect(workspaces[0]!._id).not.toBe(chosen);
+    expect((await primaryFor(child.chatroomId))?.workspaceId).toBe(workspaces[0]!._id);
   });
 
   test('an unusable copy path keeps the copy fact and registers no workspace', async () => {

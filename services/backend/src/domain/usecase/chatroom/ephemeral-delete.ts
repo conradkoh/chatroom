@@ -138,6 +138,21 @@ export async function acknowledgeEphemeralDelete(
   if (setup === null) return { deleted: true };
   if (setup.userId !== input.userId) throw conflict('This delete belongs to another user');
   assertClaimHolder(setup, input.hostId);
+  const [nextHostId, ...restHostIds] = setup.remainingCleanupHostIds ?? [];
+  if (nextHostId !== undefined) {
+    // Another host still holds a copied folder. Hand the cleanup to that host
+    // before the final acknowledgement removes the chatroom facts.
+    await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
+      deleteState: 'requested',
+      deleteHostId: nextHostId,
+      remainingCleanupHostIds: restHostIds.length > 0 ? restHostIds : undefined,
+      deleteRequestedAt: input.now,
+      deleteLeaseExpiresAt: undefined,
+      deleteAttemptCount: 0,
+      updatedAt: input.now,
+    });
+    return { deleted: true };
+  }
   await applyCleanupOutcome(ctx, input, setup);
   return { deleted: true };
 }

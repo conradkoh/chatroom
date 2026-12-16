@@ -19,7 +19,7 @@ import { ConvexError } from 'convex/values';
 
 import { requireOwnedChatroom } from './create-ephemeral-chatroom';
 import {
-  cleanupHostFor,
+  cleanupHostsFor,
   deleteEphemeralChatroomFacts,
   needsHostCleanup,
   requestEphemeralCleanup,
@@ -118,7 +118,7 @@ export async function archiveEphemeralChatroom(
   await requestEphemeralCleanup(ctx, {
     setupId: setup._id,
     kind: 'archive',
-    hostId: await cleanupHostFor(ctx, setup),
+    hostIds: await cleanupHostsFor(ctx, setup),
     now: input.now,
   });
   return { cleanup: 'requested' };

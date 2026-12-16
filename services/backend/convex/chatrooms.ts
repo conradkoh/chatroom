@@ -515,11 +515,15 @@ export const writeEphemeralWorkspaceCopied = mutation({
       setup.startRequestId === undefined
         ? null
         : await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
-    const copyHostId = setup.copyHostId ?? request?.hostId;
+    const copyHostId = request?.hostId ?? setup.copyHostId;
+    const staleCopyHostIds = (setup.staleCopyHostIds ?? []).filter(
+      (hostId) => hostId !== copyHostId
+    );
     const now = Date.now();
     await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
       copyCompletedAt: setup.copyCompletedAt ?? now,
       ...(copyHostId === undefined ? {} : { copyHostId }),
+      staleCopyHostIds: staleCopyHostIds.length > 0 ? staleCopyHostIds : undefined,
       updatedAt: now,
     });
     const registration = await registerEphemeralWorkspace(ctx, {
