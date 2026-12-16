@@ -28,6 +28,7 @@ const api = vi.hoisted(() => ({
   deleteAIGatewayConnection: vi.fn(),
   checkAIGatewayConnectionKey: vi.fn(),
   setAIGatewayPrecedence: vi.fn(),
+  applyAIGatewayPrecedence: vi.fn(),
   subscribeAIGatewayEvents: vi.fn(),
 }));
 
@@ -44,6 +45,7 @@ vi.mock('./api', async (importOriginal) => {
     deleteAIGatewayConnection: api.deleteAIGatewayConnection,
     checkAIGatewayConnectionKey: api.checkAIGatewayConnectionKey,
     setAIGatewayPrecedence: api.setAIGatewayPrecedence,
+    applyAIGatewayPrecedence: api.applyAIGatewayPrecedence,
     subscribeAIGatewayEvents: api.subscribeAIGatewayEvents,
   };
 });
@@ -1192,6 +1194,253 @@ describe('AIGatewayPage model precedence states', () => {
     expect(within(precedenceList).getAllByRole('listitem')[0]?.textContent).toContain(
       'Personal account'
     );
+  });
+
+  it('shows Apply to all only on the enabled page with loaded models and hides it in other states', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    renderPage();
+    await waitForReady();
+    await screen.findByText('chatroom-local-ai-gateway/gpt-5-mini');
+    const applyButtons = screen.getAllByRole('button', { name: /^Apply precedence from/ });
+    expect(applyButtons).toHaveLength(1);
+    expect(applyButtons[0]?.getAttribute('aria-label')).toBe(
+      'Apply precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to all other models'
+    );
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter models' }), {
+      target: { value: 'zzz' },
+    });
+    expect(screen.getByText('No models match "zzz".')).toBeTruthy();
+    expect(screen.queryAllByRole('button', { name: /^Apply precedence from/ })).toHaveLength(0);
+    cleanup();
+
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({ enabled: false, connections: [], statuses: [] }),
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'AI Gateway is off' });
+    expect(screen.queryAllByRole('button', { name: /^Apply precedence from/ })).toHaveLength(0);
+    cleanup();
+
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({ gateway: { state: 'error', message: 'EADDRINUSE' } }),
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Gateway unavailable' });
+    expect(screen.queryAllByRole('button', { name: /^Apply precedence from/ })).toHaveLength(0);
+    cleanup();
+
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({ gateway: { state: 'stopped' } }),
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Gateway stopped' });
+    expect(screen.queryAllByRole('button', { name: /^Apply precedence from/ })).toHaveLength(0);
+  });
+
+  it('shows no Apply action while models load, fail, are empty, or are filtered to no match', async () => {
+    api.fetchAIGatewaySnapshot.mockResolvedValue({ ok: true, data: makeSnapshot() });
+    const modelsPending = deferred<{ ok: true; data: { models: ModelRoutingView[] } }>();
+    api.fetchAIGatewayModels.mockReturnValueOnce(modelsPending.promise);
+    renderPage();
+    await waitForReady();
+    expect(screen.getByLabelText('Loading models')).toBeTruthy();
+    expect(screen.queryAllByRole('button', { name: /^Apply precedence from/ })).toHaveLength(0);
+    cleanup();
+
+    api.fetchAIGatewayModels.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'internal_error', message: 'Catalog request failed.' },
+    });
+    renderPage();
+    await screen.findByText("Couldn't load models");
+    expect(screen.queryAllByRole('button', { name: /^Apply precedence from/ })).toHaveLength(0);
+    cleanup();
+
+    api.fetchAIGatewayModels.mockResolvedValueOnce({
+      ok: true,
+      data: { models: [], warning: 'Catalog unavailable' },
+    });
+    renderPage();
+    await screen.findByText('Catalog unavailable');
+    expect(screen.queryAllByRole('button', { name: /^Apply precedence from/ })).toHaveLength(0);
+  });
+
+  it('applies precedence to all targets through one atomic call and updates cards from cache', async () => {
+    const sourceModel: ModelRoutingView = {
+      ...modelDeepseek,
+      connectionIds: ['c2', 'c1'],
+    };
+    const targetModel: ModelRoutingView = {
+      ...modelGpt,
+      connectionIds: ['c1'],
+    };
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        connections: [personal, work],
+        statuses: [
+          { connectionId: 'c1', health: 'ready' },
+          { connectionId: 'c2', health: 'ready' },
+        ],
+      }),
+    });
+    api.fetchAIGatewayModels.mockResolvedValue({
+      ok: true,
+      data: { models: [sourceModel, targetModel] },
+    });
+    api.applyAIGatewayPrecedence.mockResolvedValue({
+      ok: true,
+      data: { sourceBaseModel: 'deepseek-v4.1-flash', updatedBaseModels: ['gpt-5-mini'] },
+    });
+
+    renderPage();
+    await waitForReady();
+    await screen.findByText('chatroom-local-ai-gateway/gpt-5-mini');
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Apply precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to all other models',
+      })
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('1 model will change.')).toBeTruthy();
+    expect(
+      within(dialog).getByText('1 already configured model will be overwritten.')
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply precedence to 1 model' }));
+
+    await waitFor(() => {
+      expect(api.applyAIGatewayPrecedence).toHaveBeenCalledTimes(1);
+    });
+    expect(api.applyAIGatewayPrecedence).toHaveBeenCalledWith({
+      sourceBaseModel: 'deepseek-v4.1-flash',
+      sourceConnectionIds: ['c2', 'c1'],
+      targetBaseModels: ['gpt-5-mini'],
+    });
+    expect(api.setAIGatewayPrecedence).not.toHaveBeenCalled();
+    expect(api.fetchAIGatewayModels).toHaveBeenCalledTimes(1);
+    expect(api.checkAIGatewayConnectionKey).not.toHaveBeenCalled();
+    expect(api.setAIGatewayConnectionEnabled).not.toHaveBeenCalled();
+    expect(api.replaceAIGatewayConnectionKey).not.toHaveBeenCalled();
+    expect(api.deleteAIGatewayConnection).not.toHaveBeenCalled();
+    expect(counterValue('Total requests')).toBe('0');
+
+    await screen.findByText(
+      'Applied precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to 1 model.'
+    );
+    expect(
+      screen.getByText('Precedence applied from chatroom-local-ai-gateway/deepseek-v4.1-flash')
+    ).toBeTruthy();
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
+
+    const gptHeading = screen.getByRole('heading', {
+      level: 4,
+      name: 'chatroom-local-ai-gateway/gpt-5-mini',
+    });
+    const gptCard = gptHeading.closest('div.flex.flex-col.gap-3') as HTMLElement;
+    expect(
+      within(gptCard)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent)
+    ).toEqual([
+      expect.stringContaining('Work account'),
+      expect.stringContaining('Personal account'),
+    ]);
+
+    const sourceHeading = screen.getByRole('heading', {
+      level: 4,
+      name: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+    });
+    const sourceCard = sourceHeading.closest('div.flex.flex-col.gap-3') as HTMLElement;
+    expect(
+      within(sourceCard)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent)
+    ).toEqual([
+      expect.stringContaining('Work account'),
+      expect.stringContaining('Personal account'),
+    ]);
+    expect(within(sourceCard).queryByText(/Precedence applied from/)).toBeNull();
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Apply precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to all other models',
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    expect(within(sourceCard).getByText('All other models already match.')).toBeTruthy();
+  });
+
+  it('leaves target cards unchanged on apply failure and retries the same plan', async () => {
+    const second = deferred<{
+      ok: true;
+      data: { sourceBaseModel: string; updatedBaseModels: string[] };
+    }>();
+    api.fetchAIGatewaySnapshot.mockResolvedValue({
+      ok: true,
+      data: makeSnapshot({
+        connections: [personal, work],
+        statuses: [
+          { connectionId: 'c1', health: 'ready' },
+          { connectionId: 'c2', health: 'ready' },
+        ],
+      }),
+    });
+    api.fetchAIGatewayModels.mockResolvedValue({
+      ok: true,
+      data: { models: [modelDeepseek, modelGpt] },
+    });
+    api.applyAIGatewayPrecedence
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'internal_error', message: 'Store locked' },
+      })
+      .mockReturnValueOnce(second.promise);
+
+    renderPage();
+    await waitForReady();
+    await screen.findByText('chatroom-local-ai-gateway/gpt-5-mini');
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Apply precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to all other models',
+      })
+    );
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply precedence to 1 model' }));
+
+    const errorText = await screen.findByText(
+      'Could not apply precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash. Store locked'
+    );
+    expect(errorText.closest('[role="alert"]')).not.toBeNull();
+    expect(screen.getByText('Unconfigured')).toBeTruthy();
+    expect(screen.queryByText(/Precedence applied from/)).toBeNull();
+    expect(api.fetchAIGatewayModels).toHaveBeenCalledTimes(1);
+    expect(api.setAIGatewayPrecedence).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(api.applyAIGatewayPrecedence).toHaveBeenCalledTimes(2));
+    expect(api.applyAIGatewayPrecedence).toHaveBeenLastCalledWith({
+      sourceBaseModel: 'deepseek-v4.1-flash',
+      sourceConnectionIds: ['c1'],
+      targetBaseModels: ['gpt-5-mini'],
+    });
+    await act(async () => {
+      second.resolve({
+        ok: true,
+        data: { sourceBaseModel: 'deepseek-v4.1-flash', updatedBaseModels: ['gpt-5-mini'] },
+      });
+    });
+    await screen.findByText(
+      'Applied precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to 1 model.'
+    );
+    expect(
+      screen.getByText('Precedence applied from chatroom-local-ai-gateway/deepseek-v4.1-flash')
+    ).toBeTruthy();
   });
 });
 

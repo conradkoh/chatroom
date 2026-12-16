@@ -4,8 +4,9 @@ import { useMemo } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { usePrecedenceOrder } from '../hooks/use-precedence-order';
+import type { ApplyNotice } from '../hooks/use-precedence-order';
 import type { ConnectionView, PrecedenceSetAck, PrecedenceSetInput } from '../schemas';
-import { PrecedenceListEditor } from './PrecedenceListEditor';
+import { PrecedenceFeedbackStrip, PrecedenceListEditor } from './PrecedenceListEditor';
 
 const baseModel = 'deepseek-v4.1-flash';
 const model = `chatroom-local-ai-gateway/${baseModel}`;
@@ -37,11 +38,17 @@ function Harness({
   connections = [A, B, C, D],
   availableConnections = [D],
   onSetPrecedence,
+  disabled = false,
+  applyInProgress = false,
+  applyNotice,
 }: {
   connectionIds?: string[];
   connections?: ConnectionView[];
   availableConnections?: ConnectionView[];
   onSetPrecedence: (input: PrecedenceSetInput) => Promise<PrecedenceSetAck>;
+  disabled?: boolean;
+  applyInProgress?: boolean;
+  applyNotice?: ApplyNotice;
 }) {
   const connectionsById = useMemo(
     () => new Map(connections.map((connection) => [connection.id, connection])),
@@ -52,6 +59,8 @@ function Harness({
     displayModel: model,
     connectionIds,
     onSetPrecedence,
+    applyInProgress,
+    applyNotice,
   });
   return (
     <div>
@@ -60,6 +69,7 @@ function Harness({
         connectionsById={connectionsById}
         availableConnections={availableConnections}
         order={order}
+        disabled={disabled}
       />
     </div>
   );
@@ -486,6 +496,164 @@ describe('PrecedenceListEditor', () => {
       expect.stringContaining('Spare account'),
     ]);
     expect(screen.queryByText('Order updated automatically')).toBeNull();
+  });
+
+  it('locks all editor controls and drag while disabled, then resumes', () => {
+    const onSetPrecedence = vi.fn();
+    const { rerender } = render(<Harness disabled onSetPrecedence={onSetPrecedence} />);
+
+    const list = screen.getByRole('list');
+    expect(list.getAttribute('aria-disabled')).toBe('true');
+    for (const button of screen.getAllByRole('button', { name: /Move .* (up|down) in/ })) {
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+    }
+    for (const button of screen.getAllByRole('button', { name: /Remove .* from/ })) {
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(
+      (
+        screen.getByRole('button', {
+          name: `Add connection to ${model}`,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+
+    const items = rows();
+    stubRowRects(items);
+    const grip = items[2]!.querySelector('.cursor-grab') as HTMLElement;
+    fireEvent.pointerDown(grip);
+    expect(items[2]!.getAttribute('draggable')).toBe('false');
+    fireEvent.dragStart(items[2]!);
+    fireDragOver(items[0]!, 101);
+    fireEvent.drop(items[0]!);
+    expect(onSetPrecedence).not.toHaveBeenCalled();
+
+    rerender(<Harness disabled={false} onSetPrecedence={onSetPrecedence} />);
+    expect(screen.getByRole('list').getAttribute('aria-disabled')).toBeNull();
+    expect(
+      (
+        screen.getByRole('button', {
+          name: `Move Work account up in ${model}`,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(false);
+    expect(
+      (
+        screen.getByRole('button', {
+          name: `Add connection to ${model}`,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(false);
+  });
+
+  it('renders applied feedback without a live region and clears it after 3000ms', () => {
+    vi.useFakeTimers();
+    const onSetPrecedence = vi.fn();
+    const sourceModel = 'chatroom-local-ai-gateway/deepseek-v4.1-flash';
+    render(<Harness applyNotice={{ nonce: 1, sourceModel }} onSetPrecedence={onSetPrecedence} />);
+
+    const text = screen.getByText(`Precedence applied from ${sourceModel}`);
+    expect(text.closest('[role="status"]')).toBeNull();
+    expect(text.closest('[aria-live]')).toBeNull();
+    expect(text.parentElement?.querySelector('svg')).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(screen.queryByText(`Precedence applied from ${sourceModel}`)).toBeNull();
+  });
+
+  it('replaces automatic bump feedback with applied feedback and clears the moved-row highlight', () => {
+    const onSetPrecedence = vi.fn();
+    const sourceModel = 'chatroom-local-ai-gateway/deepseek-v4.1-flash';
+    const { rerender } = render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    rerender(<Harness connectionIds={['b', 'c', 'a']} onSetPrecedence={onSetPrecedence} />);
+    expect(screen.getByText('Order updated automatically')).toBeTruthy();
+    expect(rows()[2]!.getAttribute('data-auto-moved')).toBe('true');
+
+    rerender(
+      <Harness
+        connectionIds={['b', 'c', 'a']}
+        applyNotice={{ nonce: 1, sourceModel }}
+        onSetPrecedence={onSetPrecedence}
+      />
+    );
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
+    expect(screen.getByText(`Precedence applied from ${sourceModel}`)).toBeTruthy();
+    expect(rows()[2]!.getAttribute('data-auto-moved')).toBeNull();
+    expect(rows()[2]!.className).not.toContain('bg-chatroom-bg-hover');
+  });
+
+  it('disables the error Retry button when disabled is true', async () => {
+    const onSetPrecedence = vi.fn().mockResolvedValue({
+      ok: false,
+      error: { code: 'internal_error', message: 'Write failed' },
+    });
+    const { rerender } = render(<Harness onSetPrecedence={onSetPrecedence} />);
+
+    fireEvent.click(screen.getByRole('button', { name: `Move Work account up in ${model}` }));
+    await screen.findByText('Could not save order. Write failed');
+    expect((screen.getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+
+    rerender(<Harness disabled onSetPrecedence={onSetPrecedence} />);
+    expect((screen.getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  });
+
+  it('syncs external prop updates silently while apply is in progress', () => {
+    const onSetPrecedence = vi.fn();
+    const { rerender } = render(<Harness applyInProgress onSetPrecedence={onSetPrecedence} />);
+
+    rerender(
+      <Harness applyInProgress connectionIds={['b', 'c', 'a']} onSetPrecedence={onSetPrecedence} />
+    );
+
+    expect(rows().map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Work account'),
+      expect.stringContaining('Spare account'),
+      expect.stringContaining('Personal account'),
+    ]);
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
+    expect(document.querySelector('[data-auto-moved="true"]')).toBeNull();
+    expect(screen.queryByText(/Precedence order updated automatically/)).toBeNull();
+  });
+
+  it('ignores edits while apply is in progress and resumes afterwards', async () => {
+    const onSetPrecedence = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { model: baseModel, connectionIds: ['b', 'a', 'c'] },
+    });
+    const { rerender } = render(<Harness applyInProgress onSetPrecedence={onSetPrecedence} />);
+
+    fireEvent.click(screen.getByRole('button', { name: `Move Work account up in ${model}` }));
+    expect(onSetPrecedence).not.toHaveBeenCalled();
+    expect(screen.queryByText('Saving order…')).toBeNull();
+
+    rerender(<Harness applyInProgress={false} onSetPrecedence={onSetPrecedence} />);
+    fireEvent.click(screen.getByRole('button', { name: `Move Work account up in ${model}` }));
+    expect(onSetPrecedence).toHaveBeenCalledWith({
+      model: baseModel,
+      connectionIds: ['b', 'a', 'c'],
+    });
+    await screen.findByText('Order saved');
+  });
+
+  it('renders the applied feedback strip branch with a success icon and no live role', () => {
+    const html = (
+      <PrecedenceFeedbackStrip
+        feedback={{ kind: 'applied', sourceModel: 'chatroom-local-ai-gateway/m1' }}
+        onRetry={() => {}}
+      />
+    );
+    const { container } = render(html);
+    expect(container.textContent).toContain('Precedence applied from chatroom-local-ai-gateway/m1');
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(container.querySelector('[aria-live]')).toBeNull();
+    expect(container.querySelector('svg')).toBeTruthy();
   });
 
   it('waits for a pending manual save before syncing an external order and then shows auto feedback', async () => {

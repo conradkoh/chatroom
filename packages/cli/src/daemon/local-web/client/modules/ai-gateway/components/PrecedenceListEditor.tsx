@@ -35,9 +35,11 @@ function moveId(
 
 export function PrecedenceFeedbackStrip({
   feedback,
+  disabled = false,
   onRetry,
 }: {
   feedback: PrecedenceFeedback;
+  disabled?: boolean;
   onRetry: () => void;
 }) {
   return (
@@ -60,6 +62,14 @@ export function PrecedenceFeedbackStrip({
           Order updated automatically
         </span>
       ) : null}
+      {feedback?.kind === 'applied' ? (
+        <span className="flex min-w-0 items-center gap-1 text-chatroom-status-success">
+          <Check className="size-3 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+            Precedence applied from {feedback.sourceModel}
+          </span>
+        </span>
+      ) : null}
       {feedback?.kind === 'error' ? (
         <span
           role="alert"
@@ -67,7 +77,7 @@ export function PrecedenceFeedbackStrip({
         >
           <AlertCircle className="size-3 shrink-0" aria-hidden="true" />
           <span className="min-w-0 break-words">{feedback.message}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
+          <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={onRetry}>
             Retry
           </Button>
         </span>
@@ -81,11 +91,13 @@ export function PrecedenceListEditor({
   connectionsById,
   availableConnections,
   order,
+  disabled = false,
 }: {
   model: string;
   connectionsById: Map<string, ConnectionView>;
   availableConnections: ConnectionView[];
   order: PrecedenceOrder;
+  disabled?: boolean;
 }) {
   const {
     displayIds,
@@ -98,6 +110,7 @@ export function PrecedenceListEditor({
     focusRequest,
     clearFocusRequest,
   } = order;
+  const locked = pending || disabled;
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [over, setOver] = useState<{ index: number; position: 'before' | 'after' } | null>(null);
   const [dragArmed, setDragArmed] = useState<number | null>(null);
@@ -119,7 +132,7 @@ export function PrecedenceListEditor({
   };
 
   const moveByKeyboard = (index: number, delta: -1 | 1) => {
-    if (pending) return;
+    if (locked) return;
     const targetIndex = index + delta;
     if (targetIndex < 0 || targetIndex >= displayIds.length) return;
     const connectionId = displayIds[index];
@@ -135,7 +148,7 @@ export function PrecedenceListEditor({
   };
 
   const removeAt = (index: number) => {
-    if (pending) return;
+    if (locked) return;
     const connectionId = displayIds[index];
     if (!connectionId) return;
     const label = connectionsById.get(connectionId)?.label ?? '';
@@ -157,7 +170,7 @@ export function PrecedenceListEditor({
           <PrecedenceAddConnectionPopover
             model={model}
             available={availableConnections}
-            disabled={pending}
+            disabled={locked}
             onAdd={(id) => {
               const label = connectionsById.get(id)?.label ?? '';
               void commit([...displayIds, id], { connectionId: id }, `Added ${label} to ${model}.`);
@@ -167,6 +180,7 @@ export function PrecedenceListEditor({
       ) : null}
       <ol
         aria-busy={pending}
+        aria-disabled={disabled || undefined}
         className="flex flex-col divide-y divide-chatroom-border border border-chatroom-border"
       >
         {displayIds.map((id, index) => {
@@ -178,9 +192,9 @@ export function PrecedenceListEditor({
           return (
             <li
               key={id}
-              draggable={dragArmed === index && !pending}
+              draggable={dragArmed === index && !locked}
               onDragStart={(e) => {
-                if (pending) {
+                if (locked) {
                   e.preventDefault();
                   return;
                 }
@@ -191,7 +205,7 @@ export function PrecedenceListEditor({
                 setDraggedIndex(index);
               }}
               onDragOver={(e) => {
-                if (draggedIndex === null || pending) return;
+                if (draggedIndex === null || locked) return;
                 e.preventDefault();
                 const rect = e.currentTarget.getBoundingClientRect();
                 const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
@@ -199,6 +213,10 @@ export function PrecedenceListEditor({
               }}
               onDrop={(e) => {
                 e.preventDefault();
+                if (locked) {
+                  resetDrag();
+                  return;
+                }
                 if (draggedIndex === null || !over) return;
                 if (draggedIndex === index) {
                   resetDrag();
@@ -232,7 +250,7 @@ export function PrecedenceListEditor({
               <span
                 aria-hidden="true"
                 onPointerDown={() => {
-                  if (!pending) setDragArmed(index);
+                  if (!locked) setDragArmed(index);
                 }}
                 onPointerUp={() => setDragArmed(null)}
                 className="flex size-7 shrink-0 cursor-grab touch-none items-center justify-center text-chatroom-text-muted hover:text-chatroom-text-primary"
@@ -266,7 +284,7 @@ export function PrecedenceListEditor({
                   variant="ghost"
                   size="sm"
                   className="h-7 w-7 px-0"
-                  disabled={pending || isFirst}
+                  disabled={locked || isFirst}
                   aria-label={`Move ${connection.label} up in ${model}`}
                   title={`Move ${connection.label} up`}
                   onClick={() => moveByKeyboard(index, -1)}
@@ -283,7 +301,7 @@ export function PrecedenceListEditor({
                   variant="ghost"
                   size="sm"
                   className="h-7 w-7 px-0"
-                  disabled={pending || isLast}
+                  disabled={locked || isLast}
                   aria-label={`Move ${connection.label} down in ${model}`}
                   title={`Move ${connection.label} down`}
                   onClick={() => moveByKeyboard(index, 1)}
@@ -295,7 +313,7 @@ export function PrecedenceListEditor({
                   variant="ghost"
                   size="sm"
                   className="h-7 w-7 px-0 text-chatroom-text-muted hover:text-chatroom-status-error"
-                  disabled={pending}
+                  disabled={locked}
                   aria-label={`Remove ${connection.label} from ${model}`}
                   title={`Remove ${connection.label}`}
                   onClick={() => removeAt(index)}
@@ -307,7 +325,11 @@ export function PrecedenceListEditor({
           );
         })}
       </ol>
-      <PrecedenceFeedbackStrip feedback={feedback} onRetry={() => void retry()} />
+      <PrecedenceFeedbackStrip
+        feedback={feedback}
+        disabled={disabled}
+        onRetry={() => void retry()}
+      />
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
       </p>

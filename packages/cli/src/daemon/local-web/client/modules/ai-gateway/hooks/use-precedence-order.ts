@@ -7,8 +7,11 @@ export type PrecedenceFeedback =
   | { kind: 'saving' }
   | { kind: 'saved' }
   | { kind: 'auto' }
+  | { kind: 'applied'; sourceModel: string }
   | { kind: 'error'; message: string }
   | null;
+
+export type ApplyNotice = { nonce: number; sourceModel: string };
 
 export type PrecedenceFocus = { connectionId: string };
 
@@ -29,6 +32,8 @@ export function usePrecedenceOrder(input: {
   displayModel?: string | undefined;
   connectionIds: string[];
   onSetPrecedence: SetPrecedence;
+  applyInProgress?: boolean | undefined;
+  applyNotice?: ApplyNotice | undefined;
 }): {
   displayIds: string[];
   pending: boolean;
@@ -44,7 +49,16 @@ export function usePrecedenceOrder(input: {
   focusRequest: PrecedenceFocus | null;
   clearFocusRequest: () => void;
 } {
-  const { model, displayModel, connectionIds, onSetPrecedence } = input;
+  const {
+    model,
+    displayModel,
+    connectionIds,
+    onSetPrecedence,
+    applyInProgress = false,
+    applyNotice,
+  } = input;
+  const applyInProgressRef = useRef(applyInProgress);
+  applyInProgressRef.current = applyInProgress;
   const [displayIds, setDisplayIdsState] = useState<string[]>(connectionIds);
   const displayIdsRef = useRef<string[]>(connectionIds);
   const setDisplayIds = useCallback((next: string[]) => {
@@ -67,6 +81,8 @@ export function usePrecedenceOrder(input: {
   const previousPropOrderRef = useRef<string[]>(connectionIds);
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const appliedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAppliedNonceRef = useRef<number | null>(null);
   const activeRef = useRef(true);
 
   useEffect(() => {
@@ -81,6 +97,10 @@ export function usePrecedenceOrder(input: {
         clearTimeout(autoTimerRef.current);
         autoTimerRef.current = null;
       }
+      if (appliedTimerRef.current !== null) {
+        clearTimeout(appliedTimerRef.current);
+        appliedTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -90,8 +110,31 @@ export function usePrecedenceOrder(input: {
     const propOrderChanged = !sameOrder(previousPropOrder, connectionIds);
     previousPropOrderRef.current = connectionIds;
     if (!propOrderChanged || sameOrder(connectionIds, displayIdsRef.current)) return;
-    if (!sameIdSet(previousPropOrder, connectionIds)) {
+    if (applyInProgress) {
       setDisplayIds(connectionIds);
+      if (autoTimerRef.current !== null) {
+        clearTimeout(autoTimerRef.current);
+        autoTimerRef.current = null;
+      }
+      if (savedTimerRef.current !== null) {
+        clearTimeout(savedTimerRef.current);
+        savedTimerRef.current = null;
+      }
+      if (appliedTimerRef.current !== null) {
+        clearTimeout(appliedTimerRef.current);
+        appliedTimerRef.current = null;
+      }
+      setAutoMovedId(null);
+      setFeedback((prev) =>
+        prev?.kind === 'auto' || prev?.kind === 'saved' || prev?.kind === 'applied' ? null : prev
+      );
+      return;
+    }
+    if (applyNotice && applyNotice.nonce !== lastAppliedNonceRef.current) {
+      return;
+    }
+    setDisplayIds(connectionIds);
+    if (!sameIdSet(previousPropOrder, connectionIds)) {
       if (autoTimerRef.current !== null) {
         clearTimeout(autoTimerRef.current);
         autoTimerRef.current = null;
@@ -101,12 +144,15 @@ export function usePrecedenceOrder(input: {
       return;
     }
     const movedId = connectionIds.at(-1) ?? null;
-    setDisplayIds(connectionIds);
     if (savedTimerRef.current !== null) {
       clearTimeout(savedTimerRef.current);
       savedTimerRef.current = null;
     }
     if (autoTimerRef.current !== null) clearTimeout(autoTimerRef.current);
+    if (appliedTimerRef.current !== null) {
+      clearTimeout(appliedTimerRef.current);
+      appliedTimerRef.current = null;
+    }
     setFeedback({ kind: 'auto' });
     setAutoMovedId(movedId);
     setAnnouncement(`Precedence order updated automatically for ${displayModel ?? model}.`);
@@ -116,11 +162,37 @@ export function usePrecedenceOrder(input: {
       setFeedback((prev) => (prev?.kind === 'auto' ? null : prev));
       setAutoMovedId(null);
     }, 2000);
-  }, [connectionIds, pending, setDisplayIds, displayModel, model]);
+  }, [connectionIds, pending, setDisplayIds, displayModel, model, applyInProgress, applyNotice]);
+
+  useEffect(() => {
+    if (!applyNotice) return;
+    if (applyNotice.nonce === lastAppliedNonceRef.current) return;
+    lastAppliedNonceRef.current = applyNotice.nonce;
+    setDisplayIds(connectionIds);
+    if (autoTimerRef.current !== null) {
+      clearTimeout(autoTimerRef.current);
+      autoTimerRef.current = null;
+    }
+    if (savedTimerRef.current !== null) {
+      clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = null;
+    }
+    if (appliedTimerRef.current !== null) {
+      clearTimeout(appliedTimerRef.current);
+      appliedTimerRef.current = null;
+    }
+    setAutoMovedId(null);
+    setFeedback({ kind: 'applied', sourceModel: applyNotice.sourceModel });
+    appliedTimerRef.current = setTimeout(() => {
+      appliedTimerRef.current = null;
+      if (!activeRef.current) return;
+      setFeedback((prev) => (prev?.kind === 'applied' ? null : prev));
+    }, 3000);
+  }, [applyNotice, connectionIds, setDisplayIds]);
 
   const commit = useCallback(
     async (nextIds: string[], focus?: PrecedenceFocus, successAnnouncement?: string) => {
-      if (pendingRef.current) return;
+      if (pendingRef.current || applyInProgressRef.current) return;
       if (sameOrder(nextIds, displayIdsRef.current)) return;
 
       pendingRef.current = true;
@@ -131,6 +203,10 @@ export function usePrecedenceOrder(input: {
       if (autoTimerRef.current !== null) {
         clearTimeout(autoTimerRef.current);
         autoTimerRef.current = null;
+      }
+      if (appliedTimerRef.current !== null) {
+        clearTimeout(appliedTimerRef.current);
+        appliedTimerRef.current = null;
       }
       setAutoMovedId(null);
       if (savedTimerRef.current !== null) {

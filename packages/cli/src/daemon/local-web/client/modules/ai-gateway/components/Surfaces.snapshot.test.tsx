@@ -5,13 +5,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { AIGatewayEmptyState } from './AIGatewayEmptyState';
 import { AIGatewayErrorState } from './AIGatewayErrorState';
 import { AIGatewayLoadingSkeleton } from './AIGatewayLoadingSkeleton';
+import { ApplyPrecedenceDialogBody } from './ApplyPrecedenceDialog';
+import type { ApplyPrecedencePlan } from './ApplyPrecedenceDialog';
 import { ConnectionKeyCheckResult } from './ConnectionKeyCheckResult';
 import { ConnectionStatusBadge } from './ConnectionStatusBadge';
 import { FailoverEventsList } from './FailoverEventsList';
 import { GatewayStatusBanner } from './GatewayStatusBanner';
 import { KeyRotationsPanel } from './KeyRotationsPanel';
+import { ModelPrecedenceCard } from './ModelPrecedenceCard';
+import { PrecedenceFeedbackStrip } from './PrecedenceListEditor';
 import { RecentTrafficList } from './RecentTrafficList';
 import { TrafficSummary } from './TrafficSummary';
+
+import { Dialog } from '@/components/ui/dialog';
 
 vi.mock('lucide-react', () => {
   const makeIcon = (name: string) => {
@@ -35,6 +41,12 @@ vi.mock('lucide-react', () => {
     CircleX: makeIcon('CircleX'),
     Clock: makeIcon('Clock'),
     ArrowRight: makeIcon('ArrowRight'),
+    Copy: makeIcon('Copy'),
+    Check: makeIcon('Check'),
+    ArrowUp: makeIcon('ArrowUp'),
+    ArrowDown: makeIcon('ArrowDown'),
+    GripVertical: makeIcon('GripVertical'),
+    X: makeIcon('X'),
   };
 });
 
@@ -273,6 +285,148 @@ describe('AI Gateway surface snapshots', () => {
   it('RecentTrafficList empty matches target markup', async () => {
     const html = renderToStaticMarkup(<RecentTrafficList entries={[]} />);
     await expect(html).toMatchFileSnapshot('./__snapshots__/recent-traffic-empty.html');
+  });
+
+  it('ApplyPrecedenceDialog idle matches target markup', async () => {
+    const plan: ApplyPrecedencePlan = {
+      sourceBaseModel: 'deepseek-v4.1-flash-with-a-very-long-model-name-for-wrapping',
+      sourceModel:
+        'chatroom-local-ai-gateway/deepseek-v4.1-flash-with-a-very-long-model-name-for-wrapping',
+      sourceConnectionIds: ['c1', 'c2'],
+      targetBaseModels: ['m2', 'm3', 'm4'],
+      targetModels: [
+        'chatroom-local-ai-gateway/m2',
+        'chatroom-local-ai-gateway/m3',
+        'chatroom-local-ai-gateway/m4',
+      ],
+      overwrittenCount: 2,
+      newlyConfiguredCount: 1,
+      unchangedCount: 1,
+      changedCount: 3,
+    };
+    const html = renderToStaticMarkup(
+      <Dialog open>
+        <ApplyPrecedenceDialogBody
+          pending={false}
+          onCancel={() => {}}
+          onConfirm={() => {}}
+          plan={plan}
+        />
+      </Dialog>
+    );
+    await expect(html).toMatchFileSnapshot('./__snapshots__/apply-precedence-dialog-idle.html');
+  });
+
+  it('ApplyPrecedenceDialog pending matches target markup', async () => {
+    const plan: ApplyPrecedencePlan = {
+      sourceBaseModel: 'deepseek-v4.1-flash',
+      sourceModel: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+      sourceConnectionIds: ['c1', 'c2'],
+      targetBaseModels: ['m2', 'm3'],
+      targetModels: ['chatroom-local-ai-gateway/m2', 'chatroom-local-ai-gateway/m3'],
+      overwrittenCount: 1,
+      newlyConfiguredCount: 1,
+      unchangedCount: 0,
+      changedCount: 2,
+    };
+    const html = renderToStaticMarkup(
+      <Dialog open>
+        <ApplyPrecedenceDialogBody pending onCancel={() => {}} onConfirm={() => {}} plan={plan} />
+      </Dialog>
+    );
+    await expect(html).toMatchFileSnapshot('./__snapshots__/apply-precedence-dialog-pending.html');
+  });
+
+  it('ModelPrecedenceCard configured Apply action matches target markup', async () => {
+    const connections = [
+      {
+        id: 'c1',
+        label: 'Personal account',
+        maskedKey: '••••abcd',
+        enabled: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'c2',
+        label: 'Work account',
+        maskedKey: '••••wxyz',
+        enabled: false,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+    const connectionsById = new Map(connections.map((connection) => [connection.id, connection]));
+    const html = renderToStaticMarkup(
+      <ModelPrecedenceCard
+        model={{
+          baseModel: 'deepseek-v4.1-flash',
+          model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+          variants: [
+            'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+            'chatroom-local-ai-gateway/deepseek-v4.1-flash[reasoning=high]',
+          ],
+          connectionIds: ['c1', 'c2'],
+        }}
+        connections={connections}
+        connectionsById={connectionsById}
+        onSetPrecedence={async () => ({ ok: true, data: { model: 'm', connectionIds: [] } })}
+        applyInProgress={false}
+        hasOtherModels
+        otherModelsMatch={false}
+        onApplyToAll={() => {}}
+      />
+    );
+    await expect(html).toMatchFileSnapshot(
+      './__snapshots__/model-precedence-card-apply-enabled.html'
+    );
+  });
+
+  it('ModelPrecedenceCard Apply disabled reason matches target markup', async () => {
+    const connections = [
+      {
+        id: 'c1',
+        label: 'Personal account',
+        maskedKey: '••••abcd',
+        enabled: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+    const connectionsById = new Map(connections.map((connection) => [connection.id, connection]));
+    const html = renderToStaticMarkup(
+      <ModelPrecedenceCard
+        model={{
+          baseModel: 'deepseek-v4.1-flash',
+          model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+          variants: ['chatroom-local-ai-gateway/deepseek-v4.1-flash'],
+          connectionIds: ['c1'],
+        }}
+        connections={connections}
+        connectionsById={connectionsById}
+        onSetPrecedence={async () => ({ ok: true, data: { model: 'm', connectionIds: [] } })}
+        applyInProgress={false}
+        hasOtherModels
+        otherModelsMatch
+        onApplyToAll={() => {}}
+      />
+    );
+    await expect(html).toMatchFileSnapshot(
+      './__snapshots__/model-precedence-card-apply-disabled.html'
+    );
+  });
+
+  it('PrecedenceFeedbackStrip applied matches target markup', async () => {
+    const html = renderToStaticMarkup(
+      <PrecedenceFeedbackStrip
+        feedback={{
+          kind: 'applied',
+          sourceModel: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+        }}
+        onRetry={() => {}}
+      />
+    );
+    await expect(html).toMatchFileSnapshot('./__snapshots__/precedence-feedback-applied.html');
   });
 
   it('RecentTrafficList populated matches target markup', async () => {

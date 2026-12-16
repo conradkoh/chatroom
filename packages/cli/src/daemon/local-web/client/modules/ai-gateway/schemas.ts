@@ -237,6 +237,8 @@ export type ConnectionAck = SocketAck<ConnectionView>;
 export type DeleteConnectionAck = SocketAck<DeleteConnectionResult>;
 export type PrecedenceSetAck = SocketAck<PrecedenceSetResult>;
 export type PrecedenceApplyAck = SocketAck<PrecedenceApplyResult>;
+export type ApplyPrecedenceInput = PrecedenceApplyInput;
+export type ApplyPrecedenceAck = PrecedenceApplyAck;
 
 export type AIGatewayEventHandlers = {
   onGatewayStatus?: (view: GatewayStatusView) => void;

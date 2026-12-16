@@ -231,6 +231,7 @@ export function AIGatewayPage() {
               connections={snapshot.connections}
               connectionsById={connectionsById}
               onSetPrecedence={mutations.setPrecedence}
+              onApplyPrecedence={mutations.applyPrecedence}
             />
           </div>
           <div className="flex min-w-0 flex-col gap-4 sm:gap-6 xl:sticky xl:top-6 xl:self-start">
