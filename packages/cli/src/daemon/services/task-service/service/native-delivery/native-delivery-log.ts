@@ -5,7 +5,8 @@ export type NativeDeliveryPass =
   | 'agent-started'
   | 'agent-session-lost'
   | 'turn-ended'
-  | 'restart-completed';
+  | 'restart-completed'
+  | 'handoff';
 
 export function logNativeDeliveryDecision(
   source: NativeDeliveryPass,

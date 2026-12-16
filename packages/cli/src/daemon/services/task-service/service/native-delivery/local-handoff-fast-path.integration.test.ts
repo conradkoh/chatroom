@@ -36,7 +36,7 @@ function targetTaskDoc(now: number) {
   return {
     taskId: TARGET_TASK_ID,
     chatroomId: CHATROOM_ID,
-    status: 'pending',
+    status: 'pending' as 'pending' | 'acknowledged' | 'in_progress' | 'completed',
     assignedTo: TARGET_ROLE,
     updatedAt: now,
     createdAt: now,
@@ -46,10 +46,18 @@ function targetTaskDoc(now: number) {
   };
 }
 
-function createHarness(options: { includeTargetDelivery: boolean }) {
+function createHarness(options: {
+  includeTargetDelivery: boolean;
+  localHandoffWake?: boolean;
+  initialSlot?: 'running' | 'absent';
+  initialConfigState?: 'ready' | 'syncing';
+  /** Optional barrier for deterministic concurrent-wake handler tests. */
+  loadBarrier?: Promise<void>;
+  onLoadWait?: () => void;
+}) {
   const snapshots = createInMemoryTaskDeliverySnapshotStore();
   const now = Date.now();
-  const taskDoc = targetTaskDoc(now);
+  let taskDoc = targetTaskDoc(now);
   const inboxEvents: unknown[] = [];
   const order: string[] = [];
   let injectedPrompt = '';
@@ -58,9 +66,20 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
   let getTaskDeliveryPromptCalls = 0;
   let claimCalls = 0;
   let receiptCalls = 0;
+  let markProcessedCalls = 0;
   let handoffIncludeTargetDelivery: unknown;
   let handoffConvexUrl: unknown;
   let handoffCalls = 0;
+  let configState: 'ready' | 'syncing' = options.initialConfigState ?? 'ready';
+  const logs: string[] = [];
+  const runningSlot = {
+    state: 'running',
+    pid: 4242,
+    harnessSessionId: 'harness-1',
+    nativeTurnPhase: 'idle',
+  };
+  let slot: typeof runningSlot | undefined =
+    options.initialSlot === 'absent' ? undefined : runningSlot;
 
   const backend = {
     mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
@@ -113,6 +132,10 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
       if (name === endpoint(api.tasks.claimTask)) {
         claimCalls += 1;
         order.push('claim');
+        // Match the backend claim transition: pending becomes acknowledged with a new revision.
+        if (taskDoc.status === 'pending') {
+          taskDoc = { ...taskDoc, status: 'acknowledged', updatedAt: now + 2 };
+        }
         return undefined;
       }
       if (name === endpoint(api.taskDeliveryReceipts.record)) {
@@ -123,6 +146,10 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
       if (name === endpoint(api.promptRecords.writeDeliveredPrompt)) {
         order.push('observation');
         return undefined;
+      }
+      if (name === endpoint(api.chatroomWorkspaceTaskInbox.markProcessed)) {
+        markProcessedCalls += 1;
+        return { processed: true };
       }
       return { cleared: true, recorded: true, processed: true, marked: true };
     }),
@@ -152,18 +179,24 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
     machineId: MACHINE_ID,
     convexUrl: 'http://test:3210',
     backend: backend as never,
-    configurationService: { get: () => CONFIG } as never,
+    configurationService: { get: () => CONFIG, state: () => configState } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
     snapshots,
   });
-  const slot = {
-    state: 'running',
-    pid: 4242,
-    harnessSessionId: 'harness-1',
-    nativeTurnPhase: 'idle',
-  };
+  const taskServiceForWorkManager = options.loadBarrier
+    ? {
+        ...taskService,
+        loadAssignedTaskForAction: async (
+          args: Parameters<typeof taskService.loadAssignedTaskForAction>[0]
+        ) => {
+          options.onLoadWait?.();
+          await options.loadBarrier;
+          return taskService.loadAssignedTaskForAction(args);
+        },
+      }
+    : taskService;
   const workManager = new AgentWorkManager({
-    configurationService: { get: () => CONFIG, state: () => 'ready' } as never,
+    configurationService: { get: () => CONFIG, state: () => configState } as never,
     agentMgr: {
       getSlot: () => slot,
       isStopRequested: () => false,
@@ -195,7 +228,7 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
     taskInboxState: taskService.taskInboxState,
     agentTaskState: createAgentTaskStateService(),
     lifecycleOutbox: { enqueue: async () => undefined },
-    taskService,
+    taskService: taskServiceForWorkManager,
     snapshots,
   });
   const gateway = createCliGatewayService({
@@ -205,8 +238,9 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
     convexUrl: CONVEX_URL,
     snapshots,
     taskService,
+    localHandoffWake: options.localHandoffWake,
     resolveSenderAgent: () => undefined,
-    log: () => undefined,
+    log: (line) => logs.push(line),
   });
 
   return {
@@ -215,7 +249,14 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
     workManager,
     gateway,
     snapshots,
+    logs,
     order,
+    setSlotPresent(present: boolean) {
+      slot = present ? runningSlot : undefined;
+    },
+    setConfigState(state: 'ready' | 'syncing') {
+      configState = state;
+    },
     stats: () => ({
       injectedPrompt,
       resumeCalls,
@@ -223,6 +264,7 @@ function createHarness(options: { includeTargetDelivery: boolean }) {
       getTaskDeliveryPromptCalls,
       claimCalls,
       receiptCalls,
+      markProcessedCalls,
       handoffCalls,
       handoffIncludeTargetDelivery,
       handoffConvexUrl,
@@ -292,6 +334,312 @@ describe('same-daemon handoff delivery fast path', () => {
       expect(harness.stats().injectedPrompt).toContain('CONVEX DELIVERY PROMPT task-target');
       expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
     } finally {
+      await harness.stop();
+    }
+  });
+  test('P2 end-to-end: local wake injects once and the later inbox event does not inject again', async () => {
+    const harness = createHarness({ includeTargetDelivery: true, localHandoffWake: true });
+    try {
+      const result = await harness.gateway.handoff({
+        sessionId: SESSION_ID,
+        chatroomId: CHATROOM_ID,
+        senderRole: SENDER_ROLE,
+        targetRole: TARGET_ROLE,
+        content: 'handoff content',
+      });
+      expect(result.success).toBe(true);
+
+      // The local wake completes in the background before the inbox subscription starts.
+      await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
+      expect(harness.logs).toContain(
+        '[CliGateway:local-wake delivered=task-target chatroom=room-fast-path role=builder task=task-target]'
+      );
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 1,
+        getAssignedTaskCalls: 0,
+        getTaskDeliveryPromptCalls: 0,
+        claimCalls: 1,
+        receiptCalls: 1,
+        markProcessedCalls: 0,
+      });
+      expect(harness.stats().injectedPrompt).toContain('STAGED DELIVERY PROMPT task-target');
+
+      // The later inbox event is acknowledged unchanged and does not inject again.
+      await harness.taskService.startTaskInbox();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 1,
+        getAssignedTaskCalls: 0,
+        getTaskDeliveryPromptCalls: 0,
+        claimCalls: 1,
+        receiptCalls: 1,
+        markProcessedCalls: 1,
+      });
+      expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
+      expect(harness.snapshots.stats()).toMatchObject({ size: 0 });
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  test('late inbox event after the delivered turn ends and clears agentTaskState still injects once', async () => {
+    const harness = createHarness({ includeTargetDelivery: true, localHandoffWake: true });
+    try {
+      const result = await harness.gateway.handoff({
+        sessionId: SESSION_ID,
+        chatroomId: CHATROOM_ID,
+        senderRole: SENDER_ROLE,
+        targetRole: TARGET_ROLE,
+        content: 'handoff content',
+      });
+      expect(result.success).toBe(true);
+      await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
+      expect(harness.stats()).toMatchObject({
+        claimCalls: 1,
+        receiptCalls: 1,
+        markProcessedCalls: 0,
+      });
+
+      // The delivered turn ends before the delayed inbox event is processed. The
+      // inbox task still reads pending, but the backend revision has moved past it.
+      harness.workManager.agentTaskState.clear({ chatroomId: CHATROOM_ID, role: TARGET_ROLE });
+      expect(
+        harness.taskService
+          .listTasksForRole(CHATROOM_ID, TARGET_ROLE)
+          .find((task) => task.taskId === TARGET_TASK_ID)?.status
+      ).toBe('pending');
+
+      await harness.taskService.startTaskInbox();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 1,
+        claimCalls: 1,
+        receiptCalls: 1,
+        markProcessedCalls: 1,
+      });
+      expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  test('P2 off: no local wake occurs and the existing inbox path delivers unchanged', async () => {
+    const harness = createHarness({ includeTargetDelivery: true });
+    try {
+      const result = await harness.gateway.handoff({
+        sessionId: SESSION_ID,
+        chatroomId: CHATROOM_ID,
+        senderRole: SENDER_ROLE,
+        targetRole: TARGET_ROLE,
+        content: 'handoff content',
+      });
+      expect(result.success).toBe(true);
+
+      expect(harness.logs.some((line) => line.includes('local-wake'))).toBe(false);
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 0,
+        claimCalls: 0,
+        receiptCalls: 0,
+        markProcessedCalls: 0,
+      });
+      expect(harness.snapshots.stats()).toMatchObject({ size: 1 });
+
+      await harness.taskService.startTaskInbox();
+      await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
+
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 1,
+        getAssignedTaskCalls: 0,
+        getTaskDeliveryPromptCalls: 0,
+        claimCalls: 1,
+        receiptCalls: 1,
+        markProcessedCalls: 1,
+      });
+      expect(harness.stats().injectedPrompt).toContain('STAGED DELIVERY PROMPT task-target');
+      expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
+      expect(harness.snapshots.stats()).toMatchObject({ size: 0 });
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  test('local wake with no running agent delivers nothing early and leaves the inbox fallback intact', async () => {
+    const harness = createHarness({
+      includeTargetDelivery: true,
+      localHandoffWake: true,
+      initialSlot: 'absent',
+    });
+    try {
+      await harness.gateway.handoff({
+        sessionId: SESSION_ID,
+        chatroomId: CHATROOM_ID,
+        senderRole: SENDER_ROLE,
+        targetRole: TARGET_ROLE,
+        content: 'handoff content',
+      });
+      await vi.waitFor(() =>
+        expect(harness.logs).toContain(
+          '[CliGateway:local-wake skipped=role_not_active chatroom=room-fast-path role=builder task=task-target]'
+        )
+      );
+
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 0,
+        claimCalls: 0,
+        receiptCalls: 0,
+        markProcessedCalls: 0,
+      });
+      expect(harness.snapshots.stats()).toMatchObject({ size: 1 });
+      expect(
+        harness.taskService
+          .listTasksForRole(CHATROOM_ID, TARGET_ROLE)
+          .find((task) => task.taskId === TARGET_TASK_ID)?.status
+      ).toBe('pending');
+
+      harness.setSlotPresent(true);
+      await harness.taskService.startTaskInbox();
+      await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
+
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 1,
+        getAssignedTaskCalls: 0,
+        getTaskDeliveryPromptCalls: 0,
+        claimCalls: 1,
+        receiptCalls: 1,
+        markProcessedCalls: 1,
+      });
+      expect(harness.stats().injectedPrompt).toContain('STAGED DELIVERY PROMPT task-target');
+      expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  test('local wake with configuration still syncing delivers nothing early and the inbox fallback delivers once', async () => {
+    const harness = createHarness({
+      includeTargetDelivery: true,
+      localHandoffWake: true,
+      initialConfigState: 'syncing',
+    });
+    try {
+      await harness.gateway.handoff({
+        sessionId: SESSION_ID,
+        chatroomId: CHATROOM_ID,
+        senderRole: SENDER_ROLE,
+        targetRole: TARGET_ROLE,
+        content: 'handoff content',
+      });
+      await vi.waitFor(() =>
+        expect(harness.logs).toContain(
+          '[CliGateway:local-wake skipped=not_delivered chatroom=room-fast-path role=builder task=task-target]'
+        )
+      );
+
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 0,
+        claimCalls: 0,
+        receiptCalls: 0,
+        markProcessedCalls: 0,
+      });
+      expect(harness.snapshots.stats()).toMatchObject({ size: 1 });
+
+      harness.setConfigState('ready');
+      await harness.taskService.startTaskInbox();
+      await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
+
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 1,
+        getAssignedTaskCalls: 0,
+        getTaskDeliveryPromptCalls: 0,
+        claimCalls: 1,
+        receiptCalls: 1,
+        markProcessedCalls: 1,
+      });
+      expect(harness.stats().injectedPrompt).toContain('STAGED DELIVERY PROMPT task-target');
+      expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  test('inbox wake then late local wake injects the task exactly once', async () => {
+    const harness = createHarness({ includeTargetDelivery: true });
+    try {
+      await harness.gateway.handoff({
+        sessionId: SESSION_ID,
+        chatroomId: CHATROOM_ID,
+        senderRole: SENDER_ROLE,
+        targetRole: TARGET_ROLE,
+        content: 'handoff content',
+      });
+      const stagedTask = harness.taskService
+        .listTasksForRole(CHATROOM_ID, TARGET_ROLE)
+        .find((task) => task.taskId === TARGET_TASK_ID);
+      expect(stagedTask).toBeDefined();
+
+      await harness.taskService.startTaskInbox();
+      await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
+
+      await harness.taskService.notifyHandoffCommitted({ task: stagedTask! });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 1,
+        claimCalls: 1,
+        receiptCalls: 1,
+        markProcessedCalls: 1,
+      });
+      expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  test('concurrent local and inbox wakes inject the task exactly once', async () => {
+    let releaseLoads!: () => void;
+    const loadBarrier = new Promise<void>((resolve) => {
+      releaseLoads = resolve;
+    });
+    let waitingLoads = 0;
+    const harness = createHarness({
+      includeTargetDelivery: true,
+      loadBarrier,
+      onLoadWait: () => {
+        waitingLoads += 1;
+      },
+    });
+    try {
+      await harness.gateway.handoff({
+        sessionId: SESSION_ID,
+        chatroomId: CHATROOM_ID,
+        senderRole: SENDER_ROLE,
+        targetRole: TARGET_ROLE,
+        content: 'handoff content',
+      });
+      const stagedTask = harness.taskService
+        .listTasksForRole(CHATROOM_ID, TARGET_ROLE)
+        .find((task) => task.taskId === TARGET_TASK_ID);
+      expect(stagedTask).toBeDefined();
+
+      const localWake = harness.taskService.notifyHandoffCommitted({ task: stagedTask! });
+      const inboxWake = harness.taskService.startTaskInbox();
+      await vi.waitFor(() => expect(waitingLoads).toBe(2));
+      releaseLoads();
+      await Promise.all([localWake, inboxWake]);
+      await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(harness.stats()).toMatchObject({
+        resumeCalls: 1,
+        claimCalls: 1,
+        receiptCalls: 1,
+        markProcessedCalls: 1,
+      });
+      expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
+      expect(harness.snapshots.stats()).toMatchObject({ size: 0 });
+    } finally {
+      releaseLoads();
       await harness.stop();
     }
   });

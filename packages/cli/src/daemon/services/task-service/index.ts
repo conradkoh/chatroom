@@ -21,6 +21,8 @@ export {
 } from './domain/usecase/native-task-injector-logic.js';
 export {
   createTaskService,
+  type HandoffWakeOutcome,
+  type HandoffWakeSkipReason,
   type TaskService,
   type TaskServiceCompositionDependencies,
   type TaskServiceDeliveryConfirmation,

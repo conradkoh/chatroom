@@ -3062,3 +3062,181 @@ describe('AgentWorkManager', () => {
     });
   });
 });
+
+describe('handoff-committed local wake', () => {
+  test('reconciles the target role with source handoff after authoritative hydration', async () => {
+    const task = pendingTask('task-handoff');
+    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const service = createService({
+      initialTasks: [task],
+      getSlot: runningSlot,
+      loadAssignedTaskForAction,
+    });
+    const requestReconcile = vi
+      .spyOn(service, 'requestReconcile')
+      .mockResolvedValue(['task-handoff']);
+
+    const confirmation = await service.handleTaskServiceNotification({
+      kind: 'handoff-committed',
+      task,
+    });
+
+    expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-handoff',
+      expectedRevision: { status: 'pending', updatedAt: 1 },
+    });
+    expect(requestReconcile).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      source: 'handoff',
+    });
+    expect(confirmation).toEqual({ deliveredTaskIds: ['task-handoff'] });
+    service.dispose();
+  });
+
+  test('does nothing early when the target role has no running agent and leaves the task pending', async () => {
+    const task = pendingTask('task-no-agent');
+    const inbox = new TaskInboxState();
+    inbox.upsert([task]);
+    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const service = createService({
+      taskInboxState: inbox,
+      getSlot: () => undefined,
+      loadAssignedTaskForAction,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile');
+
+    const confirmation = await service.handleTaskServiceNotification({
+      kind: 'handoff-committed',
+      task,
+    });
+
+    expect(confirmation).toEqual({ skipReason: 'role_not_active' });
+    expect(loadAssignedTaskForAction).not.toHaveBeenCalled();
+    expect(requestReconcile).not.toHaveBeenCalled();
+    expect(inbox.getForRole('room-1', 'builder', 'task-no-agent')?.status).toBe('pending');
+    expect(service.agentTaskState.get({ chatroomId: 'room-1', role: 'builder' })).toBeUndefined();
+    service.dispose();
+  });
+
+  test('does nothing when the local inbox does not hold the handoff task yet', async () => {
+    const task = pendingTask('task-not-staged');
+    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const service = createService({
+      initialTasks: [],
+      getSlot: runningSlot,
+      loadAssignedTaskForAction,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile');
+
+    const confirmation = await service.handleTaskServiceNotification({
+      kind: 'handoff-committed',
+      task,
+    });
+
+    expect(confirmation).toEqual({ skipReason: 'task_not_in_inbox' });
+    expect(loadAssignedTaskForAction).not.toHaveBeenCalled();
+    expect(requestReconcile).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
+  test('skips a task the role already is delivering', async () => {
+    const task = pendingTask('task-active');
+    const service = createService({
+      initialTasks: [task],
+      getSlot: runningSlot,
+    });
+    service.recordTaskDelivered({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-active',
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile');
+
+    const confirmation = await service.handleTaskServiceNotification({
+      kind: 'handoff-committed',
+      task,
+    });
+
+    expect(confirmation).toEqual({ skipReason: 'already_delivering' });
+    expect(requestReconcile).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
+  test('skips a notification whose task status is no longer pending or acknowledged', async () => {
+    const task = pendingTask('task-completed');
+    const service = createService({
+      initialTasks: [task],
+      getSlot: runningSlot,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile');
+
+    const confirmation = await service.handleTaskServiceNotification({
+      kind: 'handoff-committed',
+      task: { ...task, status: 'completed' as never },
+    });
+
+    expect(confirmation).toEqual({ skipReason: 'task_not_deliverable' });
+    expect(requestReconcile).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
+  test('reports not_delivered when reconciliation delivers no task', async () => {
+    const task = pendingTask('task-not-delivered');
+    const service = createService({
+      initialTasks: [task],
+      getSlot: runningSlot,
+      loadAssignedTaskForAction: async () => task,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+
+    const confirmation = await service.handleTaskServiceNotification({
+      kind: 'handoff-committed',
+      task,
+    });
+
+    expect(requestReconcile).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      source: 'handoff',
+    });
+    expect(confirmation).toEqual({ deliveredTaskIds: [], skipReason: 'not_delivered' });
+    service.dispose();
+  });
+
+  test('forgets a stale task when the authoritative task is missing', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const task = pendingTask('task-stale-handoff');
+      const forgetStaleTask = vi.fn();
+      const service = createService({
+        initialTasks: [task],
+        getSlot: runningSlot,
+        loadAssignedTaskForAction: async () => null,
+        forgetStaleTask,
+      });
+      const requestReconcile = vi.spyOn(service, 'requestReconcile');
+
+      const confirmation = await service.handleTaskServiceNotification({
+        kind: 'handoff-committed',
+        task,
+      });
+
+      expect(confirmation).toEqual({ skipReason: 'authoritative_task_missing' });
+      expect(forgetStaleTask).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-stale-handoff',
+      });
+      expect(requestReconcile).not.toHaveBeenCalled();
+      expect(consoleWarn).toHaveBeenCalledWith(
+        '[NativeDelivery:stale-task] chatroom=room-1 role=builder task=task-stale-handoff reason=handoff_authoritative_task_missing'
+      );
+      service.dispose();
+    } finally {
+      consoleWarn.mockRestore();
+    }
+  });
+});

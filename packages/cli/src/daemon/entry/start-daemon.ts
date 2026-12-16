@@ -9,6 +9,7 @@ import { createFleetOwnership } from './fleet-ownership.js';
 import type { FleetOwnershipOptions } from './fleet-ownership.js';
 import { initDaemon } from './init-daemon.js';
 import { resolvePersistenceDbPath } from './persistence-path.js';
+import { resolveLocalHandoffWake } from './resolve-local-handoff-wake.js';
 import { resolveLocalWebPort } from './resolve-local-web-port.js';
 import { startAllSubscribers } from './subscriber-registry.js';
 import { api, type Id } from '../../api.js';
@@ -94,6 +95,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     });
 
     const localWebPort = resolveLocalWebPort();
+    const localHandoffWake = resolveLocalHandoffWake();
     // Snapshot = the harness/model of the agent running in this role's slot. An ambiguous
     // lookup (the role has slots in several working directories and no workingDir is passed)
     // returns undefined, so that handoff carries no snapshot. See
@@ -105,6 +107,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       convexUrl: init.convexUrl,
       snapshots: init.snapshots,
       taskService: init.taskService,
+      localHandoffWake,
       resolveSenderAgent: (chatroomId, role) =>
         snapshotSenderAgent(init.agentProcessManager.getSlot(chatroomId, role)),
     });

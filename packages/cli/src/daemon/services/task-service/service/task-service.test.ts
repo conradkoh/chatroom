@@ -1842,3 +1842,93 @@ describe('TaskService delivery snapshot eviction', () => {
     service.stopTaskInbox();
   });
 });
+
+describe('TaskService.notifyHandoffCommitted', () => {
+  test('emits a handoff-committed notification with the staged task and no backend calls', async () => {
+    const query = vi.fn(async () => []);
+    const mutation = vi.fn(async () => undefined);
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      backend: { mutation, query } as never,
+    });
+    const notifications: unknown[] = [];
+    service.subscribe((notification) => {
+      notifications.push(notification);
+      if (notification.kind === 'handoff-committed') {
+        return { deliveredTaskIds: [notification.task.taskId] };
+      }
+    });
+    const task = activeTask({ taskId: 'task-handoff', status: 'pending' });
+
+    const outcome = await service.notifyHandoffCommitted({ task });
+
+    expect(notifications).toEqual([{ kind: 'handoff-committed', task }]);
+    expect(outcome).toEqual({ status: 'delivered', deliveredTaskIds: ['task-handoff'] });
+    expect(mutation).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+    service.stopTaskInbox();
+  });
+
+  test('returns the listener skip reason when the local wake does not deliver', async () => {
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      backend: { mutation: vi.fn(), query: vi.fn(async () => []) } as never,
+    });
+    service.subscribe(() => ({ skipReason: 'role_not_active' }));
+
+    const outcome = await service.notifyHandoffCommitted({
+      task: activeTask({ taskId: 'task-skipped', status: 'pending' }),
+    });
+
+    expect(outcome).toEqual({ status: 'skipped', reason: 'role_not_active' });
+    service.stopTaskInbox();
+  });
+
+  test('returns skipped when a listener resolves without delivering the task', async () => {
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      backend: { mutation: vi.fn(), query: vi.fn(async () => []) } as never,
+    });
+    service.subscribe(() => ({ deliveredTaskIds: ['other-task'] }));
+
+    const outcome = await service.notifyHandoffCommitted({
+      task: activeTask({ taskId: 'task-not-delivered', status: 'pending' }),
+    });
+
+    expect(outcome).toEqual({ status: 'skipped', reason: 'not_delivered' });
+    service.stopTaskInbox();
+  });
+
+  test('does not notify listeners after stopTaskInbox', async () => {
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      backend: { mutation: vi.fn(), query: vi.fn(async () => []) } as never,
+    });
+    const listener = vi.fn();
+    service.subscribe(listener);
+    service.stopTaskInbox();
+
+    const outcome = await service.notifyHandoffCommitted({
+      task: activeTask({ taskId: 'task-after-stop', status: 'pending' }),
+    });
+
+    expect(listener).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ status: 'skipped', reason: 'inbox_stopped' });
+  });
+});

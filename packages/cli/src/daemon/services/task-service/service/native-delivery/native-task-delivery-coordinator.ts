@@ -61,7 +61,8 @@ export type DeliveryPass =
   | 'agent-started'
   | 'agent-session-lost'
   | 'turn-ended'
-  | 'restart-completed';
+  | 'restart-completed'
+  | 'handoff';
 
 // fallow-ignore-next-line unused-export
 export class NativeTaskDeliveryCoordinator {

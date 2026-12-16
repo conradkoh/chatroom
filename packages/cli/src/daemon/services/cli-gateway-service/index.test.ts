@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { createCliGatewayService, snapshotSenderAgent } from './index.js';
 import type { AssignedTask, AssignedTaskWithContent } from '../../domain/entities/assigned-task.js';
+import type { HandoffWakeOutcome } from '../task-service/index.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 
 type ResolveSenderAgent = Parameters<typeof createCliGatewayService>[0]['resolveSenderAgent'];
@@ -33,6 +34,8 @@ function createService(
   overrides: {
     resolveSenderAgent?: ResolveSenderAgent;
     snapshots?: ReturnType<typeof createInMemoryTaskDeliverySnapshotStore>;
+    localHandoffWake?: boolean;
+    notifyHandoffCommitted?: (args: { task: AssignedTask }) => Promise<HandoffWakeOutcome>;
   } = {}
 ) {
   const listTasksForRole = vi.fn((): readonly AssignedTask[] => [inProgressTask]);
@@ -47,6 +50,15 @@ function createService(
   const recordHandoffOutcome = vi.fn(async () => {
     events.push('task-service');
   });
+  const notifyHandoffCommitted = vi.fn(
+    async (_args: { task: AssignedTask }): Promise<HandoffWakeOutcome> => {
+      events.push('local-wake');
+      if (overrides.notifyHandoffCommitted) {
+        return overrides.notifyHandoffCommitted(_args);
+      }
+      return { status: 'delivered', deliveredTaskIds: [_args.task.taskId] };
+    }
+  );
   const logs: string[] = [];
   const snapshots = overrides.snapshots ?? createInMemoryTaskDeliverySnapshotStore();
   const service = createCliGatewayService({
@@ -55,7 +67,15 @@ function createService(
     machineId: 'machine-1',
     convexUrl: 'http://dev.test:3210',
     snapshots,
-    taskService: { loadAssignedTaskForAction, recordHandoffOutcome, listTasksForRole },
+    ...(overrides.localHandoffWake !== undefined
+      ? { localHandoffWake: overrides.localHandoffWake }
+      : {}),
+    taskService: {
+      loadAssignedTaskForAction,
+      recordHandoffOutcome,
+      listTasksForRole,
+      notifyHandoffCommitted,
+    },
     resolveSenderAgent: overrides.resolveSenderAgent ?? (() => undefined),
     log: (line) => logs.push(line),
   });
@@ -64,6 +84,7 @@ function createService(
     mutation,
     loadAssignedTaskForAction,
     recordHandoffOutcome,
+    notifyHandoffCommitted,
     listTasksForRole,
     logs,
     snapshots,
@@ -740,6 +761,194 @@ describe('target delivery snapshot staging', () => {
       role: 'builder',
       taskId: 'task-other',
     });
+  });
+
+  test('does not send the local wake when the flag is off', async () => {
+    const events: string[] = [];
+    const { service, notifyHandoffCommitted } = createService(
+      { success: true, newTaskId: 'task-next', targetDelivery: targetDelivery() },
+      events
+    );
+
+    await expect(service.handoff(args)).resolves.toMatchObject({ success: true });
+
+    expect(events).toEqual(['backend', 'task-service']);
+    expect(notifyHandoffCommitted).not.toHaveBeenCalled();
+  });
+
+  test('notifies the target role after recording a staged handoff when the flag is on', async () => {
+    const events: string[] = [];
+    const { service, notifyHandoffCommitted, logs } = createService(
+      { success: true, newTaskId: 'task-next', targetDelivery: targetDelivery() },
+      events,
+      { localHandoffWake: true }
+    );
+
+    await expect(service.handoff(args)).resolves.toMatchObject({ success: true });
+
+    expect(events).toEqual(['backend', 'task-service', 'local-wake']);
+    expect(notifyHandoffCommitted).toHaveBeenCalledWith({
+      task: expect.objectContaining({
+        taskId: 'task-next',
+        chatroomId: 'room-1',
+        agentConfig: { role: 'builder', machineId: 'machine-1' },
+      }),
+    });
+    await vi.waitFor(() =>
+      expect(logs).toContain(
+        '[CliGateway:local-wake delivered=task-next chatroom=room-1 role=builder task=task-next]'
+      )
+    );
+  });
+
+  test('logs a skipped local wake outcome without claiming delivery', async () => {
+    const events: string[] = [];
+    const { service, logs } = createService(
+      { success: true, newTaskId: 'task-next', targetDelivery: targetDelivery() },
+      events,
+      {
+        localHandoffWake: true,
+        notifyHandoffCommitted: async () => ({ status: 'skipped', reason: 'role_not_active' }),
+      }
+    );
+
+    await expect(service.handoff(args)).resolves.toMatchObject({ success: true });
+
+    await vi.waitFor(() =>
+      expect(logs).toContain(
+        '[CliGateway:local-wake skipped=role_not_active chatroom=room-1 role=builder task=task-next]'
+      )
+    );
+  });
+
+  test('resolves the handoff without waiting for a slow local wake listener', async () => {
+    const events: string[] = [];
+    let releaseWake!: () => void;
+    const { service, logs } = createService(
+      { success: true, newTaskId: 'task-next', targetDelivery: targetDelivery() },
+      events,
+      {
+        localHandoffWake: true,
+        notifyHandoffCommitted: () =>
+          new Promise<HandoffWakeOutcome>((resolve) => {
+            releaseWake = () => resolve({ status: 'delivered', deliveredTaskIds: ['task-next'] });
+          }),
+      }
+    );
+
+    await expect(service.handoff(args)).resolves.toMatchObject({ success: true });
+
+    expect(events).toEqual(['backend', 'task-service', 'local-wake']);
+    expect(logs.some((line) => line.includes('local-wake delivered='))).toBe(false);
+    releaseWake();
+    await vi.waitFor(() =>
+      expect(logs).toContain(
+        '[CliGateway:local-wake delivered=task-next chatroom=room-1 role=builder task=task-next]'
+      )
+    );
+  });
+
+  test('does not send the local wake without a staged snapshot', async () => {
+    const events: string[] = [];
+    const { service, notifyHandoffCommitted } = createService(
+      { success: true, newTaskId: 'task-next' },
+      events,
+      { localHandoffWake: true }
+    );
+
+    await service.handoff(args);
+
+    expect(events).toEqual(['backend', 'load', 'task-service']);
+    expect(notifyHandoffCommitted).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [
+      'foreign machine',
+      { task: targetDeliveryTask({ agentConfig: { role: 'builder', machineId: 'machine-2' } }) },
+    ],
+    ['terminal status', { task: targetDeliveryTask({ status: 'completed' }) }],
+  ])('does not send the local wake for an invalid payload: %s', async (_label, override) => {
+    const events: string[] = [];
+    const { service, notifyHandoffCommitted } = createService(
+      {
+        success: true,
+        newTaskId: 'task-next',
+        targetDelivery: { ...targetDelivery(), ...override },
+      },
+      events,
+      { localHandoffWake: true }
+    );
+
+    await service.handoff(args);
+
+    expect(events).toEqual(['backend', 'load', 'task-service']);
+    expect(notifyHandoffCommitted).not.toHaveBeenCalled();
+  });
+
+  test('keeps the handoff successful when the local wake listener fails', async () => {
+    const events: string[] = [];
+    const { service, recordHandoffOutcome, logs } = createService(
+      { success: true, newTaskId: 'task-next', targetDelivery: targetDelivery() },
+      events,
+      {
+        localHandoffWake: true,
+        notifyHandoffCommitted: async () => {
+          throw new Error('listener failed');
+        },
+      }
+    );
+
+    await expect(service.handoff(args)).resolves.toMatchObject({ success: true });
+
+    expect(events).toEqual(['backend', 'task-service', 'local-wake']);
+    expect(recordHandoffOutcome).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(logs).toContain(
+        '[CliGateway:local-wake failure chatroom=room-1 role=builder error=listener failed]'
+      )
+    );
+  });
+
+  test('does not send the local wake when recording the handoff outcome fails', async () => {
+    const logs: string[] = [];
+    const notifyHandoffCommitted = vi.fn(async (): Promise<HandoffWakeOutcome> => ({
+      status: 'delivered',
+      deliveredTaskIds: ['task-next'],
+    }));
+    const recordHandoffOutcome = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('sqlite unavailable'))
+      .mockResolvedValueOnce(undefined);
+    const service = createCliGatewayService({
+      backend: {
+        mutation: vi.fn(async () => ({
+          success: true,
+          newTaskId: 'task-next',
+          targetDelivery: targetDelivery(),
+        })),
+      } as never,
+      port: 18765,
+      machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
+      localHandoffWake: true,
+      taskService: {
+        loadAssignedTaskForAction: vi.fn(),
+        recordHandoffOutcome,
+        notifyHandoffCommitted,
+      },
+      resolveSenderAgent: () => undefined,
+      log: (line) => logs.push(line),
+    });
+
+    await expect(service.handoff(args)).resolves.toMatchObject({ success: true });
+
+    expect(notifyHandoffCommitted).not.toHaveBeenCalled();
+    expect(recordHandoffOutcome).toHaveBeenCalledTimes(2);
+    expect(logs).toContain(
+      '[CliGateway:post-commit sync failure chatroom=room-1 error=sqlite unavailable]'
+    );
   });
 
   test('retries without includeTargetDelivery when an older backend rejects the flag', async () => {

@@ -101,6 +101,7 @@ Configure CLI behavior with these environment variables:
 | `CHATROOM_ENABLE_CLIENT_LOGGING` | Enable Convex client logs (backend console.log) in CLI output                                                                    | `false`                               |
 | `CHATROOM_TEMPLATE_SOURCE`       | Template source for the five template commands, `chatroom init`, and `chatroom get-next-task`. Set `bundled` to force local text | `backend`                             |
 | `CHATROOM_ANTIGRAVITY_PYTHON`    | Absolute path to the Python 3.10+ interpreter that runs the Antigravity SDK sidecar                                              | `python3`                             |
+| `CHATROOM_LOCAL_HANDOFF_WAKE`    | Enable the in-process target wake after a committed same-machine handoff. Set `1` or `true` to enable                            | `false`                               |
 
 ### Examples
 
@@ -121,6 +122,17 @@ CHATROOM_ENABLE_CLIENT_LOGGING=true chatroom get-next-task <id> --role=<role>
 ```bash
 CHATROOM_CONVEX_URL=http://127.0.0.1:3210 CHATROOM_ENABLE_CLIENT_LOGGING=true chatroom get-next-task <id> --role=<role>
 ```
+
+### Dogfood: same-machine local handoff wake
+
+The in-process target wake is off by default. The Convex inbox wake and acknowledgement stay active in both modes. To try the local wake, set `CHATROOM_LOCAL_HANDOFF_WAKE=1` in the environment that starts the daemon and restart the daemon:
+
+```bash
+chatroom machine daemon stop
+CHATROOM_LOCAL_HANDOFF_WAKE=1 chatroom machine daemon start
+```
+
+`messages.handoff` remains the authoritative commit. The local wake only attempts target delivery after a committed handoff with a staged target delivery snapshot. The wake runs in the background, so the sender's handoff response does not wait for target delivery. To check the local wake outcome, look in the daemon log for `local-wake delivered=<taskId>` or `local-wake skipped=<reason>`. A skipped wake leaves the Convex inbox wake to deliver the task. Unset the variable and restart the daemon to disable it.
 
 ---
 
