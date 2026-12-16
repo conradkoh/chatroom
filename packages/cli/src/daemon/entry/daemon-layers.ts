@@ -70,6 +70,7 @@ export function daemonSessionToLayers(init: DaemonSessionInit) {
       lastPushedHarnessFingerprint: init.lastPushedHarnessFingerprint,
       logEvent: init.logEvent,
       taskService: init.taskService,
+      snapshots: init.snapshots,
       agentConfigRegistry: init.agentConfigRegistry,
       workspaceService: init.workspaceService,
       lifecycleOutbox: {

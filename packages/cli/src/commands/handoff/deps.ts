@@ -1,5 +1,7 @@
 /** Handoff Deps — dependency interfaces for the handoff command. */
 
+import type { HandoffTargetDelivery } from '@workspace/backend/src/domain/usecase/message/handoff-target-delivery.js';
+
 import type { BackendOps, SessionOps } from '../../infrastructure/deps/index.js';
 
 export type HandoffResult = {
@@ -20,6 +22,8 @@ export type HandoffResult = {
    * delivered to the user.
    */
   attachmentsDiscarded?: boolean | undefined;
+  /** Additive delivery snapshot returned when the caller requests it. */
+  targetDelivery?: HandoffTargetDelivery | undefined;
 };
 
 export interface HandoffGatewayOps {

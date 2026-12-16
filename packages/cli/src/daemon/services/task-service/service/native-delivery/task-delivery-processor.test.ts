@@ -3,6 +3,8 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { NativeTaskDeliveryCoordinator } from './native-task-delivery-coordinator.js';
 import { processTasksUpdate } from './task-delivery-processor.js';
+import { createStagedTaskDeliveryReader } from '../../infrastructure/adapters/staged-task-delivery-reader.js';
+import { createInMemoryTaskDeliverySnapshotStore } from '../../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 
 const CHATROOM_ID = 'room_processor_facade';
 const ROLE = 'builder';
@@ -97,6 +99,7 @@ describe('task-delivery-processor exact-task hydration', () => {
         chatroomId: CHATROOM_ID,
         role: ROLE,
         taskId: TASK_ID,
+        expectedRevision: { status: 'pending', updatedAt: 1_700_000_000_000 },
       });
       expect(onTaskDeliveryStarted).toHaveBeenCalledWith({
         chatroomId: CHATROOM_ID,
@@ -420,5 +423,277 @@ describe('task-delivery-processor exact-task hydration', () => {
     } finally {
       reconcileSpy.mockRestore();
     }
+  });
+});
+
+describe('task-delivery-processor staged target delivery', () => {
+  const MACHINE_ID = 'machine_processor';
+
+  function stagedFullTask(overrides: Record<string, unknown> = {}) {
+    return {
+      ...(snapshotRow() as unknown as Record<string, unknown>),
+      taskContent: 'STAGED CONTENT',
+      ...overrides,
+    } as never;
+  }
+
+  async function runDelivery(options: {
+    loadAssignedTaskForAction: (args: {
+      chatroomId: string;
+      role: string;
+      taskId: string;
+      expectedRevision?: { status: string; updatedAt: number };
+    }) => Promise<never | null>;
+    deliverNativeTask: ReturnType<typeof vi.fn>;
+    row?: unknown;
+    forgetStaleTask?: ReturnType<typeof vi.fn>;
+    acquireNativeDeliverySlot?: ReturnType<typeof vi.fn>;
+  }) {
+    const row = (options.row ?? snapshotRow()) as never;
+    const onTaskDeliveryStarted = vi.fn();
+    const onTaskDeliveryFailed = vi.fn();
+    const forgetStaleTask = options.forgetStaleTask ?? vi.fn();
+    const acquireNativeDeliverySlot =
+      options.acquireNativeDeliverySlot ?? vi.fn(async () => ({ harnessSessionId: 'harness-1' }));
+    let capturedDeliver: ((task: never, agentConfig: never) => Promise<unknown>) | undefined;
+    const reconcileSpy = vi
+      .spyOn(NativeTaskDeliveryCoordinator.prototype, 'reconcileRoleTasks')
+      .mockImplementation(async (params) => {
+        capturedDeliver = params.executors.deliverTask as never;
+        return [];
+      });
+    try {
+      await processTasksUpdate(
+        {
+          deliverNativeTask: options.deliverNativeTask,
+          loadAssignedTaskForAction: options.loadAssignedTaskForAction,
+          forgetStaleTask,
+          isNativeHarness: () => true,
+          explainNativeDeliveryBlock: () => null,
+          releaseTaskAfterTurnFailure: async () => ({
+            released: false,
+            status: 'pending',
+            updatedAt: 0,
+          }),
+        } as never,
+        { get: () => config } as never,
+        'bootstrap',
+        () => false,
+        {
+          tasks: [row],
+          agentConfigOverride: config,
+          onTaskDeliveryStarted,
+          onTaskDeliveryFailed,
+        },
+        acquireNativeDeliverySlot as never
+      );
+      return {
+        result: await capturedDeliver?.(row, config as never),
+        forgetStaleTask,
+        acquireNativeDeliverySlot,
+      };
+    } finally {
+      reconcileSpy.mockRestore();
+    }
+  }
+
+  test('cache hit hydrates both loads from the staged snapshot without a Convex task read', async () => {
+    const now = Date.now();
+    const store = createInMemoryTaskDeliverySnapshotStore({ now: () => now });
+    store.put({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      taskId: TASK_ID,
+      snapshot: {
+        task: stagedFullTask(),
+        prompt: { fullCliOutput: 'STAGED PROMPT' },
+        stagedAt: now,
+      },
+    });
+    const loadAssignedTaskForAction = vi.fn(async () => null);
+    const reader = createStagedTaskDeliveryReader({
+      gateway: {
+        loadAssignedTaskForAction,
+        loadDeliveryPrompt: vi.fn(),
+      },
+      snapshots: store,
+      sessionId: 'session_1',
+      machineId: MACHINE_ID,
+    });
+    const deliverNativeTask = vi.fn(async (_task, _session, onDelivered) => {
+      onDelivered?.({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        taskId: TASK_ID,
+        harnessSessionId: 'harness-1',
+      });
+    });
+
+    const { result } = await runDelivery({
+      loadAssignedTaskForAction: (args) => reader.loadAssignedTaskForAction(args) as never,
+      deliverNativeTask,
+    });
+
+    expect(result).toMatchObject({ kind: 'delivered' });
+    expect(loadAssignedTaskForAction).not.toHaveBeenCalled();
+    expect(deliverNativeTask).toHaveBeenCalledWith(
+      expect.objectContaining({ taskId: TASK_ID, taskContent: 'STAGED CONTENT' }),
+      'harness-1',
+      expect.any(Function),
+      expect.any(Function),
+      config
+    );
+    expect(store.stats()).toMatchObject({ hits: 2, misses: 0 });
+  });
+
+  test('cache miss keeps the existing two-read call sequence', async () => {
+    const store = createInMemoryTaskDeliverySnapshotStore();
+    const full = fullTask();
+    const loadAssignedTaskForAction = vi.fn(async () => full);
+    const reader = createStagedTaskDeliveryReader({
+      gateway: {
+        loadAssignedTaskForAction,
+        loadDeliveryPrompt: vi.fn(),
+      },
+      snapshots: store,
+      sessionId: 'session_1',
+      machineId: MACHINE_ID,
+    });
+    const deliverNativeTask = vi.fn(async () => undefined);
+
+    const { result } = await runDelivery({
+      loadAssignedTaskForAction: (args) => reader.loadAssignedTaskForAction(args) as never,
+      deliverNativeTask,
+    });
+
+    expect(result).toEqual({ kind: 'failed', reason: 'injection_not_confirmed' });
+    expect(loadAssignedTaskForAction).toHaveBeenCalledTimes(2);
+    expect(loadAssignedTaskForAction.mock.calls).toEqual([
+      [
+        {
+          sessionId: 'session_1',
+          machineId: MACHINE_ID,
+          taskId: TASK_ID,
+          role: ROLE,
+        },
+      ],
+      [
+        {
+          sessionId: 'session_1',
+          machineId: MACHINE_ID,
+          taskId: TASK_ID,
+          role: ROLE,
+        },
+      ],
+    ]);
+    expect(deliverNativeTask).toHaveBeenCalledWith(
+      full,
+      'harness-1',
+      expect.any(Function),
+      expect.any(Function),
+      config
+    );
+    expect(store.stats()).toMatchObject({ hits: 0, misses: 2 });
+  });
+
+  test.each([
+    ['foreign machine', { agentConfig: { role: ROLE, machineId: 'machine-other' } }],
+    ['completed status', { status: 'completed' }],
+    ['wrong task', { taskId: 'task-other' }],
+  ])('ignores a stale or foreign staged snapshot: %s', async (_label, taskOverride) => {
+    const store = createInMemoryTaskDeliverySnapshotStore();
+    store.put({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      taskId: TASK_ID,
+      snapshot: {
+        task: stagedFullTask(taskOverride),
+        prompt: { fullCliOutput: 'STAGED PROMPT' },
+        stagedAt: Date.now(),
+      },
+    });
+    const fallbackTask = fullTask();
+    const loadAssignedTaskForAction = vi.fn(async () => fallbackTask);
+    const reader = createStagedTaskDeliveryReader({
+      gateway: {
+        loadAssignedTaskForAction,
+        loadDeliveryPrompt: vi.fn(),
+      },
+      snapshots: store,
+      sessionId: 'session_1',
+      machineId: MACHINE_ID,
+    });
+    const deliverNativeTask = vi.fn(async () => undefined);
+
+    await runDelivery({
+      loadAssignedTaskForAction: (args) => reader.loadAssignedTaskForAction(args) as never,
+      deliverNativeTask,
+    });
+
+    expect(loadAssignedTaskForAction).toHaveBeenCalledTimes(2);
+    expect(deliverNativeTask).toHaveBeenCalledWith(
+      fallbackTask,
+      'harness-1',
+      expect.any(Function),
+      expect.any(Function),
+      config
+    );
+    expect(store.stats().evictions).toBeGreaterThanOrEqual(1);
+  });
+
+  test('evicts a staged snapshot with a stale revision and does not acquire a slot when Convex has no task', async () => {
+    const now = Date.now();
+    const store = createInMemoryTaskDeliverySnapshotStore({ now: () => now });
+    const currentRow = snapshotRow() as unknown as Record<string, unknown>;
+    const staleRow = { ...currentRow, updatedAt: 1_700_000_000_100 } as never;
+    store.put({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      taskId: TASK_ID,
+      snapshot: {
+        task: stagedFullTask(),
+        prompt: { fullCliOutput: 'STAGED PROMPT' },
+        stagedAt: now,
+      },
+    });
+    const loadAssignedTaskForAction = vi.fn(async () => null);
+    const reader = createStagedTaskDeliveryReader({
+      gateway: {
+        loadAssignedTaskForAction,
+        loadDeliveryPrompt: vi.fn(),
+      },
+      snapshots: store,
+      sessionId: 'session_1',
+      machineId: MACHINE_ID,
+    });
+    const deliverNativeTask = vi.fn();
+    const forgetStaleTask = vi.fn();
+    const acquireNativeDeliverySlot = vi.fn(async () => ({ harnessSessionId: 'harness-1' }));
+
+    const { result } = await runDelivery({
+      loadAssignedTaskForAction: (args) => reader.loadAssignedTaskForAction(args) as never,
+      deliverNativeTask,
+      row: staleRow,
+      forgetStaleTask,
+      acquireNativeDeliverySlot,
+    });
+
+    expect(result).toEqual({ kind: 'task-unavailable', stale: true });
+    expect(loadAssignedTaskForAction).toHaveBeenCalledTimes(1);
+    expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
+      sessionId: 'session_1',
+      machineId: MACHINE_ID,
+      taskId: TASK_ID,
+      role: ROLE,
+    });
+    expect(forgetStaleTask).toHaveBeenCalledWith({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      taskId: TASK_ID,
+    });
+    expect(acquireNativeDeliverySlot).not.toHaveBeenCalled();
+    expect(deliverNativeTask).not.toHaveBeenCalled();
+    expect(store.stats()).toMatchObject({ evictions: 1, size: 0 });
+    expect(store.peek({ chatroomId: CHATROOM_ID, role: ROLE, taskId: TASK_ID })).toBeUndefined();
   });
 });

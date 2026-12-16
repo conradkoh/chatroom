@@ -90,7 +90,13 @@ export async function processTasksUpdate(
         role: task.agentConfig.role,
         taskId: task.taskId,
       };
-      const fullBeforeSlot = await taskService.loadAssignedTaskForAction(taskLookup);
+      // Pre-slot existence checks must reject a staged snapshot that does not
+      // match the authoritative inbox revision; a mismatch falls back to Convex.
+      const expectedRevision = { status: task.status, updatedAt: task.updatedAt };
+      const fullBeforeSlot = await taskService.loadAssignedTaskForAction({
+        ...taskLookup,
+        expectedRevision,
+      });
       if (!isCurrent()) return { kind: 'cancelled' as const };
       if (!fullBeforeSlot) {
         taskService.forgetStaleTask(taskLookup);
@@ -105,7 +111,10 @@ export async function processTasksUpdate(
       });
       if (!isCurrent()) return { kind: 'cancelled' as const };
       if (!slot) return { kind: 'agent-not-running' as const };
-      const full = await taskService.loadAssignedTaskForAction(taskLookup);
+      const full = await taskService.loadAssignedTaskForAction({
+        ...taskLookup,
+        expectedRevision,
+      });
       if (!isCurrent()) return { kind: 'cancelled' as const };
       if (!full) {
         taskService.forgetStaleTask(taskLookup);

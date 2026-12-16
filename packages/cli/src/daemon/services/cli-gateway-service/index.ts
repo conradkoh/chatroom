@@ -1,10 +1,11 @@
 import type { SenderAgentInput } from '@workspace/backend/src/domain/entities/sender-agent.js';
 
+import { validateTargetDelivery } from './handoff-target-delivery.js';
 import { api } from '../../../api.js';
 import type { HandoffGatewayOps, HandoffResult } from '../../../commands/handoff/deps.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
 import type { AssignedTask } from '../../domain/entities/assigned-task.js';
-import type { TaskService } from '../service-interfaces.js';
+import type { TaskDeliverySnapshotStore, TaskService } from '../service-interfaces.js';
 
 export type CliGatewayLog = { timestamp: number; message: string };
 
@@ -15,8 +16,12 @@ export type CliGatewayLog = { timestamp: number; message: string };
 export type SenderAgentSnapshot = SenderAgentInput;
 
 type HandoffArgs = Parameters<HandoffGatewayOps['handoff']>[0];
-/** What the gateway commits to the backend: the CLI args plus the daemon-owned snapshot. */
-type CommitHandoffArgs = HandoffArgs & { senderAgent?: SenderAgentSnapshot | undefined };
+/** What the gateway commits to the backend: the CLI args plus daemon-owned fields. */
+type CommitHandoffArgs = HandoffArgs & {
+  senderAgent?: SenderAgentSnapshot | undefined;
+  includeTargetDelivery?: boolean | undefined;
+  convexUrl?: string | undefined;
+};
 
 export interface CliGatewayService {
   handoff(args: HandoffArgs): Promise<HandoffResult>;
@@ -26,6 +31,10 @@ export interface CliGatewayService {
 export function createCliGatewayService(deps: {
   backend: BackendOps;
   port: number;
+  machineId: string;
+  /** Deployment this daemon reads; the staged prompt names the same backend. */
+  convexUrl: string;
+  snapshots: TaskDeliverySnapshotStore;
   taskService: Pick<TaskService, 'recordHandoffOutcome' | 'loadAssignedTaskForAction'> &
     Partial<Pick<TaskService, 'listTasksForRole'>>;
   /**
@@ -48,7 +57,12 @@ export function createCliGatewayService(deps: {
       const taskIdsBeforeCommit = getActiveTaskIdsForRole(deps, args);
       const result = await commitHandoffMutation(
         deps,
-        withDaemonSenderAgent(args, senderAgent),
+        {
+          ...withoutClientOwnedFields(args),
+          ...(senderAgent ? { senderAgent } : {}),
+          includeTargetDelivery: true,
+          convexUrl: deps.convexUrl,
+        },
         writeLog
       );
       writeLog(`backend result success=${result.success}`);
@@ -89,17 +103,25 @@ function captureSenderAgent(
 }
 
 /**
- * The daemon owns sender identity. Any `senderAgent` the client put in the socket
- * payload is dropped; only the daemon-resolved snapshot (if any) is committed.
+ * The daemon owns sender identity, the fast-path request and the deployment
+ * URL. Any `senderAgent`, `includeTargetDelivery`, `targetDelivery` or
+ * `convexUrl` the client put in the socket payload is dropped, so only
+ * daemon-resolved values reach the backend.
  */
-function withDaemonSenderAgent(
-  args: HandoffArgs,
-  senderAgent: SenderAgentSnapshot | undefined
-): CommitHandoffArgs {
-  const { senderAgent: _clientSupplied, ...trusted } = args as HandoffArgs & {
+function withoutClientOwnedFields(args: HandoffArgs): CommitHandoffArgs {
+  const {
+    senderAgent: _clientSupplied,
+    includeTargetDelivery: _clientFlag,
+    targetDelivery: _clientDelivery,
+    convexUrl: _clientConvexUrl,
+    ...trusted
+  } = args as HandoffArgs & {
     senderAgent?: unknown;
+    includeTargetDelivery?: unknown;
+    targetDelivery?: unknown;
+    convexUrl?: unknown;
   };
-  return senderAgent ? { ...trusted, senderAgent } : trusted;
+  return trusted;
 }
 
 /**
@@ -128,62 +150,77 @@ function errorMessage(error: unknown): string {
 
 /**
  * True when Convex rejected the call because the backend's `messages.handoff`
- * validator has no `senderAgent` field (a backend older than this CLI).
+ * validator has no named field (a backend older than this CLI).
  */
-function isUnknownSenderAgentArgError(error: unknown): boolean {
+function isUnknownHandoffArgError(error: unknown, field: string): boolean {
   const message = errorMessage(error);
   return (
-    message.includes('senderAgent') &&
+    message.includes(field) &&
     /extra field|not in the validator|ArgumentValidationError/.test(message)
   );
 }
 
-/** True when a failed handoff should be retried without the daemon-owned snapshot. */
-function shouldRetryWithoutSnapshot(args: CommitHandoffArgs, error: unknown): boolean {
-  return Boolean(args.senderAgent) && isUnknownSenderAgentArgError(error);
-}
-
 /**
- * Retries the handoff without the daemon-owned snapshot, logging and rethrowing on failure.
- * Convex validates arguments before the handler runs, so the rejected first call wrote
- * nothing and this retry cannot duplicate a handoff.
+ * Drops one field the backend validator does not know and logs the fallback.
+ * Convex validates arguments before the handler runs, so each rejected call
+ * wrote nothing and the retry cannot duplicate a handoff.
  */
-async function retryHandoffWithoutSnapshot(
-  deps: { backend: BackendOps },
+// fallow-ignore-next-line complexity
+function retryArgsAfterUnknownArg(
   args: CommitHandoffArgs,
-  firstError: unknown,
+  error: unknown,
   writeLog: (message: string) => void
-): Promise<HandoffResult> {
-  writeLog(
-    `sender-agent fallback chatroom=${args.chatroomId} role=${args.senderRole} error=${errorMessage(firstError)}`
-  );
-  const { senderAgent: _snapshot, ...withoutSnapshot } = args;
-  try {
-    return (await deps.backend.mutation(api.messages.handoff, withoutSnapshot)) as HandoffResult;
-  } catch (retryError) {
-    writeLog(`backend failure=${errorMessage(retryError)}`);
-    throw retryError;
+): CommitHandoffArgs | undefined {
+  if (args.senderAgent && isUnknownHandoffArgError(error, 'senderAgent')) {
+    writeLog(
+      `sender-agent fallback chatroom=${args.chatroomId} role=${args.senderRole} error=${errorMessage(error)}`
+    );
+    const { senderAgent: _snapshot, ...withoutSnapshot } = args;
+    return withoutSnapshot;
   }
+  if (
+    args.includeTargetDelivery === true &&
+    isUnknownHandoffArgError(error, 'includeTargetDelivery')
+  ) {
+    writeLog(
+      `target-delivery fallback chatroom=${args.chatroomId} role=${args.senderRole} error=${errorMessage(error)}`
+    );
+    const { includeTargetDelivery: _flag, ...withoutTargetDelivery } = args;
+    return withoutTargetDelivery;
+  }
+  if (args.convexUrl !== undefined && isUnknownHandoffArgError(error, 'convexUrl')) {
+    writeLog(
+      `convex-url fallback chatroom=${args.chatroomId} role=${args.senderRole} error=${errorMessage(error)}`
+    );
+    const { convexUrl: _url, ...withoutConvexUrl } = args;
+    return withoutConvexUrl;
+  }
+  return undefined;
 }
 
 /**
  * Runs the backend handoff mutation, logging and rethrowing on failure.
- * If the backend rejects only the daemon-owned `senderAgent` argument, retries once
- * without it so the handoff still commits.
+ * If the backend rejects daemon-owned additive arguments, retries without each
+ * rejected field so the handoff still commits against older backends.
  */
 async function commitHandoffMutation(
   deps: { backend: BackendOps },
   args: CommitHandoffArgs,
   writeLog: (message: string) => void
 ): Promise<HandoffResult> {
-  try {
-    return (await deps.backend.mutation(api.messages.handoff, args)) as HandoffResult;
-  } catch (error) {
-    if (!shouldRetryWithoutSnapshot(args, error)) {
+  let current: CommitHandoffArgs = args;
+  for (;;) {
+    try {
+      return (await deps.backend.mutation(api.messages.handoff, current)) as HandoffResult;
+    } catch (error) {
+      const retryArgs = retryArgsAfterUnknownArg(current, error, writeLog);
+      if (retryArgs) {
+        current = retryArgs;
+        continue;
+      }
       writeLog(`backend failure=${errorMessage(error)}`);
       throw error;
     }
-    return await retryHandoffWithoutSnapshot(deps, args, error, writeLog);
   }
 }
 
@@ -192,8 +229,32 @@ async function commitHandoffMutation(
  * state, then record the sender-side outcome. On failure the sender's task
  * cleanup still runs so the next reconcile is not blocked by stale state.
  */
+async function adoptOrStageNextHandoffTask(
+  deps: {
+    machineId: string;
+    snapshots: TaskDeliverySnapshotStore;
+    taskService: Pick<TaskService, 'loadAssignedTaskForAction'>;
+  },
+  args: Parameters<HandoffGatewayOps['handoff']>[0],
+  result: HandoffResult
+): Promise<AssignedTask | undefined> {
+  const staged = validateTargetDelivery(result.targetDelivery, {
+    chatroomId: args.chatroomId,
+    targetRole: args.targetRole,
+    machineId: deps.machineId,
+    expectedTaskId: result.newTaskId ?? null,
+  });
+  if (staged) {
+    deps.snapshots.put(staged);
+    return staged.snapshot.task;
+  }
+  return await adoptNextHandoffTask(deps, args, result);
+}
+
 async function syncTaskServiceAfterHandoff(
   deps: {
+    machineId: string;
+    snapshots: TaskDeliverySnapshotStore;
     taskService: Pick<TaskService, 'recordHandoffOutcome' | 'loadAssignedTaskForAction'> &
       Partial<Pick<TaskService, 'listTasksForRole'>>;
   },
@@ -203,7 +264,7 @@ async function syncTaskServiceAfterHandoff(
   writeLog: (message: string) => void
 ): Promise<void> {
   try {
-    const nextTask = await adoptNextHandoffTask(deps, args, result);
+    const nextTask = await adoptOrStageNextHandoffTask(deps, args, result);
     await deps.taskService.recordHandoffOutcome({
       chatroomId: args.chatroomId,
       role: args.senderRole,

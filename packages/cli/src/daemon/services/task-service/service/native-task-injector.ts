@@ -10,6 +10,7 @@ import { Effect } from 'effect';
 import { ensureColdSessionBeforeNativeInject } from './native-cold-session-before-inject.js';
 import type {
   NativeDeliveryPromptRecordHint,
+  NativeDeliveryPromptSource,
   NativeTaskDeliveryAgentPort,
   NativeTaskDeliveryAuditPort,
   NativeTaskDeliveryGateway,
@@ -58,6 +59,8 @@ export interface NativeInjectorDeps extends NativeDeliverySessionHandles {
   lifecycleOutbox?: { enqueue: (fact: AgentLifecycleFact) => Promise<unknown> } | undefined;
   convexUrl?: string | undefined;
   taskGateway: NativeTaskDeliveryGateway;
+  /** Optional staged prompt source around `taskGateway`; absent uses the gateway directly. */
+  deliveryReader?: NativeDeliveryPromptSource | undefined;
   audit: NativeTaskDeliveryAuditPort;
   onTaskDelivered?:
     | ((args: {
@@ -404,9 +407,10 @@ function loadNativeInjectionPrompt(
     const { chatroomId, taskId, taskContent, agentConfig } = task;
     const { role } = agentConfig;
 
+    const promptSource = deps.deliveryReader ?? deps.taskGateway;
     const deliveryResult = yield* Effect.tryPromise({
       try: () =>
-        deps.taskGateway.loadDeliveryPrompt({
+        promptSource.loadDeliveryPrompt({
           sessionId: deps.sessionId,
           chatroomId,
           role,
@@ -512,16 +516,36 @@ export function runNativeInjectionEffect(
   initialHarnessSessionId: string | undefined,
   deps: NativeInjectorDeps
 ): Effect.Effect<void, unknown, never> {
+  // Every terminal delivery outcome (success, failure, defect or interruption)
+  // evicts the snapshot so retries read fresh Convex data.
+  const evictSnapshot = Effect.sync(() => {
+    try {
+      deps.deliveryReader?.evictSnapshot?.({
+        chatroomId: task.chatroomId,
+        role: task.agentConfig.role,
+        taskId: task.taskId,
+      });
+    } catch {
+      // Cache cleanup must never change delivery behavior.
+    }
+  });
   return Effect.gen(function* () {
-    ensureCurrent(deps);
-    yield* claimTaskForDelivery(task, deps);
-    ensureCurrent(deps);
-    const session = yield* resolveHarnessSessionForInject(task, deps, initialHarnessSessionId);
-    yield* injectNativeTaskPrompt(
-      task,
-      deps,
-      session.harnessSessionId,
-      session.sessionAugmentationEmitted
+    const outcome = yield* Effect.result(
+      Effect.gen(function* () {
+        ensureCurrent(deps);
+        yield* claimTaskForDelivery(task, deps);
+        ensureCurrent(deps);
+        const session = yield* resolveHarnessSessionForInject(task, deps, initialHarnessSessionId);
+        yield* injectNativeTaskPrompt(
+          task,
+          deps,
+          session.harnessSessionId,
+          session.sessionAugmentationEmitted
+        );
+      }).pipe(Effect.ensuring(evictSnapshot))
     );
+    if (outcome._tag === 'Failure') {
+      return yield* Effect.fail(outcome.failure);
+    }
   });
 }

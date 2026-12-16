@@ -10,7 +10,10 @@
 import { vi } from 'vitest';
 
 import { createMockDaemonDeps } from './mock-daemon-deps.js';
-import { createAgentProcessService } from '../../services/service-interfaces.js';
+import {
+  createAgentProcessService,
+  createInMemoryTaskDeliverySnapshotStore,
+} from '../../services/service-interfaces.js';
 import type { WorkspaceService } from '../../services/workspace-service/index.js';
 import type { DaemonSessionInit, ConvexClient } from '../daemon-types.js';
 import { DaemonEventBus } from '../events/event-bus.js';
@@ -56,6 +59,7 @@ export function createMockDaemonSessionInit(
     spawning: deps.spawning,
     agentProcessManager: deps.agentProcessManager,
     agentProcessManagerService: undefined,
+    snapshots: createInMemoryTaskDeliverySnapshotStore(),
     agentLifecycleOutbox: {
       enqueue: async () => ({ success: true }),
       get: () => ({ enqueue: async () => ({ success: true }), flushNow: async () => undefined }),

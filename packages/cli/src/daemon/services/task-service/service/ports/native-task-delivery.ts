@@ -157,6 +157,17 @@ export interface NativeTaskDeliveryGateway {
   }): Promise<AssignedTaskWithContent | null>;
 }
 
+/**
+ * Narrow prompt source for native injection: the delivery prompt plus optional
+ * cache cleanup after a terminal delivery outcome. The Convex gateway and the
+ * staged snapshot reader both satisfy it.
+ */
+export interface NativeDeliveryPromptSource {
+  loadDeliveryPrompt: NativeTaskDeliveryGateway['loadDeliveryPrompt'];
+  evictSnapshot?:
+    ((args: { chatroomId: string; role: string; taskId: string }) => void) | undefined;
+}
+
 export interface NativeTaskDeliveryAuditPort {
   emit(event: Record<string, unknown>): Promise<void>;
 }

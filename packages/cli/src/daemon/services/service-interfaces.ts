@@ -19,7 +19,13 @@ export {
   shouldDeliverNativeTask,
   createConvexNativeTaskDeliveryGateway,
   createDaemonAuditPort,
+  createStagedTaskDeliveryReader,
+  createInMemoryTaskDeliverySnapshotStore,
   runNativeInjectionEffect,
+  type StagedTaskDeliveryReader,
+  type TaskDeliverySnapshot,
+  type TaskDeliverySnapshotStats,
+  type TaskDeliverySnapshotStore,
 } from './task-service/index.js';
 export {
   AgentWorkManager,
