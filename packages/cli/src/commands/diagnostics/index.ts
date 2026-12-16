@@ -123,15 +123,15 @@ async function readAllLogs(options: LogOptions, fromTimestamp: number, toTimesta
             fromTimestamp,
             toTimestamp
           )
-        : repository.queryDaemonHistory(
+        : repository.queryDaemonHistory({
             beforeId,
-            MAX_PAGE_SIZE,
-            options.source,
-            options.role,
-            options.harness,
+            limit: MAX_PAGE_SIZE,
+            source: options.source,
+            role: options.role,
+            harness: options.harness,
             fromTimestamp,
-            toTimestamp
-          );
+            toTimestamp,
+          });
     const entries = [];
     let beforeId: number | undefined;
     while (entries.length < MAX_LOG_ENTRIES) {

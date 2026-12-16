@@ -9,6 +9,7 @@ import {
   appendChatroomEvent,
   queryEventStream,
   type ChatroomEventRecord,
+  type DaemonHistoryQuery,
   type EventStreamEntry,
   type StoredLogEntry,
   type LogDimensions,
@@ -17,15 +18,8 @@ import type { EventStreamQuery } from '../../domain/entities/event-stream-query.
 import type { LogHistoryReader } from '../../domain/usecase/list-log-history.js';
 
 export type LogRepository = LogHistoryReader & {
-  queryDaemonHistory(
-    beforeId?: number,
-    limit?: number,
-    source?: string,
-    role?: string,
-    harness?: string,
-    fromTimestamp?: number,
-    toTimestamp?: number
-  ): StoredLogEntry[];
+  /** Daemon-scoped history: entries that carry no `chatroomId` metadata. */
+  queryDaemonHistory(filter?: DaemonHistoryQuery): StoredLogEntry[];
   listDimensions(chatroomId: string, limit?: number): LogDimensions;
   writeChatroomEvent(event: ChatroomEventRecord): EventStreamEntry;
   queryEventStream(input: EventStreamQuery): EventStreamEntry[];
@@ -76,25 +70,8 @@ export function createLogRepository(db: DatabaseSync): LogRepository {
         toTimestamp
       );
     },
-    queryDaemonHistory(
-      beforeId?: number,
-      limit = 100,
-      source?: string,
-      role?: string,
-      harness?: string,
-      fromTimestamp?: number,
-      toTimestamp?: number
-    ): StoredLogEntry[] {
-      return queryDaemonHistory(
-        db,
-        beforeId,
-        limit,
-        source,
-        role,
-        harness,
-        fromTimestamp,
-        toTimestamp
-      );
+    queryDaemonHistory(filter: DaemonHistoryQuery = {}): StoredLogEntry[] {
+      return queryDaemonHistory(db, filter);
     },
     listSources(limit = 100): string[] {
       return listDistinctSources(db, limit);
