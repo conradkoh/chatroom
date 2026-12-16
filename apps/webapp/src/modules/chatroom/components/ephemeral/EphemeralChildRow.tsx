@@ -212,12 +212,15 @@ function RowContextMenu({
   enabled,
   open,
   onOpenChange,
+  anchor,
   actions,
   children,
 }: {
   enabled: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The row element that positions a row-opened menu. Null keeps the pointer anchor. */
+  anchor: HTMLDivElement | null;
   actions: MenuAction[];
   children: React.ReactElement;
 }) {
@@ -225,7 +228,7 @@ function RowContextMenu({
   return (
     <ContextMenu open={open} onOpenChange={onOpenChange}>
       <ContextMenuTrigger render={children} />
-      <ContextMenuContent className="min-w-[160px] rounded-none">
+      <ContextMenuContent anchor={anchor} className="min-w-[160px] rounded-none">
         <ChildMenuItems actions={actions} />
       </ContextMenuContent>
     </ContextMenu>
@@ -468,26 +471,30 @@ export function EphemeralChildRow({
   const actions = useChildActions(child);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<HTMLDivElement | null>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLDivElement>(null);
   const menuOnRow = density === 'nested' && model.hasMenu;
   const name = child.name || EPHEMERAL_CHILD_FALLBACK_NAME;
   const warningId = useId();
-  const navigation = navigationProps(
-    name,
-    model,
-    menuOnRow,
-    onOpen,
-    () => setMenuOpen(true),
-    warningId
-  );
+  // The row has no pointer position, so a row-opened menu uses the row element as its anchor.
+  const openRowMenu = useCallback(() => {
+    setMenuAnchor(rowRef.current);
+    setMenuOpen(true);
+  }, []);
+  const navigation = navigationProps(name, model, menuOnRow, onOpen, openRowMenu, warningId);
   const menuActions = childMenuActions(child, model, actions, () => setArchiveOpen(true));
   const handleMenuOpenChange = useCallback((open: boolean) => {
     setMenuOpen(open);
-    if (!open) nameRef.current?.focus();
+    if (!open) {
+      setMenuAnchor(null);
+      nameRef.current?.focus();
+    }
   }, []);
 
   return (
     <div
+      ref={rowRef}
       data-testid="ephemeral-child-row"
       data-chatroom-id={child.chatroomId}
       data-phase={child.phase}
@@ -499,6 +506,7 @@ export function EphemeralChildRow({
         enabled={menuOnRow}
         open={menuOpen}
         onOpenChange={handleMenuOpenChange}
+        anchor={menuAnchor}
         actions={menuActions}
       >
         <RowBody
