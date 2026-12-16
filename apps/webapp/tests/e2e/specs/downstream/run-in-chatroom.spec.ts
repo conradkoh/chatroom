@@ -73,6 +73,59 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
   );
 }
 
+/**
+ * Make `chatrooms.listEphemeralChildren` fail while the page stays loaded.
+ *
+ * The patch replaces the subscribe arguments, so the backend rejects the query
+ * with an argument validation error. The sidebar child list hides a failed read,
+ * so the picker is the only surface that shows the error.
+ */
+async function forceListChildrenQueryFailure(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const LIST_CHILDREN_PATH = 'listEphemeralChildren';
+
+    interface QuerySetModification {
+      type?: string;
+      udfPath?: string;
+      args?: unknown;
+    }
+
+    interface ClientMessage {
+      type?: string;
+      modifications?: QuerySetModification[];
+    }
+
+    /** Returns the message with invalid child-list arguments, or null to keep it as is. */
+    function failChildListSubscribes(
+      data: string | ArrayBufferLike | Blob | ArrayBufferView
+    ): string | null {
+      if (typeof data !== 'string') return null;
+      let message: ClientMessage;
+      try {
+        message = JSON.parse(data) as ClientMessage;
+      } catch {
+        return null;
+      }
+      if (message.type !== 'ModifyQuerySet' || !Array.isArray(message.modifications)) return null;
+      let failed = false;
+      const modifications = message.modifications.map((modification) => {
+        if (modification.type !== 'Add') return modification;
+        if (!modification.udfPath?.includes(LIST_CHILDREN_PATH)) return modification;
+        failed = true;
+        return { ...modification, args: [{}] };
+      });
+      return failed ? JSON.stringify({ ...message, modifications }) : null;
+    }
+
+    const originalSend = WebSocket.prototype.send;
+    WebSocket.prototype.send = function send(
+      data: string | ArrayBufferLike | Blob | ArrayBufferView
+    ) {
+      originalSend.call(this, failChildListSubscribes(data) ?? data);
+    };
+  });
+}
+
 interface MeasuredBox {
   x: number;
   y: number;
@@ -90,6 +143,22 @@ async function measureBox(locator: Locator): Promise<MeasuredBox> {
     width: Math.round(box!.width),
     height: Math.round(box!.height),
   };
+}
+
+/** The picker fills the screen below 640 px; a wider viewport centers a 672x700 dialog. */
+async function expectPickerDialogBox(
+  dialog: Locator,
+  viewport: (typeof VIEWPORTS)[number]
+): Promise<MeasuredBox> {
+  const isMobile = viewport.width < 640;
+  const box = await measureBox(dialog);
+  expect(box).toEqual({
+    x: isMobile ? 0 : 384,
+    y: isMobile ? 0 : 150,
+    width: isMobile ? viewport.width : 672,
+    height: isMobile ? viewport.height : 700,
+  });
+  return box;
 }
 
 async function reportSucceededSteps(
@@ -169,17 +238,10 @@ for (const viewport of VIEWPORTS) {
       await openBacklogItem(page, isMobile);
       await openPicker(page);
 
-      // Geometry: full screen below 640 px, the 672x700 dialog centered above it.
       const dialog = page.getByRole('dialog').filter({
         has: page.getByText('Run this item in a new ephemeral chatroom or an existing one.'),
       });
-      const dialogBox = await measureBox(dialog);
-      expect(dialogBox).toEqual({
-        x: isMobile ? 0 : 384,
-        y: isMobile ? 0 : 150,
-        width: isMobile ? viewport.width : 672,
-        height: isMobile ? viewport.height : 700,
-      });
+      const dialogBox = await expectPickerDialogBox(dialog, viewport);
 
       // The primary action is inset 16 px and keeps a 64 px minimum height.
       const primaryBox = await measureBox(dialog.getByTestId('run-create-ephemeral'));
@@ -371,6 +433,68 @@ for (const viewport of VIEWPORTS) {
       await expect(
         page.getByTestId('timeline-user-message').getByLabel('View attached backlog item')
       ).toHaveCount(1);
+      await expectNoHorizontalScroll(page);
+    });
+
+    test('shows the list-error state without horizontal scroll when the child list read fails', async ({
+      authenticatedPage: page,
+    }) => {
+      const sessionId = await readSessionId(page);
+      const client = new ConvexHttpClient(getConvexUrl());
+      const isMobile = viewport.width < 640;
+      const parentChatroomId = await createNamedChatroom(
+        client,
+        sessionId,
+        `List error parent ${viewport.name}`
+      );
+      await client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+        sessionId,
+        parentChatroomId,
+        eligibility: 'eligible',
+      });
+      await client.mutation(api.backlog.createBacklogItem, {
+        sessionId,
+        chatroomId: parentChatroomId,
+        content: ITEM_CONTENT,
+        createdBy: 'user',
+      });
+      await forceListChildrenQueryFailure(page);
+
+      await page.goto(`/app/chatroom?id=${parentChatroomId}`);
+      await dismissSetupChecklistIfShown(page);
+      await openBacklogItem(page, isMobile);
+      await openPicker(page);
+
+      const dialog = page.getByRole('dialog').filter({
+        has: page.getByText('Run this item in a new ephemeral chatroom or an existing one.'),
+      });
+      const error = dialog.getByTestId('run-picker-error');
+      await expect(error).toBeVisible();
+      await expect(error.getByRole('alert')).toContainText(
+        'Could not load existing ephemeral chatrooms'
+      );
+      await expect(error.getByRole('alert')).toContainText('Check your connection and try again.');
+      await expect(error.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect(dialog.getByTestId('run-picker-empty')).toHaveCount(0);
+      await expect(dialog.getByTestId('run-picker-hidden')).toHaveCount(0);
+      await expect(dialog.getByRole('radio')).toHaveCount(0);
+
+      // A connected host keeps the primary action usable; no child is selectable.
+      await expect(dialog.getByTestId('run-create-ephemeral')).toBeEnabled();
+      await expect(dialog.getByTestId('run-create-reason')).toHaveText(
+        'Starts a new ephemeral chatroom and runs this item there.'
+      );
+      await expect(dialog.getByTestId('run-confirm')).toBeDisabled();
+      await expect(dialog.getByTestId('run-target-note')).toHaveCount(0);
+
+      // The error state keeps the dialog geometry and the minimum heights.
+      await expectPickerDialogBox(dialog, viewport);
+      expect(
+        (await measureBox(dialog.getByTestId('run-create-ephemeral'))).height
+      ).toBeGreaterThanOrEqual(64);
+      expect(
+        (await measureBox(dialog.getByTestId('run-picker-footer'))).height
+      ).toBeGreaterThanOrEqual(84);
       await expectNoHorizontalScroll(page);
     });
   });
