@@ -70,10 +70,14 @@ function ContextMenuSubContent({ className, ...props }: ContextMenuPrimitive.Pop
   );
 }
 
-function ContextMenuContent({ className, ...props }: ContextMenuPrimitive.Popup.Props) {
+function ContextMenuContent({
+  className,
+  anchor,
+  ...props
+}: ContextMenuPrimitive.Popup.Props & Pick<ContextMenuPrimitive.Positioner.Props, 'anchor'>) {
   return (
     <ContextMenuPrimitive.Portal>
-      <ContextMenuPrimitive.Positioner className="isolate z-50">
+      <ContextMenuPrimitive.Positioner className="isolate z-50" anchor={anchor}>
         <ContextMenuPrimitive.Popup
           data-slot="context-menu-content"
           className={cn(
