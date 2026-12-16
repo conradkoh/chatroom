@@ -115,8 +115,9 @@ describe('RunInChatroomPicker target markup', () => {
     expect(container).toMatchInlineSnapshot(`
       <div>
         <div
-          class="flex min-h-0 flex-1 flex-col"
+          class="flex min-h-0 flex-1 flex-col focus:outline-none"
           data-slot="run-picker-body"
+          tabindex="-1"
         >
           <div
             class="shrink-0 px-4 pt-4 pb-3"
@@ -136,7 +137,7 @@ describe('RunInChatroomPicker target markup', () => {
             class="shrink-0 px-4 pb-4"
           >
             <button
-              class="flex w-full items-center gap-3 border-2 border-transparent bg-chatroom-accent px-4 py-3 text-left text-chatroom-text-on-accent transition-all duration-100 hover:bg-chatroom-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-accent focus-visible:ring-offset-2 focus-visible:ring-offset-chatroom-bg-primary disabled:cursor-not-allowed disabled:border-chatroom-border disabled:bg-chatroom-bg-tertiary disabled:text-chatroom-text-muted disabled:hover:bg-chatroom-bg-tertiary"
+              class="flex min-h-16 w-full items-center gap-3 border-2 border-transparent bg-chatroom-accent px-4 py-3 text-left text-chatroom-text-on-accent transition-all duration-100 hover:bg-chatroom-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-accent focus-visible:ring-offset-2 focus-visible:ring-offset-chatroom-bg-primary disabled:cursor-not-allowed disabled:border-chatroom-border disabled:bg-chatroom-bg-tertiary disabled:text-chatroom-text-muted disabled:hover:bg-chatroom-bg-tertiary"
               data-testid="run-create-ephemeral"
               type="button"
             >
@@ -255,7 +256,8 @@ describe('RunInChatroomPicker target markup', () => {
           </div>
         </div>
         <div
-          class="flex flex-shrink-0 flex-wrap items-center gap-2 border-t-2 border-chatroom-border-strong p-4"
+          class="flex min-h-[84px] flex-shrink-0 flex-wrap items-center gap-2 border-t-2 border-chatroom-border-strong p-4"
+          data-testid="run-picker-footer"
         >
           <p
             class="w-full text-[10px] leading-snug text-chatroom-text-muted"
@@ -623,7 +625,7 @@ describe('RunInChatroomPicker loading and list states', () => {
     childrenThrows = true;
     children = [child('child-ready', 'ready', { name: 'Ready child' })];
     const onCreate = vi.fn();
-    renderPicker({ onCreate });
+    const view = renderPicker({ onCreate });
 
     const error = screen.getByTestId('run-picker-error');
     expect(error).toHaveTextContent('Could not load existing ephemeral chatrooms');
@@ -636,12 +638,20 @@ describe('RunInChatroomPicker loading and list states', () => {
     expect(onCreate).toHaveBeenCalledTimes(1);
 
     childrenThrows = false;
+    children = undefined;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(screen.queryByTestId('run-picker-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('run-picker-loading')).toBeInTheDocument();
+
+    children = [child('child-ready', 'ready', { name: 'Ready child' })];
+    view.rerender(<PickerHarness />);
 
     await waitFor(() =>
       expect(screen.getByRole('radio', { name: /Ready child.*Ready/ })).toBeInTheDocument()
     );
     expect(screen.queryByTestId('run-picker-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('run-picker-loading')).not.toBeInTheDocument();
   });
 
   it('checks host presence before enabling the primary action', () => {
@@ -664,6 +674,46 @@ describe('RunInChatroomPicker loading and list states', () => {
     expect(screen.getByTestId('run-create-reason')).toHaveTextContent(
       'Starts a new ephemeral chatroom and runs this item there.'
     );
+  });
+
+  it('focuses the primary action when the picker opens with a connected host', async () => {
+    renderPicker();
+
+    await waitFor(() => expect(screen.getByTestId('run-create-ephemeral')).toHaveFocus());
+  });
+
+  it('keeps focus in the picker body while the host is unresolved or disconnected', async () => {
+    host = undefined;
+    const view = renderPicker();
+    const body = view.container.querySelector('[data-slot="run-picker-body"]');
+
+    await waitFor(() => expect(body).toHaveFocus());
+    expect(screen.getByTestId('run-create-ephemeral')).toBeDisabled();
+
+    host = { connected: false, hostCount: 0 };
+    view.rerender(<PickerHarness />);
+
+    await waitFor(() => expect(body).toHaveFocus());
+    expect(screen.getByTestId('run-create-ephemeral')).toBeDisabled();
+  });
+
+  it('moves focus to the primary action when the host resolves to connected', async () => {
+    host = undefined;
+    const view = renderPicker();
+    const body = view.container.querySelector('[data-slot="run-picker-body"]');
+    await waitFor(() => expect(body).toHaveFocus());
+
+    host = { connected: true, hostCount: 1 };
+    view.rerender(<PickerHarness />);
+
+    await waitFor(() => expect(screen.getByTestId('run-create-ephemeral')).toHaveFocus());
+  });
+
+  it('keeps the primary action at least 64 px high and the footer at least 84 px high', () => {
+    renderPicker();
+
+    expect(screen.getByTestId('run-create-ephemeral')).toHaveClass('min-h-16');
+    expect(screen.getByTestId('run-picker-footer')).toHaveClass('min-h-[84px]');
   });
 
   it('keeps an existing child run enabled when no fleet host is connected', async () => {

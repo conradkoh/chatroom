@@ -118,14 +118,23 @@ export function RunInChatroomPicker({
   const [listState, setListState] = useState<ChildListSnapshot>({ status: 'loading' });
   const [listRetryKey, setListRetryKey] = useState(0);
   const createRef = useRef<HTMLButtonElement>(null);
+  const pickerBodyRef = useRef<HTMLDivElement>(null);
+  const primaryFocusedRef = useRef(false);
 
-  // The modal's focus trap picks the header Close first; move focus to the primary action.
+  // The modal's focus trap picks the header Close first. Land inside the picker on
+  // open, then move to the primary action as soon as the host check enables it.
   useEffect(() => {
+    if (primaryFocusedRef.current) return;
+    const target = hostConnected === true ? createRef.current : pickerBodyRef.current;
+    if (target === null) return;
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => createRef.current?.focus());
+      frame = requestAnimationFrame(() => {
+        target.focus();
+        if (hostConnected === true) primaryFocusedRef.current = true;
+      });
     });
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [hostConnected]);
 
   const handleSnapshot = useCallback((snapshot: ChildListSnapshot) => setListState(snapshot), []);
   const retryList = useCallback(() => {
@@ -150,7 +159,12 @@ export function RunInChatroomPicker({
 
   return (
     <>
-      <div data-slot="run-picker-body" className="flex min-h-0 flex-1 flex-col">
+      <div
+        ref={pickerBodyRef}
+        tabIndex={-1}
+        data-slot="run-picker-body"
+        className="flex min-h-0 flex-1 flex-col focus:outline-none"
+      >
         <div className="shrink-0 px-4 pt-4 pb-3">
           <h3 className="text-sm font-bold uppercase tracking-wider text-chatroom-text-primary">
             {PICKER_COPY.heading}
@@ -165,7 +179,6 @@ export function RunInChatroomPicker({
             data-testid="run-create-ephemeral"
             onClick={onCreate}
             disabled={!canCreate}
-            autoFocus
             className={RUN_NEW_CHATROOM_BUTTON}
           >
             {creating ? (
@@ -231,7 +244,10 @@ export function RunInChatroomPicker({
         </div>
       </div>
 
-      <div className="flex flex-shrink-0 flex-wrap items-center gap-2 border-t-2 border-chatroom-border-strong p-4">
+      <div
+        data-testid="run-picker-footer"
+        className="flex min-h-[84px] flex-shrink-0 flex-wrap items-center gap-2 border-t-2 border-chatroom-border-strong p-4"
+      >
         {runError ? (
           <p
             data-testid="run-error"
@@ -491,7 +507,7 @@ export function PickerFallback({
           </button>
         </div>
       </div>
-      <div className="flex flex-shrink-0 flex-wrap items-center gap-2 border-t-2 border-chatroom-border-strong p-4">
+      <div className="flex min-h-[84px] flex-shrink-0 flex-wrap items-center gap-2 border-t-2 border-chatroom-border-strong p-4">
         <button type="button" onClick={onCancel} className={RUN_PICKER_CANCEL_BUTTON}>
           {PICKER_COPY.cancel}
         </button>

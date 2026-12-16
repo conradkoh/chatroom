@@ -209,6 +209,13 @@ async function openPicker() {
   expect(screen.getByTestId('run-create-ephemeral')).toBeEnabled();
 }
 
+/** Click the FixedModal backdrop, which asks the modal to close. */
+function clickBackdrop() {
+  const backdrop = document.querySelector('[class*="bg-black/50"]');
+  expect(backdrop).not.toBeNull();
+  fireEvent.click(backdrop!);
+}
+
 beforeEach(() => {
   resetPendingComposerFocusForTests();
   queriedRefs.length = 0;
@@ -266,6 +273,22 @@ describe('Run in Chatroom action', () => {
     await waitFor(() => expect(screen.getByTestId('run-create-ephemeral')).toHaveFocus());
   });
 
+  it('keeps focus in the picker while the host is unresolved, then focuses the primary', async () => {
+    host = undefined;
+    const { rerender, onClose, item } = renderModal();
+
+    fireEvent.click(screen.getByTestId('backlog-run-in-chatroom'));
+    const body = document.querySelector('[data-slot="run-picker-body"]');
+
+    await waitFor(() => expect(body).toHaveFocus());
+    expect(screen.getByTestId('run-create-ephemeral')).toBeDisabled();
+
+    host = { connected: true, hostCount: 1 };
+    rerender(<BacklogItemDetailModal isOpen item={item} itemId={item._id} onClose={onClose} />);
+
+    await waitFor(() => expect(screen.getByTestId('run-create-ephemeral')).toHaveFocus());
+  });
+
   it('returns to the item body on Cancel', async () => {
     renderModal();
 
@@ -290,9 +313,7 @@ describe('Run in Chatroom action', () => {
     expect(screen.getByTestId('backlog-detail-view-body')).toBeInTheDocument();
 
     await openPicker();
-    const backdrop = document.querySelector('[class*="bg-black/50"]');
-    expect(backdrop).not.toBeNull();
-    fireEvent.click(backdrop!);
+    clickBackdrop();
     await waitFor(() => expect(screen.getByTestId('backlog-detail-view-body')).toBeInTheDocument());
   });
 
@@ -432,6 +453,8 @@ describe('Run in Chatroom existing ephemeral child', () => {
 
     fireEvent.click(screen.getByLabelText('Close'));
     fireEvent.keyDown(window, { key: 'Escape' });
+    clickBackdrop();
+    expect(screen.getByTestId('run-confirm')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
 
     await act(async () => resolveRun({ status: 'sent' }));
@@ -531,6 +554,8 @@ describe('Run in Chatroom ephemeral setup', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     fireEvent.click(screen.getByLabelText('Close'));
     fireEvent.keyDown(window, { key: 'Escape' });
+    clickBackdrop();
+    expect(screen.getByTestId('run-create-ephemeral')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
 
