@@ -28,9 +28,7 @@ export function MachinesPage() {
       <AppSectionTabs />
       <div className="mb-6 border-b-2 border-chatroom-border pb-6">
         <h1 className="mb-2 text-lg font-bold uppercase tracking-widest">Machines</h1>
-        <p className="text-sm text-chatroom-text-muted">
-          Hosts and ephemeral machines for your account.
-        </p>
+        <p className="text-sm text-chatroom-text-muted">Registered hosts for your account.</p>
       </div>
       <InterruptedImportNotice className="mx-0 mt-0 mb-4" />
       <ErrorBoundary fallback={<MachinesLoadError />}>

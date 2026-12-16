@@ -6,22 +6,15 @@
  * - Handler functions and types for testing
  */
 
-import { isContainerMode } from '../../../daemon/container/credential-file.js';
-import { startContainerDaemon } from '../../../daemon/container/start-container-daemon.js';
 import { startDaemon } from '../../../daemon/entry/start-daemon.js';
 import type { StartDaemonOptions } from '../../../daemon/entry/start-daemon.js';
 
 // ─── Entry Point ─────────────────────────────────────────────────────────────
 
 /**
- * Start the daemon: the reduced container daemon inside an ephemeral machine,
- * or the full host daemon everywhere else.
+ * Start the full registered-machine daemon.
  */
 export async function daemonStart(options: StartDaemonOptions = {}): Promise<void> {
-  if (isContainerMode()) {
-    await startContainerDaemon();
-    return;
-  }
   await startDaemon(options);
 }
 

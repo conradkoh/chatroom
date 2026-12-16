@@ -37,10 +37,6 @@ const ACCESS_CHECK_PATTERNS = [
   'requireMachineOwner',
   'requireMachineWriteAccess',
   'getMachineOwner',
-  // machine-credential.ts helpers (machine credential or session actor)
-  'requireMachineActor',
-  'resolveMachineActor',
-  'requireHostCliSession',
   // workspaceAccess.ts helpers
   'requireWorkspaceOwner',
   'requireWorkspaceWriteAccess',

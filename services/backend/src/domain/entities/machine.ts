@@ -1,17 +1,13 @@
 /**
  * Machine entity — the machine-kind, fleet-state and fleet-field vocabulary.
  *
- * `chatroom_machines.type` is absent for a registered machine and `'ephemeral'`
- * for a machine that the ephemeral fleet reports. An untyped row always reads as
- * registered. The in-machine daemon owns its ephemeral row and never converts it.
+ * Phase 1 keeps the retired `'ephemeral'` kind and fleet fields accepted in the
+ * schema so existing rows still validate while the purge migration removes them.
+ * Phase 2 removes `ephemeral` from the machine kinds and drops the fleet
+ * validators. A registered machine never writes these fields.
  *
- * `fleetState` belongs to ephemeral rows only. It is a transitional projection
- * for the Machines card: slice 3 removes the host mirror, so the in-machine
- * daemon writes liveness through the machine-status path, not `fleetState`.
- *
- * The fleet field rules are pure predicates, so the machine registration and the
- * ephemeral delete validate a value the same way and map a failure to their own
- * error. See `delete-ephemeral-machine.ts` and `machines.register`.
+ * `chatroom_machines.type` is absent for a registered machine. An untyped row
+ * always reads as registered.
  *
  * One tuple per domain drives the type, the Convex validator and the schema
  * field, so the schema and the call sites cannot drift.
@@ -40,6 +36,7 @@ export const machineTypeValidator = v.union(...toLiteralValidators(MACHINE_TYPES
 const EPHEMERAL_FLEET_STATES = ['running', 'stopped'] as const;
 
 /** TS type of a stored fleet state. */
+// fallow-ignore-next-line unused-type
 export type EphemeralFleetState = (typeof EPHEMERAL_FLEET_STATES)[number];
 
 /** Convex validator for `chatroom_machines.fleetState`. */
@@ -51,6 +48,7 @@ export const ephemeralFleetStateValidator = v.union(...toLiteralValidators(EPHEM
 export const MAX_MACHINE_ID_LENGTH = 128;
 
 /** Longest fleet image reference the backend stores. */
+// fallow-ignore-next-line unused-export
 export const MAX_FLEET_IMAGE_LENGTH = 512;
 
 /** Tolerance for a host clock that runs ahead of the backend clock. */
@@ -62,11 +60,13 @@ export function isValidMachineId(value: string): boolean {
 }
 
 /** True when a fleet image reference is a non-empty, bounded string. */
+// fallow-ignore-next-line unused-export
 export function isValidFleetImage(value: string): boolean {
   return value.length >= 1 && value.length <= MAX_FLEET_IMAGE_LENGTH;
 }
 
 /** True when a host creation time is a positive integer epoch time that is not ahead of `now`. */
+// fallow-ignore-next-line unused-export
 export function isValidFleetCreatedAt(value: number, now: number): boolean {
   return Number.isInteger(value) && value > 0 && value <= now + FUTURE_CREATED_AT_TOLERANCE_MS;
 }

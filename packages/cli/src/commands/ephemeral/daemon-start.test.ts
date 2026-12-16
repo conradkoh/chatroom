@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { startFleetDaemon } from './daemon-start.js';
 import type { ProcessSpawner } from './daemon-start.js';
-import { processStartMarker } from '../../daemon/ephemeral/liveness.js';
+import { processStartMarker } from '../../daemon/ephemeral/application/daemon-lifecycle.js';
 import { ensureFleetDir, pidPath } from '../../daemon/ephemeral/paths.js';
 
 const SCOPE = 'http://127.0.0.1:4321';

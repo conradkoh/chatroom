@@ -13,11 +13,7 @@ import { t } from '../test.setup';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { EPHEMERAL_START_STEPS } from '../src/domain/entities/ephemeral-start';
-import {
-  createCliSessionFor,
-  createTestSession,
-  mintCredential,
-} from '../tests/helpers/machine-credentials';
+import { createTestSession } from '../tests/helpers/machine-credentials';
 
 const T0 = 1_800_000_000_000;
 
@@ -98,14 +94,6 @@ async function seedParent(
       createdAt: T0,
     })
   );
-  await t.run((ctx) =>
-    ctx.db.insert('chatroom_machineCapabilities', {
-      machineId,
-      dockerAvailable: true,
-      dockerCheckedAt: T0,
-      updatedAt: T0,
-    })
-  );
   return { parentId, hostId, machineId };
 }
 
@@ -143,27 +131,6 @@ async function allStepsSucceeded(session: Owner, requestId: RequestId): Promise<
   }
 }
 
-async function seedChildMachine(session: Owner, machineId: string): Promise<void> {
-  await t.run((ctx) =>
-    ctx.db.insert('chatroom_machines', {
-      machineId,
-      userId: session.userId,
-      hostname: 'child-host',
-      os: 'linux',
-      registeredAt: T0,
-      type: 'ephemeral',
-      fleetImage: 'chatroom-ephemeral:proof',
-      fleetCreatedAt: T0,
-    })
-  );
-}
-
-/** A recorded host credential for one ephemeral machine. */
-async function seedCredential(session: Owner, label: string, machineId: string): Promise<void> {
-  const { cliSessionId } = await createCliSessionFor(session.userId, label);
-  await mintCredential(cliSessionId, machineId);
-}
-
 /**
  * A ready child with a copied workspace on the source machine and one pending
  * command run, so archive has real agents and command work to stop.
@@ -171,27 +138,23 @@ async function seedCredential(session: Owner, label: string, machineId: string):
 async function readyChild(
   session: Owner,
   seed: { parentId: ChatroomId; hostId: string; machineId: string },
-  key: string,
-  childMachineId: string
+  key: string
 ): Promise<{ chatroomId: ChatroomId; startRequestId: RequestId; workingDir: string }> {
   const child = await createChild(session, seed.parentId, key);
   const requestId = await claimStart(session, seed.hostId, seed.machineId);
   expect(requestId).toBe(child.startRequestId);
+  const workingDir = `/Volumes/proof/${key}`;
+  await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+    sessionId: session.sessionId,
+    chatroomId: child.chatroomId,
+    workingDir,
+  });
   await allStepsSucceeded(session, requestId);
   await t.mutation(api.ephemeralStarts.complete, {
     sessionId: session.sessionId,
     requestId,
     status: 'ready',
-    machineId: childMachineId,
   });
-  const workingDir = `/Volumes/proof/${key}`;
-  await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
-    sessionId: session.sessionId,
-    chatroomId: child.chatroomId,
-    machineId: childMachineId,
-    workingDir,
-  });
-  await seedChildMachine(session, childMachineId);
   await t.run((ctx) =>
     ctx.db.insert('chatroom_commandRunsV2', {
       machineId: seed.machineId,
@@ -270,10 +233,10 @@ async function stopCommands(machineId: string) {
 // ─── Archive a ready child ───────────────────────────────────────────────────
 
 describe('archive a ready child', () => {
-  test('stops the work, archives the room and queues the machine cleanup', async () => {
+  test('stops the work, archives the room and queues the workspace cleanup', async () => {
     const session = await owner('archive-ready');
     const seed = await seedParent(session, 'archive-ready');
-    const child = await readyChild(session, seed, 'key-ready', 'machine-child-ready');
+    const child = await readyChild(session, seed, 'key-ready');
     const [workspace] = await workspaceRows(child.chatroomId);
 
     const result = await t.mutation(api.chatrooms.archive, {
@@ -320,7 +283,7 @@ describe('archive a ready child', () => {
   test('a repeated archive queues nothing new and changes no attempt count', async () => {
     const session = await owner('archive-repeat');
     const seed = await seedParent(session, 'archive-repeat');
-    const child = await readyChild(session, seed, 'key-repeat', 'machine-child-repeat');
+    const child = await readyChild(session, seed, 'key-repeat');
 
     await t.mutation(api.chatrooms.archive, {
       sessionId: session.sessionId,
@@ -345,11 +308,10 @@ describe('archive a ready child', () => {
     expect(await stopCommands(seed.machineId)).toHaveLength(1);
   });
 
-  test('the acknowledgement removes machine facts and keeps the archived room', async () => {
+  test('the acknowledgement removes workspace facts and keeps the archived room', async () => {
     const session = await owner('archive-ack');
     const seed = await seedParent(session, 'archive-ack');
-    const child = await readyChild(session, seed, 'key-ack', 'machine-child-ack');
-    await seedCredential(session, 'archive-ack', 'machine-child-ack');
+    const child = await readyChild(session, seed, 'key-ack');
     const messageId = await t.run((ctx) =>
       ctx.db.insert('chatroom_messages', {
         chatroomId: child.chatroomId,
@@ -387,23 +349,6 @@ describe('archive a ready child', () => {
     ).toMatchObject({ hasUnread: true });
     expect(await setupFor(child.chatroomId)).toBeNull();
     expect(await workspaceRows(child.chatroomId)).toEqual([]);
-    expect(
-      await t.run((ctx) =>
-        ctx.db
-          .query('chatroom_machines')
-          .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-ack'))
-          .first()
-      )
-    ).toBeNull();
-    const credentials = await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_machineCredentials')
-        .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-ack'))
-        .collect()
-    );
-    // The delete revokes the credential in the same transaction; the purge may
-    // remove the row, so no active credential may remain either way.
-    expect(credentials.filter((row) => row.revokedAt === undefined)).toEqual([]);
 
     const [view] = await childView(session, seed.parentId);
     expect(view).toMatchObject({ archived: true, hasUnread: true });
@@ -413,12 +358,7 @@ describe('archive a ready child', () => {
   test('a repeat archive after the finished cleanup is still a success', async () => {
     const session = await owner('archive-repeat-finished');
     const seed = await seedParent(session, 'archive-repeat-finished');
-    const child = await readyChild(
-      session,
-      seed,
-      'key-repeat-finished',
-      'machine-child-repeat-finished'
-    );
+    const child = await readyChild(session, seed, 'key-repeat-finished');
 
     await t.mutation(api.chatrooms.archive, {
       sessionId: session.sessionId,
@@ -454,8 +394,7 @@ describe('archive a failed child', () => {
       sessionId: session.sessionId,
       requestId,
       status: 'failed',
-      errorCategory: 'docker-unavailable',
-      failedStep: 'prepare-image',
+      errorCategory: 'workspace-copy-failed',
     });
     expect((await childView(session, seed.parentId))[0]).toMatchObject({
       phase: 'failed',
@@ -472,7 +411,7 @@ describe('archive a failed child', () => {
     // The archived room keeps the failure for history; the host is queued.
     expect(
       await t.run((ctx) => ctx.db.get('chatroom_ephemeralStartRequests', requestId))
-    ).toMatchObject({ status: 'failed', errorCategory: 'docker-unavailable' });
+    ).toMatchObject({ status: 'failed', errorCategory: 'workspace-copy-failed' });
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
     expect(await setupFor(child.chatroomId)).toMatchObject({
       cleanupKind: 'archive',
@@ -497,12 +436,7 @@ describe('archive guards', () => {
   test('a delete in progress blocks the archive and leaves the delete queued', async () => {
     const session = await owner('archive-during-delete');
     const seed = await seedParent(session, 'archive-during-delete');
-    const child = await readyChild(
-      session,
-      seed,
-      'key-during-delete',
-      'machine-child-during-delete'
-    );
+    const child = await readyChild(session, seed, 'key-during-delete');
 
     await expect(
       t.mutation(api.chatrooms.deleteEphemeralChatroom, {
@@ -534,7 +468,7 @@ describe('archive cleanup recovery', () => {
   test('a host that never claims leaves it pending, then the sweep fails it', async () => {
     const session = await owner('archive-offline');
     const seed = await seedParent(session, 'archive-offline');
-    const child = await readyChild(session, seed, 'key-offline', 'machine-child-offline');
+    const child = await readyChild(session, seed, 'key-offline');
 
     await t.mutation(api.chatrooms.archive, {
       sessionId: session.sessionId,
@@ -564,7 +498,7 @@ describe('archive cleanup recovery', () => {
   test('three lost claims fail the archive cleanup with host-lost', async () => {
     const session = await owner('archive-lost');
     const seed = await seedParent(session, 'archive-lost');
-    const child = await readyChild(session, seed, 'key-lost', 'machine-child-lost');
+    const child = await readyChild(session, seed, 'key-lost');
 
     await t.mutation(api.chatrooms.archive, {
       sessionId: session.sessionId,
@@ -600,7 +534,7 @@ describe('archive cleanup recovery', () => {
   test('a retry requeues the cleanup and a later acknowledgement keeps the room', async () => {
     const session = await owner('archive-retry');
     const seed = await seedParent(session, 'archive-retry');
-    const child = await readyChild(session, seed, 'key-retry', 'machine-child-retry');
+    const child = await readyChild(session, seed, 'key-retry');
 
     await t.mutation(api.chatrooms.archive, {
       sessionId: session.sessionId,
@@ -646,7 +580,7 @@ describe('archive cleanup recovery', () => {
   test('a retry refuses a room that is not archived', async () => {
     const session = await owner('archive-retry-active');
     const seed = await seedParent(session, 'archive-retry-active');
-    const child = await readyChild(session, seed, 'key-active', 'machine-child-active');
+    const child = await readyChild(session, seed, 'key-active');
 
     await expect(
       t.mutation(api.chatrooms.retryEphemeralArchiveCleanup, {
@@ -660,7 +594,7 @@ describe('archive cleanup recovery', () => {
   test('a retry refuses an active child whose delete is queued or claimed', async () => {
     const session = await owner('archive-retry-deleting');
     const seed = await seedParent(session, 'archive-retry-deleting');
-    const child = await readyChild(session, seed, 'key-deleting', 'machine-child-deleting');
+    const child = await readyChild(session, seed, 'key-deleting');
 
     await expect(
       t.mutation(api.chatrooms.deleteEphemeralChatroom, {
@@ -716,7 +650,7 @@ describe('archive cleanup recovery', () => {
 // ─── Cancellation and late writes ───────────────────────────────────────────
 
 describe('archive during setup', () => {
-  test('cancels a live start and revokes the recorded credential', async () => {
+  test('cancels a live start and archives the room', async () => {
     const session = await owner('archive-starting');
     const seed = await seedParent(session, 'archive-starting');
     const child = await createChild(session, seed.parentId, 'key-starting');
@@ -724,11 +658,9 @@ describe('archive during setup', () => {
     await t.mutation(api.ephemeralStarts.reportStep, {
       sessionId: session.sessionId,
       requestId,
-      step: 'prepare-image',
+      step: 'copy-workspace',
       state: 'running',
-      machineId: 'machine-child-starting',
     });
-    await seedCredential(session, 'archive-starting', 'machine-child-starting');
 
     await t.mutation(api.chatrooms.archive, {
       sessionId: session.sessionId,
@@ -741,19 +673,12 @@ describe('archive during setup', () => {
     expect(request?.leaseExpiresAt).toBeUndefined();
     expect(request?.runDeadline).toBeUndefined();
     expect(request?.expiresAt).toBe(T0 + 7 * 24 * 60 * 60_000);
-    const credential = await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_machineCredentials')
-        .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-starting'))
-        .first()
-    );
-    expect(credential?.revokedReason).toBe('machine-deleted');
-    expect((await setupFor(child.chatroomId))?.machineId).toBe('machine-child-starting');
+    expect((await setupFor(child.chatroomId))?.machineId).toBeUndefined();
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
     expect((await childView(session, seed.parentId))[0]).toMatchObject({ archived: true });
   });
 
-  test('a late machine report stays cancelled and lets its host remove the container', async () => {
+  test('a late report stays cancelled and lets its host remove the copied folder', async () => {
     const session = await owner('archive-late');
     const seed = await seedParent(session, 'archive-late');
     const child = await createChild(session, seed.parentId, 'key-late');
@@ -767,31 +692,25 @@ describe('archive during setup', () => {
       t.mutation(api.ephemeralStarts.reportStep, {
         sessionId: session.sessionId,
         requestId,
-        step: 'prepare-image',
+        step: 'copy-workspace',
         state: 'succeeded',
-        machineId: 'machine-child-late',
       })
     ).resolves.toEqual({ ok: true, ignored: true });
     expect(await setupFor(child.chatroomId)).toMatchObject({
       cleanupKind: 'archive',
       deleteState: 'requested',
-      machineId: 'machine-child-late',
     });
-    await seedChildMachine(session, 'machine-child-late');
-    await seedCredential(session, 'archive-late', 'machine-child-late');
     await expect(
       t.mutation(api.ephemeralStarts.complete, {
         sessionId: session.sessionId,
         requestId,
         status: 'ready',
-        machineId: 'machine-child-late',
       })
     ).resolves.toEqual({ ok: true, ignored: true });
     await expect(
       t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
-        machineId: 'machine-child-late',
         workingDir: '/Volumes/proof/late-copy',
       })
     ).resolves.toMatchObject({ ignored: true });
@@ -802,14 +721,13 @@ describe('archive during setup', () => {
     expect(await setupFor(child.chatroomId)).toMatchObject({
       cleanupKind: 'archive',
       deleteState: 'requested',
-      machineId: 'machine-child-late',
     });
     expect(await workspaceRows(child.chatroomId)).toEqual([]);
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
 
     await expect(claimDelete(session, seed.hostId)).resolves.toMatchObject({
       chatroomId: child.chatroomId,
-      machineId: 'machine-child-late',
+      attemptCount: 1,
     });
     await acknowledge(session, child.chatroomId, seed.hostId);
     expect(await setupFor(child.chatroomId)).toBeNull();
@@ -817,20 +735,13 @@ describe('archive during setup', () => {
       await t.run((ctx) =>
         ctx.db
           .query('chatroom_machines')
-          .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-late'))
+          .withIndex('by_machineId', (q) => q.eq('machineId', seed.machineId))
           .first()
       )
-    ).toBeNull();
-    const credentials = await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_machineCredentials')
-        .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-late'))
-        .collect()
-    );
-    expect(credentials.filter((row) => row.revokedAt === undefined)).toEqual([]);
+    ).not.toBeNull();
   });
 
-  test('a late completion supplies the first machine id for cleanup and keeps history', async () => {
+  test('a late completion stays cancelled and keeps history', async () => {
     const session = await owner('archive-late-complete');
     const seed = await seedParent(session, 'archive-late-complete');
     const child = await createChild(session, seed.parentId, 'key-late-complete');
@@ -848,15 +759,12 @@ describe('archive during setup', () => {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
-    await seedChildMachine(session, 'machine-child-late-complete');
-    await seedCredential(session, 'archive-late-complete', 'machine-child-late-complete');
 
     await expect(
       t.mutation(api.ephemeralStarts.complete, {
         sessionId: session.sessionId,
         requestId,
         status: 'ready',
-        machineId: 'machine-child-late-complete',
       })
     ).resolves.toEqual({ ok: true, ignored: true });
 
@@ -866,41 +774,18 @@ describe('archive during setup', () => {
     expect(await setupFor(child.chatroomId)).toMatchObject({
       cleanupKind: 'archive',
       deleteState: 'requested',
-      machineId: 'machine-child-late-complete',
     });
-    const credential = await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_machineCredentials')
-        .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-late-complete'))
-        .first()
-    );
-    expect(credential?.revokedReason).toBe('machine-deleted');
 
     await expect(claimDelete(session, seed.hostId)).resolves.toMatchObject({
       chatroomId: child.chatroomId,
-      machineId: 'machine-child-late-complete',
+      attemptCount: 1,
     });
     await acknowledge(session, child.chatroomId, seed.hostId);
 
     expect(await setupFor(child.chatroomId)).toBeNull();
-    expect(
-      await t.run((ctx) =>
-        ctx.db
-          .query('chatroom_machines')
-          .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-late-complete'))
-          .first()
-      )
-    ).toBeNull();
     expect(await t.run((ctx) => ctx.db.get('chatroom_messages', messageId))).not.toBeNull();
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
     expect((await childView(session, seed.parentId))[0]).toMatchObject({ archived: true });
-    const credentials = await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_machineCredentials')
-        .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-late-complete'))
-        .collect()
-    );
-    expect(credentials.filter((row) => row.revokedAt === undefined)).toEqual([]);
   });
 });
 
@@ -943,7 +828,7 @@ describe('listEphemeralChildren read state', () => {
   test('reports archived and unread through the child view', async () => {
     const session = await owner('archive-unread');
     const seed = await seedParent(session, 'archive-unread');
-    const child = await readyChild(session, seed, 'key-unread', 'machine-child-unread');
+    const child = await readyChild(session, seed, 'key-unread');
 
     expect((await childView(session, seed.parentId))[0]).toMatchObject({
       archived: false,
@@ -976,7 +861,7 @@ describe('archive outside the child', () => {
   test('archiving a main chatroom does not touch its child or the child setup', async () => {
     const session = await owner('archive-parent');
     const seed = await seedParent(session, 'archive-parent');
-    const child = await readyChild(session, seed, 'key-parent', 'machine-child-parent');
+    const child = await readyChild(session, seed, 'key-parent');
     const before = await setupFor(child.chatroomId);
 
     await t.mutation(api.chatrooms.archive, {

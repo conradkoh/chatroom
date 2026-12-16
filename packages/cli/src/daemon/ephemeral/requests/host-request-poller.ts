@@ -1,10 +1,10 @@
 /**
  * Host pull loop for backend start requests.
  *
- * The fleet daemon polls the backend over its own stored session. It claims at
- * most one request at a time, renews the lease while the create runs, and
- * finishes the in-flight create before a shutdown. It never listens for an
- * inbound backend call.
+ * The workspace host daemon polls the backend over its own stored session. It
+ * claims at most one request at a time, renews the lease while the setup runs,
+ * and finishes the in-flight setup before a shutdown. It never listens for an
+ * inbound backend call. A delete is served before a start.
  */
 
 import type { ClaimedDelete, DeleteRequestClient } from './delete-request-client.js';
@@ -26,7 +26,7 @@ export interface HostRequestPollerArgs {
   client: StartRequestClient;
   hostId: string;
   hostName: string;
-  /** The registered machine this fleet host runs beside. `null` clears presence. */
+  /** The registered machine this workspace host runs beside. `null` clears presence. */
   servedMachineId?: string | null;
   execute: (request: ClaimedStartRequest) => Promise<void>;
   /** Host-pulled chatroom deletes. A delete is served before a start. */
@@ -41,7 +41,7 @@ export interface HostRequestPollerArgs {
   warn: (message: string) => void;
 }
 
-/** Create the fleet daemon's start-request poller. */
+/** Create the workspace host daemon's start-request poller. */
 export function createHostRequestPoller(args: HostRequestPollerArgs): HostRequestPoller {
   const pollIntervalMs = args.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const leaseRenewMs = args.leaseRenewMs ?? DEFAULT_LEASE_RENEW_MS;

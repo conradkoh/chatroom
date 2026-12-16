@@ -1,8 +1,10 @@
 # Ephemeral chatrooms
 
-An ephemeral chatroom is a disposable child of a main chatroom. It has its own
-ephemeral machine and a copy of the parent workspace, and it uses the parent's
-backlog. Archive retires its machine and keeps the chatroom history.
+An ephemeral chatroom is a disposable child of a main chatroom. It has a copy
+of the parent workspace on the workspace host, and it uses the parent's
+backlog. The source machine daemon runs the child's agents in that copied
+workspace. Setup is host-only: it needs no Docker, image, container or machine
+credential. Archive retires the copied workspace and keeps the chatroom history.
 
 This page records the backend contract, the host behaviour, and the webapp
 surfaces. The "New Ephemeral Chatroom" palette row creates the child. At 1024px
@@ -12,9 +14,7 @@ and wider, the nested sidebar row shows each child phase and its actions. Below
 omits that entry. The entry opens a bottom sheet with the same rows, phases and
 actions. The sheet shows loading, empty and error states, and its header and
 `Close` button stay in every state. Its `Try again` button retries the read
-without a reload. A viewport that grows past 1024px closes the sheet. The
-machine fleet itself is described in
-[ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
+without a reload. A viewport that grows past 1024px closes the sheet.
 
 ## The chatroom row
 
@@ -35,9 +35,10 @@ the two kinds apart without a second query.
 
 `chatrooms.listEphemeralChildren({ parentChatroomId })` returns one parent's
 children newest first. Each child carries its name, the derived phase, the
-machine id, the failure category and step when there is one, the delete reason
-when there is one, the credential warning code when there is one, `missingParent`,
-`archived`, `hasUnread`, and optional `cleanupState`.
+failure category and step when there is one, the delete reason when there is
+one, the credential warning code when there is one, `missingParent`, `archived`,
+`hasUnread`, and optional `cleanupState`. A legacy `machineId` on an old setup
+row may still be present until Phase 2.
 
 `chatrooms.listOwnedEphemeralChildren()` returns every ephemeral child the
 caller owns, newest first. Each row is the `listEphemeralChildren` child view
@@ -135,10 +136,10 @@ The `/app` listing rows below 1024px use 28px triggers with a 44px minimum row h
 Preparing, Starting, Ready, and Failed offer Mark as Read or Mark as Unread, plus Archive Chat.
 Deleting and Delete failed have no menu.
 An archived child has no listing row, menu, or agent controls.
-A failed archive cleanup offers only Retry machine cleanup in the parent recovery block.
+A failed archive cleanup offers only Retry workspace cleanup in the parent recovery block.
 
 Archive asks for confirmation before it stops agents and command runs.
-The dialog states that in-flight work, the machine, and the copied workspace are removed.
+The dialog states that in-flight work and the copied workspace are removed.
 The user approved removing the copied workspace, including uncommitted files.
 Cancel leaves the room active.
 A failed archive leaves the dialog open with an inline error and permits another attempt.
@@ -152,30 +153,27 @@ button.
 
 A pending or finished archived cleanup shows no row and no recovery item. A
 parent with only archived pending or finished children shows the existing empty
-drawings. A failed archived cleanup shows one parent-level `MACHINE CLEANUP
+drawings. A failed archived cleanup shows one parent-level `WORKSPACE CLEANUP
 FAILED` recovery block on the sidebar, mobile sheet, and `/app` card and table
 groups below 1024px. Each item names the archived chatroom, shows the mapped
-host failure, and offers Retry machine cleanup. A failed retry shows the inline
+host failure, and offers Retry workspace cleanup. A failed retry shows the inline
 error under that item only. An accepted retry returns cleanup to pending and
 removes the item.
 
 ## Eligibility
 
 `chatrooms.getEphemeralEligibility` answers one question: can this parent start
-a child now? It is eligible only when all five hold:
+a child now? It is eligible only when all four hold:
 
 1. the parent exists, is owned by the caller, and is `main`;
 2. its primary workspace is active;
-3. a fresh fleet host of the caller advertises that workspace's machine;
-4. that machine reports Docker as available;
-5. the fleet host can be named as the request target.
+3. a fresh workspace host of the caller advertises that workspace's machine;
+4. the workspace host can be named as the request target.
 
-Each refusal names one reason: `not-main`, `workspace-missing`, `host-offline`,
-`host-unbound`, `docker-unknown` or `docker-unavailable`. Absent Docker
-availability is unknown, not unavailable.
+Each refusal names one reason: `not-main`, `workspace-missing`, `host-offline`
+or `host-unbound`. Setup does not read a Docker capability.
 
-A machine reports `dockerAvailable` and `dockerCheckedAt` with its capability
-report. The fleet host stores `servedMachineId` on its presence row.
+The workspace host stores `servedMachineId` on its presence row.
 
 ## Create and retry
 
@@ -190,8 +188,13 @@ rejected before any write.
 
 `chatrooms.retryEphemeralChatroom({ chatroomId })` starts one new request for
 the same child. A child that is not `failed` returns its current request id and
-creates nothing. A retry clears the copy facts and the credential warning, so
-the phase returns to `preparing` and no stale warning describes the new attempt.
+creates nothing. A retry removes the child's old workspace and primary rows and
+clears the copy facts (`copyCompletedAt`, `copyHostId`) and the credential
+warning, so the phase returns to `preparing` and no stale warning describes the
+new attempt. It preserves every prior host that may still hold a copied folder
+in `staleCopyHostIds`. A new copy on the same host removes that host from the
+list. A requestless setup that already has a copy refuses a retry with
+`CONFLICT`.
 
 ## Team inheritance
 
@@ -235,9 +238,10 @@ content is skipped. This behaviour is deliberate and is not an error.
 
 ## The workspace copy
 
-The target host copies the parent's primary workspace directory. The source is
-the parent directory; the destination is
-`~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`.
+The workspace host copies the parent's primary workspace directory. The source
+is the parent directory; the destination is
+`~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`. The path stays under the
+existing root so old copies remain deletable.
 
 When `git` is available and the source is a work tree, the copy resolves the
 repository root and lists tracked, modified and untracked files with
@@ -250,52 +254,87 @@ unavailable or the source is not a work tree, a recursive copy skips `.git` and
 
 The destination is always replaced, never appended. A missing source fails with
 `workspace-missing`; a failed copy fails with `workspace-copy-failed`. Neither
-category names a failed machine step. A failed copy removes the temporary
-folder and creates no container.
+category names a failed step. A failed copy removes any partial folder.
+
+The copy work and the child use one folder per chatroom. Nothing mounts or
+copies the parent directory into the child folder, so work in the child cannot
+change the parent's files.
+
+When the host has a GitHub token, the copy names the host `gh` as its HTTPS
+credential helper. A failed helper write and missing `git` or `gh` sign-in
+become one credential warning code on the setup row.
 
 The host reports the finished copy with
 `chatrooms.writeEphemeralWorkspaceCopied`. The report carries the absolute host
 path of the selected directory inside the copy. For a nested Git workspace,
-this is `<copy-root>/<selected-relative-path>`. The backend registers that path
-as the child's primary workspace on the source machine, so the chatroom is
-usable without a manual setup step. A retried report keeps one workspace and
-one selection. The phase moves from `preparing` to `starting` only after that
-write.
+this is `<copy-root>/<selected-relative-path>`. The backend records
+`copyCompletedAt` and `copyHostId` (from the claimed request host), registers
+that path as the child's primary workspace on the source machine, and returns
+`{ ok: true, registered }`. A retried report keeps one workspace and one
+selection. The phase moves from `preparing` to `starting` only after that write.
 
-A report that cannot register the workspace still records the copy. This happens
-when the source machine row is gone or the path is unusable. The mutation writes
-one warning to the backend log, and the chatroom then needs a manual workspace
-step.
+When registration fails, the mutation returns `registered: false`. The host
+removes the copied folder and completes the request failed with
+`workspace-register-failed`. A lost source machine returns `source-missing`; an
+unusable path returns `invalid-path`.
 
-## The machine mount
+## Host-only setup
 
-The copied directory is the machine's only host directory mount. It is mounted
-read-write at `/workspace`. The probe credential, the machine credential and the
-host GitHub token remain read-only file mounts.
+The copied directory on the host is the only runtime resource setup creates.
+No Docker command, image pull, container, probe channel, machine credential or
+reduced container daemon runs. The source machine daemon already starts the
+child's agents in the copied selected directory through the registered primary
+workspace. For nested Git workspaces, that directory is
+`<copy-root>/<selected-relative-path>`; cleanup removes `<copy-root>`.
 
-In this slice the container runs a reduced daemon. It starts no agent, workspace,
-file or git stack. The source daemon runs agents in the copied selected directory.
-For nested Git workspaces, this directory is
-`<copy-root>/<selected-relative-path>`. The container mounts `<copy-root>` at
-`/workspace`, and cleanup removes `<copy-root>`. A later slice decides whether
-the agents run inside the container.
+No production path writes an ephemeral machine credential file to disk. The
+host GitHub token stays in memory, and the copied repository uses the host `gh`
+credential helper. On startup, the main daemon and the workspace host daemon
+remove legacy credential files from retired fleet roots:
+`~/.chatroom/fleets/*/credentials`, `~/.chatroom/fleet/credentials` and
+`~/.chatroom/fleet-retired-*/credentials`. Cleanup removes only `.token`,
+`.auth-token` and `.github-token` files and empty `credentials/` directories.
+It keeps `state.json`, `workspaces/`, `outbox/`, logs, unrelated files and other
+`~/.chatroom` data. A missing root is a no-op, and a cleanup error warns
+without blocking startup.
 
-The copy work and the machine use one folder per chatroom. Nothing mounts the
-parent directory, so work in the child cannot change the parent's files.
+Credential warning codes are fixed: `git-missing`, `gh-missing`,
+`gh-unauthenticated` and `gh-check-failed`. The host never sends user-facing
+text.
 
 ## The start request
 
-The slice 4 request gains an optional `targetHostId`. The workspace host is the
-target, so a host without the source cannot claim the request. A request with no
-target keeps the any-host claim. The claim reads a bounded batch and picks the
-first request that is untargeted or targeted to it.
+The request gains an optional `targetHostId`. The workspace host is the target,
+so a host without the source cannot claim the request. A request with no target
+keeps the any-host claim. The claim reads a bounded batch and picks the first
+request that is untargeted or targeted to it.
 
 The claim returned to the host also carries the setup facts: the chatroom id and
 the source machine and directory. That is how the host copies the right
 workspace without a workload field on the request row.
 
-The six machine steps and the nine machine categories are unchanged. Slice 5
-adds only the two workspace categories.
+The start request has three steps in order:
+
+1. `claim-host` — the host claim completes this step;
+2. `copy-workspace` — the host copies the parent workspace and writes the
+   GitHub helper or credential warning;
+3. `register-workspace` — the host reports the copy and registers the primary
+   workspace.
+
+Steps move forward only. `ready` requires all three steps succeeded,
+`copyCompletedAt` set and a registered primary workspace. `ready` carries no
+`machineId`.
+
+The six error categories are `no-host`, `host-lost`, `setup-timeout`,
+`workspace-missing`, `workspace-copy-failed` and `workspace-register-failed`.
+The three time categories are written only by the backend sweep. The three
+workspace categories carry no failed step. Each category has fixed user copy.
+
+The workspace host daemon polls the backend over its stored CLI session, keeps
+its presence row and lease, serves a delete before a start, and finishes the
+in-flight work before shutdown. The main daemon supervises one workspace host
+daemon for its backend URL. `chatroom ephemeral daemon start|stop|status`
+manages the same daemon manually. `chatroom ephemeral machine *` does not exist.
 
 ## Backlog inheritance
 
@@ -362,56 +401,60 @@ Deleting a child is host-pulled. No backend-to-host control path is added.
 
 1. `chatrooms.deleteEphemeralChatroom({ chatroomId })` checks the owner and the
    type.
-2. A setup that no host ever claimed and that has no machine deletes at once.
-3. Otherwise the mutation sets `deleteState: requested`, the target host, the
+2. A setup with no copy, no recorded cleanup host and no claimed request host
+   deletes at once.
+3. Otherwise the mutation queues cleanup for every recorded host: the current
+   copy host, the claimed request host and any stale retry host, with duplicates
+   removed. It sets `deleteState: requested`, names the first host in
+   `deleteHostId`, stores the rest in `remainingCleanupHostIds`, and sets the
    request time and a zero attempt count. The child phase reads `deleting`.
-4. The fleet daemon claims the delete before any start request. A claim sets
-   `claimed`, records the claiming host and takes a two-minute lease. The
-   recorded host is the only host that can acknowledge or fail the delete.
-5. The host runs the existing `deleteMachine` (container, credential files and
-   record), removes the chatroom temp folder, then acknowledges.
-6. `chatrooms.writeEphemeralDeleteAcknowledged` runs the machine delete again
-   (idempotent) and deletes the setup, primary selection, workspace rows and
-   chatroom row in one transaction.
+4. The workspace host daemon claims the delete before any start request. A
+   claim sets `claimed`, records the claiming host and takes a two-minute lease.
+   The named host is the only host that can acknowledge or fail the current
+   cleanup step.
+5. The host removes the copied workspace folder, then acknowledges.
+6. `chatrooms.writeEphemeralDeleteAcknowledged` moves cleanup to the next host
+   in `remainingCleanupHostIds`, one acknowledgement at a time, until no host
+   remains. The final acknowledgement deletes the setup, primary selection,
+   workspace rows and chatroom row in one transaction.
 
-A container that is already gone is a success. A host failure records
+A folder that is already gone is a success. A host failure records
 `deleteState: failed` with a reason, and the phase reads `delete-failed`. A
 repeat delete call returns the current state; on a failed delete it is the
-explicit user retry that requeues it. The retry keeps the recorded host, so only
-the same host claims the cleanup again. A lost lease requeues the delete; at
-three lost claims it fails with `host-lost`. A requested delete that no host
-claims within five minutes fails with `host-offline`.
+explicit user retry that requeues it. The retry keeps the recorded host and host
+queue, so only the same host claims the current cleanup step again. A lost lease
+requeues the delete; at three lost claims it fails with `host-lost`. A requested
+delete that no host claims within five minutes fails with `host-offline`.
 
 A confirmed delete moves focus after the confirm dialog closes: the sidebar moves
 it to the parent row, and the sheet moves it to `Close`. The row hands that
 target to the dialog as its final focus, and only a confirmed delete redirects
 the dialog's own restore.
 
-The host CLI `chatroom ephemeral machine delete` remains the offline escape
-hatch.
-
 ## Archive
 
-Archiving a child retires its machine and keeps the chatroom as history. The
-room is archived at once, so an offline host never blocks the owner.
+Archiving a child retires its copied workspace and keeps the chatroom as
+history. The room is archived at once, so an offline host never blocks the
+owner.
 
 1. `chatrooms.archive({ chatroomId })` keeps the main-chatroom behavior and
    branches for an ephemeral child.
 2. The archive use case stops the child's agents and command runs while the
-   machine and workspace rows still exist.
+   workspace rows still exist.
 3. It cancels a live start request. A late step, completion or copy report then
-   changes nothing, and a recorded machine credential is revoked.
+   changes nothing.
 4. It sets `chatroom_rooms.status` to `completed` in the same transaction.
-5. A child whose setup no host ever claimed finishes locally: the machine (when
-   recorded) and the setup facts are removed.
+5. A child with no host work finishes locally: the setup facts are removed.
 6. Otherwise the setup row records `cleanupKind: 'archive'` and
-   `deleteState: 'requested'`. The existing fleet claim and sweep then run the
-   host cleanup.
+   `deleteState: 'requested'` for every recorded host (current copy host,
+   claimed request host and stale retry hosts). The existing workspace host
+   claim and sweep then run the host cleanup one host at a time through
+   `remainingCleanupHostIds`.
 
-The host removes the container and the copied workspace, in that order. The
-acknowledgement removes the ephemeral machine and the setup, primary selection
-and workspace rows, and keeps the chatroom row with its messages and its read
-state.
+The host removes the copied workspace folder. Each acknowledgement moves cleanup
+to the next recorded host through `remainingCleanupHostIds`. The final
+acknowledgement removes the setup, primary selection and workspace rows, and
+keeps the chatroom row with its messages and its read state.
 
 Archive takes effect even when the host is offline. While the cleanup waits, the
 child view reports `cleanupState: 'pending'`. A cleanup that no host claims
@@ -419,9 +462,9 @@ within five minutes fails with `host-offline`; three lost claims fail it with
 `host-lost`. A failed cleanup keeps the room archived and reports
 `cleanupState: 'failed'` with the reason. The owner then retries it with
 `chatrooms.retryEphemeralArchiveCleanup({ chatroomId })`, which requeues the
-same cleanup kind to the same host. The retry requires an archived child. An
-active child is refused with `CONFLICT`, even when its delete is queued or
-claimed; the delete path owns that cleanup.
+same cleanup kind, recorded host and remaining host queue. The retry requires an
+archived child. An active child is refused with `CONFLICT`, even when its delete
+is queued or claimed; the delete path owns that cleanup.
 
 A repeated archive returns success and repeats no destructive work. A delete on
 an archived child is refused. Archive never cascades: archiving a parent leaves
@@ -442,12 +485,13 @@ pnpm typecheck
 pnpm --filter chatroom-cli proof:ephemeral-chatroom
 ```
 
-The proof needs the local Convex deployment (pushed by the dev watcher), Docker,
-the fleet image and the fleet daemon. It uses a temporary HOME and an anonymous
-session.
+The proof starts its own workspace host daemon in a temporary HOME and needs
+only the local Convex deployment (pushed by the dev watcher). It needs no Docker
+and pulls no image. It uses an anonymous session.
 
-When a main daemon runs, it starts the fleet daemon with its own backend URL.
-Use the manual command only for a standalone fleet with no main daemon:
+When a main daemon runs, it starts the workspace host daemon with its own
+backend URL. Use the manual command only for a standalone workspace host with
+no main daemon:
 
 ```bash
 CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom ephemeral daemon start

@@ -7,7 +7,6 @@ const STARTED: FleetStartResult = {
   status: 'started',
   pid: 123,
   convexUrl: 'http://127.0.0.1:4321',
-  channel: '/tmp/fleet.sock',
   stateDir: '/tmp/fleet',
   log: '/tmp/fleet.log',
 };
@@ -26,7 +25,7 @@ describe('createFleetOwnership', () => {
 
   it('starts once and reports a not-ready result as one warning', async () => {
     const start = vi.fn().mockResolvedValue(NOT_READY);
-    const stop = vi.fn().mockResolvedValue({ wasRunning: true, stopped: 0 });
+    const stop = vi.fn().mockResolvedValue({ wasRunning: true });
     const warn = vi.fn();
     const ownership = createFleetOwnership({
       convexUrl: STARTED.convexUrl,
@@ -56,7 +55,7 @@ describe('createFleetOwnership', () => {
       convexUrl: STARTED.convexUrl,
       warn: vi.fn(),
       start,
-      stop: vi.fn().mockResolvedValue({ wasRunning: true, stopped: 0 }),
+      stop: vi.fn().mockResolvedValue({ wasRunning: true }),
     });
 
     const first = ownership.start();
@@ -77,7 +76,7 @@ describe('createFleetOwnership', () => {
       convexUrl: STARTED.convexUrl,
       warn,
       start,
-      stop: vi.fn().mockResolvedValue({ wasRunning: true, stopped: 0 }),
+      stop: vi.fn().mockResolvedValue({ wasRunning: true }),
       intervalMs: 1_000,
     });
 
@@ -96,7 +95,7 @@ describe('createFleetOwnership', () => {
   it('clears the timer and stops the daemon once', async () => {
     vi.useFakeTimers();
     const start = vi.fn().mockResolvedValue(STARTED);
-    const stop = vi.fn().mockResolvedValue({ wasRunning: true, stopped: 2 });
+    const stop = vi.fn().mockResolvedValue({ wasRunning: true });
     const ownership = createFleetOwnership({
       convexUrl: STARTED.convexUrl,
       warn: vi.fn(),
@@ -108,7 +107,7 @@ describe('createFleetOwnership', () => {
     expect(vi.getTimerCount()).toBe(1);
 
     const first = await ownership.stop();
-    expect(first).toEqual({ wasRunning: true, stopped: 2 });
+    expect(first).toEqual({ wasRunning: true });
     expect(stop).toHaveBeenCalledWith(
       expect.objectContaining({
         convexUrl: STARTED.convexUrl,
@@ -123,7 +122,7 @@ describe('createFleetOwnership', () => {
   });
 
   it('leaves the child running when another main daemon owns it', async () => {
-    const stop = vi.fn().mockResolvedValue({ wasRunning: true, stopped: 2 });
+    const stop = vi.fn().mockResolvedValue({ wasRunning: true });
     const warn = vi.fn();
     const ownership = createFleetOwnership({
       convexUrl: STARTED.convexUrl,

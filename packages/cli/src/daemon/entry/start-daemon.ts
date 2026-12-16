@@ -19,6 +19,7 @@ import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-ser
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
 import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
+import { cleanupLegacyEphemeralCredentials } from '../ephemeral/application/legacy-credentials-cleanup.js';
 import {
   formatClaudeSdkLoadError,
   resolvePathToClaudeCodeExecutable,
@@ -40,11 +41,21 @@ function errorMessageOf(error: unknown): string {
 }
 
 export interface StartDaemonOptions {
-  /** External fleet process and clock ports used by the host daemon. */
+  /** External workspace host process and clock ports used by the host daemon. */
   fleetOwnership?: Pick<FleetOwnershipOptions, 'homeDir' | 'start' | 'stop' | 'intervalMs'>;
 }
 
 export async function startDaemon(options: StartDaemonOptions = {}): Promise<void> {
+  const homeDir = options.fleetOwnership?.homeDir;
+  try {
+    await cleanupLegacyEphemeralCredentials({
+      ...(homeDir === undefined ? {} : { homeDir }),
+      warn: (message) => console.warn(`[daemon] ${message}`),
+    });
+  } catch (error) {
+    console.warn(`[daemon] Legacy credential cleanup failed: ${errorMessageOf(error)}`);
+  }
+
   let resolveBoundPort!: (port: number) => void;
   const localWebPortReady = new Promise<number>((resolve) => {
     resolveBoundPort = resolve;
@@ -247,7 +258,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       convexUrl: init.convexUrl,
       warn: (message) => console.warn(`[daemon] ${message}`),
       // Shutdown releases this PID lock before the finally block runs, so another
-      // main daemon for the same URL can own the fleet by then.
+      // main daemon for the same URL can own the workspace host by then.
       hasNewOwner: () => {
         const owner = isDaemonRunning();
         return owner.running && owner.pid !== process.pid;
@@ -255,7 +266,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     });
     fleet = fleetOwner;
 
-    // The fleet child takes up to 10 seconds to become ready, before the runtime
+    // The workspace host child takes up to 10 seconds to become ready, before the runtime
     // installs its signal handlers. A stop in that window must still stop the
     // child, so install one minimal handler first and remove it once the runtime
     // takes over.
@@ -267,12 +278,14 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     process.on('SIGINT', earlyStopHandler);
     process.on('SIGTERM', earlyStopHandler);
 
-    // The fleet is an auxiliary process. A defect in its supervisor must never
+    // The workspace host is an auxiliary process. A defect in its supervisor must never
     // stop the main daemon from serving this backend.
     try {
       await fleetOwner.start();
     } catch (error) {
-      console.warn(`[daemon] The fleet supervisor did not start: ${errorMessageOf(error)}`);
+      console.warn(
+        `[daemon] The workspace host supervisor did not start: ${errorMessageOf(error)}`
+      );
     }
     process.removeListener('SIGINT', earlyStopHandler);
     process.removeListener('SIGTERM', earlyStopHandler);
@@ -287,7 +300,9 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       try {
         await fleet.stop();
       } catch (error) {
-        console.warn(`[daemon] The fleet supervisor did not stop: ${errorMessageOf(error)}`);
+        console.warn(
+          `[daemon] The workspace host supervisor did not stop: ${errorMessageOf(error)}`
+        );
       }
     }
     if (subscribers) await subscribers.stopAll();

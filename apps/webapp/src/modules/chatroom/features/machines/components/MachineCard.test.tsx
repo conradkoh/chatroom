@@ -87,7 +87,6 @@ function makeRow(overrides: Partial<MachineRowModel> = {}): MachineRowModel {
     connected: true,
     lastSeenAt: undefined,
     usage: undefined,
-    isEphemeral: machine.type === 'ephemeral',
     ...overrides,
   };
 }

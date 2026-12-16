@@ -29,6 +29,6 @@ export async function daemonStop(): Promise<void> {
 
   console.log(`✅ Daemon stopped`);
   if (fleet.wasRunning) {
-    console.log(`✅ Fleet daemon stopped (${fleet.stopped} machines stopped)`);
+    console.log('✅ Workspace host daemon stopped');
   }
 }

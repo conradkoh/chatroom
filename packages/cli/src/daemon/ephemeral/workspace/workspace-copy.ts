@@ -1,11 +1,12 @@
 /**
  * Copy one workspace into a per-chatroom directory.
  *
- * The copy is the isolation boundary: the machine mounts the destination only,
- * so work in the child can never change the parent directory. Git accelerates
- * the copy when the host has it and the source is a work tree; a plain
- * recursive copy of the working tree is the fallback and produces the same
- * files, including uncommitted and untracked ones.
+ * The copy is the isolation boundary: the source machine's daemon runs the
+ * child agents in the copied folder only, so work in the child can never change
+ * the parent directory. Git accelerates the copy when the host has it and the
+ * source is a work tree; a plain recursive copy of the working tree is the
+ * fallback and produces the same files, including uncommitted and untracked
+ * ones.
  *
  * Both strategies copy the working tree only. After either one, the source
  * repository's `.git` directory is copied once, so the child has the parent's

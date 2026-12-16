@@ -63,7 +63,7 @@ describe('EphemeralCleanupRecovery', () => {
 
     expect(screen.getByTestId('ephemeral-cleanup-recovery')).toMatchInlineSnapshot(`
       <div
-        aria-label="Failed machine cleanup"
+        aria-label="Failed workspace cleanup"
         class="px-3 pb-2 pt-1.5"
         data-density="nested"
         data-testid="ephemeral-cleanup-recovery"
@@ -95,7 +95,7 @@ describe('EphemeralCleanupRecovery', () => {
               d="M12 17h.01"
             />
           </svg>
-          Machine cleanup failed
+          Workspace cleanup failed
         </p>
         <ul
           class="flex flex-col divide-y divide-chatroom-border"
@@ -125,18 +125,18 @@ describe('EphemeralCleanupRecovery', () => {
               data-testid="ephemeral-cleanup-reason"
               id="_r_0_"
             >
-              The machine was not removed. The host is offline.
+              The copied workspace was not removed. The host is offline.
             </p>
             <button
               aria-busy="false"
               aria-describedby="_r_0_"
               aria-disabled="false"
-              aria-label="Retry machine cleanup for Alpha copy"
+              aria-label="Retry workspace cleanup for Alpha copy"
               class="mt-1 inline-flex h-6 items-center justify-center gap-1 border border-chatroom-border px-2 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-primary transition-colors hover:border-chatroom-border-strong hover:bg-chatroom-bg-hover "
               data-testid="ephemeral-cleanup-retry"
               type="button"
             >
-              Retry machine cleanup
+              Retry workspace cleanup
             </button>
           </li>
         </ul>
@@ -147,9 +147,9 @@ describe('EphemeralCleanupRecovery', () => {
   it('renders one named recovery group with one item per failed archived child', () => {
     render(<EphemeralCleanupRecovery items={[failedNew, failedOld]} density="panel" />);
 
-    const group = screen.getByRole('group', { name: 'Failed machine cleanup' });
+    const group = screen.getByRole('group', { name: 'Failed workspace cleanup' });
     expect(group).toHaveAttribute('data-density', 'panel');
-    expect(group).toHaveTextContent('Machine cleanup failed');
+    expect(group).toHaveTextContent('Workspace cleanup failed');
     const items = screen.getAllByTestId('ephemeral-cleanup-recovery-item');
     expect(items).toHaveLength(2);
     expect(items.map((item) => item.getAttribute('data-chatroom-id'))).toEqual([
@@ -159,10 +159,10 @@ describe('EphemeralCleanupRecovery', () => {
     expect(screen.getAllByTestId('ephemeral-cleanup-name')[0]).toHaveTextContent('Alpha copy');
     expect(screen.getAllByText('Archived')).toHaveLength(2);
     expect(screen.getAllByTestId('ephemeral-cleanup-reason')[0]).toHaveTextContent(
-      'The machine was not removed. The host is offline.'
+      'The copied workspace was not removed. The host is offline.'
     );
     expect(
-      screen.getByRole('button', { name: 'Retry machine cleanup for Alpha copy' })
+      screen.getByRole('button', { name: 'Retry workspace cleanup for Alpha copy' })
     ).toBeInTheDocument();
   });
 
@@ -172,7 +172,7 @@ describe('EphemeralCleanupRecovery', () => {
     expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Alpha copy' })).toBeNull();
     expect(
-      screen.getByRole('button', { name: 'Retry machine cleanup for Alpha copy' })
+      screen.getByRole('button', { name: 'Retry workspace cleanup for Alpha copy' })
     ).toHaveClass('min-h-11');
   });
 
@@ -182,7 +182,7 @@ describe('EphemeralCleanupRecovery', () => {
 
     expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('Ephemeral chatroom');
     expect(
-      screen.getByRole('button', { name: 'Retry machine cleanup for Ephemeral chatroom' })
+      screen.getByRole('button', { name: 'Retry workspace cleanup for Ephemeral chatroom' })
     ).toBeInTheDocument();
   });
 
@@ -219,11 +219,11 @@ describe('EphemeralCleanupRecovery', () => {
       const group = screen.getByTestId('ephemeral-cleanup-recovery');
       expect(group).toHaveAttribute('data-density', density);
       expect(group).toHaveClass(...container);
-      expect(screen.getByText('Machine cleanup failed')).toHaveClass(heading);
+      expect(screen.getByText('Workspace cleanup failed')).toHaveClass(heading);
       expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveClass(name);
       expect(screen.getByTestId('ephemeral-cleanup-reason')).toHaveClass(reason);
       expect(
-        screen.getByRole('button', { name: 'Retry machine cleanup for Alpha copy' })
+        screen.getByRole('button', { name: 'Retry workspace cleanup for Alpha copy' })
       ).toHaveClass(button);
     }
   );
@@ -231,13 +231,13 @@ describe('EphemeralCleanupRecovery', () => {
   it('reports a failed retry on that item only and keeps focus on its button', async () => {
     mockRetryCleanup.mockRejectedValueOnce(new Error('offline'));
     render(<EphemeralCleanupRecovery items={[failedNew, failedOld]} density="listing" />);
-    const first = screen.getByRole('button', { name: 'Retry machine cleanup for Alpha copy' });
+    const first = screen.getByRole('button', { name: 'Retry workspace cleanup for Alpha copy' });
     first.focus();
     fireEvent.click(first);
 
     await waitFor(() => {
       expect(screen.getByTestId('ephemeral-cleanup-feedback')).toHaveTextContent(
-        'Could not retry the machine cleanup. Try again.'
+        'Could not retry the workspace cleanup. Try again.'
       );
     });
     expect(screen.getByTestId('ephemeral-cleanup-feedback')).toHaveAttribute('role', 'alert');
@@ -245,7 +245,7 @@ describe('EphemeralCleanupRecovery', () => {
     expect(first).toHaveFocus();
     expect(mockRetryCleanup).toHaveBeenCalledWith({ chatroomId: 'alpha-id' });
     expect(
-      screen.getByRole('button', { name: 'Retry machine cleanup for Beta copy' })
+      screen.getByRole('button', { name: 'Retry workspace cleanup for Beta copy' })
     ).not.toHaveAttribute('aria-busy', 'true');
   });
 
@@ -258,7 +258,7 @@ describe('EphemeralCleanupRecovery', () => {
         })
     );
     render(<EphemeralCleanupRecovery items={[failedNew, failedOld]} density="listing" />);
-    const button = screen.getByRole('button', { name: 'Retry machine cleanup for Alpha copy' });
+    const button = screen.getByRole('button', { name: 'Retry workspace cleanup for Alpha copy' });
 
     fireEvent.click(button);
 
@@ -291,7 +291,7 @@ describe('EphemeralCleanupRecovery', () => {
       );
     }
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Retry machine cleanup for Alpha copy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry workspace cleanup for Alpha copy' }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Parent row' })).toHaveFocus());
   });

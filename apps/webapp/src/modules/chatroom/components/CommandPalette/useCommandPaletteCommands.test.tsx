@@ -833,8 +833,6 @@ describe('useCommandPaletteCommands', () => {
       ['workspace-missing', 'This chatroom has no workspace to copy.'],
       ['host-offline', 'The workspace host is offline.'],
       ['host-unbound', 'The workspace host does not report its machine id.'],
-      ['docker-unknown', 'Checking Docker on the workspace host.'],
-      ['docker-unavailable', 'Docker is not available on the workspace host.'],
     ])('shows %s as a disabled row with its reason', (reason, detail) => {
       mockEligibilityState.value = {
         eligible: false,

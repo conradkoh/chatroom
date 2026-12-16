@@ -305,13 +305,13 @@ describe('RunInChatroomPicker list states', () => {
     host = undefined;
     const { rerender } = render(<Harness />);
     expect(screen.getByTestId('run-create-ephemeral')).toBeDisabled();
-    expect(screen.getByText('Checking for a fleet host…')).toBeInTheDocument();
+    expect(screen.getByText('Checking for a workspace host…')).toBeInTheDocument();
 
     host = { connected: false, hostCount: 0 };
     rerender(<Harness />);
     expect(screen.getByTestId('run-create-ephemeral')).toBeDisabled();
     expect(
-      screen.getByText('No fleet host is connected. Start the fleet daemon on a host.')
+      screen.getByText('No workspace host is connected. Start the chatroom daemon on a host.')
     ).toBeInTheDocument();
 
     host = { connected: true, hostCount: 1 };

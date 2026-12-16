@@ -62,7 +62,7 @@ describe('getEphemeralChildRowModel', () => {
     const failed = getEphemeralChildRowModel(
       child({
         phase: 'failed',
-        errorCategory: 'docker-unavailable',
+        errorCategory: 'workspace-copy-failed',
         credentialWarning: 'gh-unauthenticated',
       }),
       undefined
@@ -70,7 +70,14 @@ describe('getEphemeralChildRowModel', () => {
     expect(failed.note).toEqual({
       kind: 'failure',
       testId: 'ephemeral-child-failure',
-      text: 'Docker unavailable',
+      text: 'Workspace copy failed',
+    });
+
+    const legacyFailed = getEphemeralChildRowModel(child({ phase: 'failed' }), undefined);
+    expect(legacyFailed.note).toEqual({
+      kind: 'failure',
+      testId: 'ephemeral-child-failure',
+      text: 'Setup failed',
     });
   });
 
@@ -78,8 +85,8 @@ describe('getEphemeralChildRowModel', () => {
     const failed = getEphemeralChildRowModel(
       child({
         phase: 'failed',
-        errorCategory: 'docker-unavailable',
-        failedStep: 'prepare-image',
+        errorCategory: 'host-lost',
+        failedStep: 'copy-workspace',
       }),
       undefined
     );
@@ -87,7 +94,7 @@ describe('getEphemeralChildRowModel', () => {
     expect(failed.note).toEqual({
       kind: 'failure',
       testId: 'ephemeral-child-failure',
-      text: 'Docker unavailable · Prepare the image',
+      text: 'Host lost · Copy the workspace',
     });
     expect(failed.showRetrySetup).toBe(true);
 
@@ -141,7 +148,7 @@ describe('getEphemeralChildRowModel', () => {
       kind: 'cleanup',
       testId: 'ephemeral-child-cleanup',
       cleanupState: 'pending',
-      text: 'Removing the ephemeral machine…',
+      text: 'Removing the copied workspace…',
     });
 
     const failed = getEphemeralChildRowModel(
@@ -157,7 +164,7 @@ describe('getEphemeralChildRowModel', () => {
       kind: 'cleanup',
       testId: 'ephemeral-child-cleanup',
       cleanupState: 'failed',
-      text: 'The machine was not removed. The host stopped responding.',
+      text: 'The copied workspace was not removed. The host stopped responding.',
     });
     expect(failed.note?.text).not.toContain('host-lost');
 

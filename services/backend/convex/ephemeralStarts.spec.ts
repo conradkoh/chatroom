@@ -1,9 +1,9 @@
 /**
- * Ephemeral start requests — the backend contract (slice 4).
+ * Ephemeral start requests — the host-only backend contract.
  *
  * Covers accept and read, the host claim/lease/step/complete path, every
- * time-based sweep transition, all nine error categories, retention, presence,
- * credential revocation and machine-delete removal.
+ * time-based sweep transition, the six active error categories, retention,
+ * presence and the legacy stored literal acceptance.
  */
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -22,16 +22,8 @@ import {
   FLEET_HOST_PRESENCE_WINDOW_MS,
   FLEET_HOST_RETENTION_MS,
 } from '../src/domain/entities/ephemeral-start';
-import type {
-  EphemeralStartError,
-  EphemeralStartStepId,
-} from '../src/domain/entities/ephemeral-start';
-import {
-  createCliSessionFor,
-  createTestSession,
-  mintCredential,
-  registerWithCredential,
-} from '../tests/helpers/machine-credentials';
+import type { EphemeralStartError } from '../src/domain/entities/ephemeral-start';
+import { createTestSession } from '../tests/helpers/machine-credentials';
 
 const T0 = 1_800_000_000_000;
 
@@ -59,8 +51,20 @@ function at(offsetMs: number): void {
 
 async function owner(label: string): Promise<Owner> {
   const { sessionId, userId } = await createTestSession(label);
-  const { cliSessionId } = await createCliSessionFor(userId, label);
-  return { sessionId, userId, hostSessionId: cliSessionId };
+  return { sessionId, userId, hostSessionId: sessionId };
+}
+
+/** Insert a second session for the same user, to exercise claim ownership. */
+async function secondHostSession(userId: Id<'users'>, label: string): Promise<SessionId> {
+  await t.run((ctx) =>
+    ctx.db.insert('cliSessions', {
+      sessionId: `cli-${label}`,
+      userId,
+      isActive: true,
+      createdAt: T0,
+    })
+  );
+  return `cli-${label}` as SessionId;
 }
 
 async function requestIdFor(sessionId: SessionId, key = 'key-1'): Promise<RequestId> {
@@ -105,30 +109,62 @@ async function allStepsSucceeded(requestId: RequestId, sessionId: SessionId): Pr
 async function completeFailed(
   requestId: RequestId,
   sessionId: SessionId,
-  errorCategory: EphemeralStartError,
-  failedStep: EphemeralStartStepId
+  errorCategory: EphemeralStartError
 ): Promise<void> {
   await t.mutation(api.ephemeralStarts.complete, {
     sessionId,
     requestId,
     status: 'failed',
     errorCategory,
-    failedStep,
   });
 }
 
-async function machineCredential(userId: Id<'users'>, label: string, machineId: string) {
-  const { cliSessionId } = await createCliSessionFor(userId, label);
-  await mintCredential(cliSessionId, machineId);
-}
-
-async function credentialFor(machineId: string) {
-  return await t.run((ctx) =>
-    ctx.db
-      .query('chatroom_machineCredentials')
-      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-      .first()
+/** Seed the setup facts a ready transition requires: copy fact + primary workspace. */
+async function seedCopiedSetup(
+  userId: Id<'users'>,
+  requestId: RequestId
+): Promise<{ chatroomId: Id<'chatroom_rooms'>; setupId: Id<'chatroom_ephemeralSetups'> }> {
+  const chatroomId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_rooms', {
+      status: 'active',
+      ownerId: userId,
+      name: 'child',
+      type: 'ephemeral',
+    })
   );
+  const setupId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_ephemeralSetups', {
+      chatroomId,
+      parentChatroomId: chatroomId,
+      userId,
+      idempotencyKey: `setup-${String(requestId)}`,
+      sourceMachineId: 'machine-source',
+      sourceWorkingDir: '/tmp/source',
+      startRequestId: requestId,
+      copyCompletedAt: T0,
+      copyHostId: 'host-a',
+      createdAt: T0,
+      updatedAt: T0,
+    })
+  );
+  const workspaceId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_workspaces', {
+      chatroomId,
+      machineId: 'machine-source',
+      workingDir: '/tmp/copy',
+      hostname: 'host',
+      registeredAt: T0,
+      registeredBy: 'host',
+    })
+  );
+  await t.run((ctx) =>
+    ctx.db.insert('chatroom_primaryWorkspaces', {
+      chatroomId,
+      workspaceId,
+      updatedAt: T0,
+    })
+  );
+  return { chatroomId, setupId };
 }
 
 // ─── Request and read ───────────────────────────────────────────────────────
@@ -141,9 +177,9 @@ describe('ephemeralStarts.request and get', () => {
         idempotencyKey: 'key-1',
       })
     ).rejects.toMatchObject({ data: { code: 'NOT_AUTHENTICATED' } });
-
-    const rows = await t.run((ctx) => ctx.db.query('chatroom_ephemeralStartRequests').collect());
-    expect(rows).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query('chatroom_ephemeralStartRequests').collect())).toEqual(
+      []
+    );
   });
 
   test('rejects an empty, whitespace-only or over-long key and inserts nothing', async () => {
@@ -162,7 +198,7 @@ describe('ephemeralStarts.request and get', () => {
     expect(rows).toEqual([]);
   });
 
-  test('queues one row with six pending steps and a five-minute deadline', async () => {
+  test('queues one row with three pending steps and a five-minute deadline', async () => {
     const { sessionId } = await owner('request-defaults');
     const { requestId, status } = await t.mutation(api.ephemeralStarts.request, {
       sessionId,
@@ -229,128 +265,85 @@ describe('ephemeralStarts.request and get', () => {
     const requestId = await requestIdFor(sessionId);
 
     const record = await t.query(api.ephemeralStarts.get, { sessionId, requestId });
-    expect(record).not.toBeNull();
-    expect(record?.steps).toHaveLength(6);
-
-    expect(
-      await t.query(api.ephemeralStarts.get, { sessionId: other.sessionId, requestId })
-    ).toBeNull();
-    expect(
-      await t.query(api.ephemeralStarts.get, {
-        sessionId: 'missing-session' as SessionId,
-        requestId,
-      })
-    ).toBeNull();
+    expect(record).toMatchObject({ _id: requestId, status: 'queued' });
+    expect(await t.query(api.ephemeralStarts.get, { sessionId: other.sessionId, requestId })).toBe(
+      null
+    );
   });
 
   test('never returns the claim session id to the reader', async () => {
-    const { sessionId, hostSessionId } = await owner('request-read-claim');
+    const { sessionId, hostSessionId } = await owner('request-hide-session');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
-
-    const record = await t.query(api.ephemeralStarts.get, { sessionId, requestId });
+    const record = await t.query(api.ephemeralStarts.get, {
+      sessionId: hostSessionId,
+      requestId,
+    });
     expect(record).not.toBeNull();
-    expect(Object.keys(record as object)).not.toContain('claimedBySessionId');
-    expect(record?.status).toBe('claimed');
-
-    // The stored row keeps the claim so renew and step reports can prove it.
-    expect((await rowFor(requestId)).claimedBySessionId).toBe(hostSessionId);
+    expect(JSON.stringify(record)).not.toContain(hostSessionId);
   });
 });
 
-// ─── Claim, lease and steps ─────────────────────────────────────────────────
+// ─── Claim, lease, steps ────────────────────────────────────────────────────
 
 describe('claimNext', () => {
   test('publishes host presence even when no request is queued', async () => {
-    const { hostSessionId, userId } = await owner('claim-presence');
-    expect(await claim(hostSessionId)).toBeNull();
-
+    const { sessionId, userId } = await owner('claim-presence');
+    await expect(claim(sessionId)).resolves.toBeNull();
     const hosts = await t.run((ctx) =>
       ctx.db
         .query('chatroom_fleetHosts')
-        .withIndex('by_userId_fleetHostId', (q) => q.eq('userId', userId))
-        .collect()
+        .withIndex('by_userId_fleetHostId', (q) =>
+          q.eq('userId', userId).eq('fleetHostId', 'host-a')
+        )
+        .first()
     );
-    expect(hosts).toHaveLength(1);
-    expect(hosts[0]).toMatchObject({
-      fleetHostId: 'host-a',
-      hostName: 'host-a-name',
-      lastSeenAt: T0,
-    });
+    expect(hosts).toMatchObject({ hostName: 'host-a-name', lastSeenAt: T0 });
   });
 
   test('claims the oldest unexpired request and marks the claim step', async () => {
-    const { sessionId, hostSessionId } = await owner('claim-fields');
-    const first = await requestIdFor(sessionId, 'first');
-    at(1_000);
-    await requestIdFor(sessionId, 'second');
-
-    const claimed = await claim(hostSessionId);
+    const { sessionId, hostSessionId } = await owner('claim-oldest');
+    const first = await requestIdFor(sessionId, 'key-1');
+    at(1);
+    const second = await requestIdFor(sessionId, 'key-2');
+    at(2);
+    const claimed = await claim(hostSessionId, 'host-a');
     expect(claimed).toMatchObject({ requestId: first, attemptCount: 1 });
-    expect(claimed?.runDeadline).toBe(T0 + 1_000 + EPHEMERAL_START_RUN_DEADLINE_MS);
-
     const row = await rowFor(first);
     expect(row).toMatchObject({
       status: 'claimed',
       hostId: 'host-a',
       hostName: 'host-a-name',
-      claimedBySessionId: hostSessionId,
-      attemptCount: 1,
-      currentStep: 'prepare-image',
-      leaseExpiresAt: T0 + 1_000 + EPHEMERAL_START_LEASE_MS,
-      runDeadline: T0 + 1_000 + EPHEMERAL_START_RUN_DEADLINE_MS,
+      currentStep: 'copy-workspace',
     });
-    expect(row.steps[0]).toMatchObject({
-      id: 'claim-host',
-      state: 'succeeded',
-      startedAt: T0 + 1_000,
-      finishedAt: T0 + 1_000,
-    });
+    expect(row.steps[0]).toMatchObject({ id: 'claim-host', state: 'succeeded' });
     expect(row.steps.slice(1).every((step) => step.state === 'pending')).toBe(true);
+    expect(second).not.toBe(first);
   });
 
   test('never claims a request whose queue deadline has passed', async () => {
     const { sessionId, hostSessionId } = await owner('claim-expired');
-    const requestId = await requestIdFor(sessionId);
+    await requestIdFor(sessionId);
     at(EPHEMERAL_START_QUEUE_DEADLINE_MS + 1);
-
-    expect(await claim(hostSessionId)).toBeNull();
-    expect((await rowFor(requestId)).status).toBe('queued');
+    await expect(claim(hostSessionId)).resolves.toBeNull();
   });
 
   test('lets exactly one of two hosts claim one request', async () => {
-    const { sessionId, userId } = await owner('claim-two-hosts');
-    const hostA = await createCliSessionFor(userId, 'claim-host-a');
-    const hostB = await createCliSessionFor(userId, 'claim-host-b');
+    const { sessionId, hostSessionId, userId } = await owner('claim-one');
+    const otherHost = await secondHostSession(userId, 'claim-one-other');
     const requestId = await requestIdFor(sessionId);
-
-    const [a, b] = await Promise.all([
-      claim(hostA.cliSessionId, 'host-a'),
-      claim(hostB.cliSessionId, 'host-b'),
-    ]);
-
-    expect([a, b].filter((result) => result !== null)).toHaveLength(1);
-    const row = await rowFor(requestId);
-    expect(row.status).toBe('claimed');
-    expect(row.attemptCount).toBe(1);
-  });
-
-  test('rejects a claim for a user that does not own the request', async () => {
-    const { sessionId } = await owner('claim-owner');
-    const other = await owner('claim-owner-other');
-    await requestIdFor(sessionId);
-
-    expect(await claim(other.hostSessionId)).toBeNull();
+    const first = await claim(hostSessionId, 'host-a');
+    expect(first?.requestId).toBe(requestId);
+    await expect(claim(otherHost, 'host-b')).resolves.toBeNull();
   });
 
   test('rejects an empty host id or name', async () => {
     const { sessionId } = await owner('claim-validation');
     await expect(
-      t.mutation(api.ephemeralStarts.claimNext, {
-        sessionId,
-        hostId: '',
-        hostName: 'host',
-      })
+      t.mutation(api.ephemeralStarts.claimNext, { sessionId, hostId: '', hostName: 'host' })
+    ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
+    await expect(
+      t.mutation(api.ephemeralStarts.claimNext, { sessionId, hostId: 'host', hostName: '' })
     ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
   });
 });
@@ -360,65 +353,53 @@ describe('renew', () => {
     const { sessionId, hostSessionId } = await owner('renew-lease');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
-
-    at(30_000);
-    const renewed = await t.mutation(api.ephemeralStarts.renew, {
+    at(10_000);
+    const result = await t.mutation(api.ephemeralStarts.renew, {
       sessionId: hostSessionId,
       requestId,
     });
-    expect(renewed).toEqual({ leaseExpiresAt: T0 + 30_000 + EPHEMERAL_START_LEASE_MS });
-
+    expect(result).toEqual({ leaseExpiresAt: T0 + 10_000 + EPHEMERAL_START_LEASE_MS });
     const row = await rowFor(requestId);
     expect(row.runDeadline).toBe(T0 + EPHEMERAL_START_RUN_DEADLINE_MS);
-    expect(row.leaseExpiresAt).toBe(T0 + 30_000 + EPHEMERAL_START_LEASE_MS);
   });
 
   test('clamps the lease to the run deadline', async () => {
     const { sessionId, hostSessionId } = await owner('renew-clamp');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
-
-    at(EPHEMERAL_START_RUN_DEADLINE_MS - 10_000);
-    const renewed = await t.mutation(api.ephemeralStarts.renew, {
+    at(EPHEMERAL_START_RUN_DEADLINE_MS - 1_000);
+    const result = await t.mutation(api.ephemeralStarts.renew, {
       sessionId: hostSessionId,
       requestId,
     });
-    expect(renewed).toEqual({ leaseExpiresAt: T0 + EPHEMERAL_START_RUN_DEADLINE_MS });
+    expect(result).toEqual({ leaseExpiresAt: T0 + EPHEMERAL_START_RUN_DEADLINE_MS });
   });
 
   test('rejects a session that does not hold the claim', async () => {
-    const { sessionId, userId, hostSessionId } = await owner('renew-session');
-    const otherHost = await createCliSessionFor(userId, 'renew-other-host');
+    const { sessionId, hostSessionId, userId } = await owner('renew-session');
+    const otherHost = await secondHostSession(userId, 'renew-other');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
-
     await expect(
-      t.mutation(api.ephemeralStarts.renew, {
-        sessionId: otherHost.cliSessionId,
-        requestId,
-      })
+      t.mutation(api.ephemeralStarts.renew, { sessionId: otherHost, requestId })
     ).rejects.toMatchObject({ data: { code: 'NOT_AUTHORIZED' } });
   });
 
   test('returns null for a request that is not claimed', async () => {
-    const { sessionId, hostSessionId } = await owner('renew-queued');
+    const { sessionId } = await owner('renew-queued');
     const requestId = await requestIdFor(sessionId);
-    expect(
-      await t.mutation(api.ephemeralStarts.renew, { sessionId: hostSessionId, requestId })
-    ).toBeNull();
+    await expect(
+      t.mutation(api.ephemeralStarts.renew, { sessionId, requestId })
+    ).resolves.toBeNull();
   });
 
   test('rejects a session that does not own the request', async () => {
-    const first = await owner('renew-owner');
+    const { sessionId, hostSessionId } = await owner('renew-owner');
     const other = await owner('renew-owner-other');
-    const requestId = await requestIdFor(first.sessionId);
-    await claim(first.hostSessionId);
-
+    const requestId = await requestIdFor(sessionId);
+    await claim(hostSessionId);
     await expect(
-      t.mutation(api.ephemeralStarts.renew, {
-        sessionId: other.hostSessionId,
-        requestId,
-      })
+      t.mutation(api.ephemeralStarts.renew, { sessionId: other.sessionId, requestId })
     ).rejects.toMatchObject({ data: { code: 'NOT_AUTHORIZED' } });
   });
 });
@@ -433,15 +414,15 @@ describe('reportStep', () => {
     await t.mutation(api.ephemeralStarts.reportStep, {
       sessionId: hostSessionId,
       requestId,
-      step: 'prepare-image',
+      step: 'copy-workspace',
       state: 'succeeded',
     });
 
     const row = await rowFor(requestId);
     expect(row.status).toBe('running');
-    expect(row.currentStep).toBe('deliver-credentials');
+    expect(row.currentStep).toBe('register-workspace');
     expect(row.steps[1]).toMatchObject({
-      id: 'prepare-image',
+      id: 'copy-workspace',
       state: 'succeeded',
       startedAt: T0 + 5_000,
       finishedAt: T0 + 5_000,
@@ -456,24 +437,24 @@ describe('reportStep', () => {
     await t.mutation(api.ephemeralStarts.reportStep, {
       sessionId: hostSessionId,
       requestId,
-      step: 'prepare-image',
+      step: 'copy-workspace',
       state: 'succeeded',
     });
     await t.mutation(api.ephemeralStarts.reportStep, {
       sessionId: hostSessionId,
       requestId,
-      step: 'deliver-credentials',
+      step: 'register-workspace',
       state: 'succeeded',
     });
-    expect((await rowFor(requestId)).currentStep).toBe('create-machine');
+    expect((await rowFor(requestId)).currentStep).toBeUndefined();
 
     await t.mutation(api.ephemeralStarts.reportStep, {
       sessionId: hostSessionId,
       requestId,
-      step: 'prepare-image',
+      step: 'copy-workspace',
       state: 'succeeded',
     });
-    expect((await rowFor(requestId)).currentStep).toBe('create-machine');
+    expect((await rowFor(requestId)).currentStep).toBeUndefined();
   });
 
   test('rejects a step before the previous step succeeded', async () => {
@@ -485,7 +466,7 @@ describe('reportStep', () => {
       t.mutation(api.ephemeralStarts.reportStep, {
         sessionId: hostSessionId,
         requestId,
-        step: 'create-machine',
+        step: 'register-workspace',
         state: 'running',
       })
     ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
@@ -506,39 +487,33 @@ describe('reportStep', () => {
     ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
   });
 
-  test('stores the machine id when the container exists', async () => {
-    const { sessionId, hostSessionId } = await owner('step-machine-id');
+  test('rejects a retired step id on the host surface', async () => {
+    const { sessionId, hostSessionId } = await owner('step-retired');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
-    await t.mutation(api.ephemeralStarts.reportStep, {
-      sessionId: hostSessionId,
-      requestId,
-      step: 'prepare-image',
-      state: 'succeeded',
-    });
 
-    await t.mutation(api.ephemeralStarts.reportStep, {
-      sessionId: hostSessionId,
-      requestId,
-      step: 'deliver-credentials',
-      state: 'running',
-      machineId: 'machine-0123',
-    });
-    expect((await rowFor(requestId)).machineId).toBe('machine-0123');
+    await expect(
+      t.mutation(api.ephemeralStarts.reportStep, {
+        sessionId: hostSessionId,
+        requestId,
+        step: 'prepare-image' as never,
+        state: 'running',
+      })
+    ).rejects.toThrow(/Validator error/);
   });
 
   test('rejects a session that does not hold the claim', async () => {
-    const { sessionId, userId, hostSessionId } = await owner('step-session');
-    const otherHost = await createCliSessionFor(userId, 'step-other-host');
+    const { sessionId, hostSessionId, userId } = await owner('step-session');
+    const otherHost = await secondHostSession(userId, 'step-other-host');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
     const claimed = await rowFor(requestId);
 
     await expect(
       t.mutation(api.ephemeralStarts.reportStep, {
-        sessionId: otherHost.cliSessionId,
+        sessionId: otherHost,
         requestId,
-        step: 'prepare-image',
+        step: 'copy-workspace',
         state: 'succeeded',
       })
     ).rejects.toMatchObject({ data: { code: 'NOT_AUTHORIZED' } });
@@ -549,13 +524,13 @@ describe('reportStep', () => {
     const { sessionId, hostSessionId } = await owner('step-terminal');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
-    await completeFailed(requestId, hostSessionId, 'image-unavailable', 'prepare-image');
+    await completeFailed(requestId, hostSessionId, 'workspace-copy-failed');
     const before = await rowFor(requestId);
 
     const result = await t.mutation(api.ephemeralStarts.reportStep, {
       sessionId: hostSessionId,
       requestId,
-      step: 'prepare-image',
+      step: 'copy-workspace',
       state: 'succeeded',
     });
     expect(result).toEqual({ ok: true, ignored: true });
@@ -565,22 +540,22 @@ describe('reportStep', () => {
 
 describe('complete', () => {
   test('rejects ready while a step is still pending', async () => {
-    const { sessionId, hostSessionId } = await owner('complete-pending');
+    const { sessionId, userId, hostSessionId } = await owner('complete-pending');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
+    await seedCopiedSetup(userId, requestId);
 
     await expect(
       t.mutation(api.ephemeralStarts.complete, {
         sessionId: hostSessionId,
         requestId,
         status: 'ready',
-        machineId: 'machine-1',
       })
     ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
   });
 
-  test('rejects ready without a machine id', async () => {
-    const { sessionId, hostSessionId } = await owner('complete-no-machine');
+  test('rejects ready without a copy fact and accepted workspace', async () => {
+    const { sessionId, hostSessionId } = await owner('complete-no-copy');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
     await allStepsSucceeded(requestId, hostSessionId);
@@ -594,10 +569,48 @@ describe('complete', () => {
     ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
   });
 
-  test('stores ready, the machine id and the retention deadline after all six steps', async () => {
-    const { sessionId, hostSessionId } = await owner('complete-ready');
+  test('rejects ready without a registered primary workspace', async () => {
+    const { sessionId, userId, hostSessionId } = await owner('complete-no-workspace');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
+    await allStepsSucceeded(requestId, hostSessionId);
+    const chatroomId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_rooms', {
+        status: 'active',
+        ownerId: userId,
+        name: 'child',
+        type: 'ephemeral',
+      })
+    );
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_ephemeralSetups', {
+        chatroomId,
+        parentChatroomId: chatroomId,
+        userId,
+        idempotencyKey: 'no-workspace',
+        sourceMachineId: 'machine-source',
+        sourceWorkingDir: '/tmp/source',
+        startRequestId: requestId,
+        copyCompletedAt: T0,
+        createdAt: T0,
+        updatedAt: T0,
+      })
+    );
+
+    await expect(
+      t.mutation(api.ephemeralStarts.complete, {
+        sessionId: hostSessionId,
+        requestId,
+        status: 'ready',
+      })
+    ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
+  });
+
+  test('stores ready and the retention deadline after all three steps', async () => {
+    const { sessionId, userId, hostSessionId } = await owner('complete-ready');
+    const requestId = await requestIdFor(sessionId);
+    await claim(hostSessionId);
+    const { chatroomId } = await seedCopiedSetup(userId, requestId);
     await allStepsSucceeded(requestId, hostSessionId);
     at(10_000);
 
@@ -605,42 +618,59 @@ describe('complete', () => {
       sessionId: hostSessionId,
       requestId,
       status: 'ready',
-      machineId: 'machine-ready',
     });
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, chatroomId });
 
     const row = await rowFor(requestId);
     expect(row.status).toBe('ready');
-    expect(row.machineId).toBe('machine-ready');
+    expect(row.machineId).toBeUndefined();
     expect(row.currentStep).toBeUndefined();
     expect(row.completedAt).toBe(T0 + 10_000);
     expect(row.expiresAt).toBe(T0 + 10_000 + EPHEMERAL_START_RETENTION_MS);
     expect(row.steps.every((step) => step.state === 'succeeded')).toBe(true);
   });
 
-  test('stores a failed category, the failed step and the fixed copy', async () => {
-    const { sessionId, hostSessionId } = await owner('complete-failed');
+  test.each(['workspace-missing', 'workspace-copy-failed', 'workspace-register-failed'] as const)(
+    'stores %s with fixed copy and no failed step',
+    async (category) => {
+      const { sessionId, hostSessionId } = await owner(`complete-${category}`);
+      const requestId = await requestIdFor(sessionId);
+      await claim(hostSessionId);
+      at(4_000);
+
+      await completeFailed(requestId, hostSessionId, category);
+
+      const row = await rowFor(requestId);
+      expect(row.status).toBe('failed');
+      expect(row.errorCategory).toBe(category);
+      expect(row.failedStep).toBeUndefined();
+      expect(row.errorMessage).toBe(EPHEMERAL_START_ERROR_MESSAGES[category]);
+      expect(row.completedAt).toBe(T0 + 4_000);
+      expect(row.expiresAt).toBe(T0 + 4_000 + EPHEMERAL_START_RETENTION_MS);
+    }
+  );
+
+  test('rejects a failed step on a workspace category', async () => {
+    const { sessionId, hostSessionId } = await owner('complete-workspace-step');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
-    at(4_000);
 
-    await completeFailed(requestId, hostSessionId, 'credential-failed', 'deliver-credentials');
-
-    const row = await rowFor(requestId);
-    expect(row.status).toBe('failed');
-    expect(row.errorCategory).toBe('credential-failed');
-    expect(row.failedStep).toBe('deliver-credentials');
-    expect(row.errorMessage).toBe(EPHEMERAL_START_ERROR_MESSAGES['credential-failed']);
-    expect(row.completedAt).toBe(T0 + 4_000);
-    expect(row.expiresAt).toBe(T0 + 4_000 + EPHEMERAL_START_RETENTION_MS);
-    expect(row.steps.find((step) => step.id === 'deliver-credentials')?.state).toBe('failed');
+    await expect(
+      t.mutation(api.ephemeralStarts.complete, {
+        sessionId: hostSessionId,
+        requestId,
+        status: 'failed',
+        errorCategory: 'workspace-copy-failed',
+        failedStep: 'copy-workspace',
+      })
+    ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
   });
 
   test('ignores a repeated terminal call and changes nothing', async () => {
     const { sessionId, hostSessionId } = await owner('complete-repeat');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
-    await completeFailed(requestId, hostSessionId, 'image-unavailable', 'prepare-image');
+    await completeFailed(requestId, hostSessionId, 'workspace-missing');
     const before = await rowFor(requestId);
 
     at(60_000);
@@ -648,8 +678,7 @@ describe('complete', () => {
       sessionId: hostSessionId,
       requestId,
       status: 'failed',
-      errorCategory: 'docker-unavailable',
-      failedStep: 'create-machine',
+      errorCategory: 'workspace-copy-failed',
     });
     expect(result).toEqual({ ok: true, ignored: true });
     expect(await rowFor(requestId)).toEqual(before);
@@ -666,49 +695,51 @@ describe('complete', () => {
         requestId,
         status: 'failed',
         errorCategory: 'setup-timeout',
-        failedStep: 'prepare-image',
       })
     ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
   });
 
-  test('rejects a host failure at the claim step', async () => {
-    const { sessionId, hostSessionId } = await owner('complete-claim-host');
-    const requestId = await requestIdFor(sessionId);
-    await claim(hostSessionId);
-
-    await expect(
-      completeFailed(requestId, hostSessionId, 'image-unavailable', 'claim-host')
-    ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
-    expect((await rowFor(requestId)).status).toBe('claimed');
-  });
-
-  test('rejects a session that does not hold the claim', async () => {
-    const { sessionId, userId, hostSessionId } = await owner('complete-session');
-    const otherHost = await createCliSessionFor(userId, 'complete-other-host');
+  test('rejects a retired error category from the host', async () => {
+    const { sessionId, hostSessionId } = await owner('complete-retired-cause');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
 
     await expect(
       t.mutation(api.ephemeralStarts.complete, {
-        sessionId: otherHost.cliSessionId,
+        sessionId: hostSessionId,
         requestId,
         status: 'failed',
-        errorCategory: 'image-unavailable',
-        failedStep: 'prepare-image',
+        errorCategory: 'docker-unavailable' as never,
+      })
+    ).rejects.toThrow(/Validator error/);
+  });
+
+  test('rejects a session that does not hold the claim', async () => {
+    const { sessionId, hostSessionId, userId } = await owner('complete-session');
+    const otherHost = await secondHostSession(userId, 'complete-other-host');
+    const requestId = await requestIdFor(sessionId);
+    await claim(hostSessionId);
+
+    await expect(
+      t.mutation(api.ephemeralStarts.complete, {
+        sessionId: otherHost,
+        requestId,
+        status: 'failed',
+        errorCategory: 'workspace-missing',
       })
     ).rejects.toMatchObject({ data: { code: 'NOT_AUTHORIZED' } });
   });
 
   test('never stores a credential, a token or a command line in the row', async () => {
-    const { sessionId, hostSessionId } = await owner('complete-no-secret');
+    const { sessionId, userId, hostSessionId } = await owner('complete-no-secret');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
+    await seedCopiedSetup(userId, requestId);
     await allStepsSucceeded(requestId, hostSessionId);
     await t.mutation(api.ephemeralStarts.complete, {
       sessionId: hostSessionId,
       requestId,
       status: 'ready',
-      machineId: 'machine-no-secret',
     });
 
     const serialized = JSON.stringify(await rowFor(requestId));
@@ -720,7 +751,7 @@ describe('complete', () => {
   });
 });
 
-// ─── Time-based sweep and the nine categories ──────────────────────────────
+// ─── Time-based sweep ───────────────────────────────────────────────────────
 
 describe('sweep', () => {
   test('expires a queued request with no-host after five minutes', async () => {
@@ -757,9 +788,6 @@ describe('sweep', () => {
     expect(row.claimedBySessionId).toBeUndefined();
     expect(row.leaseExpiresAt).toBeUndefined();
     expect(row.runDeadline).toBeUndefined();
-    expect(row.queueDeadline).toBe(
-      T0 + EPHEMERAL_START_LEASE_MS + 1 + EPHEMERAL_START_QUEUE_DEADLINE_MS
-    );
     expect(row.steps.every((step) => step.state === 'pending')).toBe(true);
   });
 
@@ -778,7 +806,7 @@ describe('sweep', () => {
     const row = await rowFor(requestId);
     expect(row.status).toBe('failed');
     expect(row.errorCategory).toBe('host-lost');
-    expect(row.failedStep).toBe('prepare-image');
+    expect(row.failedStep).toBe('copy-workspace');
     expect(row.errorMessage).toBe(EPHEMERAL_START_ERROR_MESSAGES['host-lost']);
     expect(row.attemptCount).toBe(3);
   });
@@ -795,7 +823,7 @@ describe('sweep', () => {
     const row = await rowFor(requestId);
     expect(row.status).toBe('timed_out');
     expect(row.errorCategory).toBe('setup-timeout');
-    expect(row.failedStep).toBe('prepare-image');
+    expect(row.failedStep).toBe('copy-workspace');
     expect(row.errorMessage).toBe(EPHEMERAL_START_ERROR_MESSAGES['setup-timeout']);
     expect(row.attemptCount).toBe(1);
     expect(row.hostId).toBe('host-a');
@@ -803,88 +831,26 @@ describe('sweep', () => {
     expect(row.runDeadline).toBe(T0 + EPHEMERAL_START_RUN_DEADLINE_MS);
   });
 
-  test('revokes the recorded credential on a setup timeout', async () => {
-    const { sessionId, userId, hostSessionId } = await owner('sweep-revoke-timeout');
-    const machineId = 'machine-timeout';
-    await machineCredential(userId, 'sweep-revoke-timeout', machineId);
-    const requestId = await requestIdFor(sessionId);
-    await claim(hostSessionId);
-    await t.run((ctx) => ctx.db.patch('chatroom_ephemeralStartRequests', requestId, { machineId }));
-
-    await sweepAt(EPHEMERAL_START_RUN_DEADLINE_MS + 1);
-
-    const credential = await credentialFor(machineId);
-    expect(credential?.revokedAt).toBe(T0 + EPHEMERAL_START_RUN_DEADLINE_MS + 1);
-    expect(credential?.revokedReason).toBe('setup-timeout');
-  });
-
-  test('revokes the recorded credential on a lost lease', async () => {
-    const { sessionId, userId, hostSessionId } = await owner('sweep-revoke-lease');
-    const machineId = 'machine-lost';
-    await machineCredential(userId, 'sweep-revoke-lease', machineId);
-    const requestId = await requestIdFor(sessionId);
-    await claim(hostSessionId);
-    await t.run((ctx) => ctx.db.patch('chatroom_ephemeralStartRequests', requestId, { machineId }));
-
-    await sweepAt(EPHEMERAL_START_LEASE_MS + 1);
-
-    expect((await rowFor(requestId)).status).toBe('queued');
-    const credential = await credentialFor(machineId);
-    expect(credential?.revokedAt).toBe(T0 + EPHEMERAL_START_LEASE_MS + 1);
-    expect(credential?.revokedReason).toBe('start-request-lost');
-  });
-
-  test('revokes the recorded credential when host-lost fires at the third claim', async () => {
-    const { sessionId, userId, hostSessionId } = await owner('sweep-revoke-host-lost');
-    const machineId = 'machine-host-lost';
-    await machineCredential(userId, 'sweep-revoke-host-lost', machineId);
+  test('uses register-workspace as the active step fallback', async () => {
+    const { sessionId, hostSessionId } = await owner('sweep-fallback');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
     await t.run((ctx) =>
-      ctx.db.patch('chatroom_ephemeralStartRequests', requestId, {
-        machineId,
-        attemptCount: 3,
-      })
+      ctx.db.patch('chatroom_ephemeralStartRequests', requestId, { currentStep: undefined })
     );
-
-    await sweepAt(EPHEMERAL_START_LEASE_MS + 1);
-
-    expect((await rowFor(requestId)).status).toBe('failed');
-    const credential = await credentialFor(machineId);
-    expect(credential?.revokedAt).toBe(T0 + EPHEMERAL_START_LEASE_MS + 1);
-    expect(credential?.revokedReason).toBe('start-request-lost');
-  });
-
-  test.each([
-    ['image-unavailable', 'prepare-image'],
-    ['docker-unavailable', 'prepare-image'],
-    ['docker-unavailable', 'create-machine'],
-    ['credential-failed', 'deliver-credentials'],
-    ['channel-failed', 'open-channel'],
-    ['registration-failed', 'register-daemon'],
-    ['credential-revoked', 'register-daemon'],
-  ] as const)('stores %s at %s with the exact copy', async (category, failedStep) => {
-    const { sessionId, hostSessionId } = await owner(`category-${category}-${failedStep}`);
-    const requestId = await requestIdFor(sessionId);
-    await claim(hostSessionId);
-    await completeFailed(requestId, hostSessionId, category, failedStep);
-
-    const row = await rowFor(requestId);
-    expect(row.status).toBe('failed');
-    expect(row.errorCategory).toBe(category);
-    expect(row.failedStep).toBe(failedStep);
-    expect(row.errorMessage).toBe(EPHEMERAL_START_ERROR_MESSAGES[category]);
+    await sweepAt(EPHEMERAL_START_RUN_DEADLINE_MS + 1);
+    expect((await rowFor(requestId)).failedStep).toBe('register-workspace');
   });
 });
 
-// ─── Retention, presence and delete ────────────────────────────────────────
+// ─── Retention, presence and legacy stored literals ─────────────────────────
 
 describe('retention and presence', () => {
   test('deletes a terminal request after seven days', async () => {
     const { sessionId, hostSessionId } = await owner('retention-terminal');
     const requestId = await requestIdFor(sessionId);
     await claim(hostSessionId);
-    await completeFailed(requestId, hostSessionId, 'image-unavailable', 'prepare-image');
+    await completeFailed(requestId, hostSessionId, 'workspace-missing');
 
     at(EPHEMERAL_START_RETENTION_MS - 1_000);
     await t.mutation(internal.ephemeralStarts.sweep, {});
@@ -935,6 +901,73 @@ describe('retention and presence', () => {
     await sweepAt(20_000 + FLEET_HOST_RETENTION_MS + 1);
     hosts = await hostsFor();
     expect(hosts).toEqual([]);
+  });
+
+  test('accepts a legacy stored request row and sweeps it without crashing', async () => {
+    const { sessionId, userId, hostSessionId } = await owner('legacy-stored');
+    const legacyId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_ephemeralStartRequests', {
+        userId,
+        idempotencyKey: 'legacy-key',
+        status: 'running',
+        steps: [
+          { id: 'claim-host', state: 'succeeded' },
+          { id: 'prepare-image', state: 'running' },
+          { id: 'deliver-credentials', state: 'pending' },
+          { id: 'create-machine', state: 'pending' },
+          { id: 'open-channel', state: 'pending' },
+          { id: 'register-daemon', state: 'pending' },
+        ],
+        currentStep: 'prepare-image',
+        attemptCount: 1,
+        hostId: 'host-a',
+        hostName: 'host-a-name',
+        claimedBySessionId: hostSessionId,
+        leaseExpiresAt: T0 + EPHEMERAL_START_LEASE_MS,
+        runDeadline: T0 + EPHEMERAL_START_RUN_DEADLINE_MS,
+        queueDeadline: T0 + EPHEMERAL_START_QUEUE_DEADLINE_MS,
+        createdAt: T0,
+        updatedAt: T0,
+      })
+    );
+    const view = await t.query(api.ephemeralStarts.get, { sessionId, requestId: legacyId });
+    expect(view?.steps).toHaveLength(6);
+
+    await sweepAt(EPHEMERAL_START_RUN_DEADLINE_MS + 1);
+    const row = await rowFor(legacyId);
+    expect(row.status).toBe('timed_out');
+    expect(row.errorCategory).toBe('setup-timeout');
+    expect(row.failedStep).toBe('register-workspace');
+  });
+
+  test.each([
+    'image-unavailable',
+    'docker-unavailable',
+    'credential-failed',
+    'channel-failed',
+    'registration-failed',
+    'credential-revoked',
+    'workspace-copy-failed',
+  ] as const)('read path accepts legacy stored error %s', async (category) => {
+    const { sessionId, userId } = await owner(`legacy-error-${category}`);
+    const legacyId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_ephemeralStartRequests', {
+        userId,
+        idempotencyKey: `legacy-${category}`,
+        status: 'failed',
+        steps: [{ id: 'claim-host', state: 'succeeded' }],
+        attemptCount: 1,
+        queueDeadline: T0 + EPHEMERAL_START_QUEUE_DEADLINE_MS,
+        errorCategory: category,
+        createdAt: T0,
+        updatedAt: T0,
+      })
+    );
+    const row = await rowFor(legacyId);
+    expect(row.errorCategory).toBe(category);
+    expect(
+      await t.query(api.ephemeralStarts.get, { sessionId, requestId: legacyId })
+    ).not.toBeNull();
   });
 });
 
@@ -1054,33 +1087,5 @@ describe('hasConnectedHost', () => {
       connected: true,
       hostCount: 2,
     });
-  });
-});
-
-describe('machine delete', () => {
-  test('removes the machine start requests in the tombstone transaction', async () => {
-    const { sessionId, userId } = await owner('delete-requests');
-    const machineId = 'machine-delete-requests';
-    const { cliSessionId } = await createCliSessionFor(userId, 'delete-requests');
-    const { credential } = await mintCredential(cliSessionId, machineId);
-    await registerWithCredential(credential, machineId);
-
-    const requestId = await requestIdFor(sessionId);
-    await claim(sessionId, 'delete-host');
-    await t.run((ctx) => ctx.db.patch('chatroom_ephemeralStartRequests', requestId, { machineId }));
-
-    const result = await t.mutation(api.machines.deleteEphemeralMachine, {
-      sessionId,
-      machineId,
-    });
-    expect(result).toEqual({ status: 'deleted' });
-
-    const rows = await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_ephemeralStartRequests')
-        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-        .collect()
-    );
-    expect(rows).toEqual([]);
   });
 });

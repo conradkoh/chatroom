@@ -1,28 +1,33 @@
 /**
  * cliAuth.revokeOwnSession — the CLI logout contract.
  *
- * The command holds only the CLI session id, so logout must revoke that row and
- * the credentials it delegated without a web session. The call is idempotent.
+ * The command holds only the CLI session id, so logout must revoke that row
+ * without a web session. The call is idempotent.
  */
 
+import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
 import { t } from '../test.setup';
 import { api } from './_generated/api';
-import {
-  createCliSessionFor,
-  createTestSession,
-  credentialRowsFor,
-  mintCredential,
-  registerWithCredential,
-} from '../tests/helpers/machine-credentials';
+import { createTestSession } from '../tests/helpers/machine-credentials';
+
+async function createCliSessionFor(userId: Id<'users'>, id: string) {
+  const cliSessionDocId = await t.run((ctx) =>
+    ctx.db.insert('cliSessions', {
+      sessionId: `cli-${id}`,
+      userId,
+      isActive: true,
+      createdAt: Date.now(),
+    })
+  );
+  return { cliSessionId: `cli-${id}` as SessionId, cliSessionDocId };
+}
 
 describe('cliAuth.revokeOwnSession', () => {
-  test('revokes the calling session and every credential it minted', async () => {
+  test('revokes the calling session and makes it invalid', async () => {
     const { userId } = await createTestSession('self-revoke-main');
     const { cliSessionId } = await createCliSessionFor(userId, 'self-revoke-main');
-    const machineId = 'self-revoke-machine';
-    const { credential } = await mintCredential(cliSessionId, machineId);
 
     await expect(
       t.mutation(api.cliAuth.revokeOwnSession, { sessionId: cliSessionId })
@@ -34,14 +39,6 @@ describe('cliAuth.revokeOwnSession', () => {
     await expect(t.mutation(api.cliAuth.touchSession, { sessionId: cliSessionId })).resolves.toBe(
       false
     );
-
-    const rows = await credentialRowsFor(machineId);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.revokedAt).toBeDefined();
-    expect(rows[0]!.revokedReason).toBe('host-session-revoked');
-    await expect(registerWithCredential(credential, machineId)).rejects.toMatchObject({
-      data: { code: 'NOT_AUTHENTICATED' },
-    });
   });
 
   test('is idempotent for an already revoked or unknown session', async () => {

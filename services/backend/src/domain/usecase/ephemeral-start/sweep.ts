@@ -3,8 +3,7 @@
  *
  * Only this module writes a time cause. A queue-deadline expiry reports
  * `no-host`; a run-deadline expiry reports `setup-timeout` and never requeues;
- * a lease expiry at the third claim reports `host-lost`. A requeue or a swept
- * terminal failure revokes the credential of any machine the host recorded.
+ * a lease expiry at the third claim reports `host-lost`.
  *
  * Each category takes one bounded batch and reports whether it did work, so the
  * Convex mutation can schedule another pass when a batch filled up.
@@ -29,22 +28,26 @@ import {
   EPHEMERAL_START_MAX_ATTEMPTS,
   EPHEMERAL_START_QUEUE_DEADLINE_MS,
   EPHEMERAL_START_RETENTION_MS,
+  EPHEMERAL_START_STEPS,
   EPHEMERAL_START_SWEEP_BATCH,
   FLEET_HOST_RETENTION_MS,
   initialSteps,
 } from '../../entities/ephemeral-start';
 import type { EphemeralStartStep, EphemeralStartStepId } from '../../entities/ephemeral-start';
 import { resolveEphemeralPhase } from '../chatroom/resolve-ephemeral-phase';
-import { revokeMachineCredentials } from '../machine/machine-credential';
 
 type StartRequestRow = Doc<'chatroom_ephemeralStartRequests'>;
 
-/** The step the request is working on, or the last step that could fail. */
+function isActiveStep(step: string | undefined): step is EphemeralStartStepId {
+  return step !== undefined && (EPHEMERAL_START_STEPS as readonly string[]).includes(step);
+}
+
+/** The active step the request is working on, or the last active step fallback. */
 function activeStepOf(row: StartRequestRow): EphemeralStartStepId {
-  if (row.currentStep !== undefined) return row.currentStep;
-  const running = row.steps.find((step) => step.state === 'running');
-  if (running !== undefined) return running.id;
-  return 'register-daemon';
+  if (isActiveStep(row.currentStep)) return row.currentStep;
+  const running = row.steps.find((step) => step.state === 'running' && isActiveStep(step.id));
+  if (running !== undefined && isActiveStep(running.id)) return running.id;
+  return 'register-workspace';
 }
 
 /** Mark one step failed and leave the earlier steps untouched. */
@@ -143,9 +146,6 @@ async function expireLeases(ctx: MutationCtx, now: number): Promise<boolean> {
   const candidates = [...rows, ...runningRows];
 
   for (const row of candidates) {
-    if (row.machineId !== undefined) {
-      await revokeMachineCredentials(ctx, row.machineId, 'start-request-lost');
-    }
     if (row.attemptCount >= EPHEMERAL_START_MAX_ATTEMPTS) {
       const failedStep = activeStepOf(row);
       await ctx.db.patch(
@@ -176,9 +176,6 @@ async function expireRuns(ctx: MutationCtx, now: number): Promise<boolean> {
   const candidates = [...claimed, ...running];
 
   for (const row of candidates) {
-    if (row.machineId !== undefined) {
-      await revokeMachineCredentials(ctx, row.machineId, 'setup-timeout');
-    }
     const failedStep = activeStepOf(row);
     await ctx.db.patch(
       'chatroom_ephemeralStartRequests',
@@ -359,19 +356,4 @@ export async function sweepEphemeralStarts(
       presence ||
       pendingRuns,
   };
-}
-
-/** Delete every start request that names one deleted machine. */
-export async function deleteStartRequestsForMachine(
-  ctx: MutationCtx,
-  machineId: string
-): Promise<number> {
-  const rows = await ctx.db
-    .query('chatroom_ephemeralStartRequests')
-    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-    .collect();
-  for (const row of rows) {
-    await ctx.db.delete('chatroom_ephemeralStartRequests', row._id);
-  }
-  return rows.length;
 }

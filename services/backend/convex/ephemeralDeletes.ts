@@ -1,7 +1,7 @@
 /**
- * Ephemeral chatroom deletes (`api.ephemeralDeletes.*`) — slice 5.
+ * Ephemeral chatroom deletes (`api.ephemeralDeletes.*`).
  *
- * The fleet daemon claims one requested delete for its owner and host on each
+ * The workspace host claims one requested delete for its owner and host on each
  * poll. Everything else about the delete lives on the setup row and in
  * `chatrooms.writeEphemeralDeleteAcknowledged` / `writeEphemeralDeleteFailed`.
  *

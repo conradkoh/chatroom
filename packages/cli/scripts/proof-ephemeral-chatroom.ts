@@ -1,46 +1,40 @@
 // fallow-ignore-file code-duplication complexity
 /**
- * End-to-end proof for ephemeral chatrooms (slice 5).
+ * End-to-end proof for host-only ephemeral chatrooms.
  *
  * Run: pnpm --filter chatroom-cli proof:ephemeral-chatroom
  *
  * Prerequisites: the local Convex deployment on 127.0.0.1:3210 pushed by the
- * dev watcher, Docker and the fleet image. The proof uses a temporary HOME and
- * an anonymous session, so it never touches the developer's login or fleet. It
- * proves:
+ * dev watcher. No Docker daemon, image pull or container is needed. The proof
+ * uses a temporary HOME and an anonymous session, so it never touches the
+ * developer's login or host state. A fake `docker` executable on PATH records
+ * any accidental Docker call. It proves:
  *
- * - a child is created, absent from the main listing and present under its parent;
+ * - eligibility and create work with no Docker capability row;
  * - the parent workspace (including an uncommitted edit and an untracked file)
- *   is copied with its repository and remotes, mounted and isolated;
- * - the copy names the host `gh` as its credential helper and the image carries
- *   `git` and `gh`;
- * - the child reads and writes the parent's backlog;
- * - a missing source fails with `workspace-missing` and no container;
- * - a retry starts a new request for the same child;
- * - a user delete removes the container, fleet record, temp folder and
- *   credential before the rows disappear;
- * - deleting the parent leaves the child with `missingParent`, and it still deletes.
+ *   is copied with its repository and remotes and isolated from the parent;
+ * - the three host steps succeed, ready completes, and the primary workspace
+ *   points at the host copy on the source machine;
+ * - a pending backlog run dispatches once setup is ready;
+ * - no Docker call occurs and no ephemeral machine row or credential exists;
+ * - a missing source fails with workspace-missing and removes any partial copy;
+ * - archive removes the copy and keeps the completed room and its history;
+ * - delete removes the copy and all rows;
+ * - archive records the copy host as its cleanup target.
  */
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { api } from '@workspace/backend/convex/_generated/api.js';
+import { EPHEMERAL_RUN_MESSAGE } from '@workspace/backend/src/domain/entities/ephemeral-run.js';
 import { DEFAULT_TEAM_PRESET_ID } from '@workspace/backend/src/domain/entities/team-presets.js';
 import { ConvexHttpClient } from 'convex/browser';
 
-import { fleetImageRef } from '../src/daemon/ephemeral/image.js';
-import {
-  authCredentialPath,
-  logPath,
-  socketPath,
-  statePath,
-  workspaceDirForChatroom,
-} from '../src/daemon/ephemeral/paths.js';
-import { getVersion } from '../src/version.js';
+import { logPath, statePath, workspaceDirForChatroom } from '../src/daemon/ephemeral/paths.js';
 
 const cliRoot = join(import.meta.dir, '..');
 const backendDir = join(cliRoot, '..', '..', 'services', 'backend');
@@ -76,15 +70,17 @@ interface ChildView {
   missingParent: boolean;
 }
 
-interface FleetRecord {
-  id: string;
-  ephemeralChatroomId?: string;
-  authCredentialId?: string;
+interface StartRecord {
+  status: string;
+  steps: { id: string; state: string }[];
+  machineId?: string;
 }
 
 let cliEnv: NodeJS.ProcessEnv = process.env;
 let home = '';
 let fleetConvexUrl = '';
+let dockerMarker = '';
+let dockerShimInstalled = false;
 const allOutput: string[] = [];
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -110,10 +106,6 @@ function record(result: Result): Result {
 
 function run(args: string[], env: NodeJS.ProcessEnv = cliEnv): Result {
   return record(spawnResult(spawnSync(nodeBinary, [entry, ...args], { encoding: 'utf8', env })));
-}
-
-function docker(args: string[]): Result {
-  return record(spawnResult(spawnSync('docker', args, { encoding: 'utf8' })));
 }
 
 function git(args: string[], cwd: string): Result {
@@ -156,19 +148,10 @@ function resolveLocalConvexUrl(): string {
   return `http://127.0.0.1:${port}`;
 }
 
-function ensureBuildAndImage(): string {
+function ensureBuild(): void {
   console.log('Building the CLI bundle...');
   const built = spawnSync('bun', ['run', 'build'], { cwd: cliRoot, stdio: 'inherit' });
   assert(built.status === 0, 'CLI build failed');
-
-  const image = fleetImageRef(getVersion());
-  console.log(`Building ${image}...`);
-  const imageBuild = spawnSync('bun', ['run', 'scripts/build-ephemeral-image.ts'], {
-    cwd: cliRoot,
-    stdio: 'inherit',
-  });
-  assert(imageBuild.status === 0, 'image build failed');
-  return image;
 }
 
 async function writeAuthFile(convexUrl: string, sessionId: string): Promise<void> {
@@ -181,13 +164,11 @@ async function writeAuthFile(convexUrl: string, sessionId: string): Promise<void
   writeFileSync(
     join(dir, 'auth.jsonc'),
     `// Temporary proof session\n${JSON.stringify(auth, null, 2)}\n`,
-    {
-      mode: 0o600,
-    }
+    { mode: 0o600 }
   );
 }
 
-/** Write the machine identity the fleet daemon advertises as `servedMachineId`. */
+/** Write the machine identity the workspace host advertises as `servedMachineId`. */
 async function writeMachineConfig(convexUrl: string, machineId: string): Promise<void> {
   const dir = join(home, '.chatroom');
   await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -206,6 +187,28 @@ async function writeMachineConfig(convexUrl: string, machineId: string): Promise
     },
   };
   writeFileSync(join(dir, 'machine.json'), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+}
+
+/** Install a docker shim that records any call and fails it. */
+async function installDockerShim(root: string): Promise<void> {
+  const binDir = join(root, 'bin');
+  await mkdir(binDir, { recursive: true });
+  dockerMarker = join(root, 'docker-was-called');
+  const script = `#!/bin/sh\necho "$@" >> "${dockerMarker}"\nexit 1\n`;
+  const path = join(binDir, 'docker');
+  writeFileSync(path, script, { mode: 0o755 });
+  await chmod(path, 0o755);
+  dockerShimInstalled = true;
+  cliEnv = {
+    ...cliEnv,
+    PATH: `${binDir}:${process.env['PATH'] ?? ''}`,
+  };
+}
+
+/** Prove the shim is active and no command reached it. */
+function assertNoDockerCall(message: string): void {
+  assert(dockerShimInstalled, 'the docker shim is installed');
+  assert(!existsSync(dockerMarker), message);
 }
 
 async function createSession(convexUrl: string): Promise<string> {
@@ -249,29 +252,10 @@ function convexData(table: string): Record<string, unknown>[] {
   return parsed as Record<string, unknown>[];
 }
 
-function deleteChatroomRowForProof(chatroomId: string): void {
-  const result = spawnSync(
-    'npx',
-    [
-      'convex',
-      'run',
-      'dev:deleteChatroomRowForProof',
-      JSON.stringify({ chatroomId }),
-      '--deployment',
-      'local',
-    ],
-    { cwd: backendDir, encoding: 'utf8' }
-  );
-  assert(
-    result.status === 0,
-    `deleting the parent row failed\nstdout:\n${truncate(result.stdout ?? '')}\nstderr:\n${truncate(result.stderr ?? '')}`
-  );
-}
-
 async function waitFor<T>(
   label: string,
   fn: () => Promise<T | null>,
-  timeoutMs = 300_000
+  timeoutMs = 120_000
 ): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -304,27 +288,24 @@ async function childPhase(
   return rows.find((row) => row.chatroomId === chatroomId) ?? null;
 }
 
-function fleetRecords(): Record<string, FleetRecord> {
-  const path = statePath(home, fleetConvexUrl);
-  if (!existsSync(path)) return {};
-  const state = parseJson(readFileSync(path, 'utf8'), 'fleet state') as {
-    machines?: Record<string, FleetRecord>;
-  };
-  return state.machines ?? {};
-}
-
-function fleetRecordForChatroom(chatroomId: string): FleetRecord | undefined {
-  return Object.values(fleetRecords()).find((record) => record.ephemeralChatroomId === chatroomId);
-}
-
 function daemonStop(): void {
   run(['ephemeral', 'daemon', 'stop']);
 }
 
 function logTail(): string {
   const path = logPath(home, fleetConvexUrl);
-  if (!existsSync(path)) return '(no fleet log)';
+  if (!existsSync(path)) return '(no workspace host log)';
   return truncate(readFileSync(path, 'utf8'));
+}
+
+function hostIdFromState(): string {
+  const raw = parseJson(readFileSync(statePath(home, fleetConvexUrl), 'utf8'), 'host state') as {
+    hostId?: unknown;
+    fleetId?: unknown;
+  };
+  const hostId = typeof raw.hostId === 'string' ? raw.hostId : raw.fleetId;
+  assert(typeof hostId === 'string' && hostId.length > 0, 'the host state records a host id');
+  return hostId;
 }
 
 async function seedFixtureRepo(dir: string): Promise<void> {
@@ -350,10 +331,11 @@ async function main(): Promise<void> {
   const convexUrl = resolveLocalConvexUrl();
   fleetConvexUrl = convexUrl;
   console.log(`Local Convex: ${convexUrl}`);
-  ensureBuildAndImage();
+  ensureBuild();
 
   home = await mkdtemp(join(tmpdir(), 'ce-'));
   cliEnv = { ...process.env, HOME: home, CHATROOM_CONVEX_URL: convexUrl };
+  await installDockerShim(home);
   const sessionId = await createSession(convexUrl);
   await writeAuthFile(convexUrl, sessionId);
   const client = new ConvexHttpClient(convexUrl);
@@ -361,19 +343,13 @@ async function main(): Promise<void> {
   await writeMachineConfig(convexUrl, workspaceMachineId);
   console.log(`Temporary HOME: ${home}`);
 
-  // ── The workspace host: a registered machine with Docker ─────────────────
+  // ── The workspace host: a registered machine with no Docker requirement ──
   await client.mutation(api.machines.register, {
     sessionId: sessionId as never,
     machineId: workspaceMachineId,
     hostname: 'proof-host',
     os: process.platform,
     availableHarnesses: ['opencode-sdk'],
-  });
-  await client.mutation(api.machines.refreshCapabilities, {
-    sessionId: sessionId as never,
-    machineId: workspaceMachineId,
-    availableHarnesses: ['opencode-sdk'],
-    dockerAvailable: true,
   });
 
   const fixtureRoot = await mkdtemp(join(tmpdir(), 'chatroom-proof-workspace-'));
@@ -382,8 +358,15 @@ async function main(): Promise<void> {
 
   daemonStop();
   must(run(['ephemeral', 'daemon', 'start']), 'daemon start');
-  assert(existsSync(socketPath(home, fleetConvexUrl)), 'the fleet daemon opened its socket');
-  console.log('✅ the fleet daemon started and advertises the workspace machine');
+  const hostId = await waitFor('the host state file', async () => {
+    try {
+      return hostIdFromState();
+    } catch {
+      return null;
+    }
+  });
+  assertNoDockerCall('daemon start called no Docker');
+  console.log('✅ the workspace host daemon started without Docker');
 
   // ── A main parent with a primary workspace on that machine ───────────────
   const parent = (await client.mutation(api.chatrooms.createWithWorkspace, {
@@ -401,13 +384,20 @@ async function main(): Promise<void> {
     });
     return eligibility.eligible ? eligibility : null;
   });
-  console.log('✅ the parent is eligible and targets its workspace host');
+  console.log('✅ the parent is eligible without Docker');
 
-  // ── Create, listing exclusion and phase ──────────────────────────────────
+  // ── Create, listing exclusion, backlog run and three-step ready ──────────
+  const itemId = (await client.mutation(api.backlog.createBacklogItem, {
+    sessionId: sessionId as never,
+    chatroomId: parentChatroomId as never,
+    content: 'Proof item from the child',
+    createdBy: 'user',
+  })) as string;
   const first = (await client.mutation(api.chatrooms.createEphemeralChatroom, {
     sessionId: sessionId as never,
     parentChatroomId: parentChatroomId as never,
     idempotencyKey: 'proof-child-1',
+    runBacklogItemId: itemId as never,
   })) as { chatroomId: string; startRequestId: string };
 
   const listing = (await client.query(api.chatrooms.listByUser, {
@@ -428,7 +418,6 @@ async function main(): Promise<void> {
   );
   console.log('✅ the child is hidden from the main list and preparing under its parent');
 
-  // ── Ready, copied workspace and isolation ────────────────────────────────
   const ready = await waitFor('the child to become ready', async () => {
     const row = await childPhase(client, sessionId, parentChatroomId, first.chatroomId);
     if (row === null) return null;
@@ -437,7 +426,21 @@ async function main(): Promise<void> {
     }
     return row.phase === 'ready' ? row : null;
   });
-  assert((ready.machineId ?? '').length > 0, 'the ready child names its machine');
+  const request = (await client.query(api.ephemeralStarts.get, {
+    sessionId: sessionId as never,
+    requestId: first.startRequestId as never,
+  })) as StartRecord;
+  assert(request.status === 'ready', `the request is ready (got ${request.status})`);
+  assert(
+    request.steps.map((step) => step.id).join(',') ===
+      'claim-host,copy-workspace,register-workspace',
+    'the three steps are reported in order'
+  );
+  assert(
+    request.steps.every((step) => step.state === 'succeeded'),
+    'every step succeeded'
+  );
+  assert(request.machineId === undefined, 'the ready request stores no machine id');
 
   const copyDir = workspaceDirForChatroom(first.chatroomId, home, fleetConvexUrl);
   assert(existsSync(copyDir), 'the host copied the parent workspace');
@@ -453,7 +456,6 @@ async function main(): Promise<void> {
     'the copy includes the uncommitted edit'
   );
   assert(existsSync(join(copyDir, 'untracked.txt')), 'the copy includes the untracked file');
-  // The copy keeps the parent repository, so the child can run git actions.
   assert(existsSync(join(copyDir, '.git')), 'the copy carries a repository');
   assert(existsSync(join(copyDir, '.git', 'config')), 'the copy keeps the git config');
   assert(
@@ -464,9 +466,7 @@ async function main(): Promise<void> {
     git(['remote', '-v'], copyDir).stdout.includes(FIXTURE_ORIGIN),
     'the copy keeps the parent remotes'
   );
-  // The helper is written only when the daemon can read a host token. The proof
-  // reads the token with the same environment the daemon uses, so the check
-  // matches the create that actually ran.
+
   const hostToken = spawnSync('gh', ['auth', 'token'], { encoding: 'utf8', env: cliEnv });
   const hostTokenAvailable = hostToken.status === 0 && (hostToken.stdout ?? '').trim().length > 0;
   const helper = git(['config', '--local', '--get', 'credential.helper'], copyDir);
@@ -477,9 +477,8 @@ async function main(): Promise<void> {
     );
   } else {
     assert(helper.stdout.trim() === '', 'the copy has no credential helper without a host token');
-    const child = await childPhase(client, sessionId, parentChatroomId, first.chatroomId);
     assert(
-      child?.credentialWarning?.startsWith('gh-') === true,
+      ready.credentialWarning?.startsWith('gh-') === true,
       'the setup row names the missing host GitHub sign-in'
     );
   }
@@ -490,54 +489,45 @@ async function main(): Promise<void> {
     !(await readFile(join(fixtureDir, 'tracked.txt'), 'utf8')).includes('child-only'),
     'the child workspace is isolated from the parent'
   );
+  console.log('✅ the copied workspace is on the source machine, isolated and registered');
 
-  const record = fleetRecordForChatroom(first.chatroomId);
-  assert(record !== undefined, 'the fleet recorded the child machine');
-  const exec = docker(['exec', record.id, 'cat', '/workspace/untracked.txt']);
-  assert(exec.status === 0, 'the machine mounts the copied workspace at /workspace');
-  assert(exec.stdout.includes('untracked'), 'the mount shows the copied file');
-  // The image carries the tools the child needs for git work and gh auth.
-  assert(docker(['exec', record.id, 'git', '--version']).status === 0, 'the image has git');
-  assert(docker(['exec', record.id, 'gh', '--version']).status === 0, 'the image has gh');
-  const credentialPath =
-    record.authCredentialId === undefined
-      ? ''
-      : authCredentialPath(record.authCredentialId, home, fleetConvexUrl);
-  const credential = credentialPath.length > 0 ? readFileSync(credentialPath, 'utf8').trim() : '';
-  assert(credential.startsWith('crm_'), 'the host holds the machine credential');
-  console.log('✅ the copied workspace is mounted, includes the edits and is isolated');
+  const setupRow = (await waitFor('the run dispatch to settle', async () => {
+    const row = convexData('chatroom_ephemeralSetups').find(
+      (candidate) => candidate['chatroomId'] === first.chatroomId
+    );
+    return row !== undefined && typeof row['runDispatchedAt'] === 'number' ? row : null;
+  })) as Record<string, unknown>;
+  assert(setupRow['copyHostId'] === hostId, 'the setup records the copy host');
+  const childMessages = convexData('chatroom_messages').filter(
+    (message) => message['chatroomId'] === first.chatroomId
+  );
+  assert(
+    childMessages.some((message) => message['content'] === EPHEMERAL_RUN_MESSAGE),
+    'the pending backlog run dispatched one message when setup became ready'
+  );
+  console.log('✅ the pending backlog run dispatched on ready');
 
-  // ── Backlog inheritance ──────────────────────────────────────────────────
-  const itemId = (await client.mutation(api.backlog.createBacklogItem, {
+  // ── No ephemeral machine row or machine credential exists ────────────────
+  const machines = (await client.query(api.machines.getUserMachines, {
     sessionId: sessionId as never,
-    chatroomId: first.chatroomId as never,
-    content: 'Proof item from the child',
-    createdBy: 'user',
-  })) as string;
-  const stored = convexData('chatroom_backlog').find((row) => row['_id'] === itemId);
+  })) as { machines: { machineId: string; type?: string }[] };
   assert(
-    stored !== undefined && stored['chatroomId'] === parentChatroomId,
-    'the item lives in the parent'
-  );
-  await client.mutation(api.backlog.markBacklogItemForReview, {
-    sessionId: sessionId as never,
-    chatroomId: parentChatroomId as never,
-    itemId: itemId as never,
-  });
-  const fromChild = (await client.query(api.backlog.listBacklogItems, {
-    sessionId: sessionId as never,
-    chatroomId: first.chatroomId as never,
-    statusFilter: 'pending_user_review',
-  })) as { _id: string }[];
-  assert(
-    fromChild.some((item) => item._id === itemId),
-    'the child reads the parent item'
+    machines.machines.every((machine) => machine.type !== 'ephemeral'),
+    'no ephemeral machine row exists'
   );
   assert(
-    convexData('chatroom_backlog').every((row) => row['chatroomId'] !== first.chatroomId),
-    'no backlog row stores the child id'
+    convexData('chatroom_machines').every(
+      (row) => row['userId'] !== (setupRow['userId'] as string) || row['type'] !== 'ephemeral'
+    ),
+    'no stored ephemeral machine row exists'
   );
-  console.log('✅ the backlog read and write resolve to the parent');
+  assert(
+    convexData('chatroom_machineCredentials').every(
+      (row) => row['userId'] !== (setupRow['userId'] as string)
+    ),
+    'no machine credential exists for the setup owner'
+  );
+  console.log('✅ no ephemeral machine row or machine credential exists');
 
   // ── workspace-missing and retry ──────────────────────────────────────────
   const movedDir = `${fixtureDir}.moved`;
@@ -562,13 +552,6 @@ async function main(): Promise<void> {
     !existsSync(workspaceDirForChatroom(second.chatroomId, home, fleetConvexUrl)),
     'the failed copy left no temp folder'
   );
-  const machinesAfterFailure = (await client.query(api.machines.getUserMachines, {
-    sessionId: sessionId as never,
-  })) as { machines: { machineId: string; type: string }[] };
-  assert(
-    machinesAfterFailure.machines.filter((machine) => machine.type === 'ephemeral').length === 1,
-    'no second machine was left running'
-  );
   await rename(movedDir, fixtureDir);
 
   const retried = (await client.mutation(api.chatrooms.retryEphemeralChatroom, {
@@ -584,7 +567,18 @@ async function main(): Promise<void> {
     }
     return row.phase === 'ready' ? row : null;
   });
-  assert((secondReady.machineId ?? '').length > 0, 'the retried child names its machine');
+  assert(secondReady.phase === 'ready', 'the retried child is ready');
+  const secondCopyDir = workspaceDirForChatroom(second.chatroomId, home, fleetConvexUrl);
+  assert(existsSync(secondCopyDir), 'the retry copied the workspace');
+  const retriedRequest = (await client.query(api.ephemeralStarts.get, {
+    sessionId: sessionId as never,
+    requestId: retried.startRequestId as never,
+  })) as StartRecord;
+  assert(
+    retriedRequest.steps.map((step) => step.id).join(',') ===
+      'claim-host,copy-workspace,register-workspace',
+    'the retried request reports the three steps in order'
+  );
   assert(
     (await children(client, sessionId, parentChatroomId)).filter(
       (row) => row.chatroomId === second.chatroomId
@@ -593,95 +587,104 @@ async function main(): Promise<void> {
   );
   console.log('✅ a missing workspace fails cleanly and a retry reuses the same child');
 
-  // ── Delete through the user path ─────────────────────────────────────────
-  const firstRecord = fleetRecordForChatroom(first.chatroomId);
-  assert(firstRecord !== undefined, 'the first child still has its fleet record');
-  const deleteResult = (await client.mutation(api.chatrooms.deleteEphemeralChatroom, {
+  // ── Archive keeps history and queues cleanup for the copy host ───────────
+  must(run(['ephemeral', 'daemon', 'stop']), 'daemon stop before archive');
+  await client.mutation(api.chatrooms.archive, {
     sessionId: sessionId as never,
     chatroomId: first.chatroomId as never,
+  });
+  const archivedSetup = convexData('chatroom_ephemeralSetups').find(
+    (row) => row['chatroomId'] === first.chatroomId
+  );
+  assert(archivedSetup?.['cleanupKind'] === 'archive', 'archive records cleanupKind archive');
+  assert(
+    archivedSetup?.['deleteHostId'] === hostId,
+    'archive records the copy host as its cleanup target'
+  );
+  assert(
+    archivedSetup?.['copyHostId'] === hostId,
+    'archive keeps the copy host fact until cleanup'
+  );
+  assert(existsSync(copyDir), 'archive does not remove the folder before the host acknowledges');
+  assert(
+    convexData('chatroom_rooms').some(
+      (room) => room['_id'] === first.chatroomId && room['status'] === 'completed'
+    ),
+    'archive marks the room completed immediately'
+  );
+  console.log('✅ archive queued cleanup for the copy host and kept the completed room');
+
+  must(run(['ephemeral', 'daemon', 'start']), 'daemon restart for cleanup');
+  assertNoDockerCall('daemon restart called no Docker');
+  await waitFor('the archived cleanup to settle', async () => {
+    const setup = convexData('chatroom_ephemeralSetups').find(
+      (row) => row['chatroomId'] === first.chatroomId
+    );
+    const room = convexData('chatroom_rooms').find((row) => row['_id'] === first.chatroomId);
+    return setup === undefined && room?.['status'] === 'completed' ? true : null;
+  });
+  assert(existsSync(copyDir) === false, 'the archived copied folder is removed');
+  assert(
+    convexData('chatroom_messages').some(
+      (message) =>
+        message['chatroomId'] === first.chatroomId && message['content'] === EPHEMERAL_RUN_MESSAGE
+    ),
+    'the archived room keeps its message history'
+  );
+  assert(
+    (await children(client, sessionId, parentChatroomId)).some(
+      (child) => child.chatroomId === first.chatroomId && child.missingParent === false
+    ),
+    'the archived room row is kept'
+  );
+  console.log('✅ the host cleanup removed the archived copy and kept the room history');
+
+  // ── Delete through the user path ─────────────────────────────────────────
+  const deleteResult = (await client.mutation(api.chatrooms.deleteEphemeralChatroom, {
+    sessionId: sessionId as never,
+    chatroomId: second.chatroomId as never,
   })) as { status: string };
   assert(
     deleteResult.status === 'pending',
     `the delete waits for the host (got ${deleteResult.status})`
   );
-  const deleting = await childPhase(client, sessionId, parentChatroomId, first.chatroomId);
+  await waitFor('the deleted child to disappear', async () => {
+    const rows = await children(client, sessionId, parentChatroomId);
+    return rows.some((row) => row.chatroomId === second.chatroomId) ? null : true;
+  });
   assert(
-    deleting?.phase === 'deleting',
-    `the child shows deleting (got ${String(deleting?.phase)})`
+    !convexData('chatroom_rooms').some((room) => room['_id'] === second.chatroomId),
+    'the deleted room row is gone'
   );
+  assert(!existsSync(secondCopyDir), 'the delete removed the copied workspace folder');
   assert(
-    convexData('chatroom_ephemeralSetups').some((row) => row['chatroomId'] === first.chatroomId),
-    'the rows survive until the ack'
-  );
-
-  await waitFor(
-    'the deleted child to disappear',
-    async () =>
-      (await childPhase(client, sessionId, parentChatroomId, first.chatroomId)) === null
-        ? true
-        : null,
-    90_000
-  );
-
-  assert(docker(['inspect', firstRecord.id]).status !== 0, 'the container is gone');
-  assert(fleetRecordForChatroom(first.chatroomId) === undefined, 'the fleet record is gone');
-  assert(
-    !existsSync(workspaceDirForChatroom(first.chatroomId, home, fleetConvexUrl)),
-    'the temp folder is gone'
-  );
-  assert(
-    !convexData('chatroom_ephemeralSetups').some((row) => row['chatroomId'] === first.chatroomId),
+    !convexData('chatroom_ephemeralSetups').some((row) => row['chatroomId'] === second.chatroomId),
     'the setup row is gone'
   );
-  let credentialRejected = false;
-  try {
-    await client.mutation(api.machines.register, {
-      sessionId: credential as never,
-      machineId: ready.machineId as string,
-      hostname: 'proof-host',
-      os: process.platform,
-      availableHarnesses: ['opencode-sdk'],
-    });
-  } catch {
-    credentialRejected = true;
-  }
-  assert(credentialRejected, 'the machine credential is rejected after the delete');
-  console.log('✅ the user delete removed the container, record, temp folder and credential');
-
-  // ── Parent delete leaves a missing-parent child that still deletes ───────
-  deleteChatroomRowForProof(parentChatroomId);
-  const orphan = await childPhase(client, sessionId, parentChatroomId, second.chatroomId);
-  assert(orphan?.missingParent === true, 'the child reports a missing parent');
-  assert(orphan.phase === 'ready' || orphan.phase === 'deleting', 'the child keeps its state');
-
-  await client.mutation(api.chatrooms.deleteEphemeralChatroom, {
-    sessionId: sessionId as never,
-    chatroomId: second.chatroomId as never,
-  });
-  await waitFor(
-    'the orphaned child to disappear',
-    async () =>
-      (await childPhase(client, sessionId, parentChatroomId, second.chatroomId)) === null
-        ? true
-        : null,
-    90_000
+  assert(
+    convexData('chatroom_workspaces').every((row) => row['chatroomId'] !== second.chatroomId),
+    'the deleted child workspace rows are gone'
   );
   assert(
-    !existsSync(workspaceDirForChatroom(second.chatroomId, home, fleetConvexUrl)),
-    'the second temp folder is gone'
+    convexData('chatroom_machineCredentials').every(
+      (row) => row['userId'] !== (setupRow['userId'] as string)
+    ),
+    'no machine credential was created by delete'
   );
-  console.log('✅ deleting the parent leaves a deletable missing-parent child');
+  assertNoDockerCall('delete called no Docker');
+  console.log('✅ the user delete removed the copy and all rows');
 
   must(run(['ephemeral', 'daemon', 'stop']), 'final daemon stop');
+  assertNoDockerCall('the whole proof called no Docker');
   await rm(home, { recursive: true, force: true });
   await rm(fixtureRoot, { recursive: true, force: true });
-  console.log('\nPASS: ephemeral chatroom proof');
+  console.log('\nPASS: host-only ephemeral chatroom proof');
 }
 
 main().catch(async (error: unknown) => {
   console.error(`\n❌ ${error instanceof Error ? error.message : String(error)}`);
   if (home.length > 0) {
-    console.error(`\nFleet log:\n${logTail()}`);
+    console.error(`\nWorkspace host log:\n${logTail()}`);
     daemonStop();
     await rm(home, { recursive: true, force: true });
   }

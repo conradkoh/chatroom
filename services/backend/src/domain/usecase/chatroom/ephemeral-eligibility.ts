@@ -2,12 +2,11 @@
  * Ephemeral chatroom eligibility.
  *
  * The palette command and the create mutation ask the same question, so the
- * five conditions live here once: the parent is an owned main chatroom, its
- * primary workspace exists, a fresh fleet host advertises that workspace's
- * machine, and that machine reports Docker as available.
+ * four conditions live here once: the parent is an owned main chatroom, its
+ * primary workspace exists, a fresh workspace host advertises that workspace's
+ * machine, and the host can be named as the request target.
  *
- * An absent Docker value is `docker-unknown`, not unavailable: the flow must
- * not start work it cannot finish, but the copy wording stays honest.
+ * Setup is host-only: no Docker capability is read or required.
  */
 
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -20,18 +19,13 @@ type DbCtx = QueryCtx | MutationCtx;
 
 /** Why the palette command is unavailable. */
 export type EphemeralEligibilityReason =
-  | 'not-main'
-  | 'workspace-missing'
-  | 'host-offline'
-  | 'host-unbound'
-  | 'docker-unknown'
-  | 'docker-unavailable';
+  'not-main' | 'workspace-missing' | 'host-offline' | 'host-unbound';
 
 export interface EphemeralEligibility {
   eligible: boolean;
   reason?: EphemeralEligibilityReason;
   parentChatroomId: Id<'chatroom_rooms'>;
-  /** The fleet host that must run the copy and the create. */
+  /** The workspace host that must run the copy. */
   targetHostId?: string;
   /** The parent workspace machine the copy reads from. */
   sourceMachineId?: string;
@@ -83,18 +77,6 @@ export async function getEphemeralEligibility(
   const target = freshHosts.find((host) => host.servedMachineId === workspace.machineId);
   if (target === undefined) {
     return reasonFor(input.parentChatroomId, 'host-unbound');
-  }
-
-  const capabilities = await ctx.db
-    .query('chatroom_machineCapabilities')
-    .withIndex('by_machineId', (q) => q.eq('machineId', workspace.machineId))
-    .first();
-  const dockerAvailable = capabilities?.dockerAvailable;
-  if (dockerAvailable === undefined) {
-    return reasonFor(input.parentChatroomId, 'docker-unknown');
-  }
-  if (!dockerAvailable) {
-    return reasonFor(input.parentChatroomId, 'docker-unavailable');
   }
 
   return {

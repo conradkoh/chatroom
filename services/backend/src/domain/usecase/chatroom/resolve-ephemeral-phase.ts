@@ -23,7 +23,6 @@ export async function resolveEphemeralPhase(
   return deriveEphemeralPhase({
     requestStatus: request?.status,
     copyCompletedAt: setup.copyCompletedAt,
-    machineId: setup.machineId,
     deleteState: setup.deleteState,
   });
 }

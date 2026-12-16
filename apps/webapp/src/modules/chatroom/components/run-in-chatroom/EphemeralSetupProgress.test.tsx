@@ -1,5 +1,5 @@
 /**
- * EphemeralSetupProgress — the six slice 4 steps and the failure surface.
+ * EphemeralSetupProgress — the three host-only steps and the failure surface.
  */
 
 import { render, screen } from '@testing-library/react';
@@ -25,11 +25,8 @@ function record(overrides: Partial<EphemeralStartRecord> = {}): EphemeralStartRe
     status: 'running',
     steps: [
       step('claim-host', 'succeeded'),
-      step('prepare-image', 'running'),
-      step('deliver-credentials', 'pending'),
-      step('create-machine', 'pending'),
-      step('open-channel', 'pending'),
-      step('register-daemon', 'pending'),
+      step('copy-workspace', 'running'),
+      step('register-workspace', 'pending'),
     ],
     attemptCount: 1,
     queueDeadline: 1,
@@ -52,41 +49,24 @@ function renderProgress(input: Partial<ComponentProps<typeof EphemeralSetupProgr
 }
 
 describe('EphemeralSetupProgress', () => {
-  it('renders the six steps in backend order with their labels', () => {
+  it('renders the three steps in backend order with their labels', () => {
     renderProgress({ record: record() });
 
     const rows = screen.getAllByTestId(/^run-step-/);
     expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
       'run-step-claim-host',
-      'run-step-prepare-image',
-      'run-step-deliver-credentials',
-      'run-step-create-machine',
-      'run-step-open-channel',
-      'run-step-register-daemon',
+      'run-step-copy-workspace',
+      'run-step-register-workspace',
     ]);
-    for (const id of [
-      'claim-host',
-      'prepare-image',
-      'deliver-credentials',
-      'create-machine',
-      'open-channel',
-      'register-daemon',
-    ] as const) {
+    for (const id of ['claim-host', 'copy-workspace', 'register-workspace'] as const) {
       expect(screen.getByTestId(`run-step-${id}`)).toHaveTextContent(STEP_LABELS[id]);
     }
   });
 
-  it('shows six pending steps before the record arrives', () => {
+  it('shows three pending steps before the record arrives', () => {
     renderProgress({ record: null });
 
-    for (const id of [
-      'claim-host',
-      'prepare-image',
-      'deliver-credentials',
-      'create-machine',
-      'open-channel',
-      'register-daemon',
-    ] as const) {
+    for (const id of ['claim-host', 'copy-workspace', 'register-workspace'] as const) {
       expect(screen.getByTestId(`run-step-${id}`)).toHaveAttribute('data-state', 'pending');
       expect(screen.getByTestId(`run-step-${id}`)).toHaveTextContent('Pending');
     }
@@ -97,20 +77,15 @@ describe('EphemeralSetupProgress', () => {
       record: record({
         steps: [
           step('claim-host', 'succeeded'),
-          step('prepare-image', 'running'),
-          step('deliver-credentials', 'failed'),
-          step('create-machine', 'skipped'),
-          step('open-channel', 'pending'),
-          step('register-daemon', 'pending'),
+          step('copy-workspace', 'failed'),
+          step('register-workspace', 'skipped'),
         ],
       }),
     });
 
     expect(screen.getByTestId('run-step-claim-host')).toHaveTextContent('Done');
-    expect(screen.getByTestId('run-step-prepare-image')).toHaveTextContent('In progress');
-    expect(screen.getByTestId('run-step-deliver-credentials')).toHaveTextContent('Failed');
-    expect(screen.getByTestId('run-step-create-machine')).toHaveTextContent('Skipped');
-    expect(screen.getByTestId('run-step-open-channel')).toHaveTextContent('Pending');
+    expect(screen.getByTestId('run-step-copy-workspace')).toHaveTextContent('Failed');
+    expect(screen.getByTestId('run-step-register-workspace')).toHaveTextContent('Skipped');
   });
 
   it('never marks a pending step done before the record says succeeded', () => {
@@ -119,16 +94,13 @@ describe('EphemeralSetupProgress', () => {
         status: 'queued',
         steps: [
           step('claim-host', 'pending'),
-          step('prepare-image', 'pending'),
-          step('deliver-credentials', 'pending'),
-          step('create-machine', 'pending'),
-          step('open-channel', 'pending'),
-          step('register-daemon', 'pending'),
+          step('copy-workspace', 'pending'),
+          step('register-workspace', 'pending'),
         ],
       }),
     });
 
-    const row = screen.getByTestId('run-step-prepare-image');
+    const row = screen.getByTestId('run-step-copy-workspace');
     expect(row).toHaveAttribute('data-state', 'pending');
     expect(row).not.toHaveTextContent('Done');
   });
@@ -137,31 +109,54 @@ describe('EphemeralSetupProgress', () => {
     renderProgress({
       record: record({
         status: 'failed',
-        errorCategory: 'docker-unavailable',
-        failedStep: 'prepare-image',
-        errorMessage: 'The host cannot reach Docker. Check Docker on the host, then try again.',
+        errorCategory: 'host-lost',
+        failedStep: 'copy-workspace',
+        errorMessage: 'The host stopped responding during setup. Try again.',
+      }),
+    });
+
+    const failure = screen.getByTestId('run-setup-failure');
+    expect(failure).toHaveAttribute('data-category', 'host-lost');
+    expect(failure).toHaveTextContent('Host lost');
+    expect(failure).toHaveTextContent('The host stopped responding during setup. Try again.');
+    expect(screen.getByTestId('run-failed-step')).toHaveTextContent('Failed at Copy the workspace');
+  });
+
+  it('renders a workspace failure with its category and no failed-step line', () => {
+    renderProgress({
+      record: record({
+        status: 'failed',
+        errorCategory: 'workspace-register-failed',
+        errorMessage: 'The copied workspace could not be registered. Try again.',
+      }),
+    });
+
+    const failure = screen.getByTestId('run-setup-failure');
+    expect(failure).toHaveAttribute('data-category', 'workspace-register-failed');
+    expect(failure).toHaveTextContent('Workspace registration failed');
+    expect(screen.queryByTestId('run-failed-step')).not.toBeInTheDocument();
+  });
+
+  it('keeps retired stored categories and steps behind fixed fallback copy', () => {
+    renderProgress({
+      record: record({
+        status: 'failed',
+        steps: [
+          { id: 'prepare-image' as never, state: 'failed' },
+          { id: 'register-daemon' as never, state: 'skipped' },
+        ],
+        errorCategory: 'docker-unavailable' as never,
+        failedStep: 'prepare-image' as never,
+        errorMessage: 'Legacy setup failed.',
       }),
     });
 
     const failure = screen.getByTestId('run-setup-failure');
     expect(failure).toHaveAttribute('data-category', 'docker-unavailable');
-    expect(failure).toHaveTextContent('Docker unavailable');
-    expect(failure).toHaveTextContent(
-      'The host cannot reach Docker. Check Docker on the host, then try again.'
-    );
-    expect(screen.getByTestId('run-failed-step')).toHaveTextContent('Failed at Prepare the image');
-  });
-
-  it('renders no failed-step line when the category has none', () => {
-    renderProgress({
-      record: record({
-        status: 'failed',
-        errorCategory: 'workspace-copy-failed',
-        errorMessage: 'The workspace could not be copied to the machine. Try again.',
-      }),
-    });
-
-    expect(screen.queryByTestId('run-failed-step')).not.toBeInTheDocument();
+    expect(failure).toHaveTextContent('Setup failed');
+    expect(screen.getByTestId('run-failed-step')).toHaveTextContent('Failed at Unknown setup step');
+    expect(screen.queryByText(/prepare-image/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/register-daemon/)).not.toBeInTheDocument();
   });
 
   it('offers Try again only on a failed or timed-out record', () => {

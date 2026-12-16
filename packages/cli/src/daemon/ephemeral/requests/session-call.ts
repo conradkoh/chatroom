@@ -1,8 +1,8 @@
 /**
  * The stored-session caller both request clients share.
  *
- * The fleet daemon resolves the CLI session on every call, because the user
- * may sign in or sign out while it runs. No session is a typed error for a
+ * The workspace host daemon resolves the CLI session on every call, because the
+ * user may sign in or sign out while it runs. No session is a typed error for a
  * claim-bound call; `claimNext` handles the absent case itself.
  */
 
