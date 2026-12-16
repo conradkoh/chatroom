@@ -42,7 +42,7 @@ import {
   parseModelId,
   parseOpencodeSpawnModel,
 } from './pure.js';
-import { selectAgent } from './select-agent.js';
+import { isUsableAgent, selectAgent } from './select-agent.js';
 import {
   startSessionEventForwarder,
   type SessionEventForwarderClient,
@@ -86,6 +86,8 @@ const SESSION_CREATE_TIMEOUT_MS = 30_000;
 const PROMPT_TIMEOUT_MS = 60_000;
 const SESSION_ABORT_TIMEOUT_MS = 5_000;
 const AGENTS_LIST_TIMEOUT_MS = 10_000;
+/** Delay between agent-list polls while a location finishes loading its catalogue. */
+const AGENTS_LIST_POLL_INTERVAL_MS = 150;
 
 /** Instruction-entry key for the chatroom role overlay. */
 const CHATROOM_INSTRUCTION_KEY = 'chatroom-role';
@@ -111,6 +113,10 @@ function toModelRef(model: string): ModelRef | undefined {
     id: parts.modelID,
     ...(parsed.variant ? { variant: parsed.variant } : {}),
   };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)));
 }
 
 export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
@@ -505,17 +511,34 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     return { childProcess, pid, baseUrl, password, client: this.makeClient(baseUrl, password) };
   }
 
+  /**
+   * Reads the location's agent list, polling until the location exposes a usable
+   * agent or the AGENTS_LIST_TIMEOUT_MS budget elapses.
+   *
+   * A fresh `opencode serve` answers its first location-scoped `agent.list` with
+   * 0 entries until the location load finishes, and the best-effort location
+   * warm-up can end on its first failed probe. Polling closes that window: return
+   * as soon as a usable agent appears, otherwise return the last list so
+   * `selectAgent` still rejects a genuinely empty or all-subagent catalogue.
+   */
   private async listAvailableAgents(
     client: OpenCodeClient,
     workingDir: string
   ): Promise<AgentInfo[]> {
     await ensureLocation(client, workingDir);
-    const agentsResponse = await withTimeout(
-      client.agent.list({ location: { directory: workingDir } }),
-      AGENTS_LIST_TIMEOUT_MS,
-      'agent.list'
-    );
-    return agentsResponse.data ?? [];
+    const deadline = Date.now() + AGENTS_LIST_TIMEOUT_MS;
+    let agents: AgentInfo[] = [];
+    while (Date.now() < deadline) {
+      const agentsResponse = await withTimeout(
+        client.agent.list({ location: { directory: workingDir } }),
+        AGENTS_LIST_TIMEOUT_MS,
+        'agent.list'
+      );
+      agents = agentsResponse.data ?? [];
+      if (agents.some(isUsableAgent)) return agents;
+      await sleep(Math.min(AGENTS_LIST_POLL_INTERVAL_MS, deadline - Date.now()));
+    }
+    return agents;
   }
 
   /** Submit a prompt and return once the server has accepted it. */
