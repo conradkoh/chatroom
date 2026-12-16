@@ -32,12 +32,6 @@ import {
   MAX_TEXTAREA_HEIGHT_PX,
   measureTextareaContentHeightPx,
 } from './messageInputAutosize';
-import {
-  peekPendingComposerRun,
-  subscribePendingComposerRun,
-  takePendingComposerRun,
-} from './run-in-chatroom/pendingComposerRun';
-import { COMPOSER_LIMIT_NOTICE } from './run-in-chatroom/runInChatroomCopy';
 import { SendScheduleMenu } from './SendScheduleMenu';
 import { ComposerAccessoryButton } from './shared/ComposerAccessoryButton';
 import { composerAccessoryRowClassName } from './shared/composerAccessoryButtonStyles';
@@ -73,11 +67,6 @@ export interface MessageInputProps {
   machineId?: string | null;
   workingDir?: string | null;
   onUploadComplete?: () => void;
-  /**
-   * Whether this composer takes a pending run for its chatroom. The primary
-   * messages composer does; the explorer-split composer does not.
-   */
-  consumePendingRun?: boolean;
 }
 
 // ── Touch detection ──────────────────────────────────────────────────────────
@@ -314,7 +303,6 @@ export function MessageInput({
   machineId = null,
   workingDir = null,
   onUploadComplete,
-  consumePendingRun = true,
 }: MessageInputProps) {
   const { startInNewSession, setStartInNewSession } = useStartInNewSessionPreference();
   const draftKey = `chatroom-draft:${chatroomId}`;
@@ -324,7 +312,6 @@ export function MessageInput({
   });
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  const [runLimitNotice, setRunLimitNotice] = useState<string | null>(null);
   const [sketchOpen, setSketchOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formContainerRef = useRef<HTMLDivElement>(null);
@@ -336,30 +323,8 @@ export function MessageInput({
   onRegisterFocus?.(() => textareaRef.current?.focus());
 
   // Prefill from explorer Cmd+I selection
-  const { add, remove, clearAll, isAttached } = useAttachments();
+  const { add, remove, clearAll } = useAttachments();
   const snippetAttachments = useSnippetAttachments();
-
-  // A run lands with one draft backlog attachment. Take it once, keep existing
-  // text, dedupe, and explain a full composer inline. Never send.
-  const consumeRun = useCallback(() => {
-    const pending = peekPendingComposerRun();
-    if (!pending || pending.chatroomId !== chatroomId) return;
-    if (takePendingComposerRun() === null) return;
-    const { type, id } = pending.attachment;
-    if (!isAttached(type, id)) {
-      if (!add(pending.attachment)) setRunLimitNotice(COMPOSER_LIMIT_NOTICE);
-    }
-    textareaRef.current?.focus();
-  }, [add, chatroomId, isAttached]);
-
-  useLayoutEffect(() => {
-    if (consumePendingRun) consumeRun();
-  }, [consumePendingRun, consumeRun]);
-
-  useLayoutEffect(() => {
-    if (!consumePendingRun) return;
-    return subscribePendingComposerRun(consumeRun);
-  }, [consumePendingRun, consumeRun]);
 
   useLayoutEffect(() => {
     if (takePendingComposerFocus()) {
@@ -789,14 +754,6 @@ export function MessageInput({
           message={attachError}
           dismissLabel="Dismiss attach error"
           onDismiss={dismissAttachError}
-        />
-      )}
-      {runLimitNotice && (
-        <InlineFeedback
-          feedback={{ id: 1, tone: 'warning', message: runLimitNotice }}
-          onDismiss={() => setRunLimitNotice(null)}
-          data-testid="composer-run-attachment-notice"
-          className="mx-2 mt-1.5"
         />
       )}
       {wakeNotice && !sendError ? (

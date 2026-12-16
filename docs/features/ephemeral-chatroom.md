@@ -348,14 +348,17 @@ the parent.
 
 ## Run a backlog item
 
-"Run in Chatroom" lists only the item's own main chatroom and that chatroom's
-ephemeral children. A child row appears in `preparing`, `starting` or `ready`.
-The picker hides `failed`, `deleting`, `delete-failed` and archived children,
-and states that rule in one muted line.
+"Run in Chatroom" lists only the item's runnable ephemeral children. It never
+lists the main chatroom or any non-ephemeral chatroom. A child row appears in
+`preparing`, `starting` or `ready`. The picker hides `failed`, `deleting`,
+`delete-failed` and archived children, and states that rule in one muted line.
 
-The main-chatroom row keeps the reviewed draft: one pending composer run, no
-server message. The ephemeral rows do not write a draft. The backend owns the
-run.
+The primary action is `Run in a new ephemeral chatroom`. It starts a new child
+without a child selection, requires a connected workspace host, and opens the
+waiting phase. Existing children have no preselection. A selected child exposes
+`Run in the selected chatroom`, which calls
+`runBacklogItemInEphemeralChatroom` with the child id and item id. The backend
+owns the run.
 
 `chatrooms.createEphemeralChatroom` accepts an optional `runBacklogItemId`. The
 create transaction validates the item against the parent and stores
@@ -365,7 +368,7 @@ idempotent, so a repeated key never arms a second run.
 When the start request becomes ready, `internal.ephemeralRuns.dispatch` runs
 once. It starts the child's agents from the parent's saved launch
 configuration. The parent supplies the model and harness. The child supplies
-its copied workspace, machine and working directory. Each start uses
+its copied workspace and working directory. Each start uses
 `wantResume: false`, so a fresh copy never resumes a parent session. Each
 started role gets a child launch snapshot for later message wakes. A role with
 no usable parent configuration is skipped and does not block the run.

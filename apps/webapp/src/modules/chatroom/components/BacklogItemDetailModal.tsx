@@ -31,7 +31,6 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { modalMarkdownComponents } from './markdown-utils';
 import { useAttachments } from '../attachments';
 import { EphemeralSetupProgress, ProgressFallback } from './run-in-chatroom/EphemeralSetupProgress';
-import { requestComposerRunAfterNavigation } from './run-in-chatroom/pendingComposerRun';
 import { RUN_SECONDARY_BUTTON } from './run-in-chatroom/runInChatroomButtonStyles';
 import { PICKER_COPY, RUN_ACTION_LABEL, WAITING_COPY } from './run-in-chatroom/runInChatroomCopy';
 import { PickerFallback, RunInChatroomPicker } from './run-in-chatroom/RunInChatroomPicker';
@@ -228,10 +227,20 @@ function BacklogItemDetailForm({
     add({ type: 'backlog', id: item._id, content: item.content });
   };
 
+  const selectChild = useCallback((chatroomId: Id<'chatroom_rooms'>) => {
+    setSelectedChatroomId(chatroomId);
+    setRunError(null);
+  }, []);
+
+  const cancelPicker = useCallback(() => {
+    setPhase('view');
+    setRunError(null);
+  }, []);
+
   /** Close from the chrome: back one phase, confirm during setup, or close. */
   const requestClose = useCallback(() => {
     // A run mutation's response decides the landing; closing now loses it.
-    if (runningTarget !== null) return;
+    if (runningTarget !== null || creating) return;
     if (phase === 'waiting') {
       if (setupFailed) {
         onClose();
@@ -241,39 +250,13 @@ function BacklogItemDetailForm({
       return;
     }
     if (phase === 'picker') {
-      setPhase('view');
-      setRunError(null);
+      cancelPicker();
       return;
     }
     dismissFromChrome();
-  }, [phase, runningTarget, setupFailed, dismissFromChrome, onClose]);
+  }, [phase, creating, runningTarget, setupFailed, cancelPicker, dismissFromChrome, onClose]);
 
-  /** Land in the destination with the item as a draft and the composer focused. */
-  // fallow-ignore-next-line complexity
-  const landWithDraft = useCallback(
-    (chatroomId: Id<'chatroom_rooms'>) => {
-      if (navigatedRef.current) return;
-      if (!item || item.status !== 'backlog') {
-        setRunError(PICKER_COPY.itemGone);
-        return;
-      }
-      navigatedRef.current = true;
-      requestComposerRunAfterNavigation({
-        chatroomId,
-        attachment: { type: 'backlog', id: item._id, content: item.content },
-        view: 'messages',
-      });
-      // A mounted composer in the same room takes the run and focuses itself.
-      if (currentChatroomId !== chatroomId) {
-        requestComposerFocusAfterNavigation();
-      }
-      onClose();
-      router.push(`/app/chatroom?id=${chatroomId}`);
-    },
-    [currentChatroomId, item, onClose, router]
-  );
-
-  /** Land in a child the backend already ran: no draft, no pending run. */
+  /** Land in the child chatroom after the backend accepted the run. */
   const landInRunChatroom = useCallback(
     (chatroomId: Id<'chatroom_rooms'>) => {
       if (navigatedRef.current) return;
@@ -307,14 +290,9 @@ function BacklogItemDetailForm({
 
   // fallow-ignore-next-line complexity
   const runExisting = useCallback(async () => {
-    if (!selectedChatroomId || runningRef.current) return;
+    if (!selectedChatroomId || runningRef.current || creatingRef.current) return;
     if (!item || item.status !== 'backlog') {
       setRunError(PICKER_COPY.itemGone);
-      return;
-    }
-    // The main path stays synchronous: it writes the draft and navigates.
-    if (selectedChatroomId === item.chatroomId) {
-      landWithDraft(selectedChatroomId);
       return;
     }
     runningRef.current = true;
@@ -329,11 +307,11 @@ function BacklogItemDetailForm({
       runningRef.current = false;
       setRunningTarget(null);
     }
-  }, [selectedChatroomId, item, runBacklogItem, landWithDraft, landInRunChatroom]);
+  }, [selectedChatroomId, item, runBacklogItem, landInRunChatroom]);
 
   // fallow-ignore-next-line complexity
   const createEphemeral = useCallback(async () => {
-    if (!item || creatingRef.current) return;
+    if (!item || creatingRef.current || runningRef.current) return;
     if (item.status !== 'backlog') {
       setRunError(PICKER_COPY.itemGone);
       return;
@@ -711,16 +689,16 @@ function BacklogItemDetailForm({
             fallback={
               <PickerFallback
                 onRetry={() => setRetryKey((key) => key + 1)}
-                onCancel={() => setPhase('view')}
+                onCancel={cancelPicker}
               />
             }
           >
             <RunInChatroomPicker
               chatroomId={item.chatroomId}
               selectedId={selectedChatroomId}
-              onSelect={setSelectedChatroomId}
-              onCancel={() => setPhase('view')}
-              onRun={runExisting}
+              onSelect={selectChild}
+              onCancel={cancelPicker}
+              onRun={() => void runExisting()}
               onCreate={() => void createEphemeral()}
               creating={creating}
               running={runningTarget !== null}
