@@ -25,6 +25,10 @@ import { getSessionId } from '../../infrastructure/auth/storage.js';
 import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/client.js';
 import { loadMachineConfig } from '../../infrastructure/machine/index.js';
 
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** Run the workspace host daemon body until SIGINT or SIGTERM. */
 // fallow-ignore-next-line complexity
 export async function fleetDaemonRun(): Promise<void> {
@@ -46,12 +50,9 @@ export async function fleetDaemonRun(): Promise<void> {
   };
 
   try {
-    await cleanupLegacyEphemeralCredentials({
-      ...(deps.homeDir === undefined ? {} : { homeDir: deps.homeDir }),
-      warn,
-    });
+    await cleanupLegacyEphemeralCredentials({ warn });
   } catch (error) {
-    warn(`Legacy credential cleanup failed: ${(error as Error).message}`);
+    warn(`Legacy credential cleanup failed: ${errorMessageOf(error)}`);
   }
 
   try {
@@ -105,7 +106,7 @@ export async function fleetDaemonRun(): Promise<void> {
       void shutdown().then(
         () => process.exit(0),
         (error: unknown) => {
-          console.error(`⚠️  Shutdown failed: ${(error as Error).message}`);
+          console.error(`⚠️  Shutdown failed: ${errorMessageOf(error)}`);
           process.exit(1);
         }
       );
