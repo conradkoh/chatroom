@@ -1,12 +1,12 @@
 /**
- * Main-daemon ownership of its fleet daemon.
+ * Main-daemon ownership of its workspace host daemon.
  *
- * One main daemon owns exactly one fleet daemon, for its own Convex URL. The
- * first start runs immediately; later attempts run on a timer. A live child is
- * adopted, a child from another CLI version is replaced, and a crashed child
- * is restarted with backoff. The timer is `unref()`ed, so supervision never
- * keeps the main daemon alive. `stop()` clears the timer first, then stops the
- * scoped fleet daemon within a bounded budget.
+ * One main daemon owns exactly one workspace host daemon, for its own Convex
+ * URL. The first start runs immediately; later attempts run on a timer. A live
+ * child is adopted, a child from another CLI version is replaced, and a
+ * crashed child is restarted with backoff. The timer is `unref()`ed, so
+ * supervision never keeps the main daemon alive. `stop()` clears the timer
+ * first, then stops the scoped workspace host daemon within a bounded budget.
  *
  * The main daemon releases its PID lock inside its shutdown, before this
  * module stops the child. A same-URL main daemon can therefore acquire the lock
@@ -35,7 +35,7 @@ export const FLEET_STOP_EXIT_TIMEOUT_MS = 10_000;
 export const FLEET_STOP_KILL_TIMEOUT_MS = 3_000;
 
 export interface FleetOwnershipOptions {
-  /** The backend URL of the main daemon. The fleet child inherits it. */
+  /** The backend URL of the main daemon. The workspace host child inherits it. */
   convexUrl: string;
   homeDir?: string;
   /** One diagnostic line per failed attempt. */
@@ -48,7 +48,7 @@ export interface FleetOwnershipOptions {
   intervalMs?: number;
   /**
    * True when another main daemon now owns this URL's PID lock. `stop()` then
-   * leaves the fleet child for that daemon. Defaults to "no successor".
+   * leaves the workspace host child for that daemon. Defaults to "no successor".
    */
   hasNewOwner?: () => boolean;
 }
@@ -56,7 +56,7 @@ export interface FleetOwnershipOptions {
 export interface FleetOwnership {
   /** Run the first attempt, then schedule the next one. */
   start(): Promise<void>;
-  /** Clear the timer and stop the owned fleet daemon once. */
+  /** Clear the timer and stop the owned workspace host daemon once. */
   stop(): Promise<StopFleetResult | null>;
 }
 
@@ -121,13 +121,13 @@ async function runStartAttempt(
   try {
     const result = await ports.start(scopeOf(options));
     if (result.status === 'not-ready') {
-      options.warn(`The fleet daemon did not become ready. See ${result.log}.`);
+      options.warn(`The workspace host daemon did not become ready. See ${result.log}.`);
       backOff(state);
     } else {
       state.interval = state.baseInterval;
     }
   } catch (error) {
-    options.warn(`The fleet daemon did not start: ${messageOf(error)}`);
+    options.warn(`The workspace host daemon did not start: ${messageOf(error)}`);
     backOff(state);
   }
   schedule(state, runAttempt, state.interval);
@@ -147,9 +147,9 @@ async function stopOwnedFleet(
   if (state.inFlight !== null) await state.inFlight.catch(() => undefined);
   const hasNewOwner = options.hasNewOwner ?? ((): boolean => false);
   // The successor adopted the child and now supervises it. Stopping it here
-  // would stop a fleet this process no longer owns.
+  // would stop a workspace host this process no longer owns.
   if (hasNewOwner()) {
-    options.warn('A new main daemon owns this backend; leaving its fleet daemon running.');
+    options.warn('A new main daemon owns this backend; leaving its workspace host daemon running.');
     return null;
   }
   try {
@@ -163,7 +163,7 @@ async function stopOwnedFleet(
       hasSuccessor: hasNewOwner,
     });
   } catch (error) {
-    options.warn(`The fleet daemon did not stop: ${messageOf(error)}`);
+    options.warn(`The workspace host daemon did not stop: ${messageOf(error)}`);
     return null;
   }
 }

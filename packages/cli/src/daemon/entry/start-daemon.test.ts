@@ -144,7 +144,7 @@ describe('startDaemon', () => {
     });
     fleetStop.mockImplementation(async () => {
       order.push('fleet-stop');
-      return { wasRunning: true, stopped: 0 };
+      return { wasRunning: true };
     });
     createFleetOwnership.mockReturnValue({ start: fleetStart, stop: fleetStop });
 

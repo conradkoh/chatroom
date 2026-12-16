@@ -1,10 +1,9 @@
 /**
  * The host's backend surface for ephemeral chatroom deletes.
  *
- * The fleet daemon claims one requested delete for its owner and host, runs the
- * host-side work, then acknowledges. The acknowledgement is the transaction
- * that removes the chatroom rows, so a host failure can never hide a live
- * machine.
+ * The workspace host claims one requested delete for its owner and host, runs
+ * the host-side folder removal, then acknowledges. The acknowledgement is the
+ * transaction that removes the chatroom rows.
  */
 
 import type { ConvexHttpClient } from 'convex/browser';
@@ -20,7 +19,6 @@ export type EphemeralChatroomId = Id<'chatroom_rooms'>;
 /** The minimal delete claim the host needs. */
 export interface ClaimedDelete {
   chatroomId: EphemeralChatroomId;
-  machineId?: string;
   attemptCount: number;
 }
 
@@ -33,7 +31,7 @@ export interface DeleteRequestClient {
 export interface ConvexDeleteRequestClientDeps {
   getSessionId: () => Promise<SessionId | null>;
   getClient: () => Promise<ConvexHttpClient>;
-  /** The stable fleet host id; the acknowledgement must name the claim holder. */
+  /** The stable workspace host id; the acknowledgement must name the claim holder. */
   hostId: string;
 }
 

@@ -1,19 +1,16 @@
 /**
  * Run one claimed ephemeral chatroom delete on the host.
  *
- * Order is the invariant: remove the container, remove the copied workspace,
- * then acknowledge. The backend deletes the chatroom, setup and workspace rows
- * only in the acknowledgement, so the row never disappears while the machine
- * still runs.
+ * Order is the invariant: remove the copied workspace folder, then acknowledge.
+ * The backend deletes the chatroom, setup and workspace rows only in the
+ * acknowledgement, so the row never disappears while the copied folder remains.
  *
- * A container that is already gone is a success, not a failure: the host CLI
- * may have removed it, and the acknowledgement must still converge.
+ * A folder that is already gone is a success: the host CLI may have removed it,
+ * and the acknowledgement must still converge.
  */
 
-import { deleteMachine } from '../application/delete-machine.js';
-import type { BaseDeps } from '../deps.js';
+import type { HostDeps } from '../deps.js';
 import type { ClaimedDelete, DeleteRequestClient } from './delete-request-client.js';
-import { FleetCauseError } from '../runtime/errors.js';
 import { removeWorkspaceDir } from '../workspace/workspace-copy.js';
 
 /** The longest reason the setup row stores. */
@@ -21,7 +18,7 @@ const MAX_REASON_LENGTH = 500;
 
 export interface ExecuteDeleteRequestInput {
   claimed: ClaimedDelete;
-  deps: BaseDeps;
+  deps: HostDeps;
   client: DeleteRequestClient;
   warn?: (message: string) => void;
 }
@@ -29,11 +26,7 @@ export interface ExecuteDeleteRequestInput {
 /** Turn one host failure into a short reason the nested row can show. */
 function failureReason(error: unknown): string {
   const message =
-    error instanceof FleetCauseError
-      ? error.message
-      : error instanceof Error
-        ? error.message
-        : 'The host could not delete this chatroom.';
+    error instanceof Error ? error.message : 'The host could not delete this chatroom.';
   const trimmed = message.trim();
   return (trimmed.length > 0 ? trimmed : 'The host could not delete this chatroom.').slice(
     0,
@@ -41,20 +34,13 @@ function failureReason(error: unknown): string {
   );
 }
 
-/** Remove the machine, then the copied workspace, then acknowledge. */
+/** Remove the copied workspace, then acknowledge. */
 // fallow-ignore-next-line complexity
 export async function executeDeleteRequest(input: ExecuteDeleteRequestInput): Promise<void> {
   const { claimed, deps, client } = input;
   const warn = input.warn ?? deps.warn;
 
   try {
-    if (claimed.machineId !== undefined) {
-      try {
-        await deleteMachine(deps, { machineId: claimed.machineId });
-      } catch (error) {
-        if (!(error instanceof FleetCauseError && error.cause === 'unknown-machine')) throw error;
-      }
-    }
     await removeWorkspaceDir(claimed.chatroomId, deps.homeDir, deps.convexUrl);
   } catch (error) {
     warn?.(`Delete for ${claimed.chatroomId} failed: ${(error as Error).message}`);

@@ -1,12 +1,12 @@
 /**
- * `chatroom ephemeral daemon start` and the shared fleet start core.
+ * `chatroom ephemeral daemon start` and the shared host start core.
  *
  * The core spawns one detached `daemon run` process for one Convex URL, then
- * waits for a real `status` round trip before reporting success. It adopts a
- * live child that runs the same CLI version and replaces one that runs a
- * different version. When two starts race, only one child acquires the scoped
- * PID lock; the loser parent reports the winner instead of claiming a second
- * start. The core never exits the process, so the main daemon can call it.
+ * waits for the verified PID file before reporting success. It adopts a live
+ * child that runs the same CLI version and replaces one that runs a different
+ * version. When two starts race, only one child acquires the scoped PID lock;
+ * the loser parent reports the winner instead of claiming a second start. The
+ * core never exits the process, so the main daemon can call it.
  */
 
 import { spawn } from 'node:child_process';
@@ -15,19 +15,13 @@ import { closeSync, chmodSync, openSync } from 'node:fs';
 
 import { stopFleetDaemon } from './daemon-stop.js';
 import type { FleetDaemonStopOptions, StopFleetResult } from './daemon-stop.js';
-import { waitForFleetReady } from '../../daemon/ephemeral/client/fleet-channel-client.js';
 import {
+  isFleetDaemonAlive,
   isFleetDaemonRecord,
   readFleetPid,
   readFleetPidRecord,
-} from '../../daemon/ephemeral/liveness.js';
-import {
-  FILE_MODE,
-  ensureFleetDir,
-  fleetDir,
-  logPath,
-  socketPath,
-} from '../../daemon/ephemeral/paths.js';
+} from '../../daemon/ephemeral/application/daemon-lifecycle.js';
+import { FILE_MODE, ensureFleetDir, fleetDir, logPath } from '../../daemon/ephemeral/paths.js';
 import { getConvexUrl } from '../../infrastructure/convex/client.js';
 import { buildChatroomSpawnEnv } from '../../infrastructure/convex/spawn-env.js';
 import { formatError } from '../../utils/error-formatting.js';
@@ -49,7 +43,6 @@ export interface FleetStartResult {
   status: FleetStartStatus;
   pid: number | null;
   convexUrl: string;
-  channel: string;
   stateDir: string;
   log: string;
 }
@@ -57,7 +50,7 @@ export interface FleetStartResult {
 export interface StartFleetDaemonOptions {
   /** Alternate path root. Defaults to the current user's home directory. */
   homeDir?: string;
-  /** Backend URL for this fleet. Defaults to the CLI Convex URL. */
+  /** Backend URL for this scope. Defaults to the CLI Convex URL. */
   convexUrl?: string;
   /** Spawn implementation. Defaults to `node:child_process.spawn`. */
   spawn?: ProcessSpawner;
@@ -65,7 +58,7 @@ export interface StartFleetDaemonOptions {
   version?: string;
   /** Stop implementation for a version replacement. */
   stop?: (options: FleetDaemonStopOptions) => Promise<StopFleetResult>;
-  /** Readiness probe. Defaults to a bounded `status` round trip. */
+  /** Readiness probe. Defaults to polling the verified PID file. */
   waitForReady?: (ms: number) => Promise<boolean>;
 }
 
@@ -79,14 +72,27 @@ function startResult(
     status,
     pid,
     convexUrl,
-    channel: socketPath(homeDir, convexUrl),
     stateDir: fleetDir(homeDir, convexUrl),
     log: logPath(homeDir, convexUrl),
   };
 }
 
+/** Poll until the verified PID file names a live host daemon or time runs out. */
+async function waitForHostReady(
+  ms: number,
+  homeDir: string | undefined,
+  convexUrl: string
+): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (isFleetDaemonAlive(homeDir, convexUrl)) return true;
+    await new Promise((resolve) => setTimeout(resolve, READY_POLL_MS));
+  }
+  return isFleetDaemonAlive(homeDir, convexUrl);
+}
+
 /**
- * Start or adopt the fleet daemon for one Convex URL.
+ * Start or adopt the workspace host daemon for one Convex URL.
  *
  * The caller decides how to report the result; this function never exits the
  * process.
@@ -101,23 +107,21 @@ export async function startFleetDaemon(
   const spawnProcess = options.spawn ?? spawn;
   const stop = options.stop ?? stopFleetDaemon;
   const waitForReady =
-    options.waitForReady ??
-    ((ms: number) => waitForFleetReady(ms, READY_POLL_MS, homeDir, convexUrl));
+    options.waitForReady ?? ((ms: number) => waitForHostReady(ms, homeDir, convexUrl));
 
   await ensureFleetDir(homeDir, convexUrl);
 
   const record = readFleetPidRecord(homeDir, convexUrl);
   if (record !== null && isFleetDaemonRecord(record)) {
     if (record.version === version) {
-      // A live child may be wedged before it bound its channel. Adopt it only
-      // after one readiness answer; otherwise replace it once.
+      // A live child may be wedged before it accepts polls. Adopt it only
+      // after one readiness probe; otherwise replace it once.
       if (await waitForReady(READY_TIMEOUT_MS)) {
         return startResult('already-running', record.pid, convexUrl, homeDir);
       }
     }
-    // A child from another CLI version may carry fixed bugs, and a wedged child
-    // must not be adopted forever. Replace it with the normal stop path, which
-    // stops its machines and marks them stopped.
+    // A child from another CLI version may carry fixed bugs. Replace it with
+    // the normal stop path.
     await stop({ ...(homeDir === undefined ? {} : { homeDir }), convexUrl });
   }
 
@@ -173,7 +177,7 @@ export async function fleetDaemonStart(): Promise<void> {
   }
 
   if (result.status === 'not-ready') {
-    formatError('The fleet daemon did not accept connections.', [
+    formatError('The workspace host daemon did not become ready.', [
       `See ${result.log}`,
       'Run: chatroom ephemeral daemon status',
     ]);
@@ -181,13 +185,11 @@ export async function fleetDaemonStart(): Promise<void> {
   }
 
   if (result.status === 'already-running') {
-    console.log(`✅ Fleet daemon already running (PID: ${result.pid})`);
-    console.log(`   Channel: ${result.channel}`);
+    console.log(`✅ Workspace host daemon already running (PID: ${result.pid})`);
     return;
   }
 
-  console.log('✅ Fleet daemon started');
+  console.log('✅ Workspace host daemon started');
   console.log(`   PID: ${result.pid}`);
-  console.log(`   Channel: ${result.channel}`);
   console.log(`   State dir: ${result.stateDir}`);
 }

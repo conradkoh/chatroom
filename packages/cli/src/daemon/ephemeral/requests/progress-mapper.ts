@@ -1,63 +1,32 @@
 /**
- * Milestone to step transition map for a backend start request.
+ * Host-copy milestone to step transition map for a backend start request.
  *
- * The create core emits milestones in one fixed order. This pure module is the
- * only place that translates a milestone into a step report, so the step table
- * cannot drift from the create sequence.
- *
- * Step 3 ("deliver credentials") covers the container create, because the
- * machine id is the Docker id and must exist before the mint. Step 4 covers
- * the container start. No two steps are ever running at once.
+ * The host-only executor runs copy-workspace then register-workspace. This pure
+ * module is the only place that translates a milestone into a step report, so
+ * the step table cannot drift from the host execution order.
  */
 
 import type { EphemeralStartStepId } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
 
-import type { CreateMilestone } from '../application/create-machine.js';
+export type HostStartMilestone =
+  | 'copy-workspace-running'
+  | 'copy-workspace-succeeded'
+  | 'register-workspace-running'
+  | 'register-workspace-succeeded';
 
 export interface StepTransition {
   step: EphemeralStartStepId;
   state: 'running' | 'succeeded';
-  machineId?: string;
 }
 
-/** The fixed transitions, one list per milestone except `container-created`. */
-const FIXED_TRANSITIONS: Record<
-  Exclude<CreateMilestone, 'container-created'>,
-  readonly StepTransition[]
-> = {
-  'credentials-preparing': [],
-  // The copy runs before the six machine steps; the executor writes the setup
-  // row directly, so this milestone has no step transition.
-  'workspace-copied': [],
-  'image-ready': [
-    { step: 'prepare-image', state: 'succeeded' },
-    { step: 'deliver-credentials', state: 'running' },
-  ],
-  'credentials-delivered': [
-    { step: 'deliver-credentials', state: 'succeeded' },
-    { step: 'create-machine', state: 'running' },
-  ],
-  'container-started': [
-    { step: 'create-machine', state: 'succeeded' },
-    { step: 'open-channel', state: 'running' },
-  ],
-  'channel-open': [
-    { step: 'open-channel', state: 'succeeded' },
-    { step: 'register-daemon', state: 'running' },
-  ],
-  registered: [{ step: 'register-daemon', state: 'succeeded' }],
+const TRANSITIONS: Record<HostStartMilestone, StepTransition> = {
+  'copy-workspace-running': { step: 'copy-workspace', state: 'running' },
+  'copy-workspace-succeeded': { step: 'copy-workspace', state: 'succeeded' },
+  'register-workspace-running': { step: 'register-workspace', state: 'running' },
+  'register-workspace-succeeded': { step: 'register-workspace', state: 'succeeded' },
 };
 
-/** The transitions one milestone reports, in order. */
-export function transitionsFor(milestone: CreateMilestone, machineId?: string): StepTransition[] {
-  if (milestone === 'container-created') {
-    return [
-      {
-        step: 'deliver-credentials',
-        state: 'running',
-        ...(machineId === undefined ? {} : { machineId }),
-      },
-    ];
-  }
-  return [...FIXED_TRANSITIONS[milestone]];
+/** The transition one milestone reports. */
+export function transitionsFor(milestone: HostStartMilestone): StepTransition[] {
+  return [{ ...TRANSITIONS[milestone] }];
 }

@@ -19,7 +19,6 @@ import { daemonSessionToLayers } from './daemon-layers.js';
 import { asConvexSessionId } from './daemon-types.js';
 import type { DaemonSessionInit, SessionId } from './daemon-types.js';
 import { formatTimestamp } from './daemon-utils.js';
-import { createDockerAvailabilityProbe } from './docker-availability.js';
 import { api } from '../../api.js';
 import { DaemonEventBus } from './events/event-bus.js';
 import { registerEventListenersEffect } from './events/register-listeners.js';
@@ -327,7 +326,6 @@ const attemptMachineRegister = (
 ): Effect.Effect<RegisterAttempt, never, never> =>
   Effect.tryPromise({
     try: async () => {
-      const dockerAvailable = await createDockerAvailabilityProbe().check();
       await client.mutation(api.machines.register, {
         sessionId: asConvexSessionId(sessionId),
         machineId: target.machineId,
@@ -335,7 +333,6 @@ const attemptMachineRegister = (
         os: target.os,
         availableHarnesses: target.availableHarnesses,
         harnessVersions: target.harnessVersions,
-        ...(dockerAvailable === undefined ? {} : { dockerAvailable }),
       });
     },
     // Keep the backend error intact: function-form tryPromise would replace it

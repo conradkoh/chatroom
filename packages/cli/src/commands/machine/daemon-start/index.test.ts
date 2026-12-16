@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,17 +9,16 @@ import { daemonStart } from './index.js';
 import { api } from '../../../api.js';
 import type { FleetStartResult } from '../../../commands/ephemeral/daemon-start.js';
 import type { StopFleetResult } from '../../../commands/ephemeral/daemon-stop.js';
-import { CONTAINER_ENV } from '../../../daemon/ephemeral/paths.js';
 
-const { backendCalls, containerCalls, localWebStart, localWebStop, logClose, persistenceClose } =
-  vi.hoisted(() => ({
+const { backendCalls, localWebStart, localWebStop, logClose, persistenceClose } = vi.hoisted(
+  () => ({
     backendCalls: [] as { endpoint: string; args: Record<string, unknown> }[],
-    containerCalls: [] as { endpoint: string; args: Record<string, unknown> }[],
     localWebStart: vi.fn(),
     localWebStop: vi.fn(),
     logClose: vi.fn(),
     persistenceClose: vi.fn(),
-  }));
+  })
+);
 
 vi.mock('../../../infrastructure/auth/storage.js', () => ({
   getSessionId: vi.fn(async () => 'host-session'),
@@ -147,22 +146,6 @@ vi.mock('../../../daemon/infrastructure/repository/log-repository.js', () => ({
 vi.mock('../../../daemon/local-web/server/create-local-web-server.js', () => ({
   startLocalWebServer: localWebStart,
 }));
-vi.mock('dockerode', () => ({
-  default: class TestDockerAdapter {
-    version = async () => ({ Version: 'test' });
-  },
-}));
-vi.mock('convex/browser', () => ({
-  ConvexHttpClient: class TestContainerBackendAdapter {
-    async mutation(endpoint: unknown, args: Record<string, unknown>): Promise<void> {
-      const endpointName = getFunctionName(endpoint as never);
-      containerCalls.push({ endpoint: endpointName, args });
-      if (endpointName === getFunctionName(api.machines.markDaemonOnline)) {
-        process.emit('SIGTERM');
-      }
-    }
-  },
-}));
 
 describe('daemonStart routing', () => {
   let tempDir: string;
@@ -182,14 +165,10 @@ describe('daemonStart routing', () => {
     );
     vi.clearAllMocks();
     backendCalls.length = 0;
-    containerCalls.length = 0;
     localWebStop.mockResolvedValue(undefined);
     localWebStart.mockResolvedValue({ port: 18765, stop: localWebStop });
     setEnvironment(userDirEnv, tempDir);
     setEnvironment('CHATROOM_LOCAL_WEB_PORT', '18765');
-    setEnvironment(CONTAINER_ENV.credentialFile, undefined);
-    setEnvironment(CONTAINER_ENV.convexUrl, undefined);
-    setEnvironment('CHATROOM_MACHINE_ID', undefined);
   });
 
   afterEach(async () => {
@@ -220,14 +199,11 @@ describe('daemonStart routing', () => {
         status: 'started',
         pid: 42,
         convexUrl: 'https://daemon-start.test.convex.cloud',
-        channel: 'test-channel',
         stateDir: tempDir,
         log: join(tempDir, 'fleet.log'),
       } satisfies FleetStartResult;
     });
-    const fleetStop = vi.fn(
-      async () => ({ wasRunning: true, stopped: 0 }) satisfies StopFleetResult
-    );
+    const fleetStop = vi.fn(async () => ({ wasRunning: true }) satisfies StopFleetResult);
 
     await daemonStart({
       fleetOwnership: { homeDir: tempDir, intervalMs: 60_000, start: fleetStart, stop: fleetStop },
@@ -241,31 +217,7 @@ describe('daemonStart routing', () => {
     expect(
       backendCalls.some(({ endpoint }) => endpoint === getFunctionName(api.machines.register))
     ).toBe(true);
-    expect(containerCalls).toEqual([]);
     expect(persistenceClose).toHaveBeenCalledOnce();
     expect(logClose).toHaveBeenCalledOnce();
-  });
-
-  it('registers and stops the real container daemon through the Convex adapter', async () => {
-    const credentialFile = join(tempDir, 'machine-credential');
-    await writeFile(credentialFile, 'container-session-token');
-    setEnvironment(CONTAINER_ENV.credentialFile, credentialFile);
-    setEnvironment(CONTAINER_ENV.convexUrl, 'http://127.0.0.1:3210');
-    setEnvironment('CHATROOM_MACHINE_ID', 'machine-container');
-
-    await daemonStart();
-
-    expect(containerCalls.map(({ endpoint }) => endpoint)).toEqual([
-      getFunctionName(api.machines.register),
-      getFunctionName(api.machines.markDaemonOnline),
-      getFunctionName(api.machines.refreshCapabilities),
-      getFunctionName(api.machines.markDaemonOffline),
-    ]);
-    expect(containerCalls[0]?.args).toMatchObject({
-      machineId: 'machine-container',
-      sessionId: 'container-session-token',
-    });
-    expect(localWebStart).not.toHaveBeenCalled();
-    expect(backendCalls).toEqual([]);
   });
 });

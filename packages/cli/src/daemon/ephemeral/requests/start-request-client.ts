@@ -1,8 +1,8 @@
 /**
  * The host's only backend surface for start requests.
  *
- * The fleet daemon resolves the stored CLI session on every call, because the
- * user may sign in or sign out while the daemon runs. No session means the
+ * The workspace host resolves the stored CLI session on every call, because
+ * the user may sign in or sign out while the daemon runs. No session means the
  * poller claims nothing and writes no presence row.
  */
 
@@ -29,11 +29,10 @@ export interface ClaimedStartSetup {
   sourceWorkingDir: string;
 }
 
-/** The minimal claim the host needs to run one create. */
+/** The minimal claim the host needs to run one setup. */
 export interface ClaimedStartRequest {
   requestId: EphemeralStartRequestId;
   attemptCount: number;
-  machineId?: string;
   runDeadline?: number;
   /** Present only when the request belongs to an ephemeral chatroom setup. */
   setup?: ClaimedStartSetup;
@@ -50,11 +49,10 @@ export interface StartRequestClient {
     requestId: EphemeralStartRequestId;
     step: EphemeralStartStepId;
     state: 'running' | 'succeeded' | 'skipped';
-    machineId?: string;
   }): Promise<void>;
   complete(
     input: { requestId: EphemeralStartRequestId } & (
-      | { status: 'ready'; machineId: string }
+      | { status: 'ready' }
       | {
           status: 'failed';
           errorCategory: EphemeralStartError;
@@ -62,14 +60,16 @@ export interface StartRequestClient {
         }
     )
   ): Promise<void>;
-  /** Report that the setup's workspace copy finished, with its host path. */
+  /**
+   * Report that the setup's workspace copy finished, with its host path.
+   * Resolves true when the backend registered the primary workspace.
+   */
   markWorkspaceCopied(input: {
     chatroomId: Id<'chatroom_rooms'>;
-    machineId?: string;
     /** The absolute host path the backend registers as the child workspace. */
-    workingDir?: string;
-  }): Promise<void>;
-  /** Report the one non-blocking setup warning the create produced. */
+    workingDir: string;
+  }): Promise<boolean>;
+  /** Report the one non-blocking setup warning the copy produced. */
   reportCredentialWarning(input: {
     chatroomId: Id<'chatroom_rooms'>;
     warning: EphemeralCredentialWarning;
@@ -109,7 +109,6 @@ export function createConvexStartRequestClient(
         requestId: input.requestId,
         step: input.step,
         state: input.state,
-        ...(input.machineId === undefined ? {} : { machineId: input.machineId }),
       });
     },
     async complete(input) {
@@ -119,7 +118,6 @@ export function createConvexStartRequestClient(
           sessionId,
           requestId: input.requestId,
           status: 'ready',
-          machineId: input.machineId,
         });
         return;
       }
@@ -133,12 +131,12 @@ export function createConvexStartRequestClient(
     },
     async markWorkspaceCopied(input) {
       const { client, sessionId } = await withSession();
-      await client.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      const result = (await client.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
         sessionId,
         chatroomId: input.chatroomId,
-        ...(input.machineId === undefined ? {} : { machineId: input.machineId }),
-        ...(input.workingDir === undefined ? {} : { workingDir: input.workingDir }),
-      });
+        workingDir: input.workingDir,
+      })) as { registered?: boolean } | null | undefined;
+      return result?.registered === true;
     },
     async reportCredentialWarning(input) {
       const { client, sessionId } = await withSession();
