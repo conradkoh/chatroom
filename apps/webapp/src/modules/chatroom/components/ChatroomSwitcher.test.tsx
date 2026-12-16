@@ -241,6 +241,45 @@ describe('ChatroomSwitcher two-finger tap', () => {
   });
 });
 
+describe('ChatroomSwitcher chatroom search', () => {
+  let unmount: () => void;
+
+  beforeEach(() => {
+    resetContextManagedDialogsForTests();
+    mocks.push.mockClear();
+    takePendingComposerFocus();
+    Element.prototype.scrollIntoView = vi.fn();
+    mocks.listing.chatrooms = [
+      chatroom('chr-adtech', 'dh-adtech-cli'),
+      chatroom('chr-beta', 'Beta'),
+    ];
+    mocks.listing.childrenByParentId = new Map();
+  });
+
+  afterEach(() => {
+    unmount?.();
+    resetContextManagedDialogsForTests();
+  });
+
+  it('filters to a hyphenated chatroom name for a multi-word query', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    fireEvent.change(commandInput(), { target: { value: 'adtech cli' } });
+
+    expect(optionValues()).toEqual(['chr-adtech']);
+  });
+
+  it('hides chatrooms when one query token does not match', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    fireEvent.change(commandInput(), { target: { value: 'adtech xyz' } });
+
+    expect(screen.queryAllByRole('option')).toEqual([]);
+  });
+});
+
 describe('ChatroomSwitcher ephemeral child rows', () => {
   let unmount: () => void;
 

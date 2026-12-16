@@ -189,6 +189,50 @@ describe('command palette keyword matching', () => {
   });
 });
 
+describe('multi-word fuzzy matching', () => {
+  it('matches whitespace-separated tokens against a hyphenated target', () => {
+    expect(fuzzyMatch('adtech cli', 'dh-adtech-cli')).toBe(47.5);
+  });
+
+  it('matches tokens in reversed order', () => {
+    expect(fuzzyMatch('cli adtech', 'dh-adtech-cli')).toBeGreaterThan(0);
+  });
+
+  it('splits on multiple whitespace characters', () => {
+    expect(fuzzyMatch('adtech  cli', 'dh-adtech-cli')).toBeGreaterThan(0);
+    expect(fuzzyMatch('adtech\t cli', 'dh-adtech-cli')).toBeGreaterThan(0);
+    expect(fuzzyMatch('adtech cli ', 'dh-adtech-cli')).toBe(47.5);
+  });
+
+  it('returns 0 when any token does not match', () => {
+    expect(fuzzyMatch('adtech xyz', 'dh-adtech-cli')).toBe(0);
+    expect(fuzzyMatch('xyz adtech', 'dh-adtech-cli')).toBe(0);
+  });
+
+  it('matches tokens against path- and underscore-separated targets', () => {
+    expect(fuzzyMatch('adtech cli', 'src/dh-adtech-cli.ts')).toBeGreaterThan(0);
+    expect(fuzzyMatch('adtech cli', 'dh_adtech_cli')).toBeGreaterThan(0);
+  });
+
+  it('keeps whole-query scores unchanged when the literal query matches', () => {
+    expect(fuzzyMatch('adtech cli', 'adtech cli')).toBe(88);
+    expect(fuzzyMatch('adtech cli', 'adtech cli')).toBeGreaterThan(
+      fuzzyMatch('adtech cli', 'dh-adtech-cli')
+    );
+  });
+
+  it('keeps single-token scores unchanged', () => {
+    expect(fuzzyMatch('adtech-cli', 'dh-adtech-cli')).toBe(85);
+    expect(fuzzyMatch('adtech', 'dh-adtech-cli')).toBe(32);
+    expect(fuzzyMatch('cli', 'dh-adtech-cli')).toBe(15.5);
+  });
+
+  it('fuzzyFilter matches multi-word queries against hyphenated values and keywords', () => {
+    expect(fuzzyFilter('dh-adtech-cli', 'adtech cli')).toBeGreaterThan(0);
+    expect(fuzzyFilter('chatroom-id', 'adtech cli', ['dh-adtech-cli'])).toBeGreaterThan(0);
+  });
+});
+
 describe('fuzzyFilter', () => {
   it('returns 0 for no match', () => {
     expect(fuzzyFilter('hello', 'xyz')).toBe(0);
