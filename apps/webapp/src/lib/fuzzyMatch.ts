@@ -12,6 +12,10 @@
  * reduces the score, so "package.json" strongly prefers files named
  * `package.json` over random paths where those characters appear scattered.
  *
+ * Multi-word queries first try the whole query as-is. When that fails, the
+ * query splits on whitespace and each token must match the target in any
+ * order. This lets "adtech cli" match "dh-adtech-cli".
+ *
  * @param query  The search string (what the user typed)
  * @param target The string to match against
  * @returns A score ≥ 0. 0 means no match; higher is better.
@@ -52,11 +56,7 @@ function scoreWordPrefixMatch(query: string, target: string): number {
 }
 
 // fallow-ignore-next-line complexity
-export function fuzzyMatch(query: string, target: string): number {
-  const normalizedQuery = query.trimEnd();
-  if (normalizedQuery.length === 0) return 1; // empty query matches everything
-  if (target.length === 0) return 0;
-
+function scoreSingleQuery(normalizedQuery: string, target: string): number {
   const q = normalizedQuery.toLowerCase();
   const t = target.toLowerCase();
   const prefixScore = scoreWordPrefixMatch(q, target);
@@ -137,6 +137,26 @@ export function fuzzyMatch(query: string, target: string): number {
     return Math.max(prefixScore, finalGreedy);
   }
   return finalGreedy;
+}
+
+export function fuzzyMatch(query: string, target: string): number {
+  const normalizedQuery = query.trimEnd();
+  if (normalizedQuery.length === 0) return 1; // empty query matches everything
+  if (target.length === 0) return 0;
+
+  const wholeQueryScore = scoreSingleQuery(normalizedQuery, target);
+  if (wholeQueryScore > 0) return wholeQueryScore;
+
+  const tokens = normalizedQuery.trim().split(/\s+/);
+  if (tokens.length <= 1) return 0;
+
+  let combinedScore = 0;
+  for (const token of tokens) {
+    const tokenScore = scoreSingleQuery(token, target);
+    if (tokenScore <= 0) return 0;
+    combinedScore += tokenScore;
+  }
+  return combinedScore;
 }
 
 /**
