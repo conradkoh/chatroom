@@ -101,7 +101,7 @@ describe('trio role guidance', () => {
     expect(guidance).not.toContain('**No plan by default.**');
     expect(guidance).toContain('Plan: required');
     expect(guidance).toContain(
-      'Use no optional specialist: no `product-manager`, `architect`, `researcher`, `prompt-engineer`, `uiux-engineer`, `triage`, `game-asset-designer`, or `reviewer`.'
+      'Use no optional specialist: no `product-manager`, `architect`, `researcher`, `prompt-engineer`, `uiux-engineer`, `triage`, or `game-asset-designer`.'
     );
     expect(guidance).not.toContain('Use no ephemeral specialist');
     expect(guidance).toContain(
