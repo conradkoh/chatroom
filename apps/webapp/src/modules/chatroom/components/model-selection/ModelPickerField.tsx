@@ -1,6 +1,6 @@
 'use client';
 
-import { MODEL_PICKER_PANEL_WIDTH, MODELS_LOADING_LABEL } from './constants';
+import { MODEL_PICKER_PANEL_WIDTH } from './constants';
 import { findModelLabel } from './modelGroups';
 import { getUnresolvedHarnessModelLabel } from './modelKeys';
 import { ModelSelect } from './ModelSelect';
@@ -51,10 +51,11 @@ export function ModelPickerField({
     selectedModel: value,
   });
 
-  const resolvedPlaceholder = isLoading
-    ? (placeholder ?? MODELS_LOADING_LABEL)
-    : (placeholder ??
-      (!machineId || !harness || modelGroups.length === 0 ? 'No models available' : undefined));
+  const resolvedPlaceholder =
+    placeholder ??
+    (!isLoading && (!machineId || !harness || modelGroups.length === 0)
+      ? 'No models available'
+      : undefined);
 
   const selectedUnavailable =
     getGatewayModelAvailability(value, availableModels, isLoading) === 'unavailable';
