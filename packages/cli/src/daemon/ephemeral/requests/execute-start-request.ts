@@ -8,13 +8,16 @@
  * container or machine credential runs.
  *
  * Any failure removes the copied folder and writes one failed terminal outcome.
- * A progress write that fails three times is a warning; the lease sweep is the
- * backstop for a terminal write that cannot be delivered.
+ * A progress write that fails three times is a warning. If a step report stays
+ * undelivered, the backend rejects a later `ready` completion because not every
+ * step succeeded. That error propagates, and the lease sweep requeues or times
+ * out the request so the user can retry.
  */
 
 import type { EphemeralCredentialWarning } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
 
 import { readHostGitHubToken } from '../credentials/github-token.js';
+import type { GitHubTokenRead } from '../credentials/github-token.js';
 import type { HostDeps } from '../deps.js';
 import { workspaceDirForChatroom } from '../paths.js';
 import { categoryFor } from './error-category.js';
@@ -138,6 +141,19 @@ async function completeFailed(
   });
 }
 
+/**
+ * Read the host GitHub token. A throw inside the reader is a missing token,
+ * never a failed copy: the workspace must still copy without GitHub access.
+ */
+async function readGitHubToken(deps: HostDeps): Promise<GitHubTokenRead> {
+  const reader = deps.githubTokenReader ?? readHostGitHubToken;
+  try {
+    return await reader();
+  } catch {
+    return { token: null, reason: 'the GitHub token read failed', code: 'gh-check-failed' };
+  }
+}
+
 /** Copy the setup workspace and apply its GitHub credential helper and warning. */
 // fallow-ignore-next-line complexity
 async function copyAndPrepareHelper(
@@ -178,7 +194,7 @@ async function copyAndPrepareHelper(
     );
   }
 
-  const githubToken = await (deps.githubTokenReader ?? readHostGitHubToken)();
+  const githubToken = await readGitHubToken(deps);
   if (githubToken.token === null) {
     warnings.push(`No GitHub token was available for the copied workspace: ${githubToken.reason}.`);
   }

@@ -38,6 +38,8 @@ class RecordingClient implements StartRequestClient {
   readonly warningReports: Parameters<StartRequestClient['reportCredentialWarning']>[0][] = [];
   /** The terminal-write order, so a test can prove the warning lands first. */
   readonly order: string[] = [];
+  /** Mirrors the backend step table so ready enforces succeeded step reports. */
+  readonly stepStates = new Map<string, string>();
   reportFailure: Error | null = null;
   warningFailure: Error | null = null;
   copyResult: boolean | Error = true;
@@ -51,10 +53,18 @@ class RecordingClient implements StartRequestClient {
   async reportStep(input: Parameters<StartRequestClient['reportStep']>[0]): Promise<void> {
     if (this.reportFailure !== null) throw this.reportFailure;
     this.reports.push(input);
+    this.stepStates.set(input.step, input.state);
   }
 
   async complete(input: Parameters<StartRequestClient['complete']>[0]): Promise<void> {
     this.order.push('complete');
+    if (
+      input.status === 'ready' &&
+      (this.stepStates.get('copy-workspace') !== 'succeeded' ||
+        this.stepStates.get('register-workspace') !== 'succeeded')
+    ) {
+      throw new Error('Every step must succeed before the request is ready');
+    }
     this.completes.push(input);
   }
 
@@ -262,21 +272,51 @@ describe('executeStartRequest', () => {
     ).toBe(true);
   });
 
-  it('warns on a progress write failure and still completes ready', async () => {
+  it('warns on a progress write failure and rejects ready when steps did not succeed', async () => {
     const client = new RecordingClient();
     const warnings: string[] = [];
     client.reportFailure = new Error('backend offline');
 
+    await expect(
+      executeStartRequest({
+        requestId: REQUEST_ID,
+        deps: deps(),
+        client,
+        setup: setup(),
+        warn: (message) => warnings.push(message),
+      })
+    ).rejects.toThrow('Every step must succeed before the request is ready');
+
+    // The backend keeps the request live for requeue-and-retry recovery.
+    expect(client.completes).toEqual([]);
+    expect(warnings.some((warning) => warning.includes('Could not report step'))).toBe(true);
+  });
+
+  it('turns a throwing GitHub token reader into a gh-check-failed warning', async () => {
+    const client = new RecordingClient();
+    const warnings: string[] = [];
+
     await executeStartRequest({
       requestId: REQUEST_ID,
-      deps: deps(),
+      deps: deps({
+        githubTokenReader: async () => {
+          throw new Error('keychain unavailable');
+        },
+      }),
       client,
       setup: setup(),
       warn: (message) => warnings.push(message),
     });
 
     expect(client.completes).toEqual([{ requestId: REQUEST_ID, status: 'ready' }]);
-    expect(warnings.some((warning) => warning.includes('Could not report step'))).toBe(true);
+    expect(client.warningReports).toEqual([
+      { chatroomId: CHATROOM_ID, warning: 'gh-check-failed' },
+    ]);
+    expect(
+      warnings.some((warning) =>
+        warning.includes('No GitHub token was available for the copied workspace')
+      )
+    ).toBe(true);
   });
 
   it('fails workspace-missing when a claimed request has no setup', async () => {
