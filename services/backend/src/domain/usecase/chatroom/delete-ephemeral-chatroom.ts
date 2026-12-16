@@ -137,7 +137,7 @@ export async function deleteEphemeralChatroom(
 ): Promise<DeleteEphemeralChatroomResult> {
   const { setup } = await requireOwnedEphemeralSetup(ctx, input.userId, input.chatroomId);
   if (setup.cleanupKind === 'archive') {
-    throw conflict('This archived chatroom only retries its machine cleanup');
+    throw conflict('This archived chatroom only retries its workspace cleanup');
   }
 
   if (setup.deleteState === 'requested' || setup.deleteState === 'claimed') {

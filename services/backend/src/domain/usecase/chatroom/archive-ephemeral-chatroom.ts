@@ -85,7 +85,7 @@ export async function archiveEphemeralChatroom(
     throw conflict('A cleanup is already in progress for this chatroom');
   }
 
-  // 1. Stop the agents and command runs while the machine and workspace rows exist.
+  // 1. Stop the agents and command runs while the workspace rows exist.
   await requestChatroomAgentOperation(ctx, {
     chatroomId: input.chatroomId,
     operation: 'stop',
@@ -125,7 +125,7 @@ export async function archiveEphemeralChatroom(
 }
 
 /**
- * Queue one explicit retry of an archived child's failed machine cleanup. The
+ * Queue one explicit retry of an archived child's failed workspace cleanup. The
  * room stays archived and the recorded cleanup kind is kept.
  */
 // fallow-ignore-next-line complexity

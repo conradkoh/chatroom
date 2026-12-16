@@ -153,7 +153,7 @@ button.
 
 A pending or finished archived cleanup shows no row and no recovery item. A
 parent with only archived pending or finished children shows the existing empty
-drawings. A failed archived cleanup shows one parent-level `MACHINE CLEANUP
+drawings. A failed archived cleanup shows one parent-level `WORKSPACE CLEANUP
 FAILED` recovery block on the sidebar, mobile sheet, and `/app` card and table
 groups below 1024px. Each item names the archived chatroom, shows the mapped
 host failure, and offers Retry workspace cleanup. A failed retry shows the inline

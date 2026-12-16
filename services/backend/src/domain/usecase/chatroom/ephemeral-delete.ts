@@ -43,7 +43,7 @@ async function setupForChatroom(ctx: MutationCtx, chatroomId: Id<'chatroom_rooms
 
 /**
  * Claim the owner's oldest requested delete for this host. A delete targeted
- * at another host is skipped, so two hosts never remove the same machine.
+ * at another host is skipped, so two hosts never remove the same copy.
  */
 export async function claimNextEphemeralDelete(
   ctx: MutationCtx,

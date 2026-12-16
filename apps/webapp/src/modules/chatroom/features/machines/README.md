@@ -14,7 +14,7 @@ The section strip (`Chatrooms | Machines`) is shared with the chatroom list and 
 | Path                                                    | Role                                                                                                                      |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `MachinesPage.tsx`                                      | Page shell: section strip, heading, error boundary around the querying content.                                           |
-| `components/MachineList.tsx`                            | Ordered card list. Routes a row by `isEphemeral`. Order comes from `useMachineRows`.                                      |
+| `components/MachineList.tsx`                            | Ordered card list of registered machines. Order comes from `useMachineRows`.                                              |
 | `components/MachineCard.tsx`                            | One registered machine: status dot, alias field, status line, usage, harness chips, actions menu and the expandable body. |
 | `components/MachineHarnessChips.tsx`                    | Per-card harness chips from `useMachineCapabilities`.                                                                     |
 | `components/MachineProjectRoots.tsx`                    | Expanded card's first section: roots list, add form, offline/limit notes.                                                 |

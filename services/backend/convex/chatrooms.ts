@@ -628,7 +628,7 @@ export const getLifecycleImpacts = query({
 /**
  * Atomically archives a chatroom: disables all active scheduled prompts
  * and marks the chatroom as completed. An ephemeral child also stops its
- * agents and retires its machine through the host cleanup queue.
+ * agents and retires its copied workspace through the host cleanup queue.
  */
 export const archive = mutation({
   args: {
@@ -655,7 +655,7 @@ export const archive = mutation({
   },
 });
 
-/** Retries the host machine cleanup of an archived ephemeral child. */
+/** Retries the host workspace cleanup of an archived ephemeral child. */
 export const retryEphemeralArchiveCleanup = mutation({
   args: {
     ...SessionIdArg,
