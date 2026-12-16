@@ -1,7 +1,7 @@
 import type { AgentInfo } from '@opencode/client';
 import { describe, it, expect } from 'vitest';
 
-import { selectAgent } from './select-agent';
+import { isUsableAgent, selectAgent } from './select-agent';
 
 const createAgent = (
   name: string,
@@ -16,6 +16,17 @@ const createAgent = (
     request: {},
     permissions: [],
   }) as unknown as AgentInfo;
+
+describe('isUsableAgent', () => {
+  it.each([
+    { label: 'a visible primary agent', mode: 'primary' as const, hidden: false, usable: true },
+    { label: 'a visible "all" agent', mode: 'all' as const, hidden: false, usable: true },
+    { label: 'a subagent', mode: 'subagent' as const, hidden: false, usable: false },
+    { label: 'a hidden primary agent', mode: 'primary' as const, hidden: true, usable: false },
+  ])('returns $usable for $label', ({ mode, hidden, usable }) => {
+    expect(isUsableAgent(createAgent('build', mode, hidden))).toBe(usable);
+  });
+});
 
 describe('selectAgent', () => {
   it('returns the build agent when present among primaries', () => {
