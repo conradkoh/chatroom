@@ -78,42 +78,45 @@ describe('deriveModelCatalogLoading', () => {
     expect(
       deriveModelCatalogLoading({
         queryLoading: true,
-        selectedMachineId: 'a',
-        displayMachineId: 'a',
+        initialized: true,
+        hasMachines: true,
+      })
+    ).toBe(true);
+    expect(
+      deriveModelCatalogLoading({
+        queryLoading: true,
+        initialized: false,
+        hasMachines: true,
       })
     ).toBe(true);
   });
 
-  it('is loading until initialization selects the displayed machine', () => {
+  it('is loading until initialization applies while machines exist', () => {
     expect(
       deriveModelCatalogLoading({
         queryLoading: false,
-        selectedMachineId: null,
-        displayMachineId: 'a',
-      })
-    ).toBe(true);
-    expect(
-      deriveModelCatalogLoading({
-        queryLoading: false,
-        selectedMachineId: 'b',
-        displayMachineId: 'a',
+        initialized: false,
+        hasMachines: true,
       })
     ).toBe(true);
   });
 
-  it('is settled once the query is idle for the displayed machine', () => {
+  it('is settled after initialization when the query is idle', () => {
     expect(
       deriveModelCatalogLoading({
         queryLoading: false,
-        selectedMachineId: 'a',
-        displayMachineId: 'a',
+        initialized: true,
+        hasMachines: true,
       })
     ).toBe(false);
+  });
+
+  it('is settled without machines even before initialization', () => {
     expect(
       deriveModelCatalogLoading({
         queryLoading: false,
-        selectedMachineId: null,
-        displayMachineId: null,
+        initialized: false,
+        hasMachines: false,
       })
     ).toBe(false);
   });

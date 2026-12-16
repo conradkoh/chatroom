@@ -63,6 +63,7 @@ export function useRemoteTabModel({
     harnessVersionsForMachine,
     availableModelsForHarness,
     modelsLoading,
+    isInitialized,
     teamId,
     hasModels,
     handleHarnessChange,
@@ -207,8 +208,8 @@ export function useRemoteTabModel({
   const modelUnavailable = deriveModelUnavailable(displayMachineId, displayHarness, hasModels);
   const modelCatalogLoading = deriveModelCatalogLoading({
     queryLoading: modelsLoading,
-    selectedMachineId,
-    displayMachineId,
+    initialized: isInitialized,
+    hasMachines: connectedMachines.length > 0,
   });
   const savedGatewayUnavailable =
     getGatewayModelAvailability(display.model, availableModelsForHarness, modelCatalogLoading) ===

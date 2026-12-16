@@ -60,15 +60,15 @@ export function deriveHarnessDisabled(
 
 /**
  * True while the model catalog for the displayed model is unresolved: the catalog query is in
- * flight, or initialization has not selected the displayed machine yet.
+ * flight, or machines exist and initialization has not applied the initial selection yet.
  */
 export function deriveModelCatalogLoading(args: {
   queryLoading: boolean;
-  selectedMachineId: string | null;
-  displayMachineId: string | null;
+  initialized: boolean;
+  hasMachines: boolean;
 }): boolean {
   if (args.queryLoading) return true;
-  return args.displayMachineId !== null && args.selectedMachineId !== args.displayMachineId;
+  return args.hasMachines && !args.initialized;
 }
 
 /** The warning tone applies to a model that the machine filter hides, when models are available. */

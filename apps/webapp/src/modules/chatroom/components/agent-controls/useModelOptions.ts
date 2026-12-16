@@ -14,40 +14,40 @@ import { useMachineModelFilter } from '../model-selection';
  * pure derivation: no effect and no setState.
  */
 export function useModelOptions({
-  selectedMachineId,
-  selectedHarness,
+  machineId,
+  harness,
   roleConfigs,
   teamConfigModel,
   userModelByHarness,
   defaultFavorites,
 }: {
-  selectedMachineId: string | null;
-  selectedHarness: AgentHarness | null;
+  machineId: string | null;
+  harness: AgentHarness | null;
   roleConfigs: AgentConfig[];
   teamConfigModel?: string;
   userModelByHarness: Partial<Record<AgentHarness, string>>;
   defaultFavorites: readonly MachineConfigEntry[];
 }) {
-  // Available models from the selected machine filtered by selected harness
+  // Available models from the displayed machine filtered by the displayed harness.
   const { availableModels: machineModels, isLoading: machineModelsLoading } = useMachineModels(
-    selectedMachineId ?? undefined
+    machineId ?? undefined
   );
   const availableModelsForHarness = useMemo(
-    () => (selectedMachineId && selectedHarness ? (machineModels[selectedHarness] ?? []) : []),
-    [machineModels, selectedMachineId, selectedHarness]
+    () => (machineId && harness ? (machineModels[harness] ?? []) : []),
+    [machineModels, machineId, harness]
   );
 
   // Machine-level model filter — used to exclude blacklisted models from
   // automatic selection and the model combobox.
-  const modelFilter = useMachineModelFilter(selectedMachineId, selectedHarness);
+  const modelFilter = useMachineModelFilter(machineId, harness);
   const machineModelFilter = modelFilter.filter ?? null;
   const machineModelFilterLoading = modelFilter.enabled && modelFilter.filter === undefined;
 
   // Wait for async machine models + filter before deriving selection — avoids flashing
   // a stale model label when switching machines or harnesses.
   const modelSelectionReady = deriveModelSelectionReady({
-    selectedMachineId,
-    selectedHarness,
+    selectedMachineId: machineId,
+    selectedHarness: harness,
     machineModelsLoading,
     machineModelFilterLoading,
   });
@@ -64,8 +64,8 @@ export function useModelOptions({
       deriveSelectedModel({
         modelSelectionReady,
         roleConfigs,
-        selectedMachineId,
-        selectedHarness,
+        selectedMachineId: machineId,
+        selectedHarness: harness,
         availableModelsForHarness,
         visibleModels,
         userModelByHarness,
@@ -74,12 +74,12 @@ export function useModelOptions({
       }),
     [
       modelSelectionReady,
-      selectedHarness,
+      harness,
       availableModelsForHarness,
       visibleModels,
       userModelByHarness,
       roleConfigs,
-      selectedMachineId,
+      machineId,
       teamConfigModel,
       defaultFavorites,
     ]
