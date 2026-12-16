@@ -47,7 +47,10 @@ function errorMessageOf(error: unknown): string {
 
 export interface StartDaemonOptions {
   /** External workspace host process and clock ports used by the host daemon. */
-  fleetOwnership?: Pick<FleetOwnershipOptions, 'homeDir' | 'start' | 'stop' | 'intervalMs'>;
+  fleetOwnership?: Pick<
+    FleetOwnershipOptions,
+    'homeDir' | 'start' | 'stop' | 'intervalMs' | 'stopInFlightTimeoutMs'
+  >;
 }
 
 /** Records the failing startup phase, then rethrows so the abort still reaches the caller. */
@@ -310,6 +313,10 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     // can take up to 10 seconds. Do not await it here: command readiness must
     // come first. A defect in its supervisor must never stop the main daemon
     // from serving this backend.
+    // Why no early signal handler here: the runtime installs its SIGINT and
+    // SIGTERM handlers before its first awaited step, and `startFleetDaemon`
+    // spawns the child only after an awaited directory create. A signal that
+    // lands before those handlers finds no child to orphan.
     void fleetOwner.start().catch((error) => {
       console.warn(
         `[daemon] The workspace host supervisor did not start: ${errorMessageOf(error)}`

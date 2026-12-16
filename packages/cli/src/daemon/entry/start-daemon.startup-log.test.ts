@@ -13,10 +13,10 @@ import {
   commandInboundReadiness,
   unregisterCommandInboundHandler,
 } from './command-inbound-registry.js';
+import type * as OutputStoreModule from './handlers/process/output-store.js';
 import { startDaemon } from './start-daemon.js';
 import { type DaemonStartupPhase } from './startup-progress.js';
 import { api } from '../../api.js';
-import type * as OutputStoreModule from './handlers/process/output-store.js';
 import type * as AuthStorageModule from '../../infrastructure/auth/storage.js';
 import type * as ConvexClientModule from '../../infrastructure/convex/client.js';
 import type * as LogServerModule from '../../infrastructure/log-server/index.js';
@@ -28,6 +28,9 @@ import type * as ClaudeSdkPackageModule from '../infrastructure/local/harness/se
 import type * as HarnessServicesModule from '../infrastructure/local/harness/services/index.js';
 
 const DAEMON_STARTUP_LOG_SOURCE = 'daemon.startup';
+
+/** Signals the daemon runtime listens for; the runtime never removes these. */
+const DAEMON_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
 interface RecordedEntry {
   timestamp: number;
@@ -62,6 +65,12 @@ const mocks = vi.hoisted(() => ({
   startLocalWebServer: vi.fn(),
   aiGatewayStart: vi.fn(),
   aiGatewayStop: vi.fn(),
+  logServerFlush: vi.fn(),
+  logServerClose: vi.fn(),
+  /** Called as the last step of a runtime shutdown, before it resolves the run. */
+  releaseLock: vi.fn(),
+  /** Endpoints whose subscription was unsubscribed. */
+  unsubscribed: [] as unknown[],
 }));
 
 vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
@@ -72,8 +81,8 @@ vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
       write: (entry: RecordedEntry) => {
         mocks.entries.push(entry);
       },
-      flush: vi.fn(),
-      close: vi.fn(),
+      flush: mocks.logServerFlush,
+      close: mocks.logServerClose,
       db: {},
     })),
     resolveLogsDbPath: vi.fn(() => '/tmp/chatroom-startup-log-test.sqlite'),
@@ -150,7 +159,7 @@ vi.mock('../infrastructure/local/harness/services/index.js', async (importOrigin
 
 vi.mock('../../commands/machine/pid.js', () => ({
   acquireLockWithRetry: vi.fn(async () => true),
-  releaseLock: vi.fn(),
+  releaseLock: mocks.releaseLock,
   isDaemonRunning: vi.fn(() => ({ running: false, pid: null })),
 }));
 
@@ -265,15 +274,17 @@ function endpointIs(fn: unknown, reference: unknown): boolean {
   return getFunctionName(fn as never) === getFunctionName(reference as never);
 }
 
+function defaultHttpQuery(fn: unknown): unknown {
+  if (endpointIs(fn, api.cliAuth.validateSession)) {
+    return { valid: true, userId: 'user-1', userName: 'Test User' };
+  }
+  if (endpointIs(fn, api.machines.getMachineModels)) return { availableModels: {} };
+  if (endpointIs(fn, api.machineProjectRoots.list)) return { roots: [] };
+  return [];
+}
+
 function setupHttpBackend(): void {
-  mocks.httpQuery.mockImplementation(async (fn: unknown) => {
-    if (endpointIs(fn, api.cliAuth.validateSession)) {
-      return { valid: true, userId: 'user-1', userName: 'Test User' };
-    }
-    if (endpointIs(fn, api.machines.getMachineModels)) return { availableModels: {} };
-    if (endpointIs(fn, api.machineProjectRoots.list)) return { roots: [] };
-    return [];
-  });
+  mocks.httpQuery.mockImplementation(async (fn: unknown) => defaultHttpQuery(fn));
   mocks.httpMutation.mockImplementation(async (fn: unknown) => {
     if (endpointIs(fn, api.commands.reapOrphansForDaemonRestart)) return { reapedCount: 0 };
     if (endpointIs(fn, api.daemon.agentConfigInbox.markProcessed)) return { processed: true };
@@ -281,17 +292,44 @@ function setupHttpBackend(): void {
   });
 }
 
+/**
+ * Fails with a clear message when `promise` does not settle in time. A daemon
+ * stop that never resolves must fail the test, not hit the suite timeout.
+ */
+async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`did not settle within ${ms} ms`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 describe('daemon startup progress log', () => {
   let consoleLogSpy: ReturnType<typeof vi.spyOn>;
   let claimReadiness: boolean[];
+  /** Process listeners that existed before the test started. */
+  let signalListenersBefore: Map<string, Function[]>;
 
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.entries.length = 0;
+    mocks.unsubscribed.length = 0;
     claimReadiness = [];
+    // The runtime adds process-global signal handlers and never removes them.
+    signalListenersBefore = new Map(
+      DAEMON_SIGNALS.map((signal) => [signal, process.listeners(signal)])
+    );
 
     setupHttpBackend();
-    mocks.wsOnUpdate.mockImplementation(() => () => {});
+    mocks.wsOnUpdate.mockImplementation((fn: unknown) => () => {
+      mocks.unsubscribed.push(fn);
+    });
     mocks.wsMutation.mockImplementation(async (fn: unknown) => {
       if (endpointIs(fn, api.daemon.machineCommandInbox.claimNext)) {
         claimReadiness.push(commandInboundReadiness.isReady());
@@ -313,6 +351,13 @@ describe('daemon startup progress log', () => {
 
   afterEach(() => {
     unregisterCommandInboundHandler();
+    for (const signal of DAEMON_SIGNALS) {
+      for (const listener of process.listeners(signal)) {
+        if (!signalListenersBefore.get(signal)?.includes(listener)) {
+          process.removeListener(signal, listener as NodeJS.SignalsListener);
+        }
+      }
+    }
     consoleLogSpy.mockRestore();
     vi.restoreAllMocks();
   });
@@ -373,5 +418,57 @@ describe('daemon startup progress log', () => {
 
     process.emit('SIGTERM', 'SIGTERM');
     await daemonPromise;
+  });
+
+  it('stops everything when a stop signal arrives before command readiness', async () => {
+    let releaseListLatest!: () => void;
+    const listLatestHeld = new Promise<unknown>((resolve) => {
+      releaseListLatest = () => resolve([]);
+    });
+    let enteredListLatest!: () => void;
+    const listLatestEntered = new Promise<void>((resolve) => {
+      enteredListLatest = resolve;
+    });
+    mocks.httpQuery.mockImplementation(async (fn: unknown) => {
+      if (endpointIs(fn, api.daemon.agentConfigInbox.listLatest)) {
+        enteredListLatest();
+        return listLatestHeld;
+      }
+      return defaultHttpQuery(fn);
+    });
+    const localWebStop = vi.fn(async () => undefined);
+    mocks.startLocalWebServer.mockImplementationOnce(async () => ({
+      port: 18765,
+      streamHub: {},
+      stop: localWebStop,
+    }));
+
+    const daemonPromise = startDaemon();
+    // The runtime's signal handlers exist by now: startup is inside the
+    // agent-config bootstrap step, before command readiness.
+    await listLatestEntered;
+
+    process.emit('SIGTERM', 'SIGTERM');
+    // Let the signal path finish shutdown while the effect is still awaiting.
+    // `releaseLock` is shutdown's last step before it resolves the run.
+    await vi.waitFor(() => expect(mocks.releaseLock).toHaveBeenCalled(), { timeout: 5_000 });
+    releaseListLatest();
+
+    await settlesWithin(daemonPromise, 2_000);
+
+    expect(mocks.fleetStop).toHaveBeenCalledOnce();
+    // subscribers.stopAll() ran: the machine command inbox watch was unsubscribed.
+    expect(
+      mocks.unsubscribed.some((fn) => endpointIs(fn, api.daemon.machineCommandInbox.watchNext))
+    ).toBe(true);
+    expect(localWebStop).toHaveBeenCalledOnce();
+    expect(mocks.logServerClose).toHaveBeenCalledOnce();
+    // The stop won the race: command readiness never turned on.
+    expect(
+      mocks.entries
+        .filter((entry) => entry.source === DAEMON_STARTUP_LOG_SOURCE)
+        .map((entry) => entry.metadata?.phase)
+    ).not.toContain('command-ready');
+    expect(commandInboundReadiness.isReady()).toBe(false);
   });
 });

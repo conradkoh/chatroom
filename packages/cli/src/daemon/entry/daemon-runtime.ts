@@ -393,6 +393,10 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       Date.now() - agentConfigStartedAt
     );
 
+    // A stop signal can start shutdown while an awaited step above is in flight.
+    // Shutdown stops workers once, so do not install workers after that pass.
+    if (isShuttingDown) return;
+
     logObserverSubscriptionHandle = startLogObserverSubscription(
       { sessionId: session.sessionId, machineId: session.machineId },
       deps.wsClient
@@ -417,6 +421,10 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     );
 
     const dedupTracker = createDedupTracker();
+
+    // Command readiness ends here: a stop that started during startup must not
+    // register a handler that claims commands nothing will run.
+    if (isShuttingDown) return;
 
     registerCommandInboundHandler(async (event) => {
       evictStaleDedupEntries(dedupTracker);
@@ -445,10 +453,14 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
 
   return {
     async run(): Promise<void> {
-      await Effect.runPromise(startRuntimeEffect.pipe(Effect.provide(deps.layers)));
-      await new Promise<void>((resolve) => {
+      // Assign the stop promise before the effect runs. A stop signal that lands
+      // while the effect is still awaiting then ends this run, instead of
+      // clearing the watchdog and leaving the caller blocked here.
+      const stopped = new Promise<void>((resolve) => {
         runResolve = resolve;
       });
+      await Effect.runPromise(startRuntimeEffect.pipe(Effect.provide(deps.layers)));
+      await stopped;
     },
     shutdown,
   };
