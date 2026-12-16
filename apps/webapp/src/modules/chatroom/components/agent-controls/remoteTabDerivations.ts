@@ -208,11 +208,16 @@ function missingModelsHintFor(harness: AgentHarness | null): string | undefined 
   return harness ? MISSING_MODELS_HINT.get(harness) : undefined;
 }
 
-/** Why the selected harness has no models on this machine, or null when it has models. */
+/**
+ * Why the selected harness has no models on this machine, or null when it has models or the
+ * catalog is still loading.
+ */
 export function harnessModelHint(args: {
   harness: AgentHarness | null;
   hasModels: boolean;
+  modelsLoading: boolean;
 }): string | null {
+  if (args.modelsLoading) return null;
   const hint = args.hasModels ? undefined : missingModelsHintFor(args.harness);
   return hint ?? null;
 }

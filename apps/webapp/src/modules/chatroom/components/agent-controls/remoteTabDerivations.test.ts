@@ -274,17 +274,32 @@ describe('isDaemonConnected', () => {
 
 describe('harnessModelHint', () => {
   it('names the remedy for a harness with no catalog', () => {
-    expect(harnessModelHint({ harness: 'opencode-sdk', hasModels: false })).toBe(
+    expect(
+      harnessModelHint({ harness: 'opencode-sdk', hasModels: false, modelsLoading: false })
+    ).toBe(
       'OpenCode (SDK) has no models on this machine. A turn needs the `opencode` CLI installed here.'
     );
-    expect(harnessModelHint({ harness: 'pi-sdk', hasModels: false })).toBe(
+    expect(harnessModelHint({ harness: 'pi-sdk', hasModels: false, modelsLoading: false })).toBe(
       'Pi (SDK) has no models on this machine. A turn needs a Pi provider signed in here: run `pi auth login <provider>`.'
     );
   });
 
+  it('says nothing while the model catalog is still loading', () => {
+    expect(
+      harnessModelHint({ harness: 'opencode-sdk', hasModels: false, modelsLoading: true })
+    ).toBeNull();
+    expect(
+      harnessModelHint({ harness: 'pi-sdk', hasModels: false, modelsLoading: true })
+    ).toBeNull();
+  });
+
   it('says nothing for a harness with models or for a harness without a hint', () => {
-    expect(harnessModelHint({ harness: 'opencode-sdk', hasModels: true })).toBeNull();
-    expect(harnessModelHint({ harness: 'claude-sdk', hasModels: false })).toBeNull();
-    expect(harnessModelHint({ harness: null, hasModels: false })).toBeNull();
+    expect(
+      harnessModelHint({ harness: 'opencode-sdk', hasModels: true, modelsLoading: false })
+    ).toBeNull();
+    expect(
+      harnessModelHint({ harness: 'claude-sdk', hasModels: false, modelsLoading: false })
+    ).toBeNull();
+    expect(harnessModelHint({ harness: null, hasModels: false, modelsLoading: false })).toBeNull();
   });
 });

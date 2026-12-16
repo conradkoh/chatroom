@@ -72,11 +72,11 @@ function harnessLabelFor(
 
 /** Label of the read-only model while an agent runs. */
 function runningModelText(
-  modelsLoading: boolean,
+  modelCatalogLoading: boolean,
   modelUnavailable: boolean,
   displayModel: string | null
 ): string {
-  if (modelsLoading) return MODELS_LOADING_LABEL;
+  if (modelCatalogLoading) return MODELS_LOADING_LABEL;
   if (modelUnavailable) return 'No models available';
   return displayModel ? getModelDisplayLabel(displayModel) : 'Model...';
 }
@@ -847,6 +847,7 @@ export function RemoteTabBody({
         text={harnessModelHint({
           harness: model.display.harness,
           hasModels: controls.hasModels,
+          modelsLoading: model.modelCatalogLoading,
         })}
       />
       <StatusLine

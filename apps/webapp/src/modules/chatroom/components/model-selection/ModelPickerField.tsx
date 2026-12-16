@@ -22,9 +22,10 @@ export interface ModelPickerFieldProps {
   /** The machine model catalog is still resolving, so availability is not known yet. */
   isLoading?: boolean;
   /**
-   * Trigger label override. Wins over the built-in strings, so a caller can say "loading" instead
-   * of asserting "no models". When omitted, an empty catalog reads `No models available` and a
-   * populated one falls through to `ModelSelect`'s `Model...`.
+   * Trigger label override. While `isLoading` is true it replaces the loading label; once settled
+   * it wins over the built-in strings. When omitted, a loading catalog reads `Loading models…`,
+   * an empty settled catalog reads `No models available`, and a populated one falls through to
+   * `ModelSelect`'s `Model...`.
    */
   placeholder?: string;
   className?: string;
