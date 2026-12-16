@@ -17,6 +17,7 @@ import type * as OutputStoreModule from './handlers/process/output-store.js';
 import { startDaemon } from './start-daemon.js';
 import { type DaemonStartupPhase } from './startup-progress.js';
 import { api } from '../../api.js';
+import type { FleetStartResult } from '../../commands/ephemeral/daemon-start.js';
 import type * as AuthStorageModule from '../../infrastructure/auth/storage.js';
 import type * as ConvexClientModule from '../../infrastructure/convex/client.js';
 import type * as LogServerModule from '../../infrastructure/log-server/index.js';
@@ -31,6 +32,15 @@ const DAEMON_STARTUP_LOG_SOURCE = 'daemon.startup';
 
 /** Signals the daemon runtime listens for; the runtime never removes these. */
 const DAEMON_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+/** Result the mocked workspace host start port reports for an adopted child. */
+const FLEET_STARTED: FleetStartResult = {
+  status: 'started',
+  pid: 123,
+  convexUrl: 'https://chatroom-cloud.duskfare.com',
+  stateDir: '/tmp/fleet',
+  log: '/tmp/fleet.log',
+};
 
 interface RecordedEntry {
   timestamp: number;
@@ -91,10 +101,6 @@ vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
 
 vi.mock('../infrastructure/persistence/index.js', () => ({
   createPersistenceStore: vi.fn(() => ({ close: vi.fn() })),
-}));
-
-vi.mock('./fleet-ownership.js', () => ({
-  createFleetOwnership: vi.fn(() => ({ start: mocks.fleetStart, stop: mocks.fleetStop })),
 }));
 
 vi.mock('../ai-gateway/index.js', async (importOriginal) => {
@@ -310,6 +316,9 @@ async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<voi
   }
 }
 
+/** Ports for the workspace host process: the only external dependency here. */
+const fleetPorts = { start: mocks.fleetStart, stop: mocks.fleetStop };
+
 describe('daemon startup progress log', () => {
   let consoleLogSpy: ReturnType<typeof vi.spyOn>;
   let claimReadiness: boolean[];
@@ -337,8 +346,8 @@ describe('daemon startup progress log', () => {
       return null;
     });
     mocks.wsQuery.mockResolvedValue(null);
-    mocks.fleetStart.mockResolvedValue(undefined);
-    mocks.fleetStop.mockResolvedValue(null);
+    mocks.fleetStart.mockResolvedValue(FLEET_STARTED);
+    mocks.fleetStop.mockResolvedValue({ wasRunning: true });
     mocks.aiGatewayStart.mockResolvedValue(undefined);
     mocks.aiGatewayStop.mockResolvedValue(undefined);
     mocks.startLocalWebServer.mockImplementation(async () => ({
@@ -363,7 +372,7 @@ describe('daemon startup progress log', () => {
   });
 
   it('records one entry per startup phase in order and becomes ready', async () => {
-    const daemonPromise = startDaemon();
+    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts });
 
     await vi.waitFor(
       () => {
@@ -443,7 +452,7 @@ describe('daemon startup progress log', () => {
       stop: localWebStop,
     }));
 
-    const daemonPromise = startDaemon();
+    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts });
     // The runtime's signal handlers exist by now: startup is inside the
     // agent-config bootstrap step, before command readiness.
     await listLatestEntered;
@@ -470,5 +479,24 @@ describe('daemon startup progress log', () => {
         .map((entry) => entry.metadata?.phase)
     ).not.toContain('command-ready');
     expect(commandInboundReadiness.isReady()).toBe(false);
+  });
+
+  it('bounds the fleet stop when the first workspace host start attempt never resolves', async () => {
+    mocks.fleetStart.mockImplementation(() => new Promise<FleetStartResult>(() => undefined));
+    const daemonPromise = startDaemon({
+      fleetOwnership: { ...fleetPorts, stopInFlightTimeoutMs: 20 },
+    });
+
+    await vi.waitFor(
+      () => {
+        expect(mocks.entries.some((entry) => entry.metadata?.phase === 'command-ready')).toBe(true);
+      },
+      { timeout: 5_000 }
+    );
+
+    process.emit('SIGTERM', 'SIGTERM');
+
+    await settlesWithin(daemonPromise, 2_000);
+    expect(mocks.fleetStop).toHaveBeenCalledOnce();
   });
 });
