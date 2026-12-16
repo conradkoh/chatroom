@@ -27,6 +27,9 @@ export interface AgentConfigRegistryDependencies {
 /** Delay between acknowledgement retries until the backend confirms. */
 const ACK_RETRY_DELAY_MS = 1_000;
 
+/** Maximum pending events acknowledged in parallel. */
+const ACK_CONCURRENCY = 8;
+
 /** Prevent a pending acknowledgement timer from keeping the daemon alive. */
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
   timer.unref?.();
@@ -153,6 +156,16 @@ export function createAgentConfigRegistry(
     return true;
   };
 
+  /** Clears pending marks; a config key stays syncing until all its events ack. */
+  const releasePendingEvent = (eventId: string): void => {
+    pendingEventIds.delete(eventId);
+    const key = pendingEventKeys.get(eventId);
+    if (key === undefined) return;
+    pendingEventKeys.delete(eventId);
+    if ([...pendingEventKeys.values()].includes(key)) return;
+    pendingConfigKeys.delete(key);
+  };
+
   /** Ack one event, retrying with backoff until the backend confirms. */
   const acknowledge = async (eventId: string): Promise<void> => {
     try {
@@ -161,12 +174,7 @@ export function createAgentConfigRegistry(
         machineId: deps.machineId,
         eventId,
       });
-      pendingEventIds.delete(eventId);
-      const key = pendingEventKeys.get(eventId);
-      if (key) {
-        pendingEventKeys.delete(eventId);
-        pendingConfigKeys.delete(key);
-      }
+      releasePendingEvent(eventId);
       const timer = ackRetryTimers.get(eventId);
       if (timer) clearTimeout(timer);
       ackRetryTimers.delete(eventId);
@@ -190,10 +198,40 @@ export function createAgentConfigRegistry(
   };
 
   /**
-   * Applies a batch in `createdAt` order (the backend query is ascending), so
-   * a superseding config event always wins over the one it replaces.
+   * Applies already-processed rows from the `listLatest` snapshot. The backend
+   * only returns processed rows there, so acknowledging them again would pay a
+   * round trip per row without changing backend state.
+   */
+  const applySnapshot = (events: readonly AgentConfigInboxEvent[]): void => {
+    for (const event of events) {
+      if (stopped) return;
+      applyEvent(event);
+    }
+  };
+
+  /** Acknowledges pending events with at most `ACK_CONCURRENCY` in flight. */
+  const acknowledgePending = async (eventIds: readonly string[]): Promise<void> => {
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (!stopped) {
+        const eventId = eventIds[next];
+        next += 1;
+        if (eventId === undefined) return;
+        await acknowledge(eventId);
+      }
+    };
+    const workers = Math.min(ACK_CONCURRENCY, eventIds.length);
+    await Promise.all(Array.from({ length: workers }, () => worker()));
+  };
+
+  /**
+   * Applies a pending batch in `createdAt` order (the backend query is
+   * ascending), so a superseding config event always wins over the one it
+   * replaces. Every event is applied before acknowledgement starts; bounded
+   * concurrency keeps a large pending batch from serialising on round trips.
    */
   const reconcile = async (events: readonly AgentConfigInboxEvent[]): Promise<void> => {
+    const pendingIds: string[] = [];
     for (const event of events) {
       if (stopped) return;
       pendingEventIds.add(event.eventId);
@@ -201,8 +239,9 @@ export function createAgentConfigRegistry(
       pendingEventKeys.set(event.eventId, key);
       pendingConfigKeys.add(key);
       applyEvent(event);
-      await acknowledge(event.eventId);
+      pendingIds.push(event.eventId);
     }
+    await acknowledgePending(pendingIds);
   };
 
   /**
@@ -252,7 +291,7 @@ export function createAgentConfigRegistry(
     try {
       // Rehydrate the last applied config first; processed inbox rows are no
       // longer returned by listPending after acknowledgement.
-      await reconcile(
+      applySnapshot(
         await gateway.listLatestAgentConfigEvents({
           sessionId: deps.sessionId,
           machineId: deps.machineId,
@@ -278,7 +317,7 @@ export function createAgentConfigRegistry(
       stopped = false;
       if (wsClient) {
         try {
-          await reconcile(
+          applySnapshot(
             await gateway.listLatestAgentConfigEvents({
               sessionId: deps.sessionId,
               machineId: deps.machineId,
