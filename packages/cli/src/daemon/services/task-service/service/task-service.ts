@@ -630,7 +630,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     role: string;
     taskId: string;
   }): void => {
-    taskInboxState.remove(chatroomId, role, taskId, Date.now());
+    taskInboxState.remove(chatroomId, role, taskId, now());
     pendingTaskReconciliationWatcher.clear(chatroomId, role, taskId);
     clearRedeliveryTrackingForTask(chatroomId, role, taskId);
     clearTaskProgressTracking({ chatroomId, role, taskId });
