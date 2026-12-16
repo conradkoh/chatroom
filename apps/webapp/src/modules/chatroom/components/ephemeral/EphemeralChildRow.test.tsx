@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EphemeralChildRow } from './EphemeralChildRow';
 import type { EphemeralChild } from './types';
@@ -130,9 +130,34 @@ function openContextMenu() {
   fireEvent.contextMenu(screen.getByText('Alpha copy'));
 }
 
+function rect(left: number, top: number, width: number, height: number): DOMRect {
+  return {
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  } as DOMRect;
+}
+
+/** The Base UI positioner holds the anchor CSS variables that the popup reads. */
+function menuPositionerStyle() {
+  const popup = document.querySelector('[data-slot="context-menu-content"]');
+  if (!popup?.parentElement) throw new Error('The row menu is closed.');
+  return popup.parentElement.getAttribute('style') ?? '';
+}
+
 describe('EphemeralChildRow', () => {
   beforeEach(() => {
     for (const mock of Object.values(SESSION_MUTATIONS)) mock.mockClear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('matches the archived nested row target markup', () => {
@@ -761,6 +786,65 @@ describe('EphemeralChildRow', () => {
 
     expect(onOpen).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('menuitem')).toBeNull();
+  });
+
+  it.each([
+    ['a left click', (region: HTMLElement) => fireEvent.click(region)],
+    ['Enter', (region: HTMLElement) => fireEvent.keyDown(region, { key: 'Enter' })],
+    ['Space', (region: HTMLElement) => fireEvent.keyDown(region, { key: ' ' })],
+    [
+      'Shift+F10',
+      (region: HTMLElement) => fireEvent.keyDown(region, { key: 'F10', shiftKey: true }),
+    ],
+    [
+      'the context-menu key',
+      (region: HTMLElement) => fireEvent.keyDown(region, { key: 'ContextMenu' }),
+    ],
+  ])('anchors the row menu to the row when %s opens it', async (_gesture, openRowMenu) => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      rect(16, 320, 200, 28)
+    );
+    renderRow({ phase: 'starting', credentialWarning: 'gh-missing' });
+
+    openRowMenu(screen.getByRole('button', { name: 'Alpha copy, Starting' }));
+
+    await waitFor(() => {
+      const style = menuPositionerStyle();
+      expect(style).toContain('--anchor-width: 200px');
+      expect(style).toContain('--anchor-height: 28px');
+    });
+  });
+
+  it('anchors the row menu at the pointer on a right click', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      rect(16, 320, 200, 28)
+    );
+    renderRow({ phase: 'starting', credentialWarning: 'gh-missing' });
+
+    fireEvent.contextMenu(screen.getByText('Alpha copy'), { clientX: 40, clientY: 340 });
+
+    await waitFor(() => {
+      const style = menuPositionerStyle();
+      expect(style).toContain('--anchor-width: 0px');
+      expect(style).toContain('--anchor-height: 0px');
+      expect(style).toContain('--transform-origin: 1px 334px');
+    });
+  });
+
+  it('returns to the pointer anchor after a row-opened menu closes', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      rect(16, 320, 200, 28)
+    );
+    renderRow({ phase: 'starting', credentialWarning: 'gh-missing' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Alpha copy, Starting' }));
+    await waitFor(() => expect(menuPositionerStyle()).toContain('--anchor-width: 200px'));
+
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Archive Chat' }), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
+
+    fireEvent.contextMenu(screen.getByText('Alpha copy'), { clientX: 40, clientY: 340 });
+    await waitFor(() => expect(menuPositionerStyle()).toContain('--anchor-width: 0px'));
   });
 
   it('gives deleting and delete-failed rows no tab stop and no aria-haspopup', () => {
