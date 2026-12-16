@@ -26,13 +26,18 @@ export type DaemonStartupPhase =
   | 'command-ready';
 
 export interface DaemonStartupRecordOptions {
+  /** Defaults to `info`. Failure paths state their level. */
   level?: LogEntry['level'] | undefined;
+  /** Any thrown value; formatted into the message after a colon. */
   error?: unknown;
   durationMs?: number | undefined;
 }
 
 export interface DaemonStartupProgress {
-  /** Attach the machine identity, flushing entries recorded before it is known. */
+  /**
+   * Attach the machine identity, flushing entries recorded before it is known.
+   * A later call rebinds; entries already emitted keep the id they were given.
+   */
   bindMachineId(machineId: string): void;
   /** Record one completed or failed startup phase. */
   record(phase: DaemonStartupPhase, message: string, options?: DaemonStartupRecordOptions): void;
@@ -67,11 +72,6 @@ function formatStdoutTimestamp(timestamp: number): string {
 
 function nextMonotonicTimestamp(at: number, lastTimestamp: number): number {
   return at > lastTimestamp ? at : lastTimestamp + 1;
-}
-
-function resolveLevel(options: DaemonStartupRecordOptions): LogEntry['level'] {
-  if (options.level !== undefined) return options.level;
-  return options.error === undefined ? 'info' : 'warn';
 }
 
 function formatRecordMessage(message: string, error: unknown): string {
@@ -127,7 +127,7 @@ export function createDaemonStartupProgress(
     lastTimestamp = timestamp;
     const pendingEntry: PendingEntry = {
       timestamp,
-      level: resolveLevel(recordOptions),
+      level: recordOptions.level ?? 'info',
       phase,
       message: formatRecordMessage(message, recordOptions.error),
       elapsedMs: Math.max(0, at - options.startedAt),
@@ -150,7 +150,6 @@ export function createDaemonStartupProgress(
 
   return {
     bindMachineId(nextMachineId: string): void {
-      if (!nextMachineId) return;
       if (machineId === undefined) {
         machineId = nextMachineId;
         for (const entry of pending.splice(0)) emit(entry, machineId);

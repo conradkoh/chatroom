@@ -39,7 +39,7 @@ import { startFolderBrowse } from './folder-browse/start-folder-browse.js';
 import { forceKillAllCommands } from './handlers/command-runner.js';
 import { forceKillAllTrackedProcessGroupsEffect } from './handlers/orphan-tracker.js';
 import { getRepositoryLedgerService } from './repository-ledger-runtime.js';
-import type { DaemonStartupProgress } from './startup-progress.js';
+import type { DaemonStartupPhase, DaemonStartupProgress } from './startup-progress.js';
 import {
   registerWorkspaceGitInboundHandler,
   unregisterWorkspaceGitInboundHandler,
@@ -95,45 +95,20 @@ export type DaemonRuntimeDeps = {
   startupProgress?: DaemonStartupProgress | undefined;
 };
 
-function recordTaskInboxProgress(
+/** Records one startup step: its success message, or a warning with the error. */
+function recordStepOutcome(
   progress: DaemonStartupProgress | undefined,
-  error: unknown
+  phase: DaemonStartupPhase,
+  messages: { done: string; failed: string },
+  error: unknown,
+  durationMs?: number
 ): void {
   if (progress === undefined) return;
   if (error === undefined) {
-    progress.record('task-inbox', 'task inbox started');
+    progress.record(phase, messages.done, { durationMs });
     return;
   }
-  progress.record('task-inbox', 'task inbox did not start', { level: 'warn', error });
-}
-
-function recordWorkspaceServiceProgress(
-  progress: DaemonStartupProgress | undefined,
-  error: unknown
-): void {
-  if (progress === undefined) return;
-  if (error === undefined) {
-    progress.record('workspace-service', 'workspace service started');
-    return;
-  }
-  progress.record('workspace-service', 'workspace service did not start', { level: 'warn', error });
-}
-
-function recordAgentConfigEndProgress(
-  progress: DaemonStartupProgress | undefined,
-  durationMs: number,
-  error: unknown
-): void {
-  if (progress === undefined) return;
-  if (error === undefined) {
-    progress.record('agent-config-end', 'agent config bootstrap complete', { durationMs });
-    return;
-  }
-  progress.record('agent-config-end', 'agent config bootstrap failed', {
-    level: 'warn',
-    error,
-    durationMs,
-  });
+  progress.record(phase, messages.failed, { level: 'warn', error, durationMs });
 }
 
 export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandle {
@@ -344,7 +319,12 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       taskInboxError = error;
     });
     deps.onNativeDeliveryReady?.(taskInboxHandle.nativeDelivery);
-    recordTaskInboxProgress(deps.startupProgress, taskInboxError);
+    recordStepOutcome(
+      deps.startupProgress,
+      'task-inbox',
+      { done: 'task inbox started', failed: 'task inbox did not start' },
+      taskInboxError
+    );
 
     // Reap agents whose process died without onExit, so they stop counting as present.
     const agentProcessManager = yield* DaemonAgentProcessManagerService;
@@ -365,7 +345,12 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
         return Effect.void;
       })
     );
-    recordWorkspaceServiceProgress(deps.startupProgress, workspaceServiceError);
+    recordStepOutcome(
+      deps.startupProgress,
+      'workspace-service',
+      { done: 'workspace service started', failed: 'workspace service did not start' },
+      workspaceServiceError
+    );
 
     // Fire-and-forget: the local ledger refresh must never delay startup or the heartbeat.
     yield* Effect.sync(() => {
@@ -400,10 +385,12 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
         return Effect.void;
       })
     );
-    recordAgentConfigEndProgress(
+    recordStepOutcome(
       deps.startupProgress,
-      Date.now() - agentConfigStartedAt,
-      agentConfigError
+      'agent-config-end',
+      { done: 'agent config bootstrap complete', failed: 'agent config bootstrap failed' },
+      agentConfigError,
+      Date.now() - agentConfigStartedAt
     );
 
     logObserverSubscriptionHandle = startLogObserverSubscription(

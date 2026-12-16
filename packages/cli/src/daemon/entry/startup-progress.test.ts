@@ -30,14 +30,33 @@ describe('createDaemonStartupProgress', () => {
     expect(entries).toHaveLength(2);
     expect(entries.map((entry) => entry.metadata?.phase)).toEqual(['lock-cleanup', 'auth-machine']);
     // Same clock reading still yields strictly increasing timestamps.
-    expect(entries[0]!.timestamp).toBeGreaterThanOrEqual(1_500);
-    expect(entries[1]!.timestamp).toBeGreaterThan(entries[0]!.timestamp);
+    expect(entries.map((entry) => entry.timestamp)).toEqual([1_500, 1_501]);
     for (const entry of entries) {
+      expect(entry.level).toBe('info');
       expect(entry.source).toBe(DAEMON_STARTUP_LOG_SOURCE);
       expect(entry.metadata?.machineId).toBe('machine-1');
       expect(entry.metadata).not.toHaveProperty('chatroomId');
     }
     expect(printed).toHaveLength(2);
+  });
+
+  it('keeps the machine id of entries emitted before a later rebind', () => {
+    const { entries, sink } = recordingSink();
+    const progress = createDaemonStartupProgress({
+      startedAt: 1_000,
+      logSink: sink,
+      now: () => 2_000,
+    });
+
+    progress.bindMachineId('machine-before-rotation');
+    progress.record('lock-cleanup', 'startup lock acquired and cleanup complete');
+    progress.bindMachineId('machine-after-rotation');
+    progress.record('auth-machine', 'authentication and machine registration complete');
+
+    expect(entries.map((entry) => entry.metadata?.machineId)).toEqual([
+      'machine-before-rotation',
+      'machine-after-rotation',
+    ]);
   });
 
   it('records a failed step with its error reason and deduplicates repeated phases', () => {
