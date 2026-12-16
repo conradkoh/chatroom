@@ -1932,6 +1932,133 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
     }
   });
 
+  test('ignores a stale inbox event and keeps the newer backend revision token', async () => {
+    vi.useFakeTimers();
+    try {
+      let clock = 5_000;
+      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
+      const query = vi.fn().mockResolvedValueOnce([acknowledged]).mockResolvedValueOnce([]);
+      const { wsClient, pushInboxEvents } = createStatusWatcher();
+      const service = trackerService(
+        vi.fn(async () => ({ processed: true })),
+        query,
+        { lifecycleOutbox: { enqueue }, now: () => clock }
+      );
+      await service.startTaskInbox(wsClient as never);
+      await service.handleAgentTurnProgress({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        isFirstForTurn: false,
+      });
+
+      clock = 35_000;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await Promise.resolve();
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(enqueue.mock.calls[0]?.[0]).toMatchObject({
+        expectedStatus: 'acknowledged',
+        expectedUpdatedAt: 2_000,
+        reason: 'discrepancy',
+      });
+
+      pushInboxEvents([
+        {
+          _id: 'event-stale',
+          machineId: 'machine-1',
+          chatroomId: 'room-1',
+          taskId: 'task-1',
+          role: 'builder',
+          eventType: WorkspaceTaskInboxEventType.TaskUpdated,
+          status: WorkspaceTaskInboxEventStatus.Pending,
+          createdAt: 1_500,
+          task: {
+            taskId: 'task-1',
+            chatroomId: 'room-1',
+            status: 'pending',
+            assignedTo: 'builder',
+            createdAt: 1_000,
+            updatedAt: 1_000,
+          },
+        },
+      ]);
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.resolve();
+      await Promise.resolve();
+      clock = 45_000;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await Promise.resolve();
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      service.stopTaskInbox();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('ignores an older listActive snapshot after a newer inbox revision', async () => {
+    vi.useFakeTimers();
+    try {
+      let clock = 5_000;
+      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
+      const query = vi.fn().mockResolvedValueOnce([acknowledged]).mockResolvedValueOnce([]);
+      const { wsClient, pushStatuses, pushInboxEvents } = createStatusWatcher();
+      const service = trackerService(
+        vi.fn(async () => ({ processed: true })),
+        query,
+        { lifecycleOutbox: { enqueue }, now: () => clock }
+      );
+      await service.startTaskInbox(wsClient as never);
+      pushInboxEvents([
+        {
+          _id: 'event-newer',
+          machineId: 'machine-1',
+          chatroomId: 'room-1',
+          taskId: 'task-1',
+          role: 'builder',
+          eventType: WorkspaceTaskInboxEventType.TaskUpdated,
+          status: WorkspaceTaskInboxEventStatus.Pending,
+          createdAt: 4_000,
+          task: {
+            taskId: 'task-1',
+            chatroomId: 'room-1',
+            status: 'acknowledged',
+            assignedTo: 'builder',
+            createdAt: 1_000,
+            updatedAt: 4_000,
+          },
+        },
+      ]);
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      await service.handleAgentTurnProgress({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        isFirstForTurn: false,
+      });
+      clock = 35_000;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await Promise.resolve();
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(enqueue.mock.calls[0]?.[0]).toMatchObject({
+        expectedStatus: 'acknowledged',
+        expectedUpdatedAt: 4_000,
+        reason: 'discrepancy',
+      });
+
+      pushStatuses([activeTask({ status: 'acknowledged', updatedAt: 2_000 })]);
+      clock = 45_000;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await Promise.resolve();
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      service.stopTaskInbox();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('reassignment clears evidence and allows a new fact on the next first progress', async () => {
     vi.useFakeTimers();
     try {

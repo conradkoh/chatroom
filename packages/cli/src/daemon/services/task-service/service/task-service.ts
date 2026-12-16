@@ -334,6 +334,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     backendTaskStatuses.delete(key);
   };
 
+  /** An older revision must not replace or erase the tracked backend view. */
+  const isOlderThanTrackedBackendStatus = (key: string, updatedAt: number): boolean => {
+    const current = backendTaskStatuses.get(key);
+    return current !== undefined && updatedAt < current.updatedAt;
+  };
+
   const recordWorkEvidence = (args: {
     chatroomId: string;
     role: string;
@@ -731,6 +737,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       clearWorkEvidenceAndToken(key);
       return;
     }
+    if (isOlderThanTrackedBackendStatus(key, event.task.updatedAt)) return;
     if (status === 'pending' || status === 'acknowledged') {
       backendTaskStatuses.set(key, { status, updatedAt: event.task.updatedAt });
       if (event.eventType === WorkspaceTaskInboxEventType.TaskAssigned) {
@@ -933,6 +940,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     }
     for (const task of tasks) {
       const key = redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId);
+      if (isOlderThanTrackedBackendStatus(key, task.updatedAt)) continue;
       const status = task.status;
       if (status === 'pending' || status === 'acknowledged') {
         backendTaskStatuses.set(key, { status, updatedAt: task.updatedAt });
