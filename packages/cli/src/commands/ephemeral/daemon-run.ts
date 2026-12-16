@@ -13,6 +13,7 @@ import {
   acquireFleetSingleton,
   cleanupFleetFiles,
 } from '../../daemon/ephemeral/application/daemon-lifecycle.js';
+import { cleanupLegacyEphemeralCredentials } from '../../daemon/ephemeral/application/legacy-credentials-cleanup.js';
 import type { HostDeps } from '../../daemon/ephemeral/deps.js';
 import { createConvexDeleteRequestClient } from '../../daemon/ephemeral/requests/delete-request-client.js';
 import { executeDeleteRequest } from '../../daemon/ephemeral/requests/execute-delete-request.js';
@@ -43,6 +44,15 @@ export async function fleetDaemonRun(): Promise<void> {
     convexUrl,
     warn,
   };
+
+  try {
+    await cleanupLegacyEphemeralCredentials({
+      ...(deps.homeDir === undefined ? {} : { homeDir: deps.homeDir }),
+      warn,
+    });
+  } catch (error) {
+    warn(`Legacy credential cleanup failed: ${(error as Error).message}`);
+  }
 
   try {
     const hostId = await ensureHostId(deps.homeDir, deps.convexUrl);

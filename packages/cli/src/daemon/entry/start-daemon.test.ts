@@ -24,6 +24,7 @@ const {
   aiGatewayGetPiModelsPath,
   aiGatewayGetOpencodeModels,
   aiGatewayRuntime,
+  cleanupLegacyCredentials,
   order,
 } = vi.hoisted(() => {
   const order: string[] = [];
@@ -50,6 +51,7 @@ const {
     aiGatewayGetPiModelsPath: vi.fn(),
     aiGatewayGetOpencodeModels: vi.fn(),
     aiGatewayRuntime,
+    cleanupLegacyCredentials: vi.fn(),
     order,
   };
 });
@@ -122,6 +124,10 @@ vi.mock('../ai-gateway/index.js', () => ({
   setActiveAIGatewayRouting,
 }));
 
+vi.mock('../ephemeral/application/legacy-credentials-cleanup.js', () => ({
+  cleanupLegacyEphemeralCredentials: cleanupLegacyCredentials,
+}));
+
 describe('startDaemon', () => {
   const originalConvexUrl = process.env.CHATROOM_CONVEX_URL;
   const originalLocalWebPort = process.env.CHATROOM_LOCAL_WEB_PORT;
@@ -134,6 +140,11 @@ describe('startDaemon', () => {
     vi.clearAllMocks();
     order.length = 0;
     runPromise.mockResolvedValue(undefined);
+    cleanupLegacyCredentials.mockResolvedValue({
+      removedFiles: [],
+      removedDirectories: [],
+      warnings: [],
+    });
     getConvexUrl.mockReturnValue('https://chatroom-cloud.duskfare.com');
     delete process.env.CHATROOM_CONVEX_URL;
     delete process.env.CHATROOM_LOCAL_WEB_PORT;
@@ -258,6 +269,39 @@ describe('startDaemon', () => {
       expect.objectContaining({ convexUrl: 'https://chatroom-cloud.duskfare.com' })
     );
     expect(order).toEqual(['fleet-start', 'run', 'shutdown', 'fleet-stop']);
+  });
+
+  it('cleans legacy ephemeral credentials before initializing the daemon', async () => {
+    await startDaemon();
+
+    expect(cleanupLegacyCredentials).toHaveBeenCalledWith({
+      warn: expect.any(Function),
+    });
+    expect(cleanupLegacyCredentials.mock.invocationCallOrder[0]).toBeLessThan(
+      initDaemon.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
+    );
+  });
+
+  it('uses the fleet home directory for legacy credential cleanup', async () => {
+    await startDaemon({ fleetOwnership: { homeDir: '/tmp/daemon-test-home' } });
+
+    expect(cleanupLegacyCredentials).toHaveBeenCalledWith({
+      homeDir: '/tmp/daemon-test-home',
+      warn: expect.any(Function),
+    });
+  });
+
+  it('warns and keeps starting when legacy credential cleanup fails', async () => {
+    cleanupLegacyCredentials.mockRejectedValueOnce(new Error('disk error'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      await expect(startDaemon()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith('[daemon] Legacy credential cleanup failed: disk error');
+      expect(initDaemon).toHaveBeenCalledOnce();
+      expect(startLocalWebServer).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('keeps the daemon running when the fleet supervisor throws', async () => {

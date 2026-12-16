@@ -19,6 +19,7 @@ import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-ser
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
 import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
+import { cleanupLegacyEphemeralCredentials } from '../ephemeral/application/legacy-credentials-cleanup.js';
 import {
   formatClaudeSdkLoadError,
   resolvePathToClaudeCodeExecutable,
@@ -45,6 +46,16 @@ export interface StartDaemonOptions {
 }
 
 export async function startDaemon(options: StartDaemonOptions = {}): Promise<void> {
+  const homeDir = options.fleetOwnership?.homeDir;
+  try {
+    await cleanupLegacyEphemeralCredentials({
+      ...(homeDir === undefined ? {} : { homeDir }),
+      warn: (message) => console.warn(`[daemon] ${message}`),
+    });
+  } catch (error) {
+    console.warn(`[daemon] Legacy credential cleanup failed: ${errorMessageOf(error)}`);
+  }
+
   let resolveBoundPort!: (port: number) => void;
   const localWebPortReady = new Promise<number>((resolve) => {
     resolveBoundPort = resolve;
