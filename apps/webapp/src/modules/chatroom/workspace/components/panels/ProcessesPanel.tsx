@@ -460,7 +460,7 @@ export function ProcessesPanel({
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleClearStuck}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="bg-chatroom-status-error text-chatroom-bg-primary hover:bg-chatroom-status-error/90"
             >
               Clear stuck
             </AlertDialogAction>

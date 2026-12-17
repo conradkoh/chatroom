@@ -31,7 +31,7 @@ export interface FileIconDescriptor {
 
 const DEFAULT_ICON: FileIconDescriptor = {
   Icon: File as FileIconComponent,
-  color: undefined, // use text-muted-foreground via className
+  color: undefined, // use text-chatroom-text-muted via className
 };
 
 const EXTENSION_MAP: Record<string, FileIconDescriptor> = {

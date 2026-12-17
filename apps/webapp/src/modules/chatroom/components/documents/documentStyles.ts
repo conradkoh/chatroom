@@ -43,8 +43,8 @@ export const DOCUMENT_VIEW_STRIP =
  *
  * The `dark:` and `group-data-[variant=default]/…` overrides are deliberate: twMerge only
  * drops a default class when the override shares its modifier set, so without them the
- * primitive's `dark:text-muted-foreground`, `dark:data-active:border-input` and
- * `group-data-[variant=default]/tabs-list:data-active:shadow-sm` would win in dark mode.
+ * primitive's muted text and active border classes, and
+ * `group-data-[variant=default]/tabs-list:data-active:shadow-sm`, would win in dark mode.
  */
 export const DOCUMENT_VIEW_TAB =
   'relative -mb-px h-8 flex-1 shrink-0 rounded-none border-0 border-b-2 border-transparent ' +

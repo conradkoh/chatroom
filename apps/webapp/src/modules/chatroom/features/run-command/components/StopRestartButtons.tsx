@@ -25,7 +25,7 @@ export function StopRestartButtons({
           type="button"
           onClick={onStop}
           disabled={!active}
-          className="p-1.5 text-chatroom-status-error hover:bg-chatroom-status-error/10 rounded transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center disabled:opacity-40 disabled:pointer-events-none"
+          className="p-1.5 text-chatroom-status-error hover:bg-chatroom-status-error/10 rounded-none transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center disabled:opacity-40 disabled:pointer-events-none"
           title="Stop"
           aria-label="Stop"
         >
@@ -34,7 +34,7 @@ export function StopRestartButtons({
         <button
           type="button"
           onClick={onRestart}
-          className="p-1.5 text-chatroom-status-info hover:bg-chatroom-status-info/10 rounded transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center"
+          className="p-1.5 text-chatroom-status-info hover:bg-chatroom-status-info/10 rounded-none transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center"
           title="Restart"
           aria-label="Restart"
         >

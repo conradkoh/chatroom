@@ -41,7 +41,7 @@ export const TIMELINE_SCROLL_CONTAINER_STYLE: Record<string, string> = {
 export const TIMELINE_SCROLL_CONTAINER =
   'min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] ' +
   '[&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:bg-chatroom-border ' +
-  '[&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-track]:bg-chatroom-bg-primary';
+  '[&::-webkit-scrollbar-thumb]:rounded-none [&::-webkit-scrollbar-track]:bg-chatroom-bg-primary';
 
 export const BADGE_BASE =
   'inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5';

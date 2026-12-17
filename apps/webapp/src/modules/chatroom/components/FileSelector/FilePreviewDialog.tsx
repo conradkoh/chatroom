@@ -311,7 +311,7 @@ const FileTreeSidebar = memo(function FileTreeSidebar({
     <div className="flex flex-col h-full">
       {/* Toolbar */}
       <div className="flex items-center gap-1 px-2 py-1.5 border-b border-chatroom-border shrink-0">
-        <div className="flex-1 flex items-center gap-1.5 bg-chatroom-bg-hover/50 rounded px-2 py-1">
+        <div className="flex-1 flex items-center gap-1.5 bg-chatroom-bg-hover/50 rounded-none px-2 py-1">
           <Search className="h-3 w-3 text-chatroom-text-muted shrink-0" />
           <input
             type="text"
@@ -635,7 +635,7 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
               type="button"
               aria-label="Browse files"
               onClick={() => setMobileTreeOpen((prev) => !prev)}
-              className="sm:hidden text-chatroom-text-muted hover:text-chatroom-text-primary min-w-8 min-h-8 flex items-center justify-center shrink-0 rounded-sm"
+              className="sm:hidden text-chatroom-text-muted hover:text-chatroom-text-primary min-w-8 min-h-8 flex items-center justify-center shrink-0 rounded-none"
               title="Browse files"
             >
               <Menu className="h-4 w-4" />
@@ -672,7 +672,7 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
                     prev === 'source' ? getDefaultViewMode(effectiveFilePath ?? '') : 'source'
                   )
                 }
-                className={`min-w-8 min-h-8 flex items-center justify-center shrink-0 transition-colors rounded-sm ${
+                className={`min-w-8 min-h-8 flex items-center justify-center shrink-0 transition-colors rounded-none ${
                   viewMode !== 'source'
                     ? 'text-chatroom-accent'
                     : 'text-chatroom-text-muted hover:text-chatroom-text-primary'
@@ -710,7 +710,7 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
                 <button
                   type="button"
                   onClick={() => setMobileTreeOpen(false)}
-                  className="text-chatroom-text-muted hover:text-chatroom-text-primary min-w-8 min-h-8 flex items-center justify-center rounded-sm"
+                  className="text-chatroom-text-muted hover:text-chatroom-text-primary min-w-8 min-h-8 flex items-center justify-center rounded-none"
                   aria-label="Close file list"
                 >
                   <ChevronRight className="h-4 w-4" />

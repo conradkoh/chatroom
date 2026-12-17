@@ -86,7 +86,9 @@ describe('AgentRestartChart date range', () => {
     fireEvent.change(startInput(), { target: { value: '2026-11-01' } });
 
     for (const label of ['3d', '7d', '30d']) {
-      expect(screen.getByRole('button', { name: label }).className).not.toContain('bg-accent/50');
+      expect(screen.getByRole('button', { name: label }).className).not.toContain(
+        'bg-chatroom-bg-hover/50'
+      );
     }
   });
 
@@ -100,7 +102,9 @@ describe('AgentRestartChart date range', () => {
 
     expect(startInput()).toHaveValue('2026-11-14');
     expect(endInput()).toHaveValue('2026-11-21');
-    expect(screen.getByRole('button', { name: '7d' }).className).toContain('bg-accent/50');
+    expect(screen.getByRole('button', { name: '7d' }).className).toContain(
+      'bg-chatroom-bg-hover/50'
+    );
   });
 
   it('ignores invalid and partial text and snaps back to the applied date on blur', () => {
@@ -123,7 +127,9 @@ describe('AgentRestartChart date range', () => {
     fireEvent.click(screen.getByTestId('restart-chart-start-calendar'));
     fireEvent.click(await screen.findByRole('button', { name: /November 18/ }));
 
-    expect(screen.getByRole('button', { name: '3d' }).className).toContain('bg-accent/50');
+    expect(screen.getByRole('button', { name: '3d' }).className).toContain(
+      'bg-chatroom-bg-hover/50'
+    );
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /November 18/ })).not.toBeInTheDocument()
     );

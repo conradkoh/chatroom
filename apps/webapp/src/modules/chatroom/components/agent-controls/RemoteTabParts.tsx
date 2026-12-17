@@ -390,7 +390,9 @@ function WorkingDirRow({ controls, model }: RowProps) {
 
 function SelectMachineHint({ show }: { show: boolean }) {
   if (!show) return null;
-  return <p className="text-[10px] text-muted-foreground">Select a machine to start this agent.</p>;
+  return (
+    <p className="text-[10px] text-chatroom-text-muted">Select a machine to start this agent.</p>
+  );
 }
 
 /** Explains why the selected harness has no models on this machine. */

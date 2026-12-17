@@ -630,12 +630,12 @@ const WorkspacesContent = memo(function WorkspacesContent() {
         agent views. Remove a workspace to disassociate it from this chatroom.
       </p>
       {removeError && (
-        <div className="text-xs text-chatroom-status-error px-2 py-1 bg-chatroom-status-error/10 rounded">
+        <div className="text-xs text-chatroom-status-error px-2 py-1 bg-chatroom-status-error/10 rounded-none">
           {removeError}
         </div>
       )}
       {primaryError && (
-        <div className="text-xs text-chatroom-status-error px-2 py-1 bg-chatroom-status-error/10 rounded">
+        <div className="text-xs text-chatroom-status-error px-2 py-1 bg-chatroom-status-error/10 rounded-none">
           {primaryError}
         </div>
       )}
@@ -653,7 +653,7 @@ const WorkspacesContent = memo(function WorkspacesContent() {
         return (
           <div
             key={ws.id}
-            className="flex items-start gap-3 px-3 py-2.5 rounded border border-chatroom-border bg-chatroom-bg-secondary/30"
+            className="flex items-start gap-3 px-3 py-2.5 rounded-none border border-chatroom-border bg-chatroom-bg-secondary/30"
           >
             <HardDrive size={16} className="shrink-0 mt-0.5 text-chatroom-text-muted" />
             <div className="flex-1 min-w-0">
@@ -742,7 +742,7 @@ const WorkspacesContent = memo(function WorkspacesContent() {
                       id: ws.id,
                     })
                   }
-                  className="text-[10px] px-2 py-0.5 rounded border border-chatroom-border text-chatroom-text-muted hover:text-chatroom-status-error hover:border-chatroom-status-error/40 transition-colors flex items-center gap-1"
+                  className="text-[10px] px-2 py-0.5 rounded-none border border-chatroom-border text-chatroom-text-muted hover:text-chatroom-status-error hover:border-chatroom-status-error/40 transition-colors flex items-center gap-1"
                 >
                   <Database size={10} />
                   Purge Cache
@@ -753,7 +753,7 @@ const WorkspacesContent = memo(function WorkspacesContent() {
               type="button"
               disabled={!canRemove}
               onClick={() => ws._registryId && handleRemove(ws._registryId)}
-              className="shrink-0 p-1.5 rounded text-chatroom-text-muted hover:text-chatroom-status-error hover:bg-chatroom-status-error/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-chatroom-text-muted disabled:hover:bg-transparent"
+              className="shrink-0 p-1.5 rounded-none text-chatroom-text-muted hover:text-chatroom-status-error hover:bg-chatroom-status-error/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-chatroom-text-muted disabled:hover:bg-transparent"
               title={hasActiveRemote ? 'Cannot remove: active remote agents' : 'Remove workspace'}
             >
               <Trash2 size={14} />
@@ -809,17 +809,17 @@ const WorkspacesContent = memo(function WorkspacesContent() {
             ].map(({ key, label, desc, fn }) => (
               <div
                 key={key}
-                className="flex items-center justify-between gap-3 px-3 py-2 rounded border border-border bg-card/50"
+                className="flex items-center justify-between gap-3 px-3 py-2 rounded-none border border-chatroom-border bg-chatroom-bg-surface/50"
               >
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-foreground">{label}</div>
-                  <div className="text-xs text-muted-foreground">{desc}</div>
+                  <div className="text-sm font-medium text-chatroom-text-primary">{label}</div>
+                  <div className="text-xs text-chatroom-text-muted">{desc}</div>
                 </div>
                 <button
                   type="button"
                   disabled={purgingCategory === key || purgedCategories.has(key)}
                   onClick={() => handlePurgeCategory(key, fn)}
-                  className="shrink-0 text-xs px-3 py-1 rounded border border-border text-muted-foreground hover:text-chatroom-status-error hover:border-chatroom-status-error/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-w-[80px] text-center"
+                  className="shrink-0 text-xs px-3 py-1 rounded-none border border-chatroom-border text-chatroom-text-muted hover:text-chatroom-status-error hover:border-chatroom-status-error/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-w-[80px] text-center"
                 >
                   {purgingCategory === key
                     ? 'Purging...'

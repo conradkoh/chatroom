@@ -126,7 +126,7 @@ const PRListColumn = memo(function PRListColumn({
   return (
     <div className="flex flex-col h-full">
       {/* Filter bar */}
-      <div className="px-3 py-2 border-b border-border shrink-0">
+      <div className="px-3 py-2 border-b border-chatroom-border shrink-0">
         <ResponsivePickerShell
           open={filterPickerOpen}
           onOpenChange={setFilterPickerOpen}
@@ -163,14 +163,14 @@ const PRListColumn = memo(function PRListColumn({
       {/* List */}
       <div className="flex-1 overflow-y-auto">
         {isLoading ? (
-          <div className="flex items-center justify-center h-20 gap-1.5 text-xs text-muted-foreground">
+          <div className="flex items-center justify-center h-20 gap-1.5 text-xs text-chatroom-text-muted">
             <Loader2 size={12} className="animate-spin" />
             Loading PRs…
           </div>
         ) : prs.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-32 gap-2 px-4 text-center">
-            <GitPullRequestIcon size={20} className="text-muted-foreground/40" />
-            <p className="text-xs text-muted-foreground">
+            <GitPullRequestIcon size={20} className="text-chatroom-text-muted/40" />
+            <p className="text-xs text-chatroom-text-muted">
               No PRs match &ldquo;{FILTER_LABELS[filter]}&rdquo;.
             </p>
           </div>
@@ -319,7 +319,7 @@ export const PullRequestsPanel = memo(function PullRequestsPanel({
       <ResizablePanel id="pr-detail" defaultSize={sizes[1]} minSize={30}>
         <div className="flex flex-col h-full overflow-hidden">
           {!selectedPR ? (
-            <div className="flex-1 flex items-center justify-center text-xs text-muted-foreground">
+            <div className="flex-1 flex items-center justify-center text-xs text-chatroom-text-muted">
               {isLoading ? (
                 <span className="flex items-center gap-1.5">
                   <Loader2 size={12} className="animate-spin" />

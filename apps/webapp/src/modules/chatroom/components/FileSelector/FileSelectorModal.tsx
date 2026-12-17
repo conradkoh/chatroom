@@ -149,7 +149,7 @@ export const FileSelectorModal = memo(function FileSelectorModal({
                 <span className="text-[10px] text-chatroom-text-muted">{loadError}</span>
                 <button
                   type="button"
-                  className="rounded border border-chatroom-border px-3 py-1 text-[10px] text-chatroom-text-primary hover:bg-chatroom-bg-hover"
+                  className="rounded-none border border-chatroom-border px-3 py-1 text-[10px] text-chatroom-text-primary hover:bg-chatroom-bg-hover"
                   onClick={() => onRefresh({ force: true })}
                 >
                   Retry
@@ -162,7 +162,7 @@ export const FileSelectorModal = memo(function FileSelectorModal({
                 </span>
                 <button
                   type="button"
-                  className="rounded border border-chatroom-border px-3 py-1 text-[10px] text-chatroom-text-primary hover:bg-chatroom-bg-hover"
+                  className="rounded-none border border-chatroom-border px-3 py-1 text-[10px] text-chatroom-text-primary hover:bg-chatroom-bg-hover"
                   onClick={() => onRefresh()}
                 >
                   Sync now

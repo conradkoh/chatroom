@@ -133,7 +133,7 @@ export const WorkspaceTabBarItem = memo(function WorkspaceTabBarItem({
       <span className={cn('truncate', italic && 'italic')}>{label}</span>
       <button
         type="button"
-        className="ml-1 shrink-0 rounded-sm opacity-0 group-hover:opacity-100 hover:bg-chatroom-bg-hover transition-opacity cursor-pointer"
+        className="ml-1 shrink-0 rounded-none opacity-0 group-hover:opacity-100 hover:bg-chatroom-bg-hover transition-opacity cursor-pointer"
         onClick={onClose}
         title="Close"
       >

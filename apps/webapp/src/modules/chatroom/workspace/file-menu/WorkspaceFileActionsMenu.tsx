@@ -54,7 +54,7 @@ export const WorkspaceFileActionsMenu = memo(function WorkspaceFileActionsMenu({
       <DropdownMenuTrigger
         type="button"
         className={cn(
-          'text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors shrink-0 min-w-8 min-h-8 flex items-center justify-center rounded-sm',
+          'text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors shrink-0 min-w-8 min-h-8 flex items-center justify-center rounded-none',
           className
         )}
         aria-label={triggerLabel}

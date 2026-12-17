@@ -189,14 +189,14 @@ const FileDiffBlock = memo(function FileDiffBlock({ section }: { section: FileDi
   return (
     <div className="border border-chatroom-border rounded-none overflow-hidden">
       {/* File header */}
-      <div className="bg-chatroom-bg-tertiary px-3 py-1.5 font-mono text-[11px] text-foreground font-medium border-b border-chatroom-border flex items-center gap-1.5">
+      <div className="bg-chatroom-bg-tertiary px-3 py-1.5 font-mono text-[11px] text-chatroom-text-primary font-medium border-b border-chatroom-border flex items-center gap-1.5">
         {(() => {
           const { Icon, color } = getFileIcon(section.filePath ?? '');
           return (
             <Icon
               size={12}
               aria-hidden
-              className={cn('shrink-0', !color && 'text-muted-foreground')}
+              className={cn('shrink-0', !color && 'text-chatroom-text-muted')}
               style={color ? { color } : undefined}
             />
           );

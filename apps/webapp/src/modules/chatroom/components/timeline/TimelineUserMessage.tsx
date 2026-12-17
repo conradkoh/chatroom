@@ -86,7 +86,7 @@ export const TimelineUserMessage = memo(function TimelineUserMessage({
   const statusBadges = (
     <>
       {message.sourcePlatform === 'telegram' && (
-        <span className="inline-flex items-center gap-0.5 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-chatroom-text-muted bg-chatroom-bg-hover rounded flex-shrink-0">
+        <span className="inline-flex items-center gap-0.5 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-chatroom-text-muted bg-chatroom-bg-hover rounded-none flex-shrink-0">
           Telegram
         </span>
       )}

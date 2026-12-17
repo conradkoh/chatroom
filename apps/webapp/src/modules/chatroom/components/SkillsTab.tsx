@@ -17,8 +17,8 @@ export const SkillsTab = memo(function SkillsTab(_props: SkillsTabProps) {
   return (
     <div className="space-y-6 p-4">
       <div>
-        <h3 className="text-sm font-medium text-foreground">Skills</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
+        <h3 className="text-sm font-medium text-chatroom-text-primary">Skills</h3>
+        <p className="mt-1 text-xs text-chatroom-text-muted">
           No customizable skills are available for this chatroom right now.
         </p>
       </div>

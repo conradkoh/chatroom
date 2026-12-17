@@ -489,7 +489,7 @@ export function AgenticQueryPanel({
             onClick={() => void handleCompose()}
             aria-label={submitLabel}
             className={cn(
-              'md:hidden size-10 shrink-0 !h-10 !w-10 !px-0 rounded-sm disabled:cursor-not-allowed',
+              'md:hidden size-10 shrink-0 !h-10 !w-10 !px-0 rounded-none disabled:cursor-not-allowed',
               isFollowUpMode
                 ? chatroomIndustrialButtonSecondaryClassName
                 : chatroomIndustrialButtonPrimaryClassName

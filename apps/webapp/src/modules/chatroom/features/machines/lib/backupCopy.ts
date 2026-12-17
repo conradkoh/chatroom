@@ -111,7 +111,7 @@ export function elapsedLabel(ms: number): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-/** Minutes left before expiry, rounded up with a one-minute floor. */
+/** Minutes left before expiry, with a one-minute floor. */
 export function minutesLeftLabel(expiresAt: number, now: number): string {
   const minutes = Math.max(1, Math.ceil((expiresAt - now) / MILLISECONDS_PER_MINUTE));
   return `${minutes} min`;

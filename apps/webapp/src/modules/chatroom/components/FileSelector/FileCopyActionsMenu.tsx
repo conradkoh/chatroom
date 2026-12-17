@@ -26,7 +26,7 @@ interface CopyHostCallbacks {
   onCopyError?: (message: string) => void;
 }
 
-const copyContentButtonClassName = `items-center gap-1.5 px-2 py-1 ${chatroomLabelClassName} text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors shrink-0 rounded-sm disabled:opacity-50 disabled:pointer-events-none`;
+const copyContentButtonClassName = `items-center gap-1.5 px-2 py-1 ${chatroomLabelClassName} text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors shrink-0 rounded-none disabled:opacity-50 disabled:pointer-events-none`;
 
 export const CopyFileNameButton = memo(function CopyFileNameButton({
   relativePath,
@@ -51,7 +51,7 @@ export const CopyFileNameButton = memo(function CopyFileNameButton({
       type="button"
       onClick={handleCopy}
       className={cn(
-        'text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors shrink-0 min-w-8 min-h-8 flex items-center justify-center rounded-sm',
+        'text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors shrink-0 min-w-8 min-h-8 flex items-center justify-center rounded-none',
         className
       )}
       aria-label="Copy file name"

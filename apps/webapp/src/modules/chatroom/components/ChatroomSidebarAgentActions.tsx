@@ -30,7 +30,7 @@ export type AgentControlSize = 'compact' | 'listing' | 'comfortable';
  */
 const CONTROL = {
   compact: {
-    button: 'w-5 h-5 flex items-center justify-center flex-shrink-0 rounded transition-colors',
+    button: 'w-5 h-5 flex items-center justify-center flex-shrink-0 rounded-none transition-colors',
     stopIcon: 8,
     runIcon: 10,
     busyIcon: 10,
@@ -42,7 +42,8 @@ const CONTROL = {
     busyIcon: 14,
   },
   comfortable: {
-    button: 'w-11 h-11 flex items-center justify-center flex-shrink-0 rounded transition-colors',
+    button:
+      'w-11 h-11 flex items-center justify-center flex-shrink-0 rounded-none transition-colors',
     stopIcon: 12,
     runIcon: 14,
     busyIcon: 14,

@@ -42,7 +42,7 @@ export function FileContentActionBar({
       <button
         type="button"
         className={cn(
-          'flex items-center gap-1.5 px-2 py-1 text-xs rounded transition-colors cursor-pointer',
+          'flex items-center gap-1.5 px-2 py-1 text-xs rounded-none transition-colors cursor-pointer',
           'text-chatroom-text-secondary hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover',
           'disabled:opacity-50 disabled:pointer-events-none'
         )}

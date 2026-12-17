@@ -60,7 +60,7 @@ const SectionHeader = memo(function SectionHeader({ label, className }: SectionH
     <div
       className={cn(
         'sticky top-0 z-10 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider',
-        'text-foreground bg-muted/40 border-b border-border shrink-0',
+        'text-chatroom-text-primary bg-chatroom-bg-tertiary/40 border-b border-chatroom-border shrink-0',
         className
       )}
     >
@@ -90,7 +90,7 @@ const DiffSummary = memo(function DiffSummary({
 }: DiffSummaryProps) {
   if (!isDirty) {
     return (
-      <div className="px-3 py-2 text-[11px] text-muted-foreground">No uncommitted changes</div>
+      <div className="px-3 py-2 text-[11px] text-chatroom-text-muted">No uncommitted changes</div>
     );
   }
 
@@ -107,7 +107,7 @@ const DiffSummary = memo(function DiffSummary({
     >
       <span className="text-xs font-medium text-chatroom-text-primary">Working Changes</span>
       <span className="inline-flex items-center gap-1.5 text-[11px]">
-        <span className="text-muted-foreground">
+        <span className="text-chatroom-text-muted">
           {filesChanged} file{filesChanged !== 1 ? 's' : ''} ·
         </span>
         <span className="text-chatroom-status-success">+{insertions}</span>
@@ -142,7 +142,7 @@ const FileList = memo(function FileList({
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-20 gap-1.5 text-xs text-muted-foreground">
+      <div className="flex items-center justify-center h-20 gap-1.5 text-xs text-chatroom-text-muted">
         <Loader2 size={12} className="animate-spin" />
         Loading files…
       </div>
@@ -150,7 +150,7 @@ const FileList = memo(function FileList({
   }
 
   if (files.length === 0) {
-    return <div className="px-4 py-3 text-xs text-muted-foreground">No files in this diff.</div>;
+    return <div className="px-4 py-3 text-xs text-chatroom-text-muted">No files in this diff.</div>;
   }
 
   return (
@@ -159,7 +159,7 @@ const FileList = memo(function FileList({
         <div key={dir}>
           {/* Sticky directory header */}
           <div
-            className="sticky top-0 z-10 bg-chatroom-bg-secondary px-3 py-1 text-[10px] uppercase tracking-wider text-muted-foreground border-b border-chatroom-border truncate"
+            className="sticky top-0 z-10 bg-chatroom-bg-secondary px-3 py-1 text-[10px] uppercase tracking-wider text-chatroom-text-muted border-b border-chatroom-border truncate"
             title={dir}
           >
             {dir}
@@ -197,7 +197,7 @@ const FileList = memo(function FileList({
                 </span>
                 {dirname(file.filePath) !== '.' && (
                   <span
-                    className="text-[10px] text-muted-foreground truncate"
+                    className="text-[10px] text-chatroom-text-muted truncate"
                     title={file.filePath}
                   >
                     {dirname(file.filePath)}
@@ -238,7 +238,7 @@ const FileDiff = memo(function FileDiff({
 
   if (!selectedFile) {
     return (
-      <div className="flex items-center justify-center h-full text-xs text-muted-foreground">
+      <div className="flex items-center justify-center h-full text-xs text-chatroom-text-muted">
         Select a file to view its diff.
       </div>
     );
@@ -246,7 +246,7 @@ const FileDiff = memo(function FileDiff({
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-full gap-1.5 text-xs text-muted-foreground">
+      <div className="flex items-center justify-center h-full gap-1.5 text-xs text-chatroom-text-muted">
         <Loader2 size={12} className="animate-spin" />
         Loading diff…
       </div>
@@ -255,7 +255,7 @@ const FileDiff = memo(function FileDiff({
 
   if (!fileSection) {
     return (
-      <div className="flex items-center justify-center h-full text-xs text-muted-foreground">
+      <div className="flex items-center justify-center h-full text-xs text-chatroom-text-muted">
         File diff not found.
       </div>
     );
@@ -470,10 +470,10 @@ export const SourceControlPanel = memo(function SourceControlPanel({
       <ResizablePanel id="sc-left" defaultSize={outerSizes[0]} minSize={15}>
         <div className="flex flex-col h-full overflow-hidden">
           {/* Diff summary */}
-          <div className="shrink-0 border-b border-border">
+          <div className="shrink-0 border-b border-chatroom-border">
             <SectionHeader label="Changes" />
             {gitState.status === 'loading' ? (
-              <div className="flex items-center gap-1.5 px-3 py-2 text-xs text-muted-foreground">
+              <div className="flex items-center gap-1.5 px-3 py-2 text-xs text-chatroom-text-muted">
                 <Loader2 size={12} className="animate-spin" />
                 Loading…
               </div>
@@ -491,7 +491,7 @@ export const SourceControlPanel = memo(function SourceControlPanel({
 
           {/* Commit history */}
           <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-            <SectionHeader label="History" className="border-t border-border" />
+            <SectionHeader label="History" className="border-t border-chatroom-border" />
             <div className="flex-1 overflow-y-auto">
               <WorkspaceGitLog
                 commits={commits}
@@ -528,7 +528,7 @@ export const SourceControlPanel = memo(function SourceControlPanel({
               <div className="flex flex-col h-full overflow-hidden">
                 <SectionHeader label="Files" />
                 {!activeSource ? (
-                  <div className="flex-1 flex items-center justify-center px-4 py-3 text-xs text-muted-foreground text-center">
+                  <div className="flex-1 flex items-center justify-center px-4 py-3 text-xs text-chatroom-text-muted text-center">
                     Select a change or commit to see files.
                   </div>
                 ) : (
@@ -550,7 +550,7 @@ export const SourceControlPanel = memo(function SourceControlPanel({
             <ResizablePanel id="sc-right" defaultSize={innerSizes[1]} minSize={30}>
               <div className="flex flex-col h-full overflow-hidden">
                 {!selectedFile ? (
-                  <div className="flex-1 flex items-center justify-center text-xs text-muted-foreground">
+                  <div className="flex-1 flex items-center justify-center text-xs text-chatroom-text-muted">
                     Select a file to view its diff.
                   </div>
                 ) : (

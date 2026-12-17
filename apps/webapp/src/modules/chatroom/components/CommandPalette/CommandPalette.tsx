@@ -296,7 +296,7 @@ export function CommandPalette({
           )}
           {!command.disabled && !isSearching && getScore(command) > 0 && (
             <span
-              className="w-1.5 h-1.5 rounded-full bg-chatroom-status-info/60 flex-shrink-0"
+              className="w-1.5 h-1.5 rounded-none bg-chatroom-status-info/60 flex-shrink-0"
               title="Recently used"
             />
           )}

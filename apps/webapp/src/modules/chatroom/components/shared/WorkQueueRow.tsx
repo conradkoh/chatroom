@@ -66,7 +66,7 @@ export function WorkQueueRow({
       }}
       {...rootProps}
       className={cn(
-        'flex items-center gap-2 px-3 py-2 hover:bg-accent/50 transition-colors cursor-pointer text-left w-full relative',
+        'flex items-center gap-2 px-3 py-2 hover:bg-chatroom-bg-hover/50 transition-colors cursor-pointer text-left w-full relative',
         className
       )}
     >
@@ -78,7 +78,9 @@ export function WorkQueueRow({
 
       <div className="flex-1 min-w-0">
         {preview}
-        {meta !== undefined && <p className="text-[10px] text-muted-foreground mt-0.5">{meta}</p>}
+        {meta !== undefined && (
+          <p className="text-[10px] text-chatroom-text-muted mt-0.5">{meta}</p>
+        )}
         {attachments !== undefined && (
           <div className="flex flex-wrap gap-1.5 mt-1" onClick={stopPropagation}>
             {attachments}

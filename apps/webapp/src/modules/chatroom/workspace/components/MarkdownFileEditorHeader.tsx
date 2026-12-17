@@ -55,7 +55,7 @@ export function MarkdownFileEditorHeader({
             <button
               type="button"
               className={cn(
-                'flex items-center gap-1.5 px-2 py-1 text-xs rounded transition-colors cursor-pointer',
+                'flex items-center gap-1.5 px-2 py-1 text-xs rounded-none transition-colors cursor-pointer',
                 'text-chatroom-text-secondary hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover'
               )}
               onClick={() => onOpenPreview(filePath)}
@@ -75,7 +75,7 @@ export function MarkdownFileEditorHeader({
             <button
               type="button"
               className={cn(
-                'shrink-0 rounded p-1 transition-colors cursor-pointer',
+                'shrink-0 rounded-none p-1 transition-colors cursor-pointer',
                 'text-chatroom-status-error hover:bg-chatroom-bg-hover',
                 'disabled:cursor-not-allowed disabled:opacity-50'
               )}

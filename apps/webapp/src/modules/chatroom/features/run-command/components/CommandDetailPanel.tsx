@@ -71,7 +71,7 @@ export function CommandDetailPanel({
 
       <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 sm:space-y-4">
         {/* Script */}
-        <div className="bg-black/60 rounded p-3">
+        <div className="bg-black/60 rounded-none p-3">
           <code className="text-xs font-mono text-chatroom-status-success break-all">
             $ {command.script}
           </code>
@@ -111,7 +111,7 @@ export function CommandDetailPanel({
                   key={run._id}
                   className="flex items-center gap-2 px-2 sm:px-3 py-1.5 bg-chatroom-bg-hover/30 hover:bg-chatroom-bg-hover transition-colors group"
                 >
-                  <span className="w-2 h-2 rounded-full bg-chatroom-status-success flex-shrink-0 animate-pulse" />
+                  <span className="w-2 h-2 rounded-none bg-chatroom-status-success flex-shrink-0 animate-pulse" />
                   <button
                     onClick={() => onSelectRun(run._id)}
                     className="flex-1 text-left text-xs text-chatroom-text-primary truncate"
@@ -143,7 +143,7 @@ export function CommandDetailPanel({
                   className="flex items-center gap-2 px-3 py-1.5 hover:bg-chatroom-bg-hover/30 transition-colors"
                 >
                   <span
-                    className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                    className={`w-2 h-2 rounded-none flex-shrink-0 ${
                       run.status === 'completed'
                         ? 'bg-chatroom-text-muted/50'
                         : run.status === 'failed'

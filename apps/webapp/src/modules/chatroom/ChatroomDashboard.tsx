@@ -1978,7 +1978,7 @@ function ChatroomDashboardContent({
                         <WorkspaceHeaderRow className="justify-between gap-2 px-2">
                           <div className="flex items-center gap-2">
                             <button
-                              className="w-6 h-6 hidden md:flex items-center justify-center text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors cursor-pointer rounded-sm"
+                              className="w-6 h-6 hidden md:flex items-center justify-center text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors cursor-pointer rounded-none"
                               onClick={() => setExplorerSplitViewEnabled(!explorerSplitViewEnabled)}
                               title={
                                 explorerSplitViewEnabled

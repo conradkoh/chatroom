@@ -37,7 +37,7 @@ export function ModelFilterButton({
           type="button"
           className={
             variant === 'harness'
-              ? 'shrink-0 h-8 w-8 flex items-center justify-center border border-input bg-transparent text-muted-foreground hover:text-foreground hover:border-foreground/30 transition-colors'
+              ? 'shrink-0 h-8 w-8 flex items-center justify-center border border-chatroom-border bg-transparent text-chatroom-text-muted hover:text-chatroom-text-primary hover:border-chatroom-text-primary/30 transition-colors'
               : 'shrink-0 h-7 w-7 flex items-center justify-center bg-chatroom-bg-tertiary border border-chatroom-border text-chatroom-text-muted hover:text-chatroom-text-primary hover:border-chatroom-border-strong transition-colors'
           }
           title="Configure visible models"

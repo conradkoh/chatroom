@@ -19,7 +19,7 @@ export interface RemoteAgentQuickActionsProps {
 }
 
 const baseBtn =
-  'w-5 h-5 flex items-center justify-center flex-shrink-0 rounded transition-colors disabled:pointer-events-none';
+  'w-5 h-5 flex items-center justify-center flex-shrink-0 rounded-none transition-colors disabled:pointer-events-none';
 
 export const RemoteAgentQuickActions = memo(function RemoteAgentQuickActions({
   hasRunningAgents,
