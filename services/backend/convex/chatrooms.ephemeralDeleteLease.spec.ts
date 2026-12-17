@@ -184,6 +184,15 @@ describe('ephemeral delete lease', () => {
     });
     expect(claimed).toMatchObject({ chatroomId: child.chatroomId, attemptCount: 1 });
 
+    // Another host cannot acknowledge the claimed cleanup.
+    await expect(
+      t.mutation(api.chatrooms.writeEphemeralDeleteAcknowledged, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+        hostId: 'host-other',
+      })
+    ).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
+
     // The removal outlives the lease. The sweep requeues the expired claim.
     const leaseExpiry = EPHEMERAL_DELETE_LEASE_MS + 1;
     at(leaseExpiry);
@@ -237,6 +246,15 @@ describe('ephemeral delete lease', () => {
     at(EPHEMERAL_START_RUN_DEADLINE_MS);
     await sweep();
     expect(await setupFor(child.chatroomId)).toMatchObject({ deleteState: 'requested' });
+
+    // Another host cannot acknowledge the requested cleanup.
+    await expect(
+      t.mutation(api.chatrooms.writeEphemeralDeleteAcknowledged, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+        hostId: 'host-other',
+      })
+    ).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
 
     const claimed = await t.mutation(api.ephemeralDeletes.claimNext, {
       sessionId: session.sessionId,
