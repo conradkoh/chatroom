@@ -37,6 +37,12 @@ export type ClaimedMachineCommand = ClaimedWithLocalId<RawClaimedMachineCommand>
 export type ClaimedStopCommand = Extract<ClaimedMachineCommand, { type: 'agent.stop' }>;
 export type SubscriberHandle = { stop(): Promise<void> };
 
+/**
+ * One claim round trip: the claimed rows, and `drained` when the answer was
+ * shorter than the size asked for, which ends the drain loop.
+ */
+type ClaimStep = { claimed: ClaimedMachineCommand[]; drained: boolean };
+
 /** Port: claiming waits until the daemon can run what it claims. */
 export type MachineCommandReadiness = {
   isReady(): boolean;
@@ -127,21 +133,21 @@ export function startMachineCommandInboxSubscriber(
   /** An older backend has no `claimNextBatch`: keep single claims for this process. */
   let batchClaimSupported = true;
 
-  const claimPending = async (): Promise<ClaimedMachineCommand[]> => {
+  const claimPending = async (): Promise<ClaimStep> => {
     if (batchClaimSupported) {
       try {
         const claimed = await deps.wsClient.mutation(
           api.daemon.machineCommandInbox.claimNextBatch,
           { ...args, limit: MACHINE_COMMAND_CLAIM_BATCH_SIZE }
         );
-        return claimed as unknown as ClaimedMachineCommand[];
+        return { claimed, drained: claimed.length < MACHINE_COMMAND_CLAIM_BATCH_SIZE };
       } catch (error) {
         if (!isMissingClaimBatchError(error)) throw error;
         batchClaimSupported = false;
       }
     }
     const claimed = await deps.wsClient.mutation(api.daemon.machineCommandInbox.claimNext, args);
-    return claimed ? [claimed as unknown as ClaimedMachineCommand] : [];
+    return { claimed: claimed ? [claimed] : [], drained: claimed === null };
   };
 
   // fallow-ignore-next-line complexity
@@ -156,11 +162,9 @@ export function startMachineCommandInboxSubscriber(
       do {
         queued = false;
         while (readiness.isReady()) {
-          const batch = await claimPending();
-          for (const claimed of batch) enqueueClaimed(claimed);
-          // A short batch means the pending set is drained. In the single-claim
-          // fallback the limit is 1, so an empty result stops the loop.
-          if (batch.length < (batchClaimSupported ? MACHINE_COMMAND_CLAIM_BATCH_SIZE : 1)) break;
+          const step = await claimPending();
+          for (const claimed of step.claimed) enqueueClaimed(claimed);
+          if (step.drained) break;
         }
       } while (queued && !stopped);
     } finally {
