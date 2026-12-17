@@ -356,32 +356,39 @@ describe.sequential('daemon.machineCommandInbox', () => {
       os: 'linux',
       availableHarnesses: ['opencode-sdk'],
     });
-    const chatroomId = await newRoom(sessionId);
     const base = Date.now();
-    const seed = async (targetMachine: string) => {
-      const markedId = await t.run((ctx) =>
+    const enqueueMarkedStop = (
+      targetMachine: string,
+      chatroomId: Id<'chatroom_rooms'>,
+      now: number
+    ) =>
+      t.run((ctx) =>
         enqueueMachineCommand(ctx, {
           machineId: targetMachine,
-          now: base - 3_000,
+          now,
           teamSwitchChatroomId: chatroomId,
           command: { type: 'agent.stop', chatroomId },
         })
       );
-      const firstId = await t.run((ctx) =>
+    const enqueuePing = (targetMachine: string, now: number) =>
+      t.run((ctx) =>
         enqueueMachineCommand(ctx, {
           machineId: targetMachine,
-          now: base - 2_000,
+          now,
           command: { type: 'daemon.ping' },
         })
       );
-      const secondId = await t.run((ctx) =>
-        enqueueMachineCommand(ctx, {
-          machineId: targetMachine,
-          now: base - 1_000,
-          command: { type: 'daemon.ping' },
-        })
-      );
-      return [markedId, firstId, secondId];
+    // Two marked stops by `createdAt`, then two ordinary rows by `deadline`.
+    const seed = async (targetMachine: string) => {
+      const stopRooms = [await newRoom(sessionId), await newRoom(sessionId)];
+      const ids: Id<'chatroom_machineCommandInbox'>[] = [];
+      for (const [index, chatroomId] of stopRooms.entries()) {
+        ids.push(await enqueueMarkedStop(targetMachine, chatroomId, base - 4_000 + index * 500));
+      }
+      for (const now of [base - 2_000, base - 1_000]) {
+        ids.push(await enqueuePing(targetMachine, now));
+      }
+      return ids;
     };
     const batchIds = await seed(batchMachine);
     const sequentialIds = await seed(sequentialMachine);
@@ -392,7 +399,7 @@ describe.sequential('daemon.machineCommandInbox', () => {
       limit: 10,
     });
     const sequential = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       sequential.push(
         await t.mutation(api.daemon.machineCommandInbox.claimNext, {
           sessionId,
@@ -401,11 +408,16 @@ describe.sequential('daemon.machineCommandInbox', () => {
       );
     }
 
-    expect(batch.map((row) => row.type)).toEqual(['agent.stop', 'daemon.ping', 'daemon.ping']);
+    expect(batch.map((row) => row.type)).toEqual([
+      'agent.stop',
+      'agent.stop',
+      'daemon.ping',
+      'daemon.ping',
+    ]);
     expect(batch.map((row) => row.commandId)).toEqual(batchIds);
     expect(sequential.map((row) => row?.commandId)).toEqual(sequentialIds);
     expect(batch.map((row) => [row.type, row.timestamp])).toEqual(
-      sequential.map((row) => [row!.type, row!.timestamp])
+      sequential.map((row) => [row?.type, row?.timestamp])
     );
   });
 
@@ -462,6 +474,30 @@ describe.sequential('daemon.machineCommandInbox', () => {
     ).toEqual([]);
     const ids = [...lowest, ...highest, ...remaining].map((row) => row.commandId);
     expect(new Set(ids).size).toBe(MACHINE_COMMAND_CLAIM_BATCH_MAX + 2);
+  });
+
+  test('claimNextBatch claims one row for a NaN limit and truncates a fractional limit', async () => {
+    const sessionId = await owner();
+    for (let i = 0; i < 4; i++) await put();
+    const nan = await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+      sessionId,
+      machineId,
+      limit: Number.NaN,
+    });
+    expect(nan).toHaveLength(1);
+    const fractional = await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+      sessionId,
+      machineId,
+      limit: 2.9,
+    });
+    expect(fractional).toHaveLength(2);
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+        sessionId,
+        machineId,
+        limit: 10,
+      })
+    ).toHaveLength(1);
   });
 
   test('claimNextBatch sets the lease, claimer and attempt count on every row', async () => {

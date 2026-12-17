@@ -9,7 +9,6 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import {
   MACHINE_COMMAND_CLAIM_BATCH_MAX,
-  MACHINE_COMMAND_CLAIM_BATCH_SIZE,
   MACHINE_COMMAND_CLAIM_LEASE_MS,
 } from '../../config/reliability';
 import { authorizeRoomOwnerMachine } from '../../src/domain/usecase/agent/room-owner-machine';
@@ -111,14 +110,20 @@ function flattenClaimedCommand(row: Doc<'chatroom_machineCommandInbox'>) {
   };
 }
 
-/** Patches each row to `processing` with one lease and returns its wire payload. */
+/** One claimed command as the client receives it. */
+type ClaimedCommandPayload = ReturnType<typeof flattenClaimedCommand>;
+
+/**
+ * Patches each row to `processing` with one lease and returns its wire payload.
+ * The payload reads no leased field, so the rows already in hand are enough.
+ */
 async function claimSelectedRows(
   ctx: MutationCtx,
   rows: Doc<'chatroom_machineCommandInbox'>[],
   sessionId: string,
   now: number
-) {
-  const claimed: ReturnType<typeof flattenClaimedCommand>[] = [];
+): Promise<ClaimedCommandPayload[]> {
+  const claimed: ClaimedCommandPayload[] = [];
   for (const row of rows) {
     await ctx.db.patch('chatroom_machineCommandInbox', row._id, {
       status: 'processing',
@@ -126,9 +131,7 @@ async function claimSelectedRows(
       leaseExpiresAt: Math.min(now + MACHINE_COMMAND_CLAIM_LEASE_MS, row.deadline),
       attemptCount: row.attemptCount + 1,
     });
-    const stored = await ctx.db.get('chatroom_machineCommandInbox', row._id);
-    if (!stored || stored.status !== 'processing') continue;
-    claimed.push(flattenClaimedCommand(stored));
+    claimed.push(flattenClaimedCommand(row));
   }
   return claimed;
 }
@@ -208,14 +211,20 @@ export const claimNext = mutation({
   },
 });
 
+/**
+ * Clamps a requested batch limit to `1..MACHINE_COMMAND_CLAIM_BATCH_MAX`. Convex
+ * `v.number()` admits NaN, which has no order, so NaN claims one row.
+ */
+function clampClaimLimit(limit: number): number {
+  if (Number.isNaN(limit)) return 1;
+  return Math.min(MACHINE_COMMAND_CLAIM_BATCH_MAX, Math.max(1, Math.trunc(limit)));
+}
+
 export const claimNextBatch = mutation({
   args: { ...SessionIdArg, machineId: v.string(), limit: v.number() },
   handler: async (ctx, args) => {
     const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    const requested = Number.isFinite(args.limit)
-      ? Math.trunc(args.limit)
-      : MACHINE_COMMAND_CLAIM_BATCH_SIZE;
-    const limit = Math.min(MACHINE_COMMAND_CLAIM_BATCH_MAX, Math.max(1, requested));
+    const limit = clampClaimLimit(args.limit);
     const now = Date.now();
     const rows = await selectPendingRows(ctx, args.machineId, auth, limit, now);
     return await claimSelectedRows(ctx, rows, args.sessionId, now);
