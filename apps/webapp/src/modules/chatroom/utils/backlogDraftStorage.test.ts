@@ -57,9 +57,18 @@ describe('backlogDraftStorage', () => {
     expect(localStorage.getItem('backlog-item-draft:chatroom-a')).toBeNull();
   });
 
+  it('clears an existing key when asked to save empty text', () => {
+    saveBacklogDraft(CHATROOM_ID, 'Keep me');
+    saveBacklogDraft(CHATROOM_ID, '');
+
+    expect(localStorage.getItem('backlog-item-draft:chatroom-a')).toBeNull();
+  });
+
   it.each([
     ['corrupt JSON', '{'],
     ['a non-object value', '42'],
+    ['a null value', 'null'],
+    ['an array', '[]'],
     ['an object with non-string content', JSON.stringify({ content: 7 })],
     ['an object without content', JSON.stringify({ updatedAt: 1 })],
   ])('reads %s as no draft', (_name, raw) => {

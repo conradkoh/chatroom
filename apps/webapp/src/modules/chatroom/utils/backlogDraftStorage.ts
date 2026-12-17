@@ -19,11 +19,18 @@ export function backlogDraftKey(chatroomId: string): string {
   return `${BACKLOG_DRAFT_KEY_PREFIX}${chatroomId}`;
 }
 
-/** Accepts only `{ content: string }` with non-blank content; any other shape is no draft. */
-function parseStoredDraft(raw: string): string | null {
-  const parsed = JSON.parse(raw) as Partial<StoredBacklogDraft> | null;
-  const content = parsed?.content;
-  return typeof content === 'string' && content.trim() ? content : null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isNonBlankString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/** Accepts only an object with string `content`; any other shape is no draft. */
+function readStoredContent(value: unknown): string | null {
+  const content = isRecord(value) ? value.content : null;
+  return isNonBlankString(content) ? content : null;
 }
 
 /** Restored text, or null when absent, corrupt, or whitespace-only. Never throws. */
@@ -32,7 +39,7 @@ export function readBacklogDraft(chatroomId: string): string | null {
 
   try {
     const raw = window.localStorage.getItem(backlogDraftKey(chatroomId));
-    return raw === null ? null : parseStoredDraft(raw);
+    return raw === null ? null : readStoredContent(JSON.parse(raw));
   } catch {
     return null;
   }
