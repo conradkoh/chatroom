@@ -550,6 +550,7 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
       {/* Backlog Create Modal */}
       <BacklogCreateModal
         isOpen={isBacklogCreateModalOpen}
+        chatroomId={chatroomId}
         onClose={() => setIsBacklogCreateModalOpen(false)}
         onSubmit={handleAddTask}
       />

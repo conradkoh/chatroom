@@ -56,4 +56,26 @@ describe('useMarkdownEditor', () => {
     expect(normalizeContent).toHaveBeenCalledWith('hello');
     expect(captured?.content).toBe('HELLO');
   });
+
+  it.each<[boolean | 'end' | undefined, boolean | 'end']>([
+    ['end', 'end'],
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])('maps autoFocus %s to TipTap autofocus %s', (autoFocus, expected) => {
+    renderHook(() => useMarkdownEditor({ content: 'hello', onUpdate: vi.fn(), autoFocus }));
+    expect(captured?.autofocus).toBe(expected);
+  });
+
+  it('disables autofocus when a click point places the caret', () => {
+    renderHook(() =>
+      useMarkdownEditor({
+        content: 'hello',
+        onUpdate: vi.fn(),
+        autoFocus: 'end',
+        initialClickCoords: { left: 10, top: 20 },
+      })
+    );
+    expect(captured?.autofocus).toBe(false);
+  });
 });

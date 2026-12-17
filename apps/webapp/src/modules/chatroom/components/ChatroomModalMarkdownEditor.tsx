@@ -2,14 +2,14 @@
 
 import { normalizeChatroomMarkdownContent } from '../utils/normalizeChatroomMarkdownContent';
 
-import { MarkdownEditor } from '@/components/markdown-editor';
+import { MarkdownEditor, type MarkdownEditorAutoFocus } from '@/components/markdown-editor';
 import { cn } from '@/lib/utils';
 
 export interface ChatroomModalMarkdownEditorProps {
   value: string;
   onChange: (markdown: string) => void;
   placeholder?: string;
-  autoFocus?: boolean;
+  autoFocus?: MarkdownEditorAutoFocus;
   onCmdEnter?: () => void;
   initialClickCoords?: { left: number; top: number } | null;
   className?: string;

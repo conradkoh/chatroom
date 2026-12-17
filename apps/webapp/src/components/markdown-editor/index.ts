@@ -11,6 +11,7 @@ export { isModEnterKey } from './utils/handleModEnter';
 // Public module API — consumed by downstream apps.
 // fallow-ignore-next-line unused-type
 export type { EditableMarkdownProps } from './types';
+export type { MarkdownEditorAutoFocus } from './types';
 // fallow-ignore-next-line unused-type
 export type { MarkdownEditorProps } from './types';
 // fallow-ignore-next-line unused-type

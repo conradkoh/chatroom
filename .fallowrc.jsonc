@@ -199,6 +199,11 @@
       "file": "packages/cli/src/daemon/ephemeral/image.ts",
       "exports": ["FLEET_IMAGE_REPOSITORY"],
     },
+    // Exported for the backlog draft storage spec. Spec files are not analysis entries.
+    {
+      "file": "**/modules/chatroom/utils/backlogDraftStorage.ts",
+      "exports": ["backlogDraftKey"],
+    },
   ],
   "duplicates": {
     "ignore": [

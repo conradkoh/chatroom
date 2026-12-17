@@ -4,7 +4,7 @@ import { looksLikeHtml, normalizeMarkdownContent } from '@workspace/shared/utili
 import { useCallback, useEffect, useRef } from 'react';
 
 import { createMarkdownEditorExtensions } from '../extensions/markdownEditorExtensions';
-import type { MarkdownContentNormalizer } from '../types';
+import type { MarkdownContentNormalizer, MarkdownEditorAutoFocus } from '../types';
 import { getNormalizedEditorMarkdown } from '../utils/getNormalizedEditorMarkdown';
 import { handleModEnter } from '../utils/handleModEnter';
 import { shouldInterceptPasteForMarkdownConversion } from '../utils/pasteHandler';
@@ -15,7 +15,7 @@ export interface UseMarkdownEditorOptions {
   onUpdate: (markdown: string) => void;
   placeholder?: string;
   editable?: boolean;
-  autoFocus?: boolean;
+  autoFocus?: MarkdownEditorAutoFocus;
   onCmdEnter?: () => void;
   initialClickCoords?: { left: number; top: number } | null;
   normalizeContent?: MarkdownContentNormalizer;
@@ -37,7 +37,7 @@ export function useMarkdownEditor({
     content: normalize(content),
     contentType: 'markdown',
     editable,
-    autofocus: initialClickCoords ? false : !!autoFocus,
+    autofocus: initialClickCoords ? false : autoFocus === 'end' ? 'end' : !!autoFocus,
     editorProps: {
       attributes: { class: 'outline-none focus:outline-none focus-visible:outline-none' },
       handlePaste(_view, event) {
