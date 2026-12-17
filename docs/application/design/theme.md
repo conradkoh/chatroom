@@ -406,30 +406,43 @@ Placeholders are the loaded content's structural twin, not a grey box.
 ### Focus Indicators
 
 - Do **not** rely on the shadcn default global `outline-ring` on all elements. It produces large blue outlines on modals and panels when Radix focus traps activate.
-- Chatroom buttons share one keyboard focus rule, `chatroomFocusOutlineClassName` in `industrialDialogStyles.ts`: a 2px `chatroom-status-info` outline at 2px offset. It reads at least 5.32:1 light and 5.86:1 dark across `bg-primary`, `bg-tertiary`, and `bg-hover`.
+- Every control shares one keyboard focus rule, `chatroomFocusOutlineClassName` in `industrialDialogStyles.ts`: a 2px `chatroom-status-info` outline at 2px offset. It reads at least 5.32:1 light and 5.86:1 dark across `bg-primary`, `bg-tertiary`, and `bg-hover`.
 - Chatroom modals, editors, and industrial inputs use `outline-none`; use border or background changes for interactive state instead (see `chatroomIndustrialInputClassName`).
-- Shadcn neutral primitives keep the ring-based `focus-visible:ring-*` treatment until they migrate to chatroom tokens.
+- Every control uses `chatroomFocusOutlineClassName`: a 2px `chatroom-status-info` outline at 2px offset. Do not add `focus-visible:ring-*` utilities.
 
 ## Implementation Guidelines
 
-### Canonical chatroom UI primitives (webapp)
+### Token family
 
-Use these locations for industrial styling of portaled surfaces inside the chatroom module — not `@/components/ui/*` defaults (which use `rounded-lg` and shadcn accent colors).
+`--chatroom-*` in `apps/webapp/src/app/globals.css` is the only color token family in the app.
+
+- Every route uses these tokens: `/app`, `/app/chatroom`, `/app/machines`, `/app/profile`, `/app/admin`, `/app/admin/invites`, `/app/admin/users`, `/app/system-admin`, `/app/system-admin/google-auth`, `/login`, `/login/code`, `/signup/invite`, `/recover`, and `/cli-auth`.
+- The root layout shell carries `bg-chatroom-bg-primary` and `text-chatroom-text-primary`. `/app`, `/app/chatroom`, and `/app/machines` also carry `.chatroom-root`. Do not add `.chatroom-root` to the shell; it sets the font stack.
+- `/` (the landing page) is the only exception. It keeps its own dark palette until a separate landing-page design pass.
+- The shadcn neutral tokens (`--background`, `--foreground`, `--card`, `--popover`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`, `--border`, `--input`, `--ring`, `--chart-*`, `--sidebar-*`) are removed. Do not use their utilities (`bg-background`, `text-muted-foreground`, `border-border`) in app source.
+
+### UI primitives (webapp)
+
+Every primitive in `apps/webapp/src/components/ui/` reads the `--chatroom-*` tokens.
 
 | Surface                      | Module path                                                                    |
 | ---------------------------- | ------------------------------------------------------------------------------ |
 | Theme tokens (CSS variables) | `apps/webapp/src/app/globals.css` (`--chatroom-*`)                             |
 | Shared class constants       | `apps/webapp/src/modules/chatroom/components/shared/industrialDialogStyles.ts` |
 | Command palette dialogs      | `apps/webapp/src/modules/chatroom/components/shared/commandDialogStyles.ts`    |
-| Dropdown / context menus     | `apps/webapp/src/modules/chatroom/components/ui/dropdown-menu.tsx`             |
-| Select dropdowns             | `apps/webapp/src/modules/chatroom/components/ui/select.tsx`                    |
-| Popover panels               | `apps/webapp/src/modules/chatroom/components/ui/popover.tsx`                   |
-| Modals (create, edit)        | `apps/webapp/src/modules/chatroom/components/ui/dialog.tsx`                    |
-| Confirmations (delete)       | `apps/webapp/src/modules/chatroom/components/ui/alert-dialog.tsx`              |
+| Dropdown / context menus     | `apps/webapp/src/components/ui/dropdown-menu.tsx`, `context-menu.tsx`          |
+| Select dropdowns             | `apps/webapp/src/components/ui/select.tsx`                                     |
+| Popover panels               | `apps/webapp/src/components/ui/popover.tsx`                                    |
+| Modals (create, edit)        | `apps/webapp/src/components/ui/dialog.tsx`                                     |
+| Confirmations (delete)       | `apps/webapp/src/components/ui/alert-dialog.tsx`                               |
 
-Rules: `rounded-none`, `border-2` on modals, `bg-chatroom-bg-primary` / `text-chatroom-*` tokens (light and dark via CSS variables).
+- Portaled menus (dropdown, select, popover, context menu) MUST use opaque `bg-chatroom-bg-primary` — never `bg-chatroom-bg-surface` or backdrop blur on portaled content.
 
-- Portaled menus (dropdown, select, popover, context menu) MUST use opaque `bg-chatroom-bg-primary` — never `bg-chatroom-bg-surface` or glassmorphism/backdrop-blur on portaled content.
+### Corners
+
+- `--radius`, `--radius-sm`, `--radius-md`, `--radius-lg`, and `--radius-xl` are `0px` in `apps/webapp/src/app/globals.css`.
+- `rounded-none` is the only radius utility. Do not write `rounded`, `rounded-sm`, `rounded-md`, `rounded-lg`, `rounded-xl`, `rounded-full`, or `rounded-[Npx]`.
+- A square indicator replaces a circular one on every route.
 
 ### Source guards
 
@@ -439,6 +452,8 @@ Rules: `rounded-none`, `border-2` on modals, `bg-chatroom-bg-primary` / `text-ch
 - a `*-chatroom-*` utility with no `--color-*` entry in `@theme inline`
 - a literal `text-[10px] font-bold uppercase tracking-wider` copy outside `chatroomLabelClassName`
 - `text-[8px]`
+- a shadcn neutral color utility such as `bg-muted` or `text-muted-foreground`
+- a radius utility other than `rounded-none`
 
 The scan skips four accepted exceptions: `src/app/page.tsx`, `/test`, `/dev` and `/developer`.
 `apps/webapp/src/app/globals.tokens.test.ts` holds the token contracts for `globals.css` and the markdown export map.
