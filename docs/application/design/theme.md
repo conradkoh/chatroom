@@ -406,9 +406,8 @@ Placeholders are the loaded content's structural twin, not a grey box.
 ### Focus Indicators
 
 - Do **not** rely on the shadcn default global `outline-ring` on all elements. It produces large blue outlines on modals and panels when Radix focus traps activate.
-- Every control shares one keyboard focus rule, `chatroomFocusOutlineClassName` in `industrialDialogStyles.ts`: a 2px `chatroom-status-info` outline at 2px offset. It reads at least 5.32:1 light and 5.86:1 dark across `bg-primary`, `bg-tertiary`, and `bg-hover`.
+- Every control uses `chatroomFocusOutlineClassName` in `industrialDialogStyles.ts`: a 2px `chatroom-status-info` outline at 2px offset. It reads at least 5.32:1 light and 5.86:1 dark across `bg-primary`, `bg-tertiary`, and `bg-hover`. Do not add `focus-visible:ring-*` utilities.
 - Chatroom modals, editors, and industrial inputs use `outline-none`; use border or background changes for interactive state instead (see `chatroomIndustrialInputClassName`).
-- Every control uses `chatroomFocusOutlineClassName`: a 2px `chatroom-status-info` outline at 2px offset. Do not add `focus-visible:ring-*` utilities.
 
 ## Implementation Guidelines
 
@@ -470,7 +469,7 @@ The scan skips four accepted exceptions: `src/app/page.tsx`, `/test`, `/dev` and
 
 /* Labels */
 .label {
-  @apply text-label font-bold uppercase tracking-wider text-muted;
+  @apply text-label font-bold uppercase tracking-wider text-chatroom-text-muted;
 }
 
 /* Metrics */
@@ -494,13 +493,13 @@ The scan skips four accepted exceptions: `src/app/page.tsx`, `/test`, `/dev` and
 ```jsx
 <div className="bg-surface p-3 border border-subtle">
   <div className="flex items-center justify-between mb-1.5">
-    <Icon className="w-3.5 h-3.5 text-muted" strokeWidth={2} />
+    <Icon className="w-3.5 h-3.5 text-chatroom-text-muted" strokeWidth={2} />
     <span className="text-[10px] font-mono font-bold text-success">+12.3%</span>
   </div>
-  <div className="text-[10px] text-muted uppercase tracking-wider font-bold mb-0.5">Throughput</div>
+  <div className="text-[10px] text-chatroom-text-muted uppercase tracking-wider font-bold mb-0.5">Throughput</div>
   <div className="flex items-baseline gap-0.5">
     <span className="text-lg font-bold tracking-tight tabular-nums">12.4K</span>
-    <span className="text-[10px] text-muted font-bold">/s</span>
+    <span className="text-[10px] text-chatroom-text-muted font-bold">/s</span>
   </div>
 </div>
 ```
