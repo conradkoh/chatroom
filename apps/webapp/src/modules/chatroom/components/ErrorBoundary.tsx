@@ -57,7 +57,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <AlertTriangle size={24} />
           </div>
           <div>Something went wrong</div>
-          <div style={{ marginTop: 8, color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+          <div style={{ marginTop: 8, color: 'var(--chatroom-text-muted)', fontSize: '0.875rem' }}>
             {this.state.error?.message || 'Unknown error'}
           </div>
           <button
@@ -65,8 +65,8 @@ export class ErrorBoundary extends Component<Props, State> {
             style={{
               marginTop: 16,
               padding: '10px 20px',
-              background: 'var(--accent)',
-              color: 'var(--bg-primary)',
+              background: 'var(--chatroom-accent)',
+              color: 'var(--chatroom-bg-primary)',
               border: 'none',
               cursor: 'pointer',
               fontWeight: 700,

@@ -34,10 +34,10 @@ function _defaultFallback(permission: Permission) {
   return (
     <div className="flex min-h-[12rem] items-center justify-center p-4">
       <Card className="max-w-md p-6 text-center">
-        <ShieldX className="mx-auto mb-3 h-10 w-10 text-destructive/60" />
-        <p className="text-sm text-muted-foreground">
+        <ShieldX className="mx-auto mb-3 h-10 w-10 text-chatroom-status-error/60" />
+        <p className="text-sm text-chatroom-text-muted">
           You do not have permission:{' '}
-          <span className="font-medium text-foreground">{permission}</span>
+          <span className="font-medium text-chatroom-text-primary">{permission}</span>
         </p>
       </Card>
     </div>

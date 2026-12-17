@@ -184,7 +184,7 @@ export const WorkspaceFileExplorer = memo(function WorkspaceFileExplorer({
         <p>{loadError}</p>
         <button
           type="button"
-          className="rounded border border-chatroom-border px-3 py-1 text-chatroom-text hover:bg-chatroom-surface-hover"
+          className="rounded-none border border-chatroom-border px-3 py-1 text-chatroom-text-primary hover:bg-chatroom-bg-hover"
           onClick={refresh}
         >
           Retry
@@ -204,7 +204,7 @@ export const WorkspaceFileExplorer = memo(function WorkspaceFileExplorer({
             <p>Workspace files haven&apos;t synced yet.</p>
             <button
               type="button"
-              className="mt-3 rounded border border-chatroom-border px-3 py-1 text-chatroom-text hover:bg-chatroom-surface-hover"
+              className="mt-3 rounded-none border border-chatroom-border px-3 py-1 text-chatroom-text-primary hover:bg-chatroom-bg-hover"
               onClick={refresh}
             >
               Sync now

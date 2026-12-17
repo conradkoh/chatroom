@@ -261,7 +261,7 @@ function PresentationContainerInner({
     <PresentationContext.Provider value={contextValue}>
       <div
         className={cn(
-          'grow bg-background text-foreground flex flex-col justify-center pb-20',
+          'grow bg-chatroom-bg-primary text-chatroom-text-primary flex flex-col justify-center pb-20',
           isFullScreen && 'fixed inset-0 z-50',
           className
         )}

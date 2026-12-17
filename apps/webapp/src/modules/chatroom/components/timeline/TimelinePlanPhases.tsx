@@ -15,6 +15,7 @@ import {
 } from './timelineRowStyles';
 
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 /** Phase count at which the index switches to two columns (only inside a ≥ @xl container). */
 const TWO_COLUMN_MIN_PHASES = 8;
@@ -176,10 +177,7 @@ export const TimelinePlanPhaseDetail = memo(function TimelinePlanPhaseDetail({
             href={`#${phasesId}`}
             onClick={jumpOnClick(phasesId)}
             data-testid="timeline-plan-back-to-phases"
-            className={cn(
-              TIMELINE_PLAN_CONTROL,
-              'h-8 px-1.5 text-[10px] font-bold uppercase tracking-wider @xl:h-7'
-            )}
+            className={cn(TIMELINE_PLAN_CONTROL, `h-8 px-1.5 ${chatroomLabelClassName} @xl:h-7`)}
           >
             <ArrowUp size={12} aria-hidden="true" />
             Phases

@@ -13,4 +13,10 @@ describe('Switch', () => {
     await user.click(sw);
     expect(sw).toBeChecked();
   });
+
+  it('keeps the thumb visible on the track in both states', () => {
+    render(<Switch aria-label="Notifications" />);
+    const thumb = document.querySelector('[data-slot="switch-thumb"]');
+    expect(thumb).toHaveClass('bg-chatroom-text-muted', 'data-checked:bg-chatroom-bg-primary');
+  });
 });

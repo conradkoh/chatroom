@@ -28,7 +28,7 @@ export function InstallInstructionsPanel({
           <AlertDescription>{instructions.note}</AlertDescription>
         </Alert>
       )}
-      <ol className="list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
+      <ol className="list-decimal space-y-1.5 pl-5 text-sm text-chatroom-text-muted">
         {instructions.steps.map((step) => (
           <li key={step}>{step}</li>
         ))}

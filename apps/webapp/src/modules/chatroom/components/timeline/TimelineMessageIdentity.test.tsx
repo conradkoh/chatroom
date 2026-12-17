@@ -66,7 +66,7 @@ describe('TimelineMessageRoute', () => {
 
   it('styles a user sender with the amber user classes', () => {
     render(<TimelineMessageRoute senderRole="user" />);
-    expect(screen.getByText('user')).toHaveClass('text-amber-500');
+    expect(screen.getByText('user')).toHaveClass('text-chatroom-status-warning');
   });
 
   it('renders the Telegram tag before the target when sourcePlatform is telegram', () => {

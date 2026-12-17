@@ -134,7 +134,7 @@ function ReadingLine({ state }: { state: Extract<FileState, { kind: 'reading' }>
   return (
     <>
       <p role="status" className="flex items-center gap-2 text-xs">
-        <Loader2 className="animate-spin" size={14} aria-hidden />
+        <Loader2 className="animate-spin motion-reduce:animate-none" size={14} aria-hidden />
         Reading {state.fileName}…
       </p>
       {state.progress !== null && (

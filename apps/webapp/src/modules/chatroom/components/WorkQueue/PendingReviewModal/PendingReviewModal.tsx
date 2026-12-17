@@ -66,7 +66,7 @@ export function PendingReviewModal({
         {/* Header */}
         <div className="flex justify-between items-center p-4 border-b-2 border-chatroom-border-strong bg-chatroom-bg-surface flex-shrink-0">
           <div className="flex items-center gap-2">
-            <ClipboardCheck size={16} className="text-violet-500 dark:text-violet-400" />
+            <ClipboardCheck size={16} className="text-chatroom-status-purple" />
             <span className="text-sm font-bold uppercase tracking-wide text-chatroom-text-primary">
               Pending Review ({tasks.length + backlogItems.length})
             </span>

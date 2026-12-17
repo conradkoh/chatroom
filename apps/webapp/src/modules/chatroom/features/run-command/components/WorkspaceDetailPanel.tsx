@@ -10,6 +10,8 @@ import { ChevronLeft } from 'lucide-react';
 import type { RunnableCommand } from '../types/run';
 import { extractScriptName, type WorkspaceGroup } from '../utils/grouping';
 
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 interface WorkspaceDetailPanelProps {
   workspace: WorkspaceGroup;
   favorites: Set<string>;
@@ -78,8 +80,8 @@ export function WorkspaceDetailPanel({
                   onClick={() => onToggleFavorite(cmd.name)}
                   className={`flex-shrink-0 transition-colors ${
                     isFav
-                      ? 'text-yellow-500'
-                      : 'text-chatroom-text-muted/30 hover:text-yellow-500/50'
+                      ? 'text-chatroom-status-warning'
+                      : 'text-chatroom-text-muted/30 hover:text-chatroom-status-warning/50'
                   }`}
                 >
                   ★
@@ -94,7 +96,7 @@ export function WorkspaceDetailPanel({
                 </div>
                 <button
                   onClick={() => onRun(cmd)}
-                  className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-blue-600 hover:bg-blue-700 text-white transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0"
+                  className={`px-2 py-0.5 ${chatroomLabelClassName} bg-chatroom-status-info hover:bg-chatroom-status-info/90 text-white transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0`}
                 >
                   Run
                 </button>
@@ -106,7 +108,9 @@ export function WorkspaceDetailPanel({
             <>
               {favourited.length > 0 && (
                 <>
-                  <div className="px-1.5 py-1.5 sm:px-4 text-[10px] font-bold uppercase tracking-wider text-yellow-500/70 border-b border-chatroom-border/30">
+                  <div
+                    className={`px-1.5 py-1.5 sm:px-4 ${chatroomLabelClassName} text-chatroom-status-warning/70 border-b border-chatroom-border/30`}
+                  >
                     ★ Favourites
                   </div>
                   {favourited.map(renderCommand)}
@@ -114,7 +118,9 @@ export function WorkspaceDetailPanel({
               )}
               {common.length > 0 && (
                 <>
-                  <div className="px-1.5 py-1.5 sm:px-4 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted/50 border-b border-chatroom-border/30 mt-1">
+                  <div
+                    className={`px-1.5 py-1.5 sm:px-4 ${chatroomLabelClassName} text-chatroom-text-muted/50 border-b border-chatroom-border/30 mt-1`}
+                  >
                     Common Commands
                   </div>
                   {common.map(renderCommand)}
@@ -122,7 +128,9 @@ export function WorkspaceDetailPanel({
               )}
               {others.length > 0 && (
                 <>
-                  <div className="px-1.5 py-1.5 sm:px-4 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted/50 border-b border-chatroom-border/30 mt-1">
+                  <div
+                    className={`px-1.5 py-1.5 sm:px-4 ${chatroomLabelClassName} text-chatroom-text-muted/50 border-b border-chatroom-border/30 mt-1`}
+                  >
                     Commands
                   </div>
                   {others.map(renderCommand)}

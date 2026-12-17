@@ -19,7 +19,10 @@ import { InlineFeedback } from '@/components/inline-feedback';
 
 const STEP_ICON = {
   pending: { Icon: Square, className: 'text-chatroom-text-muted' },
-  running: { Icon: Loader2, className: 'text-chatroom-status-info animate-spin' },
+  running: {
+    Icon: Loader2,
+    className: 'text-chatroom-status-info animate-spin motion-reduce:animate-none',
+  },
   succeeded: { Icon: Check, className: 'text-chatroom-status-success' },
   failed: { Icon: X, className: 'text-chatroom-status-error' },
   skipped: { Icon: Minus, className: 'text-chatroom-text-muted' },

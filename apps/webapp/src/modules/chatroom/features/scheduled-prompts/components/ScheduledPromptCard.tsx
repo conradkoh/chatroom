@@ -32,6 +32,7 @@ import { Popover, PopoverContent } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { useFeedback } from '@/hooks/useFeedback';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface ScheduledPromptCardProps {
   prompt: Pick<
@@ -97,11 +98,15 @@ export function ActionsMenuContent({
           <Button
             variant="destructive"
             size="sm"
-            className="flex-1 px-4 py-2 text-[10px] font-bold uppercase tracking-wider"
+            className={`flex-1 px-4 py-2 ${chatroomLabelClassName}`}
             onClick={onDelete}
             disabled={isDeleting}
           >
-            {isDeleting ? <Loader2 size={12} className="animate-spin" /> : 'Confirm Delete'}
+            {isDeleting ? (
+              <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              'Confirm Delete'
+            )}
           </Button>
           <Button
             variant="ghost"
@@ -116,7 +121,7 @@ export function ActionsMenuContent({
         <Button
           variant="ghost"
           size="sm"
-          className="w-full text-xs justify-start text-red-500 hover:text-red-400"
+          className="w-full text-xs justify-start text-chatroom-status-error hover:text-chatroom-status-error/80"
           onClick={() => setShowDeleteConfirm(true)}
           disabled={isArchiveDisabled}
         >
@@ -134,19 +139,19 @@ export function ActionsMenuContent({
  */
 const STATUS_BADGE: Record<ScheduledPromptStatus, { className: string; Icon?: LucideIcon }> = {
   active: {
-    className: 'bg-green-500/10 text-green-500 dark:bg-green-500/20 dark:text-green-400',
+    className: 'bg-chatroom-status-success/10 text-chatroom-status-success',
     Icon: Power,
   },
   disabled: { className: 'bg-chatroom-bg-tertiary text-chatroom-text-muted', Icon: PowerOff },
   archived: {
-    className: 'bg-orange-500/10 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400',
+    className: 'bg-chatroom-status-slow/10 text-chatroom-status-slow',
   },
   completed: {
     className: 'bg-chatroom-bg-tertiary text-chatroom-text-muted',
     Icon: CheckCircle2,
   },
   failed: {
-    className: 'bg-red-500/10 text-red-600 dark:bg-red-500/20 dark:text-red-400',
+    className: 'bg-chatroom-status-error/10 text-chatroom-status-error',
     Icon: AlertCircle,
   },
 };
@@ -235,7 +240,7 @@ export function ScheduledPromptCard({
             {displayName}
           </span>
           <span
-            className={`inline-flex shrink-0 items-center gap-1 px-1.5 py-0.5 rounded-none text-[10px] font-bold uppercase tracking-wider ${badge.className}`}
+            className={`inline-flex shrink-0 items-center gap-1 px-1.5 py-0.5 rounded-none ${chatroomLabelClassName} ${badge.className}`}
           >
             {badge.Icon && <badge.Icon size={10} />}
             {statusLabel}

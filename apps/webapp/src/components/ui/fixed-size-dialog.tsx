@@ -8,6 +8,7 @@ import { DialogOverlay, DialogPortal } from './dialog';
 
 import { useAllowTouchSelection } from '@/hooks/useAllowTouchSelection';
 import { cn } from '@/lib/utils';
+import { chatroomFocusOutlineClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 /**
  * FixedSizeDialog - A production-grade dialog component with fixed sizing and composition model
@@ -91,10 +92,10 @@ export const FixedSizeDialog = React.forwardRef<
         className={cn(
           // Base positioning and size
           'fixed inset-0 z-50 m-auto h-full w-full',
-          // Desktop: fixed large size with rounded corners
-          'sm:h-[85vh] sm:max-h-[800px] sm:w-[90vw] sm:max-w-[1200px] sm:rounded-lg',
+          // Desktop: fixed large size with sharp corners
+          'sm:h-[85vh] sm:max-h-[800px] sm:w-[90vw] sm:max-w-[1200px] sm:rounded-none',
           // Styling
-          'border bg-background shadow-lg',
+          'border border-chatroom-border bg-chatroom-bg-primary shadow-lg',
           // Layout: flex column for sticky header/footer
           'flex flex-col overflow-hidden',
           // Animations
@@ -111,9 +112,9 @@ export const FixedSizeDialog = React.forwardRef<
           <DialogPrimitive.Close
             className={cn(
               'absolute top-4 right-4 z-10',
-              'rounded-xs opacity-70 transition-opacity hover:opacity-100',
-              'ring-offset-background focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus:outline-hidden',
-              'data-open:bg-accent data-open:text-muted-foreground',
+              'rounded-none opacity-70 transition-opacity hover:opacity-100',
+              chatroomFocusOutlineClassName,
+              'data-open:bg-chatroom-bg-hover data-open:text-chatroom-text-muted',
               'disabled:pointer-events-none',
               '[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4'
             )}
@@ -145,13 +146,13 @@ export const FixedSizeDialogTitle = React.forwardRef<
       data-slot="fixed-size-dialog-title"
       className={cn(
         // Fixed at top via parent flexbox (shrink-0 prevents shrinking)
-        'shrink-0 border-b border-border',
+        'shrink-0 border-b border-chatroom-border',
         // Padding and spacing
         'px-6 py-4',
         // Typography
-        'text-lg font-semibold leading-none text-foreground',
+        'text-lg font-semibold leading-none text-chatroom-text-primary',
         // Background for proper overlay when scrolling
-        'bg-background',
+        'bg-chatroom-bg-primary',
         className
       )}
       {...props}
@@ -174,7 +175,7 @@ export const FixedSizeDialogDescription = React.forwardRef<
       ref={ref}
       data-slot="fixed-size-dialog-description"
       className={cn(
-        'text-sm text-muted-foreground',
+        'text-sm text-chatroom-text-muted',
         // Padding to match dialog spacing
         'px-6 pt-4 pb-4',
         className
@@ -239,9 +240,9 @@ export const FixedSizeDialogSidebar = React.forwardRef<HTMLDivElement, FixedSize
           // Width (customizable via widthClassName)
           widthClassName,
           // Border
-          'border-r border-border',
+          'border-r border-chatroom-border',
           // Background
-          'bg-background',
+          'bg-chatroom-bg-primary',
           className
         )}
         {...props}
@@ -251,11 +252,11 @@ export const FixedSizeDialogSidebar = React.forwardRef<HTMLDivElement, FixedSize
             data-slot="fixed-size-dialog-sidebar-title"
             className={cn(
               // Match main title height and padding for alignment
-              'shrink-0 border-b border-border px-6 py-4',
+              'shrink-0 border-b border-chatroom-border px-6 py-4',
               // Typography
-              'text-sm font-medium text-foreground',
+              'text-sm font-medium text-chatroom-text-primary',
               // Background
-              'bg-background'
+              'bg-chatroom-bg-primary'
             )}
           >
             {title}
@@ -293,13 +294,13 @@ export const FixedSizeDialogActions = React.forwardRef<HTMLDivElement, FixedSize
         data-slot="fixed-size-dialog-actions"
         className={cn(
           // Fixed at bottom via parent flexbox (shrink-0 prevents shrinking)
-          'shrink-0 border-t border-border',
+          'shrink-0 border-t border-chatroom-border',
           // Padding and spacing
           'px-6 py-4',
           // Flex layout for buttons
           'flex flex-col-reverse gap-2 sm:flex-row sm:justify-end',
           // Background for proper overlay when scrolling
-          'bg-background',
+          'bg-chatroom-bg-primary',
           className
         )}
         {...props}

@@ -30,6 +30,7 @@ import { InlineFeedback, type Feedback } from '@/components/inline-feedback';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fileOpenAction, performFileOpen, type FileOpenAction } from '@/lib/fileOpenAction';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 const PAGE_SIZE = 25;
 const ARMED_DELETE = { variant: 'destructive', size: 'xs' } as const;
@@ -112,9 +113,9 @@ function listArgs(
 function ListSkeleton() {
   return (
     <div className="flex flex-col gap-1.5" aria-busy="true" aria-label="Loading files">
-      <Skeleton className="h-12 w-full rounded-none" />
-      <Skeleton className="h-12 w-full rounded-none" />
-      <Skeleton className="h-12 w-full rounded-none" />
+      <Skeleton className="h-12 w-full" />
+      <Skeleton className="h-12 w-full" />
+      <Skeleton className="h-12 w-full" />
     </div>
   );
 }
@@ -209,13 +210,17 @@ function DownloadAction({
 }) {
   return (
     <RowAction label={`Download ${filename}`} disabled={!url || downloading} onClick={onDownload}>
-      {downloading ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+      {downloading ? (
+        <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
+      ) : (
+        <Download size={12} />
+      )}
     </RowAction>
   );
 }
 
 function deleteContent(armed: boolean, deleting: boolean): ReactNode {
-  if (deleting) return <Loader2 size={12} className="animate-spin" />;
+  if (deleting) return <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />;
   return armed ? 'Confirm' : <Trash2 size={12} />;
 }
 
@@ -437,7 +442,7 @@ function LoadMoreButton({
   const loading = status === 'LoadingMore';
   return (
     <Button variant="outline" size="sm" onClick={onLoadMore} disabled={loading}>
-      {loading && <Loader2 size={12} className="animate-spin" />}
+      {loading && <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />}
       Load more
     </Button>
   );
@@ -468,9 +473,7 @@ function FileManagerListContent({ chatroomId }: { chatroomId?: Id<'chatroom_room
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
-          Files
-        </span>
+        <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>Files</span>
         <SortToggle sort={sort} onChange={setSort} />
       </div>
       <InlineFeedback

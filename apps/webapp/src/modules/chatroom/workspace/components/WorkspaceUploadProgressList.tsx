@@ -32,7 +32,7 @@ function ProgressRow({
               {job.percent}%
             </span>
           ) : isError ? (
-            <span className="inline-flex items-center gap-1 text-destructive">
+            <span className="inline-flex items-center gap-1 text-chatroom-status-error">
               <XCircle size={12} />
               {job.percent}%
             </span>
@@ -46,7 +46,7 @@ function ProgressRow({
             className={cn(
               'transition-all',
               isComplete && 'bg-chatroom-status-success',
-              isError && 'bg-destructive'
+              isError && 'bg-chatroom-status-error'
             )}
           />
         </ProgressTrack>

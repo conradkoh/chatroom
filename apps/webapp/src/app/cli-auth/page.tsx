@@ -101,8 +101,8 @@ function CliAuthContent() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
         <div className="flex flex-col items-center gap-2">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none text-chatroom-accent" />
+          <p className="text-sm text-chatroom-text-muted">Loading...</p>
         </div>
       </main>
     );
@@ -113,10 +113,10 @@ function CliAuthContent() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
         <div className="w-full max-w-md">
-          <div className="bg-card border border-border rounded-lg p-8 shadow-sm text-center space-y-4">
-            <AlertCircle className="mx-auto h-12 w-12 text-muted-foreground" />
+          <div className="bg-chatroom-bg-surface border border-chatroom-border rounded-none p-8 shadow-sm text-center space-y-4">
+            <AlertCircle className="mx-auto h-12 w-12 text-chatroom-text-muted" />
             <h1 className="text-xl font-semibold">Missing Request ID</h1>
-            <p className="text-muted-foreground">
+            <p className="text-chatroom-text-muted">
               No authorization request specified. Please use the link from your CLI.
             </p>
           </div>
@@ -130,10 +130,10 @@ function CliAuthContent() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
         <div className="w-full max-w-md">
-          <div className="bg-card border border-border rounded-lg p-8 shadow-sm text-center space-y-4">
-            <AlertCircle className="mx-auto h-12 w-12 text-destructive" />
+          <div className="bg-chatroom-bg-surface border border-chatroom-border rounded-none p-8 shadow-sm text-center space-y-4">
+            <AlertCircle className="mx-auto h-12 w-12 text-chatroom-status-error" />
             <h1 className="text-xl font-semibold">Request Not Found</h1>
-            <p className="text-muted-foreground">
+            <p className="text-chatroom-text-muted">
               This authorization request doesn't exist or has already been processed.
             </p>
           </div>
@@ -147,12 +147,13 @@ function CliAuthContent() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
         <div className="w-full max-w-md">
-          <div className="bg-card border border-border rounded-lg p-8 shadow-sm text-center space-y-4">
-            <AlertCircle className="mx-auto h-12 w-12 text-muted-foreground" />
+          <div className="bg-chatroom-bg-surface border border-chatroom-border rounded-none p-8 shadow-sm text-center space-y-4">
+            <AlertCircle className="mx-auto h-12 w-12 text-chatroom-text-muted" />
             <h1 className="text-xl font-semibold">Request Expired</h1>
-            <p className="text-muted-foreground">
+            <p className="text-chatroom-text-muted">
               This authorization request has expired. Please run{' '}
-              <code className="bg-muted px-1 rounded">chatroom auth login</code> again.
+              <code className="bg-chatroom-bg-tertiary px-1 rounded-none">chatroom auth login</code>{' '}
+              again.
             </p>
           </div>
         </div>
@@ -165,14 +166,14 @@ function CliAuthContent() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
         <div className="w-full max-w-md">
-          <div className="bg-card border border-border rounded-lg p-8 shadow-sm text-center space-y-4">
+          <div className="bg-chatroom-bg-surface border border-chatroom-border rounded-none p-8 shadow-sm text-center space-y-4">
             {result.success ? (
-              <Check className="mx-auto h-12 w-12 text-green-500" />
+              <Check className="mx-auto h-12 w-12 text-chatroom-status-success" />
             ) : (
-              <AlertCircle className="mx-auto h-12 w-12 text-destructive" />
+              <AlertCircle className="mx-auto h-12 w-12 text-chatroom-status-error" />
             )}
             <h1 className="text-xl font-semibold">{result.success ? 'Done!' : 'Error'}</h1>
-            <p className="text-muted-foreground">{result.message}</p>
+            <p className="text-chatroom-text-muted">{result.message}</p>
           </div>
         </div>
       </main>
@@ -184,8 +185,8 @@ function CliAuthContent() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
         <div className="flex flex-col items-center gap-2">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">
+          <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none text-chatroom-accent" />
+          <p className="text-sm text-chatroom-text-muted">
             {actionState === 'approving' ? 'Approving...' : 'Denying...'}
           </p>
         </div>
@@ -198,20 +199,20 @@ function CliAuthContent() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
         <div className="w-full max-w-md">
-          <div className="bg-card border border-border rounded-lg p-8 shadow-sm text-center space-y-4">
+          <div className="bg-chatroom-bg-surface border border-chatroom-border rounded-none p-8 shadow-sm text-center space-y-4">
             {requestDetails.status === 'approved' ? (
               <>
-                <Check className="mx-auto h-12 w-12 text-green-500" />
+                <Check className="mx-auto h-12 w-12 text-chatroom-status-success" />
                 <h1 className="text-xl font-semibold">Already Approved</h1>
-                <p className="text-muted-foreground">
+                <p className="text-chatroom-text-muted">
                   This authorization request has already been approved.
                 </p>
               </>
             ) : (
               <>
-                <X className="mx-auto h-12 w-12 text-destructive" />
+                <X className="mx-auto h-12 w-12 text-chatroom-status-error" />
                 <h1 className="text-xl font-semibold">Already Denied</h1>
-                <p className="text-muted-foreground">This authorization request was denied.</p>
+                <p className="text-chatroom-text-muted">This authorization request was denied.</p>
               </>
             )}
           </div>
@@ -230,24 +231,24 @@ function CliAuthContent() {
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
           <h1 className="text-2xl font-bold">Authorize CLI</h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-chatroom-text-muted">
             A CLI tool is requesting access to your account
           </p>
         </div>
 
-        <div className="bg-card border border-border rounded-lg p-6 shadow-sm space-y-6">
+        <div className="bg-chatroom-bg-surface border border-chatroom-border rounded-none p-6 shadow-sm space-y-6">
           {/* Device Info */}
           <div className="flex items-start gap-4">
-            <div className="p-3 bg-muted rounded-lg">
-              <Monitor className="h-6 w-6 text-muted-foreground" />
+            <div className="p-3 bg-chatroom-bg-tertiary rounded-none">
+              <Monitor className="h-6 w-6 text-chatroom-text-muted" />
             </div>
             <div className="flex-1 space-y-1">
               <h3 className="font-medium">Device Details</h3>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-chatroom-text-muted">
                 {requestDetails.deviceName || 'Unknown Device'}
               </p>
               {requestDetails.cliVersion && (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-chatroom-text-muted">
                   CLI Version: {requestDetails.cliVersion}
                 </p>
               )}
@@ -255,7 +256,7 @@ function CliAuthContent() {
           </div>
 
           {/* Time remaining */}
-          <div className="text-center text-sm text-muted-foreground">
+          <div className="text-center text-sm text-chatroom-text-muted">
             Request expires in {Math.floor(timeRemaining / 60)}:
             {String(timeRemaining % 60).padStart(2, '0')}
           </div>
@@ -278,7 +279,7 @@ function CliAuthContent() {
           </div>
         </div>
 
-        <p className="text-center text-xs text-muted-foreground">
+        <p className="text-center text-xs text-chatroom-text-muted">
           Only approve if you initiated this request from your CLI.
         </p>
       </div>
@@ -292,8 +293,8 @@ export default function CliAuthPage() {
       fallback={
         <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
           <div className="flex flex-col items-center gap-2">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            <p className="text-sm text-muted-foreground">Loading...</p>
+            <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none text-chatroom-accent" />
+            <p className="text-sm text-chatroom-text-muted">Loading...</p>
           </div>
         </main>
       }

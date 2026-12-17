@@ -38,7 +38,7 @@ function AddRootButton({ disabled, adding }: { disabled: boolean; adding: boolea
       disabled={disabled}
       className="flex h-10 w-full shrink-0 items-center justify-center gap-2 bg-chatroom-accent px-4 text-xs font-bold uppercase tracking-wide text-chatroom-bg-primary hover:bg-chatroom-text-secondary disabled:opacity-50 sm:h-9 sm:w-auto"
     >
-      {adding && <Loader2 size={14} className="animate-spin" />}
+      {adding && <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />}
       {adding ? 'Adding…' : 'Add root'}
     </button>
   );

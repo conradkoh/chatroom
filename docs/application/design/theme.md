@@ -39,29 +39,40 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 **Success/Healthy State**
 
 - Green (emerald-400 / green-400 / green-700)
+- Token: `chatroom-status-success`
 - Indicates: operational status, positive metrics, healthy systems
 
 **Warning/Attention**
 
 - Amber/Yellow (amber-400 / yellow-400 / amber-700)
+- Token: `chatroom-status-warning`
 - Indicates: degraded performance, high resource usage, non-critical issues
-- Also indicates: a user message that started a new session. Token: `chatroom-status-warning`. Same
-  glyph (`RotateCcw`) and hue family as the composer's New Session toggle. It is not an alert.
+- Also indicates: a user message that started a new session. Same glyph (`RotateCcw`) and hue
+  family as the composer's New Session toggle. It is not an alert.
 
 **Error/Critical**
 
 - Red (red-400 / rose-400 / red-700)
+- Token: `chatroom-status-error`
 - Indicates: failures, critical alerts, system errors
 
 **Informational**
 
 - Blue (blue-400 / cyan-400 / blue-700)
+- Token: `chatroom-status-info`
 - Indicates: neutral status, informational messages
 
 **Slow/Latency**
 
 - Orange (orange-400 / orange-700)
-- Indicates: a duration much longer than its peers (e.g. a timeline handoff that took far longer than the others in view). Token: `chatroom-status-slow`
+- Token: `chatroom-status-slow`
+- Indicates: a duration much longer than its peers (e.g. a timeline handoff that took far longer than others in view)
+
+**Purple (pending review, merged)**
+
+- Purple (violet-400 / purple-600)
+- Token: `chatroom-status-purple`
+- Indicates: pending-review backlog items and merged pull requests
 
 **Coordination (delegation loop)**
 
@@ -76,6 +87,7 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 **DO:**
 
 - Apply color to small text labels (10-12px)
+- Use the `chatroom-status-*` tokens for status colors
 - Use color on status indicators (dots, badges)
 - Color numeric metrics when indicating state
 - Apply color to small icons
@@ -86,6 +98,8 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 - Use colored borders on cards/panels
 - Apply color to progress bars (keep neutral)
 - Color large text blocks
+- Use Tailwind palette utilities (`text-red-500`, `bg-amber-400`, `border-violet-500`) for status
+  colors; they bypass the theme switch and need manual `dark:` pairs
 
 ## Typography
 
@@ -107,14 +121,17 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 Headers (Section):     text-sm (14px) - font-bold uppercase tracking-wider
 Headers (Main):        text-2xl (24px) - font-bold uppercase tracking-tight
 Body Text:            text-xs (12px) - font-medium/font-bold
-Labels:               text-[10px] (10px) - font-bold uppercase tracking-wider
+Labels:               text-label (10px) - font-bold uppercase tracking-wider (`chatroomLabelClassName`)
 Micro Text:           text-[9px] (9px) - font-mono font-bold
 Metrics (Large):      text-lg (18px) - font-bold tracking-tight tabular-nums
 ```
 
+The scale stays fixed at every width: no breakpoint overrides `--text-*`, so `text-xs` is 12px at 375px and on desktop.
+
 ### Typography Rules
 
 - All section headers: UPPERCASE with wide tracking (tracking-wider)
+- All 10px labels use one recipe: `chatroomLabelClassName` in `industrialDialogStyles.ts` (`text-label font-bold uppercase tracking-wider`)
 - All labels: UPPERCASE with bold weight
 - Numeric data: Always use `tabular-nums` for alignment
 - Process/item names: UPPERCASE with wide tracking for industrial feel
@@ -132,7 +149,7 @@ A sophisticated dark theme that balances professionalism with industrial charact
 Background:        #09090b (zinc-950)
 Surface:           rgba(24, 24, 27, 0.5) (zinc-900/50) + backdrop-blur
 Text Primary:      #fafafa (zinc-100)
-Text Muted:        #71717a (zinc-500)
+Text Muted:        #9a9aa3 (5.34:1 minimum against bg-hover)
 Accent:            #fafafa (zinc-100) on #09090b (zinc-950)
 Accent Subtle:     #27272a (zinc-800) on #fafafa (zinc-100)
 
@@ -168,7 +185,7 @@ A light theme with subtle glassmorphism effects, ideal for daytime use.
 Background:        #f5f5f5 (neutral-100)
 Surface:           rgba(255, 255, 255, 0.6) (white/60) + backdrop-blur
 Text Primary:      #171717 (neutral-900)
-Text Muted:        #737373 (neutral-500)
+Text Muted:        #666666 (4.56:1 minimum against bg-hover)
 Accent:            #171717 (neutral-900) on #fafafa (neutral-50)
 Accent Subtle:     #f5f5f5 (neutral-100) on #171717 (neutral-900)
 
@@ -235,10 +252,10 @@ Tight spacing:         0.5rem (gap-2)
 
 ```html
 <!-- Dot indicator -->
-<div class="w-1.5 h-1.5 bg-emerald-400"></div>
+<div class="w-1.5 h-1.5 bg-chatroom-status-success"></div>
 
 <!-- Square indicator -->
-<div class="w-1.5 h-1.5 bg-amber-400"></div>
+<div class="w-1.5 h-1.5 bg-chatroom-status-warning"></div>
 ```
 
 ### Metric Cards
@@ -251,10 +268,10 @@ Tight spacing:         0.5rem (gap-2)
 
 **Typography:**
 
-- Label: text-[10px] uppercase tracking-wider font-bold
+- Label: `chatroomLabelClassName` (text-label, 10px) uppercase tracking-wider font-bold
 - Value: text-lg font-bold tabular-nums
-- Unit: text-[10px] font-bold
-- Change: text-[10px] font-mono font-bold (colored)
+- Unit: text-label font-bold
+- Change: text-label font-mono font-bold (colored)
 
 ### Progress Bars
 
@@ -336,10 +353,11 @@ Enforced by the `local/no-toast` ESLint rule (`eslint-rules/no-toast.mjs`): toas
 Placeholders are the loaded content's structural twin, not a grey box.
 
 - **Row skeletons mirror the row.** Copy the loaded row's box model exactly (`min-h-12`, `px-3 py-2`, the same `border-b`) and the same columns. The columns are status dot, name bar, meta bar, status bar, and chevron slot. One block per row is a defect — it reads as a slab.
-- **Fill:** `bg-chatroom-text-muted/30` on `bg-chatroom-bg-primary`. Never `bg-muted` on the chatroom panel: it is `#f5f5f5` on `#f5f5f5` in light mode and a flat `#262626` slab in dark mode. Surface tokens (`bg-tertiary`, `bg-hover`) are too weak on the panel to be legible. These are peak values. `animate-pulse` drives opacity to 0.5 at the trough, where the same fill reads ≈1.19:1 light / ≈1.13:1 dark. That is enough to hold the row shape, not text-level contrast.
+- **Fill:** `bg-chatroom-text-muted/30` on `bg-chatroom-bg-primary`. Never `bg-muted` on the chatroom panel: it is `#f5f5f5` on `#f5f5f5` in light mode and a flat `#262626` slab in dark mode. Surface tokens (`bg-tertiary`, `bg-hover`) are too weak on the panel to be legible. These are peak values. `animate-pulse` drives opacity to 0.5 at the trough, where the same fill reads ≈1.21:1 in both themes. That is enough to hold the row shape, not text-level contrast.
 - **Variation:** give consecutive rows different bar widths so the placeholder reads as rows, not a table. Never render a count, a status colour, a chip or an action in a placeholder.
 - **Dividers:** the placeholder uses the same tier as the rows it stands in for. Use 1px `border-b border-chatroom-border` on active rows and none on retired rows (whose loaded rows carry none either). Keep the section's 2px or 1px rule above it.
 - **Motion:** one `animate-pulse` per block with a per-row `[animation-delay:…]` cascade (150ms steps, as in `WorkingIndicator`), plus `motion-reduce:animate-none`. Never animate a whole row as one element.
+- **Indeterminate loader:** `ChatroomLoader` in `apps/webapp/src/components/ui/chatroom-loader.tsx` is the only one. `PageLoader` wraps it for the route and auth gates; `PanelLoader` wraps it for lazy panels. Pair every `animate-spin` icon with `motion-reduce:animate-none`.
 - **Region:** the `role="status"` + `aria-label="Loading <thing>"` + `aria-busy="true"` wrapper is a plain element (`<div>`); the visual list inside it is `aria-hidden="true"` and no descendant is focusable. Never put `role="status"` on a `<ul>` — that role is not permitted there and it orphans the `listitem` children. Reference implementation: `ChatroomSidebarSkeleton.tsx`.
 
 ## Interactive States
@@ -376,7 +394,8 @@ Placeholders are the loaded content's structural twin, not a grey box.
 
 - All text meets WCAG AA standards
 - Status colors tested against backgrounds
-- Muted text maintains 4.5:1 ratio minimum
+- Muted text maintains 4.5:1 ratio minimum against `bg-primary`, `bg-tertiary`, and `bg-hover` in both themes (`apps/webapp/src/app/globals.tokens.test.ts`)
+- The light export token map mirrors the light `:root` chatroom tokens, guarded by the same test
 
 ### Typography Accessibility
 
@@ -388,28 +407,57 @@ Placeholders are the loaded content's structural twin, not a grey box.
 ### Focus Indicators
 
 - Do **not** rely on the shadcn default global `outline-ring` on all elements. It produces large blue outlines on modals and panels when Radix focus traps activate.
-- Chatroom surfaces use `outline-none` on modals, editors, and industrial inputs; use border or background changes for interactive state instead (see `chatroomIndustrialInputClassName`).
+- Every control uses `chatroomFocusOutlineClassName` in `industrialDialogStyles.ts`: a 2px `chatroom-status-info` outline at 2px offset. It reads at least 5.32:1 light and 5.86:1 dark across `bg-primary`, `bg-tertiary`, and `bg-hover`. Do not add `focus-visible:ring-*` utilities.
+- Chatroom modals, editors, and industrial inputs use `outline-none`; use border or background changes for interactive state instead (see `chatroomIndustrialInputClassName`).
 
 ## Implementation Guidelines
 
-### Canonical chatroom UI primitives (webapp)
+### Token family
 
-Use these locations for industrial styling of portaled surfaces inside the chatroom module — not `@/components/ui/*` defaults (which use `rounded-lg` and shadcn accent colors).
+`--chatroom-*` in `apps/webapp/src/app/globals.css` is the only color token family in the app.
+
+- Every route uses these tokens: `/app`, `/app/chatroom`, `/app/machines`, `/app/profile`, `/app/admin`, `/app/admin/invites`, `/app/admin/users`, `/app/system-admin`, `/app/system-admin/google-auth`, `/login`, `/login/code`, `/signup/invite`, `/recover`, and `/cli-auth`.
+- The root layout shell carries `bg-chatroom-bg-primary` and `text-chatroom-text-primary`. `/app`, `/app/chatroom`, and `/app/machines` also carry `.chatroom-root`. Do not add `.chatroom-root` to the shell; it sets the font stack.
+- `/` (the landing page) is the only exception. It keeps its own dark palette until a separate landing-page design pass.
+- The shadcn neutral tokens (`--background`, `--foreground`, `--card`, `--popover`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`, `--border`, `--input`, `--ring`, `--chart-*`, `--sidebar-*`) are removed. Do not use their utilities (`bg-background`, `text-muted-foreground`, `border-border`) in app source.
+
+### UI primitives (webapp)
+
+Every primitive in `apps/webapp/src/components/ui/` reads the `--chatroom-*` tokens.
 
 | Surface                      | Module path                                                                    |
 | ---------------------------- | ------------------------------------------------------------------------------ |
 | Theme tokens (CSS variables) | `apps/webapp/src/app/globals.css` (`--chatroom-*`)                             |
 | Shared class constants       | `apps/webapp/src/modules/chatroom/components/shared/industrialDialogStyles.ts` |
 | Command palette dialogs      | `apps/webapp/src/modules/chatroom/components/shared/commandDialogStyles.ts`    |
-| Dropdown / context menus     | `apps/webapp/src/modules/chatroom/components/ui/dropdown-menu.tsx`             |
-| Select dropdowns             | `apps/webapp/src/modules/chatroom/components/ui/select.tsx`                    |
-| Popover panels               | `apps/webapp/src/modules/chatroom/components/ui/popover.tsx`                   |
-| Modals (create, edit)        | `apps/webapp/src/modules/chatroom/components/ui/dialog.tsx`                    |
-| Confirmations (delete)       | `apps/webapp/src/modules/chatroom/components/ui/alert-dialog.tsx`              |
+| Dropdown / context menus     | `apps/webapp/src/components/ui/dropdown-menu.tsx`, `context-menu.tsx`          |
+| Select dropdowns             | `apps/webapp/src/components/ui/select.tsx`                                     |
+| Popover panels               | `apps/webapp/src/components/ui/popover.tsx`                                    |
+| Modals (create, edit)        | `apps/webapp/src/components/ui/dialog.tsx`                                     |
+| Confirmations (delete)       | `apps/webapp/src/components/ui/alert-dialog.tsx`                               |
 
-Rules: `rounded-none`, `border-2` on modals, `bg-chatroom-bg-primary` / `text-chatroom-*` tokens (light and dark via CSS variables).
+- Portaled menus (dropdown, select, popover, context menu) MUST use opaque `bg-chatroom-bg-primary` — never `bg-chatroom-bg-surface` or backdrop blur on portaled content.
 
-- Portaled menus (dropdown, select, popover, context menu) MUST use opaque `bg-chatroom-bg-primary` — never `bg-chatroom-bg-surface` or glassmorphism/backdrop-blur on portaled content.
+### Corners
+
+- `--radius`, `--radius-sm`, `--radius-md`, `--radius-lg`, and `--radius-xl` are `0px` in `apps/webapp/src/app/globals.css`.
+- `rounded-none` is the only radius utility. Do not write `rounded`, `rounded-sm`, `rounded-md`, `rounded-lg`, `rounded-xl`, `rounded-full`, or `rounded-[Npx]`.
+- A square indicator replaces a circular one on every route.
+
+### Source guards
+
+`apps/webapp/src/app/design-system-utilities.test.ts` scans the production source and fails on:
+
+- a Tailwind palette utility such as `text-red-500` or `bg-zinc-900`
+- a `*-chatroom-*` utility with no `--color-*` entry in `@theme inline`
+- a literal `text-[10px] font-bold uppercase tracking-wider` copy outside `chatroomLabelClassName`
+- `text-[8px]`
+- a shadcn neutral color utility such as `bg-muted` or `text-muted-foreground`
+- a radius utility other than `rounded-none`
+- an `animate-spin` utility without `motion-reduce:animate-none`
+
+The scan skips four accepted exceptions: `src/app/page.tsx`, `/test`, `/dev` and `/developer`.
+`apps/webapp/src/app/globals.tokens.test.ts` holds the token contracts for `globals.css` and the markdown export map.
 
 ### Tailwind Classes
 
@@ -423,7 +471,7 @@ Rules: `rounded-none`, `border-2` on modals, `bg-chatroom-bg-primary` / `text-ch
 
 /* Labels */
 .label {
-  @apply text-[10px] font-bold uppercase tracking-wider text-muted;
+  @apply text-label font-bold uppercase tracking-wider text-chatroom-text-muted;
 }
 
 /* Metrics */
@@ -433,10 +481,10 @@ Rules: `rounded-none`, `border-2` on modals, `bg-chatroom-bg-primary` / `text-ch
 
 /* Status Text */
 .status-success {
-  @apply text-emerald-400 text-[10px] font-bold font-mono;
+  @apply text-chatroom-status-success text-label font-bold font-mono;
 }
 .status-warning {
-  @apply text-amber-400 text-[10px] font-bold font-mono;
+  @apply text-chatroom-status-warning text-label font-bold font-mono;
 }
 ```
 
@@ -447,13 +495,13 @@ Rules: `rounded-none`, `border-2` on modals, `bg-chatroom-bg-primary` / `text-ch
 ```jsx
 <div className="bg-surface p-3 border border-subtle">
   <div className="flex items-center justify-between mb-1.5">
-    <Icon className="w-3.5 h-3.5 text-muted" strokeWidth={2} />
+    <Icon className="w-3.5 h-3.5 text-chatroom-text-muted" strokeWidth={2} />
     <span className="text-[10px] font-mono font-bold text-success">+12.3%</span>
   </div>
-  <div className="text-[10px] text-muted uppercase tracking-wider font-bold mb-0.5">Throughput</div>
+  <div className="text-[10px] text-chatroom-text-muted uppercase tracking-wider font-bold mb-0.5">Throughput</div>
   <div className="flex items-baseline gap-0.5">
     <span className="text-lg font-bold tracking-tight tabular-nums">12.4K</span>
-    <span className="text-[10px] text-muted font-bold">/s</span>
+    <span className="text-[10px] text-chatroom-text-muted font-bold">/s</span>
   </div>
 </div>
 ```
@@ -462,9 +510,9 @@ Rules: `rounded-none`, `border-2` on modals, `bg-chatroom-bg-primary` / `text-ch
 
 ```jsx
 <div className="flex items-center gap-2">
-  <div className="w-1.5 h-1.5 bg-emerald-400"></div>
+  <div className="w-1.5 h-1.5 bg-chatroom-status-success"></div>
   <span className="text-xs font-bold uppercase tracking-wide">Database</span>
-  <span className="text-emerald-400 text-[10px] font-bold font-mono">OPERATIONAL</span>
+  <span className="text-chatroom-status-success text-label font-bold font-mono">OPERATIONAL</span>
 </div>
 ```
 

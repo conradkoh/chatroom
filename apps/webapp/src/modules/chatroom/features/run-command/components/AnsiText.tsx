@@ -47,7 +47,7 @@ function linkifyContent(text: string): ReactNode[] {
         href={url}
         target="_blank"
         rel="noopener noreferrer"
-        className="underline text-blue-400 hover:text-blue-300"
+        className="underline text-chatroom-status-info hover:text-chatroom-status-info/80"
       >
         {url}
       </a>

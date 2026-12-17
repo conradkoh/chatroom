@@ -37,11 +37,15 @@ export function InviteCodeForm({
           aria-invalid={error ? true : undefined}
         />
         {error ? (
-          <p id="invite-code-error" className="text-sm text-destructive text-center" role="alert">
+          <p
+            id="invite-code-error"
+            className="text-sm text-chatroom-status-error text-center"
+            role="alert"
+          >
             {error}
           </p>
         ) : (
-          <p id="invite-code-hint" className="text-xs text-muted-foreground text-center">
+          <p id="invite-code-hint" className="text-xs text-chatroom-text-muted text-center">
             Enter the 8-character invite code you received
           </p>
         )}
@@ -55,7 +59,10 @@ export function InviteCodeForm({
       >
         {pageState === 'validating' ? (
           <>
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+            <Loader2
+              className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
             <span>Validating...</span>
           </>
         ) : (

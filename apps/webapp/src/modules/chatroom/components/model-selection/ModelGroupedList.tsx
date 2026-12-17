@@ -9,6 +9,7 @@ import { isModelEffectivelyHidden } from './modelVisibility';
 import type { ModelGroup } from './types';
 
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface ModelGroupedListBaseProps {
   groups: ModelGroup[];
@@ -67,7 +68,7 @@ export function ModelGroupedList(props: ModelGroupedListProps) {
       <>
         {filtered.map((group) => (
           <div key={group.providerKey}>
-            <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+            <p className={`px-3 py-1.5 ${chatroomLabelClassName} text-chatroom-text-muted`}>
               {group.providerLabel}
             </p>
             {group.options.map((option) => {

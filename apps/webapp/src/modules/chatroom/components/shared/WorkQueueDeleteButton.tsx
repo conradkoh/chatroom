@@ -29,7 +29,7 @@ export function WorkQueueDeleteButton({ onDelete, title = 'Delete' }: WorkQueueD
       onClick={handleDelete}
       disabled={isDeleting}
       aria-busy={isDeleting || undefined}
-      className="p-1.5 rounded hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 disabled:opacity-50"
+      className="p-1.5 rounded-none hover:bg-chatroom-status-error/10 text-chatroom-status-error disabled:opacity-50"
       title={title}
     >
       <Trash2 size={14} />

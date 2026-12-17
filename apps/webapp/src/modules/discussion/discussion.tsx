@@ -224,8 +224,8 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center">
-          <Loader2 className="h-8 w-8 animate-spin text-primary/60 mx-auto" />
-          <p className="mt-2 text-sm text-muted-foreground">Loading discussion...</p>
+          <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none text-chatroom-accent/60 mx-auto" />
+          <p className="mt-2 text-sm text-chatroom-text-muted">Loading discussion...</p>
         </div>
       </div>
     );
@@ -241,7 +241,7 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
       <div className="space-y-2 h-full">
         {messages && messages.length > 0 ? (
           messages.map((msg) => (
-            <div key={msg._id} className="bg-primary/5 rounded-md p-2 text-sm">
+            <div key={msg._id} className="bg-chatroom-accent/5 rounded-none p-2 text-sm">
               <div className="flex justify-between items-start">
                 <p className="font-medium text-xs">{msg.name}</p>
                 {isActive && (
@@ -270,7 +270,7 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
           ))
         ) : (
           <div className="flex items-center justify-center h-full">
-            <p className="text-sm text-muted-foreground italic">
+            <p className="text-sm text-chatroom-text-muted italic">
               No messages yet. Be the first to contribute!
             </p>
           </div>
@@ -295,7 +295,7 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
       <div className="space-y-4">
         {/* Simplified heading */}
         <div className="flex items-center justify-center">
-          <div className="bg-muted px-3 py-1 rounded-full flex items-center">
+          <div className="bg-chatroom-bg-tertiary px-3 py-1 rounded-none flex items-center">
             <span className="text-sm font-medium">Summary</span>
           </div>
         </div>
@@ -305,9 +305,9 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
             {discussionConclusions.map((item, index) => (
               <div
                 key={`conclusion-${item.text.substring(0, 15)}-${index}`}
-                className="flex items-center border rounded-md py-2 px-3 bg-background/50"
+                className="flex items-center border rounded-none py-2 px-3 bg-chatroom-bg-primary/50"
               >
-                <div className="mr-2 bg-primary/10 text-primary rounded-full h-5 w-5 flex items-center justify-center flex-shrink-0">
+                <div className="mr-2 bg-chatroom-accent/10 text-chatroom-accent rounded-none h-5 w-5 flex items-center justify-center flex-shrink-0">
                   <span className="text-xs font-medium">{index + 1}</span>
                 </div>
                 <span className="text-sm flex-1">{item.text}</span>
@@ -321,7 +321,7 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
           </div>
         ) : (
           <div className="flex items-center justify-center">
-            <p className="text-sm text-muted-foreground italic text-center">
+            <p className="text-sm text-chatroom-text-muted italic text-center">
               No conclusions were added.
             </p>
           </div>
@@ -340,7 +340,7 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
           renderLoadingState()
         ) : (
           <div className="flex items-center justify-center h-full">
-            <p className="text-sm text-muted-foreground italic">
+            <p className="text-sm text-chatroom-text-muted italic">
               Discussion has been concluded, but no summary is available.
             </p>
           </div>
@@ -355,7 +355,9 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
 
   return (
     <>
-      <div className={`bg-card/60 backdrop-blur-sm border rounded-md overflow-hidden ${className}`}>
+      <div
+        className={`bg-chatroom-bg-surface/60 backdrop-blur-sm border rounded-none overflow-hidden ${className}`}
+      >
         <div className="p-3 flex flex-row items-center justify-between border-b">
           <div className="flex items-center gap-2">
             <h3 className="text-base font-medium">
@@ -384,12 +386,12 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
             {showMenu && (
               <div
                 ref={menuRef}
-                className="absolute right-0 top-full mt-1 w-48 z-50 bg-popover rounded-md shadow-md border p-1 text-popover-foreground"
+                className="absolute right-0 top-full mt-1 w-48 z-50 bg-chatroom-bg-popover rounded-none shadow-md border p-1 text-chatroom-text-primary"
               >
                 {isActive && (
                   <button
                     type="button"
-                    className="flex w-full items-center px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground rounded-sm"
+                    className="flex w-full items-center px-2 py-1.5 text-sm hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary rounded-none"
                     onClick={() => {
                       toggleDialog(setShowFormDialog, true);
                       setShowMenu(false);
@@ -403,7 +405,7 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
                 {isActive && (
                   <button
                     type="button"
-                    className="flex w-full items-center px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground rounded-sm"
+                    className="flex w-full items-center px-2 py-1.5 text-sm hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary rounded-none"
                     onClick={() => {
                       toggleDialog(setShowConclusionDialog, true);
                       setShowMenu(false);
@@ -417,7 +419,7 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
                 {isConcluded && (
                   <button
                     type="button"
-                    className="flex w-full items-center px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground rounded-sm"
+                    className="flex w-full items-center px-2 py-1.5 text-sm hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary rounded-none"
                     onClick={() => {
                       toggleDialog(setShowEditConclusionDialog, true);
                       setShowMenu(false);
@@ -431,7 +433,7 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
                 {isConcluded && (
                   <button
                     type="button"
-                    className="flex w-full items-center px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground rounded-sm"
+                    className="flex w-full items-center px-2 py-1.5 text-sm hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary rounded-none"
                     onClick={handleReopenDiscussion}
                   >
                     <RefreshCw className="h-4 w-4 mr-2" />
@@ -552,7 +554,7 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
             </DialogDescription>
           </DialogHeader>
           {scoped('delete') && (
-            <p role="alert" className="mt-2 text-sm text-destructive">
+            <p role="alert" className="mt-2 text-sm text-chatroom-status-error">
               {scoped('delete')}
             </p>
           )}

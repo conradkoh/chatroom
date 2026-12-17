@@ -90,7 +90,7 @@ export function RecoveryCodeSection() {
   return (
     <div className="mt-6 border-t pt-6">
       <h2 className="text-xl font-semibold mb-2">Account Recovery</h2>
-      <p className="text-sm text-muted-foreground mb-4">
+      <p className="text-sm text-chatroom-text-muted mb-4">
         Keep this recovery code in a safe place. It's the only way to regain access to your
         anonymous account if you lose access.
       </p>
@@ -137,8 +137,10 @@ export function RecoveryCodeSection() {
                 <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
                 <AlertDialogDescription>
                   Regenerating your recovery code will{' '}
-                  <span className="font-bold text-destructive">invalidate your old code</span>. This
-                  action cannot be undone. Your old recovery code will no longer work!
+                  <span className="font-bold text-chatroom-status-error">
+                    invalidate your old code
+                  </span>
+                  . This action cannot be undone. Your old recovery code will no longer work!
                   <br />
                   <br />
                   Make sure to save your new code in a secure location after regenerating.
@@ -148,7 +150,7 @@ export function RecoveryCodeSection() {
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
                 <AlertDialogAction
                   onClick={handleRegenerateCode}
-                  className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+                  className="bg-chatroom-status-error hover:bg-chatroom-status-error/90 text-chatroom-bg-primary"
                 >
                   Regenerate
                 </AlertDialogAction>

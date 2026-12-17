@@ -189,7 +189,7 @@ describe('WorkQueueRow', () => {
 
     const root = rowElement();
     expect(root.className).toBe(
-      'flex items-center gap-2 px-3 py-2 hover:bg-accent/50 transition-colors cursor-pointer text-left w-full relative'
+      'flex items-center gap-2 px-3 py-2 hover:bg-chatroom-bg-hover/50 transition-colors cursor-pointer text-left w-full relative'
     );
     expect(root.children).toHaveLength(2);
     expect(root.children[0]?.className).toBe('flex-1 min-w-0');

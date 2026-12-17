@@ -25,32 +25,32 @@ interface CommitStatusIndicatorProps {
 function getStatusIcon(state: string) {
   switch (state) {
     case 'success':
-      return <Check size={13} className="text-green-500 dark:text-green-400" />;
+      return <Check size={13} className="text-chatroom-status-success" />;
     case 'failure':
-      return <XCircle size={13} className="text-red-500 dark:text-red-400" />;
+      return <XCircle size={13} className="text-chatroom-status-error" />;
     case 'pending':
     case 'in_progress':
-      return <Clock size={13} className="text-yellow-500 dark:text-yellow-400" />;
+      return <Clock size={13} className="text-chatroom-status-warning" />;
     default:
-      return <MinusCircle size={13} className="text-gray-400 dark:text-gray-500" />;
+      return <MinusCircle size={13} className="text-chatroom-text-muted" />;
   }
 }
 
 function getConclusionIcon(conclusion: string | null, status: string) {
   if (status !== 'completed') {
-    return <Clock size={11} className="text-yellow-500 dark:text-yellow-400 shrink-0" />;
+    return <Clock size={11} className="text-chatroom-status-warning shrink-0" />;
   }
   switch (conclusion) {
     case 'success':
-      return <Check size={11} className="text-green-500 dark:text-green-400 shrink-0" />;
+      return <Check size={11} className="text-chatroom-status-success shrink-0" />;
     case 'failure':
     case 'timed_out':
-      return <XCircle size={11} className="text-red-500 dark:text-red-400 shrink-0" />;
+      return <XCircle size={11} className="text-chatroom-status-error shrink-0" />;
     case 'skipped':
     case 'cancelled':
-      return <MinusCircle size={11} className="text-gray-400 dark:text-gray-500 shrink-0" />;
+      return <MinusCircle size={11} className="text-chatroom-text-muted shrink-0" />;
     default:
-      return <MinusCircle size={11} className="text-gray-400 dark:text-gray-500 shrink-0" />;
+      return <MinusCircle size={11} className="text-chatroom-text-muted shrink-0" />;
   }
 }
 

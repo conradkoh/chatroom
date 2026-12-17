@@ -99,9 +99,12 @@ function VerifyingStatus() {
     <div
       id="code-status"
       role="status"
-      className="flex items-center gap-2 text-sm text-muted-foreground"
+      className="flex items-center gap-2 text-sm text-chatroom-text-muted"
     >
-      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
+      <Loader2
+        className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none text-chatroom-accent"
+        aria-hidden="true"
+      />
       <span>Signing you in...</span>
     </div>
   );
@@ -266,11 +269,15 @@ export function LoginWithCode({ linkIntent = null }: LoginWithCodeProps) {
             />
             <div className="min-h-4">
               {fieldError ? (
-                <p id="code-error" className="text-sm text-destructive text-center" role="alert">
+                <p
+                  id="code-error"
+                  className="text-sm text-chatroom-status-error text-center"
+                  role="alert"
+                >
                   {fieldError}
                 </p>
               ) : showHint ? (
-                <p id="code-hint" className="text-xs text-muted-foreground text-center">
+                <p id="code-hint" className="text-xs text-chatroom-text-muted text-center">
                   Enter the 8-character code from your other device
                 </p>
               ) : null}
@@ -286,7 +293,7 @@ export function LoginWithCode({ linkIntent = null }: LoginWithCodeProps) {
             Continue
           </Button>
 
-          <div className="pt-2 space-y-1 text-xs text-muted-foreground text-center">
+          <div className="pt-2 space-y-1 text-xs text-chatroom-text-muted text-center">
             <p>Generate a code from your Profile settings on your logged-in device.</p>
             <p>Codes are case-insensitive and valid for 1 minute.</p>
           </div>

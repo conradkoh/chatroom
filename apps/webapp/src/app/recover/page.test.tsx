@@ -64,7 +64,7 @@ describe('RecoverAccountPage feedback', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(INVALID_CODE_MESSAGE);
-    expect(alert).toHaveClass('text-destructive');
+    expect(alert).toHaveClass('text-chatroom-status-error');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 

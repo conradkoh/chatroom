@@ -112,6 +112,11 @@
       "file": "**/shared/overlayPortalContainer.tsx",
       "exports": ["OverlayPortalContainerProvider"],
     },
+    // Consumed by apps/webapp/src/components/ui/button.tsx, which fallow ignores.
+    {
+      "file": "**/shared/industrialDialogStyles.ts",
+      "exports": ["chatroomFocusOutlineClassName"],
+    },
     {
       "file": "**/lib/teamRoleKey.ts",
       "exports": ["buildTeamRoleKey"],

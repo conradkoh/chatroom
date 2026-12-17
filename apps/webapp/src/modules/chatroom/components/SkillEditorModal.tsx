@@ -14,6 +14,7 @@ import { InlineFeedback } from '@/components/inline-feedback';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useFeedback } from '@/hooks/useFeedback';
+import { chatroomFocusOutlineClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -87,17 +88,19 @@ export const SkillEditorModal = memo(function SkillEditorModal({
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleCancel()}>
       <DialogContent className="max-h-[80vh]">
         <DialogHeader>
-          <DialogTitle className="text-foreground">Customize Skill: {skillName}</DialogTitle>
+          <DialogTitle className="text-chatroom-text-primary">
+            Customize Skill: {skillName}
+          </DialogTitle>
         </DialogHeader>
 
         {/* Mode Toggle */}
-        <div className="flex items-center gap-1 rounded-md border border-border bg-card p-0.5">
+        <div className="flex items-center gap-1 rounded-none border border-chatroom-border bg-chatroom-bg-surface p-0.5">
           <button
             onClick={() => setMode('edit')}
-            className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`flex items-center gap-1.5 rounded-none px-3 py-1.5 text-xs font-medium transition-colors ${
               mode === 'edit'
-                ? 'bg-accent text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
+                ? 'bg-chatroom-bg-hover text-chatroom-text-primary'
+                : 'text-chatroom-text-muted hover:text-chatroom-text-primary'
             }`}
           >
             <Pencil className="h-3 w-3" />
@@ -105,10 +108,10 @@ export const SkillEditorModal = memo(function SkillEditorModal({
           </button>
           <button
             onClick={() => setMode('readonly')}
-            className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`flex items-center gap-1.5 rounded-none px-3 py-1.5 text-xs font-medium transition-colors ${
               mode === 'readonly'
-                ? 'bg-accent text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
+                ? 'bg-chatroom-bg-hover text-chatroom-text-primary'
+                : 'text-chatroom-text-muted hover:text-chatroom-text-primary'
             }`}
           >
             <Eye className="h-3 w-3" />
@@ -122,14 +125,14 @@ export const SkillEditorModal = memo(function SkillEditorModal({
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              className="h-[50vh] w-full resize-none rounded-md border border-border bg-card p-3 font-mono text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              className={`h-[50vh] w-full resize-none rounded-none border border-chatroom-border bg-chatroom-bg-surface p-3 font-mono text-sm text-chatroom-text-primary placeholder:text-chatroom-text-muted ${chatroomFocusOutlineClassName}`}
               placeholder="Enter your skill customization content here..."
               spellCheck={false}
             />
           ) : (
-            <div className="h-[50vh] overflow-auto rounded-md border border-border bg-card p-3">
-              <div className="whitespace-pre-wrap break-words text-sm text-foreground">
-                {content || <span className="text-muted-foreground italic">No content</span>}
+            <div className="h-[50vh] overflow-auto rounded-none border border-chatroom-border bg-chatroom-bg-surface p-3">
+              <div className="whitespace-pre-wrap break-words text-sm text-chatroom-text-primary">
+                {content || <span className="text-chatroom-text-muted italic">No content</span>}
               </div>
             </div>
           )}
@@ -145,7 +148,7 @@ export const SkillEditorModal = memo(function SkillEditorModal({
           <Button size="sm" onClick={handleSave} disabled={isSaving || content.trim().length === 0}>
             {isSaving ? (
               <>
-                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                <Loader2 className="mr-1 h-3 w-3 animate-spin motion-reduce:animate-none" />
                 Saving…
               </>
             ) : (

@@ -8,17 +8,17 @@ export default function Loading() {
           <Skeleton className="h-7 w-40 mx-auto" />
           <Skeleton className="h-4 w-56 mx-auto" />
         </div>
-        <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
-          <div className="divide-y divide-border">
+        <div className="bg-chatroom-bg-surface border-2 border-chatroom-border rounded-none overflow-hidden">
+          <div className="divide-y divide-chatroom-border">
             <div className="flex items-center gap-4 h-16 px-6">
-              <Skeleton className="h-8 w-8 rounded-full" />
+              <Skeleton className="h-8 w-8" />
               <div className="space-y-1">
                 <Skeleton className="h-4 w-32" />
                 <Skeleton className="h-3 w-48" />
               </div>
             </div>
             <div className="flex items-center gap-4 h-16 px-6">
-              <Skeleton className="h-8 w-8 rounded-full" />
+              <Skeleton className="h-8 w-8" />
               <div className="space-y-1">
                 <Skeleton className="h-4 w-32" />
                 <Skeleton className="h-3 w-48" />

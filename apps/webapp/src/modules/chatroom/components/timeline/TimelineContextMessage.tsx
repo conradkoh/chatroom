@@ -15,6 +15,7 @@ import {
   FixedModalHeader,
   FixedModalTitle,
 } from '@/components/ui/fixed-modal';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface TimelineContextMessageProps {
   message: Message;
@@ -44,7 +45,7 @@ export const TimelineContextMessage = memo(function TimelineContextMessage({
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="w-full flex flex-col items-start gap-1.5 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-chatroom-status-info bg-chatroom-status-info/10 border border-chatroom-status-info/30 overflow-hidden cursor-pointer hover:bg-chatroom-status-info/15 transition-colors text-left"
+          className={`w-full flex flex-col items-start gap-1.5 px-3 py-2 ${chatroomLabelClassName} text-chatroom-status-info bg-chatroom-status-info/10 border border-chatroom-status-info/30 overflow-hidden cursor-pointer hover:bg-chatroom-status-info/15 transition-colors text-left`}
         >
           <span className="flex items-center gap-2 shrink-0">
             <Sparkles size={10} className="shrink-0" />

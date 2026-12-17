@@ -52,6 +52,7 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 type IntegrationListItem = FunctionReturnType<typeof api.integrations.list>[number];
 
@@ -129,10 +130,7 @@ export const IntegrationsTab = memo(function IntegrationsTab({ chatroomId }: Int
 
       {/* Loading */}
       {integrations === undefined && (
-        <Skeleton
-          data-testid="integrations-loading"
-          className="h-[104px] w-full rounded-none sm:h-[72px]"
-        />
+        <Skeleton data-testid="integrations-loading" className="h-[104px] w-full sm:h-[72px]" />
       )}
 
       {/* Integration List */}
@@ -324,7 +322,7 @@ const IntegrationCard = memo(function IntegrationCard({
               </span>
               <span
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider',
+                  `inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 ${chatroomLabelClassName}`,
                   integration.enabled
                     ? 'bg-chatroom-status-success/10 text-chatroom-status-success'
                     : 'bg-chatroom-bg-tertiary text-chatroom-text-muted'
@@ -510,7 +508,7 @@ const IntegrationCard = memo(function IntegrationCard({
               className="w-full gap-1.5 text-xs sm:w-auto"
             >
               {isSending ? (
-                <Loader2 size={12} className="animate-spin" />
+                <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
               ) : testSuccess ? (
                 <Check size={12} className="text-chatroom-status-success" />
               ) : (
@@ -573,7 +571,10 @@ const IntegrationCard = memo(function IntegrationCard({
               disabled={isDeleting}
               className="gap-1.5 font-bold uppercase tracking-wider"
             >
-              {isDeleting ? <Loader2 size={12} className="animate-spin" /> : null}Delete
+              {isDeleting ? (
+                <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
+              ) : null}
+              Delete
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -735,7 +736,7 @@ const TelegramSetupWizard = memo(function TelegramSetupWizard({
               >
                 {isValidating ? (
                   <>
-                    <Loader2 size={12} className="animate-spin" />
+                    <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
                     Validating...
                   </>
                 ) : (
@@ -910,7 +911,7 @@ const TelegramSetupWizard = memo(function TelegramSetupWizard({
               >
                 {isConnecting ? (
                   <>
-                    <Loader2 size={12} className="animate-spin" />
+                    <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
                     Connecting...
                   </>
                 ) : (

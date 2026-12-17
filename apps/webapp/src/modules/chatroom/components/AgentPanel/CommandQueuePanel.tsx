@@ -174,11 +174,11 @@ function QueuedCommandMetadata({ command }: { command: QueueCommand }) {
   return (
     <>
       {detail && (
-        <p className="mt-1 truncate text-[10px] text-muted-foreground" title={detail}>
+        <p className="mt-1 truncate text-[10px] text-chatroom-text-muted" title={detail}>
           {detail}
         </p>
       )}
-      <p className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground/70">
+      <p className="mt-1 flex items-center gap-1 text-[10px] text-chatroom-text-muted/70">
         <Clock3 size={10} aria-hidden="true" />
         {formatQueuedAt(command.createdAt)}
       </p>
@@ -198,25 +198,25 @@ function QueuedCommandRow({ command, isDeleting, isFlushing, onDelete }: QueuedC
         className={cn(
           'mt-1.5 size-1.5 shrink-0',
           command.status === 'processing'
-            ? 'bg-blue-500'
+            ? 'bg-chatroom-status-info'
             : isExpired
-              ? 'bg-amber-500'
+              ? 'bg-chatroom-status-warning'
               : 'bg-chatroom-accent'
         )}
         aria-hidden="true"
       />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <p className="text-xs font-semibold text-foreground">
+          <p className="text-xs font-semibold text-chatroom-text-primary">
             {getCommandTitle(command.command)}
           </p>
           <span
             className={cn(
               'text-[9px] font-bold uppercase tracking-wide',
               command.status === 'processing'
-                ? 'text-blue-500'
+                ? 'text-chatroom-status-info'
                 : isExpired
-                  ? 'text-amber-600 dark:text-amber-400'
+                  ? 'text-chatroom-status-warning'
                   : 'text-chatroom-accent'
             )}
           >
@@ -229,14 +229,18 @@ function QueuedCommandRow({ command, isDeleting, isFlushing, onDelete }: QueuedC
         type="button"
         onClick={() => onDelete(command._id)}
         disabled={isRetainedStop || isDeleting || isFlushing}
-        className="mt-0.5 flex size-7 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-40"
+        className="mt-0.5 flex size-7 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-status-error/10 hover:text-chatroom-status-error disabled:pointer-events-none disabled:opacity-40"
         title={isRetainedStop ? RETAINED_STOP_TITLE : 'Delete command'}
         aria-label={
           isRetainedStop ? RETAINED_STOP_TITLE : `Delete ${getCommandTitle(command.command)}`
         }
       >
         {isDeleting ? (
-          <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+          <Loader2
+            size={13}
+            className="animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
         ) : (
           <Trash2 size={13} aria-hidden="true" />
         )}
@@ -256,9 +260,9 @@ function QueuedCommandList({ commands, isDeleting, isFlushing, onDelete }: Queue
   if (commands.length === 0) {
     return (
       <div className="flex min-h-40 flex-col items-center justify-center px-6 text-center">
-        <ListTodo size={22} className="mb-3 text-muted-foreground/60" aria-hidden="true" />
-        <p className="text-xs font-medium text-foreground">Queue is clear</p>
-        <p className="mt-1 text-xs text-muted-foreground">
+        <ListTodo size={22} className="mb-3 text-chatroom-text-muted/60" aria-hidden="true" />
+        <p className="text-xs font-medium text-chatroom-text-primary">Queue is clear</p>
+        <p className="mt-1 text-xs text-chatroom-text-muted">
           New agent and daemon commands will appear here.
         </p>
       </div>
@@ -304,7 +308,7 @@ function CommandQueueFooter({
 }) {
   return (
     <DialogFooter className="px-5 py-3 sm:justify-between">
-      <p className="text-[10px] text-muted-foreground">
+      <p className="text-[10px] text-chatroom-text-muted">
         {commandCount === 0
           ? 'Nothing to flush'
           : `${commandCount} command${commandCount === 1 ? '' : 's'} queued`}
@@ -354,7 +358,7 @@ function CommandQueueDialog({
           <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
             <ListTodo size={15} className="text-chatroom-accent" aria-hidden="true" />
             Command queue
-            <span className="text-muted-foreground">({commandCount})</span>
+            <span className="text-chatroom-text-muted">({commandCount})</span>
           </DialogTitle>
           <DialogDescription>
             Unacknowledged commands for the selected machine. Processing commands may already be in
@@ -419,7 +423,7 @@ function FlushCommandDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
-            <AlertTriangle size={17} className="text-destructive" aria-hidden="true" />
+            <AlertTriangle size={17} className="text-chatroom-status-error" aria-hidden="true" />
             Flush command queue?
           </AlertDialogTitle>
           <AlertDialogDescription>
@@ -445,7 +449,13 @@ function FlushCommandDialog({
               'gap-1.5 disabled:cursor-not-allowed disabled:opacity-50'
             )}
           >
-            {isFlushing && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+            {isFlushing && (
+              <Loader2
+                size={14}
+                className="animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            )}
             Flush queue
           </button>
         </AlertDialogFooter>

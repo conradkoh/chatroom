@@ -16,7 +16,7 @@ export function getBacklogStatusBadge(status: BacklogItem['status']): {
     case 'pending_user_review':
       return {
         label: 'Pending Review',
-        classes: 'bg-violet-500/15 text-violet-500 dark:bg-violet-400/15 dark:text-violet-400',
+        classes: 'bg-chatroom-status-purple/15 text-chatroom-status-purple',
       };
     case 'closed':
       return {
@@ -41,9 +41,9 @@ export function getScoringBadge(
   level: 'low' | 'medium' | 'high'
 ): { label: string; classes: string } {
   const colors = {
-    low: 'bg-green-500/15 text-green-600 dark:text-green-400',
-    medium: 'bg-yellow-500/15 text-yellow-600 dark:text-yellow-400',
-    high: 'bg-red-500/15 text-red-600 dark:text-red-400',
+    low: 'bg-chatroom-status-success/15 text-chatroom-status-success',
+    medium: 'bg-chatroom-status-warning/15 text-chatroom-status-warning',
+    high: 'bg-chatroom-status-error/15 text-chatroom-status-error',
   };
   const labels = {
     complexity: { low: 'C:L', medium: 'C:M', high: 'C:H' },

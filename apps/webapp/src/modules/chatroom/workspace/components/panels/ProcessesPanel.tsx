@@ -45,6 +45,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
 import { useFeedback } from '@/hooks/useFeedback';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 import { isValidTwoPaneLayout } from '@/modules/chatroom/hooks/twoPaneLayout';
 import { usePersistedState } from '@/modules/chatroom/hooks/usePersistedState';
 
@@ -204,7 +205,7 @@ export function ProcessesPanel({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search commands..."
-          className="w-full px-3 py-1.5 text-xs bg-chatroom-bg-primary text-chatroom-text-primary border border-chatroom-border rounded-none placeholder:text-chatroom-text-muted focus:outline-none focus:border-blue-500"
+          className="w-full px-3 py-1.5 text-xs bg-chatroom-bg-primary text-chatroom-text-primary border border-chatroom-border rounded-none placeholder:text-chatroom-text-muted focus:outline-none focus:border-chatroom-status-info"
         />
       </div>
 
@@ -231,7 +232,9 @@ export function ProcessesPanel({
         {searchQuery ? (
           /* Search results: flat list of matching commands */
           <div>
-            <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted/70 border-b border-chatroom-border/30">
+            <div
+              className={`px-3 py-1.5 ${chatroomLabelClassName} text-chatroom-text-muted/70 border-b border-chatroom-border/30`}
+            >
               Search Results ({workspaceGroups.reduce((sum, ws) => sum + ws.allCommands.length, 0)})
             </div>
             {workspaceGroups.flatMap((ws, wsIdx) => {
@@ -254,13 +257,13 @@ export function ProcessesPanel({
                       isFocused ? 'bg-chatroom-bg-hover' : 'hover:bg-chatroom-bg-hover/50'
                     }`}
                   >
-                    <span className="text-yellow-500 flex-shrink-0 mt-0.5">
+                    <span className="text-chatroom-status-warning flex-shrink-0 mt-0.5">
                       {isFav ? '★' : '☆'}
                     </span>
                     <div className="flex-1 min-w-0">
                       <div
                         className={`text-xs font-bold uppercase tracking-wider truncate ${
-                          isFocused ? 'text-blue-400' : 'text-chatroom-text-primary'
+                          isFocused ? 'text-chatroom-status-info' : 'text-chatroom-text-primary'
                         }`}
                       >
                         {getCompactDisplayName(cmd.name, cmd.script)}
@@ -401,7 +404,7 @@ export function ProcessesPanel({
             <Button
               variant="destructive"
               size="sm"
-              className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider"
+              className={`px-2 py-1 ${chatroomLabelClassName}`}
               disabled={pendingOrRunningCount === 0}
               onClick={() => setClearStuckOpen(true)}
             >
@@ -457,7 +460,7 @@ export function ProcessesPanel({
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleClearStuck}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="bg-chatroom-status-error text-chatroom-bg-primary hover:bg-chatroom-status-error/90"
             >
               Clear stuck
             </AlertDialogAction>

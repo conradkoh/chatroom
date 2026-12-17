@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface StorageQuotaFormProps {
   /** Configured quota of this scope, in bytes. */
@@ -240,10 +241,7 @@ function QuotaEditorRow({
 }: QuotaEditorRowProps) {
   return (
     <>
-      <Label
-        htmlFor={id}
-        className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted"
-      >
+      <Label htmlFor={id} className={`${chatroomLabelClassName} text-chatroom-text-muted`}>
         Storage limit (MB)
       </Label>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

@@ -9,7 +9,7 @@ function ChatroomSidebarSkeletonRow() {
       aria-hidden="true"
     >
       <div className="w-1.5 h-1.5 flex-shrink-0 bg-chatroom-bg-tertiary animate-pulse" />
-      <div className="h-3 flex-1 max-w-[75%] rounded-sm bg-chatroom-bg-tertiary animate-pulse" />
+      <div className="h-3 flex-1 max-w-[75%] rounded-none bg-chatroom-bg-tertiary animate-pulse" />
     </div>
   );
 }
@@ -36,7 +36,7 @@ export function ChatroomSidebarSkeleton() {
           aria-hidden="true"
         >
           <div className="w-1.5 h-1.5 flex-shrink-0 bg-chatroom-bg-hover animate-pulse" />
-          <div className="h-2.5 w-12 rounded-sm bg-chatroom-bg-hover animate-pulse" />
+          <div className="h-2.5 w-12 rounded-none bg-chatroom-bg-hover animate-pulse" />
         </div>
 
         {Array.from({ length: SKELETON_ROW_COUNT }).map((_, i) => (

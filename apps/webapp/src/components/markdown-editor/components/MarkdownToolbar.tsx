@@ -21,8 +21,8 @@ import { getNormalizedEditorMarkdown } from '../utils/getNormalizedEditorMarkdow
 import { cn } from '@/lib/utils';
 
 const toolbarButtonClass =
-  'flex items-center justify-center w-7 h-7 cursor-pointer text-muted-foreground hover:text-foreground hover:bg-muted transition-colors outline-none focus:outline-none focus-visible:outline-none';
-const activeButtonClass = 'bg-muted text-foreground';
+  'flex items-center justify-center w-7 h-7 cursor-pointer text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-tertiary transition-colors outline-none focus:outline-none focus-visible:outline-none';
+const activeButtonClass = 'bg-chatroom-bg-tertiary text-chatroom-text-primary';
 export function MarkdownToolbar({
   editor,
   normalizeContent,
@@ -60,7 +60,7 @@ export function MarkdownToolbar({
     </button>
   );
   return (
-    <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 border-b border-border bg-muted">
+    <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 border-b border-chatroom-border bg-chatroom-bg-tertiary">
       {button(
         'Bold',
         <Bold size={14} />,
@@ -73,7 +73,7 @@ export function MarkdownToolbar({
         () => editor.chain().focus().toggleItalic().run(),
         editor.isActive('italic')
       )}
-      <div className="w-px h-5 mx-1 bg-border" />
+      <div className="w-px h-5 mx-1 bg-chatroom-border" />
       {button(
         'Heading 1',
         <Heading1 size={14} />,
@@ -92,7 +92,7 @@ export function MarkdownToolbar({
         () => editor.chain().focus().toggleHeading({ level: 3 }).run(),
         editor.isActive('heading', { level: 3 })
       )}
-      <div className="w-px h-5 mx-1 bg-border" />
+      <div className="w-px h-5 mx-1 bg-chatroom-border" />
       {button(
         'Bullet list',
         <List size={14} />,
@@ -105,7 +105,7 @@ export function MarkdownToolbar({
         () => editor.chain().focus().toggleOrderedList().run(),
         editor.isActive('orderedList')
       )}
-      <div className="w-px h-5 mx-1 bg-border" />
+      <div className="w-px h-5 mx-1 bg-chatroom-border" />
       {button(
         'Inline code',
         <Code size={14} />,
@@ -113,7 +113,7 @@ export function MarkdownToolbar({
         editor.isActive('code')
       )}
       {button('Link', <Link size={14} />, addLink, editor.isActive('link'))}
-      <div className="w-px h-5 mx-1 bg-border" />
+      <div className="w-px h-5 mx-1 bg-chatroom-border" />
       {button('Copy markdown', copied ? <Check size={14} /> : <Copy size={14} />, copyMarkdown)}
     </div>
   );

@@ -83,8 +83,8 @@ function DiffLineContent({ line, highlightedHtml }: { line: DiffLine; highlighte
             className={
               seg.type === 'changed'
                 ? line.type === 'addition'
-                  ? 'bg-green-200 dark:bg-green-800/40'
-                  : 'bg-red-200 dark:bg-red-800/40'
+                  ? 'bg-chatroom-status-success/20'
+                  : 'bg-chatroom-status-error/20'
                 : ''
             }
           >
@@ -124,7 +124,7 @@ const DiffAdditionRow = memo(function DiffAdditionRow({
   highlightedHtml?: string;
 }) {
   return (
-    <div className="flex bg-green-50 dark:bg-green-950/20">
+    <div className="flex bg-chatroom-status-success/10">
       <DiffLineNumber />
       <DiffLineNumber value={line.newLineNum} />
       <DiffLineContent line={line} highlightedHtml={highlightedHtml} />
@@ -140,7 +140,7 @@ const DiffDeletionRow = memo(function DiffDeletionRow({
   highlightedHtml?: string;
 }) {
   return (
-    <div className="flex bg-red-50 dark:bg-red-950/20">
+    <div className="flex bg-chatroom-status-error/10">
       <DiffLineNumber value={line.oldLineNum} />
       <DiffLineNumber />
       <DiffLineContent line={line} highlightedHtml={highlightedHtml} />
@@ -189,14 +189,14 @@ const FileDiffBlock = memo(function FileDiffBlock({ section }: { section: FileDi
   return (
     <div className="border border-chatroom-border rounded-none overflow-hidden">
       {/* File header */}
-      <div className="bg-chatroom-bg-tertiary px-3 py-1.5 font-mono text-[11px] text-foreground font-medium border-b border-chatroom-border flex items-center gap-1.5">
+      <div className="bg-chatroom-bg-tertiary px-3 py-1.5 font-mono text-[11px] text-chatroom-text-primary font-medium border-b border-chatroom-border flex items-center gap-1.5">
         {(() => {
           const { Icon, color } = getFileIcon(section.filePath ?? '');
           return (
             <Icon
               size={12}
               aria-hidden
-              className={cn('shrink-0', !color && 'text-muted-foreground')}
+              className={cn('shrink-0', !color && 'text-chatroom-text-muted')}
               style={color ? { color } : undefined}
             />
           );
@@ -220,9 +220,9 @@ const FileDiffBlock = memo(function FileDiffBlock({ section }: { section: FileDi
 // ─── File List Sidebar ────────────────────────────────────────────────────────
 
 const STATUS_CONFIG: Record<FileDiffSection['status'], { letter: string; className: string }> = {
-  created: { letter: 'A', className: 'text-green-600 dark:text-green-400' },
-  deleted: { letter: 'D', className: 'text-red-600 dark:text-red-400' },
-  modified: { letter: 'M', className: 'text-yellow-600 dark:text-yellow-400' },
+  created: { letter: 'A', className: 'text-chatroom-status-success' },
+  deleted: { letter: 'D', className: 'text-chatroom-status-error' },
+  modified: { letter: 'M', className: 'text-chatroom-status-warning' },
 };
 
 interface FileListSidebarProps {
@@ -491,7 +491,7 @@ export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer({
                   setDiscardFileConfirmOpen(false);
                 }
               }}
-              className="bg-red-600 hover:bg-red-700"
+              className="bg-chatroom-status-error hover:bg-chatroom-status-error/90"
             >
               Discard
             </AlertDialogAction>
@@ -513,7 +513,10 @@ export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer({
           </AlertDialogHeader>
           <AlertDialogFooter className="border-t border-chatroom-border pt-4">
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDiscardAll} className="bg-red-600 hover:bg-red-700">
+            <AlertDialogAction
+              onClick={handleDiscardAll}
+              className="bg-chatroom-status-error hover:bg-chatroom-status-error/90"
+            >
               Discard All
             </AlertDialogAction>
           </AlertDialogFooter>

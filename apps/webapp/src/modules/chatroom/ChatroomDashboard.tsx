@@ -54,7 +54,7 @@ import { isBinaryFile } from './components/FileSelector/binaryDetection';
 import type { FileEntry } from './components/FileSelector/useFileSelector';
 import { MessageInput } from './components/MessageInput';
 import { NotificationSoundToggleButton } from './components/NotificationSoundToggleButton';
-import { PanelLoadingSpinner } from './components/PanelLoadingSpinner';
+import { PanelLoader } from './components/PanelLoader';
 import { PromptModal } from './components/PromptModal';
 import { SavedCommandModal } from './components/SavedCommandModal';
 import { Z_LAYOUT_CHROME, Z_PANEL } from './components/shared/overlayLayers';
@@ -185,7 +185,7 @@ const PullRequestsPanel = dynamic(
     import('./workspace/components/panels/PullRequestsPanel').then((m) => ({
       default: m.PullRequestsPanel,
     })),
-  { loading: () => <PanelLoadingSpinner /> }
+  { loading: () => <PanelLoader /> }
 );
 
 const ProcessesPanel = dynamic(
@@ -193,7 +193,7 @@ const ProcessesPanel = dynamic(
     import('./workspace/components/panels/ProcessesPanel').then((m) => ({
       default: m.ProcessesPanel,
     })),
-  { loading: () => <PanelLoadingSpinner /> }
+  { loading: () => <PanelLoader /> }
 );
 
 // Constant to indicate "all machines" when stopping agents across all connected machines
@@ -1978,7 +1978,7 @@ function ChatroomDashboardContent({
                         <WorkspaceHeaderRow className="justify-between gap-2 px-2">
                           <div className="flex items-center gap-2">
                             <button
-                              className="w-6 h-6 hidden md:flex items-center justify-center text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors cursor-pointer rounded-sm"
+                              className="w-6 h-6 hidden md:flex items-center justify-center text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors cursor-pointer rounded-none"
                               onClick={() => setExplorerSplitViewEnabled(!explorerSplitViewEnabled)}
                               title={
                                 explorerSplitViewEnabled

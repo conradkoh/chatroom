@@ -22,9 +22,9 @@ export function getIndicatorClass(variant: ChatroomAgentActivityVariant): string
     case 'offline':
       return 'bg-chatroom-text-muted';
     case 'error':
-      return 'bg-red-500 dark:bg-red-400';
+      return 'bg-chatroom-status-error';
     case 'transitioning':
-      return 'bg-yellow-500 dark:bg-yellow-400';
+      return 'bg-chatroom-status-warning';
     case 'ready':
       return 'bg-chatroom-status-success';
     case 'working':
@@ -37,9 +37,9 @@ export function getLabelColorClass(variant: ChatroomAgentActivityVariant): strin
     case 'offline':
       return 'text-chatroom-text-muted';
     case 'error':
-      return 'text-red-600 dark:text-red-400';
+      return 'text-chatroom-status-error';
     case 'transitioning':
-      return 'text-yellow-600 dark:text-yellow-400';
+      return 'text-chatroom-status-warning';
     case 'ready':
       return 'text-chatroom-status-success';
     case 'working':

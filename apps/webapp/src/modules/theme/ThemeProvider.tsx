@@ -55,7 +55,7 @@ export const themeScript = `
         case 'light': {
           document.documentElement.classList.remove('dark');
           document.documentElement.style.colorScheme = 'light';
-          document.documentElement.style.backgroundColor = 'rgb(255, 255, 255)';
+          document.documentElement.style.backgroundColor = 'rgb(245, 245, 245)';
           break;
         }
       }

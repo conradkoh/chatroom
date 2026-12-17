@@ -63,30 +63,30 @@ function _renderListVariant(isLoading: boolean, handleClick: () => void, error: 
     <div>
       <button
         type="button"
-        className="flex items-center justify-between w-full h-16 px-6 hover:bg-muted/50 transition-colors cursor-pointer group border-0 bg-transparent text-left disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex items-center justify-between w-full h-16 px-6 hover:bg-chatroom-bg-tertiary/50 transition-colors cursor-pointer group border-0 bg-transparent text-left disabled:cursor-not-allowed disabled:opacity-50"
         onClick={handleClick}
         disabled={isLoading}
         aria-label="Continue anonymously without creating an account"
       >
         <div className="flex items-center gap-4">
           <div className="flex items-center justify-center w-8 h-8">
-            <UserCheck className="h-5 w-5 text-muted-foreground group-hover:text-foreground transition-colors" />
+            <UserCheck className="h-5 w-5 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
           </div>
           <div className="flex flex-col">
             <span className="font-medium text-left">
               {isLoading ? 'Signing in...' : 'Continue Anonymously'}
             </span>
-            <span className="text-sm text-muted-foreground text-left">No account required</span>
+            <span className="text-sm text-chatroom-text-muted text-left">No account required</span>
           </div>
         </div>
         {isLoading ? (
-          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none text-chatroom-text-muted" />
         ) : (
-          <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+          <ChevronRight className="h-4 w-4 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
         )}
       </button>
       {error && (
-        <p role="alert" className="px-6 pb-3 text-sm text-destructive">
+        <p role="alert" className="px-6 pb-3 text-sm text-chatroom-status-error">
           {error}
         </p>
       )}
@@ -120,7 +120,7 @@ function _renderButtonVariant(
         </Tooltip>
       </TooltipProvider>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
+        <p role="alert" className="mt-2 text-sm text-chatroom-status-error">
           {error}
         </p>
       )}

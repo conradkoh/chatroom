@@ -112,7 +112,7 @@ export function TaskItem({ task, isProtected = false, onDelete, onClick }: TaskI
               e.stopPropagation();
               onDelete();
             }}
-            className="p-1.5 rounded hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 transition-colors"
+            className="p-1.5 rounded-none hover:bg-chatroom-status-error/10 text-chatroom-status-error transition-colors"
             title="Delete"
           >
             <Trash2 size={14} />

@@ -20,12 +20,12 @@ export function LoginDisabledCard({
     <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
       <div className="w-full max-w-md space-y-6">
         {children}
-        <div className="bg-card border border-border rounded-lg p-8 shadow-sm">
+        <div className="bg-chatroom-bg-surface border border-chatroom-border rounded-none p-8 shadow-sm">
           <div className="space-y-6 text-center">
             <div className="space-y-2">
-              <AlertCircle className="mx-auto h-16 w-16 text-muted-foreground/60" />
+              <AlertCircle className="mx-auto h-16 w-16 text-chatroom-text-muted/60" />
               <h1 className="text-2xl font-semibold">Login Disabled</h1>
-              <p className="text-muted-foreground">{message}</p>
+              <p className="text-chatroom-text-muted">{message}</p>
             </div>
             <div className="pt-4">
               <Link href="/">

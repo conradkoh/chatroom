@@ -9,6 +9,8 @@ import type { AgentHarness } from '../../types/machine';
 import { ConfigFavoriteRowActions } from '../ConfigFavoriteRowActions';
 import { HarnessModelConfigRow } from '../HarnessModelConfigRow';
 
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 interface MachineConfigQuickPickProps {
   favorites: MachineConfigEntry[];
   recommended: MachineConfigEntry[];
@@ -45,9 +47,7 @@ export const MachineConfigQuickPick = memo(function MachineConfigQuickPick({
       {/* Favorites */}
       {favorites.length > 0 && (
         <div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted mb-1">
-            Favorites
-          </div>
+          <div className={`${chatroomLabelClassName} text-chatroom-text-muted mb-1`}>Favorites</div>
           <div className="space-y-0.5">
             {favorites.map((fav, i) => (
               <HarnessModelConfigRow
@@ -74,7 +74,7 @@ export const MachineConfigQuickPick = memo(function MachineConfigQuickPick({
       {/* Recommended */}
       {recommended.length > 0 && (
         <div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted mb-1">
+          <div className={`${chatroomLabelClassName} text-chatroom-text-muted mb-1`}>
             Recommended
           </div>
           <div className="space-y-0.5">

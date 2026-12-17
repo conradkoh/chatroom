@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
  */
 
 const BUTTON_BASE_CLASS =
-  'p-1.5 rounded transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50';
+  'p-1.5 rounded-none transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50';
 
 function sessionButtonTitle(isNewSession: boolean): string {
   return isNewSession
@@ -19,8 +19,8 @@ function sessionButtonTitle(isNewSession: boolean): string {
 }
 
 function sessionButtonClass(isNewSession: boolean, compact: boolean): string {
-  if (isNewSession) return cn(BUTTON_BASE_CLASS, 'text-yellow-500 dark:text-yellow-400');
-  if (compact) return cn(BUTTON_BASE_CLASS, 'text-muted-foreground');
+  if (isNewSession) return cn(BUTTON_BASE_CLASS, 'text-chatroom-status-warning');
+  if (compact) return cn(BUTTON_BASE_CLASS, 'text-chatroom-text-muted');
   return cn(BUTTON_BASE_CLASS, 'text-chatroom-text-muted hover:bg-chatroom-bg-hover');
 }
 

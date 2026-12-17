@@ -78,7 +78,7 @@ function MachineUsageSummary({
   if (usage === undefined) {
     return (
       <div data-testid={testId} className={className}>
-        <Skeleton className="h-3 w-28 rounded-none" />
+        <Skeleton className="h-3 w-28" />
       </div>
     );
   }

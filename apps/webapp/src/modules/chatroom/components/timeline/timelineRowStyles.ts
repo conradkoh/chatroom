@@ -1,5 +1,7 @@
 import { TEAM_PRESET_IDS, TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 /** Shared row chrome for timeline cells. */
 export const TIMELINE_ROW_BORDER = 'border-b-2 border-chatroom-border';
 
@@ -39,7 +41,7 @@ export const TIMELINE_SCROLL_CONTAINER_STYLE: Record<string, string> = {
 export const TIMELINE_SCROLL_CONTAINER =
   'min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] ' +
   '[&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:bg-chatroom-border ' +
-  '[&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-track]:bg-chatroom-bg-primary';
+  '[&::-webkit-scrollbar-thumb]:rounded-none [&::-webkit-scrollbar-track]:bg-chatroom-bg-primary';
 
 export const BADGE_BASE =
   'inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5';
@@ -152,7 +154,7 @@ export function getSenderClasses(role: string): string {
   const base = 'font-bold text-[10px] uppercase tracking-wide';
   const normalized = role.toLowerCase();
   if (normalized === 'user') {
-    return `${base} text-amber-500 dark:text-amber-400 drop-shadow-[0_0_3px_rgba(251,191,36,0.4)]`;
+    return `${base} text-chatroom-status-warning drop-shadow-[0_0_3px_rgba(251,191,36,0.4)]`;
   }
   if (role === 'system') return `${base} text-chatroom-status-warning`;
   // Each team's entry-point role runs the delegation loop; docs/application/design/theme.md owns the rule.
@@ -214,8 +216,7 @@ export const TIMELINE_HANDOFF_CHIPS_ROW =
   'flex flex-col gap-1.5 pr-4 pb-2 empty:hidden max-sm:pt-2 max-sm:pb-0 sm:order-last';
 
 /** 10px caps label used for plan-level and per-phase section labels. */
-export const TIMELINE_PLAN_LABEL =
-  'text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted';
+export const TIMELINE_PLAN_LABEL = `${chatroomLabelClassName} text-chatroom-text-muted`;
 
 /** Focus ring shared by plan links, copy controls and jump targets. */
 export const TIMELINE_PLAN_FOCUS =

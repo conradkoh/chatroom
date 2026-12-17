@@ -173,7 +173,7 @@ export function ConclusionForm({
                 type="button"
                 variant="outline"
                 size="icon"
-                className="h-8 w-8 bg-background"
+                className="h-8 w-8 bg-chatroom-bg-primary"
                 onClick={() => removeConclusion(conclusion.id)}
               >
                 <X className="h-3 w-3" />
@@ -183,14 +183,17 @@ export function ConclusionForm({
         ))}
       </div>
 
-      <div className="text-xs text-muted-foreground flex justify-between items-center px-2">
+      <div className="text-xs text-chatroom-text-muted flex justify-between items-center px-2">
         <span>
-          Press <kbd className="px-1 py-0.5 border rounded text-xs mx-0.5">Enter</kbd> for new line
+          Press <kbd className="px-1 py-0.5 border rounded-none text-xs mx-0.5">Enter</kbd> for new
+          line
         </span>
         <span>
           Press{' '}
-          <kbd className="px-1 py-0.5 border rounded text-xs mx-0.5">{isMac ? '⌘' : 'Ctrl'}</kbd>+
-          <kbd className="px-1 py-0.5 border rounded text-xs mx-0.5">Enter</kbd> to submit
+          <kbd className="px-1 py-0.5 border rounded-none text-xs mx-0.5">
+            {isMac ? '⌘' : 'Ctrl'}
+          </kbd>
+          +<kbd className="px-1 py-0.5 border rounded-none text-xs mx-0.5">Enter</kbd> to submit
         </span>
       </div>
 
@@ -199,7 +202,7 @@ export function ConclusionForm({
       </Button>
 
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-chatroom-status-error">
           {error}
         </p>
       )}

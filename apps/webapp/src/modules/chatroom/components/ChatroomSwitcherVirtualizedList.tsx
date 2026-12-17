@@ -103,7 +103,11 @@ function ChatroomSwitcherItem({
         {getChatroomDisplayName(chatroom)}
       </span>
       {chatroom.isFavorite && (
-        <Star size={10} className="text-yellow-500 flex-shrink-0" fill="currentColor" />
+        <Star
+          size={10}
+          className="text-chatroom-status-warning flex-shrink-0"
+          fill="currentColor"
+        />
       )}
       {chatroom.hasUnread && <span className="w-1.5 h-1.5 bg-chatroom-accent flex-shrink-0" />}
     </CommandItem>

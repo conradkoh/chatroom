@@ -37,9 +37,9 @@ export function CallbackErrorCard({
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <div className="text-center space-y-4 max-w-sm">
-        <AlertCircle className="mx-auto h-10 w-10 text-destructive" />
-        <p className="text-sm font-medium text-destructive">{title}</p>
-        <p className="text-sm text-muted-foreground">{userFriendlyError}</p>
+        <AlertCircle className="mx-auto h-10 w-10 text-chatroom-status-error" />
+        <p className="text-sm font-medium text-chatroom-status-error">{title}</p>
+        <p className="text-sm text-chatroom-text-muted">{userFriendlyError}</p>
         <Button variant="outline" onClick={handleClose} className="w-full">
           Go Back
         </Button>

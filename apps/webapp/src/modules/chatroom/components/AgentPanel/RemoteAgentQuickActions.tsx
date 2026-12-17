@@ -19,7 +19,7 @@ export interface RemoteAgentQuickActionsProps {
 }
 
 const baseBtn =
-  'w-5 h-5 flex items-center justify-center flex-shrink-0 rounded transition-colors disabled:pointer-events-none';
+  'w-5 h-5 flex items-center justify-center flex-shrink-0 rounded-none transition-colors disabled:pointer-events-none';
 
 export const RemoteAgentQuickActions = memo(function RemoteAgentQuickActions({
   hasRunningAgents,
@@ -56,7 +56,7 @@ export const RemoteAgentQuickActions = memo(function RemoteAgentQuickActions({
           baseBtn,
           startEnabled && 'enabled:cursor-pointer',
           startEnabled
-            ? 'text-blue-500 dark:text-blue-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-500/10'
+            ? 'text-chatroom-status-info hover:text-chatroom-status-info/80 hover:bg-chatroom-status-info/10'
             : inactiveClass
         )}
       >
@@ -73,12 +73,12 @@ export const RemoteAgentQuickActions = memo(function RemoteAgentQuickActions({
           baseBtn,
           stopEnabled && 'enabled:cursor-pointer',
           stopEnabled
-            ? 'text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-500/10'
+            ? 'text-chatroom-status-error hover:text-chatroom-status-error/80 hover:bg-chatroom-status-error/10'
             : inactiveClass
         )}
       >
         {isStopping ? (
-          <Loader2 size={10} className="animate-spin" />
+          <Loader2 size={10} className="animate-spin motion-reduce:animate-none" />
         ) : (
           <Square size={8} fill="currentColor" />
         )}
@@ -93,7 +93,7 @@ export const RemoteAgentQuickActions = memo(function RemoteAgentQuickActions({
           baseBtn,
           restartEnabled && 'enabled:cursor-pointer',
           restartEnabled
-            ? 'text-blue-500 dark:text-blue-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-500/10'
+            ? 'text-chatroom-status-info hover:text-chatroom-status-info/80 hover:bg-chatroom-status-info/10'
             : inactiveClass
         )}
       >

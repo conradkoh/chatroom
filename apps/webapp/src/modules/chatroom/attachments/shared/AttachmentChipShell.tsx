@@ -8,6 +8,8 @@ import {
   formatWorkQueuePreviewPlainText,
 } from '../../utils/getWorkQueuePreviewSegments';
 
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 type AttachmentChipShellProps = {
   ariaLabel: string;
   icon: ReactNode;
@@ -42,7 +44,7 @@ export function AttachmentChipShell({
         {icon}
         {prefix}
         <span
-          className="text-chatroom-text-secondary truncate max-w-[150px] hover:text-chatroom-text-primary transition-colors text-[10px] font-bold uppercase tracking-wider"
+          className={`text-chatroom-text-secondary truncate max-w-[150px] hover:text-chatroom-text-primary transition-colors ${chatroomLabelClassName}`}
           title={firstLine}
         >
           {formatWorkQueuePreviewPlainText(getWorkQueuePreviewSegments(displayText))}

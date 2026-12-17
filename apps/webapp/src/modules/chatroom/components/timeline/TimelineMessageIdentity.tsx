@@ -105,7 +105,7 @@ export function TimelineMessageRoute({
     <>
       <span className={getSenderClasses(senderRole)}>{senderRole}</span>
       {sourcePlatform === 'telegram' && (
-        <span className="inline-flex items-center gap-0.5 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-chatroom-text-muted bg-chatroom-bg-tertiary rounded">
+        <span className="inline-flex items-center gap-0.5 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-chatroom-text-muted bg-chatroom-bg-tertiary rounded-none">
           Telegram
         </span>
       )}

@@ -212,7 +212,7 @@ export function Checklist({ title, checklistKey, description, className }: Check
     return (
       <div className="space-y-2 mt-3">
         <Progress value={completionPercentage} className="h-2" />
-        <div className="text-sm text-muted-foreground">
+        <div className="text-sm text-chatroom-text-muted">
           {completedItems} of {totalItems} completed ({Math.round(completionPercentage)}%)
         </div>
       </div>
@@ -264,11 +264,11 @@ export function Checklist({ title, checklistKey, description, className }: Check
       <Card className={`${className} flex flex-col gap-3`}>
         <CardHeader className="pb-0">
           <CardTitle>{title}</CardTitle>
-          {description && <p className="text-sm text-muted-foreground">{description}</p>}
+          {description && <p className="text-sm text-chatroom-text-muted">{description}</p>}
         </CardHeader>
         <CardContent>
           <div className="flex items-center justify-center py-8">
-            <div className="text-sm text-muted-foreground">Loading...</div>
+            <div className="text-sm text-chatroom-text-muted">Loading...</div>
           </div>
         </CardContent>
       </Card>
@@ -281,7 +281,7 @@ export function Checklist({ title, checklistKey, description, className }: Check
         <div className="flex items-center justify-between">
           <div className="flex-1 min-w-0">
             <CardTitle className="text-lg">{title}</CardTitle>
-            {description && <p className="text-sm text-muted-foreground mt-1">{description}</p>}
+            {description && <p className="text-sm text-chatroom-text-muted mt-1">{description}</p>}
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -327,7 +327,7 @@ export function Checklist({ title, checklistKey, description, className }: Check
         {items.length > 0 && isActive && (
           <div className="px-1">
             {addError && (
-              <p role="alert" className="mb-2 text-xs text-destructive">
+              <p role="alert" className="mb-2 text-xs text-chatroom-status-error">
                 {addError}
               </p>
             )}
@@ -393,12 +393,14 @@ function ChecklistItemComponent({
    */
   const itemClassName = useMemo(() => {
     const baseClasses =
-      'flex items-center gap-3 p-2 rounded-lg border bg-card transition-colors group';
-    const stateClasses = isPending ? 'bg-muted/50 opacity-75' : 'hover:bg-accent/50';
+      'flex items-center gap-3 p-2 rounded-none border bg-chatroom-bg-surface transition-colors group';
+    const stateClasses = isPending
+      ? 'bg-chatroom-bg-tertiary/50 opacity-75'
+      : 'hover:bg-chatroom-bg-hover/50';
     const dragClasses = isDragging
       ? 'opacity-50 scale-95'
       : isDraggedOver
-        ? 'border-primary bg-primary/5'
+        ? 'border-chatroom-accent bg-chatroom-accent/5'
         : '';
     return `${baseClasses} ${stateClasses} ${dragClasses}`.trim();
   }, [isPending, isDragging, isDraggedOver]);
@@ -408,8 +410,8 @@ function ChecklistItemComponent({
    */
   const textClassName = useMemo(() => {
     const baseClasses = 'text-sm';
-    const completedClasses = item.isCompleted ? 'line-through text-muted-foreground' : '';
-    const pendingClasses = isPending ? 'text-muted-foreground' : '';
+    const completedClasses = item.isCompleted ? 'line-through text-chatroom-text-muted' : '';
+    const pendingClasses = isPending ? 'text-chatroom-text-muted' : '';
     return `${baseClasses} ${completedClasses} ${pendingClasses}`.trim();
   }, [item.isCompleted, isPending]);
 
@@ -424,7 +426,7 @@ function ChecklistItemComponent({
     >
       {canDrag && (
         <div className="cursor-grab active:cursor-grabbing opacity-50 hover:opacity-100 transition-opacity">
-          <GripVertical className="h-4 w-4 text-muted-foreground" />
+          <GripVertical className="h-4 w-4 text-chatroom-text-muted" />
         </div>
       )}
       <Checkbox
@@ -434,7 +436,9 @@ function ChecklistItemComponent({
       />
       <div className="flex-1 min-w-0 flex items-center gap-2">
         <span className={textClassName}>{item.text}</span>
-        {isPending && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
+        {isPending && (
+          <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none text-chatroom-text-muted" />
+        )}
       </div>
       <div className="w-8 h-8 flex items-center justify-center">
         {isActive && !isOptimistic && (
@@ -442,7 +446,7 @@ function ChecklistItemComponent({
             variant="ghost"
             size="sm"
             onClick={handleDelete}
-            className="h-8 w-8 p-0 opacity-0 group-hover:opacity-100 hover:bg-destructive hover:text-destructive-foreground"
+            className="h-8 w-8 p-0 opacity-0 group-hover:opacity-100 hover:bg-chatroom-status-error hover:text-chatroom-bg-primary"
           >
             <Trash2 className="h-4 w-4" />
           </Button>

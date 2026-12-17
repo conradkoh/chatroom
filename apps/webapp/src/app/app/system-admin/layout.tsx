@@ -92,8 +92,8 @@ function _renderAuthLoading(message: string) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center p-4">
       <div className="flex flex-col items-center gap-2">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p className="text-sm text-muted-foreground">{message}</p>
+        <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none text-chatroom-accent" />
+        <p className="text-sm text-chatroom-text-muted">{message}</p>
       </div>
     </div>
   );
@@ -105,9 +105,9 @@ function _renderSystemAdminAccessDenied() {
       <div className="w-full max-w-md">
         <Card className="p-8">
           <div className="space-y-6 text-center">
-            <ShieldX className="mx-auto h-16 w-16 text-destructive/60" />
+            <ShieldX className="mx-auto h-16 w-16 text-chatroom-status-error/60" />
             <h1 className="text-2xl font-semibold">Access Denied</h1>
-            <p className="text-muted-foreground">
+            <p className="text-chatroom-text-muted">
               You need <span className="font-medium">system administrator</span> access (
               <span className="font-medium">{SYSTEM_ADMIN_ACCESS_PERMISSION}</span>).
             </p>
@@ -129,7 +129,7 @@ function _renderMobileHeader(pathname: string) {
   const ActiveIcon = activeModule.icon;
 
   return (
-    <div className="lg:hidden shrink-0 border-b bg-background p-4">
+    <div className="lg:hidden shrink-0 border-b border-chatroom-border bg-chatroom-bg-primary p-4">
       <div className="flex items-center justify-between gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -148,7 +148,10 @@ function _renderMobileHeader(pathname: string) {
                 return (
                   <Link key={module.href} href={module.href}>
                     <DropdownMenuItem
-                      className={cn('cursor-pointer gap-2', isActive && 'bg-muted font-medium')}
+                      className={cn(
+                        'cursor-pointer gap-2',
+                        isActive && 'bg-chatroom-bg-hover text-chatroom-text-primary font-medium'
+                      )}
                     >
                       <Icon className="h-4 w-4" />
                       {module.label}
@@ -171,7 +174,7 @@ function _renderMobileHeader(pathname: string) {
 
 function _renderDesktopSidebar(pathname: string) {
   return (
-    <div className="hidden lg:block w-64 border-r bg-muted/10 p-4">
+    <div className="hidden lg:block w-64 border-r border-chatroom-border bg-chatroom-bg-tertiary p-4">
       {_renderSidebarContent(pathname)}
     </div>
   );
@@ -202,7 +205,7 @@ function _renderSidebarContent(pathname: string) {
         </Link>
         <div className="border-b pb-2">
           <h2 className="text-lg font-semibold">System Admin</h2>
-          <p className="text-sm text-muted-foreground">Platform administration</p>
+          <p className="text-sm text-chatroom-text-muted">Platform administration</p>
         </div>
       </div>
 
@@ -215,8 +218,8 @@ function _renderSidebarContent(pathname: string) {
               key={module.href}
               href={module.href}
               className={cn(
-                'flex items-center space-x-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted transition-colors',
-                isActive && 'bg-muted font-medium'
+                'flex items-center space-x-2 rounded-none px-2 py-1.5 text-sm hover:bg-chatroom-bg-hover transition-colors',
+                isActive && 'bg-chatroom-bg-hover text-chatroom-text-primary font-medium'
               )}
             >
               <Icon className="h-4 w-4" />
@@ -228,7 +231,7 @@ function _renderSidebarContent(pathname: string) {
 
       <div className="mt-8">
         <Card className="p-3">
-          <div className="text-xs text-muted-foreground">
+          <div className="text-xs text-chatroom-text-muted">
             <p className="font-medium">System Administrator</p>
             <p className="mt-1">You have full system access</p>
           </div>

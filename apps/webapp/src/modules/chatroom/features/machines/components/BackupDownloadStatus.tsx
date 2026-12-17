@@ -55,7 +55,11 @@ function activeCopy(
   saving: boolean
 ): ActiveCopy {
   const spinner = (
-    <Loader2 size={14} className="animate-spin text-chatroom-text-muted" aria-hidden />
+    <Loader2
+      size={14}
+      className="animate-spin motion-reduce:animate-none text-chatroom-text-muted"
+      aria-hidden
+    />
   );
   switch (view.kind) {
     case 'requested':

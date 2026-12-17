@@ -246,7 +246,7 @@ describe('GoogleAuthConfigPage test configuration', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Configuration is valid: Client reachable');
-    expect(alert).not.toHaveClass('text-destructive');
+    expect(alert).not.toHaveClass('text-chatroom-status-error');
   });
 
   it('shows a destructive Alert when the test reports success: false', async () => {
@@ -259,7 +259,7 @@ describe('GoogleAuthConfigPage test configuration', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Configuration failed: Invalid client');
-    expect(alert).toHaveClass('text-destructive');
+    expect(alert).toHaveClass('text-chatroom-status-error');
   });
 
   it('shows a destructive Alert when the test call throws', async () => {
@@ -273,7 +273,7 @@ describe('GoogleAuthConfigPage test configuration', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Failed to test configuration. Please try again.');
-    expect(alert).toHaveClass('text-destructive');
+    expect(alert).toHaveClass('text-chatroom-status-error');
   });
 
   it('disables Test with a spinner while the test is pending, then re-enables it', async () => {
@@ -346,7 +346,7 @@ describe('GoogleAuthConfigPage save result', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Google Auth configuration saved successfully');
-    expect(alert).not.toHaveClass('text-destructive');
+    expect(alert).not.toHaveClass('text-chatroom-status-error');
     expect(mocks.updateConfig).toHaveBeenCalledWith(
       expect.objectContaining({ clientId: VALID_CLIENT_ID })
     );
@@ -363,7 +363,7 @@ describe('GoogleAuthConfigPage save result', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Failed to save configuration. Please try again.');
-    expect(alert).toHaveClass('text-destructive');
+    expect(alert).toHaveClass('text-chatroom-status-error');
   });
 });
 
@@ -393,6 +393,6 @@ describe('GoogleAuthConfigPage reset', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Failed to reset configuration. Please try again.');
-    expect(alert).toHaveClass('text-destructive');
+    expect(alert).toHaveClass('text-chatroom-status-error');
   });
 });

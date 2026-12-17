@@ -39,7 +39,7 @@ export function MarkdownEditor({
     <div
       data-testid="markdown-editor"
       className={cn(
-        'rounded-lg border border-border bg-card overflow-hidden flex flex-col min-h-0',
+        'rounded-none border border-chatroom-border bg-chatroom-bg-surface overflow-hidden flex flex-col min-h-0',
         fillHeight && 'h-full',
         className
       )}

@@ -4,6 +4,7 @@ import { ChevronRight, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface ThinkingBlockProps {
   content: string;
@@ -18,10 +19,10 @@ export function ThinkingBlock({ content, className }: ThinkingBlockProps) {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <div className={cn('border border-border overflow-hidden text-sm', className)}>
+    <div className={cn('border border-chatroom-border overflow-hidden text-sm', className)}>
       <button
         onClick={() => setExpanded((v) => !v)}
-        className="w-full flex items-center gap-1.5 px-3 py-2 text-muted-foreground hover:bg-accent/50 transition-colors text-left"
+        className="w-full flex items-center gap-1.5 px-3 py-2 text-chatroom-text-muted hover:bg-chatroom-bg-hover/50 transition-colors text-left"
         aria-expanded={expanded}
       >
         {expanded ? (
@@ -29,11 +30,11 @@ export function ThinkingBlock({ content, className }: ThinkingBlockProps) {
         ) : (
           <ChevronRight className="shrink-0 h-3.5 w-3.5" />
         )}
-        <span className="text-[10px] font-bold uppercase tracking-wider">Thinking</span>
+        <span className={`${chatroomLabelClassName}`}>Thinking</span>
       </button>
 
       {expanded && (
-        <div className="px-3 py-2.5 border-t-2 border-border bg-muted/30 text-xs text-muted-foreground whitespace-pre-wrap break-words leading-relaxed">
+        <div className="px-3 py-2.5 border-t-2 border-chatroom-border bg-chatroom-bg-tertiary/30 text-xs text-chatroom-text-muted whitespace-pre-wrap break-words leading-relaxed">
           {content}
         </div>
       )}

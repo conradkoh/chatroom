@@ -20,6 +20,7 @@ import { FileReferenceAutocomplete } from '@/modules/chatroom/components/FileRef
 import type { FileEntry } from '@/modules/chatroom/components/FileSelector/useFileSelector';
 import { measureTextareaContentHeightPx } from '@/modules/chatroom/components/messageInputAutosize';
 import {
+  chatroomLabelClassName,
   chatroomIndustrialButtonPrimaryClassName,
   chatroomIndustrialButtonSecondaryClassName,
 } from '@/modules/chatroom/components/shared/industrialDialogStyles';
@@ -66,7 +67,7 @@ function AgenticStreamingBody({ runId }: { runId: Id<'chatroom_agenticQueryRuns'
   if (isLoading && !content && !reasoning) {
     return (
       <div className="flex items-center gap-2 text-xs text-chatroom-text-muted">
-        <Loader2 className="size-3 animate-spin" />
+        <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
         Agent is working…
       </div>
     );
@@ -102,24 +103,18 @@ function AgenticTurnBlock({
       className="space-y-2"
       data-testid={isLatest ? 'agentic-query-latest-turn' : 'agentic-query-history-turn'}
     >
-      <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
-        You
-      </div>
+      <div className={`${chatroomLabelClassName} text-chatroom-text-muted`}>You</div>
       <p className="text-[13px] text-chatroom-text-primary whitespace-pre-wrap font-mono">
         {turn.userMessage}
       </p>
       {turn.assistantResponse ? (
         <>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted pt-2">
-            Agent
-          </div>
+          <div className={`${chatroomLabelClassName} text-chatroom-text-muted pt-2`}>Agent</div>
           <TimelineMarkdownBody content={turn.assistantResponse} />
         </>
       ) : showStreaming ? (
         <>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted pt-2">
-            Agent
-          </div>
+          <div className={`${chatroomLabelClassName} text-chatroom-text-muted pt-2`}>Agent</div>
           <AgenticStreamingBody runId={activeRunId} />
         </>
       ) : null}
@@ -428,17 +423,19 @@ export function AgenticQueryPanel({
         <div className="flex items-center gap-2">
           {isRunning ? (
             <span className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-chatroom-text-muted">
-              <Loader2 className="size-3 animate-spin" />
+              <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
               Running
             </span>
           ) : null}
           {query?.status === 'failed' ? (
-            <span className="text-[10px] uppercase tracking-wider text-red-500">Failed</span>
+            <span className="text-[10px] uppercase tracking-wider text-chatroom-status-error">
+              Failed
+            </span>
           ) : null}
         </div>
 
         {query?.status === 'failed' && query.summary ? (
-          <p className="text-xs text-red-500">{query.summary}</p>
+          <p className="text-xs text-chatroom-status-error">{query.summary}</p>
         ) : null}
 
         <AgenticQueryConfigBar
@@ -492,14 +489,14 @@ export function AgenticQueryPanel({
             onClick={() => void handleCompose()}
             aria-label={submitLabel}
             className={cn(
-              'md:hidden size-10 shrink-0 !h-10 !w-10 !px-0 rounded-sm disabled:cursor-not-allowed',
+              'md:hidden size-10 shrink-0 !h-10 !w-10 !px-0 rounded-none disabled:cursor-not-allowed',
               isFollowUpMode
                 ? chatroomIndustrialButtonSecondaryClassName
                 : chatroomIndustrialButtonPrimaryClassName
             )}
           >
             {isSubmitting ? (
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
             ) : isFollowUpMode ? (
               <Send className="size-4" />
             ) : (
@@ -508,7 +505,7 @@ export function AgenticQueryPanel({
           </button>
         </div>
 
-        {error ? <p className="text-xs text-red-500">{error}</p> : null}
+        {error ? <p className="text-xs text-chatroom-status-error">{error}</p> : null}
       </div>
     </div>
   );

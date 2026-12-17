@@ -18,7 +18,7 @@ export const AttendanceEmptyState = ({
       <p className="font-bold">{message}</p>
       {showJoinButton && (
         <div className="flex flex-col items-center space-y-2">
-          <p className="text-muted-foreground text-sm">Don't see your name?</p>
+          <p className="text-chatroom-text-muted text-sm">Don't see your name?</p>
           <Button variant="outline" onClick={onJoin} className="flex items-center">
             <UserPlus className="h-4 w-4 mr-2" /> Join the list now
           </Button>

@@ -2,7 +2,7 @@
 
 import { Suspense } from 'react';
 
-import { PageSpinner } from '@/components/ui/spinner';
+import { PageLoader } from '@/components/ui/chatroom-loader';
 import { AuthErrorBoundary } from '@/modules/auth/AuthErrorBoundary';
 import { RequireLogin } from '@/modules/auth/RequireLogin';
 import { ChatroomSwitcher } from '@/modules/chatroom/components/ChatroomSwitcher';
@@ -37,7 +37,7 @@ export default function AppLayout({
               <ChatroomSwitcher />
             </Suspense>
             <GlobalNotificationListener />
-            <Suspense fallback={<PageSpinner />}>{children}</Suspense>
+            <Suspense fallback={<PageLoader />}>{children}</Suspense>
           </CommandDialogProvider>
         </ChatroomListingProvider>
       </AuthErrorBoundary>

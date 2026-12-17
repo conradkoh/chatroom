@@ -18,17 +18,17 @@ interface StatusBadgeProps {
 function getKilledConfig(terminationReason?: string) {
   switch (terminationReason) {
     case 'replaced':
-      return { text: 'Replaced', color: 'text-orange-500 dark:text-orange-400' };
+      return { text: 'Replaced', color: 'text-chatroom-status-slow' };
     case 'daemon-restart':
-      return { text: 'Daemon Restart', color: 'text-amber-500 dark:text-amber-400' };
+      return { text: 'Daemon Restart', color: 'text-chatroom-status-warning' };
     case 'daemon-shutdown':
-      return { text: 'Daemon Stopped', color: 'text-amber-500 dark:text-amber-400' };
+      return { text: 'Daemon Stopped', color: 'text-chatroom-status-warning' };
     case 'timeout-24h':
-      return { text: 'Timed Out', color: 'text-orange-500 dark:text-orange-400' };
+      return { text: 'Timed Out', color: 'text-chatroom-status-slow' };
     case 'user-clear-stuck':
-      return { text: 'Cleared', color: 'text-orange-500 dark:text-orange-400' };
+      return { text: 'Cleared', color: 'text-chatroom-status-slow' };
     default:
-      return { text: 'Killed', color: 'text-orange-500 dark:text-orange-400' };
+      return { text: 'Killed', color: 'text-chatroom-status-slow' };
   }
 }
 
@@ -38,31 +38,31 @@ export function StatusBadge({ status, terminationReason, variant = 'badge' }: St
     pending: {
       icon: Loader2,
       text: 'Pending',
-      color: 'text-yellow-500 dark:text-yellow-400',
+      color: 'text-chatroom-status-warning',
       spin: true,
     },
     running: {
       icon: Loader2,
       text: 'Running',
-      color: 'text-blue-500 dark:text-blue-400',
+      color: 'text-chatroom-status-info',
       spin: true,
     },
     completed: {
       icon: CheckCircle2,
       text: 'Completed',
-      color: 'text-green-500 dark:text-green-400',
+      color: 'text-chatroom-status-success',
       spin: false,
     },
     failed: {
       icon: XCircle,
       text: 'Failed',
-      color: 'text-red-500 dark:text-red-400',
+      color: 'text-chatroom-status-error',
       spin: false,
     },
     stopped: {
       icon: AlertTriangle,
       text: 'Stopped',
-      color: 'text-orange-500 dark:text-orange-400',
+      color: 'text-chatroom-status-slow',
       spin: false,
     },
     killed: {
@@ -79,7 +79,7 @@ export function StatusBadge({ status, terminationReason, variant = 'badge' }: St
     <span
       className={`flex items-center gap-1 ${config.color} text-xs font-bold ${variant === 'inline' ? '' : 'uppercase tracking-wider'}`}
     >
-      <Icon size={12} className={config.spin ? 'animate-spin' : ''} />
+      <Icon size={12} className={config.spin ? 'animate-spin motion-reduce:animate-none' : ''} />
       {config.text}
     </span>
   );

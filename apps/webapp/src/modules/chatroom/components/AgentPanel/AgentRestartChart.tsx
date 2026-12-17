@@ -313,8 +313,8 @@ export function AgentRestartChart({
               onClick={() => handlePreset(preset)}
               className={`text-[10px] font-medium px-1.5 py-0.5 transition-colors ${
                 selectedPreset === preset
-                  ? 'bg-accent/50 text-accent-foreground'
-                  : 'bg-muted text-muted-foreground hover:bg-accent/30'
+                  ? 'bg-chatroom-bg-hover/50 text-chatroom-text-primary'
+                  : 'bg-chatroom-bg-tertiary text-chatroom-text-muted hover:bg-chatroom-bg-hover/30'
               }`}
             >
               {preset}
@@ -328,16 +328,16 @@ export function AgentRestartChart({
             onChange={handleStartChange}
             aria-label="Range start date"
             data-testid="restart-chart-start"
-            inputClassName="bg-chatroom-bg-tertiary border-chatroom-border text-foreground"
+            inputClassName="bg-chatroom-bg-tertiary border-chatroom-border text-chatroom-text-primary"
           />
-          <span className="text-[9px] text-muted-foreground">–</span>
+          <span className="text-[9px] text-chatroom-text-muted">–</span>
           <DateInput
             size="compact"
             value={dateRange.end}
             onChange={handleEndChange}
             aria-label="Range end date"
             data-testid="restart-chart-end"
-            inputClassName="bg-chatroom-bg-tertiary border-chatroom-border text-foreground"
+            inputClassName="bg-chatroom-bg-tertiary border-chatroom-border text-chatroom-text-primary"
           />
         </div>
       </div>

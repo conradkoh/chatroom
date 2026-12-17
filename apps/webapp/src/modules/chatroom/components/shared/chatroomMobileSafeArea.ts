@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 
 /**
  * Horizontal safe-area padding for mid-stack chatroom footers on mobile
- * rounded-edge screens (e.g. MessageInput sitting above the bottom bar).
+ * curved-edge screens (e.g. MessageInput sitting above the bottom bar).
  * These footers must NOT own the bottom inset — only the bottommost element
  * (`WorkspaceBottomBarShell`) should apply `paddingBottom`.
  */

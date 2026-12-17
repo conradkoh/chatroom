@@ -63,6 +63,7 @@ import {
 } from '@/components/ui/fixed-modal';
 import { useCopiedIndicator } from '@/hooks/useCopiedIndicator';
 import { useCopyOwnedFeedback, type CopySucceededInfo } from '@/hooks/useCopyOwnedFeedback';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface FilePreviewDialogProps {
   filePath: string | null;
@@ -310,7 +311,7 @@ const FileTreeSidebar = memo(function FileTreeSidebar({
     <div className="flex flex-col h-full">
       {/* Toolbar */}
       <div className="flex items-center gap-1 px-2 py-1.5 border-b border-chatroom-border shrink-0">
-        <div className="flex-1 flex items-center gap-1.5 bg-chatroom-bg-hover/50 rounded px-2 py-1">
+        <div className="flex-1 flex items-center gap-1.5 bg-chatroom-bg-hover/50 rounded-none px-2 py-1">
           <Search className="h-3 w-3 text-chatroom-text-muted shrink-0" />
           <input
             type="text"
@@ -332,7 +333,7 @@ const FileTreeSidebar = memo(function FileTreeSidebar({
       <div className="overflow-y-auto flex-1 py-1">
         {filteredTree.length === 0 && filter.trim() ? (
           <div className="px-3 py-4 text-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+            <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>
               NO MATCHING FILES
             </span>
           </div>
@@ -421,7 +422,7 @@ const FileContentPanel = memo(function FileContentPanel({
   if (contentResult === undefined) {
     return (
       <div className="flex h-full items-center justify-center">
-        <Loader2 className="h-5 w-5 animate-spin text-chatroom-text-muted" />
+        <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none text-chatroom-text-muted" />
       </div>
     );
   }
@@ -634,7 +635,7 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
               type="button"
               aria-label="Browse files"
               onClick={() => setMobileTreeOpen((prev) => !prev)}
-              className="sm:hidden text-chatroom-text-muted hover:text-chatroom-text-primary min-w-8 min-h-8 flex items-center justify-center shrink-0 rounded-sm"
+              className="sm:hidden text-chatroom-text-muted hover:text-chatroom-text-primary min-w-8 min-h-8 flex items-center justify-center shrink-0 rounded-none"
               title="Browse files"
             >
               <Menu className="h-4 w-4" />
@@ -645,12 +646,14 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
                 className="h-4 w-4 shrink-0 text-chatroom-text-muted"
               />
             )}
-            <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted font-mono truncate min-w-0">
+            <span
+              className={`${chatroomLabelClassName} text-chatroom-text-muted font-mono truncate min-w-0`}
+            >
               {effectiveFilePath}
             </span>
             {effectiveFilePath && <FileCopyActionsMenu {...previewMenuArgs} />}
             {contentResult?.truncated && (
-              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 shrink-0">
+              <span className={`${chatroomLabelClassName} text-chatroom-status-warning shrink-0`}>
                 TRUNCATED
               </span>
             )}
@@ -669,7 +672,7 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
                     prev === 'source' ? getDefaultViewMode(effectiveFilePath ?? '') : 'source'
                   )
                 }
-                className={`min-w-8 min-h-8 flex items-center justify-center shrink-0 transition-colors rounded-sm ${
+                className={`min-w-8 min-h-8 flex items-center justify-center shrink-0 transition-colors rounded-none ${
                   viewMode !== 'source'
                     ? 'text-chatroom-accent'
                     : 'text-chatroom-text-muted hover:text-chatroom-text-primary'
@@ -707,7 +710,7 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
                 <button
                   type="button"
                   onClick={() => setMobileTreeOpen(false)}
-                  className="text-chatroom-text-muted hover:text-chatroom-text-primary min-w-8 min-h-8 flex items-center justify-center rounded-sm"
+                  className="text-chatroom-text-muted hover:text-chatroom-text-primary min-w-8 min-h-8 flex items-center justify-center rounded-none"
                   aria-label="Close file list"
                 >
                   <ChevronRight className="h-4 w-4" />

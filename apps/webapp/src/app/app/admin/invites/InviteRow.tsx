@@ -36,13 +36,13 @@ export function InviteRow({
   const isActioning = actioningInviteId === invite._id;
 
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border p-3">
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-none border p-3">
       <div className="min-w-0 space-y-1">
         <p className="font-mono font-medium">{formatLoginCode(invite.code)}</p>
         <p className="text-sm">
           {invite.inviteeName} · {invite.inviteeEmail}
         </p>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-chatroom-text-muted">
           Expires:{' '}
           {invite.expiresAt ? new Date(invite.expiresAt).toLocaleDateString() : 'Indefinite'}
         </p>

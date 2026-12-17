@@ -86,16 +86,18 @@ function LoginPageContent() {
 
 function _renderSignupDisabledBanner() {
   return (
-    <div className="rounded-lg border border-border bg-muted/50 p-4 text-center">
+    <div className="rounded-none border border-chatroom-border bg-chatroom-bg-tertiary p-4 text-center">
       <p className="text-sm font-medium">Sign-ups are currently closed</p>
-      <p className="text-xs text-muted-foreground mt-1">Returning users can still sign in below.</p>
+      <p className="text-xs text-chatroom-text-muted mt-1">
+        Returning users can still sign in below.
+      </p>
     </div>
   );
 }
 
 function _renderInviteOnlyHint() {
   return (
-    <p className="text-xs text-muted-foreground text-center">
+    <p className="text-xs text-chatroom-text-muted text-center">
       New users must sign up with an invite code. Google sign-in below is for returning users.
     </p>
   );
@@ -104,19 +106,19 @@ function _renderInviteOnlyHint() {
 function _renderInviteSignupOption() {
   return (
     <Link href="/signup/invite" className="block no-underline">
-      <div className="flex items-center justify-between h-16 px-6 hover:bg-muted/50 transition-colors cursor-pointer group">
+      <div className="flex items-center justify-between h-16 px-6 hover:bg-chatroom-bg-tertiary/50 transition-colors cursor-pointer group">
         <div className="flex items-center gap-4">
           <div className="flex items-center justify-center w-8 h-8">
-            <Ticket className="h-5 w-5 text-muted-foreground group-hover:text-foreground transition-colors" />
+            <Ticket className="h-5 w-5 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
           </div>
           <div className="flex flex-col">
             <span className="font-medium text-left">Sign up with Invite Code</span>
-            <span className="text-sm text-muted-foreground text-left">
+            <span className="text-sm text-chatroom-text-muted text-left">
               Enter your invite code to create an account
             </span>
           </div>
         </div>
-        <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+        <ChevronRight className="h-4 w-4 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
       </div>
     </Link>
   );
@@ -141,8 +143,8 @@ function _renderLoadingState(urlError?: SearchParamsErrorState) {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
       <div className="flex flex-col items-center gap-2">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p className="text-sm text-muted-foreground">Loading...</p>
+        <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none text-chatroom-accent" />
+        <p className="text-sm text-chatroom-text-muted">Loading...</p>
       </div>
       {urlError && urlError.message !== null && (
         <div className="mt-6 w-full max-w-md">{_renderUrlError(urlError)}</div>
@@ -201,7 +203,7 @@ function _renderHeader() {
   return (
     <div className="text-center space-y-2">
       <h1 className="text-2xl font-bold">Welcome Back</h1>
-      <p className="text-sm text-muted-foreground">Choose how you'd like to sign in</p>
+      <p className="text-sm text-chatroom-text-muted">Choose how you'd like to sign in</p>
     </div>
   );
 }
@@ -218,8 +220,8 @@ function _renderLoginOptions(options: {
   const { signupConfig, sessionId, returnTo } = options;
 
   return (
-    <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
-      <div className="divide-y divide-border">
+    <div className="bg-chatroom-bg-surface border-2 border-chatroom-border rounded-none overflow-hidden">
+      <div className="divide-y divide-chatroom-border">
         {/* Google Login — owns its initializing/unavailable presentation */}
         <GoogleLoginButton
           variant="ghost"
@@ -257,7 +259,7 @@ function _renderSignupOptionsLoading() {
     <div
       aria-hidden="true"
       data-testid="signup-options-loading"
-      className="h-16 bg-muted/30 animate-pulse"
+      className="h-16 bg-chatroom-text-muted/30 animate-pulse motion-reduce:animate-none"
     />
   );
 }
@@ -268,19 +270,19 @@ function _renderSignupOptionsLoading() {
 function _renderCodeLoginOption() {
   return (
     <Link href="/login/code" className="block no-underline">
-      <div className="flex items-center justify-between h-16 px-6 hover:bg-muted/50 transition-colors cursor-pointer group">
+      <div className="flex items-center justify-between h-16 px-6 hover:bg-chatroom-bg-tertiary/50 transition-colors cursor-pointer group">
         <div className="flex items-center gap-4">
           <div className="flex items-center justify-center w-8 h-8">
-            <KeyRound className="h-5 w-5 text-muted-foreground group-hover:text-foreground transition-colors" />
+            <KeyRound className="h-5 w-5 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
           </div>
           <div className="flex flex-col">
             <span className="font-medium text-left">Enter Login Code</span>
-            <span className="text-sm text-muted-foreground text-left">
+            <span className="text-sm text-chatroom-text-muted text-left">
               Use a code from your other device
             </span>
           </div>
         </div>
-        <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+        <ChevronRight className="h-4 w-4 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
       </div>
     </Link>
   );
@@ -291,18 +293,18 @@ function _renderCodeLoginOption() {
  */
 function _renderRecoverySection() {
   return (
-    <div className="border-t border-border">
+    <div className="border-t border-chatroom-border">
       <Link href="/recover" className="block">
-        <div className="flex items-center justify-between h-14 px-6 hover:bg-muted/30 transition-colors cursor-pointer group">
+        <div className="flex items-center justify-between h-14 px-6 hover:bg-chatroom-bg-tertiary/30 transition-colors cursor-pointer group">
           <div className="flex items-center gap-4">
             <div className="flex items-center justify-center w-8 h-8">
-              <KeySquare className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+              <KeySquare className="h-4 w-4 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
             </div>
-            <span className="text-sm text-muted-foreground group-hover:text-foreground transition-colors">
+            <span className="text-sm text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors">
               Lost access to your account?
             </span>
           </div>
-          <ChevronRight className="h-3 w-3 text-muted-foreground group-hover:text-foreground transition-colors" />
+          <ChevronRight className="h-3 w-3 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
         </div>
       </Link>
     </div>
@@ -314,7 +316,7 @@ function _renderRecoverySection() {
  */
 function _renderFooter() {
   return (
-    <div className="text-center text-xs text-muted-foreground">
+    <div className="text-center text-xs text-chatroom-text-muted">
       <p>By signing in, you agree to our terms of service</p>
     </div>
   );

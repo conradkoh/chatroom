@@ -153,7 +153,7 @@ export function PresentationControls() {
     if (isPresenter) {
       return {
         variant: 'default' as const,
-        icon: <MonitorSmartphone className="h-4 w-4 text-background" />,
+        icon: <MonitorSmartphone className="h-4 w-4 text-chatroom-bg-primary" />,
         tooltip: 'Stop Presenting',
       };
     }
@@ -192,7 +192,7 @@ export function PresentationControls() {
       {/* Main Controls - Fixed bar at bottom of screen */}
       <div
         className={cn(
-          'fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 gap-3 transition-opacity duration-300 bg-background/80 text-foreground backdrop-blur-sm px-4 py-2 rounded-full shadow-md border border-border',
+          'fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 gap-3 transition-opacity duration-300 bg-chatroom-bg-primary/80 text-chatroom-text-primary backdrop-blur-sm px-4 py-2 rounded-none shadow-md border border-chatroom-border',
           // Hide controls in fullscreen mode when not interacting
           isFullScreen && !controlsVisible && 'opacity-0'
         )}
@@ -219,7 +219,7 @@ export function PresentationControls() {
           </Button>
         </div>
 
-        <div className="h-6 w-px bg-border" />
+        <div className="h-6 w-px bg-chatroom-border" />
 
         {/* Additional Controls (Fullscreen, Sync, Info) */}
         <div className="flex items-center gap-2">
@@ -293,7 +293,7 @@ export function PresentationControls() {
             ref={dialogRef}
             open
             className={cn(
-              'bg-card shadow-lg rounded-lg p-4 w-80 max-w-[calc(100vw-40px)]',
+              'bg-chatroom-bg-surface shadow-lg rounded-none p-4 w-80 max-w-[calc(100vw-40px)]',
               // Apply different classes based on screen size
               dialogPosition === 'center'
                 ? 'fixed z-50 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2' // Centered on mobile
@@ -343,13 +343,13 @@ export function PresentationControls() {
                 </ul>
               </section>
 
-              <div className="h-px w-full bg-border" />
+              <div className="h-px w-full bg-chatroom-border" />
 
               {/* Sync Status Section */}
               <section>
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-medium">Sync Status</h3>
-                  <span className="text-xs font-medium text-green-600 dark:text-green-400">
+                  <span className="text-xs font-medium text-chatroom-status-success">
                     Connected
                   </span>
                 </div>
@@ -358,14 +358,14 @@ export function PresentationControls() {
 
                 {/* Role Display */}
                 <div className="flex items-center justify-between mt-2">
-                  <span className="text-xs text-muted-foreground">Role:</span>
+                  <span className="text-xs text-chatroom-text-muted">Role:</span>
                   <span className="text-xs font-medium">
                     {isPresenter ? 'Presenter' : isSoloMode ? 'Solo Viewer' : 'Viewer'}
                   </span>
                 </div>
 
                 {/* Status Message - Different based on user role */}
-                <p className="text-xs text-muted-foreground mt-1">
+                <p className="text-xs text-chatroom-text-muted mt-1">
                   {isPresenter
                     ? 'You are controlling the presentation for all viewers.'
                     : isPresentationActive
@@ -471,7 +471,7 @@ function ShareLinkButton({ currentSlide, isClient }: { currentSlide: number; isC
         {copiedKey === SHARE_LINK_KEY ? 'Link copied' : 'Copy shareable link'}
       </Button>
       {failedKey === SHARE_LINK_KEY && (
-        <p role="alert" className="mt-1 text-xs text-destructive">
+        <p role="alert" className="mt-1 text-xs text-chatroom-status-error">
           Failed to copy. Please copy the URL manually from your address bar
         </p>
       )}

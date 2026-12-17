@@ -15,6 +15,7 @@ import type { PresetApplySummaryModel } from '../lib/presetCopy';
 import type { AgentModelPresetSummary } from '../types/modelPresets';
 
 import { InlineFeedback } from '@/components/inline-feedback';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface AgentModelPresetControlsProps {
   /** True while the guarded team switch checks or commits. Disables the preset controls. */
@@ -101,7 +102,7 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
                   : SAVE_DISABLED_REASON
             }
             data-testid="preset-save-changes"
-            className="h-[29px] shrink-0 border border-chatroom-status-warning/40 bg-chatroom-status-warning/10 px-2 text-[10px] font-bold uppercase tracking-wider text-chatroom-status-warning transition-colors enabled:hover:bg-chatroom-status-warning/20 disabled:cursor-not-allowed disabled:opacity-50"
+            className={`h-[29px] shrink-0 border border-chatroom-status-warning/40 bg-chatroom-status-warning/10 px-2 ${chatroomLabelClassName} text-chatroom-status-warning transition-colors enabled:hover:bg-chatroom-status-warning/20 disabled:cursor-not-allowed disabled:opacity-50`}
           >
             Save changes
           </button>

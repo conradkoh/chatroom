@@ -10,6 +10,8 @@ import { ChevronLeft } from 'lucide-react';
 import type { RunnableCommand, CommandRun } from '../types/run';
 import { isActiveRun } from '../utils/run-status';
 
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 interface CommandDetailPanelProps {
   command: RunnableCommand;
   isFavorite: boolean;
@@ -69,15 +71,17 @@ export function CommandDetailPanel({
 
       <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 sm:space-y-4">
         {/* Script */}
-        <div className="bg-black/60 rounded p-3">
-          <code className="text-xs font-mono text-green-400 break-all">$ {command.script}</code>
+        <div className="bg-black/60 rounded-none p-3">
+          <code className="text-xs font-mono text-chatroom-status-success break-all">
+            $ {command.script}
+          </code>
         </div>
 
         {/* Actions */}
         <div className="flex items-center gap-3">
           <button
             onClick={onRun}
-            className="flex items-center gap-2 px-1.5 py-1.5 sm:px-4 sm:py-2 text-xs font-bold uppercase tracking-wider bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+            className="flex items-center gap-2 px-1.5 py-1.5 sm:px-4 sm:py-2 text-xs font-bold uppercase tracking-wider bg-chatroom-status-info hover:bg-chatroom-status-info/90 text-white transition-colors"
           >
             ▶ {runningInstances.length > 0 ? 'Start New Instance' : 'Run'}
           </button>
@@ -85,7 +89,7 @@ export function CommandDetailPanel({
             onClick={onToggleFavorite}
             className={`flex items-center gap-1 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
               isFavorite
-                ? 'text-yellow-500 hover:bg-yellow-500/10'
+                ? 'text-chatroom-status-warning hover:bg-chatroom-status-warning/10'
                 : 'text-chatroom-text-muted hover:bg-chatroom-bg-hover'
             }`}
           >
@@ -107,7 +111,7 @@ export function CommandDetailPanel({
                   key={run._id}
                   className="flex items-center gap-2 px-2 sm:px-3 py-1.5 bg-chatroom-bg-hover/30 hover:bg-chatroom-bg-hover transition-colors group"
                 >
-                  <span className="w-2 h-2 rounded-full bg-green-500 flex-shrink-0 animate-pulse" />
+                  <span className="w-2 h-2 rounded-none bg-chatroom-status-success flex-shrink-0 animate-pulse" />
                   <button
                     onClick={() => onSelectRun(run._id)}
                     className="flex-1 text-left text-xs text-chatroom-text-primary truncate"
@@ -116,7 +120,7 @@ export function CommandDetailPanel({
                   </button>
                   <button
                     onClick={() => onStop(run._id)}
-                    className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-red-600 hover:bg-red-700 text-white transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0"
+                    className={`px-2 py-0.5 ${chatroomLabelClassName} bg-chatroom-status-error hover:bg-chatroom-status-error/90 text-white transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0`}
                   >
                     Stop
                   </button>
@@ -139,12 +143,12 @@ export function CommandDetailPanel({
                   className="flex items-center gap-2 px-3 py-1.5 hover:bg-chatroom-bg-hover/30 transition-colors"
                 >
                   <span
-                    className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                    className={`w-2 h-2 rounded-none flex-shrink-0 ${
                       run.status === 'completed'
                         ? 'bg-chatroom-text-muted/50'
                         : run.status === 'failed'
-                          ? 'bg-red-500'
-                          : 'bg-yellow-500'
+                          ? 'bg-chatroom-status-error'
+                          : 'bg-chatroom-status-warning'
                     }`}
                   />
                   <button

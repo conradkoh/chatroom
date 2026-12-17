@@ -68,7 +68,7 @@ export function ImportProgressStep({
       <DialogScrollBody className="min-h-0 flex-1 space-y-3">
         {state.cancelling ? (
           <p role="status" className="flex items-center gap-2 text-xs text-chatroom-text-primary">
-            <Loader2 className="animate-spin" size={14} aria-hidden />
+            <Loader2 className="animate-spin motion-reduce:animate-none" size={14} aria-hidden />
             {IMPORT_ROLLING_BACK_COPY}
           </p>
         ) : (
@@ -129,7 +129,9 @@ export function ImportProgressStep({
             data-testid="import-stop"
             onClick={onRequestStop}
           >
-            {state.cancelling && <Loader2 className="animate-spin" size={14} aria-hidden />}
+            {state.cancelling && (
+              <Loader2 className="animate-spin motion-reduce:animate-none" size={14} aria-hidden />
+            )}
             Stop import
           </Button>
         )}
@@ -151,7 +153,13 @@ function StatusIcon({ status }: { status: ImportRowStatus }) {
     case 'queued':
       return <Square size={14} className="shrink-0 text-chatroom-text-muted" aria-hidden />;
     case 'running':
-      return <Loader2 size={14} className="shrink-0 animate-spin" aria-hidden />;
+      return (
+        <Loader2
+          size={14}
+          className="shrink-0 animate-spin motion-reduce:animate-none"
+          aria-hidden
+        />
+      );
     case 'imported':
       return <Check size={14} className="shrink-0 text-chatroom-status-success" aria-hidden />;
     case 'failed':

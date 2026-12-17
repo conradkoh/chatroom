@@ -25,17 +25,17 @@ export const CommitDetailHeader = memo(function CommitDetailHeader({
   return (
     <div
       ref={headerRef}
-      className="shrink-0 px-4 py-3 border-b border-border bg-muted/20 overflow-y-auto max-h-48"
+      className="shrink-0 px-4 py-3 border-b border-chatroom-border bg-chatroom-bg-tertiary/20 overflow-y-auto max-h-48"
     >
-      <div className="text-sm font-bold text-foreground mb-1">
+      <div className="text-sm font-bold text-chatroom-text-primary mb-1">
         {linkifyGitHubRefs(commit.message, { repoSlug })}
       </div>
       {commit.body ? (
-        <div className="text-xs text-muted-foreground whitespace-pre-wrap mb-2">
+        <div className="text-xs text-chatroom-text-muted whitespace-pre-wrap mb-2">
           {linkifyGitHubRefs(commit.body, { repoSlug })}
         </div>
       ) : null}
-      <div className="text-[11px] text-muted-foreground flex items-center gap-2">
+      <div className="text-[11px] text-chatroom-text-muted flex items-center gap-2">
         <span className="font-mono">{commit.shortSha}</span>
         <span>·</span>
         <span>{commit.author}</span>

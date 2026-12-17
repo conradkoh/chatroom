@@ -17,6 +17,7 @@ import {
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export type ApplyTopFavoriteModelsButtonProps =
   | {
@@ -155,14 +156,14 @@ export function ApplyTopFavoriteModelsButton(props: ApplyTopFavoriteModelsButton
           aria-label="Apply top favourite models"
           data-testid="apply-top-favorite-models"
           className={cn(
-            'w-5 h-5 flex items-center justify-center flex-shrink-0 rounded transition-colors disabled:pointer-events-none',
+            'w-5 h-5 flex items-center justify-center flex-shrink-0 rounded-none transition-colors disabled:pointer-events-none',
             disabled
               ? 'text-chatroom-text-muted opacity-40'
               : 'enabled:cursor-pointer text-chatroom-status-warning hover:bg-chatroom-status-warning/10'
           )}
         >
           {isApplying ? (
-            <Loader2 size={10} className="animate-spin" />
+            <Loader2 size={10} className="animate-spin motion-reduce:animate-none" />
           ) : (
             <Star size={10} fill="currentColor" />
           )}
@@ -182,9 +183,13 @@ export function ApplyTopFavoriteModelsButton(props: ApplyTopFavoriteModelsButton
           disabled={disabled}
           aria-busy={isApplying}
           data-testid="apply-top-favorite-models"
-          className="gap-1.5 text-[10px] font-bold uppercase tracking-wider"
+          className={`gap-1.5 ${chatroomLabelClassName}`}
         >
-          {isApplying ? <Loader2 size={12} className="animate-spin" /> : <Star size={12} />}
+          {isApplying ? (
+            <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
+          ) : (
+            <Star size={12} />
+          )}
           {isApplying ? 'Applying…' : 'Apply top favourites'}
         </Button>
       </span>

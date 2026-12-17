@@ -30,7 +30,7 @@ export type AgentControlSize = 'compact' | 'listing' | 'comfortable';
  */
 const CONTROL = {
   compact: {
-    button: 'w-5 h-5 flex items-center justify-center flex-shrink-0 rounded transition-colors',
+    button: 'w-5 h-5 flex items-center justify-center flex-shrink-0 rounded-none transition-colors',
     stopIcon: 8,
     runIcon: 10,
     busyIcon: 10,
@@ -42,7 +42,8 @@ const CONTROL = {
     busyIcon: 14,
   },
   comfortable: {
-    button: 'w-11 h-11 flex items-center justify-center flex-shrink-0 rounded transition-colors',
+    button:
+      'w-11 h-11 flex items-center justify-center flex-shrink-0 rounded-none transition-colors',
     stopIcon: 12,
     runIcon: 14,
     busyIcon: 14,
@@ -101,7 +102,7 @@ function StopButton({
       aria-busy={isSubmittingStop}
       type="button"
       disabled={isSubmittingStop}
-      className={`${CONTROL[size].button} text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-500/10`}
+      className={`${CONTROL[size].button} text-chatroom-status-error hover:text-chatroom-status-error/80 hover:bg-chatroom-status-error/10`}
     >
       <Square size={CONTROL[size].stopIcon} fill="currentColor" />
     </button>
@@ -126,10 +127,13 @@ function StartButton({
       aria-label="Start agents"
       aria-busy={isStarting}
       disabled={isStarting}
-      className={`${CONTROL[size].button} text-blue-500 dark:text-blue-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-500/10 disabled:opacity-50 disabled:pointer-events-none`}
+      className={`${CONTROL[size].button} text-chatroom-status-info hover:text-chatroom-status-info/80 hover:bg-chatroom-status-info/10 disabled:opacity-50 disabled:pointer-events-none`}
     >
       {isStarting ? (
-        <Loader2 size={CONTROL[size].busyIcon} className="animate-spin" />
+        <Loader2
+          size={CONTROL[size].busyIcon}
+          className="animate-spin motion-reduce:animate-none"
+        />
       ) : (
         <Play size={CONTROL[size].runIcon} fill="currentColor" />
       )}
@@ -151,10 +155,13 @@ function RestartButton({
       aria-busy={isRestarting}
       type="button"
       disabled={isRestarting || isSubmittingStop}
-      className={`${CONTROL[size].button} text-blue-500 dark:text-blue-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-500/10 disabled:opacity-50 disabled:pointer-events-none`}
+      className={`${CONTROL[size].button} text-chatroom-status-info hover:text-chatroom-status-info/80 hover:bg-chatroom-status-info/10 disabled:opacity-50 disabled:pointer-events-none`}
     >
       {isRestarting ? (
-        <Loader2 size={CONTROL[size].busyIcon} className="animate-spin" />
+        <Loader2
+          size={CONTROL[size].busyIcon}
+          className="animate-spin motion-reduce:animate-none"
+        />
       ) : (
         <RefreshCw size={CONTROL[size].runIcon} />
       )}

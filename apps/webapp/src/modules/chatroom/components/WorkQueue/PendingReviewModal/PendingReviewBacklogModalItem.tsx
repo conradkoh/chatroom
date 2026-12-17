@@ -27,7 +27,7 @@ export function PendingReviewBacklogModalItem({
       }}
     >
       {/* Review Badge */}
-      <span className="flex-shrink-0 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-violet-500/15 text-violet-500 dark:bg-violet-400/15 dark:text-violet-400">
+      <span className="flex-shrink-0 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-chatroom-status-purple/15 text-chatroom-status-purple">
         Review
       </span>
 
@@ -35,20 +35,20 @@ export function PendingReviewBacklogModalItem({
       {(item.complexity || item.value || item.priority !== undefined) && (
         <div className="flex-shrink-0 flex items-center gap-1">
           {item.priority !== undefined && (
-            <span className="px-1 py-0.5 text-[8px] font-bold bg-chatroom-accent/15 text-chatroom-accent">
+            <span className="px-1 py-0.5 text-label font-bold bg-chatroom-accent/15 text-chatroom-accent">
               P:{item.priority}
             </span>
           )}
           {item.complexity && (
             <span
-              className={`px-1 py-0.5 text-[8px] font-bold ${getScoringBadge('complexity', item.complexity).classes}`}
+              className={`px-1 py-0.5 text-label font-bold ${getScoringBadge('complexity', item.complexity).classes}`}
             >
               {getScoringBadge('complexity', item.complexity).label}
             </span>
           )}
           {item.value && (
             <span
-              className={`px-1 py-0.5 text-[8px] font-bold ${getScoringBadge('value', item.value).classes}`}
+              className={`px-1 py-0.5 text-label font-bold ${getScoringBadge('value', item.value).classes}`}
             >
               {getScoringBadge('value', item.value).label}
             </span>

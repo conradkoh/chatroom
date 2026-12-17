@@ -271,7 +271,7 @@ export const MachineCapabilitiesRefreshButton = memo(function MachineCapabilitie
           <RefreshCw
             size={14}
             strokeWidth={2}
-            className={`shrink-0 ${isRequesting || batchPending ? 'animate-spin' : ''}`}
+            className={`shrink-0 ${isRequesting || batchPending ? 'animate-spin motion-reduce:animate-none' : ''}`}
             aria-hidden
           />
         )}

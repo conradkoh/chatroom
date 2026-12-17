@@ -3,6 +3,7 @@
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 import { AnsiText } from '@/modules/chatroom/features/run-command/components/AnsiText';
 import { StatusBadge } from '@/modules/chatroom/features/run-command/components/StatusBadge';
 import { StopRestartButtons } from '@/modules/chatroom/features/run-command/components/StopRestartButtons';
@@ -78,7 +79,7 @@ export function CommandOutputPanel({
 
   const viewButtonClass = (selected: boolean) =>
     selected
-      ? 'text-blue-500 dark:text-blue-400 bg-blue-500/10'
+      ? 'text-chatroom-status-info bg-chatroom-status-info/10'
       : 'text-chatroom-text-muted hover:bg-chatroom-bg-hover';
 
   return (
@@ -105,7 +106,7 @@ export function CommandOutputPanel({
           <button
             type="button"
             onClick={handleShowLive}
-            className={`px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${viewButtonClass(!showLogHead)}`}
+            className={`px-2 py-1 ${chatroomLabelClassName} transition-colors ${viewButtonClass(!showLogHead)}`}
           >
             Live
           </button>
@@ -113,7 +114,7 @@ export function CommandOutputPanel({
             type="button"
             onClick={() => void handleShowLogHead()}
             disabled={fullOutputPending}
-            className={`px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors disabled:opacity-50 ${viewButtonClass(showLogHead)}`}
+            className={`px-2 py-1 ${chatroomLabelClassName} transition-colors disabled:opacity-50 ${viewButtonClass(showLogHead)}`}
           >
             Log head
           </button>

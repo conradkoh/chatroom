@@ -55,7 +55,7 @@ export function SearchParamsErrorAlert({
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss"
-          className="rounded-sm p-1 opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-current"
+          className="rounded-none p-1 opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-current"
         >
           <X size={12} aria-hidden />
         </button>

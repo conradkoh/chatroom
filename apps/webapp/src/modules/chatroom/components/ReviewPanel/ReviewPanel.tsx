@@ -79,20 +79,20 @@ const ScoringBadges = memo(function ScoringBadges({
   return (
     <div className="flex items-center gap-1">
       {priority !== undefined && (
-        <span className="px-1 py-0.5 text-[8px] font-bold bg-chatroom-accent/15 text-chatroom-accent">
+        <span className="px-1 py-0.5 text-label font-bold bg-chatroom-accent/15 text-chatroom-accent">
           P:{priority}
         </span>
       )}
       {complexity && (
         <span
-          className={`px-1 py-0.5 text-[8px] font-bold ${getScoringBadge('complexity', complexity).classes}`}
+          className={`px-1 py-0.5 text-label font-bold ${getScoringBadge('complexity', complexity).classes}`}
         >
           {getScoringBadge('complexity', complexity).label}
         </span>
       )}
       {value && (
         <span
-          className={`px-1 py-0.5 text-[8px] font-bold ${getScoringBadge('value', value).classes}`}
+          className={`px-1 py-0.5 text-label font-bold ${getScoringBadge('value', value).classes}`}
         >
           {getScoringBadge('value', value).label}
         </span>
@@ -578,10 +578,7 @@ export const ReviewPanel = memo(function ReviewPanel({
       <FixedModalSidebar className="w-72 hidden sm:flex flex-col">
         <FixedModalHeader>
           <div className="flex items-center gap-2">
-            <ClipboardCheck
-              size={16}
-              className="text-violet-500 dark:text-violet-400 flex-shrink-0"
-            />
+            <ClipboardCheck size={16} className="text-chatroom-status-purple flex-shrink-0" />
             <FixedModalTitle>Review ({visibleItems.length})</FixedModalTitle>
           </div>
         </FixedModalHeader>
