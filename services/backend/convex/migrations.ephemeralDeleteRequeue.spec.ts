@@ -159,7 +159,7 @@ describe('migration: requeueTimeFailedEphemeralCleanups', () => {
     expect(await setupById(lost.setupId)).toEqual(lostAfter);
   });
 
-  test('keeps a host-reported failure and leaves a requested row unchanged', async () => {
+  test('keeps a host-reported failure, a claimed row and a requested row unchanged', async () => {
     const session = await owner('requeue-host-reason');
     const hostFailed = await seedSetup(session, {
       cleanupKind: 'delete',
@@ -167,6 +167,14 @@ describe('migration: requeueTimeFailedEphemeralCleanups', () => {
       deleteError: 'The container is still running.',
       deleteHostId: 'host-a',
       deleteAttemptCount: 2,
+      deleteRequestedAt: OLD_TIME,
+    });
+    const claimed = await seedSetup(session, {
+      cleanupKind: 'delete',
+      deleteState: 'claimed',
+      deleteHostId: 'host-a',
+      deleteAttemptCount: 1,
+      deleteLeaseExpiresAt: OLD_TIME + 5_000,
       deleteRequestedAt: OLD_TIME,
     });
     const requested = await seedSetup(session, {
@@ -183,6 +191,13 @@ describe('migration: requeueTimeFailedEphemeralCleanups', () => {
       deleteState: 'failed',
       deleteError: 'The container is still running.',
       deleteAttemptCount: 2,
+      deleteRequestedAt: OLD_TIME,
+      updatedAt: OLD_TIME,
+    });
+    expect(await setupById(claimed.setupId)).toMatchObject({
+      deleteState: 'claimed',
+      deleteAttemptCount: 1,
+      deleteLeaseExpiresAt: OLD_TIME + 5_000,
       deleteRequestedAt: OLD_TIME,
       updatedAt: OLD_TIME,
     });

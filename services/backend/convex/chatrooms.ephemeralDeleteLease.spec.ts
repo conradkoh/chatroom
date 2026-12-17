@@ -1,8 +1,9 @@
 /**
- * Triage evidence — ephemeral delete lease.
+ * Ephemeral delete lease — convergence after a late acknowledgement.
  *
- * A reachable host whose copied-folder removal outlives the delete lease must
- * still converge: the archive cleanup finishes and the setup row is gone.
+ * A reachable host whose copied-folder removal outlives the delete lease or
+ * the queue deadline must still converge: the cleanup finishes and the setup
+ * row is gone. Only the recorded host may acknowledge.
  *
  * This spec drives the real state machine through the public mutation surface
  * only: `chatrooms.archive`, `ephemeralDeletes.claimNext`,
