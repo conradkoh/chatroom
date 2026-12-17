@@ -77,28 +77,37 @@ export class InMemoryCommandQueue<T> implements CommandQueue<T> {
       0,
       options.visibilityTimeoutMs ?? DEFAULT_VISIBILITY_TIMEOUT_MS
     );
-    const claimedGroups = new Set<string>();
-    const received: ReceivedCommandMessage<T>[] = [];
     const messages = this.options.store
       .list()
       .sort((a, b) => a.message.enqueuedAt - b.message.enqueuedAt);
 
+    // A leased message keeps its group busy: never hand out the group's next message.
+    const busyGroups = new Set<string>();
     for (const stored of messages) {
-      if (received.length >= maxNumberOfMessages) break;
       if (
         stored.receiptHandle &&
         stored.visibilityExpiresAt !== undefined &&
         stored.visibilityExpiresAt > now
       ) {
-        continue;
+        busyGroups.add(stored.message.messageGroupId);
       }
+    }
+
+    const claimedGroups = new Set<string>();
+    const received: ReceivedCommandMessage<T>[] = [];
+
+    for (const stored of messages) {
+      if (received.length >= maxNumberOfMessages) break;
+      const groupId = stored.message.messageGroupId;
+      if (busyGroups.has(groupId)) continue;
       if (stored.receiptHandle) {
+        // The lease expired: clear it so the message is claimed again below.
         this.options.store.update(stored.message.messageId, {
           receiptHandle: undefined,
           visibilityExpiresAt: undefined,
         });
       }
-      if (claimedGroups.has(stored.message.messageGroupId)) continue;
+      if (claimedGroups.has(groupId)) continue;
 
       const receiptHandle = this.generateReceiptHandle();
       const message = {
@@ -111,7 +120,7 @@ export class InMemoryCommandQueue<T> implements CommandQueue<T> {
         receiptHandle,
         visibilityExpiresAt,
       });
-      claimedGroups.add(message.messageGroupId);
+      claimedGroups.add(groupId);
       received.push({ ...message, receiptHandle, visibilityExpiresAt });
     }
     return received;
