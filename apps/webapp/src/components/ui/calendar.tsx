@@ -26,7 +26,7 @@ function Calendar({
     <DayPicker
       showOutsideDays={showOutsideDays}
       className={cn(
-        'group/calendar bg-chatroom-bg-primary p-3 [--cell-radius:var(--radius-md)] [--cell-size:--spacing(8)] in-data-[slot=card-content]:bg-transparent in-data-[slot=popover-content]:bg-transparent',
+        'group/calendar bg-chatroom-bg-primary p-3 [--cell-size:--spacing(8)] in-data-[slot=card-content]:bg-transparent in-data-[slot=popover-content]:bg-transparent',
         String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
         String.raw`rtl:**:[.rdp-button\_previous>svg]:rotate-180`,
         className
@@ -63,7 +63,7 @@ function Calendar({
           'flex h-(--cell-size) w-full items-center justify-center gap-1.5 text-sm font-medium',
           defaultClassNames.dropdowns
         ),
-        dropdown_root: cn('relative rounded-(--cell-radius)', defaultClassNames.dropdown_root),
+        dropdown_root: cn('relative rounded-none', defaultClassNames.dropdown_root),
         dropdown: cn(
           'absolute inset-0 bg-chatroom-bg-popover opacity-0',
           defaultClassNames.dropdown
@@ -72,13 +72,13 @@ function Calendar({
           'font-medium select-none',
           captionLayout === 'label'
             ? 'text-sm'
-            : 'flex items-center gap-1 rounded-(--cell-radius) text-sm [&>svg]:size-3.5 [&>svg]:text-chatroom-text-muted',
+            : 'flex items-center gap-1 rounded-none text-sm [&>svg]:size-3.5 [&>svg]:text-chatroom-text-muted',
           defaultClassNames.caption_label
         ),
         month_grid: 'w-full border-collapse',
         weekdays: cn('flex', defaultClassNames.weekdays),
         weekday: cn(
-          'flex-1 rounded-(--cell-radius) text-[0.8rem] font-normal text-chatroom-text-muted select-none',
+          'flex-1 rounded-none text-[0.8rem] font-normal text-chatroom-text-muted select-none',
           defaultClassNames.weekday
         ),
         week: cn('mt-2 flex w-full', defaultClassNames.week),
@@ -88,23 +88,23 @@ function Calendar({
           defaultClassNames.week_number
         ),
         day: cn(
-          'group/day relative aspect-square h-full w-full rounded-(--cell-radius) p-0 text-center select-none [&:last-child[data-selected=true]_button]:rounded-r-(--cell-radius)',
+          'group/day relative aspect-square h-full w-full rounded-none p-0 text-center select-none [&:last-child[data-selected=true]_button]:rounded-none',
           props.showWeekNumber
-            ? '[&:nth-child(2)[data-selected=true]_button]:rounded-l-(--cell-radius)'
-            : '[&:first-child[data-selected=true]_button]:rounded-l-(--cell-radius)',
+            ? '[&:nth-child(2)[data-selected=true]_button]:rounded-none'
+            : '[&:first-child[data-selected=true]_button]:rounded-none',
           defaultClassNames.day
         ),
         range_start: cn(
-          'relative isolate z-0 rounded-l-(--cell-radius) bg-chatroom-bg-tertiary after:absolute after:inset-y-0 after:right-0 after:w-4 after:bg-chatroom-bg-tertiary',
+          'relative isolate z-0 rounded-none bg-chatroom-bg-tertiary after:absolute after:inset-y-0 after:right-0 after:w-4 after:bg-chatroom-bg-tertiary',
           defaultClassNames.range_start
         ),
         range_middle: cn('rounded-none', defaultClassNames.range_middle),
         range_end: cn(
-          'relative isolate z-0 rounded-r-(--cell-radius) bg-chatroom-bg-tertiary after:absolute after:inset-y-0 after:left-0 after:w-4 after:bg-chatroom-bg-tertiary',
+          'relative isolate z-0 rounded-none bg-chatroom-bg-tertiary after:absolute after:inset-y-0 after:left-0 after:w-4 after:bg-chatroom-bg-tertiary',
           defaultClassNames.range_end
         ),
         today: cn(
-          'rounded-(--cell-radius) bg-chatroom-bg-tertiary text-chatroom-text-primary data-[selected=true]:rounded-none',
+          'rounded-none bg-chatroom-bg-tertiary text-chatroom-text-primary data-[selected=true]:rounded-none',
           defaultClassNames.today
         ),
         outside: cn(
@@ -176,7 +176,7 @@ function CalendarDayButton({
       data-range-end={modifiers.range_end}
       data-range-middle={modifiers.range_middle}
       className={cn(
-        'relative isolate z-10 flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 border-0 leading-none font-normal group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:outline-2 group-data-[focused=true]/day:outline-solid group-data-[focused=true]/day:outline-offset-2 group-data-[focused=true]/day:outline-chatroom-status-info data-[range-end=true]:rounded-(--cell-radius) data-[range-end=true]:rounded-r-(--cell-radius) data-[range-end=true]:bg-chatroom-accent data-[range-end=true]:text-chatroom-bg-primary data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-chatroom-bg-tertiary data-[range-middle=true]:text-chatroom-text-primary data-[range-start=true]:rounded-(--cell-radius) data-[range-start=true]:rounded-l-(--cell-radius) data-[range-start=true]:bg-chatroom-accent data-[range-start=true]:text-chatroom-bg-primary data-[selected-single=true]:bg-chatroom-accent data-[selected-single=true]:text-chatroom-bg-primary hover:text-chatroom-text-primary [&>span]:text-xs [&>span]:opacity-70',
+        'relative isolate z-10 flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 border-0 leading-none font-normal group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:outline-2 group-data-[focused=true]/day:outline-solid group-data-[focused=true]/day:outline-offset-2 group-data-[focused=true]/day:outline-chatroom-status-info data-[range-end=true]:rounded-none data-[range-end=true]:bg-chatroom-accent data-[range-end=true]:text-chatroom-bg-primary data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-chatroom-bg-tertiary data-[range-middle=true]:text-chatroom-text-primary data-[range-start=true]:rounded-none data-[range-start=true]:bg-chatroom-accent data-[range-start=true]:text-chatroom-bg-primary data-[selected-single=true]:bg-chatroom-accent data-[selected-single=true]:text-chatroom-bg-primary hover:text-chatroom-text-primary [&>span]:text-xs [&>span]:opacity-70',
         defaultClassNames.day,
         className
       )}
