@@ -22,6 +22,7 @@ export type PurgeCommandMessagesInput =
 
 export interface CommandQueue<T> {
   sendMessage(input: SendCommandMessageInput<T>): Promise<SentCommandMessage>;
+  /** A message group with an unexpired lease is not eligible for receive. */
   receiveMessages(options?: ReceiveCommandMessagesOptions): Promise<ReceivedCommandMessage<T>[]>;
   deleteMessage(receiptHandle: string): Promise<void>;
   changeMessageVisibility(receiptHandle: string, visibilityTimeoutMs: number): Promise<void>;
