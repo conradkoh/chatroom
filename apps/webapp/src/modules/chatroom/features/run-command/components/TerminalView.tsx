@@ -23,7 +23,7 @@ export const TerminalView = forwardRef<HTMLPreElement, TerminalViewProps>(functi
   return (
     <pre
       ref={ref}
-      className="flex-1 overflow-auto p-4 text-xs font-mono leading-relaxed text-green-400 dark:text-green-300 bg-black/90 whitespace-pre-wrap break-words"
+      className="flex-1 overflow-auto p-4 text-xs font-mono leading-relaxed text-chatroom-status-success bg-black/90 whitespace-pre-wrap break-words"
     >
       {scriptHint && (
         <>

@@ -630,12 +630,12 @@ const WorkspacesContent = memo(function WorkspacesContent() {
         agent views. Remove a workspace to disassociate it from this chatroom.
       </p>
       {removeError && (
-        <div className="text-xs text-red-600 dark:text-red-400 px-2 py-1 bg-red-50 dark:bg-red-950/20 rounded">
+        <div className="text-xs text-chatroom-status-error px-2 py-1 bg-chatroom-status-error/10 rounded">
           {removeError}
         </div>
       )}
       {primaryError && (
-        <div className="text-xs text-red-600 dark:text-red-400 px-2 py-1 bg-red-50 dark:bg-red-950/20 rounded">
+        <div className="text-xs text-chatroom-status-error px-2 py-1 bg-chatroom-status-error/10 rounded">
           {primaryError}
         </div>
       )}
@@ -706,7 +706,7 @@ const WorkspacesContent = memo(function WorkspacesContent() {
                 </div>
               )}
               {hasActiveRemote && (
-                <div className="text-[10px] text-amber-600 dark:text-amber-400 mt-1 flex items-center gap-1">
+                <div className="text-[10px] text-chatroom-status-warning mt-1 flex items-center gap-1">
                   <AlertTriangle size={10} />
                   Active team agents use this workspace
                 </div>
@@ -742,7 +742,7 @@ const WorkspacesContent = memo(function WorkspacesContent() {
                       id: ws.id,
                     })
                   }
-                  className="text-[10px] px-2 py-0.5 rounded border border-chatroom-border text-chatroom-text-muted hover:text-red-500 dark:hover:text-red-400 hover:border-red-300 dark:hover:border-red-800 transition-colors flex items-center gap-1"
+                  className="text-[10px] px-2 py-0.5 rounded border border-chatroom-border text-chatroom-text-muted hover:text-chatroom-status-error hover:border-chatroom-status-error/40 transition-colors flex items-center gap-1"
                 >
                   <Database size={10} />
                   Purge Cache
@@ -753,7 +753,7 @@ const WorkspacesContent = memo(function WorkspacesContent() {
               type="button"
               disabled={!canRemove}
               onClick={() => ws._registryId && handleRemove(ws._registryId)}
-              className="shrink-0 p-1.5 rounded text-chatroom-text-muted hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-chatroom-text-muted disabled:hover:bg-transparent"
+              className="shrink-0 p-1.5 rounded text-chatroom-text-muted hover:text-chatroom-status-error hover:bg-chatroom-status-error/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-chatroom-text-muted disabled:hover:bg-transparent"
               title={hasActiveRemote ? 'Cannot remove: active remote agents' : 'Remove workspace'}
             >
               <Trash2 size={14} />
@@ -819,7 +819,7 @@ const WorkspacesContent = memo(function WorkspacesContent() {
                   type="button"
                   disabled={purgingCategory === key || purgedCategories.has(key)}
                   onClick={() => handlePurgeCategory(key, fn)}
-                  className="shrink-0 text-xs px-3 py-1 rounded border border-border text-muted-foreground hover:text-red-500 dark:hover:text-red-400 hover:border-red-300 dark:hover:border-red-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-w-[80px] text-center"
+                  className="shrink-0 text-xs px-3 py-1 rounded border border-border text-muted-foreground hover:text-chatroom-status-error hover:border-chatroom-status-error/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-w-[80px] text-center"
                 >
                   {purgingCategory === key
                     ? 'Purging...'

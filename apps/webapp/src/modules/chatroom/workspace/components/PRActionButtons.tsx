@@ -146,8 +146,8 @@ export const PRActionButtons = memo(function PRActionButtons({
         disabled={loading}
         className={`${chatroomLabelClassName} px-3 py-1.5 border transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed ${
           confirmingClose
-            ? 'bg-red-500 dark:bg-red-600 text-white border-red-500 dark:border-red-600 hover:bg-red-600 dark:hover:bg-red-700'
-            : 'bg-chatroom-bg-primary text-red-500 dark:text-red-400 border-red-300 dark:border-red-800 hover:bg-red-50 dark:hover:bg-red-950/20'
+            ? 'bg-chatroom-status-error text-white border-chatroom-status-error hover:bg-chatroom-status-error/90'
+            : 'bg-chatroom-bg-primary text-chatroom-status-error border-chatroom-status-error/40 hover:bg-chatroom-status-error/10'
         }`}
       >
         {loading && lastAction === 'close'
@@ -160,7 +160,7 @@ export const PRActionButtons = memo(function PRActionButtons({
       </button>
       {showError && error && (
         <span
-          className="text-[10px] font-bold text-red-500 dark:text-red-400 uppercase tracking-wider truncate max-w-[200px]"
+          className="text-[10px] font-bold text-chatroom-status-error uppercase tracking-wider truncate max-w-[200px]"
           title={error}
         >
           ✗ {error}

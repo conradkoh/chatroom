@@ -25,7 +25,7 @@ export function StopRestartButtons({
           type="button"
           onClick={onStop}
           disabled={!active}
-          className="p-1.5 text-red-500 hover:bg-red-500/10 rounded transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center disabled:opacity-40 disabled:pointer-events-none"
+          className="p-1.5 text-chatroom-status-error hover:bg-chatroom-status-error/10 rounded transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center disabled:opacity-40 disabled:pointer-events-none"
           title="Stop"
           aria-label="Stop"
         >
@@ -34,7 +34,7 @@ export function StopRestartButtons({
         <button
           type="button"
           onClick={onRestart}
-          className="p-1.5 text-blue-500 hover:bg-blue-500/10 rounded transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center"
+          className="p-1.5 text-chatroom-status-info hover:bg-chatroom-status-info/10 rounded transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center"
           title="Restart"
           aria-label="Restart"
         >
@@ -50,7 +50,7 @@ export function StopRestartButtons({
         type="button"
         onClick={onStop}
         disabled={!active}
-        className="flex items-center gap-1 px-2 py-1 text-xs font-bold uppercase tracking-wider text-red-500 dark:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+        className="flex items-center gap-1 px-2 py-1 text-xs font-bold uppercase tracking-wider text-chatroom-status-error hover:bg-chatroom-status-error/10 transition-colors disabled:opacity-40 disabled:pointer-events-none"
       >
         <Square size={10} fill="currentColor" />
         Stop
@@ -58,7 +58,7 @@ export function StopRestartButtons({
       <button
         type="button"
         onClick={onRestart}
-        className="flex items-center gap-1 px-2 py-1 text-xs font-bold uppercase tracking-wider text-blue-500 dark:text-blue-400 hover:bg-blue-500/10 transition-colors"
+        className="flex items-center gap-1 px-2 py-1 text-xs font-bold uppercase tracking-wider text-chatroom-status-info hover:bg-chatroom-status-info/10 transition-colors"
       >
         <RefreshCw size={12} />
         Restart

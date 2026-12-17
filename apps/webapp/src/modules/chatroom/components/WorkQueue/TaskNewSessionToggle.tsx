@@ -34,9 +34,7 @@ export function TaskNewSessionToggle({
         }
       }}
       className={
-        startInNewSession
-          ? 'p-1.5 text-yellow-500 dark:text-yellow-400'
-          : 'p-1.5 text-muted-foreground'
+        startInNewSession ? 'p-1.5 text-chatroom-status-warning' : 'p-1.5 text-muted-foreground'
       }
     >
       <RotateCcw size={14} />

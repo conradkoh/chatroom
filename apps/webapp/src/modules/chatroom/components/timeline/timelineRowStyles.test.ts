@@ -335,9 +335,9 @@ describe('getSenderClasses', () => {
     expect(getSenderClasses(role)).not.toContain('text-chatroom-status-coordination');
   });
 
-  it('keeps the user and system branches unchanged', () => {
-    expect(getSenderClasses('user')).toContain('text-amber-500');
-    expect(getSenderClasses('user')).toContain('dark:text-amber-400');
+  it('styles the user and system branches with the warning token', () => {
+    expect(getSenderClasses('user')).toContain('text-chatroom-status-warning');
+    expect(getSenderClasses('user')).not.toContain('dark:text-amber-400');
     expect(getSenderClasses('system')).toBe(`${BASE} text-chatroom-status-warning`);
   });
 

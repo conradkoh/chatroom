@@ -180,7 +180,7 @@ export function FavoritesSection({
   return (
     <div className="mb-6">
       <h2 className="text-xs font-bold uppercase tracking-widest text-chatroom-text-muted mb-3 flex items-center gap-2">
-        <Star size={12} className="text-yellow-500" fill="currentColor" />
+        <Star size={12} className="text-chatroom-status-warning" fill="currentColor" />
         Favorites
       </h2>
       <ChatroomCardGrid chatrooms={favorites} onSelect={onSelect} activeTab={activeTab} />

@@ -82,7 +82,7 @@ export default function RootLayout({
                   <ThemeProvider>
                     <PwaInstallProvider>
                       <HeaderPortalProvider>
-                        <div className="flex h-dvh flex-col overflow-hidden bg-background dark:bg-zinc-950">
+                        <div className="flex h-dvh flex-col overflow-hidden bg-background">
                           <MacPageNavigation />
                           <Navigation />
                           <AppMain>

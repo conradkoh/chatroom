@@ -16,16 +16,16 @@ interface StatusIconProps {
 export function StatusIcon({ status }: StatusIconProps) {
   switch (status) {
     case 'pending':
-      return <Loader2 size={12} className="animate-spin text-yellow-500" />;
+      return <Loader2 size={12} className="animate-spin text-chatroom-status-warning" />;
     case 'running':
-      return <Loader2 size={12} className="animate-spin text-blue-500" />;
+      return <Loader2 size={12} className="animate-spin text-chatroom-status-info" />;
     case 'completed':
-      return <CheckCircle2 size={12} className="text-green-500" />;
+      return <CheckCircle2 size={12} className="text-chatroom-status-success" />;
     case 'failed':
-      return <XCircle size={12} className="text-red-500" />;
+      return <XCircle size={12} className="text-chatroom-status-error" />;
     case 'stopped':
-      return <AlertTriangle size={12} className="text-orange-500" />;
+      return <AlertTriangle size={12} className="text-chatroom-status-slow" />;
     case 'killed':
-      return <AlertTriangle size={12} className="text-orange-500" />;
+      return <AlertTriangle size={12} className="text-chatroom-status-slow" />;
   }
 }

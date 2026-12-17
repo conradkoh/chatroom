@@ -73,14 +73,14 @@ export default function AdminDashboard() {
     if (isLoading) return { text: 'Loading...', className: 'text-muted-foreground' };
 
     if (appInfo?.googleAuthAvailable) {
-      return { text: 'Active', className: 'text-green-600 dark:text-green-400' };
+      return { text: 'Active', className: 'text-chatroom-status-success' };
     }
 
     if (appInfo?.googleAuthDetails.isConfiguredInDatabase) {
-      return { text: 'Disabled', className: 'text-yellow-600 dark:text-yellow-400' };
+      return { text: 'Disabled', className: 'text-chatroom-status-warning' };
     }
 
-    return { text: 'Unconfigured', className: 'text-red-600 dark:text-red-400' };
+    return { text: 'Unconfigured', className: 'text-chatroom-status-error' };
   }, [appInfo, isLoading]);
 
   return (

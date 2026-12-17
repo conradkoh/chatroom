@@ -653,7 +653,9 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
             </span>
             {effectiveFilePath && <FileCopyActionsMenu {...previewMenuArgs} />}
             {contentResult?.truncated && (
-              <span className={`${chatroomLabelClassName} text-amber-400 shrink-0`}>TRUNCATED</span>
+              <span className={`${chatroomLabelClassName} text-chatroom-status-warning shrink-0`}>
+                TRUNCATED
+              </span>
             )}
             {hasToggle && (
               <button

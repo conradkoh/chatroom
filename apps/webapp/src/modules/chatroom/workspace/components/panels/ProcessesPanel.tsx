@@ -205,7 +205,7 @@ export function ProcessesPanel({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search commands..."
-          className="w-full px-3 py-1.5 text-xs bg-chatroom-bg-primary text-chatroom-text-primary border border-chatroom-border rounded-none placeholder:text-chatroom-text-muted focus:outline-none focus:border-blue-500"
+          className="w-full px-3 py-1.5 text-xs bg-chatroom-bg-primary text-chatroom-text-primary border border-chatroom-border rounded-none placeholder:text-chatroom-text-muted focus:outline-none focus:border-chatroom-status-info"
         />
       </div>
 
@@ -257,13 +257,13 @@ export function ProcessesPanel({
                       isFocused ? 'bg-chatroom-bg-hover' : 'hover:bg-chatroom-bg-hover/50'
                     }`}
                   >
-                    <span className="text-yellow-500 flex-shrink-0 mt-0.5">
+                    <span className="text-chatroom-status-warning flex-shrink-0 mt-0.5">
                       {isFav ? '★' : '☆'}
                     </span>
                     <div className="flex-1 min-w-0">
                       <div
                         className={`text-xs font-bold uppercase tracking-wider truncate ${
-                          isFocused ? 'text-blue-400' : 'text-chatroom-text-primary'
+                          isFocused ? 'text-chatroom-status-info' : 'text-chatroom-text-primary'
                         }`}
                       >
                         {getCompactDisplayName(cmd.name, cmd.script)}

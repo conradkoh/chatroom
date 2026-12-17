@@ -153,7 +153,7 @@ export function getSenderClasses(role: string): string {
   const base = 'font-bold text-[10px] uppercase tracking-wide';
   const normalized = role.toLowerCase();
   if (normalized === 'user') {
-    return `${base} text-amber-500 dark:text-amber-400 drop-shadow-[0_0_3px_rgba(251,191,36,0.4)]`;
+    return `${base} text-chatroom-status-warning drop-shadow-[0_0_3px_rgba(251,191,36,0.4)]`;
   }
   if (role === 'system') return `${base} text-chatroom-status-warning`;
   // Each team's entry-point role runs the delegation loop; docs/application/design/theme.md owns the rule.

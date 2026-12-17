@@ -371,8 +371,8 @@ export default function GoogleAuthConfigPage() {
               <div className="flex items-center gap-2">
                 {enabled && isConfigured ? (
                   <>
-                    <CheckCircle className="h-4 w-4 text-green-600" />
-                    <span className="text-sm font-medium text-green-600">Ready</span>
+                    <CheckCircle className="h-4 w-4 text-chatroom-status-success" />
+                    <span className="text-sm font-medium text-chatroom-status-success">Ready</span>
                   </>
                 ) : !enabled && isConfigured ? (
                   <>
@@ -381,8 +381,10 @@ export default function GoogleAuthConfigPage() {
                   </>
                 ) : enabled && !isConfigured ? (
                   <>
-                    <AlertCircle className="h-4 w-4 text-amber-600" />
-                    <span className="text-sm font-medium text-amber-600">Setup Required</span>
+                    <AlertCircle className="h-4 w-4 text-chatroom-status-warning" />
+                    <span className="text-sm font-medium text-chatroom-status-warning">
+                      Setup Required
+                    </span>
                   </>
                 ) : (
                   <>
@@ -400,13 +402,13 @@ export default function GoogleAuthConfigPage() {
               <div className="flex items-center gap-2">
                 {isConfigured ? (
                   <>
-                    <CheckCircle className="h-4 w-4 text-green-600" />
-                    <span className="text-sm text-green-600">Configured</span>
+                    <CheckCircle className="h-4 w-4 text-chatroom-status-success" />
+                    <span className="text-sm text-chatroom-status-success">Configured</span>
                   </>
                 ) : (
                   <>
-                    <XCircle className="h-4 w-4 text-red-600" />
-                    <span className="text-sm text-red-600">Not Configured</span>
+                    <XCircle className="h-4 w-4 text-chatroom-status-error" />
+                    <span className="text-sm text-chatroom-status-error">Not Configured</span>
                   </>
                 )}
               </div>
@@ -441,7 +443,7 @@ export default function GoogleAuthConfigPage() {
               <Link
                 href={googleCloudLinks.console}
                 target="_blank"
-                className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800"
+                className="inline-flex items-center gap-1 text-xs text-chatroom-status-info hover:text-chatroom-status-info/80"
               >
                 Open Console
                 <ExternalLink className="h-3 w-3" />
@@ -456,7 +458,7 @@ export default function GoogleAuthConfigPage() {
               <Link
                 href={googleCloudLinks.credentials}
                 target="_blank"
-                className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800"
+                className="inline-flex items-center gap-1 text-xs text-chatroom-status-info hover:text-chatroom-status-info/80"
               >
                 Manage Credentials
                 <ExternalLink className="h-3 w-3" />
@@ -486,13 +488,17 @@ export default function GoogleAuthConfigPage() {
                 <div className="flex items-center gap-2">
                   {configData.hasClientSecret ? (
                     <>
-                      <CheckCircle className="h-4 w-4 text-green-600" />
-                      <span className="text-xs text-green-600 font-medium">Configured</span>
+                      <CheckCircle className="h-4 w-4 text-chatroom-status-success" />
+                      <span className="text-xs text-chatroom-status-success font-medium">
+                        Configured
+                      </span>
                     </>
                   ) : (
                     <>
-                      <XCircle className="h-4 w-4 text-amber-600" />
-                      <span className="text-xs text-amber-600 font-medium">Not Set</span>
+                      <XCircle className="h-4 w-4 text-chatroom-status-warning" />
+                      <span className="text-xs text-chatroom-status-warning font-medium">
+                        Not Set
+                      </span>
                     </>
                   )}
                 </div>
@@ -679,7 +685,7 @@ export default function GoogleAuthConfigPage() {
               <Link
                 href={googleCloudLinks.authPlatform}
                 target="_blank"
-                className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800"
+                className="inline-flex items-center gap-1 text-chatroom-status-info hover:text-chatroom-status-info/80"
               >
                 OAuth Consent Screen
                 <ExternalLink className="h-3 w-3" />
@@ -776,9 +782,7 @@ function _getClientIdValidationClass(clientId: string): string {
     return '';
   }
   const validation = _validateClientIdFormat(clientId);
-  return validation.isValid
-    ? 'border-green-500 dark:border-green-400'
-    : 'border-amber-500 dark:border-amber-400';
+  return validation.isValid ? 'border-chatroom-status-success' : 'border-chatroom-status-warning';
 }
 
 /**
@@ -799,13 +803,13 @@ function _renderClientIdValidation(clientId: string, fieldError: string | undefi
         </p>
       )}
       {!validation.isValid && validation.message && (
-        <p className="text-xs text-amber-600 flex items-center gap-1">
+        <p className="text-xs text-chatroom-status-warning flex items-center gap-1">
           <AlertCircle className="h-3 w-3" />
           {validation.message}
         </p>
       )}
       {validation.isValid && clientId.trim() && (
-        <p className="text-xs text-green-600 flex items-center gap-1">
+        <p className="text-xs text-chatroom-status-success flex items-center gap-1">
           <CheckCircle className="h-3 w-3" />
           Client ID format looks correct
         </p>

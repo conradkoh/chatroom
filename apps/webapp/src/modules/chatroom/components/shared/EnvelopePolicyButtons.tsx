@@ -19,7 +19,7 @@ function sessionButtonTitle(isNewSession: boolean): string {
 }
 
 function sessionButtonClass(isNewSession: boolean, compact: boolean): string {
-  if (isNewSession) return cn(BUTTON_BASE_CLASS, 'text-yellow-500 dark:text-yellow-400');
+  if (isNewSession) return cn(BUTTON_BASE_CLASS, 'text-chatroom-status-warning');
   if (compact) return cn(BUTTON_BASE_CLASS, 'text-muted-foreground');
   return cn(BUTTON_BASE_CLASS, 'text-chatroom-text-muted hover:bg-chatroom-bg-hover');
 }

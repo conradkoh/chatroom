@@ -419,7 +419,7 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
           count={queuedMessages.length}
           countLabel={isQueuedLoading ? '…' : undefined}
           icon={Clock}
-          iconClassName="text-orange-600 dark:text-orange-400"
+          iconClassName="text-chatroom-status-slow"
           emptyMessage={isQueuedLoading ? undefined : 'No queued messages'}
           viewMoreCount={Math.max(0, queuedMessages.length - SIDEBAR_PREVIEW_LIMIT)}
           onViewMore={() => setIsQueuedMessagesModalOpen(true)}
@@ -464,7 +464,7 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
           title="Pending Review"
           count={pendingReviewBacklogItems.length}
           icon={ClipboardCheck}
-          iconClassName="text-violet-500 dark:text-violet-400"
+          iconClassName="text-chatroom-status-purple"
           emptyMessage="No items pending review"
           viewMoreCount={Math.max(0, pendingReviewBacklogItems.length - SIDEBAR_PREVIEW_LIMIT)}
           onViewMore={() => setIsPendingReviewModalOpen(true)}

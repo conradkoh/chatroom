@@ -349,7 +349,7 @@ export function PresentationControls() {
               <section>
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-medium">Sync Status</h3>
-                  <span className="text-xs font-medium text-green-600 dark:text-green-400">
+                  <span className="text-xs font-medium text-chatroom-status-success">
                     Connected
                   </span>
                 </div>

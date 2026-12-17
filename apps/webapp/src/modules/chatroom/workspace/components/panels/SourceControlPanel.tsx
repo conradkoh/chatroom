@@ -110,8 +110,8 @@ const DiffSummary = memo(function DiffSummary({
         <span className="text-muted-foreground">
           {filesChanged} file{filesChanged !== 1 ? 's' : ''} ·
         </span>
-        <span className="text-green-600 dark:text-green-400">+{insertions}</span>
-        <span className="text-red-600 dark:text-red-400">-{deletions}</span>
+        <span className="text-chatroom-status-success">+{insertions}</span>
+        <span className="text-chatroom-status-error">-{deletions}</span>
       </span>
     </button>
   );
@@ -180,9 +180,9 @@ const FileList = memo(function FileList({
               {/* Status badge — vertically centered, spans both content rows */}
               <span
                 className={cn('text-[10px] font-mono shrink-0 self-center w-3', {
-                  'text-green-500': file.status === 'created',
-                  'text-red-500': file.status === 'deleted',
-                  'text-yellow-500': file.status === 'modified',
+                  'text-chatroom-status-success': file.status === 'created',
+                  'text-chatroom-status-error': file.status === 'deleted',
+                  'text-chatroom-status-warning': file.status === 'modified',
                 })}
               >
                 {file.status === 'created' ? 'A' : file.status === 'deleted' ? 'D' : 'M'}

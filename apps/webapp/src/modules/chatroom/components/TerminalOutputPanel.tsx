@@ -77,7 +77,7 @@ export function TerminalOutputPanel({
               {active && (
                 <button
                   onClick={onStop}
-                  className="flex items-center gap-1 px-2 py-1 text-xs font-bold uppercase tracking-wider text-red-500 dark:text-red-400 hover:bg-red-500/10 transition-colors"
+                  className="flex items-center gap-1 px-2 py-1 text-xs font-bold uppercase tracking-wider text-chatroom-status-error hover:bg-chatroom-status-error/10 transition-colors"
                   title="Stop process"
                 >
                   <Square size={12} />
@@ -87,7 +87,7 @@ export function TerminalOutputPanel({
               {!active && onRestart && (
                 <button
                   onClick={onRestart}
-                  className="flex items-center gap-1 px-2 py-1 text-xs font-bold uppercase tracking-wider text-blue-500 dark:text-blue-400 hover:bg-blue-500/10 transition-colors"
+                  className="flex items-center gap-1 px-2 py-1 text-xs font-bold uppercase tracking-wider text-chatroom-status-info hover:bg-chatroom-status-info/10 transition-colors"
                   title="Restart command"
                 >
                   <RefreshCw size={12} />

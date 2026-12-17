@@ -187,9 +187,9 @@ function QueuedMessageDetailForm({
       <FixedModalContent>
         <FixedModalHeader onClose={dismissFromChrome}>
           <div className="flex items-center gap-2">
-            <Timer size={16} className="text-orange-500" />
+            <Timer size={16} className="text-chatroom-status-slow" />
             <FixedModalTitle>Queued Message</FixedModalTitle>
-            <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-orange-500/20 text-orange-600 dark:text-orange-400">
+            <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-chatroom-status-slow/20 text-chatroom-status-slow">
               Queued
             </span>
             <span className="text-[10px] text-chatroom-text-muted tabular-nums">

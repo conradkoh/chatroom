@@ -26,9 +26,9 @@ const sizeClasses: Record<SpinnerSize, string> = {
 };
 
 const variantClasses: Record<SpinnerVariant, string> = {
-  default: 'bg-zinc-100',
-  primary: 'bg-blue-400',
-  muted: 'bg-zinc-500',
+  default: 'bg-chatroom-text-secondary',
+  primary: 'bg-chatroom-status-info',
+  muted: 'bg-chatroom-text-muted',
 };
 
 /**
@@ -63,7 +63,9 @@ export function PageSpinner({ message = 'Loading...' }: PageSpinnerProps) {
     <div className="flex items-center justify-center min-h-[calc(100vh-4rem)]">
       <div className="flex flex-col items-center gap-3">
         <ChatroomLoader size="xl" />
-        <p className="text-xs font-bold uppercase tracking-wider text-zinc-500">{message}</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-chatroom-text-muted">
+          {message}
+        </p>
       </div>
     </div>
   );

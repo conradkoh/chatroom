@@ -578,10 +578,7 @@ export const ReviewPanel = memo(function ReviewPanel({
       <FixedModalSidebar className="w-72 hidden sm:flex flex-col">
         <FixedModalHeader>
           <div className="flex items-center gap-2">
-            <ClipboardCheck
-              size={16}
-              className="text-violet-500 dark:text-violet-400 flex-shrink-0"
-            />
+            <ClipboardCheck size={16} className="text-chatroom-status-purple flex-shrink-0" />
             <FixedModalTitle>Review ({visibleItems.length})</FixedModalTitle>
           </div>
         </FixedModalHeader>

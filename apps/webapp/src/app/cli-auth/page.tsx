@@ -167,7 +167,7 @@ function CliAuthContent() {
         <div className="w-full max-w-md">
           <div className="bg-card border border-border rounded-lg p-8 shadow-sm text-center space-y-4">
             {result.success ? (
-              <Check className="mx-auto h-12 w-12 text-green-500" />
+              <Check className="mx-auto h-12 w-12 text-chatroom-status-success" />
             ) : (
               <AlertCircle className="mx-auto h-12 w-12 text-destructive" />
             )}
@@ -201,7 +201,7 @@ function CliAuthContent() {
           <div className="bg-card border border-border rounded-lg p-8 shadow-sm text-center space-y-4">
             {requestDetails.status === 'approved' ? (
               <>
-                <Check className="mx-auto h-12 w-12 text-green-500" />
+                <Check className="mx-auto h-12 w-12 text-chatroom-status-success" />
                 <h1 className="text-xl font-semibold">Already Approved</h1>
                 <p className="text-muted-foreground">
                   This authorization request has already been approved.

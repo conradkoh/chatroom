@@ -10,7 +10,7 @@ describe('SessionPolicyButton', () => {
     const button = screen.getByRole('button');
     expect(button).toHaveAttribute('aria-pressed', 'true');
     expect(button).toHaveAttribute('title', 'New session enabled — click to disable.');
-    expect(button).toHaveClass('text-yellow-500');
+    expect(button).toHaveClass('text-chatroom-status-warning');
   });
 
   it('reflects the continue-session state and its title', () => {
@@ -21,7 +21,7 @@ describe('SessionPolicyButton', () => {
     const button = screen.getByRole('button');
     expect(button).toHaveAttribute('aria-pressed', 'false');
     expect(button).toHaveAttribute('title', 'New session disabled — click to enable.');
-    expect(button).not.toHaveClass('text-yellow-500');
+    expect(button).not.toHaveClass('text-chatroom-status-warning');
   });
 
   it('calls onToggle once per click', () => {

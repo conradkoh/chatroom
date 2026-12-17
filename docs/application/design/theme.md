@@ -39,29 +39,40 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 **Success/Healthy State**
 
 - Green (emerald-400 / green-400 / green-700)
+- Token: `chatroom-status-success`
 - Indicates: operational status, positive metrics, healthy systems
 
 **Warning/Attention**
 
 - Amber/Yellow (amber-400 / yellow-400 / amber-700)
+- Token: `chatroom-status-warning`
 - Indicates: degraded performance, high resource usage, non-critical issues
-- Also indicates: a user message that started a new session. Token: `chatroom-status-warning`. Same
-  glyph (`RotateCcw`) and hue family as the composer's New Session toggle. It is not an alert.
+- Also indicates: a user message that started a new session. Same glyph (`RotateCcw`) and hue
+  family as the composer's New Session toggle. It is not an alert.
 
 **Error/Critical**
 
 - Red (red-400 / rose-400 / red-700)
+- Token: `chatroom-status-error`
 - Indicates: failures, critical alerts, system errors
 
 **Informational**
 
 - Blue (blue-400 / cyan-400 / blue-700)
+- Token: `chatroom-status-info`
 - Indicates: neutral status, informational messages
 
 **Slow/Latency**
 
 - Orange (orange-400 / orange-700)
-- Indicates: a duration much longer than its peers (e.g. a timeline handoff that took far longer than the others in view). Token: `chatroom-status-slow`
+- Token: `chatroom-status-slow`
+- Indicates: a duration much longer than its peers (e.g. a timeline handoff that took far longer than others in view)
+
+**Purple (pending review, merged)**
+
+- Purple (violet-400 / purple-600)
+- Token: `chatroom-status-purple`
+- Indicates: pending-review backlog items and merged pull requests
 
 **Coordination (delegation loop)**
 
@@ -76,6 +87,7 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 **DO:**
 
 - Apply color to small text labels (10-12px)
+- Use the `chatroom-status-*` tokens for status colors
 - Use color on status indicators (dots, badges)
 - Color numeric metrics when indicating state
 - Apply color to small icons
@@ -86,6 +98,8 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 - Use colored borders on cards/panels
 - Apply color to progress bars (keep neutral)
 - Color large text blocks
+- Use Tailwind palette utilities (`text-red-500`, `bg-amber-400`, `border-violet-500`) for status
+  colors; they bypass the theme switch and need manual `dark:` pairs
 
 ## Typography
 
@@ -238,10 +252,10 @@ Tight spacing:         0.5rem (gap-2)
 
 ```html
 <!-- Dot indicator -->
-<div class="w-1.5 h-1.5 bg-emerald-400"></div>
+<div class="w-1.5 h-1.5 bg-chatroom-status-success"></div>
 
 <!-- Square indicator -->
-<div class="w-1.5 h-1.5 bg-amber-400"></div>
+<div class="w-1.5 h-1.5 bg-chatroom-status-warning"></div>
 ```
 
 ### Metric Cards
@@ -254,10 +268,10 @@ Tight spacing:         0.5rem (gap-2)
 
 **Typography:**
 
-- Label: text-[10px] uppercase tracking-wider font-bold
+- Label: `chatroomLabelClassName` (text-label, 10px) uppercase tracking-wider font-bold
 - Value: text-lg font-bold tabular-nums
-- Unit: text-[10px] font-bold
-- Change: text-[10px] font-mono font-bold (colored)
+- Unit: text-label font-bold
+- Change: text-label font-mono font-bold (colored)
 
 ### Progress Bars
 
@@ -439,10 +453,10 @@ Rules: `rounded-none`, `border-2` on modals, `bg-chatroom-bg-primary` / `text-ch
 
 /* Status Text */
 .status-success {
-  @apply text-emerald-400 text-[10px] font-bold font-mono;
+  @apply text-chatroom-status-success text-label font-bold font-mono;
 }
 .status-warning {
-  @apply text-amber-400 text-[10px] font-bold font-mono;
+  @apply text-chatroom-status-warning text-label font-bold font-mono;
 }
 ```
 
@@ -468,9 +482,9 @@ Rules: `rounded-none`, `border-2` on modals, `bg-chatroom-bg-primary` / `text-ch
 
 ```jsx
 <div className="flex items-center gap-2">
-  <div className="w-1.5 h-1.5 bg-emerald-400"></div>
+  <div className="w-1.5 h-1.5 bg-chatroom-status-success"></div>
   <span className="text-xs font-bold uppercase tracking-wide">Database</span>
-  <span className="text-emerald-400 text-[10px] font-bold font-mono">OPERATIONAL</span>
+  <span className="text-chatroom-status-success text-label font-bold font-mono">OPERATIONAL</span>
 </div>
 ```
 

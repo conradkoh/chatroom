@@ -156,10 +156,10 @@ export function PasswordProtect({
                   onChange={handlePasswordChange}
                   placeholder="Enter password"
                   disabled={isLoading}
-                  className={error ? 'border-red-500' : ''}
+                  className={error ? 'border-chatroom-status-error' : ''}
                 />
               </div>
-              {error && <p className="text-sm text-red-500">{error}</p>}
+              {error && <p className="text-sm text-chatroom-status-error">{error}</p>}
             </div>
             <Button type="submit" className="w-full" disabled={isLoading || !password.trim()}>
               {isLoading ? 'Verifying...' : 'Unlock Content'}

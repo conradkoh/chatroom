@@ -28,7 +28,7 @@ export function PlannerNewSessionToggleButton({
       className={cn(
         'shrink-0 w-[3.75rem] px-0 py-2 sm:w-full sm:px-3 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wide transition-colors cursor-pointer',
         isActive
-          ? 'text-yellow-500 dark:text-yellow-400 bg-yellow-500/10'
+          ? 'text-chatroom-status-warning bg-chatroom-status-warning/10'
           : 'text-chatroom-text-muted hover:bg-chatroom-bg-hover'
       )}
     >

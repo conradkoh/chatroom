@@ -242,7 +242,7 @@ export function LoginCodeGenerator() {
                     >
                       {isCopied ? (
                         <Check
-                          className="h-5 w-5 text-green-600 dark:text-green-400"
+                          className="h-5 w-5 text-chatroom-status-success"
                           aria-hidden="true"
                         />
                       ) : (
@@ -270,7 +270,7 @@ export function LoginCodeGenerator() {
                 role="status"
                 className="flex items-center gap-2 rounded-md bg-secondary/50 px-3 py-2 text-foreground"
               >
-                <Check className="h-4 w-4 text-green-600 dark:text-green-400" aria-hidden="true" />
+                <Check className="h-4 w-4 text-chatroom-status-success" aria-hidden="true" />
                 Your login code was used successfully
               </p>
             )}

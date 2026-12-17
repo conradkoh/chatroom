@@ -26,7 +26,7 @@ export function PendingReviewBacklogItem({ item, onClick }: PendingReviewBacklog
       }}
     >
       {/* Review Badge - Purple/Violet for visual distinction */}
-      <span className="flex-shrink-0 px-1 py-0.5 text-label font-bold uppercase tracking-wide bg-violet-500/15 text-violet-500 dark:bg-violet-400/15 dark:text-violet-400">
+      <span className="flex-shrink-0 px-1 py-0.5 text-label font-bold uppercase tracking-wide bg-chatroom-status-purple/15 text-chatroom-status-purple">
         Review
       </span>
 

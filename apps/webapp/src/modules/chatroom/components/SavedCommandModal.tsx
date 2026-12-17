@@ -390,7 +390,7 @@ function SavedCommandForm({
               className="w-full px-3 py-2 text-sm bg-chatroom-bg-primary border border-chatroom-border text-chatroom-text-primary placeholder:text-chatroom-text-muted focus:outline-none focus:border-chatroom-border-strong transition-colors rounded-none"
               disabled={isSubmitting}
             />
-            {nameError && <p className="text-xs text-red-500 dark:text-red-400">{nameError}</p>}
+            {nameError && <p className="text-xs text-chatroom-status-error">{nameError}</p>}
           </div>
 
           {/* Type-specific body */}

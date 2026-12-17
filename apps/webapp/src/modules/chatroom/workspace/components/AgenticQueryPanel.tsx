@@ -428,12 +428,14 @@ export function AgenticQueryPanel({
             </span>
           ) : null}
           {query?.status === 'failed' ? (
-            <span className="text-[10px] uppercase tracking-wider text-red-500">Failed</span>
+            <span className="text-[10px] uppercase tracking-wider text-chatroom-status-error">
+              Failed
+            </span>
           ) : null}
         </div>
 
         {query?.status === 'failed' && query.summary ? (
-          <p className="text-xs text-red-500">{query.summary}</p>
+          <p className="text-xs text-chatroom-status-error">{query.summary}</p>
         ) : null}
 
         <AgenticQueryConfigBar
@@ -503,7 +505,7 @@ export function AgenticQueryPanel({
           </button>
         </div>
 
-        {error ? <p className="text-xs text-red-500">{error}</p> : null}
+        {error ? <p className="text-xs text-chatroom-status-error">{error}</p> : null}
       </div>
     </div>
   );

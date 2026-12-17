@@ -55,4 +55,26 @@ describe('getSeverityChipClassNames', () => {
       expect(getSeverityChipClassNames(severity)).not.toContain('uppercase');
     }
   });
+
+  it('uses the chatroom status token scale for all three severities', () => {
+    expect(getSeverityChipClassNames('high')).toContain(
+      'bg-chatroom-status-error/15 text-chatroom-status-error'
+    );
+    expect(getSeverityChipClassNames('medium')).toContain(
+      'bg-chatroom-status-warning/15 text-chatroom-status-warning'
+    );
+    expect(getSeverityChipClassNames('low')).toContain(
+      'bg-chatroom-status-warning/15 text-chatroom-status-warning'
+    );
+  });
+
+  it.each(['high', 'medium', 'low'] as const)(
+    'keeps %s on chatroom tokens without a dark: variant',
+    (severity) => {
+      const classNames = getSeverityChipClassNames(severity);
+      expect(classNames).toContain('bg-chatroom-status-');
+      expect(classNames).toContain('text-chatroom-status-');
+      expect(classNames).not.toContain('dark:');
+    }
+  );
 });

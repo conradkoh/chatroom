@@ -77,13 +77,13 @@ export const QueuedMessagesIndicator = memo(function QueuedMessagesIndicator({
             handleOpen();
           }
         }}
-        className="flex items-center gap-2 min-h-9 px-3 py-1.5 bg-orange-500/5 border-b border-orange-500/15 cursor-pointer hover:bg-orange-500/10 transition-colors"
+        className="flex items-center gap-2 min-h-9 px-3 py-1.5 bg-chatroom-status-slow/5 border-b border-chatroom-status-slow/15 cursor-pointer hover:bg-chatroom-status-slow/10 transition-colors"
       >
         {/* Icon */}
-        <Timer size={12} className="text-orange-500 flex-shrink-0" />
+        <Timer size={12} className="text-chatroom-status-slow flex-shrink-0" />
 
         {/* Label */}
-        <span className="text-[10px] font-bold uppercase tracking-wide text-orange-600 dark:text-orange-400 flex-shrink-0">
+        <span className="text-[10px] font-bold uppercase tracking-wide text-chatroom-status-slow flex-shrink-0">
           Queued
         </span>
 
@@ -94,7 +94,7 @@ export const QueuedMessagesIndicator = memo(function QueuedMessagesIndicator({
 
         {/* "+N more" badge */}
         {extraCount > 0 && (
-          <span className="text-[10px] text-orange-600 dark:text-orange-400 flex-shrink-0 tabular-nums">
+          <span className="text-[10px] text-chatroom-status-slow flex-shrink-0 tabular-nums">
             (+{extraCount} more)
           </span>
         )}

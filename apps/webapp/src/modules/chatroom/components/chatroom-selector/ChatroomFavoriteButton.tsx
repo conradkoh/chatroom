@@ -15,8 +15,8 @@ export function ChatroomFavoriteButton({ isFavorite, onClick }: ChatroomFavorite
       onClick={onClick}
       className={`w-7 h-7 flex items-center justify-center transition-all duration-100 ${
         isFavorite
-          ? 'text-yellow-500 hover:text-yellow-400'
-          : 'text-chatroom-text-muted hover:text-yellow-500'
+          ? 'text-chatroom-status-warning hover:text-chatroom-status-warning/80'
+          : 'text-chatroom-text-muted hover:text-chatroom-status-warning'
       }`}
       title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
     >

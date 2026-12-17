@@ -14,16 +14,16 @@ export function prStateBadge(
   if (state === 'MERGED' || mergedAt)
     return {
       label: 'Merged',
-      cls: 'text-purple-600 dark:text-purple-400 border-purple-300 dark:border-purple-700',
+      cls: 'text-chatroom-status-purple border-chatroom-status-purple/40',
     };
   if (state === 'CLOSED')
     return {
       label: 'Closed',
-      cls: 'text-red-500 dark:text-red-400 border-red-300 dark:border-red-700',
+      cls: 'text-chatroom-status-error border-chatroom-status-error/40',
     };
   return {
     label: 'Open',
-    cls: 'text-green-600 dark:text-green-400 border-green-300 dark:border-green-700',
+    cls: 'text-chatroom-status-success border-chatroom-status-success/40',
   };
 }
 

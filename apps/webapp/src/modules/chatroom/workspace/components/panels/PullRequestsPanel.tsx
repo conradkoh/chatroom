@@ -80,7 +80,7 @@ const PRListItem = memo(function PRListItem({
         <span className="text-xs text-chatroom-text-primary truncate flex-1">{pr.title}</span>
         {isCurrentBranch && (
           <span title="Current branch PR">
-            <Star size={11} className="text-yellow-500 shrink-0" />
+            <Star size={11} className="text-chatroom-status-warning shrink-0" />
           </span>
         )}
       </div>

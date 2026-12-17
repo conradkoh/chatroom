@@ -557,7 +557,7 @@ function BacklogItemDetailForm({
                         )
                       }
                       disabled={isLoading}
-                      className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-violet-500 text-violet-500 dark:border-violet-400 dark:text-violet-400 hover:bg-violet-500 hover:text-white dark:hover:bg-violet-400 dark:hover:text-white transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-chatroom-status-purple text-chatroom-status-purple hover:bg-chatroom-status-purple hover:text-white transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isLoading ? 'Working...' : 'Reopen'}
                     </button>
@@ -593,7 +593,7 @@ function BacklogItemDetailForm({
                               )
                             }
                             disabled={isLoading}
-                            className="flex items-center gap-2 cursor-pointer text-violet-500 dark:text-violet-400"
+                            className="flex items-center gap-2 cursor-pointer text-chatroom-status-purple"
                           >
                             <Check size={14} />
                             Mark for Review

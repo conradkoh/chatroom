@@ -29,7 +29,7 @@ function getSeverityChipClassName(severity: HandoffSeverity): string {
     case 'medium':
       return 'bg-chatroom-status-warning/15 text-chatroom-status-warning';
     case 'low':
-      return 'bg-yellow-500/15 text-yellow-700 dark:text-yellow-400';
+      return 'bg-chatroom-status-warning/15 text-chatroom-status-warning';
   }
 }
 

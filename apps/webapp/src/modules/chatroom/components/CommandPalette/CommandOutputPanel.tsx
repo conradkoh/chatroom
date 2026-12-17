@@ -79,7 +79,7 @@ export function CommandOutputPanel({
 
   const viewButtonClass = (selected: boolean) =>
     selected
-      ? 'text-blue-500 dark:text-blue-400 bg-blue-500/10'
+      ? 'text-chatroom-status-info bg-chatroom-status-info/10'
       : 'text-chatroom-text-muted hover:bg-chatroom-bg-hover';
 
   return (

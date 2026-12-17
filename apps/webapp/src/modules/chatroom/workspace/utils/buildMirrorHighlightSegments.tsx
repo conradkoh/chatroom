@@ -24,7 +24,7 @@ export function buildMirrorHighlightSegments(
       nodes.push(
         <mark
           key={`mark-${range.start}-${range.end}`}
-          className="selection-match-highlight rounded-sm bg-amber-200/50 text-chatroom-text-primary dark:bg-amber-700/30"
+          className="selection-match-highlight rounded-sm bg-chatroom-status-warning/25 text-chatroom-text-primary"
         >
           {content.slice(range.start, range.end)}
         </mark>

@@ -117,7 +117,7 @@ export function ActionsMenuContent({
         <Button
           variant="ghost"
           size="sm"
-          className="w-full text-xs justify-start text-red-500 hover:text-red-400"
+          className="w-full text-xs justify-start text-chatroom-status-error hover:text-chatroom-status-error/80"
           onClick={() => setShowDeleteConfirm(true)}
           disabled={isArchiveDisabled}
         >
@@ -135,19 +135,19 @@ export function ActionsMenuContent({
  */
 const STATUS_BADGE: Record<ScheduledPromptStatus, { className: string; Icon?: LucideIcon }> = {
   active: {
-    className: 'bg-green-500/10 text-green-500 dark:bg-green-500/20 dark:text-green-400',
+    className: 'bg-chatroom-status-success/10 text-chatroom-status-success',
     Icon: Power,
   },
   disabled: { className: 'bg-chatroom-bg-tertiary text-chatroom-text-muted', Icon: PowerOff },
   archived: {
-    className: 'bg-orange-500/10 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400',
+    className: 'bg-chatroom-status-slow/10 text-chatroom-status-slow',
   },
   completed: {
     className: 'bg-chatroom-bg-tertiary text-chatroom-text-muted',
     Icon: CheckCircle2,
   },
   failed: {
-    className: 'bg-red-500/10 text-red-600 dark:bg-red-500/20 dark:text-red-400',
+    className: 'bg-chatroom-status-error/10 text-chatroom-status-error',
     Icon: AlertCircle,
   },
 };

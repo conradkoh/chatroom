@@ -472,7 +472,7 @@ function _renderThirdPartyAccounts(
               {googleProvider.isConnected ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
-                    <div className="w-2 h-2 bg-green-500 rounded-full" />
+                    <div className="w-2 h-2 bg-chatroom-status-success rounded-full" />
                     <span>
                       Connected
                       {googleProvider.connectedEmail && (

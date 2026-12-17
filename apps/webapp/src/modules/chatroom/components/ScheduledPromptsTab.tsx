@@ -488,7 +488,7 @@ const ScheduledPromptForm = memo(function ScheduledPromptForm({
           </div>
         )}
 
-        {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
+        {error && <p className="text-xs text-chatroom-status-error">{error}</p>}
 
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onCancel} className="text-xs">

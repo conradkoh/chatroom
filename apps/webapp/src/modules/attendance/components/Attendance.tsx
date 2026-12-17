@@ -135,10 +135,10 @@ const AttendanceContentInner = ({
               <Skeleton className="h-6 w-20" />
             ) : (
               <>
-                <Badge variant="outline" className="bg-green-50 dark:bg-green-950/20">
+                <Badge variant="outline" className="bg-chatroom-status-success/10">
                   <CheckCircle2 className="h-3 w-3 mr-1" /> {attendingCount}
                 </Badge>
-                <Badge variant="outline" className="bg-red-50 dark:bg-red-950/20">
+                <Badge variant="outline" className="bg-chatroom-status-error/10">
                   <XCircle className="h-3 w-3 mr-1" /> {notAttendingCount}
                 </Badge>
                 {pendingCount > 0 && <Badge variant="outline">{pendingCount} pending</Badge>}
@@ -208,7 +208,7 @@ const AttendanceContentInner = ({
                     onClick={() => setStatusFilter('attending')}
                     className="flex items-center gap-1"
                   >
-                    <CheckCircle2 className="h-3 w-3 text-green-500" />
+                    <CheckCircle2 className="h-3 w-3 text-chatroom-status-success" />
                     Attending
                     <Badge variant="secondary" className="ml-1 text-xs">
                       {respondedAttendingCount}
@@ -220,7 +220,7 @@ const AttendanceContentInner = ({
                     onClick={() => setStatusFilter('not_attending')}
                     className="flex items-center gap-1"
                   >
-                    <XCircle className="h-3 w-3 text-red-500" />
+                    <XCircle className="h-3 w-3 text-chatroom-status-error" />
                     Not Attending
                     <Badge variant="secondary" className="ml-1 text-xs">
                       {respondedNotAttendingCount}
@@ -275,9 +275,9 @@ const AttendanceContentInner = ({
                           >
                             <div className="flex items-center">
                               {status === 'attending' ? (
-                                <CheckCircle2 className="h-4 w-4 text-green-500 mr-2 flex-shrink-0" />
+                                <CheckCircle2 className="h-4 w-4 text-chatroom-status-success mr-2 flex-shrink-0" />
                               ) : status === 'not_attending' ? (
-                                <XCircle className="h-4 w-4 text-red-500 mr-2 flex-shrink-0" />
+                                <XCircle className="h-4 w-4 text-chatroom-status-error mr-2 flex-shrink-0" />
                               ) : (
                                 <div className="h-4 w-4 rounded-full border mr-2 flex-shrink-0" />
                               )}
@@ -451,9 +451,9 @@ const AttendanceContentInner = ({
                         >
                           <div className="flex items-center">
                             {status === 'attending' ? (
-                              <CheckCircle2 className="h-4 w-4 text-green-500 mr-2 flex-shrink-0" />
+                              <CheckCircle2 className="h-4 w-4 text-chatroom-status-success mr-2 flex-shrink-0" />
                             ) : status === 'not_attending' ? (
-                              <XCircle className="h-4 w-4 text-red-500 mr-2 flex-shrink-0" />
+                              <XCircle className="h-4 w-4 text-chatroom-status-error mr-2 flex-shrink-0" />
                             ) : (
                               <div className="h-4 w-4 rounded-full border mr-2 flex-shrink-0" />
                             )}

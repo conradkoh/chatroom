@@ -198,9 +198,9 @@ function QueuedCommandRow({ command, isDeleting, isFlushing, onDelete }: QueuedC
         className={cn(
           'mt-1.5 size-1.5 shrink-0',
           command.status === 'processing'
-            ? 'bg-blue-500'
+            ? 'bg-chatroom-status-info'
             : isExpired
-              ? 'bg-amber-500'
+              ? 'bg-chatroom-status-warning'
               : 'bg-chatroom-accent'
         )}
         aria-hidden="true"
@@ -214,9 +214,9 @@ function QueuedCommandRow({ command, isDeleting, isFlushing, onDelete }: QueuedC
             className={cn(
               'text-[9px] font-bold uppercase tracking-wide',
               command.status === 'processing'
-                ? 'text-blue-500'
+                ? 'text-chatroom-status-info'
                 : isExpired
-                  ? 'text-amber-600 dark:text-amber-400'
+                  ? 'text-chatroom-status-warning'
                   : 'text-chatroom-accent'
             )}
           >
