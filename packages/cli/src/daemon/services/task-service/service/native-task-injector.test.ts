@@ -1,3 +1,4 @@
+import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
@@ -324,6 +325,82 @@ describe('runNativeInjectionEffect', () => {
     });
     expect(order.indexOf('stop')).toBeLessThan(order.indexOf('augmented'));
     expect(order.indexOf('augmented')).toBeLessThan(order.indexOf('resume'));
+  });
+
+  test('entry agent first delivery on a fresh ephemeral session completes without a cold-session failure', async () => {
+    const deps = createDeps({
+      agentMgr: createAgentMgrMocks({
+        getSlot: vi.fn().mockReturnValue({
+          state: 'running',
+          pid: 4242,
+          harnessSessionId: 'sess_entry',
+          nativeTurnPhase: 'idle',
+          hasServedTurn: false,
+        }),
+      }),
+    });
+    const auditEvents: Record<string, unknown>[] = [];
+    (deps.logEvent as ReturnType<typeof vi.fn>).mockImplementation(async (event) => {
+      auditEvents.push(event as Record<string, unknown>);
+    });
+    const augmentedCalls: Record<string, unknown>[] = [];
+    (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_fn: unknown, args: Record<string, unknown>) => {
+        if ('mode' in args) augmentedCalls.push(args);
+        return undefined;
+      }
+    );
+    const task = makeTask({
+      taskId: 'task_run',
+      taskContent: 'Raise a PR for the attached backlog item',
+      startInNewSession: true,
+      status: 'acknowledged',
+    });
+
+    await Effect.runPromise(runNativeInjectionEffect(task, 'sess_entry', deps));
+
+    expect(deps.runSerializedForAgent).not.toHaveBeenCalled();
+    expect(augmentedCalls).toHaveLength(1);
+    expect(augmentedCalls[0]).toMatchObject({
+      mode: 'new_session',
+      newSessionStarted: true,
+      harnessSessionId: 'sess_entry',
+      taskId: 'task_run',
+    });
+    expect(auditEvents.filter((event) => event.type === 'agent.taskDeliveryFailed')).toEqual([]);
+    expect(deps.agentMgr.resumeTurnForSlot).toHaveBeenCalledOnce();
+    const resumeArgs = (deps.agentMgr.resumeTurnForSlot as ReturnType<typeof vi.fn>).mock
+      .calls[0][0] as { prompt: string };
+    expect(resumeArgs.prompt).toContain('Starting a new agent session');
+    expect(resumeArgs.prompt).toContain('DELIVERY OUTPUT');
+    expect(deps.lifecycleOutbox!.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'native:task-injected', taskId: 'task_run' })
+    );
+  });
+
+  test('a served session new-session delivery grants the lifecycle budget and completes', async () => {
+    const granted: number[] = [];
+    const deps = createDeps();
+    deps.runSerializedForAgent = vi.fn(async (_key, options, operation) => {
+      granted.push(options.timeoutMs);
+      return operation(
+        {
+          probeStart: async () => ({ ok: true }),
+          startAgent: async () => undefined,
+          stopAgent: async () => undefined,
+        },
+        { signal: new AbortController().signal }
+      );
+    });
+    const task = makeTask({
+      startInNewSession: true,
+      agentConfig: { ...makeTask().agentConfig, role: 'planner' },
+    });
+
+    await Effect.runPromise(runNativeInjectionEffect(task, 'sess_live', deps));
+
+    expect(granted).toEqual([AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS]);
+    expect(deps.agentMgr.resumeTurnForSlot).toHaveBeenCalled();
   });
 
   test('regression: planner without startInNewSession resumes existing session without cold restart', async () => {
