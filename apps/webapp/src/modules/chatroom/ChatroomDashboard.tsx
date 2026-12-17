@@ -54,7 +54,7 @@ import { isBinaryFile } from './components/FileSelector/binaryDetection';
 import type { FileEntry } from './components/FileSelector/useFileSelector';
 import { MessageInput } from './components/MessageInput';
 import { NotificationSoundToggleButton } from './components/NotificationSoundToggleButton';
-import { PanelLoadingSpinner } from './components/PanelLoadingSpinner';
+import { PanelLoader } from './components/PanelLoader';
 import { PromptModal } from './components/PromptModal';
 import { SavedCommandModal } from './components/SavedCommandModal';
 import { Z_LAYOUT_CHROME, Z_PANEL } from './components/shared/overlayLayers';
@@ -185,7 +185,7 @@ const PullRequestsPanel = dynamic(
     import('./workspace/components/panels/PullRequestsPanel').then((m) => ({
       default: m.PullRequestsPanel,
     })),
-  { loading: () => <PanelLoadingSpinner /> }
+  { loading: () => <PanelLoader /> }
 );
 
 const ProcessesPanel = dynamic(
@@ -193,7 +193,7 @@ const ProcessesPanel = dynamic(
     import('./workspace/components/panels/ProcessesPanel').then((m) => ({
       default: m.ProcessesPanel,
     })),
-  { loading: () => <PanelLoadingSpinner /> }
+  { loading: () => <PanelLoader /> }
 );
 
 // Constant to indicate "all machines" when stopping agents across all connected machines

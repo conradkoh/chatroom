@@ -2,11 +2,11 @@ import { Suspense } from 'react';
 
 import { ChatroomPageClient } from './ChatroomPageClient';
 
-import { PageSpinner } from '@/components/ui/spinner';
+import { PageLoader } from '@/components/ui/chatroom-loader';
 
 export default function ChatroomPage() {
   return (
-    <Suspense fallback={<PageSpinner />}>
+    <Suspense fallback={<PageLoader />}>
       <ChatroomPageClient />
     </Suspense>
   );

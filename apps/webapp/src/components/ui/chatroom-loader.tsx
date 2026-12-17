@@ -44,3 +44,24 @@ export function ChatroomLoader({
     </span>
   );
 }
+
+/**
+ * Page-level loading state with a message.
+ * Wraps ChatroomLoader for route and auth gates.
+ */
+interface PageLoaderProps {
+  message?: string;
+}
+
+export function PageLoader({ message = 'Loading...' }: PageLoaderProps) {
+  return (
+    <div className="flex items-center justify-center min-h-[calc(100vh-4rem)]">
+      <div className="flex flex-col items-center gap-3">
+        <ChatroomLoader size="xl" />
+        <p className="text-xs font-bold uppercase tracking-wider text-chatroom-text-muted">
+          {message}
+        </p>
+      </div>
+    </div>
+  );
+}
