@@ -22,6 +22,7 @@ import { ErrorBoundary } from '../ErrorBoundary';
 
 import { InlineFeedback } from '@/components/inline-feedback';
 import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 /** One child of the parent query, including the derived phase. */
 type PickerChild = FunctionReturnType<typeof api.chatrooms.listEphemeralChildren>[number];
 

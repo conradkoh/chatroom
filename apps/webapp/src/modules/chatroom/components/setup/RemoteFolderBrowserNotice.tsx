@@ -5,6 +5,7 @@ import { AlertCircle, AlertTriangle, Info, type LucideIcon } from 'lucide-react'
 import type { NoticeTone } from './remoteFolderBrowserCopy';
 
 import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 /**
  * Tone styles mirror the tones in `components/inline-feedback.tsx`, so a notice looks like the
  * rest of the app's feedback. That component has no action slot, so the notice cannot reuse it.

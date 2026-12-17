@@ -56,6 +56,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
 import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 /** The machine's display name, or its id when it is not in the connected list, or a placeholder. */
 function machineLabelFor(connectedMachines: MachineInfo[], machineId: string | null): string {
   if (!machineId) return 'Machine...';

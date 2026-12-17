@@ -1,6 +1,7 @@
 import { TEAM_PRESET_IDS, TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 
 import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 /** Shared row chrome for timeline cells. */
 export const TIMELINE_ROW_BORDER = 'border-b-2 border-chatroom-border';
 

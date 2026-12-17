@@ -29,6 +29,7 @@ import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { cn } from '@/lib/utils';
 import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 /** Stops clicks inside a row cell from also selecting the row. */
 function StopClickPropagation({
   children,

@@ -42,6 +42,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 /**
  * Class-only density map. Behaviour is identical in all densities, so no phase
  * rule can drift between the sidebar, the listing and the mobile sheet.

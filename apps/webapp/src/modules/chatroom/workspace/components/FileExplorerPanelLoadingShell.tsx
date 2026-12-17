@@ -1,5 +1,6 @@
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 /** Shell shown while the explorer panel chunk loads — keeps header visible. */
 export function FileExplorerPanelLoadingShell() {
   return (

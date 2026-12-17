@@ -16,6 +16,7 @@ import {
 
 import { cn } from '@/lib/utils';
 import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 /** Phase count at which the index switches to two columns (only inside a ≥ @xl container). */
 const TWO_COLUMN_MIN_PHASES = 8;
 
