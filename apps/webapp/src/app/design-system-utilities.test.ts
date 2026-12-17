@@ -144,10 +144,18 @@ describe('design system utilities in the production source', () => {
   it('detects a neutral color utility and ignores a chatroom token', () => {
     expect(
       matchesIn(
-        'className="bg-muted text-muted-foreground bg-border border-t-primary text-chatroom-text-primary"',
+        'className="bg-muted text-muted-foreground bg-border border-t-primary divide-border ring-ring text-primary-foreground text-chatroom-text-primary bg-chatroom-bg-primary"',
         NEUTRAL_COLOR_UTILITY
       )
-    ).toEqual(['bg-muted', 'text-muted-foreground', 'bg-border', 'border-t-primary']);
+    ).toEqual([
+      'bg-muted',
+      'text-muted-foreground',
+      'bg-border',
+      'border-t-primary',
+      'divide-border',
+      'ring-ring',
+      'text-primary-foreground',
+    ]);
   });
 
   it('uses no shadcn neutral utility on production surfaces', () => {
@@ -159,10 +167,18 @@ describe('design system utilities in the production source', () => {
   it('detects a radius utility other than rounded-none', () => {
     expect(
       matchesIn(
-        'className="rounded-none rounded-md rounded-[inherit] rounded-(--cell-radius) rounded"',
+        'className="rounded-none rounded-md rounded-[inherit] rounded-(--cell-radius) rounded rounded-full rounded-t-xl rounded-4xl"',
         NON_NONE_RADIUS_UTILITY
       )
-    ).toEqual(['rounded-md', 'rounded-[inherit]', 'rounded-(--cell-radius)', 'rounded']);
+    ).toEqual([
+      'rounded-md',
+      'rounded-[inherit]',
+      'rounded-(--cell-radius)',
+      'rounded',
+      'rounded-full',
+      'rounded-t-xl',
+      'rounded-4xl',
+    ]);
   });
 
   it('uses only rounded-none on production surfaces', () => {

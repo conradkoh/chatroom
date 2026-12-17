@@ -173,9 +173,22 @@ const NEUTRAL_THEME_COLOR_ENTRY =
   /--color-(?:background|foreground|card|card-foreground|popover|popover-foreground|primary|primary-foreground|secondary|secondary-foreground|muted|muted-foreground|accent|accent-foreground|destructive|destructive-foreground|border|input|ring|chart-[1-5]|sidebar[a-z-]*)\s*:/;
 
 describe('token family in globals.css', () => {
+  it('detects a neutral color variable and ignores a chatroom variable', () => {
+    expect('  --border: oklch(0.922 0 0);').toMatch(NEUTRAL_COLOR_VARIABLE);
+    expect('  --sidebar-ring: oklch(0.708 0 0);').toMatch(NEUTRAL_COLOR_VARIABLE);
+    expect('  --chatroom-border: rgba(23, 23, 23, 0.1);').not.toMatch(NEUTRAL_COLOR_VARIABLE);
+  });
+
   it('declares no shadcn neutral color variable', () => {
     const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
     expect(css).not.toMatch(NEUTRAL_COLOR_VARIABLE);
+  });
+
+  it('detects a neutral theme color entry and ignores a chatroom entry', () => {
+    expect('  --color-border: var(--border);').toMatch(NEUTRAL_THEME_COLOR_ENTRY);
+    expect('  --color-chatroom-border: var(--chatroom-border);').not.toMatch(
+      NEUTRAL_THEME_COLOR_ENTRY
+    );
   });
 
   it('maps no shadcn neutral color entry in @theme inline', () => {
