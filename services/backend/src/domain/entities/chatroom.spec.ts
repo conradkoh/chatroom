@@ -19,6 +19,7 @@ import {
   isMainChatroom,
   normalizeChatroomType,
 } from './chatroom';
+import { EPHEMERAL_START_RUN_DEADLINE_MS } from './ephemeral-start';
 
 function validatorMembers(validator: unknown): string[] {
   return (validator as { members: readonly { value: string }[] }).members.map(
@@ -129,5 +130,9 @@ describe('delete constants', () => {
   test('a delete lease is shorter than its queue deadline', () => {
     expect(EPHEMERAL_DELETE_LEASE_MS).toBeGreaterThan(0);
     expect(EPHEMERAL_DELETE_DEADLINE_MS).toBeGreaterThan(EPHEMERAL_DELETE_LEASE_MS);
+  });
+
+  test('a delete queue deadline outlives the longest start run', () => {
+    expect(EPHEMERAL_DELETE_DEADLINE_MS).toBeGreaterThan(EPHEMERAL_START_RUN_DEADLINE_MS);
   });
 });

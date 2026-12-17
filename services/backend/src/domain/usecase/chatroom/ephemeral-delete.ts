@@ -80,12 +80,17 @@ export async function claimNextEphemeralDelete(
   };
 }
 
-/** Require the caller holds (or held) the delete claim for this row. */
+/**
+ * Require the caller is the host this cleanup step is assigned to. The
+ * recorded host holds the cleanup through `requested`, `claimed` and
+ * `failed`: its acknowledgement follows a finished folder removal, so it is
+ * the proof the rows need. Another host never acknowledges.
+ */
 function assertClaimHolder(
   row: Pick<Doc<'chatroom_ephemeralSetups'>, 'deleteState' | 'deleteHostId'>,
   hostId: string
 ): void {
-  if (row.deleteState !== 'claimed' && row.deleteState !== 'requested') {
+  if (row.deleteState === undefined || row.deleteHostId === undefined) {
     throw conflict('This delete is not claimed');
   }
   if (row.deleteHostId !== hostId) {
@@ -149,6 +154,7 @@ export async function acknowledgeEphemeralDelete(
       deleteRequestedAt: input.now,
       deleteLeaseExpiresAt: undefined,
       deleteAttemptCount: 0,
+      deleteError: undefined,
       updatedAt: input.now,
     });
     return { deleted: true };

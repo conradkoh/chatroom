@@ -17,6 +17,7 @@ import { v } from 'convex/values';
 import { z } from 'zod';
 
 import { toLiteralValidators } from './_shared/v-literals-of';
+import { EPHEMERAL_START_RUN_DEADLINE_MS } from './ephemeral-start';
 
 // ─── Chatroom type ──────────────────────────────────────────────────────────
 
@@ -174,8 +175,12 @@ export const EPHEMERAL_DELETE_LEASE_MS = 120_000;
 /** Delete claims after which a lost host fails the delete instead of requeueing. */
 export const EPHEMERAL_DELETE_MAX_ATTEMPTS = 3;
 
-/** A requested delete waits this long for a host before `host-offline`. */
-export const EPHEMERAL_DELETE_DEADLINE_MS = 5 * 60_000;
+/**
+ * A requested delete waits this long for a host before `host-offline`. The
+ * workspace host serves one request at a time and serves a delete before a
+ * start, so a delete queued behind a start waits for that start's run.
+ */
+export const EPHEMERAL_DELETE_DEADLINE_MS = EPHEMERAL_START_RUN_DEADLINE_MS + 5 * 60_000;
 
 /** The fixed reason when a requested delete outlives its host. */
 export const EPHEMERAL_DELETE_HOST_OFFLINE = 'host-offline';

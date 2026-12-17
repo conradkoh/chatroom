@@ -20,10 +20,15 @@ import {
   normalizeMachineFavoriteScopeKey,
 } from './utils/machineFavoriteScopeKey';
 import type { AgentHarness } from '../src/domain/entities/agent';
+import {
+  EPHEMERAL_DELETE_HOST_LOST,
+  EPHEMERAL_DELETE_HOST_OFFLINE,
+} from '../src/domain/entities/chatroom';
 import { startsPage } from '../src/domain/entities/conversation-page';
 import { migrateFavoriteModelForHarness } from '../src/domain/entities/harness/model-provider';
 import { getTeamStructure } from '../src/domain/entities/team-presets';
 import { isActiveWorkspace } from '../src/domain/entities/workspace';
+import { requeueEphemeralCleanup } from '../src/domain/usecase/chatroom/delete-ephemeral-chatroom';
 import { syncDocumentHeader } from '../src/domain/usecase/document/document-header';
 import { startMachineDeletion } from '../src/domain/usecase/machine/delete-machine';
 import {
@@ -1236,6 +1241,26 @@ export const unsetMachineDockerAvailability = migrations.define({
 });
 
 /**
+ * Requeue ephemeral cleanups that the sweep failed for a time reason. A
+ * reachable host then removes the copied folder and acknowledges. A
+ * host-reported failure keeps its reason and waits for the owner's retry.
+ * Idempotent: a requeued row is no longer `failed`.
+ */
+export const requeueTimeFailedEphemeralCleanups = migrations.define({
+  table: 'chatroom_ephemeralSetups',
+  migrateOne: async (ctx, setup) => {
+    if (setup.deleteState !== 'failed') return;
+    if (
+      setup.deleteError !== EPHEMERAL_DELETE_HOST_OFFLINE &&
+      setup.deleteError !== EPHEMERAL_DELETE_HOST_LOST
+    ) {
+      return;
+    }
+    await requeueEphemeralCleanup(ctx, setup, Date.now());
+  },
+});
+
+/**
  * Run all migrations in order.
  * Usage: pnpm migrate  (from repo root; CI uses the same command with CONVEX_DEPLOY_KEY set)
  *
@@ -1315,6 +1340,8 @@ const allMigrationReferences = [
   internal.migrations.purgeEphemeralFleetMachines,
   internal.migrations.unsetEphemeralSetupMachineId,
   internal.migrations.unsetMachineDockerAvailability,
+  // Ephemeral cleanup requeue after the delete deadline fix
+  internal.migrations.requeueTimeFailedEphemeralCleanups,
   // Active task header projection backfill (reads full task docs — run last)
   internal.migrations.backfillActiveTaskHeaders,
   // Document list header projection backfill (reads full artifact docs — run last)

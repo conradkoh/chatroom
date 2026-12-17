@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { t } from '../test.setup';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { EPHEMERAL_DELETE_DEADLINE_MS } from '../src/domain/entities/chatroom';
 import { EPHEMERAL_START_STEPS } from '../src/domain/entities/ephemeral-start';
 import { createTestSession } from '../tests/helpers/machine-credentials';
 
@@ -479,7 +480,7 @@ describe('archive cleanup recovery', () => {
       cleanupState: 'pending',
     });
 
-    at(5 * 60_000 + 1);
+    at(EPHEMERAL_DELETE_DEADLINE_MS + 1);
     await sweep();
 
     expect(await setupFor(child.chatroomId)).toMatchObject({
@@ -540,7 +541,7 @@ describe('archive cleanup recovery', () => {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
-    at(5 * 60_000 + 1);
+    at(EPHEMERAL_DELETE_DEADLINE_MS + 1);
     await sweep();
     expect((await setupFor(child.chatroomId))?.deleteState).toBe('failed');
 
