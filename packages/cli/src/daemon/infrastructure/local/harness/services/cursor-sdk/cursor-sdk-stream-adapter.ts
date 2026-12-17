@@ -110,6 +110,9 @@ export class CursorSdkStreamAdapter extends NativeStreamAdapterBase {
       case 'usage':
         // Per-turn token usage at turn end — informational only, not agent output.
         break;
+      case 'summary':
+        // Conversation compaction status — informational only, not agent output.
+        break;
       case 'user':
       case 'request':
         // Echo/internal protocol messages — informational, not agent output.
@@ -179,6 +182,9 @@ export class CursorSdkStreamAdapter extends NativeStreamAdapterBase {
       case 'thinking-completed':
       case 'token-delta':
       case 'user-message-appended':
+      case 'model-call-completed':
+      case 'tool-requests-listed':
+      case 'shell-tool-call-delta':
         // intentionally silent — informational / handled elsewhere
         break;
       default:
@@ -233,6 +239,7 @@ export class CursorSdkStreamAdapter extends NativeStreamAdapterBase {
       case 'partial-tool-call':
       case 'step-started':
       case 'step-completed':
+      case 'tool-requests-listed':
         // informational — handled via top-level updates or elsewhere
         break;
       default:

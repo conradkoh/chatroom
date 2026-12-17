@@ -427,6 +427,52 @@ describe('CursorSdkStreamAdapter', () => {
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
+  it('silently ignores summary SDKMessages (compaction status, not agent output)', () => {
+    const { adapter, onLogLine } = createAdapter();
+    adapter.handleMessage({
+      type: 'summary',
+      agent_id: 'agent-1',
+      run_id: 'run-1',
+      status: 'completed',
+    });
+
+    expect(onLogLine).not.toHaveBeenCalled();
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('silently ignores model-call-completed, tool-requests-listed and shell-tool-call-delta', () => {
+    const { adapter, onLogLine } = createAdapter();
+    adapter.handleInteractionDelta({
+      type: 'model-call-completed',
+      modelCallId: 'model-call-1',
+      usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    });
+    adapter.handleInteractionDelta({ type: 'tool-requests-listed', callCount: 2 });
+    adapter.handleInteractionDelta({
+      type: 'shell-tool-call-delta',
+      callId: 'call-1',
+      modelCallId: 'model-call-1',
+      stream: 'stdout',
+      content: 'ok\n',
+    });
+
+    expect(onLogLine).not.toHaveBeenCalled();
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('silently ignores a nested tool-requests-listed taskUpdate', () => {
+    const { adapter, onLogLine } = createAdapter();
+    adapter.handleInteractionDelta({
+      type: 'tool-call-delta',
+      callId: 'call-7',
+      modelCallId: 'model-call-7',
+      taskUpdate: { type: 'tool-requests-listed', callCount: 1 },
+    });
+
+    expect(onLogLine).not.toHaveBeenCalled();
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
   describe('typed activity signals', () => {
     it('emits transport for every handled SDK message', () => {
       const { adapter, signals } = createAdapter();
