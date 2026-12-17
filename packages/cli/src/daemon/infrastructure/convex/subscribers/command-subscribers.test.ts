@@ -1,3 +1,4 @@
+import { MACHINE_COMMAND_CLAIM_BATCH_SIZE } from '@workspace/backend/config/reliability.js';
 import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
 import type { SessionId } from 'convex-helpers/server/sessions';
@@ -51,11 +52,26 @@ const callsTo = (mutation: unknown, ref: unknown) =>
     ([called]) => getFunctionName(called as never) === getFunctionName(ref as never)
   ).length;
 const CLAIM_NEXT = api.daemon.machineCommandInbox.claimNext;
+const CLAIM_NEXT_BATCH = api.daemon.machineCommandInbox.claimNextBatch;
 const ACKNOWLEDGE = api.daemon.machineCommandInbox.acknowledge;
-function createInboxMockWsClient() {
+const claimCalls = (mutation: unknown) =>
+  callsTo(mutation, CLAIM_NEXT_BATCH) + callsTo(mutation, CLAIM_NEXT);
+function createInboxMockWsClient(options: { missingClaimBatch?: boolean } = {}) {
   const callbacks: ((result: unknown) => void)[] = [];
   const claims: unknown[] = [];
-  const mutation = vi.fn(async () => claims.shift() ?? null);
+  const mutation = vi.fn(async (ref: unknown, args?: { limit?: number }) => {
+    const name = getFunctionName(ref as never);
+    if (name === getFunctionName(CLAIM_NEXT_BATCH)) {
+      if (options.missingClaimBatch) {
+        throw new Error(
+          "Could not find public function for 'daemon/machineCommandInbox:claimNextBatch'"
+        );
+      }
+      return claims.splice(0, args?.limit ?? 1);
+    }
+    if (name === getFunctionName(CLAIM_NEXT)) return claims.shift() ?? null;
+    return null;
+  });
   const wsClient = {
     onUpdate: vi.fn((_q, _a, cb) => {
       callbacks.push(cb);
@@ -230,7 +246,7 @@ describe('machine command inbox subscriber', () => {
     await tick();
     mock.emitWatch({ commandId: CLAIMED.commandId });
     await tick();
-    expect(callsTo(mock.mutation, CLAIM_NEXT)).toBe(0);
+    expect(claimCalls(mock.mutation)).toBe(0);
     expect(onClaimed).not.toHaveBeenCalled();
     expect(callsTo(mock.mutation, ACKNOWLEDGE)).toBe(0);
     await handle.stop();
@@ -264,13 +280,101 @@ describe('machine command inbox subscriber', () => {
       onClaimed
     );
     await tick();
-    const claimsBefore = callsTo(mock.mutation, CLAIM_NEXT);
+    const claimsBefore = claimCalls(mock.mutation);
     gate.close();
     mock.queueClaims(CLAIMED);
     mock.emitWatch({ commandId: CLAIMED.commandId });
     await tick();
-    expect(callsTo(mock.mutation, CLAIM_NEXT)).toBe(claimsBefore);
+    expect(claimCalls(mock.mutation)).toBe(claimsBefore);
     expect(onClaimed).not.toHaveBeenCalled();
     await handle.stop();
+  });
+
+  it('claims a pending batch in one mutation and enqueues it in order', async () => {
+    const mock = createInboxMockWsClient();
+    const seen: string[] = [];
+    mock.queueClaims(
+      {
+        ...CLAIMED,
+        commandId: 'a',
+        type: 'agent.requestStart',
+        chatroomId: 'room-1',
+        role: 'planner',
+        workingDir: '/workspace/a',
+      },
+      {
+        ...CLAIMED,
+        commandId: 'b',
+        type: 'agent.restart',
+        chatroomId: 'room-2',
+        role: 'builder',
+        workingDir: '/workspace/b',
+      },
+      {
+        ...CLAIMED,
+        commandId: 'c',
+        type: 'agent.requestStart',
+        chatroomId: 'room-3',
+        role: 'reviewer',
+        workingDir: '/workspace/c',
+      }
+    );
+    const handle = startMachineCommandInboxSubscriber(
+      { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+      alwaysReady,
+      async (c) => {
+        seen.push(c.commandId);
+      }
+    );
+    await tick();
+    await handle.stop();
+    const batchCall = mock.mutation.mock.calls.find(
+      ([ref]) => getFunctionName(ref as never) === getFunctionName(CLAIM_NEXT_BATCH)
+    );
+    expect(batchCall?.[1]).toMatchObject({ limit: MACHINE_COMMAND_CLAIM_BATCH_SIZE });
+    expect(callsTo(mock.mutation, CLAIM_NEXT_BATCH)).toBe(1);
+    expect(callsTo(mock.mutation, CLAIM_NEXT)).toBe(0);
+    expect(seen).toEqual(['a', 'b', 'c']);
+  });
+
+  it('claims again when a batch fills the limit and stops on a short batch', async () => {
+    const mock = createInboxMockWsClient();
+    const seen: string[] = [];
+    const ids = Array.from(
+      { length: MACHINE_COMMAND_CLAIM_BATCH_SIZE },
+      (_, index) => `cmd-${index}`
+    );
+    mock.queueClaims(...ids.map((commandId) => ({ ...CLAIMED, commandId })));
+    const handle = startMachineCommandInboxSubscriber(
+      { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+      alwaysReady,
+      async (c) => {
+        seen.push(c.commandId);
+      }
+    );
+    await tick();
+    await handle.stop();
+    expect(callsTo(mock.mutation, CLAIM_NEXT_BATCH)).toBe(2);
+    expect(callsTo(mock.mutation, CLAIM_NEXT)).toBe(0);
+    expect(seen).toEqual(ids);
+  });
+
+  it('falls back to single claimNext when the backend has no claimNextBatch', async () => {
+    const mock = createInboxMockWsClient({ missingClaimBatch: true });
+    const seen: string[] = [];
+    mock.queueClaims({ ...CLAIMED, commandId: 'a' }, { ...CLAIMED, commandId: 'b' });
+    const handle = startMachineCommandInboxSubscriber(
+      { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+      alwaysReady,
+      async (c) => {
+        seen.push(c.commandId);
+      }
+    );
+    await tick();
+    await handle.stop();
+    expect(seen).toEqual(['a', 'b']);
+    expect(callsTo(mock.mutation, CLAIM_NEXT_BATCH)).toBe(1);
+    expect(callsTo(mock.mutation, CLAIM_NEXT)).toBe(3);
+    expect(callsTo(mock.mutation, ACKNOWLEDGE)).toBe(2);
   });
 });
