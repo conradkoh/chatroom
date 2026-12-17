@@ -6,12 +6,13 @@ import { describe, expect, it } from 'vitest';
 /**
  * Design-system guards over the webapp production source (docs/application/design/theme.md).
  *
- * - Colors use the chatroom tokens, never a Tailwind palette utility, so the theme
- *   switch needs no `dark:` pair.
+ * - Colors use the chatroom tokens, never a Tailwind palette utility and never a
+ *   shadcn neutral utility, so the theme switch needs no `dark:` pair.
  * - Every `*-chatroom-*` utility names a `--color-chatroom-*` entry in `@theme inline`,
  *   so a misspelled token cannot silently render no style.
  * - The smallest label is `text-label` (10px). No 8px text remains.
  * - The 10px label recipe lives only in `chatroomLabelClassName`.
+ * - Every radius utility is `rounded-none`.
  *
  * The design-system audit leaves four paths out of scope: the landing page and the
  * `/test`, `/dev` and `/developer` harnesses.
@@ -34,6 +35,17 @@ const CHATROOM_COLOR_UTILITY =
 const LITERAL_LABEL_RECIPE = /text-\[10px\]\s+font-bold\s+uppercase\s+tracking-wider/g;
 
 const MICRO_TEXT_8PX = /text-\[8px\]/g;
+
+/**
+ * A shadcn neutral color utility removed with the neutral token family. The
+ * lookbehind keeps `text-chatroom-text-primary` and the `bg-chatroom-*` family safe.
+ */
+const NEUTRAL_COLOR_UTILITY =
+  /(?<![-a-z])(?:bg|text|border|divide|ring-offset|ring|outline|fill|stroke|from|via|to|placeholder|decoration|accent|caret)(?:-[trblxyse])?-(?:background|foreground|card|card-foreground|popover|popover-foreground|primary|primary-foreground|secondary|secondary-foreground|muted|muted-foreground|accent|accent-foreground|destructive|destructive-foreground|border|input|ring|chart-[1-5]|sidebar[a-z-]*)(?![-a-z])/g;
+
+/** Every radius utility except `rounded-none`, including bracket and parenthesis values. */
+const NON_NONE_RADIUS_UTILITY =
+  /(?<![\w-])rounded(?!-none)(?:-[a-z0-9]+(?:-[a-z0-9]+)?|-[a-z0-9]*(?:\[[^\]]+\]|\([^)]+\)))?(?![\w-])/g;
 
 function toSrcPath(filePath: string): string {
   return path.relative(SRC_ROOT, filePath).split(path.sep).join('/');
@@ -127,5 +139,35 @@ describe('design system utilities in the production source', () => {
 
   it('has no 8px text on production surfaces', () => {
     expect(findViolations(SCANNED_SOURCES, (line) => matchesIn(line, MICRO_TEXT_8PX))).toEqual([]);
+  });
+
+  it('detects a neutral color utility and ignores a chatroom token', () => {
+    expect(
+      matchesIn(
+        'className="bg-muted text-muted-foreground bg-border border-t-primary text-chatroom-text-primary"',
+        NEUTRAL_COLOR_UTILITY
+      )
+    ).toEqual(['bg-muted', 'text-muted-foreground', 'bg-border', 'border-t-primary']);
+  });
+
+  it('uses no shadcn neutral utility on production surfaces', () => {
+    expect(
+      findViolations(SCANNED_SOURCES, (line) => matchesIn(line, NEUTRAL_COLOR_UTILITY))
+    ).toEqual([]);
+  });
+
+  it('detects a radius utility other than rounded-none', () => {
+    expect(
+      matchesIn(
+        'className="rounded-none rounded-md rounded-[inherit] rounded-(--cell-radius) rounded"',
+        NON_NONE_RADIUS_UTILITY
+      )
+    ).toEqual(['rounded-md', 'rounded-[inherit]', 'rounded-(--cell-radius)', 'rounded']);
+  });
+
+  it('uses only rounded-none on production surfaces', () => {
+    expect(
+      findViolations(SCANNED_SOURCES, (line) => matchesIn(line, NON_NONE_RADIUS_UTILITY))
+    ).toEqual([]);
   });
 });

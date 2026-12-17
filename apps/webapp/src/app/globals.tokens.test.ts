@@ -165,6 +165,26 @@ describe('corner radius tokens in globals.css', () => {
   });
 });
 
+/** A shadcn neutral custom property declared in a theme block or mapped in `@theme inline`. */
+const NEUTRAL_COLOR_VARIABLE =
+  /--(?:background|foreground|card|card-foreground|popover|popover-foreground|primary|primary-foreground|secondary|secondary-foreground|muted|muted-foreground|accent|accent-foreground|destructive|destructive-foreground|border|input|ring|chart-[1-5]|sidebar[a-z-]*)\s*:/;
+
+const NEUTRAL_THEME_COLOR_ENTRY =
+  /--color-(?:background|foreground|card|card-foreground|popover|popover-foreground|primary|primary-foreground|secondary|secondary-foreground|muted|muted-foreground|accent|accent-foreground|destructive|destructive-foreground|border|input|ring|chart-[1-5]|sidebar[a-z-]*)\s*:/;
+
+describe('token family in globals.css', () => {
+  it('declares no shadcn neutral color variable', () => {
+    const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
+    expect(css).not.toMatch(NEUTRAL_COLOR_VARIABLE);
+  });
+
+  it('maps no shadcn neutral color entry in @theme inline', () => {
+    const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
+    const themeInline = /@theme inline\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(themeInline).not.toMatch(NEUTRAL_THEME_COLOR_ENTRY);
+  });
+});
+
 describe('markdown export light theme tokens', () => {
   it('declares every exported --chatroom-* token with its globals.css light value', async () => {
     const lightTokens = readThemeTokens(LIGHT_THEME);
