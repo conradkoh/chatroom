@@ -3,6 +3,7 @@
  */
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BacklogCreateModal } from './BacklogCreateModal';
@@ -23,12 +24,25 @@ vi.mock('next/dynamic', () => ({
       autoFocus?: boolean | 'end';
       onCmdEnter?: () => void;
     }) {
+      const textareaRef = useRef<HTMLTextAreaElement>(null);
+      // TipTap focuses the editor in a timer after mount, after the modal records its return-focus target.
+      useEffect(() => {
+        const textarea = textareaRef.current;
+        if (!textarea || !autoFocus) return;
+        const timer = setTimeout(() => {
+          textarea.focus();
+          if (autoFocus === 'end') {
+            textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+          }
+        }, 0);
+        return () => clearTimeout(timer);
+      }, [autoFocus]);
       return (
         <textarea
+          ref={textareaRef}
           aria-label="Backlog content"
           placeholder={placeholder}
           data-autofocus={String(autoFocus)}
-          autoFocus={Boolean(autoFocus)}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
@@ -78,6 +92,28 @@ function editor() {
   return screen.getByRole('textbox', { name: 'Backlog content' });
 }
 
+/** An opener button that owns the dialog open state, so focus can return to it. */
+function renderModalFromOpener() {
+  function Harness() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Add to backlog
+        </button>
+        <BacklogCreateModal
+          isOpen={open}
+          chatroomId={CHATROOM_ID}
+          onClose={() => setOpen(false)}
+          onSubmit={() => Promise.resolve()}
+        />
+      </>
+    );
+  }
+  render(<Harness />);
+  return screen.getByRole('button', { name: 'Add to backlog' });
+}
+
 function typeText(text: string) {
   fireEvent.change(editor(), { target: { value: text } });
 }
@@ -117,11 +153,11 @@ describe('BacklogCreateModal', () => {
       expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
     });
 
-    it('focuses the editor at the start', () => {
+    it('focuses the editor at the start', async () => {
       renderModal();
 
       expect(editor()).toHaveAttribute('data-autofocus', 'true');
-      expect(document.activeElement).toBe(editor());
+      await waitFor(() => expect(document.activeElement).toBe(editor()));
     });
 
     it('shows Discard draft on fresh typed text and keeps the indicator off', () => {
@@ -167,13 +203,13 @@ describe('BacklogCreateModal', () => {
   });
 
   describe('restored draft', () => {
-    it('restores the text with the indicator, caret at the end, and focus in the editor', () => {
+    it('restores the text with the indicator, caret at the end, and focus in the editor', async () => {
       seedDraft('Fix the onboarding copy');
       renderModal();
 
       expect(editor()).toHaveValue('Fix the onboarding copy');
       expect(editor()).toHaveAttribute('data-autofocus', 'end');
-      expect(document.activeElement).toBe(editor());
+      await waitFor(() => expect(document.activeElement).toBe(editor()));
       expect(screen.getByTestId('backlog-draft-restored')).toHaveTextContent('Draft restored');
       expect(screen.getByTestId('backlog-draft-discard')).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Add to Backlog' })).toBeEnabled();
@@ -331,6 +367,27 @@ describe('BacklogCreateModal', () => {
       await waitFor(() => expect(localStorage.getItem(DRAFT_KEY)).toBeNull());
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+
+    it('returns focus to the opener after a confirmed discard', async () => {
+      const opener = renderModalFromOpener();
+
+      // jsdom does not focus a button on click; a browser focuses the opener before the dialog opens.
+      opener.focus();
+      fireEvent.click(opener);
+      await screen.findByRole('dialog');
+      await waitFor(() => expect(editor()).toHaveFocus());
+      typeText('Discard and return');
+      fireEvent.click(screen.getByTestId('backlog-draft-discard'));
+      await screen.findByRole('alertdialog');
+      const keepDraft = screen.getByRole('button', { name: 'Keep draft' });
+      await waitFor(() => expect(document.activeElement).toBe(keepDraft));
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(opener).toHaveFocus());
+      expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    });
   });
 
   describe('submit', () => {
@@ -410,6 +467,24 @@ describe('BacklogCreateModal', () => {
 
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(editor()).toHaveValue('Keep me');
+    });
+
+    it('clears the failure when the dialog closes and reopens', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { rerender } = renderModal({
+        onSubmit: () => Promise.reject(new Error('network down')),
+      });
+
+      typeText('Keep me');
+      fireEvent.click(screen.getByRole('button', { name: 'Add to Backlog' }));
+      await screen.findByRole('alert');
+
+      rerender(false);
+      rerender(true);
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(editor()).toHaveValue('Keep me');
+      expect(readBacklogDraft(CHATROOM_ID)).toBe('Keep me');
     });
 
     it.each([

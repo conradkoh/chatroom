@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BacklogDraftDiscardDialog } from './BacklogDraftDiscardDialog';
@@ -18,6 +18,31 @@ function renderDialog() {
     />
   );
   return { onOpenChange, onConfirm };
+}
+
+/** A controlled confirmation over a real focus target, so a dismiss restores focus. */
+function renderDialogOverFocusTarget() {
+  const onConfirm = vi.fn();
+  const finalFocusRef = createRef<HTMLButtonElement>();
+
+  function Harness() {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        <button type="button" ref={finalFocusRef}>
+          Discard draft
+        </button>
+        <BacklogDraftDiscardDialog
+          open={open}
+          onOpenChange={setOpen}
+          onConfirm={onConfirm}
+          finalFocusRef={finalFocusRef}
+        />
+      </>
+    );
+  }
+
+  render(<Harness />);
 }
 
 describe('BacklogDraftDiscardDialog', () => {
@@ -64,5 +89,17 @@ describe('BacklogDraftDiscardDialog', () => {
     expect(onOpenChange).toHaveBeenCalledTimes(1);
     expect(onOpenChange.mock.calls[0]?.[0]).toBe(false);
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Keep draft', () => userEvent.click(screen.getByRole('button', { name: 'Keep draft' }))],
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+  ])('returns focus to the final focus target on %s', async (_name, dismiss) => {
+    renderDialogOverFocusTarget();
+
+    await dismiss();
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Discard draft' })).toHaveFocus();
   });
 });
