@@ -2,12 +2,11 @@
  * Entry-point reviewer gate — Integration Tests
  *
  * End-to-end `getTaskDeliveryPrompt` coverage for the reviewer gate: an
- * entry-point role is told to obtain a `reviewer` verification before delivering
- * to the user when the task changes a file, in every conversation mode. A
- * no-file deliverable is verified only when the user asks for verification, and
- * the skip is disclosed. The reviewer's own return delivery is exempt. Covers
- * both the duo planner (rework delegates to `builder`) and the solo entry point
- * (rework is done by the entry point itself).
+ * entry-point role receives the on-demand `<reviewer-gate>` block before it
+ * delivers to the user, in every conversation mode. No rule requires a pass.
+ * The reviewer's own return delivery is exempt. Covers both the duo planner
+ * (rework delegates to `builder`) and the solo entry point (rework is done by
+ * the entry point itself).
  *
  * The gate is prompt policy only; the inlined `<handoff-templates>` advertise
  * the reviewer capability regardless of mode.
@@ -91,7 +90,7 @@ async function getDeliveryPrompt(
 
 describe('getTaskDeliveryPrompt — duo planner reviewer gate', () => {
   test.each([['code' as const]])(
-    'entry-point planner in %s mode is told to obtain a reviewer verification',
+    'entry-point planner in %s mode receives the on-demand reviewer gate',
     async (conversationMode) => {
       const { sessionId, chatroomId } = await setupPlannerWorkspaceForSession(
         `reviewer-gate-${conversationMode.replace(':', '-')}`
@@ -133,7 +132,7 @@ describe('getTaskDeliveryPrompt — duo planner reviewer gate', () => {
 
     expect(output).toContain('<reviewer-gate>');
     expect(output).toContain('## Reviewer Verification Gate');
-    expect(output).toContain('Reviewer verification: not required (no file changes)');
+    expect(output).not.toContain('Reviewer verification: not required (no file changes)');
     expect(output).toContain('concise response the user should see');
   });
 
@@ -191,7 +190,7 @@ describe('getTaskDeliveryPrompt — duo planner reviewer gate', () => {
 
 describe('getTaskDeliveryPrompt — solo entry-point reviewer gate', () => {
   test.each([['code' as const]])(
-    'solo entry point in %s mode is told to obtain a reviewer verification and rework itself',
+    'solo entry point in %s mode receives the on-demand reviewer gate and reworks itself',
     async (conversationMode) => {
       const { sessionId, chatroomId } = await setupSoloWorkspaceForSession(
         `solo-reviewer-gate-${conversationMode.replace(':', '-')}`

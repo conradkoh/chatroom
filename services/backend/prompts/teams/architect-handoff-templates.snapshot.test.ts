@@ -286,7 +286,7 @@ describe.each(REFACTOR_FIRST_AUDIT_CASES)(
       );
       expect(guidance).not.toContain("only after the architect's design returns to you");
       expect(guidance.indexOf(gate)).toBeLessThan(
-        guidance.indexOf('- **Verify before delivering:**')
+        guidance.indexOf('- **Reviewer pass on demand:**')
       );
 
       if (teamId === 'duo') {

@@ -95,13 +95,13 @@ describe('appendReviewerGateGuidance', () => {
     expect(output.startsWith('existing line\n\n<reviewer-gate>')).toBe(true);
   });
 
-  test('states the file-change rule and the no-file skip', () => {
+  test('states the on-demand rule and discloses no no-file skip', () => {
     const output = renderGate();
 
     expect(output).toContain(REVIEWER_VERIFICATION_REQUEST_RULE);
     expect(output).toContain("whether the user's request was achieved");
     expect(output).not.toContain('last message was achieved');
-    expect(output).toContain('not required (no file changes)');
+    expect(output).not.toContain('not required (no file changes)');
     expect(output).not.toContain('conversation only');
     expect(output).not.toContain('This does not apply to Chat mode');
   });

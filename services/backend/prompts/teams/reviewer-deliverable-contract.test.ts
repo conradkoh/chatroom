@@ -164,9 +164,9 @@ describe('coordinator gate deliverable contract', () => {
     );
   });
 
-  test('triggers on file changes and discloses the no-file skip', () => {
+  test('states the on-demand trigger without a no-file skip disclosure', () => {
     expect(gate).toContain(REVIEWER_VERIFICATION_REQUEST_RULE);
-    expect(gate).toContain('Reviewer verification: not required (no file changes)');
+    expect(gate).not.toContain('Reviewer verification: not required (no file changes)');
     expect(gate).not.toContain('conversation only');
     expect(gate).not.toContain('If this task involved code changes');
   });

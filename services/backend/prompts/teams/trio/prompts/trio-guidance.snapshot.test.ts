@@ -104,9 +104,8 @@ describe('trio role guidance', () => {
       'Use no optional specialist: no `product-manager`, `architect`, `researcher`, `prompt-engineer`, `uiux-engineer`, `triage`, or `game-asset-designer`.'
     );
     expect(guidance).not.toContain('Use no ephemeral specialist');
-    expect(guidance).toContain(
-      'In an extended coding task, hand off to `reviewer` before delivery when its criteria apply'
-    );
+    expect(guidance).not.toContain('before delivery when its criteria apply');
+    expect(guidance).toContain('Send blocking findings back as a rework package.');
     expect(guidance).toContain('exactly one builder pass');
     expect(guidance).toContain('`## Plan phases`');
     expect(guidance).toContain('after 2 failed rework deliveries on a package');
@@ -209,8 +208,8 @@ describe('trio coordinator workflow diagram', () => {
     expect(guidance).toContain('subgraph Direct');
     expect(guidance).toContain('subgraph Minor');
     expect(guidance).toContain('subgraph Extended');
-    expect(guidance).toContain('Coordinator requests the reviewer verification');
-    expect(guidance).toContain('Reviewer verifies the delivered work');
+    expect(guidance).not.toContain('Coordinator requests the reviewer verification');
+    expect(guidance).not.toContain('Reviewer verifies the delivered work');
   });
 
   test('the direct flow answers without a reviewer verification', () => {
@@ -220,21 +219,19 @@ describe('trio coordinator workflow diagram', () => {
     expect(direct).toContain('Coordinator answers from the conversation');
   });
 
-  test('the minor flow makes one specifier brief and one builder pass, then verifies', () => {
+  test('the minor flow makes one specifier brief and one builder pass, then delivers', () => {
     const minor = workflowSubgraph(guidance, 'Minor');
 
     expect(minor.match(/Specifier writes one brief/g)).toHaveLength(1);
     expect(minor.match(/Builder implements once/g)).toHaveLength(1);
-    expect(minor.match(/[Rr]eviewer/g)).toHaveLength(1);
-    expect(minor.indexOf('Coordinator requests the reviewer verification')).toBeGreaterThan(
+    expect(minor).not.toMatch(/[Rr]eviewer/);
+    expect(minor.indexOf('Coordinator delivers')).toBeGreaterThan(
       minor.indexOf('Builder implements once')
     );
-    expect(minor.indexOf('Coordinator requests the reviewer verification')).toBeLessThan(
-      minor.indexOf('U4([User])')
-    );
+    expect(minor.indexOf('Coordinator delivers')).toBeLessThan(minor.indexOf('U4([User])'));
   });
 
-  test('the extended flow clears every specialist, then reviews and verifies', () => {
+  test('the extended flow clears every specialist, then delivers', () => {
     const extended = workflowSubgraph(guidance, 'Extended');
 
     for (const role of [
@@ -248,13 +245,11 @@ describe('trio coordinator workflow diagram', () => {
     ]) {
       expect(extended).toContain(role);
     }
-    expect(extended).toMatch(/reviewer/i);
-    expect(extended.indexOf('Reviewer verifies the delivered work')).toBeGreaterThan(
-      extended.indexOf('Reviewer checks the change')
+    expect(extended).not.toMatch(/reviewer/i);
+    expect(extended.indexOf('Coordinator delivers')).toBeGreaterThan(
+      extended.indexOf('D1{more packages}')
     );
-    expect(extended.indexOf('Reviewer verifies the delivered work')).toBeLessThan(
-      extended.indexOf('U6([User])')
-    );
+    expect(extended.indexOf('Coordinator delivers')).toBeLessThan(extended.indexOf('U6([User])'));
   });
 });
 
