@@ -9,7 +9,8 @@ export interface ChatroomModalMarkdownEditorProps {
   value: string;
   onChange: (markdown: string) => void;
   placeholder?: string;
-  autoFocus?: boolean;
+  /** `true` focuses at the start; `'end'` focuses with the caret after the existing text. */
+  autoFocus?: boolean | 'end';
   onCmdEnter?: () => void;
   initialClickCoords?: { left: number; top: number } | null;
   className?: string;

@@ -11,7 +11,8 @@ export type MarkdownEditorProps = {
   className?: string;
   /** Tailwind prose classes for editor typography. */
   proseClassName: string;
-  autoFocus?: boolean;
+  /** `true` focuses at the start; `'end'` focuses with the caret after the existing text. */
+  autoFocus?: boolean | 'end';
   onCmdEnter?: () => void;
   initialClickCoords?: { left: number; top: number } | null;
   /** Stretch editor content to fill flex parent (modal layouts). Default false. */
