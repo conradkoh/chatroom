@@ -1,9 +1,16 @@
+import {
+  TEAM_PRESET_IDS,
+  TEAM_PRESETS,
+  type TeamPresetId,
+} from '@workspace/shared/domain/team-presets';
 import { describe, expect, test } from 'vitest';
 
+import { RECIPIENT_CONTEXT_EXPECTATIONS } from './cross-role-script-audit';
 import {
   REVIEWER_DELIVERABLE_TYPES,
   REVIEWER_VERIFICATION_REQUEST_RULE,
 } from './reviewer-verification';
+import { renderRolePrompt } from './role-prompt-characterisation';
 import {
   listHandoffTemplatePairs,
   renderHandoffTemplate,
@@ -135,6 +142,74 @@ describe('reviewer request deliverable contract', () => {
       expect(verdict).toContain(
         '## Objective\n<user message id, the New Session marker id or `none`, any prior user messages used, objective in 1-2 sentences>'
       );
+    }
+  );
+});
+
+describe('reviewer pass on demand contract', () => {
+  const gate = (() => {
+    const lines: string[] = [];
+    appendReviewerGateGuidance(lines, { reworkRole: 'builder', cli: 'chatroom' });
+    return lines.join('\n');
+  })();
+
+  /** The approved on-demand gate line, pinned so a helper edit cannot silently change it. */
+  const REVIEWER_PASS_GATE =
+    '- **Reviewer pass on demand:** when task delivery includes a `<reviewer-gate>` block, follow it before handing off to `user`. The `reviewer` handoff template defines the review and verification requests.';
+
+  /** Sentences that require a reviewer pass for file-changing work. */
+  const MANDATORY_REVIEWER_TRIGGERS = [
+    'complete any required review',
+    'before delivery when its criteria apply',
+    "when the `reviewer` template's criteria apply",
+    'Request a review before delivery for code-producing work',
+    'Skip a review only for',
+    'request a `reviewer` verification, then deliver to `user`',
+  ] as const;
+
+  /** Entry point → reviewer request template for a preset team. */
+  function renderEntryPointReviewerRequest(teamId: TeamPresetId): string {
+    const entryPoint = TEAM_PRESETS[teamId].entryPoint;
+    const pair = listHandoffTemplatePairs(teamId).find(
+      (candidate) => candidate.fromRole === entryPoint && candidate.toRole === 'reviewer'
+    );
+    if (!pair) throw new Error(`no ${teamId} ${entryPoint} → reviewer template`);
+    return renderPair(pair);
+  }
+
+  test('the reviewer gate renders the on-demand rule once', () => {
+    expect(gate.split(REVIEWER_VERIFICATION_REQUEST_RULE)).toHaveLength(2);
+  });
+
+  test.each([...TEAM_PRESET_IDS])(
+    '%s entry point requests a reviewer pass on demand and carries the reviewer context',
+    (teamId) => {
+      const team = {
+        teamId,
+        teamName: TEAM_PRESETS[teamId].name,
+        teamRoles: [...TEAM_PRESETS[teamId].roles],
+      };
+      const entryPoint = TEAM_PRESETS[teamId].entryPoint;
+      const prompt = renderRolePrompt(team, entryPoint);
+      const request = renderEntryPointReviewerRequest(teamId);
+
+      // Entry point → reviewer: the on-demand gate renders once, and no prompt restores a mandatory pass.
+      expect(prompt.split(REVIEWER_PASS_GATE)).toHaveLength(2);
+      expect(prompt).not.toContain('**Verify before delivering:**');
+      for (const trigger of MANDATORY_REVIEWER_TRIGGERS) {
+        expect(prompt).not.toContain(trigger);
+        expect(request).not.toContain(trigger);
+      }
+
+      // The gate block and the request template state the same on-demand rule once.
+      expect(request.split(REVIEWER_VERIFICATION_REQUEST_RULE)).toHaveLength(2);
+
+      // Reviewer → entry point: the request still supplies every token the reviewer expects.
+      for (const token of Object.values(
+        RECIPIENT_CONTEXT_EXPECTATIONS.reviewer.requiredBySender
+      ).flat()) {
+        expect(request).toContain(token);
+      }
     }
   );
 });
