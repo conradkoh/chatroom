@@ -27,7 +27,7 @@ Builtin role visibility depends on several connected contracts. A successful pro
 
 Per-team prompt ownership, the shared-mechanics exceptions, and the test that guards each rule are recorded in [team prompt isolation](../../memory/architecture/team-prompt-isolation.md).
 
-Rules that apply to every team's entry point are authored once in `services/backend/prompts/teams/entry-point-coordination-gates.ts`. They include the answer-first rule, the routing rules, the decision-routing rule, the product-manager gate, the verify-before-delivering gate, and the delegating gates. They are parameterised by the entry-point role. A preset team's entry-point module passes its role names and renders no gate prose of its own.
+Rules that apply to every team's entry point are authored once in `services/backend/prompts/teams/entry-point-coordination-gates.ts`. They include the answer-first rule, the routing rules, the decision-routing rule, the product-manager gate, the reviewer-pass gate, and the delegating gates. They are parameterised by the entry-point role. A preset team's entry-point module passes its role names and renders no gate prose of its own.
 
 Each preset team declares one prompt module object in its own folder. The object satisfies `TeamPromptModule<T>` from `services/backend/prompts/teams/registry.ts` and assembles `teamId`, `roleIdentity`, `getRoleGuidance`, and `getTeamContext`. `TEAM_PROMPT_MODULES` stays the only dispatch table, and no second registry may appear. Two guards protect the contract. `services/backend/prompts/teams/team-isolation.test.ts` guards imports. `services/backend/prompts/team-agent-agnostic-prompts.test.ts` guards the shared-section content. Run both when you add a role or a preset team.
 

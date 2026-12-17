@@ -22,8 +22,8 @@ import { getDeliveryReportRelayBlock } from '../utils/delivery-report';
  */
 export interface ReviewerHandoffWording {
   /**
-   * Work-role label that triggers the review, for example `` `prime` or `refine` ``.
-   * Omit it to keep the Trio and duo builder wording.
+   * Work-role label that names the change in the review case list, for example
+   * `` `prime` or `refine` ``. Omit it to keep the Trio and duo builder wording.
    */
   implementationRoleLabel?: string | undefined;
   /**
@@ -49,6 +49,7 @@ export function getEntryPointToReviewerHandoffTemplate(
     : wording.implementationRoleLabel
       ? `a ${wording.implementationRoleLabel} change`
       : 'a builder slice';
+
   return `Instructions (not part of the message): The \`reviewer\` answers two request kinds. Name the kind under \`## Request kind\` as \`review\` or \`verification\`. Send one kind per handoff, and send only the block for the kind you name. ${REVIEWER_VERIFICATION_REQUEST_RULE} The \`reviewer\` returns its report to \`${entryPoint}\`.
 
 ### Review request

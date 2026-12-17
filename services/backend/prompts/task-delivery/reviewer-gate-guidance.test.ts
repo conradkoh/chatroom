@@ -95,7 +95,7 @@ describe('appendReviewerGateGuidance', () => {
     expect(output.startsWith('existing line\n\n<reviewer-gate>')).toBe(true);
   });
 
-  test('states the on-demand rule and discloses no no-file skip', () => {
+  test('states the on-demand rule without a no-file skip disclosure', () => {
     const output = renderGate();
 
     expect(output).toContain(REVIEWER_VERIFICATION_REQUEST_RULE);
