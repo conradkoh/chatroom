@@ -72,7 +72,7 @@ function SheetBody({ parentChatroomId, onOpenChild, finalFocus }: SheetBodyProps
       >
         {Array.from({ length: LOADING_ROW_COUNT }).map((_, index) => (
           <li key={index} className="border-b border-chatroom-border px-4 py-3">
-            <Skeleton className="h-8 w-full rounded-none" />
+            <Skeleton className="h-8 w-full" />
           </li>
         ))}
       </ul>

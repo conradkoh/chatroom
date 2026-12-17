@@ -212,11 +212,7 @@ function LoadingAttachmentRow({
       filename={file.filename}
       meta={fileMeta(file)}
       kind={kind}
-      media={
-        showMedia && kind === 'image' ? (
-          <Skeleton className="h-32 w-full rounded-none" />
-        ) : undefined
-      }
+      media={showMedia && kind === 'image' ? <Skeleton className="h-32 w-full" /> : undefined}
       actions={
         <>
           {kind === 'pdf' && <PdfOpenAction file={file} />}

@@ -43,9 +43,9 @@ function ProjectRootsHeader({ count }: { count: number | undefined }) {
 function ProjectRootsLoading() {
   return (
     <div data-testid="project-roots-loading" className="mt-3 space-y-2">
-      <Skeleton className="h-9 w-full rounded-none" />
-      <Skeleton className="h-9 w-full rounded-none" />
-      <Skeleton className="h-9 w-full rounded-none" />
+      <Skeleton className="h-9 w-full" />
+      <Skeleton className="h-9 w-full" />
+      <Skeleton className="h-9 w-full" />
     </div>
   );
 }

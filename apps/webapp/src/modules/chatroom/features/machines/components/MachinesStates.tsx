@@ -13,7 +13,7 @@ export function MachinesLoadingState() {
     <ul data-testid="machines-loading" aria-label="Loading machines" className="space-y-3">
       {[0, 1, 2].map((index) => (
         <li key={index}>
-          <Skeleton className="h-[88px] w-full rounded-none" />
+          <Skeleton className="h-[88px] w-full" />
         </li>
       ))}
     </ul>

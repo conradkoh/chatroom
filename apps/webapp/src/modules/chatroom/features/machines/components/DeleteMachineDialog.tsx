@@ -152,7 +152,7 @@ function DetachedSection({ usage }: { usage: MachineUsage | undefined }) {
     return (
       <section className="space-y-1" data-testid="delete-machine-usage">
         <h3 className={SECTION_HEADING_CLASSES}>Will be detached</h3>
-        <Skeleton className="h-4 w-64 rounded-none" />
+        <Skeleton className="h-4 w-64" />
       </section>
     );
   }

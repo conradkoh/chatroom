@@ -130,10 +130,7 @@ export const IntegrationsTab = memo(function IntegrationsTab({ chatroomId }: Int
 
       {/* Loading */}
       {integrations === undefined && (
-        <Skeleton
-          data-testid="integrations-loading"
-          className="h-[104px] w-full rounded-none sm:h-[72px]"
-        />
+        <Skeleton data-testid="integrations-loading" className="h-[104px] w-full sm:h-[72px]" />
       )}
 
       {/* Integration List */}

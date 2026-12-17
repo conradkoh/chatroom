@@ -113,9 +113,9 @@ function listArgs(
 function ListSkeleton() {
   return (
     <div className="flex flex-col gap-1.5" aria-busy="true" aria-label="Loading files">
-      <Skeleton className="h-12 w-full rounded-none" />
-      <Skeleton className="h-12 w-full rounded-none" />
-      <Skeleton className="h-12 w-full rounded-none" />
+      <Skeleton className="h-12 w-full" />
+      <Skeleton className="h-12 w-full" />
+      <Skeleton className="h-12 w-full" />
     </div>
   );
 }

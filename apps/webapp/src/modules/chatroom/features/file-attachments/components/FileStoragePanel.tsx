@@ -141,9 +141,9 @@ function StoragePanelSkeleton() {
   return (
     <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading storage settings">
       <div className="flex flex-col gap-1.5">
-        <Skeleton className="h-2 w-full rounded-none" />
+        <Skeleton className="h-2 w-full" />
       </div>
-      <Skeleton className="h-8 w-32 rounded-none" />
+      <Skeleton className="h-8 w-32" />
     </div>
   );
 }
