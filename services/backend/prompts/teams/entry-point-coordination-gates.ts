@@ -6,7 +6,7 @@ import { cliCommand, getCliInvocation } from '../cli/command-surface';
  * The single source of truth for the rules a preset team's entry point renders.
  * Those rules are the answer-first rule, the routing rules, the decision-routing
  * rule, and the product-manager activation gate. They also include the
- * architecture gate, the verify-before-delivering gate, and the gates only a
+ * architecture gate, the reviewer-pass gate, and the gates only a
  * delegating entry point needs. A team's entry-point module passes its own role
  * names as parameters: `entryPointRole`, and the `implementationRole` it delegates
  * to. It omits `implementationRole` for a team that implements its own work. The
@@ -23,9 +23,9 @@ const SELF_IMPLEMENTING_PRODUCT_MANAGER_BEFORE_STEP = 'you plan or implement it'
 export const ARCHITECTURE_GATE =
   '- **Architect before backend design changes:** for backend contract, API or schema/persistence changes, hand off to `architect` after any required triage or research. Ask for the smallest viable change first. Before starting or delegating implementation, read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof. If proof is unavailable, record the gap and pause the affected work or request a verifiable recommendation. For Refactor-first, advance only the refactor and return for a new recommendation after verifying it.';
 
-/** Gate every entry point clears before it delivers to `user`. */
-const VERIFY_BEFORE_DELIVERING_GATE =
-  '- **Verify before delivering:** when task delivery includes a `<reviewer-gate>` block, follow it after any review and before handing off to `user`. The `reviewer` handoff template defines the verification request.';
+/** Reviewer-pass rule every entry point reads before it delivers to `user`. */
+const REVIEWER_PASS_GATE =
+  '- **Reviewer pass on demand:** when task delivery includes a `<reviewer-gate>` block, follow it before handing off to `user`. The `reviewer` handoff template defines the review and verification requests.';
 
 /** Wording that varies between an entry point that delegates implementation and one that implements itself. */
 interface RoutingWording {
@@ -170,6 +170,6 @@ export function getEntryPointCoordinationGates(options: {
           assetImplementationRole: options.assetImplementationRole,
         })
       : [ARCHITECTURE_GATE]),
-    VERIFY_BEFORE_DELIVERING_GATE,
+    REVIEWER_PASS_GATE,
   ].join('\n');
 }
