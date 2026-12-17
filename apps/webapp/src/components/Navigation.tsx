@@ -42,7 +42,7 @@ export function Navigation() {
           e.currentTarget.focus();
         }
       }}
-      className="relative z-50 w-full shrink-0 border-b-2 border-border/15 bg-background/95 backdrop-blur-xl supports-[backdrop-filter]:bg-background/80 outline-none focus:outline-none focus-visible:outline-none"
+      className="relative z-50 w-full shrink-0 border-b-2 border-chatroom-border bg-chatroom-bg-primary/95 supports-[backdrop-filter]:bg-chatroom-bg-primary/80 backdrop-blur-xl outline-none focus:outline-none focus-visible:outline-none"
     >
       <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
         {/* Left section: Logo and portal content */}
@@ -52,7 +52,7 @@ export function Navigation() {
               href={authStatus.isAuthenticated ? '/app' : '/'}
               className="flex items-center whitespace-nowrap"
             >
-              <span className="text-sm font-bold uppercase tracking-widest text-foreground">
+              <span className="text-sm font-bold uppercase tracking-widest text-chatroom-text-primary">
                 {APP_SHORT_NAME}
               </span>
             </Link>
@@ -103,7 +103,7 @@ function _renderAuthSection(isLoading: boolean, isAuthenticated: boolean) {
         <Button
           size="sm"
           variant="outline"
-          className="border-2 border-border bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground text-xs font-bold uppercase tracking-wide"
+          className="border-2 border-chatroom-border bg-transparent text-chatroom-text-muted hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary text-xs font-bold uppercase tracking-wide"
         >
           Login
         </Button>

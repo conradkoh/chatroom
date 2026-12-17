@@ -32,7 +32,10 @@ export const viewport = {
   initialScale: 1,
   maximumScale: 1,
   viewportFit: 'cover',
-  themeColor: '#ffffff',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f5f5f5' },
+    { media: '(prefers-color-scheme: dark)', color: '#09090b' },
+  ],
 };
 
 export const metadata: Metadata = {
@@ -68,7 +71,6 @@ export default function RootLayout({
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-touch-fullscreen" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="theme-color" content="#ffffff" />
         <Script id="theme-init" strategy="beforeInteractive">
           {themeScript}
         </Script>
@@ -82,7 +84,7 @@ export default function RootLayout({
                   <ThemeProvider>
                     <PwaInstallProvider>
                       <HeaderPortalProvider>
-                        <div className="flex h-dvh flex-col overflow-hidden bg-background">
+                        <div className="flex h-dvh flex-col overflow-hidden bg-chatroom-bg-primary text-chatroom-text-primary">
                           <MacPageNavigation />
                           <Navigation />
                           <AppMain>
