@@ -1,4 +1,7 @@
-import { HARNESS_SESSION_READY_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
+import {
+  AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS,
+  HARNESS_SESSION_READY_TIMEOUT_MS,
+} from '@workspace/backend/config/reliability.js';
 import {
   DaemonStartReasonCode,
   AgentStartReasonCode,
@@ -97,7 +100,10 @@ export async function ensureColdSessionBeforeNativeInject(
   try {
     harnessSessionId = await deps.runSerializedForAgent(
       { chatroomId, role },
-      { timeoutMs: HARNESS_SESSION_READY_TIMEOUT_MS },
+      // The operation is compound: it probes, stops, starts and waits. Every
+      // other compound stop + start in the daemon uses the lifecycle budget.
+      // The session-ready wait keeps its own short bound inside the callback.
+      { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
       async (ops, context) => {
         const current = deps.agentMgr.getSlot(chatroomId, role);
         if (
