@@ -27,6 +27,36 @@ describe('InMemoryCommandQueue', () => {
     expect(second?.body).toBe('second');
   });
 
+  it('keeps the group busy while a lease renewal extends the expiry', async () => {
+    let now = 1_000;
+    const queue = createCommandQueue<string>({ now: () => now });
+    await queue.sendMessage({ messageGroupId: 'g', body: 'first' });
+    await queue.sendMessage({ messageGroupId: 'g', body: 'second' });
+
+    const [first] = await queue.receiveMessages({
+      maxNumberOfMessages: 10,
+      visibilityTimeoutMs: 100,
+    });
+    expect(first).toMatchObject({ body: 'first', visibilityExpiresAt: 1_100 });
+
+    now = 1_050;
+    await queue.changeMessageVisibility(first!.receiptHandle, 100);
+
+    // The original lease ended at 1_100. The renewal holds the group busy until 1_150.
+    now = 1_100;
+    expect(
+      await queue.receiveMessages({ maxNumberOfMessages: 10, visibilityTimeoutMs: 100 })
+    ).toEqual([]);
+
+    now = 1_151;
+    const reClaimed = await queue.receiveMessages({
+      maxNumberOfMessages: 10,
+      visibilityTimeoutMs: 100,
+    });
+    expect(reClaimed).toHaveLength(1);
+    expect(reClaimed[0]).toMatchObject({ body: 'first', receiveCount: 2 });
+  });
+
   it('re-claims a message with receiveCount + 1 after its lease expires', async () => {
     let now = 1_000;
     const queue = createCommandQueue<string>({ now: () => now });
