@@ -96,7 +96,7 @@ export default function InvitesPage() {
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div className="space-y-2">
           <h1 className="text-2xl md:text-3xl font-bold">Invites</h1>
-          <p className="text-sm md:text-base text-muted-foreground">
+          <p className="text-sm md:text-base text-chatroom-text-muted">
             Manage invite codes for controlled sign-ups
           </p>
         </div>

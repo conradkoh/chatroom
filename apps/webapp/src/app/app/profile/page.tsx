@@ -26,7 +26,7 @@ function ProfilePageContent() {
     return (
       <div className="flex flex-col items-center justify-center h-full p-4">
         <h1 className="text-xl font-semibold mb-2">Profile</h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-chatroom-text-muted">
           You need to be logged in to view your profile.
         </p>
         <Link href="/login" className="mt-4">
@@ -40,7 +40,7 @@ function ProfilePageContent() {
     <div className="container max-w-2xl mx-auto p-4 space-y-6">
       <div>
         <h1 className="text-2xl font-bold mb-2">Profile</h1>
-        <p className="text-sm text-muted-foreground mb-6">
+        <p className="text-sm text-chatroom-text-muted mb-6">
           Manage your account information and preferences.
         </p>
 
@@ -70,14 +70,14 @@ function ProfilePageLoading() {
     <div className="container max-w-2xl mx-auto p-4">
       <div className="animate-pulse space-y-6">
         <div>
-          <div className="h-8 bg-muted rounded w-32 mb-2" />
-          <div className="h-4 bg-muted rounded w-64 mb-6" />
+          <div className="h-8 bg-chatroom-text-muted/30 rounded-none w-32 mb-2" />
+          <div className="h-4 bg-chatroom-text-muted/30 rounded-none w-64 mb-6" />
         </div>
         <div className="border-t pt-6">
-          <div className="h-6 bg-muted rounded w-48 mb-4" />
+          <div className="h-6 bg-chatroom-text-muted/30 rounded-none w-48 mb-4" />
           <div className="space-y-4">
-            <div className="h-16 bg-muted rounded" />
-            <div className="h-16 bg-muted rounded" />
+            <div className="h-16 bg-chatroom-text-muted/30 rounded-none" />
+            <div className="h-16 bg-chatroom-text-muted/30 rounded-none" />
           </div>
         </div>
       </div>

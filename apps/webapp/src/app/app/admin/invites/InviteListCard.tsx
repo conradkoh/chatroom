@@ -38,7 +38,7 @@ export function InviteListCard({
         {isLoading ? (
           <AdminListSkeleton itemClassName="h-20 w-full" />
         ) : invites.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No invites yet.</p>
+          <p className="text-sm text-chatroom-text-muted">No invites yet.</p>
         ) : (
           <div className="space-y-3">
             {invites.map((invite) => (

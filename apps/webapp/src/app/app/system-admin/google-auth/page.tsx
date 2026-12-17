@@ -171,7 +171,7 @@ export default function GoogleAuthConfigPage() {
         {/* Header */}
         <div className="space-y-2">
           <h1 className="text-3xl font-bold">Google Authentication Configuration</h1>
-          <p className="text-muted-foreground">Configure Google OAuth for user authentication</p>
+          <p className="text-chatroom-text-muted">Configure Google OAuth for user authentication</p>
         </div>
 
         {/* Enable/Disable Control Skeleton */}
@@ -210,14 +210,14 @@ export default function GoogleAuthConfigPage() {
               <div className="flex items-center justify-between">
                 <Skeleton className="h-4 w-32" />
                 <div className="flex items-center gap-2">
-                  <Skeleton className="h-4 w-4 rounded-full" />
+                  <Skeleton className="h-4 w-4 rounded-none" />
                   <Skeleton className="h-4 w-20" />
                 </div>
               </div>
               <div className="flex items-center justify-between">
                 <Skeleton className="h-4 w-24" />
                 <div className="flex items-center gap-2">
-                  <Skeleton className="h-4 w-4 rounded-full" />
+                  <Skeleton className="h-4 w-4 rounded-none" />
                   <Skeleton className="h-4 w-16" />
                 </div>
               </div>
@@ -255,7 +255,7 @@ export default function GoogleAuthConfigPage() {
               <div className="flex items-center justify-between">
                 <Skeleton className="h-4 w-36" />
                 <div className="flex items-center gap-2">
-                  <Skeleton className="h-4 w-4 rounded-full" />
+                  <Skeleton className="h-4 w-4 rounded-none" />
                   <Skeleton className="h-3 w-16" />
                 </div>
               </div>
@@ -325,7 +325,7 @@ export default function GoogleAuthConfigPage() {
       {/* Header */}
       <div className="space-y-2 pt-6">
         <h1 className="text-3xl font-bold">Google Authentication Configuration</h1>
-        <p className="text-muted-foreground">Configure Google OAuth for user authentication</p>
+        <p className="text-chatroom-text-muted">Configure Google OAuth for user authentication</p>
       </div>
 
       {/* Enable/Disable Control */}
@@ -340,7 +340,7 @@ export default function GoogleAuthConfigPage() {
               <Label htmlFor="google-auth-enabled" className="text-base font-medium">
                 Google Authentication
               </Label>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-chatroom-text-muted">
                 {enabled ? 'Users can sign in with Google' : 'Google sign-in is disabled'}
               </p>
             </div>
@@ -351,7 +351,7 @@ export default function GoogleAuthConfigPage() {
             />
           </div>
           {toggleError && (
-            <p role="alert" className="mt-3 text-sm text-destructive">
+            <p role="alert" className="mt-3 text-sm text-chatroom-status-error">
               {toggleError}
             </p>
           )}
@@ -376,8 +376,8 @@ export default function GoogleAuthConfigPage() {
                   </>
                 ) : !enabled && isConfigured ? (
                   <>
-                    <CheckCircle className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm font-medium text-muted-foreground">Disabled</span>
+                    <CheckCircle className="h-4 w-4 text-chatroom-text-muted" />
+                    <span className="text-sm font-medium text-chatroom-text-muted">Disabled</span>
                   </>
                 ) : enabled && !isConfigured ? (
                   <>
@@ -388,8 +388,8 @@ export default function GoogleAuthConfigPage() {
                   </>
                 ) : (
                   <>
-                    <AlertCircle className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm font-medium text-muted-foreground">
+                    <AlertCircle className="h-4 w-4 text-chatroom-text-muted" />
+                    <span className="text-sm font-medium text-chatroom-text-muted">
                       Not Configured
                     </span>
                   </>
@@ -437,7 +437,7 @@ export default function GoogleAuthConfigPage() {
               }}
             />
             <div className="flex items-center justify-between">
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-chatroom-text-muted">
                 Optional: Provides project-specific links to Google Cloud Console
               </p>
               <Link
@@ -534,9 +534,9 @@ export default function GoogleAuthConfigPage() {
                 tabIndex={-1}
               >
                 {showClientSecret ? (
-                  <EyeOff className="h-4 w-4 text-muted-foreground" />
+                  <EyeOff className="h-4 w-4 text-chatroom-text-muted" />
                 ) : (
-                  <Eye className="h-4 w-4 text-muted-foreground" />
+                  <Eye className="h-4 w-4 text-chatroom-text-muted" />
                 )}
                 <span className="sr-only">
                   {showClientSecret ? 'Hide password' : 'Show password'}
@@ -544,11 +544,15 @@ export default function GoogleAuthConfigPage() {
               </Button>
             </div>
             {fieldErrors.clientSecret && (
-              <p id="clientSecret-error" role="alert" className="text-xs text-destructive">
+              <p
+                id="clientSecret-error"
+                role="alert"
+                className="text-xs text-chatroom-status-error"
+              >
                 {fieldErrors.clientSecret}
               </p>
             )}
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-chatroom-text-muted">
               {configData?.hasClientSecret
                 ? 'A client secret is already configured. Click to enter a new secret, or leave empty to keep the current one.'
                 : 'Copy this from your Google Cloud Console OAuth 2.0 Client IDs'}
@@ -561,7 +565,7 @@ export default function GoogleAuthConfigPage() {
           <div className="space-y-4">
             <div>
               <Label>Authorised JavaScript origins</Label>
-              <p className="text-xs text-muted-foreground mb-3">
+              <p className="text-xs text-chatroom-text-muted mb-3">
                 Copy this value and add it to your Google Cloud Console OAuth configuration
               </p>
             </div>
@@ -579,7 +583,7 @@ export default function GoogleAuthConfigPage() {
             </div>
 
             {javascriptOrigins.length === 0 && (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-chatroom-text-muted">
                 JavaScript origins will be generated automatically based on your current domain.
               </p>
             )}
@@ -591,7 +595,7 @@ export default function GoogleAuthConfigPage() {
           <div className="space-y-4">
             <div>
               <Label>Authorized Redirect URIs</Label>
-              <p className="text-xs text-muted-foreground mb-3">
+              <p className="text-xs text-chatroom-text-muted mb-3">
                 Copy these URIs and add them to your Google Cloud Console OAuth configuration
               </p>
             </div>
@@ -609,13 +613,13 @@ export default function GoogleAuthConfigPage() {
             </div>
 
             {fieldErrors.redirectUris && (
-              <p role="alert" className="text-xs text-destructive">
+              <p role="alert" className="text-xs text-chatroom-status-error">
                 {fieldErrors.redirectUris}
               </p>
             )}
 
             {redirectUris.length === 0 && (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-chatroom-text-muted">
                 Redirect URIs will be generated automatically based on your current domain.
               </p>
             )}
@@ -671,7 +675,7 @@ export default function GoogleAuthConfigPage() {
           <div className="space-y-4 text-sm">
             <div>
               <h4 className="font-medium mb-2">1. Create Google Cloud Project</h4>
-              <p className="text-muted-foreground">
+              <p className="text-chatroom-text-muted">
                 Create or select a project in Google Cloud Console. Add the Project ID above for
                 easier navigation.
               </p>
@@ -679,7 +683,7 @@ export default function GoogleAuthConfigPage() {
 
             <div>
               <h4 className="font-medium mb-2">2. Configure OAuth Consent Screen</h4>
-              <p className="text-muted-foreground mb-2">
+              <p className="text-chatroom-text-muted mb-2">
                 Set up your app information including name, support email, and authorized domains.
               </p>
               <Link
@@ -694,10 +698,10 @@ export default function GoogleAuthConfigPage() {
 
             <div>
               <h4 className="font-medium mb-2">3. Create OAuth Credentials</h4>
-              <p className="text-muted-foreground mb-2">
+              <p className="text-chatroom-text-muted mb-2">
                 Create a new OAuth 2.0 Client ID with these settings:
               </p>
-              <div className="ml-4 space-y-1 text-muted-foreground">
+              <div className="ml-4 space-y-1 text-chatroom-text-muted">
                 <p>
                   • <strong>Application Type:</strong> Web Application
                 </p>
@@ -713,7 +717,7 @@ export default function GoogleAuthConfigPage() {
 
             <div>
               <h4 className="font-medium mb-2">4. Configure Application</h4>
-              <p className="text-muted-foreground">
+              <p className="text-chatroom-text-muted">
                 Copy the Client ID and Secret from your OAuth credentials and enter them in the
                 configuration form above.
               </p>
@@ -747,7 +751,7 @@ function CopyValueRow({ value, isCopied, isFailed, onCopy }: CopyValueRowProps) 
         </Button>
       </div>
       {isFailed && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs text-chatroom-status-error">
           Failed to copy to clipboard
         </p>
       )}
@@ -796,7 +800,7 @@ function _renderClientIdValidation(clientId: string, fieldError: string | undefi
         <p
           id="clientId-error"
           role="alert"
-          className="flex items-center gap-1 text-xs text-destructive"
+          className="flex items-center gap-1 text-xs text-chatroom-status-error"
         >
           <AlertCircle className="h-3 w-3" />
           {fieldError}
@@ -814,7 +818,7 @@ function _renderClientIdValidation(clientId: string, fieldError: string | undefi
           Client ID format looks correct
         </p>
       )}
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-chatroom-text-muted">
         Copy this from your Google Cloud Console OAuth 2.0 Client IDs
       </p>
     </div>

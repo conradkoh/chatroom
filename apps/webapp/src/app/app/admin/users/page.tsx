@@ -64,7 +64,7 @@ export default function UserRolesPage() {
     <div className="pt-6 space-y-4 md:space-y-6">
       <div className="space-y-2">
         <h1 className="text-2xl md:text-3xl font-bold">User Roles</h1>
-        <p className="text-sm md:text-base text-muted-foreground">
+        <p className="text-sm md:text-base text-chatroom-text-muted">
           View and assign roles for all users
         </p>
       </div>
@@ -90,17 +90,17 @@ export default function UserRolesPage() {
           {isLoading ? (
             <AdminListSkeleton />
           ) : users.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No users found.</p>
+            <p className="text-sm text-chatroom-text-muted">No users found.</p>
           ) : (
             <div className="space-y-3">
               {users.map((user) => (
                 <div
                   key={user._id}
-                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border p-3"
+                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-none border p-3"
                 >
                   <div className="min-w-0 space-y-1">
                     <p className="font-medium truncate">{user.name}</p>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-2 text-xs text-chatroom-text-muted">
                       {user.email && <span className="truncate">{user.email}</span>}
                       <Badge variant="outline">{TYPE_LABELS[user.type]}</Badge>
                     </div>

@@ -34,7 +34,7 @@ export default function AdminDashboard() {
         title: 'App Version',
         value: isLoading ? '...' : appInfo?.version || 'Unknown',
         description: 'Current version',
-        icon: <Settings className="h-4 w-4 text-muted-foreground" />,
+        icon: <Settings className="h-4 w-4 text-chatroom-text-muted" />,
       },
       {
         title: 'Google Auth',
@@ -44,13 +44,13 @@ export default function AdminDashboard() {
           : appInfo?.googleAuthAvailable
             ? 'Ready for user login'
             : 'Configuration required',
-        icon: <Shield className="h-4 w-4 text-muted-foreground" />,
+        icon: <Shield className="h-4 w-4 text-chatroom-text-muted" />,
       },
       {
         title: 'Sign-up Mode',
         value: signupConfig ? signupConfig.label : '...',
         description: 'Derived from the deployment environment (see featureFlags.ts)',
-        icon: <Ticket className="h-4 w-4 text-muted-foreground" />,
+        icon: <Ticket className="h-4 w-4 text-chatroom-text-muted" />,
       },
       {
         title: 'Your Access',
@@ -61,7 +61,7 @@ export default function AdminDashboard() {
               : 'Standard User'
             : '...',
         description: 'Effective permissions (not role name)',
-        icon: <Users className="h-4 w-4 text-muted-foreground" />,
+        icon: <Users className="h-4 w-4 text-chatroom-text-muted" />,
       },
     ];
   }, [authState, appInfo, hasSystemAdminAccess, isLoading, signupConfig]);
@@ -70,7 +70,7 @@ export default function AdminDashboard() {
    * Memoized Google auth status for system information section.
    */
   const googleAuthStatus = useMemo(() => {
-    if (isLoading) return { text: 'Loading...', className: 'text-muted-foreground' };
+    if (isLoading) return { text: 'Loading...', className: 'text-chatroom-text-muted' };
 
     if (appInfo?.googleAuthAvailable) {
       return { text: 'Active', className: 'text-chatroom-status-success' };
@@ -99,7 +99,7 @@ function _renderHeader() {
   return (
     <div className="space-y-2">
       <h1 className="text-2xl md:text-3xl font-bold">System Admin</h1>
-      <p className="text-sm md:text-base text-muted-foreground">
+      <p className="text-sm md:text-base text-chatroom-text-muted">
         Platform system administration and configuration
       </p>
     </div>
@@ -120,7 +120,7 @@ function _renderStatusOverview(statusCards: _StatusCardData[]) {
           </CardHeader>
           <CardContent className="pb-4">
             <div className="text-xl md:text-2xl font-bold">{card.value}</div>
-            <p className="text-xs text-muted-foreground">{card.description}</p>
+            <p className="text-xs text-chatroom-text-muted">{card.description}</p>
           </CardContent>
         </Card>
       ))}

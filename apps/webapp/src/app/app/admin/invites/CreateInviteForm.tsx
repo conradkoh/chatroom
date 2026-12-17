@@ -97,7 +97,7 @@ export function CreateInviteForm({
           </RadioGroup>
         </div>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-chatroom-status-error">
             {error}
           </p>
         )}
@@ -129,7 +129,7 @@ type CreatedInviteCodePanelProps = {
  */
 function CreatedInviteCodePanel({ code, copyState, onCopyCode }: CreatedInviteCodePanelProps) {
   return (
-    <div className="mt-6 rounded-lg border border-primary/20 bg-primary/5 p-4 space-y-3">
+    <div className="mt-6 rounded-none border border-chatroom-accent/20 bg-chatroom-accent/5 p-4 space-y-3">
       <p className="text-sm font-medium">Invite code created</p>
       <div className="flex items-center justify-between gap-3">
         <p className="font-mono text-2xl font-bold tracking-wider">{formatLoginCode(code)}</p>
@@ -143,7 +143,7 @@ function CreatedInviteCodePanel({ code, copyState, onCopyCode }: CreatedInviteCo
         </Button>
       </div>
       {copyState === 'failed' && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs text-chatroom-status-error">
           Failed to copy invite code to clipboard
         </p>
       )}

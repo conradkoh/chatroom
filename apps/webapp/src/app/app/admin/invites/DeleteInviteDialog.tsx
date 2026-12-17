@@ -39,7 +39,7 @@ export function DeleteInviteDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-chatroom-status-error">
             {error}
           </p>
         )}
@@ -54,7 +54,7 @@ export function DeleteInviteDialog({
               onConfirm();
             }}
             disabled={isDeleting}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            className="bg-chatroom-status-error text-chatroom-bg-primary hover:bg-chatroom-status-error/90"
           >
             {isDeleting ? 'Deleting...' : 'Delete'}
           </AlertDialogAction>
