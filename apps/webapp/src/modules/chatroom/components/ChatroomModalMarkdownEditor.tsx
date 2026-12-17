@@ -2,15 +2,14 @@
 
 import { normalizeChatroomMarkdownContent } from '../utils/normalizeChatroomMarkdownContent';
 
-import { MarkdownEditor } from '@/components/markdown-editor';
+import { MarkdownEditor, type MarkdownEditorAutoFocus } from '@/components/markdown-editor';
 import { cn } from '@/lib/utils';
 
 export interface ChatroomModalMarkdownEditorProps {
   value: string;
   onChange: (markdown: string) => void;
   placeholder?: string;
-  /** `true` focuses at the start; `'end'` focuses with the caret after the existing text. */
-  autoFocus?: boolean | 'end';
+  autoFocus?: MarkdownEditorAutoFocus;
   onCmdEnter?: () => void;
   initialClickCoords?: { left: number; top: number } | null;
   className?: string;

@@ -1,5 +1,8 @@
 export type MarkdownContentNormalizer = (input: string) => string;
 
+/** `true` focuses at the start; `'end'` focuses with the caret after the existing text. */
+export type MarkdownEditorAutoFocus = boolean | 'end';
+
 export type MarkdownEditorProps = {
   normalizeContent?: (input: string) => string;
   /** Markdown source only; legacy HTML is normalized lossily before callbacks. */
@@ -12,7 +15,7 @@ export type MarkdownEditorProps = {
   /** Tailwind prose classes for editor typography. */
   proseClassName: string;
   /** `true` focuses at the start; `'end'` focuses with the caret after the existing text. */
-  autoFocus?: boolean | 'end';
+  autoFocus?: MarkdownEditorAutoFocus;
   onCmdEnter?: () => void;
   initialClickCoords?: { left: number; top: number } | null;
   /** Stretch editor content to fill flex parent (modal layouts). Default false. */

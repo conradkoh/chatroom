@@ -4,7 +4,7 @@ import { looksLikeHtml, normalizeMarkdownContent } from '@workspace/shared/utili
 import { useCallback, useEffect, useRef } from 'react';
 
 import { createMarkdownEditorExtensions } from '../extensions/markdownEditorExtensions';
-import type { MarkdownContentNormalizer } from '../types';
+import type { MarkdownContentNormalizer, MarkdownEditorAutoFocus } from '../types';
 import { getNormalizedEditorMarkdown } from '../utils/getNormalizedEditorMarkdown';
 import { handleModEnter } from '../utils/handleModEnter';
 import { shouldInterceptPasteForMarkdownConversion } from '../utils/pasteHandler';
@@ -15,8 +15,7 @@ export interface UseMarkdownEditorOptions {
   onUpdate: (markdown: string) => void;
   placeholder?: string;
   editable?: boolean;
-  /** `true` focuses at the start; `'end'` focuses with the caret after the existing text. */
-  autoFocus?: boolean | 'end';
+  autoFocus?: MarkdownEditorAutoFocus;
   onCmdEnter?: () => void;
   initialClickCoords?: { left: number; top: number } | null;
   normalizeContent?: MarkdownContentNormalizer;
