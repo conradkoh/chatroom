@@ -8,17 +8,23 @@
  * A command is acknowledged after `onClaimed` resolves. Its lease renewal runs until then.
  * Claiming waits for `readiness`: an acknowledged claim is deleted, so a claim taken while the
  * daemon cannot run commands would be consumed without effect.
+ *
+ * The inbox is claimed in batches with `claimNextBatch`. A short batch ends the drain loop.
+ * An older backend without `claimNextBatch` latches to single `claimNext` calls.
  */
 
-import { MACHINE_COMMAND_LEASE_RENEWAL_INTERVAL_MS } from '@workspace/backend/config/reliability.js';
+import {
+  MACHINE_COMMAND_CLAIM_BATCH_SIZE,
+  MACHINE_COMMAND_LEASE_RENEWAL_INTERVAL_MS,
+} from '@workspace/backend/config/reliability.js';
 import type { FunctionReturnType } from 'convex/server';
 
 import { api, type Id } from '../../../../api.js';
 import type { ConvexSubscriberDeps } from '../subscriber-deps.js';
 
-type RawClaimedMachineCommand = NonNullable<
-  FunctionReturnType<typeof api.daemon.machineCommandInbox.claimNext>
->;
+type RawClaimedMachineCommand = FunctionReturnType<
+  typeof api.daemon.machineCommandInbox.claimNextBatch
+>[number];
 /**
  * Distribute the local `commandId` over each claimed-command variant. A plain
  * `Omit` on the union would collapse the variants and lose the discriminant, so
@@ -30,6 +36,12 @@ type ClaimedWithLocalId<T> = T extends { commandId: string }
 export type ClaimedMachineCommand = ClaimedWithLocalId<RawClaimedMachineCommand>;
 export type ClaimedStopCommand = Extract<ClaimedMachineCommand, { type: 'agent.stop' }>;
 export type SubscriberHandle = { stop(): Promise<void> };
+
+/**
+ * One claim round trip: the claimed rows, and `drained` when the answer was
+ * shorter than the size asked for, which ends the drain loop.
+ */
+type ClaimStep = { claimed: ClaimedMachineCommand[]; drained: boolean };
 
 /** Port: claiming waits until the daemon can run what it claims. */
 export type MachineCommandReadiness = {
@@ -54,6 +66,12 @@ function getMachineCommandConcurrencyKey(command: ClaimedMachineCommand): string
     return `agent:${command.chatroomId}:${command.role.toLowerCase()}:${command.workingDir}`;
   }
   return MACHINE_COMMAND_KEY;
+}
+
+/** True when the backend does not expose `claimNextBatch` (a backend older than this CLI). */
+function isMissingClaimBatchError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /Could not find public function|is not a function|No such function/i.test(message);
 }
 
 /** Watches for lightweight nudges and dispatches claimed commands by agent. */
@@ -112,6 +130,26 @@ export function startMachineCommandInboxSubscriber(
   };
 
   const args = { sessionId: deps.sessionId, machineId: deps.machineId };
+  /** An older backend has no `claimNextBatch`: keep single claims for this process. */
+  let batchClaimSupported = true;
+
+  const claimPending = async (): Promise<ClaimStep> => {
+    if (batchClaimSupported) {
+      try {
+        const claimed = await deps.wsClient.mutation(
+          api.daemon.machineCommandInbox.claimNextBatch,
+          { ...args, limit: MACHINE_COMMAND_CLAIM_BATCH_SIZE }
+        );
+        return { claimed, drained: claimed.length < MACHINE_COMMAND_CLAIM_BATCH_SIZE };
+      } catch (error) {
+        if (!isMissingClaimBatchError(error)) throw error;
+        batchClaimSupported = false;
+      }
+    }
+    const claimed = await deps.wsClient.mutation(api.daemon.machineCommandInbox.claimNext, args);
+    return { claimed: claimed ? [claimed] : [], drained: claimed === null };
+  };
+
   // fallow-ignore-next-line complexity
   const drain = async () => {
     if (stopped || draining) {
@@ -123,12 +161,11 @@ export function startMachineCommandInboxSubscriber(
     try {
       do {
         queued = false;
-        let claimed;
-        while (
-          readiness.isReady() &&
-          (claimed = await deps.wsClient.mutation(api.daemon.machineCommandInbox.claimNext, args))
-        )
-          enqueueClaimed(claimed);
+        while (readiness.isReady()) {
+          const step = await claimPending();
+          for (const claimed of step.claimed) enqueueClaimed(claimed);
+          if (step.drained) break;
+        }
       } while (queued && !stopped);
     } finally {
       draining = false;

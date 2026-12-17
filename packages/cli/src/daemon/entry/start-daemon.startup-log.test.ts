@@ -340,8 +340,9 @@ describe('daemon startup progress log', () => {
       mocks.unsubscribed.push(fn);
     });
     mocks.wsMutation.mockImplementation(async (fn: unknown) => {
-      if (endpointIs(fn, api.daemon.machineCommandInbox.claimNext)) {
+      if (endpointIs(fn, api.daemon.machineCommandInbox.claimNextBatch)) {
         claimReadiness.push(commandInboundReadiness.isReady());
+        return [];
       }
       return null;
     });

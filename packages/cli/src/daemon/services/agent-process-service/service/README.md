@@ -65,7 +65,7 @@ void service.stopAgent({ chatroomId, role, reason: 'user.stop' });
 ```
 
 Commands for the same chatroom and role are serialized. Commands for different
-roles may execute concurrently.
+roles may execute concurrently and do not wait for each other.
 
 ## Notifications
 

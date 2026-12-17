@@ -90,6 +90,22 @@ machine command inbox sets the ordering
 - A command is acknowledged after its handler returns.
 - Long work starts a domain use case without awaiting it, and that use case owns its own dedup.
 
+The inbox is claimed in batches. `claimNextBatch` claims up to `MACHINE_COMMAND_CLAIM_BATCH_SIZE`
+pending rows (clamped 1 to 50) in one mutation, in the order repeated `claimNext` calls return:
+authorized marked stops by `createdAt`, then ordinary rows by `deadline` ascending. The daemon
+enqueues the batch in claim order and stops when a batch is short. A marked stop that arrives
+during a claim waits for the next batch, one round trip later.
+
+The agent process command queue
+([command-queue](../../packages/cli/src/daemon/services/agent-process-service/infrastructure/components/command-queue/README.md))
+applies the same partition to lifecycle commands:
+
+- The consumer receives serially: one `receiveMessages` call at a time.
+- A message group (`<chatroomId>:<role>[:<workingDir>]`) with an unexpired lease is not eligible for
+  receive.
+- Dispatch does not block the next receive, so different message groups run concurrently.
+- `stop()` waits for in-flight dispatches before reset purges commands.
+
 For `daemon.gitClone` the dedup has two levels:
 
 1. [command-dispatch.ts](../../packages/cli/src/daemon/entry/command-dispatch.ts) skips an event id it

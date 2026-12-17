@@ -60,6 +60,10 @@ export const MACHINE_DELETION_RETENTION_MS = 7 * 24 * 60 * 60_000;
 export const AGENT_REQUEST_DEADLINE_MS = 120_000; // 2 minutes
 
 export const MACHINE_COMMAND_CLAIM_LEASE_MS = 60_000;
+/** Pending inbox rows one daemon claim call asks for. Must not exceed MACHINE_COMMAND_CLAIM_BATCH_MAX. */
+export const MACHINE_COMMAND_CLAIM_BATCH_SIZE = 10;
+/** Upper bound for the `claimNextBatch` limit. */
+export const MACHINE_COMMAND_CLAIM_BATCH_MAX = 50;
 export const MACHINE_COMMAND_LEASE_RENEWAL_INTERVAL_MS = 20_000;
 export const MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS = 5 * 60_000;
 export const MACHINE_COMMAND_LOCAL_ACTION_TTL_MS = 60_000;

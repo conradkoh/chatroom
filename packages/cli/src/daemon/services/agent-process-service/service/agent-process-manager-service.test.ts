@@ -289,6 +289,39 @@ describe('AgentProcessManagerService', () => {
     );
   });
 
+  it('starts another agent while a slow start in a different role is still running', async () => {
+    const events: string[] = [];
+    let releaseSlow!: () => void;
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    const execution = createExecution(events);
+    execution.ensureRunning = vi.fn(async (input) => {
+      events.push(`start:${input.chatroomId}:${input.role}`);
+      if (input.chatroomId === 'room-1' && input.role === 'builder') await slowGate;
+      return { success: true };
+    });
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier(),
+      consumer: { pollIntervalMs: 1, visibilityTimeoutMs: 100 },
+    });
+    service.startProcessing();
+
+    const slow = service.startAgent(startInput('room-1', 'builder'));
+    await waitForEventCount(events, 1);
+
+    const other = service.startAgent(startInput('room-1', 'reviewer'));
+    await vi.waitFor(() => expect(events).toContain('start:room-1:reviewer'), { timeout: 500 });
+
+    releaseSlow();
+    await expect(slow).resolves.toMatchObject({ status: 'succeeded' });
+    await expect(other).resolves.toMatchObject({ status: 'succeeded' });
+    await service.stopProcessing();
+
+    expect(events).toEqual(['start:room-1:builder', 'start:room-1:reviewer']);
+  });
+
   it.each([
     ['missing', undefined],
     ['idle', { state: 'idle' }],

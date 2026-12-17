@@ -2,6 +2,7 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
+import { MACHINE_COMMAND_CLAIM_BATCH_MAX } from '../config/reliability';
 import { enqueueMachineCommand } from '../src/domain/usecase/machine/enqueue-machine-command';
 import { t } from '../test.setup';
 import { api, internal } from './_generated/api';
@@ -332,6 +333,193 @@ describe.sequential('daemon.machineCommandInbox', () => {
     expect(await t.run((ctx) => ctx.db.get(ordinary))).toBeNull();
     expect(await t.run((ctx) => ctx.db.get(id))).not.toBeNull();
   });
+
+  test('claimNextBatch returns an empty array when nothing is pending', async () => {
+    const sessionId = await owner();
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+        sessionId,
+        machineId,
+        limit: 10,
+      })
+    ).toEqual([]);
+  });
+
+  test('claimNextBatch returns the rows repeated claimNext calls would return, in order', async () => {
+    const sessionId = await owner();
+    const batchMachine = machineId;
+    const sequentialMachine = `${machineId}-sequential`;
+    await t.mutation(api.machines.register, {
+      sessionId,
+      machineId: sequentialMachine,
+      hostname: 'test',
+      os: 'linux',
+      availableHarnesses: ['opencode-sdk'],
+    });
+    const base = Date.now();
+    const enqueueMarkedStop = (
+      targetMachine: string,
+      chatroomId: Id<'chatroom_rooms'>,
+      now: number
+    ) =>
+      t.run((ctx) =>
+        enqueueMachineCommand(ctx, {
+          machineId: targetMachine,
+          now,
+          teamSwitchChatroomId: chatroomId,
+          command: { type: 'agent.stop', chatroomId },
+        })
+      );
+    const enqueuePing = (targetMachine: string, now: number) =>
+      t.run((ctx) =>
+        enqueueMachineCommand(ctx, {
+          machineId: targetMachine,
+          now,
+          command: { type: 'daemon.ping' },
+        })
+      );
+    // Two marked stops by `createdAt`, then two ordinary rows by `deadline`.
+    const seed = async (targetMachine: string) => {
+      const stopRooms = [await newRoom(sessionId), await newRoom(sessionId)];
+      const ids: Id<'chatroom_machineCommandInbox'>[] = [];
+      for (const [index, chatroomId] of stopRooms.entries()) {
+        ids.push(await enqueueMarkedStop(targetMachine, chatroomId, base - 4_000 + index * 500));
+      }
+      for (const now of [base - 2_000, base - 1_000]) {
+        ids.push(await enqueuePing(targetMachine, now));
+      }
+      return ids;
+    };
+    const batchIds = await seed(batchMachine);
+    const sequentialIds = await seed(sequentialMachine);
+
+    const batch = await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+      sessionId,
+      machineId: batchMachine,
+      limit: 10,
+    });
+    const sequential = [];
+    for (let i = 0; i < 4; i++) {
+      sequential.push(
+        await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+          sessionId,
+          machineId: sequentialMachine,
+        })
+      );
+    }
+
+    expect(batch.map((row) => row.type)).toEqual([
+      'agent.stop',
+      'agent.stop',
+      'daemon.ping',
+      'daemon.ping',
+    ]);
+    expect(batch.map((row) => row.commandId)).toEqual(batchIds);
+    expect(sequential.map((row) => row?.commandId)).toEqual(sequentialIds);
+    expect(batch.map((row) => [row.type, row.timestamp])).toEqual(
+      sequential.map((row) => [row?.type, row?.timestamp])
+    );
+  });
+
+  test('claimNextBatch skips expired rows', async () => {
+    const sessionId = await owner();
+    const expired = await put(Date.now() - 600_000);
+    const fresh = await put();
+    const batch = await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+      sessionId,
+      machineId,
+      limit: 10,
+    });
+    expect(batch.map((row) => row.commandId)).toEqual([fresh]);
+    expect((await t.run((ctx) => ctx.db.get(expired)))?.status).toBe('pending');
+  });
+
+  test('claimNextBatch clamps the limit and never repeats a row', async () => {
+    const sessionId = await owner();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < MACHINE_COMMAND_CLAIM_BATCH_MAX + 2; i++) {
+        await enqueueMachineCommand(ctx, {
+          machineId,
+          now: now + i,
+          command: { type: 'daemon.ping' },
+        });
+      }
+    });
+
+    const lowest = await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+      sessionId,
+      machineId,
+      limit: 0,
+    });
+    expect(lowest).toHaveLength(1);
+    const highest = await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+      sessionId,
+      machineId,
+      limit: 1000,
+    });
+    expect(highest).toHaveLength(MACHINE_COMMAND_CLAIM_BATCH_MAX);
+    const remaining = await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+      sessionId,
+      machineId,
+      limit: 10,
+    });
+    expect(remaining).toHaveLength(1);
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+        sessionId,
+        machineId,
+        limit: 10,
+      })
+    ).toEqual([]);
+    const ids = [...lowest, ...highest, ...remaining].map((row) => row.commandId);
+    expect(new Set(ids).size).toBe(MACHINE_COMMAND_CLAIM_BATCH_MAX + 2);
+  });
+
+  test('claimNextBatch claims one row for a NaN limit and truncates a fractional limit', async () => {
+    const sessionId = await owner();
+    for (let i = 0; i < 4; i++) await put();
+    const nan = await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+      sessionId,
+      machineId,
+      limit: Number.NaN,
+    });
+    expect(nan).toHaveLength(1);
+    const fractional = await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+      sessionId,
+      machineId,
+      limit: 2.9,
+    });
+    expect(fractional).toHaveLength(2);
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+        sessionId,
+        machineId,
+        limit: 10,
+      })
+    ).toHaveLength(1);
+  });
+
+  test('claimNextBatch sets the lease, claimer and attempt count on every row', async () => {
+    const sessionId = await owner();
+    const first = await put();
+    const second = await put();
+    const batch = await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+      sessionId,
+      machineId,
+      limit: 10,
+    });
+    expect(batch).toHaveLength(2);
+    for (const row of [first, second]) {
+      const stored = await t.run((ctx) => ctx.db.get(row));
+      expect(stored).toMatchObject({
+        status: 'processing',
+        claimedBySessionId: sessionId,
+        attemptCount: 1,
+      });
+      expect(stored!.leaseExpiresAt).toBeLessThanOrEqual(stored!.deadline);
+    }
+  });
 });
 
 describe.sequential('daemon.machineCommandInbox owner authentication', () => {
@@ -405,6 +593,13 @@ describe.sequential('daemon.machineCommandInbox owner authentication', () => {
     expect(
       await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId })
     ).toBeNull();
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+        sessionId,
+        machineId,
+        limit: 10,
+      })
+    ).toEqual([]);
     expect(
       await t.mutation(api.daemon.machineCommandInbox.deleteCommand, {
         sessionId,

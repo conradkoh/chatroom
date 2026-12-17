@@ -8,7 +8,9 @@ infrastructure.
 ## Guarantees
 
 - Messages are ordered within a `messageGroupId`.
-- Different message groups may be processed concurrently.
+- A message group with an unexpired lease is not eligible for receive.
+- Different message groups are processed concurrently. A slow dispatch in one group does not block
+  another group.
 - Receiving claims a temporary visibility lease; it does not delete a message.
 - Successful processing must delete the message.
 - Failed processing leaves the message available for retry after its lease
@@ -95,3 +97,8 @@ await consumer.stop();
 
 The consumer renews visibility while dispatching, publishes the execution
 outcome, deletes successful messages, and leaves failed messages for retry.
+
+The consumer receives serially: one `receiveMessages` call at a time. It starts
+dispatch for each received message without waiting for the dispatch to finish.
+`stop()` waits for every in-flight dispatch to settle. `runOnce()` resolves when
+dispatch starts, not when dispatch finishes.

@@ -22,14 +22,15 @@ const CLAIM = {
 };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-/** Convex port fake: `claimNext` returns queued claims; every other call returns null. */
+/** Convex port fake: `claimNextBatch` returns queued claims; every other call returns null. */
 function createWsClient(claims: unknown[], onClaimNext?: () => void) {
-  const mutation = vi.fn(async (ref: unknown) => {
+  const mutation = vi.fn(async (ref: unknown, args?: { limit?: number }) => {
     if (
-      getFunctionName(ref as never) === getFunctionName(api.daemon.machineCommandInbox.claimNext)
+      getFunctionName(ref as never) ===
+      getFunctionName(api.daemon.machineCommandInbox.claimNextBatch)
     ) {
       onClaimNext?.();
-      return claims.shift() ?? null;
+      return claims.splice(0, args?.limit ?? 1);
     }
     return null;
   });
@@ -68,7 +69,7 @@ describe('machine command readiness through startAllSubscribers', () => {
     await tick();
     expect(handler).not.toHaveBeenCalled();
     expect(countCalls(mutation, api.daemon.machineCommandInbox.acknowledge)).toBe(0);
-    expect(countCalls(mutation, api.daemon.machineCommandInbox.claimNext)).toBe(0);
+    expect(countCalls(mutation, api.daemon.machineCommandInbox.claimNextBatch)).toBe(0);
 
     registerCommandInboundHandler(handler);
     await tick();
@@ -80,14 +81,14 @@ describe('machine command readiness through startAllSubscribers', () => {
   });
 
   it('leaves a claim unacknowledged when the handler is cleared between claim and dispatch', async () => {
-    // Simulates shutdown racing a claim: the handler is cleared while claimNext is resolving.
+    // Simulates shutdown racing a claim: the handler is cleared while claimNextBatch is resolving.
     const { wsClient, mutation } = createWsClient([CLAIM], () => unregisterCommandInboundHandler());
     const handler = vi.fn(async () => {});
     registerCommandInboundHandler(handler);
     const registry = startAllSubscribers(deps(wsClient));
     await tick();
     expect(handler).not.toHaveBeenCalled();
-    expect(countCalls(mutation, api.daemon.machineCommandInbox.claimNext)).toBe(1);
+    expect(countCalls(mutation, api.daemon.machineCommandInbox.claimNextBatch)).toBe(1);
     expect(countCalls(mutation, api.daemon.machineCommandInbox.acknowledge)).toBe(0);
     await registry.stopAll();
   });
@@ -101,10 +102,10 @@ describe('machine command readiness through startAllSubscribers', () => {
     const registry = startAllSubscribers(deps(wsClient)); // deps() has no onAgentStopCommand
     await tick();
     expect(handler).not.toHaveBeenCalled();
-    // The drain loop claims until it gets a null, so the claim count is not fixed at one.
-    expect(countCalls(mutation, api.daemon.machineCommandInbox.claimNext)).toBeGreaterThanOrEqual(
-      1
-    );
+    // A short batch stops the drain loop, so the claim count is not fixed at one.
+    expect(
+      countCalls(mutation, api.daemon.machineCommandInbox.claimNextBatch)
+    ).toBeGreaterThanOrEqual(1);
     expect(countCalls(mutation, api.daemon.machineCommandInbox.acknowledge)).toBe(0);
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('cmd-stop failed'));
     await registry.stopAll();
