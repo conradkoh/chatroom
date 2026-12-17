@@ -150,6 +150,21 @@ describe('type scale tokens in globals.css', () => {
   });
 });
 
+describe('corner radius tokens in globals.css', () => {
+  it('pins --radius and the four derived radius tokens to 0px', () => {
+    const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
+    const themeInline = /@theme inline\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+
+    for (const token of ['--radius-sm', '--radius-md', '--radius-lg', '--radius-xl']) {
+      const declared = new RegExp(`${token}:\\s*([^;]+);`).exec(themeInline)?.[1];
+      expect(declared?.trim(), `${token} in @theme inline`).toBe('0px');
+    }
+
+    const rootRadius = /^:root\s*\{[^}]*--radius:\s*([^;]+);/m.exec(css)?.[1];
+    expect(rootRadius?.trim(), '--radius in :root').toBe('0px');
+  });
+});
+
 describe('markdown export light theme tokens', () => {
   it('declares every exported --chatroom-* token with its globals.css light value', async () => {
     const lightTokens = readThemeTokens(LIGHT_THEME);
