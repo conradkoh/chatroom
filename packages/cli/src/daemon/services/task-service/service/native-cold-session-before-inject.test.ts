@@ -12,6 +12,7 @@ import {
   TaskAssigneeType,
   type AssignedTaskWithContent,
 } from '../../../domain/entities/assigned-task.js';
+import type { AgentProcessSlotView } from '../../agent-process-contracts.js';
 import { createConvexNativeTaskDeliveryGateway } from '../infrastructure/adapters/convex-native-task-delivery-gateway.js';
 import { createDaemonAuditPort } from '../infrastructure/adapters/daemon-audit-port.js';
 
@@ -455,5 +456,78 @@ describe('ensureColdSessionBeforeNativeInject', () => {
     expect(result).toBeNull();
     expect(deps.runSerializedForAgent).not.toHaveBeenCalled();
     expect(deps.backend.mutation).not.toHaveBeenCalled();
+  });
+
+  test('reuses a live session that has served no turn without a replacement', async () => {
+    const deps = createDeps({
+      agentMgr: {
+        ...createDeps().agentMgr,
+        getSlot: vi.fn().mockReturnValue({
+          state: 'running',
+          pid: 42,
+          harnessSessionId: 'sess_fresh',
+          hasServedTurn: false,
+        }),
+      },
+    });
+    const mutationCalls: { args: Record<string, unknown> }[] = [];
+    (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_fn: unknown, args: Record<string, unknown>) => {
+        mutationCalls.push({ args });
+        return undefined;
+      }
+    );
+
+    await expect(
+      ensureColdSessionBeforeNativeInject(makeTask({ startInNewSession: true }), deps)
+    ).resolves.toBe('sess_fresh');
+
+    expect(deps.runSerializedForAgent).not.toHaveBeenCalled();
+    expect(mutationCalls.some((call) => call.args.action === NATIVE_WAITING_ACTION)).toBe(true);
+    const augmented = mutationCalls.find((call) => call.args.mode === 'new_session');
+    expect(augmented?.args).toMatchObject({
+      chatroomId: 'room_1',
+      role: 'planner',
+      taskId: 'task_1',
+      mode: 'new_session',
+      newSessionStarted: true,
+      harnessSessionId: 'sess_fresh',
+    });
+  });
+
+  test('replaces a live session that has served a turn', async () => {
+    let liveSessionId = 'sess_old';
+    const serializedStop = vi.fn(async () => {
+      liveSessionId = 'sess_new';
+    });
+    const serializedStart = vi.fn().mockResolvedValue(undefined);
+    const deps = createDeps({
+      agentMgr: {
+        ...createDeps().agentMgr,
+        getSlot: vi.fn((): AgentProcessSlotView => ({
+          state: 'running',
+          pid: 42,
+          harnessSessionId: liveSessionId,
+          hasServedTurn: true,
+        })),
+      },
+      runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
+        operation(
+          {
+            probeStart: async () => ({ ok: true }),
+            startAgent: serializedStart,
+            stopAgent: serializedStop,
+          },
+          { signal: new AbortController().signal }
+        )
+      ),
+    });
+
+    await expect(
+      ensureColdSessionBeforeNativeInject(makeTask({ startInNewSession: true }), deps)
+    ).resolves.toBe('sess_new');
+
+    expect(serializedStop).toHaveBeenCalledOnce();
+    expect(serializedStart).toHaveBeenCalledOnce();
   });
 });

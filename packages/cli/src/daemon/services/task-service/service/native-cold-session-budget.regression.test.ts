@@ -2,9 +2,9 @@
  * Regression evidence for the "Run in Chatroom" entry agent stuck in `starting`.
  *
  * The ephemeral run message always carries `startInNewSession: true`
- * (dispatch-ephemeral-run.ts), so every first delivery to a fresh ephemeral
- * child takes the native cold-session path. That path asks the port for a
- * compound probe + stop + start + wait, yet bounds it with
+ * (dispatch-ephemeral-run.ts), so a delivery to a session that has already
+ * served a turn takes the native cold-session replacement path. That path asks
+ * the port for a compound probe + stop + start + wait, yet bounded it with
  * `HARNESS_SESSION_READY_TIMEOUT_MS` (5s). Every other compound stop + start in
  * the daemon uses `AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS` (120s).
  */
@@ -21,7 +21,7 @@ import {
 import { createConvexNativeTaskDeliveryGateway } from '../infrastructure/adapters/convex-native-task-delivery-gateway.js';
 import { createDaemonAuditPort } from '../infrastructure/adapters/daemon-audit-port.js';
 
-function makeFreshRunTask(): AssignedTaskWithContent {
+function makeRunTask(): AssignedTaskWithContent {
   return {
     taskId: 'task_run',
     chatroomId: 'room_child',
@@ -63,16 +63,19 @@ function createDeps(runSerializedForAgent: NativeInjectorDeps['runSerializedForA
     agentMgr: {
       resumeTurnForSlot: vi.fn().mockResolvedValue(undefined),
       isStopRequested: vi.fn(() => false),
-      getSlot: vi
-        .fn()
-        .mockReturnValue({ state: 'running', pid: 42, harnessSessionId: 'sess_fresh' }),
+      getSlot: vi.fn().mockReturnValue({
+        state: 'running',
+        pid: 42,
+        harnessSessionId: 'sess_live',
+        hasServedTurn: true,
+      }),
     } as NativeInjectorDeps['agentMgr'],
     runSerializedForAgent,
     configurationService: { get: () => undefined } as never,
   } satisfies NativeInjectorDeps;
 }
 
-describe('cold-session replacement budget on a fresh ephemeral agent', () => {
+describe('cold-session replacement budget', () => {
   test('grants the compound lifecycle timeout, not the session-ready timeout', async () => {
     const granted: number[] = [];
     const deps = createDeps(async (_key, options, operation) => {
@@ -87,7 +90,7 @@ describe('cold-session replacement budget on a fresh ephemeral agent', () => {
       );
     });
 
-    await ensureColdSessionBeforeNativeInject(makeFreshRunTask(), deps);
+    await ensureColdSessionBeforeNativeInject(makeRunTask(), deps);
 
     expect(granted).toEqual([AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS]);
   });
@@ -100,7 +103,7 @@ describe('cold-session replacement budget on a fresh ephemeral agent', () => {
       throw new Error(`Serialized agent operation timed out after ${options.timeoutMs}ms`);
     });
 
-    await expect(ensureColdSessionBeforeNativeInject(makeFreshRunTask(), deps)).resolves.toBeNull();
+    await expect(ensureColdSessionBeforeNativeInject(makeRunTask(), deps)).resolves.toBeNull();
     // A null result is what `applyColdSessionIfRequested` converts into the
     // `cold session restart failed` injection failure.
     expect((deps.backend.mutation as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(0);

@@ -186,6 +186,8 @@ export interface AgentSlot {
   harness?: AgentHarness | undefined;
   /** Immutable spawn correlation ID for native delivery gating and ledger. */
   harnessSessionId?: string | undefined;
+  /** True once the live harness session has accepted a prompt turn. */
+  hasServedTurn?: boolean | undefined;
   model?: string | undefined;
   workingDir?: string | undefined;
   startedAt?: number | undefined;
@@ -651,6 +653,7 @@ export class AgentProcessManager {
     slot.pid = undefined;
     slot.harness = undefined;
     slot.harnessSessionId = undefined;
+    slot.hasServedTurn = undefined;
     slot.model = undefined;
     slot.startedAt = undefined;
     slot.pendingOperation = undefined;
@@ -880,6 +883,7 @@ export class AgentProcessManager {
             }
           };
     setNativeTurnPhase(slot, 'injecting');
+    slot.hasServedTurn = true;
     this.typedCompletionSeenPids.delete(slot.pid);
     try {
       await service.resumeTurn(slot.pid, args.prompt, adapterCallback);
@@ -1307,6 +1311,7 @@ export class AgentProcessManager {
     slot.startedAt = undefined;
     slot.pendingOperation = undefined;
     slot.nativeTurnPhase = undefined;
+    slot.hasServedTurn = undefined;
     this.notifyAgentPresenceChanged();
   }
 
@@ -1901,6 +1906,7 @@ export class AgentProcessManager {
   private resetSlotIdle(slot: AgentSlot): void {
     slot.state = AGENT_SLOT_STATE.IDLE;
     slot.pendingOperation = undefined;
+    slot.hasServedTurn = undefined;
     this.notifyAgentPresenceChanged();
   }
 
@@ -2093,6 +2099,7 @@ export class AgentProcessManager {
     slot.pid = pid;
     slot.harness = start.configuration.agentHarness;
     slot.harnessSessionId = spawnResult.harnessSessionId;
+    slot.hasServedTurn = false;
     slot.model = start.configuration.model;
     slot.wantResume = wantResume;
     slot.workingDir = start.configuration.workingDir;
@@ -2487,6 +2494,7 @@ export class AgentProcessManager {
     slot.startedAt = undefined;
     slot.pendingOperation = undefined;
     slot.stoppingSince = undefined;
+    slot.hasServedTurn = undefined;
     this.notifyAgentPresenceChanged();
   }
 
