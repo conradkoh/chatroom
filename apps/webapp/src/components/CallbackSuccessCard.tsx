@@ -51,7 +51,7 @@ export function CallbackSuccessCard({
       <div className="text-center space-y-3">
         <CheckCircle className="mx-auto h-10 w-10 text-chatroom-status-success" />
         <p className="text-sm font-medium">{successMessage}</p>
-        <p className="text-xs text-muted-foreground">Redirecting in {countdown}s…</p>
+        <p className="text-xs text-chatroom-text-muted">Redirecting in {countdown}s…</p>
       </div>
     </div>
   );

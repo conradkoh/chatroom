@@ -151,7 +151,7 @@ function _renderLogoutConfirmDialog(
           </AlertDialogDescription>
         </AlertDialogHeader>
         {logoutError && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-chatroom-status-error">
             {logoutError}
           </p>
         )}
@@ -164,7 +164,7 @@ function _renderLogoutConfirmDialog(
               void handleLogout();
             }}
             disabled={isLoggingOut}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            className="bg-chatroom-status-error text-chatroom-bg-primary hover:bg-chatroom-status-error/90"
           >
             {isLoggingOut ? 'Logging out...' : 'Log out'}
           </AlertDialogAction>
@@ -192,7 +192,7 @@ function _renderUserDropdownMenu(
       <DropdownMenuTrigger
         className={cn(
           buttonVariants({ variant: 'ghost' }),
-          'relative flex items-center text-sm font-medium focus:outline-none text-muted-foreground hover:text-foreground'
+          'relative flex items-center text-sm font-medium focus:outline-none text-chatroom-text-muted hover:text-chatroom-text-primary'
         )}
       >
         {authState.user.name}
@@ -230,7 +230,7 @@ function _renderUserDropdownMenu(
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          className="cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10"
+          className="cursor-pointer text-chatroom-status-error focus:text-chatroom-status-error focus:bg-chatroom-status-error/10"
           onClick={showLogoutConfirmation}
           disabled={isLoggingOut}
         >
