@@ -1,4 +1,7 @@
-import { HARNESS_SESSION_READY_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
+import {
+  AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS,
+  HARNESS_SESSION_READY_TIMEOUT_MS,
+} from '@workspace/backend/config/reliability.js';
 import {
   DaemonStartReasonCode,
   AgentStartReasonCode,
@@ -9,6 +12,7 @@ import { taskRequestsNativeColdSession } from '@workspace/backend/src/domain/han
 import type { NativeInjectorDeps } from './native-task-injector.js';
 import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
 import type { AssignedTaskWithContent } from '../../../domain/entities/assigned-task.js';
+import type { AgentProcessSlotView } from '../../agent-process-contracts.js';
 
 // fallow-ignore-next-line complexity
 function sleep(ms: number): Promise<void> {
@@ -39,6 +43,17 @@ function isSameRunningProcess(
   return slot?.state === 'running' && slot.pid !== undefined && slot.pid === expectedPid;
 }
 
+/**
+ * A native harness defers its first turn until a prompt arrives, so a live
+ * session that has served no turn holds no conversation history. A new-session
+ * request is then already satisfied without a stop and start. An unobserved
+ * freshness keeps the replacement.
+ */
+function freshHarnessSessionId(slot: AgentProcessSlotView): string | null {
+  if (slot.hasServedTurn !== false || !slot.harnessSessionId) return null;
+  return slot.harnessSessionId;
+}
+
 function coldSessionRefusalError(error: string | undefined): string {
   return error ?? 'start_rejected';
 }
@@ -49,6 +64,8 @@ function coldSessionRefusalError(error: string | undefined): string {
  * Constraints:
  * - Only an existing running process with a PID can be replaced; absent, idle,
  *   spawning, and stopping slots never trigger a start.
+ * - A live session that has served no turn is already fresh: reuse it and skip
+ *   the stop and start.
  * - A running old session must stop successfully before starting; a failed
  *   stop never proceeds to start/inject.
  * - Spawning or stopping slots are transitions: wait for reconciliation
@@ -93,65 +110,76 @@ export async function ensureColdSessionBeforeNativeInject(
     return null;
   }
   const expectedPid = slot.pid;
+  const freshSessionId = freshHarnessSessionId(slot);
   let harnessSessionId: string | null;
-  try {
-    harnessSessionId = await deps.runSerializedForAgent(
-      { chatroomId, role },
-      { timeoutMs: HARNESS_SESSION_READY_TIMEOUT_MS },
-      async (ops, context) => {
-        const current = deps.agentMgr.getSlot(chatroomId, role);
-        if (
-          deps.agentMgr.isStopRequested(chatroomId, role) ||
-          !isSameRunningProcess(current, expectedPid)
-        ) {
-          return null;
-        }
+  if (freshSessionId) {
+    console.log(
+      `[NativeDelivery] cold-session already fresh for ${role}@${chatroomId} task=${taskId}`
+    );
+    harnessSessionId = freshSessionId;
+  } else {
+    try {
+      harnessSessionId = await deps.runSerializedForAgent(
+        { chatroomId, role },
+        // The operation is compound: it probes, stops, starts and waits. Every
+        // other compound stop + start in the daemon uses the lifecycle budget.
+        // The session-ready wait keeps its own short bound inside the callback.
+        { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
+        async (ops, context) => {
+          const current = deps.agentMgr.getSlot(chatroomId, role);
+          if (
+            deps.agentMgr.isStopRequested(chatroomId, role) ||
+            !isSameRunningProcess(current, expectedPid)
+          ) {
+            return null;
+          }
 
-        // The replacement is admitted as a daemon respawn. A task-session start
-        // is refused as a stale task after the stop: the stop removes the live
-        // worker that satisfied the probe.
-        const replacementInput = {
-          chatroomId,
-          role,
-          agentHarness: agentHarness as AgentHarness,
-          model,
-          workingDir,
-          reason: DaemonStartReasonCode.RESPAWN,
-          wantResume: false,
-        };
-        // The probe keeps the task-session intent and the task identity, so the
-        // backend still validates the task before the destructive stop.
-        const probeStartInput = {
-          ...replacementInput,
-          reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
-          taskId,
-        };
-        const probe = await ops.probeStart(probeStartInput, context.signal);
-        if (!probe.ok) {
-          console.warn(
-            `[NativeDelivery] cold-session replacement refused for ${role}@${chatroomId} task=${taskId}: ${coldSessionRefusalError(probe.result.error)}`
-          );
-          return null;
-        }
-
-        await ops.stopAgent(
-          {
+          // The replacement is admitted as a daemon respawn. A task-session start
+          // is refused as a stale task after the stop: the stop removes the live
+          // worker that satisfied the probe.
+          const replacementInput = {
             chatroomId,
             role,
-            reason: AgentStopReasonEnum['platform.task_start_in_new_session'],
-            pid: expectedPid,
+            agentHarness: agentHarness as AgentHarness,
+            model,
             workingDir,
-          },
-          context.signal
-        );
+            reason: DaemonStartReasonCode.RESPAWN,
+            wantResume: false,
+          };
+          // The probe keeps the task-session intent and the task identity, so the
+          // backend still validates the task before the destructive stop.
+          const probeStartInput = {
+            ...replacementInput,
+            reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
+            taskId,
+          };
+          const probe = await ops.probeStart(probeStartInput, context.signal);
+          if (!probe.ok) {
+            console.warn(
+              `[NativeDelivery] cold-session replacement refused for ${role}@${chatroomId} task=${taskId}: ${coldSessionRefusalError(probe.result.error)}`
+            );
+            return null;
+          }
 
-        await ops.startAgent(replacementInput, context.signal);
+          await ops.stopAgent(
+            {
+              chatroomId,
+              role,
+              reason: AgentStopReasonEnum['platform.task_start_in_new_session'],
+              pid: expectedPid,
+              workingDir,
+            },
+            context.signal
+          );
 
-        return waitForHarnessSessionId(deps.agentMgr, chatroomId, role, context.signal);
-      }
-    );
-  } catch {
-    return null;
+          await ops.startAgent(replacementInput, context.signal);
+
+          return waitForHarnessSessionId(deps.agentMgr, chatroomId, role, context.signal);
+        }
+      );
+    } catch {
+      return null;
+    }
   }
   if (!harnessSessionId) return null;
 

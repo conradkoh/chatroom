@@ -2536,6 +2536,97 @@ describe('AgentProcessManager', () => {
     });
   });
 
+  // ── hasServedTurn ─────────────────────────────────────────────────────
+
+  describe('hasServedTurn', () => {
+    test.each(NATIVE_DIRECT_HARNESS_NAMES)(
+      'spawn starts the session with hasServedTurn false for %s',
+      async (harness) => {
+        const { service } = createNativeSdkService(harness);
+        deps.agentServices = new Map([[harness, service]]);
+        manager = new AgentProcessManager(deps);
+
+        await manager.ensureRunning(
+          createOpts({ agentHarness: harness as EnsureRunningOpts['agentHarness'] })
+        );
+
+        expect(manager.getSlot(CHATROOM_ID, ROLE)?.hasServedTurn).toBe(false);
+      }
+    );
+
+    test.each(NATIVE_DIRECT_HARNESS_NAMES)(
+      'resumeTurnForSlot marks the session as having served a turn for %s',
+      async (harness) => {
+        const { service } = createNativeSdkService(harness);
+        deps.agentServices = new Map([[harness, service]]);
+        manager = new AgentProcessManager(deps);
+
+        await manager.ensureRunning(
+          createOpts({ agentHarness: harness as EnsureRunningOpts['agentHarness'] })
+        );
+        await manager.resumeTurnForSlot({
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          prompt: 'Continue working',
+        });
+
+        expect(manager.getSlot(CHATROOM_ID, ROLE)?.hasServedTurn).toBe(true);
+      }
+    );
+
+    test('a failed resumeTurn still marks the session as having served a turn', async () => {
+      const service = {
+        ...createMockService(),
+        id: 'opencode-sdk',
+        resumeTurn: vi.fn().mockRejectedValue(new Error('connection lost')),
+        spawn: vi.fn().mockResolvedValue({
+          pid: PID,
+          harnessSessionId: 'sess-opencode-1',
+          onExit: vi.fn(),
+          onOutput: vi.fn(),
+        }),
+      };
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+      await manager.ensureRunning(
+        createOpts({ agentHarness: 'opencode-sdk' as EnsureRunningOpts['agentHarness'] })
+      );
+
+      await expect(
+        manager.resumeTurnForSlot({
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          prompt: 'Continue working',
+        })
+      ).rejects.toThrow('connection lost');
+
+      expect(manager.getSlot(CHATROOM_ID, ROLE)?.hasServedTurn).toBe(true);
+    });
+
+    test('a respawn after a served turn starts a fresh session with hasServedTurn false', async () => {
+      const { service } = createNativeSdkService('opencode-sdk');
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+      await manager.ensureRunning(
+        createOpts({ agentHarness: 'opencode-sdk' as EnsureRunningOpts['agentHarness'] })
+      );
+      await manager.resumeTurnForSlot({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        prompt: 'Continue working',
+      });
+      expect(manager.getSlot(CHATROOM_ID, ROLE)?.hasServedTurn).toBe(true);
+
+      await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop' });
+      const restarted = await manager.ensureRunning(
+        createOpts({ agentHarness: 'opencode-sdk' as EnsureRunningOpts['agentHarness'] })
+      );
+
+      expect(restarted.success).toBe(true);
+      expect(manager.getSlot(CHATROOM_ID, ROLE)?.hasServedTurn).toBe(false);
+    });
+  });
+
   // ── exitRetryQueue ────────────────────────────────────────────────────
 
   describe('exitRetryQueue', () => {

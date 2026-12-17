@@ -16,6 +16,8 @@ export interface AgentProcessSlotView {
   readonly workingDir?: string | undefined;
   readonly harnessSessionId?: string | undefined;
   readonly nativeTurnPhase?: NativeTurnPhase | undefined;
+  /** True once the live harness session has accepted a prompt turn; absent when unobserved. */
+  readonly hasServedTurn?: boolean | undefined;
 }
 
 export interface AgentTurnEndedEvent {
