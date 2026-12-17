@@ -477,6 +477,12 @@ describe('ensureColdSessionBeforeNativeInject', () => {
         return undefined;
       }
     );
+    const auditEvents: Record<string, unknown>[] = [];
+    (deps.logEvent as ReturnType<typeof vi.fn>).mockImplementation(
+      async (event: Record<string, unknown>) => {
+        auditEvents.push(event);
+      }
+    );
 
     await expect(
       ensureColdSessionBeforeNativeInject(makeTask({ startInNewSession: true }), deps)
@@ -484,8 +490,19 @@ describe('ensureColdSessionBeforeNativeInject', () => {
 
     expect(deps.runSerializedForAgent).not.toHaveBeenCalled();
     expect(mutationCalls.some((call) => call.args.action === NATIVE_WAITING_ACTION)).toBe(true);
-    const augmented = mutationCalls.find((call) => call.args.mode === 'new_session');
-    expect(augmented?.args).toMatchObject({
+    // The reuse still consumes the one-shot new-session policy exactly once.
+    const augmentWrites = mutationCalls.filter((call) => call.args.mode === 'new_session');
+    expect(augmentWrites).toHaveLength(1);
+    expect(augmentWrites[0]?.args).toMatchObject({
+      chatroomId: 'room_1',
+      role: 'planner',
+      taskId: 'task_1',
+      mode: 'new_session',
+      newSessionStarted: true,
+      harnessSessionId: 'sess_fresh',
+    });
+    expect(auditEvents.filter((event) => event.type === 'agent.sessionAugmented')).toHaveLength(1);
+    expect(auditEvents.find((event) => event.type === 'agent.sessionAugmented')).toMatchObject({
       chatroomId: 'room_1',
       role: 'planner',
       taskId: 'task_1',
@@ -494,6 +511,51 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       harnessSessionId: 'sess_fresh',
     });
   });
+
+  test.each([
+    ['absent', undefined],
+    ['empty', ''],
+  ])(
+    'replaces a fresh session whose harness session id is %s',
+    async (_label, observedSessionId) => {
+      const serializedStop = vi.fn().mockResolvedValue(undefined);
+      const serializedStart = vi.fn().mockResolvedValue(undefined);
+      const freshSlot: {
+        state: 'running';
+        pid: number;
+        hasServedTurn: boolean;
+        harnessSessionId?: string;
+      } = { state: 'running', pid: 42, hasServedTurn: false };
+      if (observedSessionId !== undefined) freshSlot.harnessSessionId = observedSessionId;
+      const deps = createDeps({
+        agentMgr: {
+          ...createDeps().agentMgr,
+          getSlot: vi.fn(() => freshSlot),
+        },
+        runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
+          operation(
+            {
+              probeStart: async () => ({ ok: true }),
+              startAgent: async () => {
+                // The replacement publishes the new session id on the slot.
+                freshSlot.harnessSessionId = 'sess_after_cold';
+                return serializedStart();
+              },
+              stopAgent: serializedStop,
+            },
+            { signal: new AbortController().signal }
+          )
+        ),
+      });
+
+      await expect(
+        ensureColdSessionBeforeNativeInject(makeTask({ startInNewSession: true }), deps)
+      ).resolves.toBe('sess_after_cold');
+
+      expect(serializedStop).toHaveBeenCalledOnce();
+      expect(serializedStart).toHaveBeenCalledOnce();
+    }
+  );
 
   test('replaces a live session that has served a turn', async () => {
     let liveSessionId = 'sess_old';
