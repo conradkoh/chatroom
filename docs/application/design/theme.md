@@ -132,7 +132,7 @@ A sophisticated dark theme that balances professionalism with industrial charact
 Background:        #09090b (zinc-950)
 Surface:           rgba(24, 24, 27, 0.5) (zinc-900/50) + backdrop-blur
 Text Primary:      #fafafa (zinc-100)
-Text Muted:        #71717a (zinc-500)
+Text Muted:        #9a9aa3 (5.34:1 minimum against bg-hover)
 Accent:            #fafafa (zinc-100) on #09090b (zinc-950)
 Accent Subtle:     #27272a (zinc-800) on #fafafa (zinc-100)
 
@@ -168,7 +168,7 @@ A light theme with subtle glassmorphism effects, ideal for daytime use.
 Background:        #f5f5f5 (neutral-100)
 Surface:           rgba(255, 255, 255, 0.6) (white/60) + backdrop-blur
 Text Primary:      #171717 (neutral-900)
-Text Muted:        #737373 (neutral-500)
+Text Muted:        #666666 (4.56:1 minimum against bg-hover)
 Accent:            #171717 (neutral-900) on #fafafa (neutral-50)
 Accent Subtle:     #f5f5f5 (neutral-100) on #171717 (neutral-900)
 
@@ -336,7 +336,7 @@ Enforced by the `local/no-toast` ESLint rule (`eslint-rules/no-toast.mjs`): toas
 Placeholders are the loaded content's structural twin, not a grey box.
 
 - **Row skeletons mirror the row.** Copy the loaded row's box model exactly (`min-h-12`, `px-3 py-2`, the same `border-b`) and the same columns. The columns are status dot, name bar, meta bar, status bar, and chevron slot. One block per row is a defect — it reads as a slab.
-- **Fill:** `bg-chatroom-text-muted/30` on `bg-chatroom-bg-primary`. Never `bg-muted` on the chatroom panel: it is `#f5f5f5` on `#f5f5f5` in light mode and a flat `#262626` slab in dark mode. Surface tokens (`bg-tertiary`, `bg-hover`) are too weak on the panel to be legible. These are peak values. `animate-pulse` drives opacity to 0.5 at the trough, where the same fill reads ≈1.19:1 light / ≈1.13:1 dark. That is enough to hold the row shape, not text-level contrast.
+- **Fill:** `bg-chatroom-text-muted/30` on `bg-chatroom-bg-primary`. Never `bg-muted` on the chatroom panel: it is `#f5f5f5` on `#f5f5f5` in light mode and a flat `#262626` slab in dark mode. Surface tokens (`bg-tertiary`, `bg-hover`) are too weak on the panel to be legible. These are peak values. `animate-pulse` drives opacity to 0.5 at the trough, where the same fill reads ≈1.21:1 in both themes. That is enough to hold the row shape, not text-level contrast.
 - **Variation:** give consecutive rows different bar widths so the placeholder reads as rows, not a table. Never render a count, a status colour, a chip or an action in a placeholder.
 - **Dividers:** the placeholder uses the same tier as the rows it stands in for. Use 1px `border-b border-chatroom-border` on active rows and none on retired rows (whose loaded rows carry none either). Keep the section's 2px or 1px rule above it.
 - **Motion:** one `animate-pulse` per block with a per-row `[animation-delay:…]` cascade (150ms steps, as in `WorkingIndicator`), plus `motion-reduce:animate-none`. Never animate a whole row as one element.
@@ -376,7 +376,7 @@ Placeholders are the loaded content's structural twin, not a grey box.
 
 - All text meets WCAG AA standards
 - Status colors tested against backgrounds
-- Muted text maintains 4.5:1 ratio minimum
+- Muted text maintains 4.5:1 ratio minimum against `bg-primary`, `bg-tertiary`, and `bg-hover` in both themes (`apps/webapp/src/app/globals.contrast.test.ts`)
 
 ### Typography Accessibility
 

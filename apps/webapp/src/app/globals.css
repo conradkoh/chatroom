@@ -284,7 +284,7 @@ input,
   /* Text */
   --chatroom-text-primary: #171717; /* neutral-900 */
   --chatroom-text-secondary: #525252; /* neutral-600 */
-  --chatroom-text-muted: #737373; /* neutral-500 */
+  --chatroom-text-muted: #666666; /* 4.56:1 minimum against bg-hover — WCAG AA */
 
   /* Loader — dark squares with wide opacity range for visible pulse on light backgrounds */
   --chatroom-loader-square: #171717; /* neutral-900 — matches --chatroom-text-primary */
@@ -348,7 +348,7 @@ input,
   /* Text */
   --chatroom-text-primary: #fafafa; /* zinc-100 */
   --chatroom-text-secondary: #a1a1aa; /* zinc-400 */
-  --chatroom-text-muted: #71717a; /* zinc-500 */
+  --chatroom-text-muted: #9a9aa3; /* 5.34:1 minimum against bg-hover — WCAG AA */
 
   /* Loader — soft zinc squares; lower dim opacity reads well on dark steel */
   --chatroom-loader-square: #e4e4e7; /* zinc-200 */

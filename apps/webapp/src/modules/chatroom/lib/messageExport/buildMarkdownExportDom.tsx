@@ -28,7 +28,7 @@ const LIGHT_EXPORT_CSS_VARS: Record<string, string> = {
   '--chatroom-border-strong': 'rgba(23, 23, 23, 0.15)',
   '--chatroom-text-primary': '#171717',
   '--chatroom-text-secondary': '#525252',
-  '--chatroom-text-muted': '#737373',
+  '--chatroom-text-muted': '#666666',
   '--chatroom-status-success': '#15803d',
   '--chatroom-status-warning': '#b45309',
   '--chatroom-status-error': '#b91c1c',
