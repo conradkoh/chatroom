@@ -13,6 +13,7 @@ function defaultSleep(milliseconds: number): Promise<void> {
 export class CommandQueueConsumer<T> {
   private running = false;
   private loopPromise: Promise<void> | undefined;
+  private readonly inFlight = new Set<Promise<void>>();
 
   constructor(
     private readonly deps: CommandQueueConsumerDependencies<T>,
@@ -29,15 +30,25 @@ export class CommandQueueConsumer<T> {
     this.running = false;
     await this.loopPromise;
     this.loopPromise = undefined;
+    await Promise.all([...this.inFlight]);
   }
 
+  /** Receives one batch and starts its dispatch. Does not wait for the dispatch to finish. */
   async runOnce(): Promise<number> {
     const messages = await this.deps.queue.receiveMessages({
       maxNumberOfMessages: this.options.maxNumberOfMessages ?? 10,
       visibilityTimeoutMs: this.options.visibilityTimeoutMs ?? DEFAULT_VISIBILITY_TIMEOUT_MS,
     });
-    await Promise.all(messages.map((message) => this.processMessage(message)));
+    for (const message of messages) this.startDispatch(message);
     return messages.length;
+  }
+
+  private startDispatch(message: ReceivedCommandMessage<T>): void {
+    const task = this.processMessage(message).catch((error: unknown) =>
+      this.deps.onError?.(error, message)
+    );
+    this.inFlight.add(task);
+    void task.finally(() => this.inFlight.delete(task));
   }
 
   private async runLoop(): Promise<void> {
