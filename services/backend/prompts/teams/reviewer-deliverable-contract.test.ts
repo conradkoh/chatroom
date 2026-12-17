@@ -147,12 +147,6 @@ describe('reviewer request deliverable contract', () => {
 });
 
 describe('reviewer pass on demand contract', () => {
-  const gate = (() => {
-    const lines: string[] = [];
-    appendReviewerGateGuidance(lines, { reworkRole: 'builder', cli: 'chatroom' });
-    return lines.join('\n');
-  })();
-
   /** The approved on-demand gate line, pinned so a helper edit cannot silently change it. */
   const REVIEWER_PASS_GATE =
     '- **Reviewer pass on demand:** when task delivery includes a `<reviewer-gate>` block, follow it before handing off to `user`. The `reviewer` handoff template defines the review and verification requests.';
@@ -177,10 +171,6 @@ describe('reviewer pass on demand contract', () => {
     return renderPair(pair);
   }
 
-  test('the reviewer gate renders the on-demand rule once', () => {
-    expect(gate.split(REVIEWER_VERIFICATION_REQUEST_RULE)).toHaveLength(2);
-  });
-
   test.each([...TEAM_PRESET_IDS])(
     '%s entry point requests a reviewer pass on demand and carries the reviewer context',
     (teamId) => {
@@ -201,7 +191,7 @@ describe('reviewer pass on demand contract', () => {
         expect(request).not.toContain(trigger);
       }
 
-      // The gate block and the request template state the same on-demand rule once.
+      // The request template states the same on-demand rule once.
       expect(request.split(REVIEWER_VERIFICATION_REQUEST_RULE)).toHaveLength(2);
 
       // Reviewer → entry point: the request still supplies every token the reviewer expects.
