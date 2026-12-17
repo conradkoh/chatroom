@@ -102,4 +102,27 @@ describe('BacklogDraftDiscardDialog', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Discard draft' })).toHaveFocus();
   });
+
+  it.each([
+    ['Keep draft', () => userEvent.click(screen.getByRole('button', { name: 'Keep draft' }))],
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+  ])(
+    'moves focus to the final focus target before the confirmation unmounts on %s',
+    async (_name, dismiss) => {
+      renderDialogOverFocusTarget();
+      const confirmVisibleAtFocus: boolean[] = [];
+      // The open confirmation hides the rest of the page from assistive tech, so read the
+      // focus target by text rather than by role.
+      screen.getByText('Discard draft').addEventListener('focus', () => {
+        confirmVisibleAtFocus.push(screen.queryByRole('alertdialog') !== null);
+      });
+
+      await dismiss();
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+      // A surrounding modal takes focus back when the focused element disappears, so a dismiss
+      // must hand focus to the final focus target while the confirmation is still on screen.
+      expect(confirmVisibleAtFocus).toEqual([true]);
+    }
+  );
 });
