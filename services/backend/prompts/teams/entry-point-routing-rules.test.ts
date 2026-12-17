@@ -27,9 +27,9 @@ const ANSWER_FIRST_RULE =
 /** Start of the shared architecture gate line, pinned so its one rendering site cannot drift. */
 const ARCHITECTURE_GATE_PREFIX = '- **Architect before backend design changes:**';
 
-/** The approved verify gate, pinned so its one rendering site cannot drift. */
-const VERIFY_BEFORE_DELIVERING_GATE =
-  '- **Verify before delivering:** when task delivery includes a `<reviewer-gate>` block, follow it after any review and before handing off to `user`. The `reviewer` handoff template defines the verification request.';
+/** The approved reviewer-pass gate, pinned so its one rendering site cannot drift. */
+const REVIEWER_PASS_GATE =
+  '- **Reviewer pass on demand:** when task delivery includes a `<reviewer-gate>` block, follow it before handing off to `user`. The `reviewer` handoff template defines the review and verification requests.';
 
 /** Rendered guidance for a preset team's declared entry point. */
 function renderPresetEntryPoint(teamId: TeamPresetId): string {
@@ -162,21 +162,21 @@ describe.each(ENTRY_POINT_FIXTURES)(
       expect(guidance).toContain(`${rule}\n- **Routing rules (`);
     });
 
-    test('renders the verify gate exactly once, after every other gate', () => {
-      expect(guidance.split(VERIFY_BEFORE_DELIVERING_GATE)).toHaveLength(2);
-      expect(guidance.split('**Verify before delivering:**')).toHaveLength(2);
-      expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+    test('renders the reviewer-pass gate exactly once, after every other gate', () => {
+      expect(guidance.split(REVIEWER_PASS_GATE)).toHaveLength(2);
+      expect(guidance.split('**Reviewer pass on demand:**')).toHaveLength(2);
+      expect(guidance.indexOf(REVIEWER_PASS_GATE)).toBeGreaterThan(
         guidance.indexOf('**Product manager before scoping')
       );
     });
 
-    test('renders the architecture gate once, as a whole line, before the verify gate', () => {
+    test('renders the architecture gate once, as a whole line, before the reviewer-pass gate', () => {
       const gateLines = guidance
         .split('\n')
         .filter((line) => line.startsWith(ARCHITECTURE_GATE_PREFIX));
       expect(gateLines).toHaveLength(1);
       expect(guidance.indexOf(gateLines[0] ?? '')).toBeLessThan(
-        guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)
+        guidance.indexOf(REVIEWER_PASS_GATE)
       );
     });
 
@@ -201,9 +201,7 @@ describe('every preset entry point renders the architecture gate once', () => {
       .filter((line) => line.startsWith(ARCHITECTURE_GATE_PREFIX));
 
     expect(gateLines).toHaveLength(1);
-    expect(guidance.indexOf(gateLines[0] ?? '')).toBeLessThan(
-      guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)
-    );
+    expect(guidance.indexOf(gateLines[0] ?? '')).toBeLessThan(guidance.indexOf(REVIEWER_PASS_GATE));
     expect(gateLines[0]).toContain(
       'read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof'
     );
@@ -331,31 +329,31 @@ describe('every preset entry point renders the answer-first gate', () => {
   });
 });
 
-describe('every preset entry point renders the verify gate once', () => {
+describe('every preset entry point renders the reviewer-pass gate once', () => {
   test.each([...TEAM_PRESET_IDS])('%s', (teamId) => {
     const guidance = renderPresetEntryPoint(teamId);
-    expect(guidance.split(VERIFY_BEFORE_DELIVERING_GATE)).toHaveLength(2);
-    expect(guidance.split('**Verify before delivering:**')).toHaveLength(2);
-    expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+    expect(guidance.split(REVIEWER_PASS_GATE)).toHaveLength(2);
+    expect(guidance.split('**Reviewer pass on demand:**')).toHaveLength(2);
+    expect(guidance.indexOf(REVIEWER_PASS_GATE)).toBeGreaterThan(
       guidance.indexOf('**Product manager before scoping')
     );
-    expect(guidance).not.toContain('follow it before handing off to `user`');
+    expect(guidance.split('follow it before handing off to `user`')).toHaveLength(2);
     const delegates = guidance.includes('**Show the user an existing file:**');
     if (delegates) {
-      expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+      expect(guidance.indexOf(REVIEWER_PASS_GATE)).toBeGreaterThan(
         guidance.indexOf('**Show the user an existing file:**')
       );
     } else {
       expect(guidance.split('**Implementation Guidelines:**')[1] ?? '').not.toContain(
-        '**Verify before delivering:**'
+        '**Reviewer pass on demand:**'
       );
     }
   });
 });
 
-describe('the verify gate renders after the delegating gates', () => {
+describe('the reviewer-pass gate renders after the delegating gates', () => {
   test.each([ENTRY_POINTS.trio, ENTRY_POINTS.duo])('%s', (_name, _entry, _impl, guidance) => {
-    expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+    expect(guidance.indexOf(REVIEWER_PASS_GATE)).toBeGreaterThan(
       guidance.indexOf('**Show the user an existing file:**')
     );
   });

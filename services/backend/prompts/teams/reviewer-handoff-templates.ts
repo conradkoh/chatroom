@@ -22,13 +22,13 @@ import { getDeliveryReportRelayBlock } from '../utils/delivery-report';
  */
 export interface ReviewerHandoffWording {
   /**
-   * Work-role label that triggers the review, for example `` `prime` or `refine` ``.
-   * Omit it to keep the Trio and duo builder wording.
+   * Work-role label that names the change in the review case list, for example
+   * `` `prime` or `refine` ``. Omit it to keep the Trio and duo builder wording.
    */
   implementationRoleLabel?: string | undefined;
   /**
    * True when the entry point implements the change itself, as `solo` does.
-   * The review trigger then names its own change and its own verification.
+   * The review case list then names the entry point's own change.
    */
   selfImplemented?: boolean | undefined;
 }
@@ -49,11 +49,8 @@ export function getEntryPointToReviewerHandoffTemplate(
     : wording.implementationRoleLabel
       ? `a ${wording.implementationRoleLabel} change`
       : 'a builder slice';
-  const verifiedActor = wording.selfImplemented
-    ? 'you'
-    : (wording.implementationRoleLabel ?? 'the builder');
 
-  return `Instructions (not part of the message): The \`reviewer\` answers two request kinds. Name the kind under \`## Request kind\` as \`review\` or \`verification\`. Send one kind per handoff, and send only the block for the kind you name. The \`reviewer\` returns its report to \`${entryPoint}\`.
+  return `Instructions (not part of the message): The \`reviewer\` answers two request kinds. Name the kind under \`## Request kind\` as \`review\` or \`verification\`. Send one kind per handoff, and send only the block for the kind you name. ${REVIEWER_VERIFICATION_REQUEST_RULE} The \`reviewer\` returns its report to \`${entryPoint}\`.
 
 ### Review request
 
@@ -61,12 +58,10 @@ Pass the review target and the review focus. State the exact commit range, branc
 
 #### When to request a review
 
-Request a review before delivery for code-producing work:
+Common cases:
 - ${reviewTrigger} has just completed and is about to be delivered;
 - the user asks for a code review;
 - a change is large, risky, or touches security-sensitive or shared code.
-
-Skip a review only for an edit of a few lines in one file that ${verifiedActor} already verified with a test or command.
 
 Send this body:
 
@@ -89,7 +84,7 @@ review
 
 ### Verification request
 
-The \`reviewer\` judges, from chatroom logs only, whether the user's request was achieved. It ${REVIEWER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The \`reviewer\` checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the \`reviewer\` can read those messages from the logs. ${REVIEWER_VERIFICATION_REQUEST_RULE} A no-file deliverable is a review, a research or analysis finding, a summary, or a direct answer. List each delivery report under \`## Delivery reports\`. The \`reviewer\` reads each report by id. ${getReviewerBookkeepingRule(exampleCli)}
+The \`reviewer\` judges, from chatroom logs only, whether the user's request was achieved. It ${REVIEWER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The \`reviewer\` checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the \`reviewer\` can read those messages from the logs. A no-file deliverable is a review, a research or analysis finding, a summary, or a direct answer. List each delivery report under \`## Delivery reports\`. The \`reviewer\` reads each report by id. ${getReviewerBookkeepingRule(exampleCli)}
 
 Record the evidence for each deliverable type you name before this request. Record it in a message or under \`## Delivery reports\`. List any message you quote under Log message ids:
 ${getReviewerDeliverableEvidenceList()}

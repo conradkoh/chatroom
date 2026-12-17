@@ -67,7 +67,7 @@ flowchart TD
 
 ${getSliceHeuristicsBlock(architectureGateAvailable)}
 
-**Code review:** Review each builder slice yourself with the code-review skill (${cmd('skill activate code-review')}); hand off to \`reviewer\` before delivery when the \`reviewer\` template's criteria apply.
+**Code review:** Review each builder slice yourself with the code-review skill (${cmd('skill activate code-review')}); hand off to \`reviewer\` for an optional review or verification.
 
 **Backlog items:** When the task originates from a backlog item, activate the backlog skill: ${cmd('skill activate backlog')}.
 

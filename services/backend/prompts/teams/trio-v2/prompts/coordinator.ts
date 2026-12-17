@@ -127,7 +127,7 @@ ${getHandoffTemplateDiscoveryGuidance({
 
 **When you receive work back:**
 1. Review the work against the user request.
-2. If the requirements are met → complete the \`<reviewer-gate>\` steps and proof of verification → deliver to \`user\`.
+2. If the requirements are met → complete the optional \`<reviewer-gate>\` steps → run proof of verification → deliver to \`user\`.
 3. If the requirements are not met → send \`refine\` the existing change with the findings.
 
 ${getProofOfVerificationSection({ chatroomId, role, cli })}`;

@@ -92,7 +92,7 @@ flowchart TD
 - **A slice is shippable only when verified end-to-end** — infra/helper files alone are not a complete slice.
 - **Skip phases that do not apply** (e.g., no frontend for a backend-only change, no schema for a pure refactor).
 
-**Code review:** Review each builder slice yourself with the code-review skill (\`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill activate code-review --chatroom-id="test-chatroom-id" --role="planner"\`); hand off to \`reviewer\` before delivery when the \`reviewer\` template's criteria apply.
+**Code review:** Review each builder slice yourself with the code-review skill (\`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill activate code-review --chatroom-id="test-chatroom-id" --role="planner"\`); hand off to \`reviewer\` for an optional review or verification.
 
 **Backlog items:** When the task originates from a backlog item, activate the backlog skill: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill activate backlog --chatroom-id="test-chatroom-id" --role="planner"\`.
 
@@ -118,7 +118,7 @@ flowchart TD
 
 **When you receive work back from team members:**
 1. Review the completed work against the original user request
-2. If requirements are met → complete any required review and \`<reviewer-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
+2. If requirements are met → complete the optional \`<reviewer-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
 3. If requirements are NOT met (including partial work) → hand back to \`builder\` for rework
 4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role."
 `;
@@ -184,7 +184,7 @@ Break complex features into small, focused slices. For code review guidance, act
 
 **When you receive work back from team members:**
 1. Review the completed work against the original user request
-2. If requirements are met → complete any required review and \`<reviewer-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
+2. If requirements are met → complete the optional \`<reviewer-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
 3. If requirements are NOT met (including partial work) → revise and re-validate
 4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role."
 `;
@@ -266,7 +266,7 @@ flowchart TD
 - **A slice is shippable only when verified end-to-end** — infra/helper files alone are not a complete slice.
 - **Skip phases that do not apply** (e.g., no frontend for a backend-only change, no schema for a pure refactor).
 
-**Code review:** Review each builder slice yourself with the code-review skill (\`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill activate code-review --chatroom-id="test-chatroom-id" --role="planner"\`); hand off to \`reviewer\` before delivery when the \`reviewer\` template's criteria apply.
+**Code review:** Review each builder slice yourself with the code-review skill (\`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill activate code-review --chatroom-id="test-chatroom-id" --role="planner"\`); hand off to \`reviewer\` for an optional review or verification.
 
 **Backlog items:** When the task originates from a backlog item, activate the backlog skill: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill activate backlog --chatroom-id="test-chatroom-id" --role="planner"\`.
 
@@ -290,7 +290,7 @@ flowchart TD
 
 **When you receive work back from team members:**
 1. Review the completed work against the original user request
-2. If requirements are met → complete any required review and \`<reviewer-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
+2. If requirements are met → complete the optional \`<reviewer-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
 3. If requirements are NOT met (including partial work) → hand back to \`builder\` for rework
 4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role."
 `;
@@ -342,7 +342,7 @@ Break complex features into small, focused slices. For code review guidance, act
 
 **When you receive work back from team members:**
 1. Review the completed work against the original user request
-2. If requirements are met → complete any required review and \`<reviewer-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
+2. If requirements are met → complete the optional \`<reviewer-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation. It is not the deliverable unless the user asked only for that report.
 3. If requirements are NOT met (including partial work) → revise and re-validate
 4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role."
 `;

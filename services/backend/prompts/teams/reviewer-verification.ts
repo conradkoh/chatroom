@@ -19,11 +19,12 @@ export const REVIEWER_TEST_RULE =
   'runs no test the user did not ask for, and never builds, lints, or edits';
 
 /**
- * When an entry point requests a reviewer verification. The gate and every
- * request template render this sentence, so the trigger has one source.
+ * When an entry point may request a reviewer pass. The pass is on demand: no
+ * rule requires it. The gate and every request template render this sentence,
+ * so the trigger has one source.
  */
 export const REVIEWER_VERIFICATION_REQUEST_RULE =
-  'Request a `reviewer` verification for file changes. Request a no-file verification only when the user asks for verification.';
+  'Request a `reviewer` review or verification when the user asks for one, or when you choose to.';
 
 /**
  * Deliverable types a reviewer verification request names. Mixed work names

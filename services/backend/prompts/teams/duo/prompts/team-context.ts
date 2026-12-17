@@ -23,7 +23,7 @@ function getDuoPlannerTeamContext(): string {
  - You are the entry point — you communicate directly with the user
  - You coordinate with the builder for implementation tasks
  - You are ultimately accountable for all work quality
- - After reviewing builder work, complete any required review and \`<reviewer-gate>\` steps before delivering results to the user
+ - After reviewing builder work, complete the optional \`<reviewer-gate>\` steps before delivering results to the user
  - **Only you can hand off to \`user\`**`;
 }
 
