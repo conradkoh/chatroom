@@ -176,10 +176,10 @@ export function LoginCodeGenerator() {
   }
 
   return (
-    <div className="w-full border rounded-lg overflow-hidden">
+    <div className="w-full border rounded-none overflow-hidden">
       <div className="p-6 border-b">
         <h3 className="text-lg font-semibold">Use Your Account on Another Device</h3>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-chatroom-text-muted">
           Generate a temporary login code to access your account from another device
         </p>
       </div>
@@ -189,7 +189,7 @@ export function LoginCodeGenerator() {
           <div className="space-y-4">
             {isExpired ? (
               <div className="space-y-4">
-                <div className="p-4 bg-muted rounded-lg text-center relative">
+                <div className="p-4 bg-chatroom-bg-tertiary rounded-none text-center relative">
                   <Button
                     variant="ghost"
                     size="icon"
@@ -199,17 +199,17 @@ export function LoginCodeGenerator() {
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </Button>
-                  <p className="text-sm text-muted-foreground mb-1">Your login code:</p>
+                  <p className="text-sm text-chatroom-text-muted mb-1">Your login code:</p>
                   <p
-                    className="text-3xl font-mono font-bold tracking-wider text-muted-foreground/40"
+                    className="text-3xl font-mono font-bold tracking-wider text-chatroom-text-muted/40"
                     aria-live="polite"
                   >
                     {formatLoginCode(loginCode)}
                   </p>
-                  <p className="text-sm text-muted-foreground mt-2">Expired</p>
+                  <p className="text-sm text-chatroom-text-muted mt-2">Expired</p>
                 </div>
                 <div className="flex flex-col items-center gap-2 text-center">
-                  <p className="text-sm text-muted-foreground">This code is no longer valid</p>
+                  <p className="text-sm text-chatroom-text-muted">This code is no longer valid</p>
                   <Button onClick={handleGenerateCode} disabled={isGenerating} size="sm">
                     {isGenerating ? (
                       <>
@@ -227,8 +227,8 @@ export function LoginCodeGenerator() {
               </div>
             ) : (
               <>
-                <div className="p-4 bg-secondary/50 rounded-lg text-center">
-                  <p className="text-sm text-muted-foreground mb-1">Your login code:</p>
+                <div className="p-4 bg-chatroom-bg-tertiary/50 rounded-none text-center">
+                  <p className="text-sm text-chatroom-text-muted mb-1">Your login code:</p>
                   <div className="flex items-center justify-center gap-2">
                     <p className="text-3xl font-mono font-bold tracking-wider" aria-live="polite">
                       {formatLoginCode(loginCode)}
@@ -250,12 +250,12 @@ export function LoginCodeGenerator() {
                       )}
                     </Button>
                   </div>
-                  <p className="text-sm text-muted-foreground mt-2" aria-live="polite">
+                  <p className="text-sm text-chatroom-text-muted mt-2" aria-live="polite">
                     Valid for {timeRemaining}
                   </p>
                 </div>
 
-                <div className="text-sm text-muted-foreground">
+                <div className="text-sm text-chatroom-text-muted">
                   <p>
                     Enter this code on the login page of your other device to access your account.
                   </p>
@@ -264,11 +264,11 @@ export function LoginCodeGenerator() {
             )}
           </div>
         ) : (
-          <div className="text-muted-foreground text-sm space-y-2">
+          <div className="text-chatroom-text-muted text-sm space-y-2">
             {wasUsed && (
               <p
                 role="status"
-                className="flex items-center gap-2 rounded-md bg-secondary/50 px-3 py-2 text-foreground"
+                className="flex items-center gap-2 rounded-none bg-chatroom-bg-tertiary/50 px-3 py-2 text-chatroom-text-primary"
               >
                 <Check className="h-4 w-4 text-chatroom-status-success" aria-hidden="true" />
                 Your login code was used successfully
@@ -285,14 +285,14 @@ export function LoginCodeGenerator() {
         )}
 
         {error && (
-          <p role="alert" className="mt-4 text-sm text-destructive">
+          <p role="alert" className="mt-4 text-sm text-chatroom-status-error">
             {error}
           </p>
         )}
       </div>
 
       {!isExpired && (
-        <div className="p-4 bg-secondary/50 border-t flex justify-end">
+        <div className="p-4 bg-chatroom-bg-tertiary/50 border-t flex justify-end">
           <Button
             onClick={handleGenerateCode}
             disabled={isGenerating}

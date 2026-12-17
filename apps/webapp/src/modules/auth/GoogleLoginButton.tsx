@@ -51,7 +51,7 @@ export const GoogleLoginButton = ({
       <div>
         <button
           type="button"
-          className="flex items-center justify-between w-full h-16 px-6 hover:bg-muted/50 transition-colors cursor-pointer group border-0 bg-transparent text-left disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+          className="flex items-center justify-between w-full h-16 px-6 hover:bg-chatroom-bg-tertiary/50 transition-colors cursor-pointer group border-0 bg-transparent text-left disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
           onClick={startGoogleLogin}
           disabled={isDisabled}
           aria-label="Sign in with Google"
@@ -65,7 +65,7 @@ export const GoogleLoginButton = ({
               <span className="font-medium text-left">
                 {isLoading ? 'Connecting to Google...' : 'Continue with Google'}
               </span>
-              <span className="text-sm text-muted-foreground text-left">
+              <span className="text-sm text-chatroom-text-muted text-left">
                 {isInitializing
                   ? 'Initializing…'
                   : isUnavailable
@@ -75,13 +75,13 @@ export const GoogleLoginButton = ({
             </div>
           </div>
           {isLoading || isInitializing ? (
-            <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            <div className="mr-2 h-4 w-4 animate-spin rounded-none border-2 border-current border-t-transparent" />
           ) : (
-            <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+            <ChevronRight className="h-4 w-4 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
           )}
         </button>
         {error && (
-          <p role="alert" className="px-6 pb-3 text-sm text-destructive">
+          <p role="alert" className="px-6 pb-3 text-sm text-chatroom-status-error">
             {error}
           </p>
         )}
@@ -100,7 +100,7 @@ export const GoogleLoginButton = ({
       >
         {isInitializing ? (
           <>
-            <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            <div className="mr-2 h-4 w-4 animate-spin rounded-none border-2 border-current border-t-transparent" />
             Initializing Google sign-in…
           </>
         ) : isUnavailable ? (
@@ -110,7 +110,7 @@ export const GoogleLoginButton = ({
           </>
         ) : isLoading ? (
           <>
-            <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            <div className="mr-2 h-4 w-4 animate-spin rounded-none border-2 border-current border-t-transparent" />
             Connecting to Google...
           </>
         ) : (
@@ -121,7 +121,7 @@ export const GoogleLoginButton = ({
         )}
       </Button>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
+        <p role="alert" className="mt-2 text-sm text-chatroom-status-error">
           {error}
         </p>
       )}

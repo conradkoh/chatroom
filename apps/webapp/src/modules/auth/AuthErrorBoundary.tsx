@@ -79,8 +79,8 @@ class AuthErrorBoundaryClass extends Component<
         this.props.fallback || (
           <div className="flex items-center justify-center min-h-[calc(100vh-4rem)]">
             <div className="flex flex-col items-center gap-2">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
-              <p className="text-sm text-muted-foreground">
+              <Loader2 className="h-8 w-8 animate-spin text-chatroom-accent" />
+              <p className="text-sm text-chatroom-text-muted">
                 Session expired. Redirecting to login...
               </p>
             </div>
