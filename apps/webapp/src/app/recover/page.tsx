@@ -94,9 +94,9 @@ function RecoverAccountForm() {
   }, []);
 
   return (
-    <div className="flex items-center justify-center min-h-screen bg-background p-4">
+    <div className="flex items-center justify-center min-h-screen bg-chatroom-bg-primary p-4">
       <div className="w-full max-w-md">
-        <Card className="shadow-lg">
+        <Card>
           <CardHeader className="pb-6">
             <CardTitle className="text-2xl">Recover Account</CardTitle>
             <CardDescription className="pt-1">
@@ -118,7 +118,7 @@ function RecoverAccountForm() {
                   disabled={isLoading}
                   className="font-mono text-sm min-h-[100px] whitespace-normal break-all resize-none"
                 />
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-chatroom-text-muted">
                   This is the 128-character code you saved when setting up your anonymous account.
                 </p>
               </div>
@@ -134,7 +134,7 @@ function RecoverAccountForm() {
               </Button>
               <Link
                 href="/login"
-                className="flex items-center justify-center text-sm text-muted-foreground hover:text-foreground transition-colors mt-4 pt-2"
+                className="flex items-center justify-center text-sm text-chatroom-text-muted hover:text-chatroom-text-primary transition-colors mt-4 pt-2"
               >
                 <ArrowLeft className="mr-1 h-3 w-3" />
                 Back to Login

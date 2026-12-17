@@ -34,8 +34,8 @@ function LoadingShell() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
       <div className="flex flex-col items-center gap-2">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p className="text-sm text-muted-foreground">Loading...</p>
+        <Loader2 className="h-8 w-8 animate-spin text-chatroom-accent" />
+        <p className="text-sm text-chatroom-text-muted">Loading...</p>
       </div>
     </main>
   );
@@ -75,13 +75,13 @@ export default function LoginCodePage() {
         {/* Header */}
         <div className="text-center space-y-2">
           <h1 className="text-2xl font-bold">Enter Login Code</h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-chatroom-text-muted">
             Use a temporary code from your other device
           </p>
         </div>
 
         {/* Form Card */}
-        <div className="bg-card border border-border rounded-lg shadow-sm p-6">
+        <div className="bg-chatroom-bg-surface border-2 border-chatroom-border rounded-none p-6">
           <LoginWithCode linkIntent={linkIntent} />
         </div>
 
@@ -89,7 +89,7 @@ export default function LoginCodePage() {
         <div className="text-center">
           <Link
             href="/login"
-            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            className="inline-flex items-center gap-1 text-sm text-chatroom-text-muted hover:text-chatroom-text-primary transition-colors"
           >
             <ChevronLeft className="h-4 w-4" />
             Back to login options

@@ -57,10 +57,10 @@ export default function InviteSignupPage() {
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
           <h1 className="text-2xl font-bold">Sign Up with Invite</h1>
-          <p className="text-sm text-muted-foreground">Enter your invite code to get started</p>
+          <p className="text-sm text-chatroom-text-muted">Enter your invite code to get started</p>
         </div>
 
-        <div className="bg-card border border-border rounded-lg shadow-sm p-6">
+        <div className="bg-chatroom-bg-surface border-2 border-chatroom-border rounded-none p-6">
           {pageState === 'success' && inviteeName ? (
             <InviteSuccessPanel inviteeName={inviteeName} />
           ) : (
@@ -77,7 +77,7 @@ export default function InviteSignupPage() {
         <div className="text-center">
           <Link
             href="/login"
-            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            className="inline-flex items-center gap-1 text-sm text-chatroom-text-muted hover:text-chatroom-text-primary transition-colors"
           >
             <ChevronLeft className="h-4 w-4" />
             Back to login
