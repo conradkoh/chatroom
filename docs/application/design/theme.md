@@ -357,6 +357,7 @@ Placeholders are the loaded content's structural twin, not a grey box.
 - **Variation:** give consecutive rows different bar widths so the placeholder reads as rows, not a table. Never render a count, a status colour, a chip or an action in a placeholder.
 - **Dividers:** the placeholder uses the same tier as the rows it stands in for. Use 1px `border-b border-chatroom-border` on active rows and none on retired rows (whose loaded rows carry none either). Keep the section's 2px or 1px rule above it.
 - **Motion:** one `animate-pulse` per block with a per-row `[animation-delay:…]` cascade (150ms steps, as in `WorkingIndicator`), plus `motion-reduce:animate-none`. Never animate a whole row as one element.
+- **Indeterminate loader:** `ChatroomLoader` in `apps/webapp/src/components/ui/chatroom-loader.tsx` is the only one. `PageLoader` wraps it for the route and auth gates; `PanelLoader` wraps it for lazy panels. Pair every `animate-spin` icon with `motion-reduce:animate-none`.
 - **Region:** the `role="status"` + `aria-label="Loading <thing>"` + `aria-busy="true"` wrapper is a plain element (`<div>`); the visual list inside it is `aria-hidden="true"` and no descendant is focusable. Never put `role="status"` on a `<ul>` — that role is not permitted there and it orphans the `listitem` children. Reference implementation: `ChatroomSidebarSkeleton.tsx`.
 
 ## Interactive States
@@ -453,6 +454,7 @@ Every primitive in `apps/webapp/src/components/ui/` reads the `--chatroom-*` tok
 - `text-[8px]`
 - a shadcn neutral color utility such as `bg-muted` or `text-muted-foreground`
 - a radius utility other than `rounded-none`
+- an `animate-spin` utility without `motion-reduce:animate-none`
 
 The scan skips four accepted exceptions: `src/app/page.tsx`, `/test`, `/dev` and `/developer`.
 `apps/webapp/src/app/globals.tokens.test.ts` holds the token contracts for `globals.css` and the markdown export map.
