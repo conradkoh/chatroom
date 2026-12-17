@@ -1,9 +1,17 @@
-/** Machine command inbox: watch is a bandwidth-light nudge; claim delivers once, then renew/ack manage the lease. */
+/**
+ * Machine command inbox: watch is a bandwidth-light nudge; claim delivers once,
+ * then renew/ack manage the lease. A batch claim selects up to `limit` pending
+ * rows in one transaction, in the same order as repeated single claims.
+ */
 // fallow-ignore-file code-duplication
 import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
-import { MACHINE_COMMAND_CLAIM_LEASE_MS } from '../../config/reliability';
+import {
+  MACHINE_COMMAND_CLAIM_BATCH_MAX,
+  MACHINE_COMMAND_CLAIM_BATCH_SIZE,
+  MACHINE_COMMAND_CLAIM_LEASE_MS,
+} from '../../config/reliability';
 import { authorizeRoomOwnerMachine } from '../../src/domain/usecase/agent/room-owner-machine';
 import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
@@ -35,35 +43,94 @@ async function isMarkedRowAuthorized(
   );
 }
 
-/** A marked team-switch stop always wins over ordinary pending work. */
-async function findNextMarkedPending(ctx: InboxCtx, machineId: string, auth: SessionAuth) {
+/** Marked pending rows of the machine, by `createdAt` ascending. */
+async function findMarkedPending(
+  ctx: InboxCtx,
+  machineId: string
+): Promise<Doc<'chatroom_machineCommandInbox'>[]> {
   // The index orders by `teamSwitchChatroomId` after machine+status; unmarked
-  // rows sort first, so scan the pending group for the first authorized marked row.
+  // rows sort first, so scan the pending group for marked rows.
   const rows = await ctx.db
     .query('chatroom_machineCommandInbox')
     .withIndex('by_machine_status_team_switch', (q) =>
       q.eq('machineId', machineId).eq('status', 'pending')
     )
     .take(513);
-  const candidates = rows.filter((row) => row.teamSwitchChatroomId !== undefined);
-  for (const row of candidates.sort((a, b) => a.createdAt - b.createdAt)) {
-    if (await isMarkedRowAuthorized(ctx, row, auth)) return row;
-  }
-  return undefined;
+  return rows
+    .filter((row) => row.teamSwitchChatroomId !== undefined)
+    .sort((a, b) => a.createdAt - b.createdAt);
 }
 
-async function findNextPendingInboxRow(ctx: InboxCtx, machineId: string, auth: SessionAuth) {
-  const marked = await findNextMarkedPending(ctx, machineId, auth);
-  if (marked) return marked;
+/**
+ * Selects up to `limit` claimable rows in claim order: authorized marked
+ * team-switch stops by `createdAt`, then ordinary pending rows in
+ * `by_machine_status_deadline` order (`deadline` ascending, then the appended
+ * `_creationTime`). This is the order repeated `claimNext` calls return on the
+ * same snapshot. Each index is read at most once.
+ */
+async function selectPendingRows(
+  ctx: InboxCtx,
+  machineId: string,
+  auth: SessionAuth,
+  limit: number,
+  now: number
+): Promise<Doc<'chatroom_machineCommandInbox'>[]> {
+  const selected: Doc<'chatroom_machineCommandInbox'>[] = [];
+  for (const row of await findMarkedPending(ctx, machineId)) {
+    if (selected.length >= limit) break;
+    if (await isMarkedRowAuthorized(ctx, row, auth)) selected.push(row);
+  }
+  if (selected.length >= limit) return selected;
   // Ordinary work only. An unauthorized marked row is invisible, so it must not
   // reappear through the ordinary deadline lookup.
   const rows = await ctx.db
     .query('chatroom_machineCommandInbox')
     .withIndex('by_machine_status_deadline', (q) =>
-      q.eq('machineId', machineId).eq('status', 'pending').gt('deadline', Date.now())
+      q.eq('machineId', machineId).eq('status', 'pending').gt('deadline', now)
     )
     .take(513);
-  return rows.find((row) => row.teamSwitchChatroomId === undefined);
+  for (const row of rows) {
+    if (selected.length >= limit) break;
+    if (row.teamSwitchChatroomId !== undefined) continue;
+    selected.push(row);
+  }
+  return selected;
+}
+
+/** The wire payload every claim mutation returns for one row. */
+function flattenClaimedCommand(row: Doc<'chatroom_machineCommandInbox'>) {
+  return {
+    commandId: row._id,
+    machineId: row.machineId,
+    deadline: row.deadline,
+    timestamp: row.createdAt,
+    ...(row.teamSwitchChatroomId === undefined
+      ? {}
+      : { teamSwitchChatroomId: row.teamSwitchChatroomId }),
+    ...row.command,
+  };
+}
+
+/** Patches each row to `processing` with one lease and returns its wire payload. */
+async function claimSelectedRows(
+  ctx: MutationCtx,
+  rows: Doc<'chatroom_machineCommandInbox'>[],
+  sessionId: string,
+  now: number
+) {
+  const claimed: ReturnType<typeof flattenClaimedCommand>[] = [];
+  for (const row of rows) {
+    await ctx.db.patch('chatroom_machineCommandInbox', row._id, {
+      status: 'processing',
+      claimedBySessionId: sessionId,
+      leaseExpiresAt: Math.min(now + MACHINE_COMMAND_CLAIM_LEASE_MS, row.deadline),
+      attemptCount: row.attemptCount + 1,
+    });
+    const stored = await ctx.db.get('chatroom_machineCommandInbox', row._id);
+    if (!stored || stored.status !== 'processing') continue;
+    claimed.push(flattenClaimedCommand(stored));
+  }
+  return claimed;
 }
 
 async function listMachineInboxRows(ctx: InboxCtx, machineId: string, auth: SessionAuth) {
@@ -125,36 +192,33 @@ export const watchNext = query({
   args: { ...SessionIdArg, machineId: v.string() },
   handler: async (ctx, args) => {
     const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    const row = await findNextPendingInboxRow(ctx, args.machineId, auth);
+    const [row] = await selectPendingRows(ctx, args.machineId, auth, 1, Date.now());
     return { commandId: row?._id ?? null };
   },
 });
 
 export const claimNext = mutation({
   args: { ...SessionIdArg, machineId: v.string() },
-  // fallow-ignore-next-line complexity
   handler: async (ctx, args) => {
     const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    const row = await findNextPendingInboxRow(ctx, args.machineId, auth);
-    if (!row) return null;
-    await ctx.db.patch('chatroom_machineCommandInbox', row._id, {
-      status: 'processing',
-      claimedBySessionId: args.sessionId,
-      leaseExpiresAt: Math.min(Date.now() + MACHINE_COMMAND_CLAIM_LEASE_MS, row.deadline),
-      attemptCount: row.attemptCount + 1,
-    });
-    const claimed = await ctx.db.get('chatroom_machineCommandInbox', row._id);
-    if (!claimed || claimed.status !== 'processing') return null;
-    return {
-      commandId: claimed._id,
-      machineId: claimed.machineId,
-      deadline: claimed.deadline,
-      timestamp: claimed.createdAt,
-      ...(claimed.teamSwitchChatroomId === undefined
-        ? {}
-        : { teamSwitchChatroomId: claimed.teamSwitchChatroomId }),
-      ...claimed.command,
-    };
+    const now = Date.now();
+    const rows = await selectPendingRows(ctx, args.machineId, auth, 1, now);
+    const [claimed] = await claimSelectedRows(ctx, rows, args.sessionId, now);
+    return claimed ?? null;
+  },
+});
+
+export const claimNextBatch = mutation({
+  args: { ...SessionIdArg, machineId: v.string(), limit: v.number() },
+  handler: async (ctx, args) => {
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    const requested = Number.isFinite(args.limit)
+      ? Math.trunc(args.limit)
+      : MACHINE_COMMAND_CLAIM_BATCH_SIZE;
+    const limit = Math.min(MACHINE_COMMAND_CLAIM_BATCH_MAX, Math.max(1, requested));
+    const now = Date.now();
+    const rows = await selectPendingRows(ctx, args.machineId, auth, limit, now);
+    return await claimSelectedRows(ctx, rows, args.sessionId, now);
   },
 });
 
