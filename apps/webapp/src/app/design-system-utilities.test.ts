@@ -1,0 +1,131 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Design-system guards over the webapp production source (docs/application/design/theme.md).
+ *
+ * - Colors use the chatroom tokens, never a Tailwind palette utility, so the theme
+ *   switch needs no `dark:` pair.
+ * - Every `*-chatroom-*` utility names a `--color-chatroom-*` entry in `@theme inline`,
+ *   so a misspelled token cannot silently render no style.
+ * - The smallest label is `text-label` (10px). No 8px text remains.
+ * - The 10px label recipe lives only in `chatroomLabelClassName`.
+ *
+ * The design-system audit leaves four paths out of scope: the landing page and the
+ * `/test`, `/dev` and `/developer` harnesses.
+ */
+
+/** The webapp `src` root. Violation paths read relative to it. */
+const SRC_ROOT = path.resolve(__dirname, '..');
+
+/** Paths with an accepted audit exception, relative to the webapp `src` root and using `/`. */
+const OUT_OF_SCOPE_PATHS = ['app/page.tsx', 'app/test/', 'app/dev/', 'app/developer/'];
+
+const PALETTE_UTILITY =
+  /\b(?:text|bg|border|ring|from|to|via|fill|stroke|shadow|outline|divide|placeholder|decoration|accent|caret)-(?:emerald|green|amber|yellow|red|rose|orange|blue|sky|cyan|purple|violet|fuchsia|pink|lime|teal|indigo|slate|gray|zinc|neutral|stone)-\d{2,3}\b/g;
+
+/** Captures the chatroom token name behind a color utility, for example `chatroom-text-primary`. */
+const CHATROOM_COLOR_UTILITY =
+  /\b(?:text|bg|border|ring|from|to|via|fill|stroke|shadow|outline|divide|placeholder|decoration|accent|caret)-(chatroom-[a-z0-9-]+)\b/g;
+
+/** A literal copy of `chatroomLabelClassName`, spelled with the old 10px arbitrary size. */
+const LITERAL_LABEL_RECIPE = /text-\[10px\]\s+font-bold\s+uppercase\s+tracking-wider/g;
+
+const MICRO_TEXT_8PX = /text-\[8px\]/g;
+
+function toSrcPath(filePath: string): string {
+  return path.relative(SRC_ROOT, filePath).split(path.sep).join('/');
+}
+
+function isScanned(srcPath: string): boolean {
+  if (!/\.(ts|tsx)$/.test(srcPath)) return false;
+  if (/\.(test|spec)\.(ts|tsx)$/.test(srcPath)) return false;
+  return !OUT_OF_SCOPE_PATHS.some((prefix) => srcPath === prefix || srcPath.startsWith(prefix));
+}
+
+function listScannedSources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) return listScannedSources(fullPath);
+    return isScanned(toSrcPath(fullPath)) ? [fullPath] : [];
+  });
+}
+
+function matchesIn(source: string, pattern: RegExp): string[] {
+  return [...source.matchAll(pattern)].map((match) => match[0]);
+}
+
+/** The `--color-*` names that `@theme inline` in globals.css turns into Tailwind utilities. */
+function readThemeColors(): Set<string> {
+  const css = readFileSync(path.join(SRC_ROOT, 'app/globals.css'), 'utf-8');
+  const themeInline = /@theme inline\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  return new Set([...themeInline.matchAll(/--color-([a-z0-9-]+)\s*:/g)].map((match) => match[1]));
+}
+
+function undefinedChatroomUtilities(source: string, themeColors: ReadonlySet<string>): string[] {
+  return [...source.matchAll(CHATROOM_COLOR_UTILITY)]
+    .filter((match) => !themeColors.has(match[1]))
+    .map((match) => match[0]);
+}
+
+/** Each violation as `path:line: text`, so a failure names the file and the line. */
+function findViolations(
+  sources: readonly string[],
+  violationsIn: (line: string) => string[]
+): string[] {
+  return sources.flatMap((filePath) =>
+    readFileSync(filePath, 'utf-8')
+      .split('\n')
+      .flatMap((line, index) =>
+        violationsIn(line).map((match) => `${toSrcPath(filePath)}:${index + 1}: ${match}`)
+      )
+  );
+}
+
+const SCANNED_SOURCES = listScannedSources(SRC_ROOT);
+const THEME_COLORS = readThemeColors();
+
+describe('design system utilities in the production source', () => {
+  it('scans the production source and skips the out-of-scope paths', () => {
+    const scannedPaths = SCANNED_SOURCES.map(toSrcPath);
+    expect(scannedPaths).toContain('app/layout.tsx');
+    expect(scannedPaths).toContain('modules/chatroom/components/WorkingIndicator.tsx');
+    expect(scannedPaths.filter((srcPath) => srcPath.startsWith('app/dev/'))).toEqual([]);
+    expect(scannedPaths).not.toContain('app/page.tsx');
+  });
+
+  it('detects a palette utility and ignores a chatroom token', () => {
+    expect(
+      matchesIn(
+        'className="bg-zinc-900 text-red-500 border-chatroom-status-error"',
+        PALETTE_UTILITY
+      )
+    ).toEqual(['bg-zinc-900', 'text-red-500']);
+  });
+
+  it('uses no Tailwind palette utility on production surfaces', () => {
+    expect(findViolations(SCANNED_SOURCES, (line) => matchesIn(line, PALETTE_UTILITY))).toEqual([]);
+  });
+
+  it('names only theme colors in chatroom utilities', () => {
+    expect(THEME_COLORS.has('chatroom-text-primary')).toBe(true);
+    expect(
+      undefinedChatroomUtilities('text-chatroom-text text-chatroom-text-primary', THEME_COLORS)
+    ).toEqual(['text-chatroom-text']);
+    expect(
+      findViolations(SCANNED_SOURCES, (line) => undefinedChatroomUtilities(line, THEME_COLORS))
+    ).toEqual([]);
+  });
+
+  it('spells every 10px label through chatroomLabelClassName', () => {
+    expect(
+      findViolations(SCANNED_SOURCES, (line) => matchesIn(line, LITERAL_LABEL_RECIPE))
+    ).toEqual([]);
+  });
+
+  it('has no 8px text on production surfaces', () => {
+    expect(findViolations(SCANNED_SOURCES, (line) => matchesIn(line, MICRO_TEXT_8PX))).toEqual([]);
+  });
+});

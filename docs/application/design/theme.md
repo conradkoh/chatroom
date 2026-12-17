@@ -431,6 +431,18 @@ Rules: `rounded-none`, `border-2` on modals, `bg-chatroom-bg-primary` / `text-ch
 
 - Portaled menus (dropdown, select, popover, context menu) MUST use opaque `bg-chatroom-bg-primary` — never `bg-chatroom-bg-surface` or glassmorphism/backdrop-blur on portaled content.
 
+### Source guards
+
+`apps/webapp/src/app/design-system-utilities.test.ts` scans the production source and fails on:
+
+- a Tailwind palette utility such as `text-red-500` or `bg-zinc-900`
+- a `*-chatroom-*` utility with no `--color-*` entry in `@theme inline`
+- a literal `text-[10px] font-bold uppercase tracking-wider` copy outside `chatroomLabelClassName`
+- `text-[8px]`
+
+The scan skips four accepted exceptions: `src/app/page.tsx`, `/test`, `/dev` and `/developer`.
+`apps/webapp/src/app/globals.tokens.test.ts` holds the token contracts for `globals.css` and the markdown export map.
+
 ### Tailwind Classes
 
 **Common Patterns:**
