@@ -468,7 +468,9 @@ Archive takes effect even when the host is offline. While the cleanup waits, the
 child view reports `cleanupState: 'pending'`. A cleanup that no host claims
 within fifteen minutes fails with `host-offline`; three lost claims fail it with
 `host-lost`. A failed cleanup keeps the room archived and reports
-`cleanupState: 'failed'` with the reason. The owner then retries it with
+`cleanupState: 'failed'` with the reason. The recorded host's acknowledgement
+still finishes the cleanup after the row reads `failed`. Another host cannot
+acknowledge. The owner then retries it with
 `chatrooms.retryEphemeralArchiveCleanup({ chatroomId })`, which requeues the
 same cleanup kind, recorded host and remaining host queue. The retry requires an
 archived child. An active child is refused with `CONFLICT`, even when its delete
