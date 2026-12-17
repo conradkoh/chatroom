@@ -148,7 +148,7 @@ export const SkillEditorModal = memo(function SkillEditorModal({
           <Button size="sm" onClick={handleSave} disabled={isSaving || content.trim().length === 0}>
             {isSaving ? (
               <>
-                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                <Loader2 className="mr-1 h-3 w-3 animate-spin motion-reduce:animate-none" />
                 Saving…
               </>
             ) : (

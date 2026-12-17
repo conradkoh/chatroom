@@ -210,13 +210,17 @@ function DownloadAction({
 }) {
   return (
     <RowAction label={`Download ${filename}`} disabled={!url || downloading} onClick={onDownload}>
-      {downloading ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+      {downloading ? (
+        <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
+      ) : (
+        <Download size={12} />
+      )}
     </RowAction>
   );
 }
 
 function deleteContent(armed: boolean, deleting: boolean): ReactNode {
-  if (deleting) return <Loader2 size={12} className="animate-spin" />;
+  if (deleting) return <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />;
   return armed ? 'Confirm' : <Trash2 size={12} />;
 }
 
@@ -438,7 +442,7 @@ function LoadMoreButton({
   const loading = status === 'LoadingMore';
   return (
     <Button variant="outline" size="sm" onClick={onLoadMore} disabled={loading}>
-      {loading && <Loader2 size={12} className="animate-spin" />}
+      {loading && <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />}
       Load more
     </Button>
   );

@@ -24,7 +24,11 @@ export function MachineExportNotice({ action }: { action: MachineExportAction })
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p role="status" className="flex items-center gap-2 text-xs text-chatroom-text-primary">
-              <Loader2 size={12} className="animate-spin text-chatroom-text-muted" aria-hidden />
+              <Loader2
+                size={12}
+                className="animate-spin motion-reduce:animate-none text-chatroom-text-muted"
+                aria-hidden
+              />
               {phase.kind === 'listing'
                 ? MACHINE_LISTING_LABEL
                 : machineExportingLabel(phase.done, phase.total)}

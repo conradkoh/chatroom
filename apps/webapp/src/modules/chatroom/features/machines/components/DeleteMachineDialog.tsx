@@ -217,7 +217,7 @@ function ConfirmDeleteFooter({
       >
         {pending ? (
           <>
-            <Loader2 className="animate-spin" size={14} /> Deleting…
+            <Loader2 className="animate-spin motion-reduce:animate-none" size={14} /> Deleting…
           </>
         ) : (
           'Delete machine'

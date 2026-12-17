@@ -422,7 +422,7 @@ const FileContentPanel = memo(function FileContentPanel({
   if (contentResult === undefined) {
     return (
       <div className="flex h-full items-center justify-center">
-        <Loader2 className="h-5 w-5 animate-spin text-chatroom-text-muted" />
+        <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none text-chatroom-text-muted" />
       </div>
     );
   }

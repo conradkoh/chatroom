@@ -64,7 +64,7 @@ function NoticeActions({
   if (state === 'rollingBack') {
     return (
       <p className="flex items-center gap-2 text-chatroom-text-muted">
-        <Loader2 className="animate-spin" size={12} aria-hidden />
+        <Loader2 className="animate-spin motion-reduce:animate-none" size={12} aria-hidden />
         Removing…
       </p>
     );

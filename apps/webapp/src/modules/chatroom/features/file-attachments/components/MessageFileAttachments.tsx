@@ -75,7 +75,11 @@ function DownloadAction({
       title="Download"
       aria-label={`Download ${file.filename}`}
     >
-      {busy ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+      {busy ? (
+        <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
+      ) : (
+        <Download size={12} />
+      )}
     </Button>
   );
 }

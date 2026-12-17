@@ -126,7 +126,7 @@ export function RemoteFolderBrowserNav({ browser }: { browser: RemoteFolderBrows
       </NavButton>
       <NavButton label="Refresh folder" disabled={disabled} onClick={browser.retry}>
         {browser.isNavigating ? (
-          <Loader2 size={14} aria-hidden className="animate-spin" />
+          <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
         ) : (
           <RefreshCw size={14} aria-hidden />
         )}

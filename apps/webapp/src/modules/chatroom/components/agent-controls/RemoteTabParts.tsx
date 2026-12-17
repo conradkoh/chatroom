@@ -158,7 +158,10 @@ interface RowProps {
 export function LoadingNotice() {
   return (
     <div className="flex items-center justify-center py-1">
-      <Loader2 size={14} className="animate-spin text-chatroom-text-muted" />
+      <Loader2
+        size={14}
+        className="animate-spin motion-reduce:animate-none text-chatroom-text-muted"
+      />
       <span className="ml-2 text-[10px] text-chatroom-text-muted">Loading machines...</span>
     </div>
   );
@@ -586,7 +589,11 @@ function SaveButton({
       }`}
       title="Save configuration"
     >
-      {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+      {isSaving ? (
+        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+      ) : (
+        <Save size={14} />
+      )}
     </button>
   );
 }
@@ -609,7 +616,11 @@ function StopButton({ controls, stopFailed }: { controls: Controls; stopFailed: 
       }`}
       title="Stop Agent"
     >
-      {isStopping ? <Loader2 size={14} className="animate-spin" /> : <Square size={14} />}
+      {isStopping ? (
+        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+      ) : (
+        <Square size={14} />
+      )}
     </button>
   );
 }
@@ -631,7 +642,11 @@ function RestartButton({ controls }: { controls: Controls }) {
       }`}
       title="Restart Agent"
     >
-      {isStarting ? <Loader2 size={14} className="animate-spin" /> : <RotateCw size={14} />}
+      {isStarting ? (
+        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+      ) : (
+        <RotateCw size={14} />
+      )}
     </button>
   );
 }
@@ -653,7 +668,11 @@ function StartButton({ controls }: { controls: Controls }) {
       }`}
       title="Start Agent"
     >
-      {isStarting ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+      {isStarting ? (
+        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+      ) : (
+        <Play size={14} />
+      )}
     </button>
   );
 }

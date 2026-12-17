@@ -78,7 +78,7 @@ function CreateLabel({ creating }: { creating: boolean }) {
   if (creating) {
     return (
       <>
-        <Loader2 size={12} className="animate-spin" aria-hidden />
+        <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden />
         Creating…
       </>
     );

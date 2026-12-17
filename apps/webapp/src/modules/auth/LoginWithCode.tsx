@@ -101,7 +101,10 @@ function VerifyingStatus() {
       role="status"
       className="flex items-center gap-2 text-sm text-chatroom-text-muted"
     >
-      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-chatroom-accent" aria-hidden="true" />
+      <Loader2
+        className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none text-chatroom-accent"
+        aria-hidden="true"
+      />
       <span>Signing you in...</span>
     </div>
   );

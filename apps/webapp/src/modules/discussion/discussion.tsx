@@ -224,7 +224,7 @@ export function Discussion({ title, discussionKey, className }: DiscussionProps)
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center">
-          <Loader2 className="h-8 w-8 animate-spin text-chatroom-accent/60 mx-auto" />
+          <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none text-chatroom-accent/60 mx-auto" />
           <p className="mt-2 text-sm text-chatroom-text-muted">Loading discussion...</p>
         </div>
       </div>

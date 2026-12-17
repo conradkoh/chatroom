@@ -223,7 +223,11 @@ export function SavePresetDialog(props: SavePresetDialogProps) {
           >
             {saving ? (
               <>
-                <Loader2 size={14} aria-hidden className="animate-spin" />
+                <Loader2
+                  size={14}
+                  aria-hidden
+                  className="animate-spin motion-reduce:animate-none"
+                />
                 Saving...
               </>
             ) : replaces ? (

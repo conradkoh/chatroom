@@ -66,7 +66,7 @@ export function PasswordProtect({
       <div className="flex flex-col items-center justify-center min-h-[400px] p-4">
         <div className="flex flex-col items-center space-y-4">
           <div className="relative">
-            <div className="animate-spin rounded-none h-12 w-12 border-4 border-chatroom-border border-t-chatroom-accent" />
+            <div className="animate-spin motion-reduce:animate-none rounded-none h-12 w-12 border-4 border-chatroom-border border-t-chatroom-accent" />
             <LockIcon className="absolute inset-0 m-auto h-5 w-5 text-chatroom-text-muted" />
           </div>
           <div className="text-center space-y-1">

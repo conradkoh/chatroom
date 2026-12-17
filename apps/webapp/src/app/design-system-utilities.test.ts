@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
  * - The smallest label is `text-label` (10px). No 8px text remains.
  * - The 10px label recipe lives only in `chatroomLabelClassName`.
  * - Every radius utility is `rounded-none`.
+ * - Every `animate-spin` utility stops under `prefers-reduced-motion`.
  *
  * The design-system audit leaves four paths out of scope: the landing page and the
  * `/test`, `/dev` and `/developer` harnesses.
@@ -46,6 +47,15 @@ const NEUTRAL_COLOR_UTILITY =
 /** Every radius utility except `rounded-none`, including bracket and parenthesis values. */
 const NON_NONE_RADIUS_UTILITY =
   /(?<![\w-])rounded(?!-none)(?:-[a-z0-9]+(?:-[a-z0-9]+)?|-[a-z0-9]*(?:\[[^\]]+\]|\([^)]+\)))?(?![\w-])/g;
+
+/** An infinite spin utility needs its reduced-motion stop on the same class string. */
+const SPIN_UTILITY = /(?<![\w-])animate-spin(?![\w-])/;
+const REDUCED_MOTION_ANIMATE_NONE = /motion-reduce:animate-none/;
+
+function spinWithoutReducedMotion(line: string): string[] {
+  if (!SPIN_UTILITY.test(line) || REDUCED_MOTION_ANIMATE_NONE.test(line)) return [];
+  return ['animate-spin'];
+}
 
 function toSrcPath(filePath: string): string {
   return path.relative(SRC_ROOT, filePath).split(path.sep).join('/');
@@ -185,5 +195,16 @@ describe('design system utilities in the production source', () => {
     expect(
       findViolations(SCANNED_SOURCES, (line) => matchesIn(line, NON_NONE_RADIUS_UTILITY))
     ).toEqual([]);
+  });
+
+  it('detects an animate-spin utility without reduced-motion handling', () => {
+    expect(spinWithoutReducedMotion('className="animate-spin"')).toEqual(['animate-spin']);
+    expect(spinWithoutReducedMotion('className="animate-spin motion-reduce:animate-none"')).toEqual(
+      []
+    );
+  });
+
+  it('stops every animate-spin under prefers-reduced-motion', () => {
+    expect(findViolations(SCANNED_SOURCES, spinWithoutReducedMotion)).toEqual([]);
   });
 });

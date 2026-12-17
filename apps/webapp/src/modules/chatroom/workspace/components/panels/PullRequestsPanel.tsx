@@ -164,7 +164,7 @@ const PRListColumn = memo(function PRListColumn({
       <div className="flex-1 overflow-y-auto">
         {isLoading ? (
           <div className="flex items-center justify-center h-20 gap-1.5 text-xs text-chatroom-text-muted">
-            <Loader2 size={12} className="animate-spin" />
+            <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
             Loading PRs…
           </div>
         ) : prs.length === 0 ? (
@@ -322,7 +322,7 @@ export const PullRequestsPanel = memo(function PullRequestsPanel({
             <div className="flex-1 flex items-center justify-center text-xs text-chatroom-text-muted">
               {isLoading ? (
                 <span className="flex items-center gap-1.5">
-                  <Loader2 size={12} className="animate-spin" />
+                  <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
                   Loading…
                 </span>
               ) : (

@@ -139,7 +139,7 @@ export const FileSelectorModal = memo(function FileSelectorModal({
               </div>
             ) : isLoading || isSyncing ? (
               <div className="flex flex-col items-center justify-center py-10 gap-2">
-                <Loader2 className="h-5 w-5 animate-spin text-chatroom-text-muted" />
+                <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none text-chatroom-text-muted" />
                 <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>
                   {isSyncing ? 'SYNCING FILE TREE...' : 'LOADING FILE TREE...'}
                 </span>

@@ -251,7 +251,7 @@ function PurgeProgressBanner({ activePurge }: { activePurge: ActivePurge }) {
       role="status"
       className="flex items-start gap-2 border border-chatroom-status-info/40 bg-chatroom-status-info/10 px-2 py-1.5 text-[11px] text-chatroom-status-info"
     >
-      <Loader2 size={12} className="mt-0.5 shrink-0 animate-spin" />
+      <Loader2 size={12} className="mt-0.5 shrink-0 animate-spin motion-reduce:animate-none" />
       <span>Purge in progress. {activePurge.deletedSoFar} files deleted so far…</span>
     </div>
   );

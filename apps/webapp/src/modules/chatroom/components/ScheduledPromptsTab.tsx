@@ -143,7 +143,10 @@ export const ScheduledPromptsTab = memo(function ScheduledPromptsTab({
 
       {prompts === undefined && (
         <div className="flex justify-center py-8">
-          <Loader2 size={20} className="animate-spin text-chatroom-text-muted" />
+          <Loader2
+            size={20}
+            className="animate-spin motion-reduce:animate-none text-chatroom-text-muted"
+          />
         </div>
       )}
 
@@ -503,7 +506,7 @@ const ScheduledPromptForm = memo(function ScheduledPromptForm({
           >
             {saving ? (
               <>
-                <Loader2 size={12} className="animate-spin" />
+                <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
                 Saving...
               </>
             ) : initial ? (

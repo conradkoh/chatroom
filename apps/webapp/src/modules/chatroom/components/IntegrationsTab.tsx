@@ -508,7 +508,7 @@ const IntegrationCard = memo(function IntegrationCard({
               className="w-full gap-1.5 text-xs sm:w-auto"
             >
               {isSending ? (
-                <Loader2 size={12} className="animate-spin" />
+                <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
               ) : testSuccess ? (
                 <Check size={12} className="text-chatroom-status-success" />
               ) : (
@@ -571,7 +571,10 @@ const IntegrationCard = memo(function IntegrationCard({
               disabled={isDeleting}
               className="gap-1.5 font-bold uppercase tracking-wider"
             >
-              {isDeleting ? <Loader2 size={12} className="animate-spin" /> : null}Delete
+              {isDeleting ? (
+                <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
+              ) : null}
+              Delete
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -733,7 +736,7 @@ const TelegramSetupWizard = memo(function TelegramSetupWizard({
               >
                 {isValidating ? (
                   <>
-                    <Loader2 size={12} className="animate-spin" />
+                    <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
                     Validating...
                   </>
                 ) : (
@@ -908,7 +911,7 @@ const TelegramSetupWizard = memo(function TelegramSetupWizard({
               >
                 {isConnecting ? (
                   <>
-                    <Loader2 size={12} className="animate-spin" />
+                    <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
                     Connecting...
                   </>
                 ) : (

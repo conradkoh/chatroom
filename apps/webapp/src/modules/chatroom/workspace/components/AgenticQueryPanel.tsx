@@ -67,7 +67,7 @@ function AgenticStreamingBody({ runId }: { runId: Id<'chatroom_agenticQueryRuns'
   if (isLoading && !content && !reasoning) {
     return (
       <div className="flex items-center gap-2 text-xs text-chatroom-text-muted">
-        <Loader2 className="size-3 animate-spin" />
+        <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
         Agent is working…
       </div>
     );
@@ -423,7 +423,7 @@ export function AgenticQueryPanel({
         <div className="flex items-center gap-2">
           {isRunning ? (
             <span className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-chatroom-text-muted">
-              <Loader2 className="size-3 animate-spin" />
+              <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
               Running
             </span>
           ) : null}
@@ -496,7 +496,7 @@ export function AgenticQueryPanel({
             )}
           >
             {isSubmitting ? (
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
             ) : isFollowUpMode ? (
               <Send className="size-4" />
             ) : (

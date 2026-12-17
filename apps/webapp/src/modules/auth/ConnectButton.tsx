@@ -29,7 +29,7 @@ export const ConnectButton = ({
     >
       {isLoading ? (
         <>
-          <div className="mr-2 h-4 w-4 animate-spin rounded-none border-2 border-current border-t-transparent" />
+          <div className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none rounded-none border-2 border-current border-t-transparent" />
           Connecting...
         </>
       ) : (

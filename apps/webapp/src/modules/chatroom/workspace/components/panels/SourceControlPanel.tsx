@@ -143,7 +143,7 @@ const FileList = memo(function FileList({
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-20 gap-1.5 text-xs text-chatroom-text-muted">
-        <Loader2 size={12} className="animate-spin" />
+        <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
         Loading files…
       </div>
     );
@@ -247,7 +247,7 @@ const FileDiff = memo(function FileDiff({
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-full gap-1.5 text-xs text-chatroom-text-muted">
-        <Loader2 size={12} className="animate-spin" />
+        <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
         Loading diff…
       </div>
     );
@@ -474,7 +474,7 @@ export const SourceControlPanel = memo(function SourceControlPanel({
             <SectionHeader label="Changes" />
             {gitState.status === 'loading' ? (
               <div className="flex items-center gap-1.5 px-3 py-2 text-xs text-chatroom-text-muted">
-                <Loader2 size={12} className="animate-spin" />
+                <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
                 Loading…
               </div>
             ) : (

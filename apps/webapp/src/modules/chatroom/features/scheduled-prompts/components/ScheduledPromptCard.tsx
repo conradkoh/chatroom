@@ -102,7 +102,11 @@ export function ActionsMenuContent({
             onClick={onDelete}
             disabled={isDeleting}
           >
-            {isDeleting ? <Loader2 size={12} className="animate-spin" /> : 'Confirm Delete'}
+            {isDeleting ? (
+              <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              'Confirm Delete'
+            )}
           </Button>
           <Button
             variant="ghost"
