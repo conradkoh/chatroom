@@ -12,6 +12,7 @@ import { taskRequestsNativeColdSession } from '@workspace/backend/src/domain/han
 import type { NativeInjectorDeps } from './native-task-injector.js';
 import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
 import type { AssignedTaskWithContent } from '../../../domain/entities/assigned-task.js';
+import type { AgentProcessSlotView } from '../../agent-process-contracts.js';
 
 // fallow-ignore-next-line complexity
 function sleep(ms: number): Promise<void> {
@@ -48,9 +49,7 @@ function isSameRunningProcess(
  * request is then already satisfied without a stop and start. An unobserved
  * freshness keeps the replacement.
  */
-function freshHarnessSessionId(
-  slot: NonNullable<ReturnType<NativeInjectorDeps['agentMgr']['getSlot']>>
-): string | null {
+function freshHarnessSessionId(slot: AgentProcessSlotView): string | null {
   if (slot.hasServedTurn !== false || !slot.harnessSessionId) return null;
   return slot.harnessSessionId;
 }
