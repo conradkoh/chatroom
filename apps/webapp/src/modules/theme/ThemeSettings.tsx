@@ -17,7 +17,7 @@ function ThemeSettingsSkeleton() {
     >
       {Array.from({ length: 3 }, (_, index) => (
         <div key={index} className="flex items-center space-x-2 rounded-none border p-4">
-          <Skeleton className="size-4 rounded-none" />
+          <Skeleton className="size-4" />
           <div className="flex flex-1 flex-col gap-2">
             <Skeleton className="h-5 w-24" />
             <Skeleton className="h-4 w-40" />

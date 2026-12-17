@@ -11,14 +11,14 @@ export default function Loading() {
         <div className="bg-chatroom-bg-surface border-2 border-chatroom-border rounded-none overflow-hidden">
           <div className="divide-y divide-chatroom-border">
             <div className="flex items-center gap-4 h-16 px-6">
-              <Skeleton className="h-8 w-8 rounded-none" />
+              <Skeleton className="h-8 w-8" />
               <div className="space-y-1">
                 <Skeleton className="h-4 w-32" />
                 <Skeleton className="h-3 w-48" />
               </div>
             </div>
             <div className="flex items-center gap-4 h-16 px-6">
-              <Skeleton className="h-8 w-8 rounded-none" />
+              <Skeleton className="h-8 w-8" />
               <div className="space-y-1">
                 <Skeleton className="h-4 w-32" />
                 <Skeleton className="h-3 w-48" />
