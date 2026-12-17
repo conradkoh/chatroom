@@ -106,7 +106,7 @@ function _renderInviteOnlyHint() {
 function _renderInviteSignupOption() {
   return (
     <Link href="/signup/invite" className="block no-underline">
-      <div className="flex items-center justify-between h-16 px-6 hover:bg-chatroom-bg-hover transition-colors cursor-pointer group">
+      <div className="flex items-center justify-between h-16 px-6 hover:bg-chatroom-bg-tertiary/50 transition-colors cursor-pointer group">
         <div className="flex items-center gap-4">
           <div className="flex items-center justify-center w-8 h-8">
             <Ticket className="h-5 w-5 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
@@ -270,7 +270,7 @@ function _renderSignupOptionsLoading() {
 function _renderCodeLoginOption() {
   return (
     <Link href="/login/code" className="block no-underline">
-      <div className="flex items-center justify-between h-16 px-6 hover:bg-chatroom-bg-hover transition-colors cursor-pointer group">
+      <div className="flex items-center justify-between h-16 px-6 hover:bg-chatroom-bg-tertiary/50 transition-colors cursor-pointer group">
         <div className="flex items-center gap-4">
           <div className="flex items-center justify-center w-8 h-8">
             <KeyRound className="h-5 w-5 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
@@ -295,7 +295,7 @@ function _renderRecoverySection() {
   return (
     <div className="border-t border-chatroom-border">
       <Link href="/recover" className="block">
-        <div className="flex items-center justify-between h-14 px-6 hover:bg-chatroom-bg-hover transition-colors cursor-pointer group">
+        <div className="flex items-center justify-between h-14 px-6 hover:bg-chatroom-bg-tertiary/30 transition-colors cursor-pointer group">
           <div className="flex items-center gap-4">
             <div className="flex items-center justify-center w-8 h-8">
               <KeySquare className="h-4 w-4 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
