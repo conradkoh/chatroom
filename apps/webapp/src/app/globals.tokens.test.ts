@@ -162,4 +162,14 @@ describe('markdown export light theme tokens', () => {
       expect(value, `${name} in the markdown export`).toBe(requiredToken(lightTokens, name));
     }
   });
+
+  it('includes --chatroom-status-slow in the export token map', async () => {
+    const lightTokens = readThemeTokens(LIGHT_THEME);
+    const { root } = await buildMarkdownExportDom({ markdown: 'Body' }, '');
+    const exported = readDeclaredCustomProperties(root.getAttribute('style') ?? '');
+
+    expect(exported.get('--chatroom-status-slow')).toBe(
+      requiredToken(lightTokens, '--chatroom-status-slow')
+    );
+  });
 });
