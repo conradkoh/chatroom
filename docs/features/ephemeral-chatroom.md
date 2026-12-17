@@ -430,7 +430,9 @@ repeat delete call returns the current state; on a failed delete it is the
 explicit user retry that requeues it. The retry keeps the recorded host and host
 queue, so only the same host claims the current cleanup step again. A lost lease
 requeues the delete; at three lost claims it fails with `host-lost`. A requested
-delete that no host claims within five minutes fails with `host-offline`.
+delete that no host claims within fifteen minutes fails with `host-offline`.
+The recorded host's acknowledgement still finishes the cleanup after the row
+reads `failed`. Another host cannot acknowledge.
 
 A confirmed delete moves focus after the confirm dialog closes: the sidebar moves
 it to the parent row, and the sheet moves it to `Close`. The row hands that
@@ -464,7 +466,7 @@ keeps the chatroom row with its messages and its read state.
 
 Archive takes effect even when the host is offline. While the cleanup waits, the
 child view reports `cleanupState: 'pending'`. A cleanup that no host claims
-within five minutes fails with `host-offline`; three lost claims fail it with
+within fifteen minutes fails with `host-offline`; three lost claims fail it with
 `host-lost`. A failed cleanup keeps the room archived and reports
 `cleanupState: 'failed'` with the reason. The owner then retries it with
 `chatrooms.retryEphemeralArchiveCleanup({ chatroomId })`, which requeues the
