@@ -18,6 +18,7 @@ import { CommandDialogContent, CommandDialogRoot } from '../shared/CommandDialog
 
 import { Command, CommandEmpty, CommandInput, CommandList } from '@/components/ui/command';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 import { useCommandDialogActions } from '@/modules/chatroom/context/CommandDialogContext';
 import {
   getFileSelectorOpen,
@@ -139,7 +140,7 @@ export const FileSelectorModal = memo(function FileSelectorModal({
             ) : isLoading || isSyncing ? (
               <div className="flex flex-col items-center justify-center py-10 gap-2">
                 <Loader2 className="h-5 w-5 animate-spin text-chatroom-text-muted" />
-                <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+                <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>
                   {isSyncing ? 'SYNCING FILE TREE...' : 'LOADING FILE TREE...'}
                 </span>
               </div>

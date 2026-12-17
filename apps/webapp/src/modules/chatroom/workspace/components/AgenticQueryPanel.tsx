@@ -20,6 +20,7 @@ import { FileReferenceAutocomplete } from '@/modules/chatroom/components/FileRef
 import type { FileEntry } from '@/modules/chatroom/components/FileSelector/useFileSelector';
 import { measureTextareaContentHeightPx } from '@/modules/chatroom/components/messageInputAutosize';
 import {
+  chatroomLabelClassName,
   chatroomIndustrialButtonPrimaryClassName,
   chatroomIndustrialButtonSecondaryClassName,
 } from '@/modules/chatroom/components/shared/industrialDialogStyles';
@@ -102,24 +103,18 @@ function AgenticTurnBlock({
       className="space-y-2"
       data-testid={isLatest ? 'agentic-query-latest-turn' : 'agentic-query-history-turn'}
     >
-      <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
-        You
-      </div>
+      <div className={`${chatroomLabelClassName} text-chatroom-text-muted`}>You</div>
       <p className="text-[13px] text-chatroom-text-primary whitespace-pre-wrap font-mono">
         {turn.userMessage}
       </p>
       {turn.assistantResponse ? (
         <>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted pt-2">
-            Agent
-          </div>
+          <div className={`${chatroomLabelClassName} text-chatroom-text-muted pt-2`}>Agent</div>
           <TimelineMarkdownBody content={turn.assistantResponse} />
         </>
       ) : showStreaming ? (
         <>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted pt-2">
-            Agent
-          </div>
+          <div className={`${chatroomLabelClassName} text-chatroom-text-muted pt-2`}>Agent</div>
           <AgenticStreamingBody runId={activeRunId} />
         </>
       ) : null}

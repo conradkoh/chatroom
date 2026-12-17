@@ -9,6 +9,8 @@
 
 import { memo, useState, useEffect, useRef, useCallback } from 'react';
 
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 export type PRAction = 'merge_squash' | 'merge_no_squash' | 'close';
 
 interface PRActionButtonsProps {
@@ -126,7 +128,7 @@ export const PRActionButtons = memo(function PRActionButtons({
         type="button"
         onClick={() => triggerAction('merge_squash')}
         disabled={loading}
-        className="text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 bg-chatroom-accent text-chatroom-bg-primary border border-chatroom-accent transition-all duration-100 hover:opacity-80 disabled:opacity-50 disabled:cursor-not-allowed"
+        className={`${chatroomLabelClassName} px-3 py-1.5 bg-chatroom-accent text-chatroom-bg-primary border border-chatroom-accent transition-all duration-100 hover:opacity-80 disabled:opacity-50 disabled:cursor-not-allowed`}
       >
         {labelFor('merge_squash', 'Merge (Squash)')}
       </button>
@@ -134,7 +136,7 @@ export const PRActionButtons = memo(function PRActionButtons({
         type="button"
         onClick={() => triggerAction('merge_no_squash')}
         disabled={loading}
-        className="text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 bg-chatroom-bg-primary text-chatroom-text-secondary border border-chatroom-border transition-all duration-100 hover:border-chatroom-accent hover:text-chatroom-accent disabled:opacity-50 disabled:cursor-not-allowed"
+        className={`${chatroomLabelClassName} px-3 py-1.5 bg-chatroom-bg-primary text-chatroom-text-secondary border border-chatroom-border transition-all duration-100 hover:border-chatroom-accent hover:text-chatroom-accent disabled:opacity-50 disabled:cursor-not-allowed`}
       >
         {labelFor('merge_no_squash', 'Merge')}
       </button>
@@ -142,7 +144,7 @@ export const PRActionButtons = memo(function PRActionButtons({
         type="button"
         onClick={handleClose}
         disabled={loading}
-        className={`text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 border transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed ${
+        className={`${chatroomLabelClassName} px-3 py-1.5 border transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed ${
           confirmingClose
             ? 'bg-red-500 dark:bg-red-600 text-white border-red-500 dark:border-red-600 hover:bg-red-600 dark:hover:bg-red-700'
             : 'bg-chatroom-bg-primary text-red-500 dark:text-red-400 border-red-300 dark:border-red-800 hover:bg-red-50 dark:hover:bg-red-950/20'

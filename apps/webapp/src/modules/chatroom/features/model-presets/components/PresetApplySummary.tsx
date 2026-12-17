@@ -9,6 +9,7 @@ import {
 } from '../lib/presetCopy';
 
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface PresetApplySummaryProps {
   summary: PresetApplySummaryModel;
@@ -18,7 +19,7 @@ export interface PresetApplySummaryProps {
 function SummaryHeader({ name, onDismiss }: { name: string; onDismiss: () => void }) {
   return (
     <div className="flex items-start justify-between gap-2 border-b border-chatroom-border bg-chatroom-bg-tertiary px-2 py-1.5">
-      <p className="min-w-0 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary">
+      <p className={`min-w-0 ${chatroomLabelClassName} text-chatroom-text-primary`}>
         Applied “{name}”
       </p>
       <button

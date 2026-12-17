@@ -5,9 +5,9 @@ import { Eye, EyeOff, Search } from 'lucide-react';
 import { countsLabel, hiddenToggleLabel } from './remoteFolderBrowserCopy';
 
 import type { RemoteFolderBrowserState } from '@/hooks/useRemoteFolderBrowser';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
-const HIDDEN_TOGGLE_CLASS_NAME =
-  'inline-flex h-10 shrink-0 items-center gap-2 border border-chatroom-border px-2 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary hover:bg-chatroom-bg-hover disabled:opacity-50 sm:h-8';
+const HIDDEN_TOGGLE_CLASS_NAME = `inline-flex h-10 shrink-0 items-center gap-2 border border-chatroom-border px-2 ${chatroomLabelClassName} text-chatroom-text-primary hover:bg-chatroom-bg-hover disabled:opacity-50 sm:h-8`;
 
 /** Shows or hides dot-entries. Its pressed state is the only visual cue, so it stays a toggle. */
 // fallow-ignore-next-line complexity

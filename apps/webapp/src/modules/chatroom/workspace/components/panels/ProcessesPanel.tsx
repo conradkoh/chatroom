@@ -45,6 +45,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
 import { useFeedback } from '@/hooks/useFeedback';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 import { isValidTwoPaneLayout } from '@/modules/chatroom/hooks/twoPaneLayout';
 import { usePersistedState } from '@/modules/chatroom/hooks/usePersistedState';
 
@@ -231,7 +232,9 @@ export function ProcessesPanel({
         {searchQuery ? (
           /* Search results: flat list of matching commands */
           <div>
-            <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted/70 border-b border-chatroom-border/30">
+            <div
+              className={`px-3 py-1.5 ${chatroomLabelClassName} text-chatroom-text-muted/70 border-b border-chatroom-border/30`}
+            >
               Search Results ({workspaceGroups.reduce((sum, ws) => sum + ws.allCommands.length, 0)})
             </div>
             {workspaceGroups.flatMap((ws, wsIdx) => {
@@ -401,7 +404,7 @@ export function ProcessesPanel({
             <Button
               variant="destructive"
               size="sm"
-              className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider"
+              className={`px-2 py-1 ${chatroomLabelClassName}`}
               disabled={pendingOrRunningCount === 0}
               onClick={() => setClearStuckOpen(true)}
             >

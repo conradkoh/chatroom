@@ -13,6 +13,7 @@ import {
 } from '../picker';
 
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface TeamSelectorDropdownProps {
   teamName: string;
@@ -59,7 +60,7 @@ export const TeamSelectorDropdown = memo(function TeamSelectorDropdown({
           type="button"
           disabled={disabled}
           aria-busy={disabled}
-          className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary px-2 py-1.5 h-auto hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent flex items-center justify-between disabled:opacity-50 disabled:cursor-not-allowed"
+          className={`w-full bg-chatroom-bg-tertiary border border-chatroom-border ${chatroomLabelClassName} text-chatroom-text-primary px-2 py-1.5 h-auto hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent flex items-center justify-between disabled:opacity-50 disabled:cursor-not-allowed`}
           title="Switch team"
         >
           <span className="truncate">{teamName}</span>
@@ -93,7 +94,7 @@ export const TeamSelectorDropdown = memo(function TeamSelectorDropdown({
                 )}
               >
                 <div className="min-w-0">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary">
+                  <div className={`${chatroomLabelClassName} text-chatroom-text-primary`}>
                     {teamData.name}
                   </div>
                   <div className="text-[10px] text-chatroom-text-secondary mt-0.5">

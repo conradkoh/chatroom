@@ -15,6 +15,7 @@ import {
 
 import { useCopiedIndicator } from '@/hooks/useCopiedIndicator';
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface FileCopyActionsMenuProps extends FilePreviewMenuArgs {
   className?: string;
@@ -25,8 +26,7 @@ interface CopyHostCallbacks {
   onCopyError?: (message: string) => void;
 }
 
-const copyContentButtonClassName =
-  'items-center gap-1.5 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors shrink-0 rounded-sm disabled:opacity-50 disabled:pointer-events-none';
+const copyContentButtonClassName = `items-center gap-1.5 px-2 py-1 ${chatroomLabelClassName} text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors shrink-0 rounded-sm disabled:opacity-50 disabled:pointer-events-none`;
 
 export const CopyFileNameButton = memo(function CopyFileNameButton({
   relativePath,

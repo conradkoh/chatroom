@@ -20,6 +20,8 @@ import {
   PICKER_TRIGGER_CHEVRON_SIZE,
 } from '../picker/pickerTriggerStyles';
 
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 export interface ModelSelectProps {
   groups: ModelGroup[];
   value: string;
@@ -99,7 +101,7 @@ export function ModelSelect({
       <button
         type="button"
         disabled={isDisabled}
-        className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary px-2 py-1.5 h-auto cursor-pointer hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between"
+        className={`w-full bg-chatroom-bg-tertiary border border-chatroom-border ${chatroomLabelClassName} text-chatroom-text-primary px-2 py-1.5 h-auto cursor-pointer hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between`}
         title={triggerTitle}
         aria-label={triggerTitle}
       >

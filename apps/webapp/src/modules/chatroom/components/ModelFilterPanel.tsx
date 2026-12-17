@@ -17,6 +17,7 @@ import { groupFlatModels } from './model-selection/modelGroups';
 import { isModelEffectivelyHidden } from './model-selection/modelVisibility';
 
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface ModelFilterPanelProps {
   open: boolean;
@@ -176,7 +177,7 @@ export function ModelFilterPanel({
           type="button"
           disabled={disabled || !hasAnyFilter}
           onClick={clearAllFilters}
-          className="w-full shrink-0 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted hover:text-chatroom-status-error px-3 py-2 border-t border-chatroom-border text-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          className={`w-full shrink-0 ${chatroomLabelClassName} text-chatroom-text-muted hover:text-chatroom-status-error px-3 py-2 border-t border-chatroom-border text-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed`}
         >
           Reset All
         </button>

@@ -20,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface NotificationSoundSettingsDialogProps {
   open: boolean;
@@ -95,7 +96,7 @@ export function NotificationSoundSettingsDialog({
             aria-live="polite"
           >
             <Loader2 className="h-5 w-5 animate-spin text-chatroom-text-muted" />
-            <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+            <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>
               Loading settings...
             </span>
           </div>

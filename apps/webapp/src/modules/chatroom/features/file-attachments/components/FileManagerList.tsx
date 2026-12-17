@@ -30,6 +30,7 @@ import { InlineFeedback, type Feedback } from '@/components/inline-feedback';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fileOpenAction, performFileOpen, type FileOpenAction } from '@/lib/fileOpenAction';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 const PAGE_SIZE = 25;
 const ARMED_DELETE = { variant: 'destructive', size: 'xs' } as const;
@@ -468,9 +469,7 @@ function FileManagerListContent({ chatroomId }: { chatroomId?: Id<'chatroom_room
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
-          Files
-        </span>
+        <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>Files</span>
         <SortToggle sort={sort} onChange={setSort} />
       </div>
       <InlineFeedback

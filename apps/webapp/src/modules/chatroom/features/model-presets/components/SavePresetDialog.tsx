@@ -21,7 +21,10 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { chatroomIndustrialButtonPrimaryClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+import {
+  chatroomLabelClassName,
+  chatroomIndustrialButtonPrimaryClassName,
+} from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface SavePresetDialogProps {
   open: boolean;
@@ -124,7 +127,7 @@ export function SavePresetDialog(props: SavePresetDialogProps) {
         <div className="space-y-1">
           <label
             htmlFor="preset-name-input"
-            className="block text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary"
+            className={`block ${chatroomLabelClassName} text-chatroom-text-secondary`}
           >
             Name
           </label>

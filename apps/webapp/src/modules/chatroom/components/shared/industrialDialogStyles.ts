@@ -43,6 +43,9 @@ export const chatroomIndustrialFloatingModalContentClassName = [
   chatroomIndustrialSurfaceClassName,
 ] as const;
 
+/** One 10px uppercase label recipe — `--text-label` in globals.css. */
+export const chatroomLabelClassName = 'text-label font-bold uppercase tracking-wider';
+
 export const chatroomIndustrialDialogTitleClassName =
   'text-lg font-bold uppercase tracking-wider text-chatroom-text-primary';
 

@@ -56,7 +56,7 @@ export function SketchToolRail({
             )}
           >
             <Icon className="size-4" aria-hidden />
-            <kbd aria-hidden className="absolute bottom-0.5 right-1 text-[8px] font-mono">
+            <kbd aria-hidden className="absolute bottom-0.5 right-1 text-label font-mono">
               {tool.shortcut}
             </kbd>
           </button>

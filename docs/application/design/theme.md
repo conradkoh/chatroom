@@ -107,14 +107,17 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 Headers (Section):     text-sm (14px) - font-bold uppercase tracking-wider
 Headers (Main):        text-2xl (24px) - font-bold uppercase tracking-tight
 Body Text:            text-xs (12px) - font-medium/font-bold
-Labels:               text-[10px] (10px) - font-bold uppercase tracking-wider
+Labels:               text-label (10px) - font-bold uppercase tracking-wider (`chatroomLabelClassName`)
 Micro Text:           text-[9px] (9px) - font-mono font-bold
 Metrics (Large):      text-lg (18px) - font-bold tracking-tight tabular-nums
 ```
 
+The scale stays fixed at every width: no breakpoint overrides `--text-*`, so `text-xs` is 12px at 375px and on desktop.
+
 ### Typography Rules
 
 - All section headers: UPPERCASE with wide tracking (tracking-wider)
+- All 10px labels use one recipe: `chatroomLabelClassName` in `industrialDialogStyles.ts` (`text-label font-bold uppercase tracking-wider`)
 - All labels: UPPERCASE with bold weight
 - Numeric data: Always use `tabular-nums` for alignment
 - Process/item names: UPPERCASE with wide tracking for industrial feel
@@ -426,7 +429,7 @@ Rules: `rounded-none`, `border-2` on modals, `bg-chatroom-bg-primary` / `text-ch
 
 /* Labels */
 .label {
-  @apply text-[10px] font-bold uppercase tracking-wider text-muted;
+  @apply text-label font-bold uppercase tracking-wider text-muted;
 }
 
 /* Metrics */

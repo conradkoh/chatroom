@@ -4,6 +4,7 @@ import { ChevronRight, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface ThinkingBlockProps {
   content: string;
@@ -29,7 +30,7 @@ export function ThinkingBlock({ content, className }: ThinkingBlockProps) {
         ) : (
           <ChevronRight className="shrink-0 h-3.5 w-3.5" />
         )}
-        <span className="text-[10px] font-bold uppercase tracking-wider">Thinking</span>
+        <span className={`${chatroomLabelClassName}`}>Thinking</span>
       </button>
 
       {expanded && (

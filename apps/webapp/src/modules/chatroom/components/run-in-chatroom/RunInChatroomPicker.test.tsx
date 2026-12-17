@@ -208,7 +208,7 @@ describe('RunInChatroomPicker target markup', () => {
               class="flex shrink-0 items-center justify-between px-4 pt-3 pb-2"
             >
               <h4
-                class="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted"
+                class="text-label font-bold uppercase tracking-wider text-chatroom-text-muted"
                 id="run-existing-heading"
               >
                 Existing ephemeral chatrooms

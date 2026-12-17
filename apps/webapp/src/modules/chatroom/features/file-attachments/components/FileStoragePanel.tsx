@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export type FileStorageScope =
   { kind: 'user' } | { kind: 'chatroom'; chatroomId: Id<'chatroom_rooms'> };
@@ -222,9 +223,7 @@ function PurgeControls({
   const disabled = fileCount === 0 || purgeActive;
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
-        Free up space
-      </span>
+      <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>Free up space</span>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px] text-chatroom-text-muted">Files larger than</span>
         <Select<number> value={minSize} onValueChange={(value) => onMinSizeChange(value ?? 0)}>

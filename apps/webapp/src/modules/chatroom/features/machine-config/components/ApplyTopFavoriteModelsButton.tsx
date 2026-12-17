@@ -17,6 +17,7 @@ import {
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export type ApplyTopFavoriteModelsButtonProps =
   | {
@@ -182,7 +183,7 @@ export function ApplyTopFavoriteModelsButton(props: ApplyTopFavoriteModelsButton
           disabled={disabled}
           aria-busy={isApplying}
           data-testid="apply-top-favorite-models"
-          className="gap-1.5 text-[10px] font-bold uppercase tracking-wider"
+          className={`gap-1.5 ${chatroomLabelClassName}`}
         >
           {isApplying ? <Loader2 size={12} className="animate-spin" /> : <Star size={12} />}
           {isApplying ? 'Applying…' : 'Apply top favourites'}

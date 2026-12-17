@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface PickerPanelHeaderProps {
   title: string;
@@ -16,9 +17,7 @@ export function PickerPanelHeader({ title, children, className }: PickerPanelHea
         className
       )}
     >
-      <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary">
-        {title}
-      </span>
+      <span className={`${chatroomLabelClassName} text-chatroom-text-primary`}>{title}</span>
       {children}
     </div>
   );

@@ -21,7 +21,7 @@ import { EPHEMERAL_CHILD_FALLBACK_NAME } from '../ephemeral/ephemeralCopy';
 import { ErrorBoundary } from '../ErrorBoundary';
 
 import { InlineFeedback } from '@/components/inline-feedback';
-
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 /** One child of the parent query, including the derived phase. */
 type PickerChild = FunctionReturnType<typeof api.chatrooms.listEphemeralChildren>[number];
 
@@ -209,7 +209,7 @@ export function RunInChatroomPicker({
           <div className="flex shrink-0 items-center justify-between px-4 pt-3 pb-2">
             <h4
               id="run-existing-heading"
-              className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted"
+              className={`${chatroomLabelClassName} text-chatroom-text-muted`}
             >
               {PICKER_COPY.existingHeading}
             </h4>

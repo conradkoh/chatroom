@@ -4,6 +4,7 @@ import { AlertCircle, AlertTriangle, Info, type LucideIcon } from 'lucide-react'
 
 import type { NoticeTone } from './remoteFolderBrowserCopy';
 
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 /**
  * Tone styles mirror the tones in `components/inline-feedback.tsx`, so a notice looks like the
  * rest of the app's feedback. That component has no action slot, so the notice cannot reuse it.
@@ -48,7 +49,7 @@ export function RemoteFolderBrowserNotice({
         <button
           type="button"
           onClick={action.onClick}
-          className="h-8 shrink-0 border border-current px-2 text-[10px] font-bold uppercase tracking-wider hover:bg-chatroom-bg-hover sm:h-7"
+          className={`h-8 shrink-0 border border-current px-2 ${chatroomLabelClassName} hover:bg-chatroom-bg-hover sm:h-7`}
         >
           {action.label}
         </button>

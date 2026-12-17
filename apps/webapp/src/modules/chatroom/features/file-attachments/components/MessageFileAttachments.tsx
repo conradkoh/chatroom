@@ -21,6 +21,7 @@ import { InlineFeedback } from '@/components/inline-feedback';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fileOpenAction, performFileOpen, type FileOpenAction } from '@/lib/fileOpenAction';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 type AvailableFile = Extract<AttachedFileView, { status: 'available' }>;
 
@@ -168,7 +169,7 @@ function ThumbnailImage({
       <button
         type="button"
         onClick={onRequestLoad}
-        className="flex h-32 w-full items-center justify-center gap-1.5 bg-chatroom-bg-secondary text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted hover:text-chatroom-text-primary"
+        className={`flex h-32 w-full items-center justify-center gap-1.5 bg-chatroom-bg-secondary ${chatroomLabelClassName} text-chatroom-text-muted hover:text-chatroom-text-primary`}
       >
         <FileImage size={14} />
         Load preview · {formatFileSize(file.sizeBytes)}
@@ -385,7 +386,9 @@ export function MessageFileAttachments({
       aria-label="Attached files"
       className="flex flex-col gap-1.5"
     >
-      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+      <div
+        className={`flex items-center gap-1.5 ${chatroomLabelClassName} text-chatroom-text-muted`}
+      >
         <Paperclip size={10} aria-hidden="true" />
         {`${files.length} ${files.length === 1 ? 'file' : 'files'} · ${formatFileSize(availableSize)}`}
       </div>

@@ -7,12 +7,24 @@ import {
   chatroomIndustrialButtonSecondaryClassName,
   chatroomIndustrialModalContentClassName,
   chatroomIndustrialOverlayClassName,
+  chatroomLabelClassName,
 } from './industrialDialogStyles';
 
 describe('industrialDialogStyles overlay z-index', () => {
   it('uses z-50 for all dialogs', () => {
     expect(chatroomIndustrialOverlayClassName).toContain('z-50');
     expect(chatroomIndustrialModalContentClassName.join(' ')).toContain('z-50');
+  });
+});
+
+describe('industrialDialogStyles label recipe', () => {
+  it('uses one 10px uppercase label recipe for chatroom labels', () => {
+    expect(chatroomLabelClassName.split(/\s+/)).toEqual([
+      'text-label',
+      'font-bold',
+      'uppercase',
+      'tracking-wider',
+    ]);
   });
 });
 

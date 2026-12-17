@@ -52,6 +52,7 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 type IntegrationListItem = FunctionReturnType<typeof api.integrations.list>[number];
 
@@ -324,7 +325,7 @@ const IntegrationCard = memo(function IntegrationCard({
               </span>
               <span
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider',
+                  `inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 ${chatroomLabelClassName}`,
                   integration.enabled
                     ? 'bg-chatroom-status-success/10 text-chatroom-status-success'
                     : 'bg-chatroom-bg-tertiary text-chatroom-text-muted'

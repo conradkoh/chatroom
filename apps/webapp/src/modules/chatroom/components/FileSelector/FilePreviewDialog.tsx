@@ -63,6 +63,7 @@ import {
 } from '@/components/ui/fixed-modal';
 import { useCopiedIndicator } from '@/hooks/useCopiedIndicator';
 import { useCopyOwnedFeedback, type CopySucceededInfo } from '@/hooks/useCopyOwnedFeedback';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface FilePreviewDialogProps {
   filePath: string | null;
@@ -332,7 +333,7 @@ const FileTreeSidebar = memo(function FileTreeSidebar({
       <div className="overflow-y-auto flex-1 py-1">
         {filteredTree.length === 0 && filter.trim() ? (
           <div className="px-3 py-4 text-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+            <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>
               NO MATCHING FILES
             </span>
           </div>
@@ -645,14 +646,14 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
                 className="h-4 w-4 shrink-0 text-chatroom-text-muted"
               />
             )}
-            <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted font-mono truncate min-w-0">
+            <span
+              className={`${chatroomLabelClassName} text-chatroom-text-muted font-mono truncate min-w-0`}
+            >
               {effectiveFilePath}
             </span>
             {effectiveFilePath && <FileCopyActionsMenu {...previewMenuArgs} />}
             {contentResult?.truncated && (
-              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 shrink-0">
-                TRUNCATED
-              </span>
+              <span className={`${chatroomLabelClassName} text-amber-400 shrink-0`}>TRUNCATED</span>
             )}
             {hasToggle && (
               <button

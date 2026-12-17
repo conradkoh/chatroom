@@ -133,6 +133,23 @@ describe('chatroom token contrast in globals.css', () => {
   );
 });
 
+describe('type scale tokens in globals.css', () => {
+  it('defines --text-label as 10px in @theme inline', () => {
+    const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
+    const themeInline = /@theme inline\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(themeInline).toContain('--text-label: 10px;');
+  });
+
+  it('keeps --text-xs at 12px because no 640px media query overrides the type scale', () => {
+    const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
+    const mobileBlocks = [...css.matchAll(/@media\s*\(max-width:\s*640px\)\s*\{([\s\S]*?)\n\}/g)]
+      .map((match) => match[1])
+      .join('\n');
+    expect(mobileBlocks).not.toContain('--text-');
+    expect(/--text-xs:\s*([^;]+);/.exec(css)?.[1]?.trim()).toBe('0.75rem');
+  });
+});
+
 describe('markdown export light theme tokens', () => {
   it('declares every exported --chatroom-* token with its globals.css light value', async () => {
     const lightTokens = readThemeTokens(LIGHT_THEME);
