@@ -174,7 +174,7 @@ export const AttendanceCopyDialog = ({
           {/* Preview */}
           <div className="space-y-2">
             <h4 className="text-sm font-medium">Preview</h4>
-            <div className="border rounded-md p-3 bg-muted text-sm font-mono whitespace-pre-wrap h-60 overflow-y-auto">
+            <div className="border rounded-none p-3 bg-chatroom-bg-tertiary text-sm font-mono whitespace-pre-wrap h-60 overflow-y-auto">
               {generateCopyText()}
             </div>
           </div>

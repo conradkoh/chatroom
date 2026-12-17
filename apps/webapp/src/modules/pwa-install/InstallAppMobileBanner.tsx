@@ -28,10 +28,10 @@ export function InstallAppMobileBanner() {
 
   return (
     <div className="md:hidden">
-      <Collapsible defaultOpen={false} className="border-b bg-background">
-        <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-foreground">
+      <Collapsible defaultOpen={false} className="border-b bg-chatroom-bg-primary">
+        <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-chatroom-text-primary">
           Install App
-          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform ui-open:rotate-180" />
+          <ChevronDown className="h-4 w-4 shrink-0 text-chatroom-text-muted transition-transform ui-open:rotate-180" />
         </CollapsibleTrigger>
         <CollapsibleContent className="px-4 pb-3">
           <InstallInstructionsPanel

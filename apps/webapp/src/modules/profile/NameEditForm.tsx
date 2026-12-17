@@ -276,7 +276,7 @@ export function NameEditForm() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {disconnectError && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-chatroom-status-error">
               {disconnectError}
             </p>
           )}
@@ -291,7 +291,7 @@ export function NameEditForm() {
                 void handleDisconnect();
               }}
               disabled={disconnectDialog.isDisconnecting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="bg-chatroom-status-error text-chatroom-bg-primary hover:bg-chatroom-status-error/90"
             >
               {disconnectDialog.isDisconnecting ? 'Disconnecting...' : 'Disconnect'}
             </AlertDialogAction>
@@ -329,7 +329,7 @@ function _renderDisplayView(
   ctx: _GoogleAccountContext
 ) {
   return (
-    <div className="p-4 bg-secondary/50 rounded-md">
+    <div className="p-4 bg-chatroom-bg-tertiary/50 rounded-none">
       <div className="flex items-center space-x-3">
         {_renderUserAvatar(user)}
         <div className="flex-1">
@@ -355,7 +355,7 @@ function _renderUserAvatar(user: { type: string; google?: { picture?: string }; 
         alt={`${user.name}'s profile`}
         width={48}
         height={48}
-        className="w-12 h-12 rounded-full"
+        className="w-12 h-12 rounded-none"
       />
     );
   }
@@ -384,7 +384,7 @@ function _renderUserTypeInfo(
     <div className="mt-3 space-y-4">
       {/* Show email if available */}
       {user.email && (
-        <div className="text-sm text-muted-foreground">
+        <div className="text-sm text-chatroom-text-muted">
           <span className="font-medium">Email:</span> {user.email}
         </div>
       )}
@@ -428,7 +428,7 @@ function _renderSessionInfo(authMethod: string | undefined) {
 
   if (!label) return null;
 
-  return <div className="text-xs text-muted-foreground/70">{label}</div>;
+  return <div className="text-xs text-chatroom-text-muted/70">{label}</div>;
 }
 
 /**
@@ -460,7 +460,7 @@ function _renderThirdPartyAccounts(
 
   return (
     <div className="border-t pt-4">
-      <h3 className="text-sm font-medium text-foreground mb-3">Connected Accounts</h3>
+      <h3 className="text-sm font-medium text-chatroom-text-primary mb-3">Connected Accounts</h3>
       <div className="space-y-3">
         {showGoogleRow && (
           <div className="flex items-center justify-between py-2">
@@ -471,8 +471,8 @@ function _renderThirdPartyAccounts(
             <div className="flex items-center gap-3">
               {googleProvider.isConnected ? (
                 <DropdownMenu>
-                  <DropdownMenuTrigger className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
-                    <div className="w-2 h-2 bg-chatroom-status-success rounded-full" />
+                  <DropdownMenuTrigger className="flex items-center gap-2 text-xs text-chatroom-text-muted hover:text-chatroom-text-primary transition-colors cursor-pointer">
+                    <div className="w-2 h-2 bg-chatroom-status-success rounded-none" />
                     <span>
                       Connected
                       {googleProvider.connectedEmail && (
@@ -484,7 +484,7 @@ function _renderThirdPartyAccounts(
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem
                       onClick={handleDisconnectClick}
-                      className="text-destructive focus:text-destructive cursor-pointer"
+                      className="text-chatroom-status-error focus:text-chatroom-status-error cursor-pointer"
                     >
                       <X className="h-3 w-3" />
                       Disconnect
@@ -504,7 +504,7 @@ function _renderThirdPartyAccounts(
           </div>
         )}
         {googleConnectError && (
-          <p role="alert" className="text-xs text-destructive">
+          <p role="alert" className="text-xs text-chatroom-status-error">
             {googleConnectError}
           </p>
         )}
@@ -519,7 +519,7 @@ function _renderThirdPartyAccounts(
 function _renderUserTypeSpecificInfo(user: { type: string }) {
   if (user.type === 'anonymous') {
     return (
-      <div className="text-sm text-muted-foreground bg-muted/30 rounded-md p-3">
+      <div className="text-sm text-chatroom-text-muted bg-chatroom-bg-tertiary/30 rounded-none p-3">
         <p>Personalize your account by updating your display name above.</p>
       </div>
     );
@@ -551,13 +551,13 @@ function _renderEditForm(
           value={name}
           onChange={handleNameChange}
           className={`mt-1 block w-full border ${
-            error ? 'border-destructive' : 'border-input'
-          } rounded-md`}
+            error ? 'border-chatroom-status-error' : 'border-chatroom-border'
+          } rounded-none`}
           placeholder="Enter your display name"
           disabled={isLoading}
         />
         {error && (
-          <p role="alert" className="mt-1 text-sm text-destructive">
+          <p role="alert" className="mt-1 text-sm text-chatroom-status-error">
             {error}
           </p>
         )}
@@ -581,7 +581,7 @@ function _renderEditForm(
  */
 function _renderFormHelperText() {
   return (
-    <p className="mt-1 text-sm text-muted-foreground">
+    <p className="mt-1 text-sm text-chatroom-text-muted">
       Your name must be between 3 and 30 characters.
     </p>
   );

@@ -179,7 +179,7 @@ const AttendanceContentInner = ({
               <Input
                 type="text"
                 placeholder="Search names..."
-                className="w-full border rounded-md"
+                className="w-full border rounded-none"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -261,7 +261,7 @@ const AttendanceContentInner = ({
                       return (
                         <div
                           key={name}
-                          className="p-2 border rounded-md relative hover:bg-accent/50"
+                          className="p-2 border rounded-none relative hover:bg-chatroom-bg-hover/50"
                         >
                           <button
                             className="cursor-pointer w-full text-left p-0 inline-block"
@@ -279,12 +279,14 @@ const AttendanceContentInner = ({
                               ) : status === 'not_attending' ? (
                                 <XCircle className="h-4 w-4 text-chatroom-status-error mr-2 flex-shrink-0" />
                               ) : (
-                                <div className="h-4 w-4 rounded-full border mr-2 flex-shrink-0" />
+                                <div className="h-4 w-4 rounded-none border mr-2 flex-shrink-0" />
                               )}
                               <span className="ml-2 text-sm">
                                 {name}
                                 {isYou && (
-                                  <span className="ml-1 text-xs text-muted-foreground">(you)</span>
+                                  <span className="ml-1 text-xs text-chatroom-text-muted">
+                                    (you)
+                                  </span>
                                 )}
                               </span>
                             </div>
@@ -292,7 +294,7 @@ const AttendanceContentInner = ({
                             {/* Always show reason or remarks */}
                             {(status === 'not_attending' && reason) ||
                             (status === 'attending' && remarks) ? (
-                              <div className="mt-1 text-sm text-muted-foreground">
+                              <div className="mt-1 text-sm text-chatroom-text-muted">
                                 {status === 'attending' && remarks && <p>Remarks: {remarks}</p>}
                                 {status === 'not_attending' && reason && <p>Reason: {reason}</p>}
                               </div>
@@ -304,7 +306,7 @@ const AttendanceContentInner = ({
                     {filteredRespondedNames.length > 7 && (
                       <Button
                         variant="ghost"
-                        className="w-full mt-3 text-muted-foreground hover:text-foreground h-9 rounded-md transition-colors flex items-center justify-center"
+                        className="w-full mt-3 text-chatroom-text-muted hover:text-chatroom-text-primary h-9 rounded-none transition-colors flex items-center justify-center"
                         onClick={() => setShowFullListModal(true)}
                       >
                         View {filteredRespondedNames.length - 7} more responses
@@ -334,7 +336,7 @@ const AttendanceContentInner = ({
                       return (
                         <div
                           key={name}
-                          className="p-2 border rounded-md relative hover:bg-accent/50"
+                          className="p-2 border rounded-none relative hover:bg-chatroom-bg-hover/50"
                         >
                           <button
                             className="cursor-pointer w-full text-left p-0 inline-block"
@@ -347,11 +349,13 @@ const AttendanceContentInner = ({
                             }}
                           >
                             <div className="flex items-center">
-                              <div className="h-4 w-4 rounded-full border mr-2 flex-shrink-0" />
+                              <div className="h-4 w-4 rounded-none border mr-2 flex-shrink-0" />
                               <span className="ml-2 text-sm">
                                 {name}
                                 {isYou && (
-                                  <span className="ml-1 text-xs text-muted-foreground">(you)</span>
+                                  <span className="ml-1 text-xs text-chatroom-text-muted">
+                                    (you)
+                                  </span>
                                 )}
                               </span>
                             </div>
@@ -362,7 +366,7 @@ const AttendanceContentInner = ({
                     {pendingNames.length > 7 && (
                       <Button
                         variant="ghost"
-                        className="w-full mt-3 text-muted-foreground hover:text-foreground h-9 rounded-md transition-colors flex items-center justify-center"
+                        className="w-full mt-3 text-chatroom-text-muted hover:text-chatroom-text-primary h-9 rounded-none transition-colors flex items-center justify-center"
                         onClick={() => setShowFullListModal(true)}
                       >
                         View {pendingNames.length} pending responses
@@ -377,7 +381,7 @@ const AttendanceContentInner = ({
             {/* Join button below component */}
             {(!isAuthenticated || !isCurrentUserRegistered) && (
               <div className="mt-6 text-center">
-                <p className="text-muted-foreground mb-2">Don't see your name?</p>
+                <p className="text-chatroom-text-muted mb-2">Don't see your name?</p>
                 <Button
                   onClick={handleJoin}
                   className="flex items-center justify-center mx-auto w-fit"
@@ -411,7 +415,7 @@ const AttendanceContentInner = ({
             <Input
               type="text"
               placeholder="Search names..."
-              className="w-full border rounded-md"
+              className="w-full border rounded-none"
               value={modalSearchQuery}
               onChange={(e) => setModalSearchQuery(e.target.value)}
             />
@@ -428,7 +432,10 @@ const AttendanceContentInner = ({
                     const isYou = isCurrentUser(name, attendanceMap, isAuthenticated, currentUser);
 
                     return (
-                      <div key={name} className="p-2 border rounded-md relative hover:bg-accent/50">
+                      <div
+                        key={name}
+                        className="p-2 border rounded-none relative hover:bg-chatroom-bg-hover/50"
+                      >
                         <button
                           className="cursor-pointer w-full text-left p-0 inline-block"
                           type="button"
@@ -455,12 +462,12 @@ const AttendanceContentInner = ({
                             ) : status === 'not_attending' ? (
                               <XCircle className="h-4 w-4 text-chatroom-status-error mr-2 flex-shrink-0" />
                             ) : (
-                              <div className="h-4 w-4 rounded-full border mr-2 flex-shrink-0" />
+                              <div className="h-4 w-4 rounded-none border mr-2 flex-shrink-0" />
                             )}
                             <span className="ml-2 text-sm">
                               {name}
                               {isYou && (
-                                <span className="ml-1 text-xs text-muted-foreground">(you)</span>
+                                <span className="ml-1 text-xs text-chatroom-text-muted">(you)</span>
                               )}
                             </span>
                           </div>
@@ -468,7 +475,7 @@ const AttendanceContentInner = ({
                           {/* Always show reason or remarks */}
                           {(status === 'not_attending' && reason) ||
                           (status === 'attending' && remarks) ? (
-                            <div className="mt-1 text-sm text-muted-foreground">
+                            <div className="mt-1 text-sm text-chatroom-text-muted">
                               {status === 'attending' && remarks && <p>Remarks: {remarks}</p>}
                               {status === 'not_attending' && reason && <p>Reason: {reason}</p>}
                             </div>

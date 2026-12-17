@@ -245,7 +245,7 @@ export function AttendanceDialog({
           <div className="space-y-2">
             {/* Name input for anonymous users or when no name is provided */}
             {(!isAuthenticated || !personName) && (
-              <div className="space-y-3 p-4 bg-muted/30 rounded-lg">
+              <div className="space-y-3 p-4 bg-chatroom-bg-tertiary/30 rounded-none">
                 <Label htmlFor="name-input" className="text-sm font-medium">
                   Your Name
                 </Label>
@@ -262,7 +262,7 @@ export function AttendanceDialog({
                   aria-describedby={nameError ? 'name-error' : undefined}
                 />
                 {nameError && (
-                  <p id="name-error" role="alert" className="text-xs text-destructive">
+                  <p id="name-error" role="alert" className="text-xs text-chatroom-status-error">
                     {nameError}
                   </p>
                 )}
@@ -270,7 +270,7 @@ export function AttendanceDialog({
             )}
 
             {isAuthenticated && (
-              <div className="space-y-3 p-4 bg-muted/30 rounded-lg">
+              <div className="space-y-3 p-4 bg-chatroom-bg-tertiary/30 rounded-none">
                 <Label htmlFor="respond-as" className="text-sm font-medium">
                   Who are you responding as?
                 </Label>
@@ -299,7 +299,7 @@ export function AttendanceDialog({
               </div>
             )}
 
-            <div className="space-y-4 p-4 bg-muted/30 rounded-lg">
+            <div className="space-y-4 p-4 bg-chatroom-bg-tertiary/30 rounded-none">
               <div>
                 <Label htmlFor="status" className="text-sm font-medium mb-2">
                   Attendance Status
@@ -356,7 +356,7 @@ export function AttendanceDialog({
                 <>
                   <Separator className="my-4" />
                   <div className="flex justify-center items-center gap-4">
-                    <div className="text-sm text-muted-foreground">OR</div>
+                    <div className="text-sm text-chatroom-text-muted">OR</div>
                     <div className="flex justify-center">
                       <Button
                         variant="destructive"
@@ -383,7 +383,7 @@ export function AttendanceDialog({
         </div>
 
         {actionError && (
-          <p role="alert" className="mb-2 text-sm text-destructive">
+          <p role="alert" className="mb-2 text-sm text-chatroom-status-error">
             {actionError}
           </p>
         )}

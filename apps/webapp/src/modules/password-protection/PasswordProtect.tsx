@@ -66,12 +66,16 @@ export function PasswordProtect({
       <div className="flex flex-col items-center justify-center min-h-[400px] p-4">
         <div className="flex flex-col items-center space-y-4">
           <div className="relative">
-            <div className="animate-spin rounded-full h-12 w-12 border-4 border-muted border-t-primary" />
-            <LockIcon className="absolute inset-0 m-auto h-5 w-5 text-muted-foreground" />
+            <div className="animate-spin rounded-none h-12 w-12 border-4 border-chatroom-border border-t-chatroom-accent" />
+            <LockIcon className="absolute inset-0 m-auto h-5 w-5 text-chatroom-text-muted" />
           </div>
           <div className="text-center space-y-1">
-            <p className="text-sm font-medium text-foreground">Checking authentication...</p>
-            <p className="text-xs text-muted-foreground">Please wait while we verify your access</p>
+            <p className="text-sm font-medium text-chatroom-text-primary">
+              Checking authentication...
+            </p>
+            <p className="text-xs text-chatroom-text-muted">
+              Please wait while we verify your access
+            </p>
           </div>
         </div>
       </div>
@@ -88,7 +92,7 @@ export function PasswordProtect({
               <DropdownMenuTrigger
                 className={cn(
                   buttonVariants({ variant: 'ghost', size: 'sm' }),
-                  'h-8 w-8 p-0 bg-background/80 backdrop-blur-sm border border-border/50 hover:bg-background/90'
+                  'h-8 w-8 p-0 bg-chatroom-bg-primary/80 backdrop-blur-sm border border-chatroom-border/50 hover:bg-chatroom-bg-primary/90'
                 )}
               >
                 <MoreVerticalIcon className="h-4 w-4" />
@@ -100,7 +104,10 @@ export function PasswordProtect({
                   Hide temporarily
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={logout} className="cursor-pointer text-destructive">
+                <DropdownMenuItem
+                  onClick={logout}
+                  className="cursor-pointer text-chatroom-status-error"
+                >
                   <LockIcon className="mr-2 h-4 w-4" />
                   Lock content
                 </DropdownMenuItem>
@@ -120,12 +127,12 @@ export function PasswordProtect({
 
         {/* Unhide overlay when temporarily hidden */}
         {isTemporarilyHidden && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/20 backdrop-blur-sm">
+          <div className="absolute inset-0 flex items-center justify-center bg-chatroom-bg-primary/20 backdrop-blur-sm">
             <Button
               onClick={unhide}
               variant="secondary"
               size="sm"
-              className="bg-background/90 backdrop-blur-sm border border-border/50"
+              className="bg-chatroom-bg-primary/90 backdrop-blur-sm border border-chatroom-border/50"
             >
               <HideIcon className="mr-2 h-4 w-4" />
               Show content
@@ -140,7 +147,7 @@ export function PasswordProtect({
     <div className="flex items-center justify-center min-h-[400px] p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-none bg-chatroom-bg-tertiary">
             <LockIcon className="h-6 w-6" />
           </div>
           <CardTitle>{title}</CardTitle>

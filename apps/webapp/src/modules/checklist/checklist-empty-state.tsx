@@ -18,7 +18,7 @@ export function ChecklistEmptyState({ isActive }: ChecklistEmptyStateProps) {
   if (!isActive) {
     return (
       <div className="flex items-center justify-center h-full">
-        <div className="text-sm text-muted-foreground italic">
+        <div className="text-sm text-chatroom-text-muted italic">
           This checklist has been concluded.
         </div>
       </div>
@@ -27,7 +27,7 @@ export function ChecklistEmptyState({ isActive }: ChecklistEmptyStateProps) {
 
   return (
     <div className="flex items-center justify-center h-full">
-      <div className="text-sm text-muted-foreground italic">
+      <div className="text-sm text-chatroom-text-muted italic">
         No items yet. Start typing below to add your first item!
       </div>
     </div>
