@@ -376,7 +376,8 @@ Placeholders are the loaded content's structural twin, not a grey box.
 
 - All text meets WCAG AA standards
 - Status colors tested against backgrounds
-- Muted text maintains 4.5:1 ratio minimum against `bg-primary`, `bg-tertiary`, and `bg-hover` in both themes (`apps/webapp/src/app/globals.contrast.test.ts`)
+- Muted text maintains 4.5:1 ratio minimum against `bg-primary`, `bg-tertiary`, and `bg-hover` in both themes (`apps/webapp/src/app/globals.tokens.test.ts`)
+- The light export token map mirrors the light `:root` chatroom tokens, guarded by the same test
 
 ### Typography Accessibility
 
@@ -388,7 +389,7 @@ Placeholders are the loaded content's structural twin, not a grey box.
 ### Focus Indicators
 
 - Do **not** rely on the shadcn default global `outline-ring` on all elements. It produces large blue outlines on modals and panels when Radix focus traps activate.
-- Chatroom buttons share one keyboard focus rule, `chatroomFocusOutlineClassName` in `industrialDialogStyles.ts`: a 2px `chatroom-status-info` outline at 2px offset. It reads 6.15:1 on `bg-primary` in light mode and 7.83:1 in dark mode.
+- Chatroom buttons share one keyboard focus rule, `chatroomFocusOutlineClassName` in `industrialDialogStyles.ts`: a 2px `chatroom-status-info` outline at 2px offset. It reads at least 5.32:1 light and 5.86:1 dark across `bg-primary`, `bg-tertiary`, and `bg-hover`.
 - Chatroom modals, editors, and industrial inputs use `outline-none`; use border or background changes for interactive state instead (see `chatroomIndustrialInputClassName`).
 - Shadcn neutral primitives keep the ring-based `focus-visible:ring-*` treatment until they migrate to chatroom tokens.
 
