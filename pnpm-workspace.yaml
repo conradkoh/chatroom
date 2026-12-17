@@ -13,9 +13,12 @@ minimumReleaseAgeStrict: true
 # 1.0.26: new InteractionUpdate deltas via SendOptions.onDelta — ToolCallDeltaUpdate with
 # nested NestedTaskUpdate (pinned 2026-08-05).
 # 1.0.28: latest stable; clearer errors and reliability fixes since 1.0.26 (pinned 2026-08-17).
+# 1.6.0: InteractionUpdate gains model-call-completed, tool-requests-listed and
+# shell-tool-call-delta; SDKMessage gains summary (pinned 2026-12-18).
 # @anthropic-ai/claude-agent-sdk — EBADF daemon errors; latest patch may include fixes (chore/backlog).
-# @openai/codex(-sdk) 0.173.0 — exact pin for the daemon codex harness; 0.159.2 cannot
-# surface GPT-6.2 (8 visible models vs 11), and `codex debug models` is unchanged at 0.173.0.
+# @openai/codex(-sdk) 0.179.0 — exact pin for the daemon codex harness; 0.159.2 cannot
+# surface GPT-6.2 (8 visible models vs 11). `codex debug models` at 0.179.0 lists 12 visible
+# models, including gpt-6.3-astra.
 minimumReleaseAgeExclude:
   - '@openai/codex'
   - '@openai/codex-sdk'
@@ -46,7 +49,7 @@ minimumReleaseAgeExclude:
   - '@opencode/schema'
   - '@opencode/protocol'
   # @earendil-works/pi-* — bundled pi coding-agent SDK; the daemon's pi-sdk harness
-  # loads it at runtime. Published in lockstep (1.7.0, 2026-11-27).
+  # loads it at runtime. Published in lockstep (1.10.0, 2026-12-18).
   - '@earendil-works/pi-coding-agent'
   - '@earendil-works/pi-ai'
   - '@earendil-works/pi-agent-core'
