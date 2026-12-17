@@ -428,6 +428,42 @@ describe('host-pulled delete', () => {
     expect((await childView(session, seed.parentId))[0]?.phase).toBe('delete-failed');
   });
 
+  test('a late acknowledgement on a failed delete row removes the room, setup and workspace rows', async () => {
+    const session = await owner('delete-late-ack');
+    const seed = await seedParent(session, 'delete-late-ack');
+    const child = await readyChild(session, seed, 'key-late-ack');
+
+    await t.mutation(api.chatrooms.deleteEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    at(EPHEMERAL_DELETE_DEADLINE_MS + 1);
+    await sweep();
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      deleteState: 'failed',
+      deleteError: 'host-offline',
+    });
+
+    await expect(
+      t.mutation(api.chatrooms.writeEphemeralDeleteAcknowledged, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+        hostId: seed.hostId,
+      })
+    ).resolves.toEqual({ deleted: true });
+
+    expect(await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId))).toBeNull();
+    expect(await setupFor(child.chatroomId)).toBeNull();
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query('chatroom_workspaces')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', child.chatroomId))
+          .collect()
+      )
+    ).toEqual([]);
+  });
+
   test('a foreign user cannot delete or claim the child', async () => {
     const session = await owner('delete-owner');
     const other = await owner('delete-intruder');
