@@ -388,7 +388,9 @@ Placeholders are the loaded content's structural twin, not a grey box.
 ### Focus Indicators
 
 - Do **not** rely on the shadcn default global `outline-ring` on all elements. It produces large blue outlines on modals and panels when Radix focus traps activate.
-- Chatroom surfaces use `outline-none` on modals, editors, and industrial inputs; use border or background changes for interactive state instead (see `chatroomIndustrialInputClassName`).
+- Chatroom buttons share one keyboard focus rule, `chatroomFocusOutlineClassName` in `industrialDialogStyles.ts`: a 2px `chatroom-status-info` outline at 2px offset. It reads 6.15:1 on `bg-primary` in light mode and 7.83:1 in dark mode.
+- Chatroom modals, editors, and industrial inputs use `outline-none`; use border or background changes for interactive state instead (see `chatroomIndustrialInputClassName`).
+- Shadcn neutral primitives keep the ring-based `focus-visible:ring-*` treatment until they migrate to chatroom tokens.
 
 ## Implementation Guidelines
 

@@ -51,14 +51,15 @@ export const chatroomIndustrialDialogDescriptionClassName = 'text-sm text-chatro
 export const chatroomIndustrialDialogFooterClassName =
   'flex flex-col-reverse gap-2 border-t border-chatroom-border pt-4 sm:flex-row sm:justify-end';
 
-export const chatroomIndustrialButtonPrimaryClassName =
-  'inline-flex h-9 items-center justify-center px-4 text-sm font-bold rounded-none bg-chatroom-accent text-chatroom-bg-primary hover:bg-chatroom-accent/90 border-0 transition-opacity';
+/** One focus rule for chatroom controls: 2px status-info outline at 2px offset. */
+export const chatroomFocusOutlineClassName =
+  'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-chatroom-status-info';
 
-export const chatroomIndustrialButtonSecondaryClassName =
-  'inline-flex h-9 items-center justify-center px-4 text-sm font-bold rounded-none bg-chatroom-bg-tertiary border border-chatroom-border text-chatroom-text-secondary hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary transition-opacity';
+export const chatroomIndustrialButtonPrimaryClassName = `inline-flex h-9 items-center justify-center px-4 text-sm font-bold rounded-none bg-chatroom-accent text-chatroom-bg-primary hover:bg-chatroom-accent/90 border-0 transition-opacity ${chatroomFocusOutlineClassName}`;
 
-export const chatroomIndustrialButtonDestructiveClassName =
-  'inline-flex h-9 items-center justify-center px-4 text-sm font-bold rounded-none bg-chatroom-status-error text-white hover:bg-chatroom-status-error/90 border-0 transition-opacity';
+export const chatroomIndustrialButtonSecondaryClassName = `inline-flex h-9 items-center justify-center px-4 text-sm font-bold rounded-none bg-chatroom-bg-tertiary border border-chatroom-border text-chatroom-text-secondary hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary transition-opacity ${chatroomFocusOutlineClassName}`;
+
+export const chatroomIndustrialButtonDestructiveClassName = `inline-flex h-9 items-center justify-center px-4 text-sm font-bold rounded-none bg-chatroom-status-error text-white hover:bg-chatroom-status-error/90 border-0 transition-opacity ${chatroomFocusOutlineClassName}`;
 
 export const chatroomIndustrialInputClassName =
   'bg-chatroom-bg-secondary border border-chatroom-border text-chatroom-text-primary placeholder:text-chatroom-text-muted rounded-none outline-none focus-visible:ring-0 focus-visible:border-chatroom-border-strong';
