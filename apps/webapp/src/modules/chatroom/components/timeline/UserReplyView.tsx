@@ -15,12 +15,12 @@ import { prepareHandoffSectionMarkdown } from '../../utils/prepareHandoffSection
 import { messageFeedProseClassNames } from '../markdown-utils';
 
 import { cn } from '@/lib/utils';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+import { chatroomSectionHeaderClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 const SECTION = 'border border-chatroom-border';
 const SECTION_HEADER =
   'flex items-center gap-1.5 border-b border-chatroom-border bg-chatroom-bg-tertiary px-3 py-2';
-const SECTION_LABEL = `min-w-0 ${chatroomLabelClassName}`;
+const SECTION_LABEL = `min-w-0 ${chatroomSectionHeaderClassName}`;
 const SECTION_BODY = 'px-3 py-2';
 const BULLET_LIST = 'space-y-1.5';
 const BULLET_ROW = 'flex items-start';
@@ -128,7 +128,7 @@ export const UserReplyView = memo(function UserReplyView({ content }: UserReplyV
         label="Decisions"
         tone="info"
         icon={
-          <GitBranch size={12} className="shrink-0 text-chatroom-status-info" aria-hidden="true" />
+          <GitBranch size={14} className="shrink-0 text-chatroom-status-info" aria-hidden="true" />
         }
         section={parsed.decisions}
       />
@@ -138,7 +138,7 @@ export const UserReplyView = memo(function UserReplyView({ content }: UserReplyV
         tone="warning"
         icon={
           <AlertTriangle
-            size={12}
+            size={14}
             className="shrink-0 text-chatroom-status-warning"
             aria-hidden="true"
           />

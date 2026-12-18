@@ -96,11 +96,25 @@ describe('UserReplyView', () => {
   it('uses the info tone for Decisions and the warning tone for Risks', () => {
     renderView(CONTENT);
 
-    expect(screen.getByRole('heading', { name: 'Decisions' })).toHaveClass(
-      'text-chatroom-status-info'
-    );
+    const decisions = screen.getByRole('heading', { name: 'Decisions' });
+    expect(decisions).toHaveClass('text-sm', 'text-chatroom-status-info');
+    expect(decisions).not.toHaveClass('text-label');
     expect(screen.getByRole('heading', { name: 'Risks' })).toHaveClass(
+      'text-sm',
       'text-chatroom-status-warning'
+    );
+  });
+
+  it('uses 14px icons on both panel headers', () => {
+    renderView(CONTENT);
+
+    expect(screen.getByTestId('user-reply-decisions').querySelector('svg')).toHaveAttribute(
+      'width',
+      '14'
+    );
+    expect(screen.getByTestId('user-reply-risks').querySelector('svg')).toHaveAttribute(
+      'width',
+      '14'
     );
   });
 

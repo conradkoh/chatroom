@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { ViewMoreButton } from './ViewMoreButton';
 
 import { cn } from '@/lib/utils';
+import { chatroomSectionHeaderClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 /** Max items shown per sidebar list section before "View More". */
 export const SIDEBAR_PREVIEW_LIMIT = 3;
@@ -137,9 +138,14 @@ function Header({
   action,
 }: SidebarSectionHeaderProps) {
   return (
-    <div className="px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted bg-chatroom-bg-tertiary flex items-center justify-between">
+    <div
+      className={cn(
+        'px-3 py-2 flex items-center justify-between bg-chatroom-bg-tertiary text-chatroom-text-muted',
+        chatroomSectionHeaderClassName
+      )}
+    >
       <div className="flex items-center gap-2">
-        <Icon size={12} className={iconClassName} />
+        <Icon size={14} className={iconClassName} />
         <span>
           {title} ({countLabel ?? count})
         </span>
