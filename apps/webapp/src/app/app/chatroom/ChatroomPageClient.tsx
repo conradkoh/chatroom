@@ -5,7 +5,7 @@ import { useSessionQuery } from 'convex-helpers/react/sessions';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
-import { PageLoader } from '@/components/ui/chatroom-loader';
+import { PageSpinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import { ChatroomDashboard } from '@/modules/chatroom';
 import { ChatroomSidebar } from '@/modules/chatroom/components/ChatroomSidebar';
@@ -63,7 +63,7 @@ function ChatroomRouteGate({ rawId, onBack }: { rawId: string; onBack: () => voi
   const activeChatroomId = resolvedChatroomId ?? lastAcceptedChatroomId;
 
   if (activeChatroomId === null) {
-    return <PageLoader />;
+    return <PageSpinner />;
   }
 
   return <ChatroomRouteBody chatroomId={activeChatroomId} onBack={onBack} />;
