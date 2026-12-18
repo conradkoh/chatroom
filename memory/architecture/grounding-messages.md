@@ -29,6 +29,7 @@ is described in
 6. **Template text is generated from the spec.** `src/domain/grounding/grounding-template-spec.ts` holds the section names, order, length limit, none token and validator error codes. The CLI skeleton and the rules block are built from those constants, so the printed shape cannot drift from what the validator accepts.
 7. **Reference in handoff templates: appended once by the resolver.** `renderHandoffTemplate` appends one block from `prompts/cli/grounding/reference.ts` when the pair carries it. The predicate is: the team's `entryPoint` is `fromRole` and `toRole` is not `user`, or the pair is `trio:specifier→builder`. Report templates back to the delegator, templates to `user`, and `specifier→coordinator` do not carry it, because the delegator already holds the id. The block sits outside the template's fenced brief and tells the sender to paste a fixed `## Grounding` section into its message.
 8. **Publish guidance is one shared function on the three entry-point prompts.** `getGroundingPublishGuidance` is called from the trio coordinator, duo planner and solo guidance. It defines the concept and prints the real publish command. Publishing is guidance only: the backend does not require a grounding id on a handoff.
+9. **`Request` holds user quotations from any user message.** The skeleton shows two quotation bullets under `Request`. The rules block tells the author to write one bullet for each relevant user snippet from any user message, copy the user's words exactly inside double quotes, cite the source message id in parentheses, or restate the request without interpretation. `GROUNDING_SECTION_ORDER` and `validateGrounding` stay unchanged: the validator checks the skeleton only and parses no quotation or message id (decision 4).
 
 ## Command surface
 
@@ -40,7 +41,7 @@ There is no `--supersedes` and no update or delete command.
 
 ## Template
 
-Six required sections in fixed order: Request, Relevant files, Entry points, Flow, Prior records, Not inspected. The H1 title is required; the `Grounding: ` prefix is guidance in the skeleton, not enforced. Headings inside fenced code blocks are ignored, so the sequence diagram is content. `Request` and `Relevant files` must have content. Entry points, Flow, Prior records and Not inspected may be `None observed.` (or the bullet form). Content that only repeats the none token in a content-required section is rejected. The limit is 20 000 characters. The skeleton and the rules block both come from `grounding-template-spec.ts`.
+Six required sections in fixed order: Request, Relevant files, Entry points, Flow, Prior records, Not inspected. The H1 title is required; the `Grounding: ` prefix is guidance in the skeleton, not enforced. Headings inside fenced code blocks are ignored, so the sequence diagram is content. `Request` and `Relevant files` must have content. `Request` holds one bullet for each relevant user quotation, each with `(source: <message id>)`, from any user message in the chatroom. Entry points, Flow, Prior records and Not inspected may be `None observed.` (or the bullet form). Content that only repeats the none token in a content-required section is rejected. The limit is 20 000 characters. The skeleton and the rules block both come from `grounding-template-spec.ts`.
 
 ## Error codes
 
