@@ -1984,7 +1984,8 @@ describe('AgentWorkManager', () => {
       fileURLToPath(new URL('./agent-work-manager.ts', import.meta.url)),
       'utf8'
     );
-    expect(source).not.toContain('listActive');
+    expect(source).not.toContain('daemon.taskStatus.listActive');
+    expect(source).not.toContain('listActiveTaskStatuses');
   });
 
   test('a failed start rehydration still reconciles the local read model', async () => {

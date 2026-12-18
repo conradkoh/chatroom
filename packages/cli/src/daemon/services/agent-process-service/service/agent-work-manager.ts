@@ -2,6 +2,7 @@
 
 import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import {
+  AgentStartReasonCode,
   AgentStopReasonEnum,
   DaemonStartReasonCode,
 } from '@workspace/backend/src/domain/entities/agent.js';
@@ -388,7 +389,7 @@ export class AgentWorkManager {
     }
     // The configuration inbox updates independently and can lag behind this explicit start.
     const slot =
-      event.reason === 'user.start'
+      event.reason === AgentStartReasonCode.USER_START
         ? this.deps.agentMgr.getSlot(event.chatroomId, event.role)
         : undefined;
     const agentConfigOverride =
