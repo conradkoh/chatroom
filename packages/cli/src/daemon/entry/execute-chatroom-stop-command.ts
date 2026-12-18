@@ -1,5 +1,6 @@
 // fallow-ignore-file complexity
 import { normalizeWorkingDirForLookup } from '../../infrastructure/services/workspace/normalize-working-dir.js';
+import type { AgentStopTargetDescriptor } from '../domain/entities/agent-stop.js';
 import type { ClaimedStopCommand } from '../infrastructure/convex/subscribers/machine-command-inbox.js';
 import {
   createChatroomScopeBarrier,
@@ -20,8 +21,6 @@ type StopCommandDeps = {
     stopRole(input: { chatroomId: string; role: string }): Promise<unknown>;
   };
 };
-
-const MAX_VERIFICATION_ERROR_MESSAGE_LENGTH = 512;
 
 /**
  * One daemon stop command. The `kind` discriminant is the only way to express a
@@ -293,8 +292,8 @@ async function executeMarkedTeamSwitchStop(args: {
 /** Fails the proof when a captured or newly discovered target is still live. */
 function verifyNoResidualTargets(args: {
   chatroomId: string;
-  captured: readonly { role: string; pid: number }[];
-  remaining: readonly { chatroomId: string; role: string; pid: number }[];
+  captured: readonly AgentStopTargetDescriptor[];
+  remaining: readonly AgentStopTargetDescriptor[];
   isAlive: (pid: number) => boolean;
 }): void {
   for (const target of args.remaining) {
@@ -313,9 +312,6 @@ function verifyNoResidualTargets(args: {
 }
 
 function markStopFailed(chatroomId: string, error: unknown): Error {
-  const message = (error instanceof Error ? error.message : String(error)).slice(
-    0,
-    MAX_VERIFICATION_ERROR_MESSAGE_LENGTH
-  );
+  const message = error instanceof Error ? error.message : String(error);
   return new Error(`marked agent stop failed room=${chatroomId}: ${message}`, { cause: error });
 }
