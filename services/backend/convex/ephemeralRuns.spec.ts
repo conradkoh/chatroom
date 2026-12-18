@@ -210,13 +210,15 @@ async function createChild(
   session: Owner,
   parentId: ChatroomId,
   key: string,
-  runBacklogItemId?: Id<'chatroom_backlog'>
+  runBacklogItemId?: Id<'chatroom_backlog'>,
+  firstMessage?: string
 ): Promise<{ chatroomId: ChatroomId; startRequestId: Id<'chatroom_ephemeralStartRequests'> }> {
   return await t.mutation(api.chatrooms.createEphemeralChatroom, {
     sessionId: session.sessionId,
     parentChatroomId: parentId,
     idempotencyKey: key,
     ...(runBacklogItemId === undefined ? {} : { runBacklogItemId }),
+    ...(firstMessage === undefined ? {} : { firstMessage }),
   });
 }
 
@@ -377,7 +379,10 @@ describe('ephemeral run dispatch', () => {
     const result = await t.mutation(internal.ephemeralRuns.dispatch, { chatroomId: childId });
     await finishScheduled();
 
-    expect(result).toEqual({ status: 'no-pending-run' });
+    expect(result).toEqual({
+      firstMessage: { status: 'no-pending-first-message' },
+      run: { status: 'no-pending-run' },
+    });
     expect(await messagesFor(childId)).toHaveLength(1);
   });
 
@@ -458,10 +463,10 @@ describe('ephemeral run inherited agent start', () => {
     });
     await finishScheduled();
 
-    expect(result.status).toBe('dispatched');
-    if (result.status !== 'dispatched') throw new Error('expected a dispatch');
-    expect(result.startedRoles).toEqual([]);
-    expect(result.skippedRoles).toHaveLength(TEAM_ROLES.length);
+    expect(result.run.status).toBe('dispatched');
+    if (result.run.status !== 'dispatched') throw new Error('expected a dispatch');
+    expect(result.run.startedRoles).toEqual([]);
+    expect(result.run.skippedRoles).toHaveLength(TEAM_ROLES.length);
     expect(await startCommandsFor(child.chatroomId)).toHaveLength(0);
     expect(await messagesFor(child.chatroomId)).toHaveLength(1);
   });

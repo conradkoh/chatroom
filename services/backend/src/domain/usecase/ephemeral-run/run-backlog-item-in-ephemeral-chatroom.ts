@@ -8,7 +8,7 @@
 
 import { ConvexError } from 'convex/values';
 
-import { dispatchEphemeralRun } from './dispatch-ephemeral-run';
+import { dispatchEphemeralDeliveries } from './dispatch-ephemeral-deliveries';
 import { requestEphemeralRun } from './request-ephemeral-run';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Id } from '../../../../convex/_generated/dataModel';
@@ -53,6 +53,6 @@ export async function runBacklogItemInEphemeralChatroom(
     });
   }
   if (phase !== 'ready') return { status: 'queued' };
-  const dispatched = await dispatchEphemeralRun(ctx, { chatroomId: input.chatroomId });
-  return { status: dispatched.status === 'dispatched' ? 'sent' : 'queued' };
+  const dispatched = await dispatchEphemeralDeliveries(ctx, { chatroomId: input.chatroomId });
+  return { status: dispatched.run.status === 'dispatched' ? 'sent' : 'queued' };
 }
