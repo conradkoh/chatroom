@@ -1188,8 +1188,15 @@ describe('folder browse search', () => {
       });
     }
 
-    const session = await t.query(api.folderBrowse.get, { sessionId, browseId });
-    expect(session).toMatchObject({ state: 'pending', navSeq: 1 });
+    expect(await t.query(api.folderBrowse.get, { sessionId, browseId })).toMatchObject({
+      state: 'pending',
+      navSeq: 1,
+    });
+
+    // The query cap is inclusive: 128 characters is accepted.
+    expect(await searchSession(sessionId, browseId, { query: 'x'.repeat(128) })).toEqual({
+      navSeq: 2,
+    });
   });
 
   test('search requires a known kind', async () => {

@@ -230,6 +230,30 @@ describe('searchBrowseEntries', () => {
     }
   });
 
+  it('does not set truncated when exactly 10 matched', async () => {
+    const root = await createRoot();
+    try {
+      for (let index = 1; index <= 10; index += 1) {
+        await mkdir(join(root, `hit-${String(index).padStart(2, '0')}`));
+      }
+
+      const result = expectSearch(
+        await searchBrowseEntries({
+          rootPath: root,
+          query: 'hit',
+          showHidden: false,
+          kind: 'folder',
+        })
+      );
+
+      expect(result.results).toHaveLength(10);
+      expect(result.truncated).toBe(false);
+      expect(result.complete).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('finds matches at relative depths 1 to 6 and marks the walk incomplete past depth 6', async () => {
     const root = await createRoot();
     try {
