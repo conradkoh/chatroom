@@ -128,9 +128,6 @@ describe('migration: convertRemainingLaunchRequests', () => {
       );
     });
 
-    const before = await t.query(internal.daemon.taskStatus.getLegacyRoutingCounts, {});
-    expect(before.legacyOnlyLaunchRequests).toBe(1);
-
     await runConvert();
 
     const created = await placementsFor(chatroomId);
@@ -144,9 +141,6 @@ describe('migration: convertRemainingLaunchRequests', () => {
       workingDir: WORKING_DIR,
       updatedAt: 100,
     });
-    const after = await t.query(internal.daemon.taskStatus.getLegacyRoutingCounts, {});
-    expect(after.legacyOnlyLaunchRequests).toBe(0);
-
     const firstSnapshot = await t.run(async (ctx) => ({
       placements: await ctx.db
         .query('chatroom_agentRolePlacements')

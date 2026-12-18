@@ -1,13 +1,11 @@
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
-import { WorkspaceTaskInboxEventStatus } from '../../src/domain/entities/chatroom-workspace-task-inbox';
-import { normalizePlacementRole } from '../../src/domain/usecase/agent/get-role-placement';
 import { clearTaskDeliveryFailure } from '../../src/domain/usecase/machine/clear-task-delivery-failure';
 import { listAssignedTaskStatusForMachine } from '../../src/domain/usecase/machine/list-assigned-task-status-for-machine';
 import { recordTaskDeliveryFailure } from '../../src/domain/usecase/machine/record-task-delivery-failure';
 import { releaseTasksOnDaemonShutdown } from '../../src/domain/usecase/task/release-tasks-on-daemon-shutdown';
-import { internalQuery, mutation, query } from '../_generated/server';
+import { mutation, query } from '../_generated/server';
 import { requireMachineOwner } from '../auth/cli/machineAccess';
 
 /** Authoritative deliverable task statuses for daemon boot recovery/watchers. */
@@ -25,42 +23,6 @@ export const listActive = query({
       ...(args.chatroomId === undefined ? {} : { chatroomId: args.chatroomId }),
       ...(args.role === undefined ? {} : { role: args.role }),
     });
-  },
-});
-
-/**
- * Zero-legacy-rows check for the P7 contract. Counts routable launch requests
- * for active team structures whose (chatroomId, role) has no placement, and
- * pending task-inbox rows. Both must be zero before the legacy path is removed.
- * Internal: run `npx convex run daemon/taskStatus:getLegacyRoutingCounts`.
- */
-export const getLegacyRoutingCounts = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const [activeStructures, launchRequests, placements, inboxRows] = await Promise.all([
-      ctx.db.query('chatroom_activeTeamStructures').collect(),
-      ctx.db.query('chatroom_agentLastSentLaunchRequests').collect(),
-      ctx.db.query('chatroom_agentRolePlacements').collect(),
-      ctx.db.query('chatroomWorkspaceTaskInbox').collect(),
-    ]);
-
-    const activeStructureByChatroom = new Map(
-      activeStructures.map((row) => [row.chatroomId, row.teamStructureId])
-    );
-    const placementKey = (chatroomId: string, role: string) =>
-      `${chatroomId}:${normalizePlacementRole(role)}`;
-    const placedKeys = new Set(placements.map((row) => placementKey(row.chatroomId, row.role)));
-    const legacyOnlyLaunchRequests = launchRequests.filter(
-      (row) =>
-        row.agentType === 'remote' &&
-        activeStructureByChatroom.get(row.chatroomId) === row.teamStructureId &&
-        !placedKeys.has(placementKey(row.chatroomId, row.role))
-    ).length;
-    const pendingTaskInboxRows = inboxRows.filter(
-      (row) => row.status === WorkspaceTaskInboxEventStatus.Pending
-    ).length;
-
-    return { legacyOnlyLaunchRequests, pendingTaskInboxRows };
   },
 });
 
