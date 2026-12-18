@@ -401,6 +401,26 @@ the marker.
 A parent with no started role yields the message and no agent. The run remains
 visible in the child timeline.
 
+## First message
+
+`chatrooms.createEphemeralChatroom` accepts an optional `firstMessage`. The
+create transaction rejects an empty trimmed value and stores
+`firstMessageContent` with the pending marker `firstMessageRequestedAt`. The
+first-message marker is separate from `runBacklogItemId` and `runRequestedAt`,
+so a later Run in Chatroom on the same child still arms and delivers its run.
+
+On the ready transition, `internal.ephemeralRuns.dispatch` settles the pending
+first message before the pending run. It writes one user message with the
+stored text, starts the inherited agents, and schedules the message wake. The
+same transaction clears the marker and content and stores
+`firstMessageDispatchedAt` and `firstMessageMessageId`. A repeat dispatch, a
+repeat ready report, a setup retry and a sweep rescue send nothing more.
+
+The sweep selects pending first messages through `by_firstMessageRequestedAt`.
+A first message on a non-active or deleting child settles with
+`chatroom-not-active`. One abandoned past the seven-day window settles with
+`expired`. Every settle clears the marker and content.
+
 ## Delete
 
 Deleting a child is host-pulled. No backend-to-host control path is added.
