@@ -31,6 +31,10 @@ export interface FolderBrowseEntry {
   symlink?: true;
 }
 
+/** The two kinds of request one browse session serves. `get` and `daemonPending` report it. */
+export const FOLDER_BROWSE_REQUEST_KINDS = ['listing', 'search'] as const;
+export type FolderBrowseRequestKind = (typeof FOLDER_BROWSE_REQUEST_KINDS)[number];
+
 /** Cap on results in one search response (backend-enforced). */
 export const FOLDER_BROWSE_MAX_SEARCH_RESULTS = 10;
 

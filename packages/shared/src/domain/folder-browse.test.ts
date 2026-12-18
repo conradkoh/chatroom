@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   FOLDER_BROWSE_MAX_PATH_LENGTH,
   FOLDER_BROWSE_MAX_SEARCH_RESULTS,
+  FOLDER_BROWSE_REQUEST_KINDS,
   FOLDER_BROWSE_SEARCH_KINDS,
   FolderBrowsePathError,
   folderBrowseNameBytes,
@@ -62,5 +63,9 @@ describe('search constants', () => {
 
   test('allow only the folder and file kinds', () => {
     expect(FOLDER_BROWSE_SEARCH_KINDS).toEqual(['folder', 'file']);
+  });
+
+  test('name the two request kinds of a session', () => {
+    expect(FOLDER_BROWSE_REQUEST_KINDS).toEqual(['listing', 'search']);
   });
 });

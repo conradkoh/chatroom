@@ -38,6 +38,7 @@ import {
   normalizeBrowsePath,
   type FolderBrowseEntry,
   type FolderBrowseErrorCode,
+  type FolderBrowseRequestKind,
   type FolderBrowseSearchEntry,
   type FolderBrowseSearchKind,
 } from '@workspace/shared/domain/folder-browse';
@@ -161,7 +162,7 @@ function isDescendantPath(root: string, path: string): boolean {
 }
 
 /** The kind of the session's latest request. */
-function requestKindOf(row: Doc<'chatroom_folderBrowseSessions'>): 'listing' | 'search' {
+function requestKindOf(row: Doc<'chatroom_folderBrowseSessions'>): FolderBrowseRequestKind {
   return row.search === undefined ? 'listing' : 'search';
 }
 
