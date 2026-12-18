@@ -19,7 +19,10 @@ export type ListingEphemeralSurface = 'card' | 'table';
  */
 const NESTED_GUIDE_CLASS = 'ml-4 border-l border-chatroom-border';
 
-/** The divider the group draws against its parent surface. */
+/**
+ * The divider the group draws against its parent surface. The guide supplies
+ * the border color, so a surface entry sets the width only.
+ */
 const SURFACE_CLASS: Record<ListingEphemeralSurface, string> = {
   card: 'border-t',
   table: 'border-b last:border-b-0',
