@@ -11,7 +11,7 @@ import {
   WorkspaceTaskInboxEventType,
   type WorkspaceTaskInboxTaskHeader,
 } from '../../entities/chatroom-workspace-task-inbox';
-import { listLastSentLaunchRequestsForChatroom } from '../agent/get-last-sent-launch-request';
+import { getRolePlacementOrLegacy } from '../agent/get-role-placement';
 import { removeActiveTaskHeader, syncActiveTaskHeader } from '../task/active-task-header';
 
 /**
@@ -40,9 +40,10 @@ export function toWorkspaceTaskInboxTaskHeader(task: {
 }
 
 /**
- * Writes a task lifecycle event to every remote agent responsible for the task's role,
- * and maintains the `chatroom_activeTaskHeaders` projection that `listActive` reads.
- * Every task header change calls this function, so it is the single projection sync point.
+ * Writes a task lifecycle event to the machine that owns the task's role and
+ * maintains the `chatroom_activeTaskHeaders` projection that `listActive`
+ * reads. Every task header change calls this function, so it is the single
+ * projection sync point.
  */
 export async function writeWorkspaceTaskInboxEvent(
   ctx: MutationCtx,
@@ -63,8 +64,11 @@ export async function writeWorkspaceTaskInboxEvent(
     return [];
   }
 
-  const launchRequests = await listLastSentLaunchRequestsForChatroom(ctx, {
+  // The placement (or legacy launch-request fallback for an unconverted
+  // chatroom) is the single routing target for this role.
+  const placement = await getRolePlacementOrLegacy(ctx, {
     chatroomId: task.chatroomId,
+    role: assignedRole,
   });
 
   const taskPayload = toWorkspaceTaskInboxTaskHeader({ ...task, taskId: task._id });
@@ -90,19 +94,14 @@ export async function writeWorkspaceTaskInboxEvent(
       });
     }
   }
-  for (const launchRequest of launchRequests) {
-    if (
-      launchRequest.agentType === 'remote' &&
-      launchRequest.role.toLowerCase() === assignedRole.toLowerCase()
-    ) {
-      targets.set(`${launchRequest.machineId}:${launchRequest.role.toLowerCase()}`, {
-        machineId: launchRequest.machineId,
-        role: launchRequest.role,
-        ...(isEphemeralAgentRole(launchRequest.role)
-          ? { ephemeral: requireEphemeralAgentConfig(launchRequest) }
-          : {}),
-      });
-    }
+  if (placement) {
+    targets.set(`${placement.machineId}:${placement.role.toLowerCase()}`, {
+      machineId: placement.machineId,
+      role: placement.role,
+      ...(isEphemeralAgentRole(placement.role)
+        ? { ephemeral: requireEphemeralAgentConfig(placement) }
+        : {}),
+    });
   }
 
   const eventIds: Id<'chatroomWorkspaceTaskInbox'>[] = [];

@@ -10,10 +10,19 @@ import { requireMachineOwner } from '../auth/cli/machineAccess';
 
 /** Authoritative deliverable task statuses for daemon boot recovery/watchers. */
 export const listActive = query({
-  args: { ...SessionIdArg, machineId: v.string() },
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    chatroomId: v.optional(v.id('chatroom_rooms')),
+    role: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    return listAssignedTaskStatusForMachine(ctx, { machineId: args.machineId });
+    return listAssignedTaskStatusForMachine(ctx, {
+      machineId: args.machineId,
+      ...(args.chatroomId === undefined ? {} : { chatroomId: args.chatroomId }),
+      ...(args.role === undefined ? {} : { role: args.role }),
+    });
   },
 });
 

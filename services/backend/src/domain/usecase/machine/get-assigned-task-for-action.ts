@@ -12,21 +12,21 @@ import type { Doc } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import { retireEnhancedTaskEnvelope } from '../../../../convex/lib/enhancedModeRetirement';
 import { WorkspaceTaskAssigneeType } from '../../entities/chatroom-workspace-task-inbox';
-import { getLastSentLaunchRequestForRole } from '../agent/get-last-sent-launch-request';
+import { getRolePlacementOrLegacy, type RolePlacementView } from '../agent/get-role-placement';
 
 /**
- * Projects one task row and its role's launch request into the exact action view
+ * Projects one task row and its role's placement view into the exact action view
  * returned by `getAssignedTaskForAction`. Returns null for an inactive task or a
- * malformed ephemeral launch request so callers fall back to the existing path.
+ * malformed ephemeral placement so callers fall back to the existing path.
  *
- * Callers own the machine, role and remote-launch checks; this function assumes
- * the launch request already belongs to the role being delivered to.
+ * Callers own the machine, role and remote-routing checks; this function
+ * assumes the placement already belongs to the role being delivered to.
  */
 export function buildAssignedTaskViewForAction(input: {
   task: Doc<'chatroom_tasks'>;
-  launchRequest: Doc<'chatroom_agentLastSentLaunchRequests'>;
+  placement: RolePlacementView;
 }): AssignedTaskView | null {
-  const { task, launchRequest } = input;
+  const { task, placement } = input;
   if (
     task.status !== 'pending' &&
     task.status !== 'acknowledged' &&
@@ -35,12 +35,12 @@ export function buildAssignedTaskViewForAction(input: {
     return null;
   }
 
-  const ephemeral = isEphemeralAgentRole(launchRequest.role)
-    ? launchRequest.agentHarness && launchRequest.model && launchRequest.workingDir
+  const ephemeral = isEphemeralAgentRole(placement.role)
+    ? placement.agentHarness && placement.model && placement.workingDir
       ? {
-          agentHarness: launchRequest.agentHarness,
-          model: launchRequest.model,
-          workingDir: launchRequest.workingDir,
+          agentHarness: placement.agentHarness,
+          model: placement.model,
+          workingDir: placement.workingDir,
         }
       : null
     : undefined;
@@ -63,8 +63,8 @@ export function buildAssignedTaskViewForAction(input: {
     updatedAt: task.updatedAt,
     createdAt: task.createdAt,
     agentConfig: {
-      role: launchRequest.role,
-      machineId: launchRequest.machineId,
+      role: placement.role,
+      machineId: placement.machineId,
     },
     assignee: ephemeral
       ? { type: WorkspaceTaskAssigneeType.Ephemeral, ephemeral }
@@ -89,12 +89,11 @@ export async function getAssignedTaskForAction(
   if (!task) return null;
   if (task.assignedTo?.toLowerCase() !== input.role.toLowerCase()) return null;
 
-  const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
+  const placement = await getRolePlacementOrLegacy(ctx, {
     chatroomId: task.chatroomId,
     role: input.role,
   });
-  if (!launchRequest || launchRequest.agentType !== 'remote') return null;
-  if (launchRequest.machineId !== input.machineId) return null;
+  if (!placement || placement.machineId !== input.machineId) return null;
 
-  return buildAssignedTaskViewForAction({ task, launchRequest });
+  return buildAssignedTaskViewForAction({ task, placement });
 }
