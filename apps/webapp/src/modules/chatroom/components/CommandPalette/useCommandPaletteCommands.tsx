@@ -65,8 +65,8 @@ interface UseCommandPaletteCommandsProps {
   onCreateNewChatroom?: (() => void) | null;
   /** The open chatroom, or null when no chatroom is open. Gates the ephemeral row. */
   currentChatroomId?: string | null;
-  /** Creates one ephemeral chatroom under the open chatroom. */
-  onCreateEphemeralChatroom?: (() => void) | null;
+  /** Opens the New Ephemeral Chatroom dialog from the enabled row. */
+  onOpenNewEphemeralChatroomDialog?: (() => void) | null;
   onGoToMachines?: (() => void) | null;
   onOpenFileSelector: () => void;
   /** Workspace action callbacks — conditionally available (legacy single-workspace) */
@@ -150,7 +150,7 @@ export function useCommandPaletteCommands({
   onOpenChatroomSwitcher,
   onCreateNewChatroom,
   currentChatroomId,
-  onCreateEphemeralChatroom,
+  onOpenNewEphemeralChatroomDialog,
   onGoToMachines,
   onOpenFileSelector,
   onOpenInVSCode,
@@ -300,7 +300,7 @@ export function useCommandPaletteCommands({
         keywords: ['new', 'create', 'chatroom', 'ephemeral', 'disposable', 'copy'],
         detail: disabled ? reason : undefined,
         disabled,
-        action: onCreateEphemeralChatroom ?? (() => {}),
+        action: onOpenNewEphemeralChatroomDialog ?? (() => {}),
       });
     }
 
@@ -673,7 +673,7 @@ export function useCommandPaletteCommands({
     onOpenChatroomSwitcher,
     onCreateNewChatroom,
     eligibility,
-    onCreateEphemeralChatroom,
+    onOpenNewEphemeralChatroomDialog,
     onGoToMachines,
     onOpenFileSelector,
     onOpenInVSCode,
