@@ -1169,6 +1169,96 @@ describe('RemoteFolderBrowser', () => {
       expect(browser.setShowHidden).toHaveBeenCalledWith(true);
     });
 
+    it('starts the roving index at the first row of a new query', async () => {
+      const user = userEvent.setup();
+      const rows = [
+        makeSearchResult({ name: 'one', path: '/srv/app/one' }),
+        makeSearchResult({ name: 'two', path: '/srv/app/two' }),
+      ];
+      const { rerender } = render(
+        <RemoteFolderBrowser
+          id="panel"
+          loadingCaption={LOADING_CAPTION}
+          browser={makeBrowser({
+            search: makeSearch({
+              draft: 'o',
+              query: 'o',
+              phase: 'ready',
+              rootPath: '/srv/app',
+              results: rows,
+            }),
+          })}
+          onExit={vi.fn()}
+        />
+      );
+
+      const firstList = screen.getByRole('list', { name: 'Folder matches for o' });
+      within(firstList).getByRole('button', { name: /^one/ }).focus();
+      await user.keyboard('{End}');
+      expect(within(firstList).getByRole('button', { name: /^two/ })).toHaveFocus();
+
+      rerender(
+        <RemoteFolderBrowser
+          id="panel"
+          loadingCaption={LOADING_CAPTION}
+          browser={makeBrowser({
+            search: makeSearch({
+              draft: 'tw',
+              query: 'tw',
+              phase: 'ready',
+              rootPath: '/srv/app',
+              results: rows,
+            }),
+          })}
+          onExit={vi.fn()}
+        />
+      );
+
+      const nextRows = within(
+        screen.getByRole('list', { name: 'Folder matches for tw' })
+      ).getAllByRole('button');
+      expect(nextRows.map((row) => row.tabIndex)).toEqual([0, -1]);
+    });
+
+    it('keeps exactly one tabbable row when a re-render shrinks the result set', async () => {
+      const user = userEvent.setup();
+      const rows = [
+        makeSearchResult({ name: 'one', path: '/srv/app/one' }),
+        makeSearchResult({ name: 'two', path: '/srv/app/two' }),
+        makeSearchResult({ name: 'three', path: '/srv/app/three' }),
+      ];
+      const search = { draft: 'o', query: 'o', phase: 'ready' as const, rootPath: '/srv/app' };
+      const { rerender } = render(
+        <RemoteFolderBrowser
+          id="panel"
+          loadingCaption={LOADING_CAPTION}
+          browser={makeBrowser({ search: makeSearch({ ...search, results: rows }) })}
+          onExit={vi.fn()}
+        />
+      );
+
+      const list = screen.getByRole('list', { name: 'Folder matches for o' });
+      within(list).getByRole('button', { name: /^one/ }).focus();
+      await user.keyboard('{End}');
+      expect(within(list).getByRole('button', { name: /^three/ })).toHaveFocus();
+
+      rerender(
+        <RemoteFolderBrowser
+          id="panel"
+          loadingCaption={LOADING_CAPTION}
+          browser={makeBrowser({
+            search: makeSearch({ ...search, results: rows.slice(0, 2) }),
+          })}
+          onExit={vi.fn()}
+        />
+      );
+
+      const shrunk = within(
+        screen.getByRole('list', { name: 'Folder matches for o' })
+      ).getAllByRole('button');
+      expect(shrunk.map((row) => row.tabIndex)).toEqual([-1, 0]);
+    });
+
     it('moves the roving focus across results; Alt+ArrowUp and Backspace do nothing', async () => {
       const user = userEvent.setup();
       const { browser } = renderSearch({

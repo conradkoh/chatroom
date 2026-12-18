@@ -1103,5 +1103,28 @@ describe('useRemoteFolderBrowser', () => {
         results: [],
       });
     });
+
+    it('the filter debounce leaves search mode and navigates with the filter', async () => {
+      const { result } = await readySearch();
+      expect(result.current.browser?.search.phase).toBe('ready');
+      mutations.navigate.mockClear();
+
+      act(() => {
+        result.current.browser?.setFilter('web');
+      });
+      expect(result.current.browser?.search.phase).toBe('ready');
+
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(result.current.browser?.search).toMatchObject({ query: '', phase: 'idle' });
+      expect(mutations.navigate).toHaveBeenCalledWith({
+        browseId: BROWSE_ID,
+        path: '/srv/app',
+        showHidden: false,
+        filter: 'web',
+      });
+    });
   });
 });

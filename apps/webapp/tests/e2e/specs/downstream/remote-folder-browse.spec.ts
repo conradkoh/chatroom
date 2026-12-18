@@ -193,13 +193,9 @@ test.describe('Remote folder browse', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(scopeBar).toContainText(`Searching ${HOME} for “alpha”…`);
     await expect(panel.getByRole('button', { name: 'Select' })).toBeEnabled();
 
+    // Noon local time, so the browser renders the same calendar day in any time zone.
     const createdAt = new Date(2026, 10, 3, 12, 0, 0).getTime();
     const modifiedAt = new Date(2026, 11, 18, 12, 0, 0).getTime();
-    const dateFormat: Intl.DateTimeFormatOptions = {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    };
     expect(
       await client.mutation(api.folderBrowse.reportListing, {
         sessionId,
@@ -236,12 +232,8 @@ test.describe('Remote folder browse', { tag: [TAG_DOWNSTREAM] }, () => {
     const firstRow = panel.locator(`button[data-path="${HOME}/alpha"]`);
     const secondRow = panel.locator(`button[data-path="${HOME}/archive/alpha-backup"]`);
     await expect(firstRow).toBeVisible();
-    await expect(firstRow).toContainText(
-      `Created ${new Date(createdAt).toLocaleDateString('en-US', dateFormat)}`
-    );
-    await expect(firstRow).toContainText(
-      `Modified ${new Date(modifiedAt).toLocaleDateString('en-US', dateFormat)}`
-    );
+    await expect(firstRow).toContainText('Created Nov 3, 2026');
+    await expect(firstRow).toContainText('Modified Dec 18, 2026');
     await expect(secondRow).toBeVisible();
     await expect(secondRow).toContainText(`${HOME}/archive`);
     await expect(secondRow).toContainText('Created unavailable');
