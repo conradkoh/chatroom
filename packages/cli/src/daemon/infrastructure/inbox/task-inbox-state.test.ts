@@ -56,6 +56,83 @@ describe('TaskInboxState', () => {
     });
   });
 
+  describe('replaceRole', () => {
+    it('rehydrates the role, removes entries absent from the feed, and tombstones them', () => {
+      const state = new TaskInboxState();
+      state.replace([
+        { ...row('stale'), updatedAt: 100 },
+        { ...row('kept'), status: 'pending' as const },
+        row('planner-task', 'planner'),
+      ]);
+
+      state.replaceRole('room-1', 'builder', [
+        { ...row('kept'), status: 'acknowledged' as const, updatedAt: 2 },
+        { ...row('rehydrated'), updatedAt: 3 },
+        row('other-role', 'planner'),
+      ]);
+
+      expect(state.getForRole('room-1', 'builder', 'stale')).toBeNull();
+      expect(state.getForRole('room-1', 'builder', 'kept')).toMatchObject({
+        status: 'acknowledged',
+        updatedAt: 2,
+      });
+      expect(state.getForRole('room-1', 'builder', 'rehydrated')).toMatchObject({
+        status: 'pending',
+        updatedAt: 3,
+      });
+      expect(state.getForRole('room-1', 'builder', 'other-role')).toBeNull();
+      expect(state.getForRole('room-1', 'planner', 'planner-task')).toMatchObject({
+        taskId: 'planner-task',
+      });
+      expect(state.upsert([{ ...row('stale'), updatedAt: 100 }])).toBe('tombstoned');
+      expect(state.upsert([{ ...row('stale'), updatedAt: 101 }])).toBe('applied');
+    });
+
+    it('does not regress a newer local status with a stale feed row', () => {
+      const state = new TaskInboxState();
+      state.replace([{ ...row('task-1'), status: 'in_progress' as const, updatedAt: 200 }]);
+
+      state.replaceRole('room-1', 'builder', [
+        { ...row('task-1'), status: 'pending' as const, updatedAt: 100 },
+      ]);
+
+      expect(state.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+        status: 'in_progress',
+        updatedAt: 200,
+      });
+    });
+
+    it('ignores rows for another chatroom and replaces only the requested role', () => {
+      const state = new TaskInboxState();
+      state.replace([
+        row('builder-task'),
+        { ...row('other-chatroom'), chatroomId: 'room-2' as never },
+      ]);
+
+      state.replaceRole('room-1', 'builder', []);
+
+      expect(state.getForRole('room-1', 'builder', 'builder-task')).toBeNull();
+      expect(state.getForRole('room-2', 'builder', 'other-chatroom')).toMatchObject({
+        taskId: 'other-chatroom',
+      });
+    });
+  });
+
+  describe('clearRole', () => {
+    it('removes and tombstones the role entries while leaving other roles intact', () => {
+      const state = new TaskInboxState();
+      state.replace([{ ...row('builder-task'), updatedAt: 100 }, row('planner-task', 'planner')]);
+
+      state.clearRole('room-1', 'Builder');
+
+      expect(state.getForRole('room-1', 'builder', 'builder-task')).toBeNull();
+      expect(state.getForRole('room-1', 'planner', 'planner-task')).toMatchObject({
+        taskId: 'planner-task',
+      });
+      expect(state.upsert([{ ...row('builder-task'), updatedAt: 100 }])).toBe('tombstoned');
+    });
+  });
+
   describe('terminal tombstones', () => {
     it('ignores a stale status row after terminal removal', () => {
       const state = new TaskInboxState();
