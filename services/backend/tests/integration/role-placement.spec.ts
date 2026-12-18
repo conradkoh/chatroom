@@ -15,6 +15,7 @@ import {
   getRolePlacementOrLegacy,
   listRolePlacementsForMachine,
 } from '../../src/domain/usecase/agent/get-role-placement';
+import { upsertLastSentLaunchRequest } from '../../src/domain/usecase/agent/record-last-sent-launch-request';
 import { recordRolePlacement } from '../../src/domain/usecase/agent/record-role-placement';
 import { t } from '../../test.setup';
 import {
@@ -376,6 +377,42 @@ describe('role placements — dual-write', () => {
         .collect()
     );
     expect(configEvents).toHaveLength(2);
+  });
+
+  test('a custom launch request writes the snapshot but no placement', async () => {
+    const { chatroomId, machineId, userId } = await seed('custom-agent-type');
+    await t.run((ctx) =>
+      upsertLastSentLaunchRequest(ctx, {
+        requestId: crypto.randomUUID(),
+        commandId: crypto.randomUUID(),
+        chatroomId,
+        teamStructureId: 'duo@1',
+        role: 'planner',
+        agentType: 'custom',
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: WORKING_DIR,
+        reason: 'user.start',
+        wantResume: false,
+        requestedBy: userId,
+        requestedAt: 100,
+      })
+    );
+
+    const snapshots = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentLastSentLaunchRequests')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()
+    );
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0]).toMatchObject({ role: 'planner', agentType: 'custom' });
+    expect(await placementsFor(chatroomId)).toEqual([]);
+    // The dual read keeps the custom snapshot non-routable.
+    await expect(
+      t.run((ctx) => getRolePlacementOrLegacy(ctx, { chatroomId, role: 'planner' }))
+    ).resolves.toBeNull();
   });
 
   test('an unchanged start writes no placement row and leaves the feed output unchanged', async () => {

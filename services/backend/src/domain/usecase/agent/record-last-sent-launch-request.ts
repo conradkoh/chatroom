@@ -84,6 +84,9 @@ async function recordRolePlacementForLaunchRequest(
   ctx: MutationCtx,
   input: LastSentLaunchRequestInput
 ): Promise<void> {
+  // Only a remote snapshot routes to a machine. A custom snapshot stays
+  // non-routable, matching the legacy reader rule in `getRolePlacementOrLegacy`.
+  if (input.agentType !== 'remote') return;
   await recordRolePlacement(ctx, {
     chatroomId: input.chatroomId,
     role: input.role,
