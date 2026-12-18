@@ -1551,18 +1551,6 @@ export class AgentWorkManager {
     return false;
   }
 
-  private async clearExpectedTaskDeliveryFailure(taskId: string): Promise<void> {
-    try {
-      await this.deliveryTaskService.clearDeliveryFailure(taskId, 'task_not_deliverable');
-    } catch (error) {
-      console.warn(
-        `[AgentWorkManager] failed to clear stale task delivery failure task=${taskId}: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-    }
-  }
-
   async requestReconcile(params: {
     chatroomId: string;
     role: string;
