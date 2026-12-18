@@ -2,6 +2,7 @@
 
 import { NATIVE_WAITING_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
 import type { SessionId } from 'convex-helpers/server/sessions';
+import { z } from 'zod';
 
 import { api, type Id } from '../../../../../api.js';
 import { createPromptRecordWriter } from '../../../../../infrastructure/convex/prompt-record-writer.js';
@@ -16,7 +17,11 @@ import type {
 import type {
   NativeDeliveryPromptRecordHint,
   NativeTaskDeliveryGateway,
+  TaskPresence,
 } from '../../service/ports/native-task-delivery.js';
+
+/** Wire contract for one `daemon.taskStatus.getTaskPresence` response. */
+const taskPresenceSchema = z.object({ exists: z.boolean() }) satisfies z.ZodType<TaskPresence>;
 
 type Backend = {
   mutation: (fn: unknown, args: Record<string, unknown>) => Promise<unknown>;
@@ -53,12 +58,18 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
       return parseActiveTaskFeed(rows);
     },
     getTaskPresence: async ({ sessionId, machineId, taskId }) => {
-      const result = (await backend.query(api.daemon.taskStatus.getTaskPresence, {
+      const raw = await backend.query(api.daemon.taskStatus.getTaskPresence, {
         sessionId,
         machineId,
         taskId: taskId as Id<'chatroom_tasks'>,
-      })) as { exists?: unknown };
-      return { exists: result?.exists === true };
+      });
+      const parsed = taskPresenceSchema.safeParse(raw);
+      if (!parsed.success) {
+        throw new Error(
+          `Invalid daemon.taskStatus.getTaskPresence payload: ${z.prettifyError(parsed.error)}`
+        );
+      }
+      return parsed.data;
     },
     claimPendingTask: async (args) => {
       await backend.mutation(api.tasks.claimTask, args);

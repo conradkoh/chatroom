@@ -36,6 +36,11 @@ export type TaskDeliveryFailureReason =
  */
 export type ClearableDeliveryFailureReason = 'task_not_deliverable' | 'delivery_retrying';
 
+/** Backend row existence for one task. A missing row means deletion. */
+export interface TaskPresence {
+  readonly exists: boolean;
+}
+
 export interface NativeTaskDeliveryGateway {
   recordDeliveryFailure(args: {
     sessionId: string;
@@ -64,7 +69,7 @@ export interface NativeTaskDeliveryGateway {
     sessionId: string;
     machineId: string;
     taskId: string;
-  }): Promise<{ exists: boolean }>;
+  }): Promise<TaskPresence>;
   claimPendingTask(args: {
     sessionId: string;
     chatroomId: string;

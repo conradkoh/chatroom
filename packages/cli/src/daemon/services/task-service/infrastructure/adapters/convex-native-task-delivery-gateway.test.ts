@@ -61,6 +61,22 @@ describe('createConvexNativeTaskDeliveryGateway.getTaskPresence', () => {
       })
     ).resolves.toEqual({ exists: true });
   });
+
+  test('rejects a malformed payload instead of treating it as a deleted task', async () => {
+    const query = vi.fn(async () => ({ exists: 'yes' }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => undefined),
+      query,
+    });
+
+    await expect(
+      gateway.getTaskPresence({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        taskId: 'task_1',
+      })
+    ).rejects.toThrow('Invalid daemon.taskStatus.getTaskPresence payload');
+  });
 });
 
 describe('createConvexNativeTaskDeliveryGateway.loadAssignedTaskForAction', () => {
