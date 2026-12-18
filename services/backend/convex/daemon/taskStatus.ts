@@ -7,7 +7,7 @@ import { clearTaskDeliveryFailure } from '../../src/domain/usecase/machine/clear
 import { listAssignedTaskStatusForMachine } from '../../src/domain/usecase/machine/list-assigned-task-status-for-machine';
 import { recordTaskDeliveryFailure } from '../../src/domain/usecase/machine/record-task-delivery-failure';
 import { releaseTasksOnDaemonShutdown } from '../../src/domain/usecase/task/release-tasks-on-daemon-shutdown';
-import { mutation, query } from '../_generated/server';
+import { internalQuery, mutation, query } from '../_generated/server';
 import { requireMachineOwner } from '../auth/cli/machineAccess';
 
 /** Authoritative deliverable task statuses for daemon boot recovery/watchers. */
@@ -33,7 +33,7 @@ export const listActive = query({
  * for active team structures whose (chatroomId, role) has no placement, and
  * pending task-inbox rows. Both must be zero before the legacy path is removed.
  */
-export const getLegacyRoutingCounts = query({
+export const getLegacyRoutingCounts = internalQuery({
   args: {},
   handler: async (ctx) => {
     const [activeStructures, launchRequests, placements, inboxRows] = await Promise.all([

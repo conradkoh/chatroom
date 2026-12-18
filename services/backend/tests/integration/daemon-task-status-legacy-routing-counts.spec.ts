@@ -1,5 +1,5 @@
 /**
- * daemon/taskStatus:getLegacyRoutingCounts — end-to-end
+ * internal.daemon.taskStatus:getLegacyRoutingCounts — end-to-end
  *
  * The zero-legacy-rows check counts remote launch requests for active team
  * structures whose (chatroomId, role) has no placement, plus pending
@@ -8,7 +8,7 @@
 
 import { beforeEach, describe, expect, test } from 'vitest';
 
-import { api } from '../../convex/_generated/api';
+import { internal } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import {
   WorkspaceTaskInboxEventStatus,
@@ -101,11 +101,11 @@ async function clearRoutingTables(): Promise<void> {
   });
 }
 
-describe('daemon/taskStatus:getLegacyRoutingCounts', () => {
+describe('internal.daemon.taskStatus:getLegacyRoutingCounts', () => {
   beforeEach(clearRoutingTables);
 
   test('reports zero for an empty deployment', async () => {
-    const result = await t.query(api.daemon.taskStatus.getLegacyRoutingCounts, {});
+    const result = await t.query(internal.daemon.taskStatus.getLegacyRoutingCounts, {});
 
     expect(result).toEqual({ legacyOnlyLaunchRequests: 0, pendingTaskInboxRows: 0 });
   });
@@ -187,7 +187,7 @@ describe('daemon/taskStatus:getLegacyRoutingCounts', () => {
       createdAt: 200,
     });
 
-    const result = await t.query(api.daemon.taskStatus.getLegacyRoutingCounts, {});
+    const result = await t.query(internal.daemon.taskStatus.getLegacyRoutingCounts, {});
 
     expect(result).toEqual({ legacyOnlyLaunchRequests: 1, pendingTaskInboxRows: 1 });
   });
@@ -212,7 +212,7 @@ describe('daemon/taskStatus:getLegacyRoutingCounts', () => {
       });
     });
 
-    const result = await t.query(api.daemon.taskStatus.getLegacyRoutingCounts, {});
+    const result = await t.query(internal.daemon.taskStatus.getLegacyRoutingCounts, {});
 
     expect(result).toEqual({ legacyOnlyLaunchRequests: 0, pendingTaskInboxRows: 0 });
   });
