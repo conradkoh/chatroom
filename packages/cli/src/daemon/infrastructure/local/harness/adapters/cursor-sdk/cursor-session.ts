@@ -173,9 +173,13 @@ export class CursorSdkSession implements DirectHarnessSession {
       case 'shell-tool-call-delta':
         // Expected protocol deltas — not agent output for the direct harness.
         break;
-      default:
-        logUnhandledInteractionDelta(HARNESS_LOG_PREFIX, update, warnWriteLine);
+      default: {
+        // Compile-time guard: a new InteractionUpdate type fails this assignment.
+        // At runtime an unexpected type still warns instead of throwing.
+        const _exhaustive: never = update;
+        logUnhandledInteractionDelta(HARNESS_LOG_PREFIX, _exhaustive, warnWriteLine);
         break;
+      }
     }
   }
 
@@ -202,9 +206,13 @@ export class CursorSdkSession implements DirectHarnessSession {
       case 'summary':
         // Expected protocol messages — not agent output for the direct harness.
         break;
-      default:
-        logUnhandledSdkMessage(HARNESS_LOG_PREFIX, message, warnWriteLine);
+      default: {
+        // Compile-time guard: a new SDKMessage type fails this assignment.
+        // At runtime an unexpected type still warns instead of throwing.
+        const _exhaustive: never = message;
+        logUnhandledSdkMessage(HARNESS_LOG_PREFIX, _exhaustive, warnWriteLine);
         break;
+      }
     }
   }
 }

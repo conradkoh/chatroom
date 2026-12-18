@@ -1,4 +1,4 @@
-import type { InteractionUpdate } from '@cursor/sdk';
+import type { InteractionUpdate, SDKMessage, SendOptions } from '@cursor/sdk';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 import { CursorSdkHarness, startCursorSdkHarness } from './index.js';
@@ -98,42 +98,69 @@ describe('CursorSdkHarness', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const agent = stubAgent();
-      agent.send.mockImplementation(
-        async (
-          _text: string,
-          options: { onDelta?: (payload: { update: InteractionUpdate }) => void }
-        ) => {
-          options.onDelta?.({
-            update: {
-              type: 'model-call-completed',
-              modelCallId: 'model-call-1',
-              usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
-            },
-          });
-          options.onDelta?.({ update: { type: 'tool-requests-listed', callCount: 1 } });
-          options.onDelta?.({
-            update: {
-              type: 'shell-tool-call-delta',
-              callId: 'call-1',
-              modelCallId: 'model-call-1',
-              stream: 'stdout',
-              content: 'ok\n',
-            },
-          });
-          return {
-            stream: async function* () {
-              yield { type: 'summary', agent_id: 'agent-1', run_id: 'run-1', status: 'completed' };
-            },
-            wait: vi.fn().mockResolvedValue({ id: 'run-1', status: 'finished' }),
-          };
-        }
-      );
+      agent.send.mockImplementation(async (_text: string, options?: SendOptions) => {
+        options?.onDelta?.({
+          update: {
+            type: 'model-call-completed',
+            modelCallId: 'model-call-1',
+            usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          },
+        });
+        options?.onDelta?.({ update: { type: 'tool-requests-listed', callCount: 1 } });
+        options?.onDelta?.({
+          update: {
+            type: 'shell-tool-call-delta',
+            callId: 'call-1',
+            modelCallId: 'model-call-1',
+            stream: 'stdout',
+            content: 'ok\n',
+          },
+        });
+        return {
+          stream: async function* () {
+            yield { type: 'summary', agent_id: 'agent-1', run_id: 'run-1', status: 'completed' };
+          },
+          wait: vi.fn().mockResolvedValue({ id: 'run-1', status: 'finished' }),
+        };
+      });
 
       const harness = new CursorSdkHarness('/tmp/work');
       const session = await harness.newSession({ model: 'cursor/composer-2.5' });
       await session.prompt({ agent: 'builder', parts: [{ type: 'text', text: 'hi' }] });
 
       expect(warnSpy).not.toHaveBeenCalled();
+      await harness.close();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('warns on cursor events the harness does not know', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const agent = stubAgent();
+      agent.send.mockImplementation(async (_text: string, options?: SendOptions) => {
+        options?.onDelta?.({
+          update: { type: 'mystery-delta' } as unknown as InteractionUpdate,
+        });
+        return {
+          stream: async function* () {
+            yield { type: 'mystery-message' } as unknown as SDKMessage;
+          },
+          wait: vi.fn().mockResolvedValue({ id: 'run-1', status: 'finished' }),
+        };
+      });
+
+      const harness = new CursorSdkHarness('/tmp/work');
+      const session = await harness.newSession({ model: 'cursor/composer-2.5' });
+      await session.prompt({ agent: 'builder', parts: [{ type: 'text', text: 'hi' }] });
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[cursor-sdk-harness delta:unhandled] mystery-delta: {"type":"mystery-delta"}'
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[cursor-sdk-harness stream:unhandled] mystery-message: {"type":"mystery-message"}'
+      );
       await harness.close();
     } finally {
       warnSpy.mockRestore();
