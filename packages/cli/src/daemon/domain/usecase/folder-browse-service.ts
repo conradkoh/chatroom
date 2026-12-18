@@ -27,17 +27,29 @@ import type {
 } from '../../../infrastructure/local-actions/search-browse-entries.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
 
-export interface PendingFolderBrowse {
+/** A pending listing request. `path` is the browse path, or null for the daemon's home directory. */
+export interface PendingListingRow {
+  request: 'listing';
   browseId: string;
   navSeq: number;
-  request: 'listing' | 'search';
-  /** Listing: browse path (null = home). Search: the search root. */
   path: string | null;
   showHidden: boolean;
   filter: string | null;
-  query: string | null;
-  kind: FolderBrowseSearchKind | null;
 }
+
+/** A pending search request. `path` is the search root. */
+export interface PendingSearchRow {
+  request: 'search';
+  browseId: string;
+  navSeq: number;
+  path: string;
+  showHidden: boolean;
+  query: string;
+  kind: FolderBrowseSearchKind;
+}
+
+/** One pending row. `request` selects the field set and the local action to run. */
+export type PendingFolderBrowse = PendingListingRow | PendingSearchRow;
 
 export type FolderBrowseReportResult = ListBrowseDirectoryResult | SearchBrowseEntriesResult;
 
@@ -80,18 +92,6 @@ function formatTimestamp(): string {
 
 function warn(message: string): void {
   console.warn(`[${formatTimestamp()}] ⚠️  ${message}`);
-}
-
-interface SearchRequestFields {
-  path: string;
-  query: string;
-  kind: FolderBrowseSearchKind;
-}
-
-/** The three fields a search row needs, or null when one is absent. */
-function searchFieldsOf(row: PendingFolderBrowse): SearchRequestFields | null {
-  if (row.path === null || row.query === null || row.kind === null) return null;
-  return { path: row.path, query: row.query, kind: row.kind };
 }
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
@@ -190,34 +190,27 @@ export function createFolderBrowseService(
     return !stopped && present.has(browseId);
   }
 
-  /** Run the request for one row. Null when a search row is missing path, query or kind. */
-  async function runRequest(row: PendingFolderBrowse): Promise<FolderBrowseReportResult | null> {
-    if (row.request !== 'search') {
+  /** Run the local action for one row through its port. */
+  async function runRequest(row: PendingFolderBrowse): Promise<FolderBrowseReportResult> {
+    if (row.request === 'listing') {
       return ports.listDirectory({
         path: row.path,
         showHidden: row.showHidden,
         filter: row.filter,
       });
     }
-    const fields = searchFieldsOf(row);
-    if (fields === null) {
-      warn(
-        `Folder browse search skipped for ${row.browseId} navSeq ${row.navSeq}: missing path, query or kind`
-      );
-      return null;
-    }
     return ports.searchDirectory({
-      rootPath: fields.path,
-      query: fields.query,
+      rootPath: row.path,
+      query: row.query,
       showHidden: row.showHidden,
-      kind: fields.kind,
+      kind: row.kind,
     });
   }
 
   async function runRow(row: PendingFolderBrowse): Promise<void> {
     try {
       const result = await runRequest(row);
-      if (result === null || !canReport(row.browseId)) return;
+      if (!canReport(row.browseId)) return;
       await reportWithRetry(row, result);
     } catch (error) {
       warn(

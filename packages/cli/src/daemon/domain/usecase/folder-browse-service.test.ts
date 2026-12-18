@@ -3,27 +3,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createFolderBrowseService,
   type FolderBrowseServicePorts,
-  type PendingFolderBrowse,
+  type PendingListingRow,
+  type PendingSearchRow,
 } from './folder-browse-service.js';
 import type { ListBrowseDirectoryResult } from '../../../infrastructure/local-actions/list-browse-directory.js';
 import type { SearchBrowseEntriesResult } from '../../../infrastructure/local-actions/search-browse-entries.js';
 
-function row(overrides: Partial<PendingFolderBrowse> = {}): PendingFolderBrowse {
+function row(overrides: Partial<PendingListingRow> = {}): PendingListingRow {
   return {
+    request: 'listing',
     browseId: 'b1',
     navSeq: 1,
-    request: 'listing',
     path: '/tmp',
     showHidden: false,
     filter: null,
-    query: null,
-    kind: null,
     ...overrides,
   };
 }
 
-function searchRow(overrides: Partial<PendingFolderBrowse> = {}): PendingFolderBrowse {
-  return row({ request: 'search', path: '/tmp', query: 'alpha', kind: 'folder', ...overrides });
+function searchRow(overrides: Partial<PendingSearchRow> = {}): PendingSearchRow {
+  return {
+    request: 'search',
+    browseId: 'b1',
+    navSeq: 1,
+    path: '/tmp',
+    showHidden: false,
+    query: 'alpha',
+    kind: 'folder',
+    ...overrides,
+  };
 }
 
 function searchResult(path = '/tmp'): SearchBrowseEntriesResult {
@@ -147,24 +155,6 @@ describe('createFolderBrowseService', () => {
       navSeq: 3,
       result: searchResult('/tmp/work'),
     });
-  });
-
-  it('logs and skips a search row with a null path, query or kind', async () => {
-    const ports = createPorts();
-    const service = createFolderBrowseService(ports);
-
-    service.onPending([
-      searchRow({ browseId: 'b1', path: null }),
-      searchRow({ browseId: 'b2', query: null }),
-      searchRow({ browseId: 'b3', kind: null }),
-    ]);
-    await settle();
-
-    expect(ports.searchDirectory).not.toHaveBeenCalled();
-    expect(ports.reportListing).not.toHaveBeenCalled();
-    expect(console.warn).toHaveBeenCalledWith(
-      expect.stringContaining('missing path, query or kind')
-    );
   });
 
   it('a newer navSeq supersedes a queued request of the other kind', async () => {

@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { startFolderBrowse } from './start-folder-browse.js';
 import { api } from '../../../api.js';
-import type { PendingFolderBrowse } from '../../domain/usecase/folder-browse-service.js';
 
-type SubscriptionCallback = (rows: readonly PendingFolderBrowse[] | null) => void;
+/** The subscription delivers whatever the backend sends, so the tests hand it raw payloads. */
+type SubscriptionCallback = (payload: unknown) => void;
 
 /**
  * End-to-end evidence for the daemon folder-browse path, with real filesystem and real service.
@@ -171,5 +171,91 @@ describe('startFolderBrowse', () => {
 
     handle.stop();
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('ignores a payload that is not a list of pending rows and keeps serving', async () => {
+    const reportListing = vi.fn(async (..._args: unknown[]) => ({ outcome: 'applied' }));
+    const query = vi.fn();
+    const backend = { mutation: reportListing, query };
+
+    const unsubscribe = vi.fn();
+    const callbacks: SubscriptionCallback[] = [];
+    const onUpdate = vi.fn(
+      (_query: unknown, _args: unknown, onUpdateCallback: SubscriptionCallback) => {
+        callbacks.push(onUpdateCallback);
+        return unsubscribe;
+      }
+    );
+
+    const handle = startFolderBrowse({ sessionId: 's1', machineId: 'm1', backend }, {
+      onUpdate,
+    } as never);
+
+    callbacks[0]?.(null);
+    callbacks[0]?.({ rows: [] });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(reportListing).not.toHaveBeenCalled();
+
+    callbacks[0]?.([
+      {
+        browseId: 'b1',
+        navSeq: 1,
+        request: 'listing',
+        path: root,
+        showHidden: false,
+        filter: null,
+      },
+    ]);
+    await vi.waitFor(() => expect(reportListing).toHaveBeenCalledOnce());
+    expect(reportListing.mock.calls[0]?.[1]).toMatchObject({ browseId: 'b1' });
+
+    handle.stop();
+  });
+
+  it('logs and skips a malformed pending row and serves the valid row beside it', async () => {
+    const reportListing = vi.fn(async (..._args: unknown[]) => ({ outcome: 'applied' }));
+    const query = vi.fn();
+    const backend = { mutation: reportListing, query };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const unsubscribe = vi.fn();
+    const callbacks: SubscriptionCallback[] = [];
+    const onUpdate = vi.fn(
+      (_query: unknown, _args: unknown, onUpdateCallback: SubscriptionCallback) => {
+        callbacks.push(onUpdateCallback);
+        return unsubscribe;
+      }
+    );
+
+    const handle = startFolderBrowse({ sessionId: 's1', machineId: 'm1', backend }, {
+      onUpdate,
+    } as never);
+
+    callbacks[0]?.([
+      // A search row with no query cannot be served: it is logged and dropped, never reported.
+      {
+        browseId: 'b1',
+        navSeq: 1,
+        request: 'search',
+        path: root,
+        showHidden: false,
+        query: null,
+        kind: 'folder',
+      },
+      {
+        browseId: 'b2',
+        navSeq: 1,
+        request: 'listing',
+        path: root,
+        showHidden: false,
+        filter: null,
+      },
+    ]);
+
+    await vi.waitFor(() => expect(reportListing).toHaveBeenCalledOnce());
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('pending row ignored'));
+    expect(reportListing.mock.calls[0]?.[1]).toMatchObject({ browseId: 'b2' });
+
+    handle.stop();
   });
 });

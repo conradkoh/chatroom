@@ -144,7 +144,8 @@ behind a slow command.
   it subscribes with `folderBrowse.daemonPending`, runs one directory listing or one subtree search
   per pending row through the `list-browse-directory` and `search-browse-entries` local actions,
   and reports with `reportListing`. The pending row's `request` field (`listing` or `search`)
-  selects the action. It keeps no durable queue: at most one request per browse runs at a time. A
+  selects the action, and a row that does not match the row contract is logged and skipped. It
+  keeps no durable queue: at most one request per browse runs at a time. A
   newer request waits behind it and replaces any older queued one. It recovers after a restart
   because the pending rows are re-delivered.
 - An idle session expires 10 minutes after `open`, the last `navigate`, or the last `search`
