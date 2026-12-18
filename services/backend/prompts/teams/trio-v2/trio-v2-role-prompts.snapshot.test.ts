@@ -65,7 +65,9 @@ describe('trio-v2 role routing', () => {
     expect(coordinator).toContain('Only you can hand off to `user`');
     expect(coordinator).not.toContain('Only `specifier` ↔ `builder` hand off directly');
     expect(coordinator).not.toContain('Never hand off to `builder`');
-    expect(coordinator).toContain('those asset-integration edits to `prime` or `uiux-engineer`');
+    expect(coordinator).toContain(
+      'Do not assign asset generation, or those asset-integration edits, to `uiux-engineer`'
+    );
     expect(coordinator).toContain(
       'a change for the `prime` or `refine` that spans more than one file or surface'
     );

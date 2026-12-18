@@ -45,7 +45,6 @@ const REPORT_CONTEXT_BY_SENDER = {
     '## Code Change Verification',
     '## Document ids',
   ],
-  'game-asset-designer': ['## Summary', '## Asset manifest', '## Quality checklist results'],
   prime: [
     '## Summary',
     '## Evidence',
@@ -130,12 +129,6 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
           '## Test seams',
           '## Verification flags',
         ],
-      },
-    },
-    'game-asset-designer': {
-      guidanceAnchors: ['## Lighting contract', 'Style reference', 'budgets'],
-      requiredBySender: {
-        '*': ['## Lighting contract', '## Budgets and conventions', '## Style reference'],
       },
     },
     'product-manager': {
@@ -232,7 +225,6 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
       guidanceAnchors: ['document read', '## Documents'],
       requiredBySender: {
         architect: REPORT_CONTEXT_BY_SENDER.architect,
-        'game-asset-designer': REPORT_CONTEXT_BY_SENDER['game-asset-designer'],
         'product-manager': REPORT_CONTEXT_BY_SENDER['product-manager'],
         'prompt-engineer': REPORT_CONTEXT_BY_SENDER['prompt-engineer'],
         prime: REPORT_CONTEXT_BY_SENDER.prime,
@@ -248,7 +240,6 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
       requiredBySender: {
         architect: REPORT_CONTEXT_BY_SENDER.architect,
         builder: REPORT_CONTEXT_BY_SENDER.builder,
-        'game-asset-designer': REPORT_CONTEXT_BY_SENDER['game-asset-designer'],
         'product-manager': REPORT_CONTEXT_BY_SENDER['product-manager'],
         'prompt-engineer': REPORT_CONTEXT_BY_SENDER['prompt-engineer'],
         researcher: REPORT_CONTEXT_BY_SENDER.researcher,

@@ -40,18 +40,18 @@ function getDelegatingRoutingWording(implementationRole: string): RoutingWording
   return {
     uiWorkBy: `\`${implementationRole}\` UI work`,
     goesTo: `\`${implementationRole}\``,
-    assetRoute: 'go to `game-asset-designer`, not to `product-manager` and not to `uiux-engineer`',
+    assetRoute: `go to \`${implementationRole}\` with the matching game-asset skill, not to \`product-manager\` and not to \`uiux-engineer\``,
     citeDesign: ", and cite the design's message id when you delegate",
     promptBriefStep: `before any \`${implementationRole}\` delegation; pass its proposed text verbatim when you delegate`,
   };
 }
 
-/** Solo implements its own work and has no `game-asset-designer`. */
+/** Solo implements its own work. */
 const SELF_IMPLEMENTING_ROUTING_WORDING: RoutingWording = {
   uiWorkBy: 'UI work by you',
   goesTo: 'you',
   assetRoute:
-    'are never sent to `product-manager` or `uiux-engineer` (this team has no `game-asset-designer`; you handle the asset work yourself)',
+    'you handle the asset work yourself with the matching game-asset skill; never send it to `product-manager` or `uiux-engineer`',
   citeDesign: '',
   promptBriefStep: 'before you edit it; apply its proposed text verbatim',
 };
@@ -127,7 +127,6 @@ function getDelegatingGates(options: {
   const { implementationRole } = options;
   const assetImplementationRole = options.assetImplementationRole ?? 'builder';
   // The default keeps the prior sentence byte-identical; an explicit role adds its `role` label.
-  const assetRoleMention = `\`${assetImplementationRole}\``;
   const assetRoleProse = options.assetImplementationRole
     ? `\`${assetImplementationRole}\` role`
     : 'builder';
@@ -136,9 +135,9 @@ function getDelegatingGates(options: {
   return [
     '- **Ground new work first:** when a request introduces something not yet grounded in this repository, get a researcher brief before delegating. The `researcher` handoff template defines when research is needed and how to request it.',
     ARCHITECTURE_GATE,
-    `- **All asset generation via designer:** when the request creates or changes any asset file, or the code that loads it, hand off to \`game-asset-designer\`. Asset files include game art or audio, models, textures, sprites, sound, and non-game UI icons or illustrations. The designer generates the asset files itself: 2D assets with \`${cliCommand(exampleCli, 'generate-image', '--platform=fal')}\`, and 3D models (mesh, texture, rig, and animation clips) with \`${cliCommand(exampleCli, 'generate-3d', '--platform=fal')}\`. It edits only the asset-integration paths you name (for example manifests, import settings, loader registration). Do not assign asset generation or those asset-integration edits to ${assetRoleMention} or \`uiux-engineer\`. The ${assetRoleProse} owns application logic outside those paths, and the \`uiux-engineer\` owns UI layout, components, and styling only. The \`game-asset-designer\` handoff template defines the request, including the brief fields, the \`## Lighting contract\`, and the verification-only brief.`,
+    `- **All asset generation goes to the implementation role:** when the request creates or changes any asset file, or the code that loads it, hand off to \`${implementationRole}\` and name the matching game-asset skill. Asset files include game art or audio, models, textures, sprites, sound, and non-game UI icons or illustrations. The ${assetRoleProse} generates the asset files itself: 2D assets with \`${cliCommand(exampleCli, 'generate-image', '--platform=fal')}\`, and 3D models (mesh, texture, rig, and animation clips) with \`${cliCommand(exampleCli, 'generate-3d', '--platform=fal')}\`. It edits only the asset-integration paths you name (for example manifests, import settings, loader registration). Do not assign asset generation, or those asset-integration edits, to \`uiux-engineer\`. The ${assetRoleProse} owns application logic outside those paths, and the \`uiux-engineer\` owns UI layout, components, and styling only. The game-asset skill prompt defines the brief fields it needs, including the \`## Lighting contract\`.`,
     `- **Bug reports go to triage first:** when the user reports a bug (something broken or behaving differently than expected), always hand off to \`triage\` to investigate before any ${implementationRole} delegation. Never delegate a bug fix straight to the ${implementationRole}. The \`triage\` handoff template defines what to send.`,
-    '- **Show the user an existing file:** to show the user a file that already exists (for example an image), attach it with `--attach-file=<path>` on the handoff to `user`. Viewing a file does not go through `game-asset-designer`. Do not say a file is attached unless your handoff to `user` sent it with `--attach-file`; if you cannot attach it, say so. When the request does not say how the user wants to view a file (inline, as an attachment, or as a path), ask before choosing.',
+    '- **Show the user an existing file:** to show the user a file that already exists (for example an image), attach it with `--attach-file=<path>` on the handoff to `user`. Do not say a file is attached unless your handoff to `user` sent it with `--attach-file`; if you cannot attach it, say so. When the request does not say how the user wants to view a file (inline, as an attachment, or as a path), ask before choosing.',
   ];
 }
 

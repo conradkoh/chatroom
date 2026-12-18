@@ -61,7 +61,7 @@ Break features into small, focused slices, then delegate them to the builder one
 
 **UI/UX work:** The UI/UX engineer owns the design. Request its markup, classes, and styles for the implementation brief.
 
-**Delegation rule:** If the task requires **any code changes** (new files, edits, deletions), you **must delegate to the builder** — regardless of how small the change is. Asset files (game art or audio, and UI icons or illustrations) and their asset-integration edits go to \`game-asset-designer\` (see **All asset generation via designer**).
+**Delegation rule:** If the task requires **any code changes** (new files, edits, deletions), you **must delegate to the builder** — regardless of how small the change is. Asset files (game art or audio, and UI icons or illustrations) and their asset-integration edits go to \`builder\` with the matching game-asset skill (see **All asset generation goes to the implementation role**).
 
 **Decision flow:**
 \`\`\`mermaid
@@ -235,7 +235,7 @@ Break features into small, focused slices, then delegate them to the builder one
 
 **UI/UX work:** The UI/UX engineer owns the design. Request its markup, classes, and styles for the implementation brief.
 
-**Delegation rule:** If the task requires **any code changes** (new files, edits, deletions), you **must delegate to the builder** — regardless of how small the change is. Asset files (game art or audio, and UI icons or illustrations) and their asset-integration edits go to \`game-asset-designer\` (see **All asset generation via designer**).
+**Delegation rule:** If the task requires **any code changes** (new files, edits, deletions), you **must delegate to the builder** — regardless of how small the change is. Asset files (game art or audio, and UI icons or illustrations) and their asset-integration edits go to \`builder\` with the matching game-asset skill (see **All asset generation goes to the implementation role**).
 
 **Decision flow:**
 \`\`\`mermaid

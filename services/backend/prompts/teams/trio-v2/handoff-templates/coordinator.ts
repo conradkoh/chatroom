@@ -64,7 +64,7 @@ function getCoordinatorReviewerTemplate(query: HandoffTemplateQuery): string {
 
 function getCoordinatorPrimeTemplate(_query: HandoffTemplateQuery): string {
   const exampleCli = getCliInvocation(undefined);
-  return `Instructions (not part of the message): Delegate one work package to \`prime\`. A package is a group of requirements one Prime pass can deliver and one Refine pass can rework. Prime reads the grounding, validates the proposed idea, implements the accepted scope, runs the local checks, and hands the change range to \`refine\`. Prime returns to you only when a blocker or an invalid assumption stops it. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer). Cite each specialist document as \`<id>@<version>\`; Prime reads it and cannot contact those roles. Do not write file-level code instructions; Prime owns the implementation.
+  return `Instructions (not part of the message): Delegate one work package to \`prime\`. A package is a group of requirements one Prime pass can deliver and one Refine pass can rework. Prime reads the grounding, validates the proposed idea, implements the accepted scope, runs the local checks, and hands the change range to \`refine\`. Prime returns to you only when a blocker or an invalid assumption stops it. Clear every required gate first (researcher, triage, architect, uiux-engineer). Cite each specialist document as \`<id>@<version>\`; Prime reads it and cannot contact those roles. Do not write file-level code instructions; Prime owns the implementation.
 
 ${getDelegationBriefIntro()}
 

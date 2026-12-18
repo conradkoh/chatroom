@@ -66,7 +66,7 @@ flowchart TD
         C4 --> U4([User])
     end
     subgraph Extended["Extended coding task"]
-        U5([User]) --> C5[Coordinator clears the optional specialist decisions: product-manager, architect, researcher, prompt-engineer, uiux-engineer, triage, game-asset-designer]
+        U5([User]) --> C5[Coordinator clears the optional specialist decisions: product-manager, architect, researcher, prompt-engineer, uiux-engineer, triage]
         C5 --> C6[Coordinator groups packages in dependency order]
         C6 --> S3[Specifier briefs, builder implements one package, specifier reports]
         S3 --> D1{more packages}
@@ -77,7 +77,7 @@ flowchart TD
 \`\`\`
 
 - **Direct:** answer a question or summarize what you read yourself. Do not delegate.
-- **Minor coding task:** send one work package to \`specifier\`. When the report returns, deliver to \`user\`. Use no optional specialist: no \`product-manager\`, \`architect\`, \`researcher\`, \`prompt-engineer\`, \`uiux-engineer\`, \`triage\`, or \`game-asset-designer\`.
+- **Minor coding task:** send one work package to \`specifier\`. When the report returns, deliver to \`user\`. Use no optional specialist: no \`product-manager\`, \`architect\`, \`researcher\`, \`prompt-engineer\`, \`uiux-engineer\`, or \`triage\`.
 - **Extended coding task:** settle the specialist decisions first. Send packages in dependency order, one specifier pass each. When the last report returns, deliver to \`user\`.`;
 }
 
@@ -91,7 +91,7 @@ function getCoordinatorDelegationGuidelines(params: {
   const cmd = buildCmdHelper(params.cli, chatroomIdArg, roleArg);
 
   return `**Delegation Guidelines:**
-- **Any repository change goes to \`specifier\`; asset files and asset-integration edits go to \`game-asset-designer\`.**
+- **Any repository change goes to \`specifier\`, including asset files and asset-integration edits.**
 - **Group requirements into work packages.** When the user or \`product-manager\` gives several requirements, you group them. One package = requirements one builder pass can deliver and verify: they share a surface and a verification stage and do not invalidate each other. A change to a shared contract, schema or public API that later work builds on is its own first package. For an architect recommendation, clear the architecture gate before packaging. When the recommendation is Refactor-first, send a refactor-only package with the cited design and preservation checks. Put its report and proof in the reassessment handoff to the architect before packaging the original request. The specifier makes exactly one builder pass per package and cannot re-brief, so a package must be deliverable in one brief. When the task spans several packages, send them one at a time, in dependency order, and review each report before sending the next. Never ask the specifier to "do the next phase" or to size passes.
 - **Handoff budget to \`specifier\` — one implementation handoff per user task.** Group the task's requirements into that one work package. Two handoffs are outside the budget. One is a rework package sent because the \`reviewer\` found the delivered work incomplete. The other is a re-scoped package after the specifier handed back \`blocked\` or \`partial\`. The budget also allows successive dependent packages when an accepted Refactor-first recommendation requires them. It also allows them when a larger task is divided by decisions from \`architect\`, \`product-manager\`, or \`uiux-engineer\`. Decide which case you are in before you delegate.
 - **Plans are optional and only \`architect\` writes one.** Write \`Plan: required\` and why in the request only when the user asks for a plan or the work is ordered by a release. The number of surfaces is not a reason. A plan is an input, not a schedule: a phase is not a builder pass and a package is not a phase. After its report, record the Plan ID from the first line of its \`## Summary\`. Cite the phases a package carries as \`<planId>#Pn\` under \`## Plan phases\`. When a delivered package shows the plan is wrong, ask \`architect\` for a revision.

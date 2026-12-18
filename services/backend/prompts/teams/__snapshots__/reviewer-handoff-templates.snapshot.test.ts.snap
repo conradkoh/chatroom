@@ -47,7 +47,7 @@ Record the evidence for each deliverable type you name before this request. Reco
 - \`docs\`: the changed documentation file paths; commit and push evidence when the docs are tracked in the repository; the PR URL when a PR was raised
 - \`review\`: the review report message, naming the reviewed target (commit range, PR, or file list) and each finding
 - \`research\`: the findings message that answers each research question, with its sources (URLs, file paths, or message ids)
-- \`asset\`: the generated asset output paths; the game-asset-designer checklist results with their evidence labels; the asset-in-rig render when the brief required one
+- \`asset\`: the generated asset output paths; the game-asset skill checklist results with their evidence labels; the asset-in-rig render when the brief required one
 
 Send this body:
 
@@ -390,7 +390,7 @@ Record the evidence for each deliverable type you name before this request. Reco
 - \`docs\`: the changed documentation file paths; commit and push evidence when the docs are tracked in the repository; the PR URL when a PR was raised
 - \`review\`: the review report message, naming the reviewed target (commit range, PR, or file list) and each finding
 - \`research\`: the findings message that answers each research question, with its sources (URLs, file paths, or message ids)
-- \`asset\`: the generated asset output paths; the game-asset-designer checklist results with their evidence labels; the asset-in-rig render when the brief required one
+- \`asset\`: the generated asset output paths; the game-asset skill checklist results with their evidence labels; the asset-in-rig render when the brief required one
 
 Send this body:
 
@@ -493,7 +493,7 @@ Record the evidence for each deliverable type you name before this request. Reco
 - \`docs\`: the changed documentation file paths; commit and push evidence when the docs are tracked in the repository; the PR URL when a PR was raised
 - \`review\`: the review report message, naming the reviewed target (commit range, PR, or file list) and each finding
 - \`research\`: the findings message that answers each research question, with its sources (URLs, file paths, or message ids)
-- \`asset\`: the generated asset output paths; the game-asset-designer checklist results with their evidence labels; the asset-in-rig render when the brief required one
+- \`asset\`: the generated asset output paths; the game-asset skill checklist results with their evidence labels; the asset-in-rig render when the brief required one
 
 Send this body:
 

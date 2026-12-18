@@ -196,6 +196,19 @@ describe('cross-role script audit', () => {
     }
   });
 
+  test('no preset prompt or template names the retired game-asset-designer role', () => {
+    const input = collectedInput();
+    for (const prompt of input.rolePrompts) {
+      expect(prompt.text, `${prompt.teamId}: ${prompt.role}`).not.toContain('game-asset-designer');
+    }
+    for (const template of input.templates) {
+      expect(
+        template.text,
+        `${template.teamId}: ${template.fromRole} → ${template.toRole}`
+      ).not.toContain('game-asset-designer');
+    }
+  });
+
   test('audits every preset team', () => {
     const input = collectedInput();
     expect([...new Set(input.rolePrompts.map((prompt) => prompt.teamId))].sort()).toEqual([
