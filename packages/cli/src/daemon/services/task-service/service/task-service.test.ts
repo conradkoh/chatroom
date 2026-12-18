@@ -83,6 +83,28 @@ function recoveryService(
 }
 
 describe('TaskService.recoverInFlightTasks', () => {
+  test('scopes the placement-derived feed to the recovered chatroom and role', async () => {
+    const { service, query, mutation } = recoveryService({
+      statuses: [activeTask({ taskId: 'task-1' })],
+    });
+
+    await expect(
+      service.recoverInFlightTasks({ chatroomId: 'room-1', role: 'Builder', mode: 'explicit' })
+    ).resolves.toEqual({ released: 1, skipped: 0 });
+
+    expect(query).toHaveBeenCalledWith(api.daemon.taskStatus.listActive, {
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      chatroomId: 'room-1',
+      role: 'Builder',
+    });
+    expect(mutation).toHaveBeenCalledWith(
+      api.tasks.releaseTaskAfterTurnFailure,
+      expect.objectContaining({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })
+    );
+    service.stopTaskInbox();
+  });
+
   test('uses one machine status query and releases acknowledged and in-progress tasks absent locally', async () => {
     const statuses = [
       activeTask({ taskId: 'acknowledged', status: 'acknowledged' }),

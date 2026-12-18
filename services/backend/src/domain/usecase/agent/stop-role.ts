@@ -2,13 +2,14 @@
  * Backend half of the role-scoped stop contract.
  *
  * An explicit stop cancels queued start/restart commands for the role on the
- * machine, releases in-flight tasks to `pending`, and clears the delivery
- * failure record. The launch request (and, after P2, the placement) survives:
- * a stop is not a placement change, so the next start can deliver the
- * pending tasks.
+ * machine that routes the role, releases in-flight tasks to `pending`, and
+ * clears the delivery failure record. The placement (or legacy launch request)
+ * survives: a stop is not a placement change, so the next start can deliver
+ * the pending tasks.
  */
 
 import { AGENT_OPERATION_BUDGET } from './agent-operation-limits';
+import { getRolePlacementOrLegacy } from './get-role-placement';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { releaseTaskAfterTurnFailure } from '../task/release-task-after-turn-failure';
@@ -128,6 +129,15 @@ export async function stopRole(
   args: { chatroomId: Id<'chatroom_rooms'>; role: string; machineId: string }
 ): Promise<{ released: number; cancelledCommands: number }> {
   const normalizedRole = args.role.trim().toLowerCase();
+  // A role routed to another machine is not this machine's to stop: its
+  // queued commands and in-flight tasks belong to the placement's machine.
+  const target = await getRolePlacementOrLegacy(ctx, {
+    chatroomId: args.chatroomId,
+    role: normalizedRole,
+  });
+  if (target && target.machineId !== args.machineId) {
+    return { released: 0, cancelledCommands: 0 };
+  }
   const cancelledCommands = await cancelRoleCommands(ctx, {
     chatroomId: args.chatroomId,
     machineId: args.machineId,
