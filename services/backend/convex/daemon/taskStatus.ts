@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
+import { WorkspaceTaskInboxEventStatus } from '../../src/domain/entities/chatroom-workspace-task-inbox';
 import { clearTaskDeliveryFailure } from '../../src/domain/usecase/machine/clear-task-delivery-failure';
 import { listAssignedTaskStatusForMachine } from '../../src/domain/usecase/machine/list-assigned-task-status-for-machine';
 import { recordTaskDeliveryFailure } from '../../src/domain/usecase/machine/record-task-delivery-failure';
@@ -23,6 +24,41 @@ export const listActive = query({
       ...(args.chatroomId === undefined ? {} : { chatroomId: args.chatroomId }),
       ...(args.role === undefined ? {} : { role: args.role }),
     });
+  },
+});
+
+/**
+ * Zero-legacy-rows check for the P7 contract. Counts routable launch requests
+ * for active team structures whose (chatroomId, role) has no placement, and
+ * pending task-inbox rows. Both must be zero before the legacy path is removed.
+ */
+export const getLegacyRoutingCounts = query({
+  args: {},
+  handler: async (ctx) => {
+    const [activeStructures, launchRequests, placements, inboxRows] = await Promise.all([
+      ctx.db.query('chatroom_activeTeamStructures').collect(),
+      ctx.db.query('chatroom_agentLastSentLaunchRequests').collect(),
+      ctx.db.query('chatroom_agentRolePlacements').collect(),
+      ctx.db.query('chatroomWorkspaceTaskInbox').collect(),
+    ]);
+
+    const activeStructureByChatroom = new Map(
+      activeStructures.map((row) => [row.chatroomId, row.teamStructureId])
+    );
+    const placedKeys = new Set(
+      placements.map((row) => `${row.chatroomId}:${row.role.trim().toLowerCase()}`)
+    );
+    const legacyOnlyLaunchRequests = launchRequests.filter(
+      (row) =>
+        row.agentType === 'remote' &&
+        activeStructureByChatroom.get(row.chatroomId) === row.teamStructureId &&
+        !placedKeys.has(`${row.chatroomId}:${row.role.trim().toLowerCase()}`)
+    ).length;
+    const pendingTaskInboxRows = inboxRows.filter(
+      (row) => row.status === WorkspaceTaskInboxEventStatus.Pending
+    ).length;
+
+    return { legacyOnlyLaunchRequests, pendingTaskInboxRows };
   },
 });
 
