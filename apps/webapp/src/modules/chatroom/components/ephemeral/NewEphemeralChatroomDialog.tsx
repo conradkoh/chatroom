@@ -12,8 +12,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type Dispatch,
-  type SetStateAction,
 } from 'react';
 
 import { CREATE_FAILED_COPY, NEW_EPHEMERAL_CHATROOM_DIALOG } from './ephemeralCopy';
@@ -123,7 +121,7 @@ interface NewEphemeralChatroomFormProps {
   machineId: string | null;
   workingDir: string | null;
   busy: boolean;
-  setBusy: Dispatch<SetStateAction<boolean>>;
+  setBusy: (busy: boolean) => void;
   keyboardInsetPx: number;
   onCancel: () => void;
   onCreated: () => void;
@@ -206,8 +204,11 @@ function NewEphemeralChatroomForm({
       onCreated();
       return;
     }
-    setBusy(false);
-    if (outcome === 'failed') showError(CREATE_FAILED_COPY);
+    // `dropped` means another submit is still pending, so keep every control locked.
+    if (outcome === 'failed') {
+      setBusy(false);
+      showError(CREATE_FAILED_COPY);
+    }
   }, [canSubmit, clearFeedback, createChild, onCreated, setBusy, showError, text]);
 
   /** Dismissing a failed job also removes its reference text, so the message keeps no dead path. */
@@ -288,6 +289,7 @@ function NewEphemeralChatroomForm({
               <ComposerAccessoryButton
                 aria-label={NEW_EPHEMERAL_CHATROOM_DIALOG.attachAriaLabel}
                 disabled={busy}
+                className="disabled:opacity-50 disabled:cursor-not-allowed"
                 icon={<Paperclip size={14} aria-hidden />}
               >
                 {NEW_EPHEMERAL_CHATROOM_DIALOG.attachLabel}
