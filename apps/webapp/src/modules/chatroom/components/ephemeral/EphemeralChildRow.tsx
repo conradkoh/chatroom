@@ -70,7 +70,7 @@ const DENSITY = {
   listing: {
     row: 'group/child flex min-h-11 items-center gap-2 px-3 py-2',
     name: 'min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary',
-    state: `shrink-0 text-[10px] font-bold uppercase tracking-wider`,
+    state: 'shrink-0 text-[10px] font-bold uppercase tracking-wider',
     actions: 'flex shrink-0 items-center gap-0.5',
     action:
       'flex h-7 w-7 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary',

@@ -124,7 +124,9 @@ export const SkillEditorModal = memo(function SkillEditorModal({
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              className={`h-[50vh] w-full resize-none rounded-none border border-chatroom-border bg-chatroom-bg-surface p-3 font-mono text-sm text-chatroom-text-primary placeholder:text-chatroom-text-muted focus:outline-none focus:ring-2 focus:ring-chatroom-text-muted`}
+              className={
+                'h-[50vh] w-full resize-none rounded-none border border-chatroom-border bg-chatroom-bg-surface p-3 font-mono text-sm text-chatroom-text-primary placeholder:text-chatroom-text-muted focus:outline-none focus:ring-2 focus:ring-chatroom-text-muted'
+              }
               placeholder="Enter your skill customization content here..."
               spellCheck={false}
             />

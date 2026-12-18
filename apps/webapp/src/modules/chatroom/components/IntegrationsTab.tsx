@@ -321,7 +321,7 @@ const IntegrationCard = memo(function IntegrationCard({
               </span>
               <span
                 className={cn(
-                  `inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider`,
+                  'inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider',
                   integration.enabled
                     ? 'bg-chatroom-status-success/10 text-chatroom-status-success'
                     : 'bg-chatroom-bg-tertiary text-chatroom-text-muted'

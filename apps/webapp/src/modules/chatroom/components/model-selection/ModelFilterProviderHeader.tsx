@@ -20,7 +20,7 @@ export function ModelFilterProviderHeader({
       <span
         title={providerLabel}
         className={cn(
-          `min-w-0 truncate text-[10px] font-bold uppercase tracking-wider`,
+          'min-w-0 truncate text-[10px] font-bold uppercase tracking-wider',
           isProviderHidden ? 'text-chatroom-text-muted opacity-60' : 'text-chatroom-text-secondary'
         )}
       >
