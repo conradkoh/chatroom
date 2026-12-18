@@ -1436,7 +1436,11 @@ export class AgentWorkManager {
       return;
     }
     if (notification.kind === 'task-removed') {
-      await this.handleTaskRemoved(notification);
+      await this.cancelRemovedTaskWork(
+        notification.chatroomId,
+        notification.role,
+        notification.taskId
+      );
     }
   }
 
@@ -1473,14 +1477,6 @@ export class AgentWorkManager {
    * task delivered in the same feed emit is not stopped: the active task id
    * must match the removed task id before stopping.
    */
-  private async handleTaskRemoved(args: {
-    readonly chatroomId: string;
-    readonly role: string;
-    readonly taskId: string;
-  }): Promise<void> {
-    await this.cancelRemovedTaskWork(args.chatroomId, args.role, args.taskId);
-  }
-
   private async cancelRemovedTaskWork(
     chatroomId: string,
     role: string,
