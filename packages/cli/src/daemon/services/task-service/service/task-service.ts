@@ -210,6 +210,12 @@ export interface TaskService extends TaskDeliveryOperations {
     mode: 'explicit' | 'automatic';
   }): void;
   /**
+   * Refreshes one (chatroom, role) from the authoritative backend feed and
+   * replaces the role's entries in the local read model. The rehydration
+   * source lives here so callers never depend on the backend feed directly.
+   */
+  rehydrateRoleTasks(args: { chatroomId: string; role: string }): Promise<readonly AssignedTask[]>;
+  /**
    * Notifies the task service that a delivered task's agent turn is producing
    * output (agent process service reports first and throttled ongoing turn
    * progress). The task service records work evidence and enqueues a durable
@@ -1239,6 +1245,28 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       pendingTaskReconciliationWatcher.clearRole(chatroomId, role);
       taskReadDiscrepancyWatcher.clearRole(chatroomId, role);
       snapshots.evictRole({ chatroomId, role });
+    },
+    rehydrateRoleTasks: async ({ chatroomId, role }) => {
+      const roleLower = role.toLowerCase();
+      const statuses = await gateway.listActiveTaskStatuses({
+        sessionId: deps.sessionId,
+        machineId: deps.machineId,
+        chatroomId,
+        role,
+      });
+      // The backend feed replaces this role's local entries; roles and
+      // chatrooms outside this key are left untouched.
+      taskInboxState.replaceRole(chatroomId, role, statuses);
+      for (const task of statuses) {
+        if (task.chatroomId !== chatroomId) continue;
+        if (task.agentConfig.role.toLowerCase() !== roleLower) continue;
+        if (task.status === 'pending' || task.status === 'acknowledged') {
+          pendingTaskReconciliationWatcher.watch(task);
+        } else {
+          pendingTaskReconciliationWatcher.clear(chatroomId, task.agentConfig.role, task.taskId);
+        }
+      }
+      return statuses;
     },
     recoverInFlightTasks: async ({ chatroomId, role, mode }) => {
       if ((chatroomId === undefined) !== (role === undefined)) {
