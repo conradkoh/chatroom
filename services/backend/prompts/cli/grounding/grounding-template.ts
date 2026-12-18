@@ -22,7 +22,10 @@ const FENCE = '```';
 
 /** Placeholder body lines for each section, in the spec's section names. */
 const SECTION_BODY: Record<GroundingSectionName, readonly string[]> = {
-  request: ['- <what was asked, restated without interpretation> (source: <message id>)'],
+  request: [
+    '- "<quoted words from a user message>" (source: <message id>)',
+    '- "<quoted words from another user message>" (source: <message id>)',
+  ],
   relevantFiles: ['- `<repo-relative path>` — <what the file contains or defines, as observed>'],
   entryPoints: [
     '- `<symbol, route, command or function>` in `<path>` — <how it is reached, as observed>',
@@ -51,6 +54,7 @@ export function getGroundingRules(): string {
   return [
     'Rules for this document:',
     '- Record only what you observed in the repository or in chatroom messages. Cite a path (and a line when known) for each fact.',
+    `- Under ${GROUNDING_SECTION_NAMES.request}, write one bullet for each relevant user snippet from any user message in the chatroom. Copy the user's words exactly inside double quotes. Cite the source message id in parentheses. If you do not quote the user's words, restate the request without interpretation.`,
     '- Do not recommend, choose, rank, diagnose or conclude. Do not name a cause or a solution.',
     '- State uncertainty under `Not inspected`, not in the other sections.',
     `- Maximum ${GROUNDING_MAX_CHARS} characters.`,
