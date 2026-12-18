@@ -6,7 +6,6 @@ import {
   AgentStopReasonEnum,
   DaemonStartReasonCode,
 } from '@workspace/backend/src/domain/entities/agent.js';
-import { WorkspaceTaskInboxEventType } from '@workspace/backend/src/domain/entities/chatroom-workspace-task-inbox.js';
 import { Effect } from 'effect';
 
 import type { SerializedAgentOperations } from './agent-process-manager-service.js';
@@ -59,6 +58,7 @@ import { createConvexNativeTaskDeliveryGateway } from '../../task-service/infras
 import { createDaemonAuditPort } from '../../task-service/infrastructure/adapters/daemon-audit-port.js';
 import { createStagedTaskDeliveryReader } from '../../task-service/infrastructure/adapters/staged-task-delivery-reader.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
+import { selectNextDeliverableTask } from '../../task-service/service/native-delivery/delivery-decision.js';
 import { getRoleDeliveryState } from '../../task-service/service/native-delivery/role-delivery-state.js';
 import {
   processTasksUpdate,
@@ -106,7 +106,7 @@ type RespawnStartOutcome =
   | { readonly kind: 'skipped'; readonly reason: string };
 
 export type AgentWorkPass =
-  | 'inbox-event'
+  | 'feed-changed'
   | 'periodic-reconcile'
   | 'bootstrap'
   | 'agent-session-lost'
@@ -216,13 +216,13 @@ function toExpectedRevision(
 /** Why a local task was dropped because its authoritative record is gone. */
 type StaleTaskReason =
   | 'periodic_authoritative_task_missing'
-  | 'inbox_authoritative_task_missing'
+  | 'feed_authoritative_task_missing'
   | 'handoff_authoritative_task_missing';
 
 /**
  * Per-daemon native delivery application service.
  *
- * This is the composition boundary for task inbox updates. Callers provide a
+ * This is the composition boundary for task feed updates. Callers provide a
  * constructed instance instead of resolving delivery dependencies through the
  * module-level session registry.
  */
@@ -1431,70 +1431,52 @@ export class AgentWorkManager {
     if (notification.kind === 'handoff-committed') {
       return this.handleHandoffCommitted(notification.task);
     }
-    if (notification.event.eventType === WorkspaceTaskInboxEventType.TaskDeleted) {
-      // cancelTaskWork also clears the waiting backoff release and its marker.
-      await this.cancelTaskWork(
-        notification.event.chatroomId,
-        notification.event.role,
-        notification.event.taskId
-      );
+    if (notification.kind === 'feed-changed') {
+      await this.handleTaskFeedChanged(notification);
     }
-    if (notification.event.eventType === WorkspaceTaskInboxEventType.TaskAssigned) {
-      // Only the assigned task can be superseded. A waiting release for another
-      // task of this role must still fire; its callback re-checks the task and
-      // releases the superseded task.
-      this.cancelTurnFailureRelease({
-        chatroomId: notification.event.chatroomId,
-        role: notification.event.role,
-        taskId: notification.event.taskId,
-      });
-    }
-    if (notification.event.task?.status === 'completed') {
-      this.cancelTurnFailureRelease({
-        chatroomId: notification.event.chatroomId,
-        role: notification.event.role,
-        taskId: notification.event.taskId,
-      });
-    }
-    if (notification.event.eventType === WorkspaceTaskInboxEventType.TaskDeleted) {
-      return { handledEventIds: [notification.event.eventId] };
-    }
-    const currentTask = this.deps.taskInboxState.getForRole(
-      notification.event.chatroomId,
-      notification.event.role,
-      notification.event.taskId
-    );
-    if (!currentTask || !isDeliverableTaskStatus(currentTask.status)) {
-      if (currentTask) {
-        await this.clearExpectedTaskDeliveryFailure(currentTask.taskId);
-      }
-      return { handledEventIds: [notification.event.eventId] };
-    }
-    if (
-      !this.canDeliverTask(
-        notification.event.chatroomId,
-        notification.event.role,
-        notification.event.taskId
-      )
-    ) {
-      return { handledEventIds: [notification.event.eventId] };
-    }
+  }
+
+  /**
+   * Wakes one role after the placement-derived status feed changed its task
+   * set. A task that left the deliverable states cancels its waiting
+   * turn-failure release. The delivery guards dedup a duplicate feed emit:
+   * `canDeliverTask` rejects a task already in delivery, and `decideNextDelivery`
+   * rejects an active task.
+   */
+  private async handleTaskFeedChanged(notification: {
+    readonly chatroomId: string;
+    readonly role: string;
+    readonly tasks: readonly AssignedTask[];
+  }): Promise<void> {
+    const { chatroomId, role } = notification;
+    this.cancelResolvedTurnFailureReleases(chatroomId, role);
+    const nextTask = selectNextDeliverableTask(notification.tasks, role);
+    if (!nextTask) return;
+    if (!this.canDeliverTask(chatroomId, role, nextTask.taskId)) return;
     const hydrated = await this.hydrateAuthoritativeTask({
-      chatroomId: notification.event.chatroomId,
-      role: notification.event.role,
-      taskId: notification.event.taskId,
-      expectedTask: notification.event.task,
-      staleReason: 'inbox_authoritative_task_missing',
+      chatroomId,
+      role,
+      taskId: nextTask.taskId,
+      expectedTask: nextTask,
+      staleReason: 'feed_authoritative_task_missing',
     });
-    if (!hydrated) {
-      return { handledEventIds: [notification.event.eventId] };
+    if (!hydrated) return;
+    await this.requestReconcile({ chatroomId, role, source: 'feed-changed' });
+  }
+
+  /** Cancels a waiting provider-failure release when its task is no longer in progress. */
+  private cancelResolvedTurnFailureReleases(chatroomId: string, role: string): void {
+    const prefix = `${chatroomId}:${role.toLowerCase()}:`;
+    for (const [keyStr, entry] of [...this.turnFailureReleaseTimers]) {
+      if (!keyStr.startsWith(prefix)) continue;
+      const current = this.deps.taskInboxState.getForRole(
+        entry.key.chatroomId,
+        entry.key.role,
+        entry.key.taskId
+      );
+      if (current?.status === 'in_progress') continue;
+      this.cancelTurnFailureRelease(entry.key);
     }
-    const deliveredTaskIds = await this.requestReconcile({
-      chatroomId: notification.event.chatroomId,
-      role: notification.event.role,
-      source: 'inbox-event',
-    });
-    return { deliveredTaskIds };
   }
 
   /**
@@ -1577,38 +1559,6 @@ export class AgentWorkManager {
         `[AgentWorkManager] failed to clear stale task delivery failure task=${taskId}: ${
           error instanceof Error ? error.message : String(error)
         }`
-      );
-    }
-  }
-
-  private async cancelTaskWork(chatroomId: string, role: string, taskId: string): Promise<void> {
-    this.cancelTurnFailureRelease({ chatroomId, role, taskId });
-    const activeTask = this.deps.agentTaskState.get({ chatroomId, role });
-    if (activeTask?.taskId !== taskId) return;
-
-    this.deps.agentTaskState.clear({ chatroomId, role });
-    const slot = this.deps.agentMgr.getSlot(chatroomId, role);
-    if (!slot || slot.state === AGENT_SLOT_STATE.IDLE || slot.state === AGENT_SLOT_STATE.STOPPING)
-      return;
-
-    try {
-      await this.deps.runSerializedForAgent(
-        { chatroomId, role },
-        { timeoutMs: 120_000 },
-        (ops, context) =>
-          ops.stopAgent(
-            {
-              chatroomId,
-              role,
-              reason: AgentStopReasonEnum['platform.task_cancelled'],
-              ...(slot.pid === undefined ? {} : { pid: slot.pid }),
-            },
-            context.signal
-          )
-      );
-    } catch (error) {
-      console.warn(
-        `[AgentWorkManager] task cancellation stop failed for ${role}@${chatroomId} task=${taskId}: ${error instanceof Error ? error.message : String(error)}`
       );
     }
   }

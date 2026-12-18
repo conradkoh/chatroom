@@ -6,9 +6,9 @@
  * the task? A task missing here can never be delivered, however healthy the
  * server's rows look, because nothing rehydrates this model from storage.
  *
- * Server-side models (`chatroom_tasks`, `chatroomWorkspaceTaskInbox`,
- * `chatroom_taskDeliveryReceipts`, …) come from `api.daemon.chatroom.debug` and
- * are reported separately, keyed by table name.
+ * Server-side models (`chatroom_tasks`, `chatroom_taskDeliveryReceipts`, …) come
+ * from `api.daemon.chatroom.debug` and are reported separately, keyed by table
+ * name.
  */
 
 import type { TaskDeliverySnapshotStats } from './ports/task-delivery-snapshot.js';
@@ -25,10 +25,7 @@ export interface TaskServiceRoleStateCounts {
   readonly backendTaskStatuses: number;
   readonly workEvidence: number;
   readonly taskReadIntentTokens: number;
-  readonly pendingEvents: number;
-  readonly scheduledEventIds: number;
-  readonly deliveredEventIds: number;
-  readonly taskChains: number;
+  readonly feedRoleSignatures: number;
   readonly pendingTaskReconciliationTimers: number;
   readonly stagedSnapshots: number;
 }
@@ -45,11 +42,6 @@ export interface TaskServiceDebugState {
   readonly deliverySnapshots?: TaskDeliverySnapshotStats | undefined;
   /** Per-role in-memory state counts for this chatroom. */
   readonly roleScopedCounts: Readonly<Record<string, TaskServiceRoleStateCounts>>;
-  /** Active task-inbox retry watcher entries for diagnostics. */
-  readonly retryWatchers: {
-    readonly delivery: { readonly timers: number; readonly attempts: number };
-    readonly acknowledgement: { readonly timers: number; readonly attempts: number };
-  };
 }
 
 /** Pure projection of an already-loaded read model. */
@@ -58,7 +50,6 @@ export function buildTaskServiceDebugState(input: {
   chatroomId: string;
   snapshotStats?: TaskDeliverySnapshotStats | undefined;
   roleScopedCounts?: Readonly<Record<string, TaskServiceRoleStateCounts>> | undefined;
-  retryWatchers?: TaskServiceDebugState['retryWatchers'] | undefined;
 }): TaskServiceDebugState {
   const allTasks = input.taskInboxState.listAll();
   return {
@@ -66,9 +57,5 @@ export function buildTaskServiceDebugState(input: {
     knownTaskCount: allTasks.length,
     ...(input.snapshotStats !== undefined ? { deliverySnapshots: input.snapshotStats } : {}),
     roleScopedCounts: input.roleScopedCounts ?? {},
-    retryWatchers: input.retryWatchers ?? {
-      delivery: { timers: 0, attempts: 0 },
-      acknowledgement: { timers: 0, attempts: 0 },
-    },
   };
 }

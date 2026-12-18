@@ -10,11 +10,11 @@ import {
 describe('native-delivery-log', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  test('logNativeDeliveryTrigger identifies the event-driven source', () => {
+  test('logNativeDeliveryTrigger identifies the feed-driven source', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    logNativeDeliveryTrigger('inbox-event', 'builder', 'room_1', 'task_1');
+    logNativeDeliveryTrigger('feed-changed', 'builder', 'room_1', 'task_1');
     expect(spy).toHaveBeenCalledWith(
-      '[NativeDelivery:trigger] source=inbox-event builder@room_1 task task_1'
+      '[NativeDelivery:trigger] source=feed-changed builder@room_1 task task_1'
     );
   });
 

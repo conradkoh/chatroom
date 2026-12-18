@@ -1332,7 +1332,7 @@ describe('AgentWorkManager', () => {
     });
   });
 
-  test('cancels a waiting release when the task is deleted', async () => {
+  test('cancels a waiting release when the task leaves the feed', async () => {
     await withFakeTimersAndNeutralJitter(async () => {
       const releaseTaskAfterTurnFailure = vi.fn(async () => ({
         released: true,
@@ -1340,22 +1340,18 @@ describe('AgentWorkManager', () => {
         updatedAt: 1700000000000,
       }));
       const clearTurnFailureReleasePending = vi.fn();
-      const { service } = await armFailedTurnRelease({
+      const { service, inbox } = await armFailedTurnRelease({
         releaseTaskAfterTurnFailure,
         clearTurnFailureReleasePending,
       });
+      inbox.remove('room-1', 'builder', 'task-1', 2_000);
 
       await service.handleTaskServiceNotification({
-        kind: 'inbox-event',
-        event: {
-          eventType: 'task_deleted',
-          eventId: 'event-deleted',
-          chatroomId: 'room-1',
-          role: 'builder',
-          taskId: 'task-1',
-          task: inProgressTask('task-1'),
-        },
-      } as never);
+        kind: 'feed-changed',
+        chatroomId: 'room-1',
+        role: 'builder',
+        tasks: [],
+      });
       await vi.advanceTimersByTimeAsync(60_000);
 
       expect(releaseTaskAfterTurnFailure).not.toHaveBeenCalled();
@@ -1368,7 +1364,7 @@ describe('AgentWorkManager', () => {
     });
   });
 
-  test('cancels a waiting release when the task completes', async () => {
+  test('cancels a waiting release when the feed marks the task pending', async () => {
     await withFakeTimersAndNeutralJitter(async () => {
       const releaseTaskAfterTurnFailure = vi.fn(async () => ({
         released: true,
@@ -1376,22 +1372,20 @@ describe('AgentWorkManager', () => {
         updatedAt: 1700000000000,
       }));
       const clearTurnFailureReleasePending = vi.fn();
-      const { service } = await armFailedTurnRelease({
+      const { service, inbox } = await armFailedTurnRelease({
         releaseTaskAfterTurnFailure,
         clearTurnFailureReleasePending,
       });
+      inbox.markStatus('room-1', 'builder', 'task-1', 'pending', 2_000);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
 
       await service.handleTaskServiceNotification({
-        kind: 'inbox-event',
-        event: {
-          eventType: 'task_updated',
-          eventId: 'event-completed',
-          chatroomId: 'room-1',
-          role: 'builder',
-          taskId: 'task-1',
-          task: { ...inProgressTask('task-1'), status: 'completed' },
-        },
-      } as never);
+        kind: 'feed-changed',
+        chatroomId: 'room-1',
+        role: 'builder',
+        tasks: [pendingTask('task-1')],
+      });
+      expect(vi.getTimerCount()).toBe(0);
       await vi.advanceTimersByTimeAsync(60_000);
 
       expect(releaseTaskAfterTurnFailure).not.toHaveBeenCalled();
@@ -1413,23 +1407,19 @@ describe('AgentWorkManager', () => {
       }));
       const markTurnFailureReleasePending = vi.fn();
       const clearTurnFailureReleasePending = vi.fn();
-      const { service } = await armFailedTurnRelease({
+      const { service, inbox } = await armFailedTurnRelease({
         releaseTaskAfterTurnFailure,
         markTurnFailureReleasePending,
         clearTurnFailureReleasePending,
       });
+      inbox.upsert([pendingTask('task-2')]);
 
       await service.handleTaskServiceNotification({
-        kind: 'inbox-event',
-        event: {
-          eventType: 'task_assigned',
-          eventId: 'event-assigned',
-          chatroomId: 'room-1',
-          role: 'builder',
-          taskId: 'task-2',
-          task: pendingTask('task-2'),
-        },
-      } as never);
+        kind: 'feed-changed',
+        chatroomId: 'room-1',
+        role: 'builder',
+        tasks: [pendingTask('task-2')],
+      });
 
       // task-1 is superseded but still in flight, so its release must still fire.
       expect(releaseTaskAfterTurnFailure).not.toHaveBeenCalled();
@@ -1440,44 +1430,6 @@ describe('AgentWorkManager', () => {
         role: 'builder',
         taskId: 'task-1',
       });
-      expect(clearTurnFailureReleasePending).toHaveBeenCalledWith({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-      });
-      service.dispose();
-    });
-  });
-
-  test('a TaskAssigned for the same task id cancels that task waiting release', async () => {
-    await withFakeTimersAndNeutralJitter(async () => {
-      const releaseTaskAfterTurnFailure = vi.fn(async () => ({
-        released: true,
-        status: 'pending' as const,
-        updatedAt: 1700000000000,
-      }));
-      const clearTurnFailureReleasePending = vi.fn();
-      const { service } = await armFailedTurnRelease({
-        releaseTaskAfterTurnFailure,
-        clearTurnFailureReleasePending,
-      });
-      expect(vi.getTimerCount()).toBeGreaterThan(0);
-
-      await service.handleTaskServiceNotification({
-        kind: 'inbox-event',
-        event: {
-          eventType: 'task_assigned',
-          eventId: 'event-reassigned',
-          chatroomId: 'room-1',
-          role: 'builder',
-          taskId: 'task-1',
-          task: pendingTask('task-1'),
-        },
-      } as never);
-      expect(vi.getTimerCount()).toBe(0);
-      await vi.advanceTimersByTimeAsync(60_000);
-
-      expect(releaseTaskAfterTurnFailure).not.toHaveBeenCalled();
       expect(clearTurnFailureReleasePending).toHaveBeenCalledWith({
         chatroomId: 'room-1',
         role: 'builder',
@@ -2054,39 +2006,7 @@ describe('AgentWorkManager', () => {
     service.dispose();
   });
 
-  test('stops the active agent when its task is cancelled', async () => {
-    const stopAgent = vi.fn().mockResolvedValue({ success: true });
-    const service = createService({
-      getSlot: () => ({ state: 'running', pid: 42 }),
-      stopAgent,
-    });
-    service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
-
-    await service.handleTaskServiceNotification({
-      kind: 'inbox-event',
-      event: {
-        eventType: 'task_deleted',
-        eventId: 'event-task-deleted',
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-      } as never,
-    });
-
-    expect(stopAgent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        chatroomId: 'room-1',
-        role: 'builder',
-        pid: 42,
-        reason: 'platform.task_cancelled',
-      }),
-      expect.any(AbortSignal)
-    );
-    expect(service.agentTaskState.get({ chatroomId: 'room-1', role: 'builder' })).toBeUndefined();
-    service.dispose();
-  });
-
-  test('acknowledges an inbox event when the authoritative task was removed', async () => {
+  test('forgets a feed task when the authoritative task was removed', async () => {
     const forgetStaleTask = vi.fn();
     const task = {
       taskId: 'task-stale-event',
@@ -2105,18 +2025,13 @@ describe('AgentWorkManager', () => {
     });
     const requestReconcile = vi.spyOn(service, 'requestReconcile');
 
-    const confirmation = await service.handleTaskServiceNotification({
-      kind: 'inbox-event',
-      event: {
-        eventId: 'event-stale',
-        eventType: 'task_updated',
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-stale-event',
-      } as never,
+    await service.handleTaskServiceNotification({
+      kind: 'feed-changed',
+      chatroomId: 'room-1',
+      role: 'builder',
+      tasks: [task],
     });
 
-    expect(confirmation).toEqual({ handledEventIds: ['event-stale'] });
     expect(forgetStaleTask).toHaveBeenCalledWith({
       chatroomId: 'room-1',
       role: 'builder',
@@ -2126,7 +2041,7 @@ describe('AgentWorkManager', () => {
     service.dispose();
   });
 
-  test('evicts a stale staged snapshot on inbox revision mismatch and never reaches slot acquisition', async () => {
+  test('evicts a stale staged snapshot on feed revision mismatch and never reaches slot acquisition', async () => {
     const now = Date.now();
     const task = pendingTask('task-stale-snapshot');
     const key = { chatroomId: 'room-1', role: 'builder', taskId: task.taskId };
@@ -2166,28 +2081,13 @@ describe('AgentWorkManager', () => {
     });
     const requestReconcile = vi.spyOn(service, 'requestReconcile');
 
-    const confirmation = await service.handleTaskServiceNotification({
-      kind: 'inbox-event',
-      event: {
-        eventId: 'event-stale-snapshot',
-        eventType: 'task_updated',
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: task.taskId,
-        status: 'pending',
-        createdAt: 1,
-        task: {
-          taskId: task.taskId,
-          chatroomId: 'room-1',
-          status: 'pending',
-          assignedTo: 'builder',
-          createdAt: 1,
-          updatedAt: 99,
-        },
-      } as never,
+    await service.handleTaskServiceNotification({
+      kind: 'feed-changed',
+      chatroomId: 'room-1',
+      role: 'builder',
+      tasks: [{ ...task, updatedAt: 99 }],
     });
 
-    expect(confirmation).toEqual({ handledEventIds: ['event-stale-snapshot'] });
     expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
       ...key,
       expectedRevision: { status: 'pending', updatedAt: 99 },
@@ -2296,7 +2196,7 @@ describe('AgentWorkManager', () => {
     ['running without a PID', { state: 'running' }, false],
     ['stopped by intent', { state: 'running', pid: 42 }, true],
   ])(
-    'acknowledges a pending inbox event for a %s role without evicting its snapshot',
+    'skips a feed change for a %s role without evicting its snapshot',
     async (_label, slot, stopRequested) => {
       const task = pendingTask('task-stopped-event');
       const inbox = new TaskInboxState();
@@ -2314,18 +2214,13 @@ describe('AgentWorkManager', () => {
         recordDeliveryFailure,
       });
 
-      const confirmation = await service.handleTaskServiceNotification({
-        kind: 'inbox-event',
-        event: {
-          eventId: 'event-stopped-role',
-          eventType: 'task_updated',
-          chatroomId: 'room-1',
-          role: 'builder',
-          taskId: task.taskId,
-        } as never,
+      await service.handleTaskServiceNotification({
+        kind: 'feed-changed',
+        chatroomId: 'room-1',
+        role: 'builder',
+        tasks: [task],
       });
 
-      expect(confirmation).toEqual({ handledEventIds: ['event-stopped-role'] });
       expect(loadAssignedTaskForAction).not.toHaveBeenCalled();
       expect(acquireNativeDeliverySlot).not.toHaveBeenCalled();
       expect(recordDeliveryFailure).not.toHaveBeenCalled();
@@ -2333,6 +2228,51 @@ describe('AgentWorkManager', () => {
       service.dispose();
     }
   );
+
+  test('a duplicate feed emit for the active delivery skips reconcile through isDeliveringTask', async () => {
+    const service = createService({
+      initialTasks: [pendingTask('task-1')],
+      getSlot: runningSlot,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+    service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+    await service.handleTaskServiceNotification({
+      kind: 'feed-changed',
+      chatroomId: 'room-1',
+      role: 'builder',
+      tasks: [pendingTask('task-1')],
+    });
+
+    expect(requestReconcile).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
+  test('the delivery decision dedups an active task on a duplicate feed pass', async () => {
+    const acquireNativeDeliverySlot = vi.fn(async () => ({
+      state: 'running',
+      pid: 42,
+      harnessSessionId: 'sess-1',
+    }));
+    const resumeTurnForSlot = vi.fn(async () => undefined);
+    const service = createService({
+      initialTasks: [pendingTask('task-1')],
+      getSlot: runningSlot,
+      acquireNativeDeliverySlot,
+      resumeTurnForSlot,
+    });
+    service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+    await service.requestReconcile({
+      chatroomId: 'room-1',
+      role: 'builder',
+      source: 'feed-changed',
+    });
+
+    expect(acquireNativeDeliverySlot).not.toHaveBeenCalled();
+    expect(resumeTurnForSlot).not.toHaveBeenCalled();
+    service.dispose();
+  });
 
   test('periodic reconcile skips authoritative hydration for a stopped role', async () => {
     const task = pendingTask('task-stopped-periodic');

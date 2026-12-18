@@ -19,13 +19,13 @@ export interface PendingTaskReconciliationWatcher {
 /**
  * Watches task-record status for delivery fallback.
  *
- * This is not a task-inbox-event retry. It is a per-task safety net: while a
- * task remains `pending` or `acknowledged`, every 10-second tick reads the current task from the
- * daemon task state and the latest agent configuration, then emits a normal
- * reconciliation notification. It stops as soon as the task is removed or
- * changes status, so lifecycle events remain the fast path and this watcher
- * only provides recovery when an event was missed or a transient operation
- * failed.
+ * This is not a status-feed retry. It is a per-task safety net: while a task
+ * remains `pending` or `acknowledged`, every 10-second tick reads the current
+ * task from the daemon task state and the latest agent configuration, then
+ * emits a normal reconciliation notification. It stops as soon as the task is
+ * removed or changes status, so feed changes remain the fast path and this
+ * watcher only provides recovery when a feed change was missed or a transient
+ * operation failed.
  */
 export function createPendingTaskReconciliationWatcher(deps: {
   taskState: TaskInboxStateReader;

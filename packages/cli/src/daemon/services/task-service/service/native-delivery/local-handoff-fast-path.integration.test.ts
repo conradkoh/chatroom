@@ -2,7 +2,7 @@
  * Same-daemon handoff fast-path integration test.
  *
  * Commits through the `messages.handoff` endpoint, stages `targetDelivery` in
- * the shared snapshot store, wakes delivery through the existing task inbox,
+ * the shared snapshot store, wakes delivery through the status feed,
  * and asserts the staged task and prompt avoid the post-commit Convex reads
  * while claim and receipt still run. Includes the no-snapshot fallback.
  */
@@ -58,7 +58,6 @@ function createHarness(options: {
   const snapshots = createInMemoryTaskDeliverySnapshotStore();
   const now = Date.now();
   let taskDoc = targetTaskDoc(now);
-  const inboxEvents: unknown[] = [];
   const order: string[] = [];
   let injectedPrompt = '';
   let resumeCalls = 0;
@@ -66,7 +65,6 @@ function createHarness(options: {
   let getTaskDeliveryPromptCalls = 0;
   let claimCalls = 0;
   let receiptCalls = 0;
-  let markProcessedCalls = 0;
   let handoffIncludeTargetDelivery: unknown;
   let handoffConvexUrl: unknown;
   let handoffCalls = 0;
@@ -88,25 +86,6 @@ function createHarness(options: {
         handoffCalls += 1;
         handoffIncludeTargetDelivery = args.includeTargetDelivery;
         handoffConvexUrl = args.convexUrl;
-        inboxEvents.push({
-          _id: 'event-target',
-          machineId: MACHINE_ID,
-          chatroomId: CHATROOM_ID,
-          taskId: TARGET_TASK_ID,
-          role: TARGET_ROLE,
-          assignee: { type: 'permanent' },
-          eventType: 'task_updated',
-          status: 'pending',
-          createdAt: now + 1,
-          task: {
-            taskId: TARGET_TASK_ID,
-            chatroomId: CHATROOM_ID,
-            status: 'pending',
-            assignedTo: TARGET_ROLE,
-            createdAt: now,
-            updatedAt: now,
-          },
-        });
         return {
           success: true,
           error: null,
@@ -147,17 +126,10 @@ function createHarness(options: {
         order.push('observation');
         return undefined;
       }
-      if (name === endpoint(api.chatroomWorkspaceTaskInbox.markProcessed)) {
-        markProcessedCalls += 1;
-        return { processed: true };
-      }
       return { cleared: true, recorded: true, processed: true, marked: true };
     }),
     query: vi.fn(async (fn: unknown, _args: Record<string, unknown>) => {
       const name = endpoint(fn);
-      if (name === endpoint(api.chatroomWorkspaceTaskInbox.listPending)) {
-        return inboxEvents;
-      }
       if (name === endpoint(api.daemon.taskStatus.listActive)) return [taskDoc];
       if (name === endpoint(api.machines.getAssignedTaskForAction)) {
         getAssignedTaskCalls += 1;
@@ -266,7 +238,6 @@ function createHarness(options: {
       getTaskDeliveryPromptCalls,
       claimCalls,
       receiptCalls,
-      markProcessedCalls,
       handoffCalls,
       handoffIncludeTargetDelivery,
       handoffConvexUrl,
@@ -339,7 +310,7 @@ describe('same-daemon handoff delivery fast path', () => {
       await harness.stop();
     }
   });
-  test('P2 end-to-end: local wake injects once and the later inbox event does not inject again', async () => {
+  test('local wake injects once and the later feed emit does not inject again', async () => {
     const harness = createHarness({ includeTargetDelivery: true, localHandoffWake: true });
     try {
       const result = await harness.gateway.handoff({
@@ -351,7 +322,7 @@ describe('same-daemon handoff delivery fast path', () => {
       });
       expect(result.success).toBe(true);
 
-      // The local wake completes in the background before the inbox subscription starts.
+      // The local wake completes in the background before the feed subscription starts.
       await vi.waitFor(() => expect(harness.stats().resumeCalls).toBe(1));
       expect(harness.logs).toContain(
         '[CliGateway:local-wake delivered=task-target chatroom=room-fast-path role=builder task=task-target]'
@@ -362,11 +333,10 @@ describe('same-daemon handoff delivery fast path', () => {
         getTaskDeliveryPromptCalls: 0,
         claimCalls: 1,
         receiptCalls: 1,
-        markProcessedCalls: 0,
       });
       expect(harness.stats().injectedPrompt).toContain('STAGED DELIVERY PROMPT task-target');
 
-      // The later inbox event is acknowledged unchanged and does not inject again.
+      // The later feed emit does not inject the active task again.
       await harness.taskService.startTaskInbox();
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(harness.stats()).toMatchObject({
@@ -375,7 +345,6 @@ describe('same-daemon handoff delivery fast path', () => {
         getTaskDeliveryPromptCalls: 0,
         claimCalls: 1,
         receiptCalls: 1,
-        markProcessedCalls: 1,
       });
       expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
       expect(harness.snapshots.stats()).toMatchObject({ size: 0 });
@@ -384,7 +353,7 @@ describe('same-daemon handoff delivery fast path', () => {
     }
   });
 
-  test('late inbox event after the delivered turn ends and clears agentTaskState still injects once', async () => {
+  test('a feed bootstrap after the local wake dedups through the active delivery guard', async () => {
     const harness = createHarness({ includeTargetDelivery: true, localHandoffWake: true });
     try {
       const result = await harness.gateway.handoff({
@@ -399,18 +368,11 @@ describe('same-daemon handoff delivery fast path', () => {
       expect(harness.stats()).toMatchObject({
         claimCalls: 1,
         receiptCalls: 1,
-        markProcessedCalls: 0,
       });
 
-      // The delivered turn ends before the delayed inbox event is processed. The
-      // inbox task still reads pending, but the backend revision has moved past it.
-      harness.workManager.agentTaskState.clear({ chatroomId: CHATROOM_ID, role: TARGET_ROLE });
-      expect(
-        harness.taskService
-          .listTasksForRole(CHATROOM_ID, TARGET_ROLE)
-          .find((task) => task.taskId === TARGET_TASK_ID)?.status
-      ).toBe('pending');
-
+      // The task is still the role's active delivery: a feed read must not
+      // deliver the same task twice.
+      await harness.taskService.startTaskInbox();
       await harness.taskService.startTaskInbox();
       await new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -418,7 +380,6 @@ describe('same-daemon handoff delivery fast path', () => {
         resumeCalls: 1,
         claimCalls: 1,
         receiptCalls: 1,
-        markProcessedCalls: 1,
       });
       expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
     } finally {
@@ -426,7 +387,7 @@ describe('same-daemon handoff delivery fast path', () => {
     }
   });
 
-  test('P2 off: no local wake occurs and the existing inbox path delivers unchanged', async () => {
+  test('no local wake occurs and the feed path delivers unchanged', async () => {
     const harness = createHarness({ includeTargetDelivery: true });
     try {
       const result = await harness.gateway.handoff({
@@ -443,7 +404,6 @@ describe('same-daemon handoff delivery fast path', () => {
         resumeCalls: 0,
         claimCalls: 0,
         receiptCalls: 0,
-        markProcessedCalls: 0,
       });
       expect(harness.snapshots.stats()).toMatchObject({ size: 1 });
 
@@ -456,7 +416,6 @@ describe('same-daemon handoff delivery fast path', () => {
         getTaskDeliveryPromptCalls: 0,
         claimCalls: 1,
         receiptCalls: 1,
-        markProcessedCalls: 1,
       });
       expect(harness.stats().injectedPrompt).toContain('STAGED DELIVERY PROMPT task-target');
       expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
@@ -466,7 +425,7 @@ describe('same-daemon handoff delivery fast path', () => {
     }
   });
 
-  test('local wake with no running agent delivers nothing early and leaves the inbox fallback intact', async () => {
+  test('local wake with no running agent delivers nothing early and leaves the feed fallback intact', async () => {
     const harness = createHarness({
       includeTargetDelivery: true,
       localHandoffWake: true,
@@ -490,7 +449,6 @@ describe('same-daemon handoff delivery fast path', () => {
         resumeCalls: 0,
         claimCalls: 0,
         receiptCalls: 0,
-        markProcessedCalls: 0,
       });
       expect(harness.snapshots.stats()).toMatchObject({ size: 1 });
       expect(
@@ -509,7 +467,6 @@ describe('same-daemon handoff delivery fast path', () => {
         getTaskDeliveryPromptCalls: 0,
         claimCalls: 1,
         receiptCalls: 1,
-        markProcessedCalls: 1,
       });
       expect(harness.stats().injectedPrompt).toContain('STAGED DELIVERY PROMPT task-target');
       expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
@@ -518,7 +475,7 @@ describe('same-daemon handoff delivery fast path', () => {
     }
   });
 
-  test('local wake with configuration still syncing delivers nothing early and the inbox fallback delivers once', async () => {
+  test('local wake with configuration still syncing delivers nothing early and the feed fallback delivers once', async () => {
     const harness = createHarness({
       includeTargetDelivery: true,
       localHandoffWake: true,
@@ -542,7 +499,6 @@ describe('same-daemon handoff delivery fast path', () => {
         resumeCalls: 0,
         claimCalls: 0,
         receiptCalls: 0,
-        markProcessedCalls: 0,
       });
       expect(harness.snapshots.stats()).toMatchObject({ size: 1 });
 
@@ -556,7 +512,6 @@ describe('same-daemon handoff delivery fast path', () => {
         getTaskDeliveryPromptCalls: 0,
         claimCalls: 1,
         receiptCalls: 1,
-        markProcessedCalls: 1,
       });
       expect(harness.stats().injectedPrompt).toContain('STAGED DELIVERY PROMPT task-target');
       expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
@@ -565,7 +520,7 @@ describe('same-daemon handoff delivery fast path', () => {
     }
   });
 
-  test('inbox wake then late local wake injects the task exactly once', async () => {
+  test('feed wake then late local wake injects the task exactly once', async () => {
     const harness = createHarness({ includeTargetDelivery: true });
     try {
       await harness.gateway.handoff({
@@ -590,7 +545,6 @@ describe('same-daemon handoff delivery fast path', () => {
         resumeCalls: 1,
         claimCalls: 1,
         receiptCalls: 1,
-        markProcessedCalls: 1,
       });
       expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
     } finally {
@@ -598,7 +552,7 @@ describe('same-daemon handoff delivery fast path', () => {
     }
   });
 
-  test('concurrent local and inbox wakes inject the task exactly once', async () => {
+  test('concurrent local and feed wakes inject the task exactly once', async () => {
     let releaseLoads!: () => void;
     const loadBarrier = new Promise<void>((resolve) => {
       releaseLoads = resolve;
@@ -636,7 +590,6 @@ describe('same-daemon handoff delivery fast path', () => {
         resumeCalls: 1,
         claimCalls: 1,
         receiptCalls: 1,
-        markProcessedCalls: 1,
       });
       expect(harness.order).toEqual(['claim', 'receipt', 'resume', 'observation']);
       expect(harness.snapshots.stats()).toMatchObject({ size: 0 });

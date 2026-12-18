@@ -5,10 +5,6 @@
  * every role-scoped state holder for role A and role B, runs `stopRole(role A)`,
  * then asserts role A matches the clean baseline while role B is unchanged.
  */
-import {
-  WorkspaceTaskInboxEventStatus,
-  WorkspaceTaskInboxEventType,
-} from '@workspace/backend/src/domain/entities/chatroom-workspace-task-inbox.js';
 import { getFunctionName } from 'convex/server';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -39,10 +35,7 @@ const CLEAN_TASK_COUNTS = {
   backendTaskStatuses: 0,
   workEvidence: 0,
   taskReadIntentTokens: 0,
-  pendingEvents: 0,
-  scheduledEventIds: 0,
-  deliveredEventIds: 0,
-  taskChains: 0,
+  feedRoleSignatures: 0,
   pendingTaskReconciliationTimers: 0,
   stagedSnapshots: 0,
 };
@@ -81,45 +74,10 @@ function task(
   };
 }
 
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve = (): void => undefined;
-  const promise = new Promise<void>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-
 async function settleTicks(): Promise<void> {
   for (let index = 0; index < 6; index++) {
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
-}
-
-function inboxRow(args: {
-  eventId: string;
-  taskId: string;
-  role: string;
-  eventType: WorkspaceTaskInboxEventType;
-  status: string;
-}) {
-  return {
-    _id: args.eventId,
-    machineId: MACHINE,
-    chatroomId: CHATROOM,
-    taskId: args.taskId,
-    role: args.role,
-    eventType: args.eventType,
-    status: WorkspaceTaskInboxEventStatus.Pending,
-    createdAt: 1000,
-    task: {
-      taskId: args.taskId,
-      chatroomId: CHATROOM,
-      status: args.status,
-      assignedTo: args.role,
-      createdAt: 1000,
-      updatedAt: 2000,
-    },
-  };
 }
 
 function createHarness(
@@ -366,60 +324,28 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
     expect(cleanBaselineA.processScope).toEqual(CLEAN_PROCESS_SCOPE);
     expect(cleanBaselineB).toEqual(cleanBaselineA);
 
-    // ── TaskService: start the inbox and feed statuses/events for both roles ──
+    // ── TaskService: start the status feed and adopt tasks for both roles ──
     feedStatuses.push(
       task('task-a-pending', ROLE_A, 'pending'),
       task('task-b-pending', ROLE_B, 'pending')
     );
-    let pendingCallback: ((rows: unknown[]) => void) | undefined;
+    let feedCallback: ((rows: unknown[]) => void) | undefined;
     let onUpdateCalls = 0;
     const wsClient = {
       onUpdate: (_fn: unknown, _args: unknown, callback: (rows: unknown[]) => void) => {
         onUpdateCalls += 1;
-        // The task service registers the pending inbox watch first.
-        if (onUpdateCalls === 1) pendingCallback = callback;
+        feedCallback = callback;
         return () => undefined;
       },
     };
     await taskService.startTaskInbox(wsClient as never);
+    expect(onUpdateCalls).toBe(1);
 
-    const blocked = deferred();
-    taskService.subscribe(async (notification) => {
-      if (notification.kind !== 'inbox-event') return;
-      const eventId = notification.event.eventId;
-      if (eventId === 'event-a-fail') throw new Error('delivery listener failed');
-      if (eventId === 'event-a-block') await blocked.promise;
-    });
-
-    pendingCallback?.([
-      inboxRow({
-        eventId: 'event-a-deleted',
-        taskId: 'task-a-deleted',
-        role: ROLE_A,
-        eventType: WorkspaceTaskInboxEventType.TaskDeleted,
-        status: 'completed',
-      }),
-      inboxRow({
-        eventId: 'event-a-fail',
-        taskId: 'task-a-pending',
-        role: ROLE_A,
-        eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-        status: 'pending',
-      }),
-      inboxRow({
-        eventId: 'event-a-block',
-        taskId: 'task-a-block',
-        role: ROLE_A,
-        eventType: WorkspaceTaskInboxEventType.TaskAssigned,
-        status: 'pending',
-      }),
-      inboxRow({
-        eventId: 'event-b-deleted',
-        taskId: 'task-b-deleted',
-        role: ROLE_B,
-        eventType: WorkspaceTaskInboxEventType.TaskDeleted,
-        status: 'completed',
-      }),
+    // The feed adopts one more pending task for role A.
+    feedCallback?.([
+      task('task-a-pending', ROLE_A, 'pending'),
+      task('task-a-block', ROLE_A, 'pending'),
+      task('task-b-pending', ROLE_B, 'pending'),
     ]);
     await settleTicks();
 
@@ -538,10 +464,7 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       backendTaskStatuses: 2,
       workEvidence: 1,
       taskReadIntentTokens: 1,
-      pendingEvents: 3,
-      scheduledEventIds: 1,
-      deliveredEventIds: 1,
-      taskChains: 1,
+      feedRoleSignatures: 1,
       pendingTaskReconciliationTimers: 2,
       stagedSnapshots: 1,
     });
@@ -570,8 +493,7 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       backendTaskStatuses: 1,
       workEvidence: 1,
       taskReadIntentTokens: 1,
-      pendingEvents: 1,
-      deliveredEventIds: 1,
+      feedRoleSignatures: 1,
       pendingTaskReconciliationTimers: 1,
       stagedSnapshots: 1,
     });
@@ -586,11 +508,6 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       'task-b-inflight:in_progress',
       'task-b-pending:pending',
     ]);
-    expect(taskService.debugState(CHATROOM).retryWatchers).toEqual({
-      delivery: { timers: 1, attempts: 1 },
-      acknowledgement: { timers: 1, attempts: 1 },
-    });
-
     // ── Stop role A ────────────────────────────────────────────────────────
     feedStatuses.splice(
       0,
@@ -636,13 +553,7 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       'task-b-inflight:in_progress',
       'task-b-pending:pending',
     ]);
-    expect(taskService.debugState(CHATROOM).retryWatchers).toEqual({
-      delivery: { timers: 0, attempts: 0 },
-      acknowledgement: { timers: 0, attempts: 0 },
-    });
-
-    // ── Cleanup: release blocked work and dispose ──────────────────────────
-    blocked.resolve();
+    // ── Cleanup: release pending work and dispose ──────────────────────────
     pendingSenders.get(ROLE_B)?.();
     await settleTicks();
     manager.dispose();
@@ -771,10 +682,7 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
       pendingTurnFailureReleases: 1,
       workEvidence: 0,
       taskReadIntentTokens: 0,
-      pendingEvents: 0,
-      scheduledEventIds: 0,
-      deliveredEventIds: 0,
-      taskChains: 0,
+      feedRoleSignatures: 0,
       stagedSnapshots: 0,
       // Automatic recovery re-arms pending tracking for the task it released.
       backendTaskStatuses: 1,

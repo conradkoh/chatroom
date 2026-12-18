@@ -217,7 +217,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
         /**
          * Server-authoritative rows per model. Compare with `localState` to see what
          * the daemon has not been told about. Task status lives in `chatroom_tasks`;
-         * notification queue state lives in `chatroomWorkspaceTaskInbox`.
+         * the status feed is derived from placements and `chatroom_activeTaskHeaders`.
          */
         backendState,
       };

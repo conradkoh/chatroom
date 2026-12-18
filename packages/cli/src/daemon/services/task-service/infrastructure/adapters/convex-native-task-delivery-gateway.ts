@@ -1,13 +1,7 @@
 // fallow-ignore-file complexity
 
-import {
-  WorkspaceTaskInboxEventStatus,
-  WorkspaceTaskInboxEventType,
-} from '@workspace/backend/src/domain/entities/chatroom-workspace-task-inbox.js';
 import { NATIVE_WAITING_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
-import { assignedTaskAssigneeSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
 import type { SessionId } from 'convex-helpers/server/sessions';
-import { z } from 'zod';
 
 import { api, type Id } from '../../../../../api.js';
 import { createPromptRecordWriter } from '../../../../../infrastructure/convex/prompt-record-writer.js';
@@ -23,7 +17,6 @@ import type {
   NativeDeliveryPromptRecordHint,
   NativeTaskDeliveryGateway,
 } from '../../service/ports/native-task-delivery.js';
-import type { WorkspaceTaskInboxEvent } from '../../service/task-service.js';
 
 type Backend = {
   mutation: (fn: unknown, args: Record<string, unknown>) => Promise<unknown>;
@@ -58,21 +51,6 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
         ...(role === undefined ? {} : { role }),
       });
       return mapAssignedTaskList(rows as Parameters<typeof mapAssignedTaskList>[0]);
-    },
-    listPendingTaskInboxEvents: async ({ sessionId, machineId }) => {
-      const rows = await backend.query(api.chatroomWorkspaceTaskInbox.listPending, {
-        sessionId,
-        machineId,
-      });
-      return mapPendingTaskInboxRows(rows);
-    },
-    markTaskInboxEventProcessed: async ({ sessionId, machineId, eventId }) => {
-      const result = await backend.mutation(api.chatroomWorkspaceTaskInbox.markProcessed, {
-        sessionId,
-        machineId,
-        eventId: eventId as Id<'chatroomWorkspaceTaskInbox'>,
-      });
-      return Boolean((result as { processed?: boolean }).processed);
     },
     claimPendingTask: async (args) => {
       await backend.mutation(api.tasks.claimTask, args);
@@ -143,65 +121,4 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
       return mapAssignedTaskView(row) satisfies AssignedTaskWithContent;
     },
   };
-}
-
-/**
- * Slim task header on a `listPending` row. `z.object` strips unknown keys, so legacy
- * fat-row fields (content, taskEnvelope, …) and future backend additions are dropped
- * here instead of failing delivery on CLI/backend version skew.
- */
-const pendingTaskInboxTaskSchema = z.object({
-  taskId: z.string(),
-  chatroomId: z.string(),
-  status: z.string(),
-  assignedTo: z.string().optional(),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-  startInNewSession: z.boolean().optional(),
-});
-
-/** Declared structure of one `chatroomWorkspaceTaskInbox.listPending` row. */
-const pendingTaskInboxRowSchema = z.object({
-  _id: z.string(),
-  machineId: z.string(),
-  chatroomId: z.string(),
-  taskId: z.string(),
-  role: z.string(),
-  assignee: assignedTaskAssigneeSchema.optional(),
-  eventType: z.enum(WorkspaceTaskInboxEventType),
-  status: z.enum(WorkspaceTaskInboxEventStatus),
-  createdAt: z.number(),
-  task: pendingTaskInboxTaskSchema,
-});
-
-/** Wire input accepted by the parser; type-tested against the backend `listPending` return type. */
-// fallow-ignore-next-line unused-type
-export type PendingTaskInboxRow = z.input<typeof pendingTaskInboxRowSchema>;
-
-function toWorkspaceTaskInboxEvent({
-  _id: eventId,
-  ...row
-}: z.output<typeof pendingTaskInboxRowSchema>): WorkspaceTaskInboxEvent {
-  return { ...row, eventId };
-}
-
-/**
- * Parses backend pending rows into daemon events. A malformed row is logged and skipped,
- * so one bad row cannot stall delivery of the rest. It stays pending in the backend.
- * Throws only when the payload is not an array.
- */
-export function mapPendingTaskInboxRows(rows: unknown): WorkspaceTaskInboxEvent[] {
-  return z
-    .array(z.unknown())
-    .parse(rows)
-    .flatMap((raw) => {
-      const parsed = pendingTaskInboxRowSchema.safeParse(raw);
-      if (!parsed.success) {
-        console.warn(
-          `[TaskService] skipping malformed task inbox row: ${z.prettifyError(parsed.error)}`
-        );
-        return [];
-      }
-      return [toWorkspaceTaskInboxEvent(parsed.data)];
-    });
 }

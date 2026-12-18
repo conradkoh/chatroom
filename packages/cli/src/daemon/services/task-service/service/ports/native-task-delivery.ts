@@ -7,7 +7,6 @@ import type {
 } from '../../../../domain/entities/assigned-task.js';
 import type { AcceptedDeliveryObservation } from '../../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentProcessSlotView } from '../../../agent-process-contracts.js';
-import type { WorkspaceTaskInboxEvent } from '../task-service.js';
 
 /**
  * Additive backend hint describing the concrete source row this delivery may be confirmed
@@ -56,15 +55,6 @@ export interface NativeTaskDeliveryGateway {
     chatroomId?: string | undefined;
     role?: string | undefined;
   }): Promise<readonly AssignedTask[]>;
-  listPendingTaskInboxEvents(args: {
-    sessionId: string;
-    machineId: string;
-  }): Promise<readonly WorkspaceTaskInboxEvent[]>;
-  markTaskInboxEventProcessed(args: {
-    sessionId: string;
-    machineId: string;
-    eventId: string;
-  }): Promise<boolean>;
   claimPendingTask(args: {
     sessionId: string;
     chatroomId: string;

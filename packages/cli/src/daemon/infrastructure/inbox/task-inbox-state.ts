@@ -34,7 +34,7 @@ function isStaleStatusPatch(
  * In-memory task read model owned by the daemon task service.
  *
  * The task service is the only component that mutates this state. Consumers such as
- * idle delivery read from it instead of querying processed inbox history from Convex.
+ * idle delivery read from it instead of querying the backend status feed.
  */
 export class TaskInboxState {
   private readonly tasks = new Map<string, AssignedTask>();

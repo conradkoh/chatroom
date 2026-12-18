@@ -28,7 +28,6 @@ export {
   type TaskLifecycleOutboxPort,
   type TaskServiceDeliveryConfirmation,
   type TaskServiceNotification,
-  type WorkspaceTaskInboxEvent,
 } from './service/task-service.js';
 export { createConvexNativeTaskDeliveryGateway } from './infrastructure/adapters/convex-native-task-delivery-gateway.js';
 export {
