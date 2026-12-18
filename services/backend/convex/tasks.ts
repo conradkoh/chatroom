@@ -173,19 +173,13 @@ export const updateTaskStartInNewSession = mutation({
   },
 });
 
-/** Legacy skip reason from the retired task-inbox fan-out. Retained in the result shape. */
-export type RedeliverTaskSkipReason = 'no_target' | 'already_pending';
-
 /**
- * Result of a redelivery request. `eventIds` is always empty after P5; the task
- * `updatedAt` bump and the active-header sync re-emit the status feed instead.
+ * Result of a redelivery request. The task `updatedAt` bump and the active-header
+ * sync re-emit the placement-derived status feed.
  */
 export interface RedeliverTaskResult {
-  eventIds: Id<'chatroomWorkspaceTaskInbox'>[];
   taskId: Id<'chatroom_tasks'>;
-  skipped: boolean;
-  /** Present only when `skipped` is true. */
-  reason?: RedeliverTaskSkipReason;
+  updatedAt: number;
 }
 
 /**
@@ -209,7 +203,7 @@ export const redeliverTask = mutation({
     const refreshedTask = await ctx.db.get('chatroom_tasks', task._id);
     if (!refreshedTask) throw new Error('Task disappeared during redelivery');
     await syncActiveTaskHeader(ctx, refreshedTask);
-    return { eventIds: [], taskId: task._id, skipped: false };
+    return { taskId: task._id, updatedAt: refreshedTask.updatedAt };
   },
 });
 

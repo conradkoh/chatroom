@@ -117,7 +117,7 @@ function TaskDetailForm({
     top: number;
   } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const { feedback, show, error: showError, clear } = useFeedback();
+  const { feedback, error: showError, clear } = useFeedback();
   const redeliverTask = useSessionMutation(api.tasks.redeliverTask);
 
   // Attachments context for adding to chat
@@ -172,23 +172,15 @@ function TaskDetailForm({
     setIsLoading(true);
     clear();
     try {
-      const result = await redeliverTask({ taskId: task._id });
+      await redeliverTask({ taskId: task._id });
       // Success is silent: the queue state shows the redelivery.
-      if (result.skipped) {
-        show(
-          'info',
-          result.reason === 'no_target'
-            ? 'Task delivery has no target for this role'
-            : 'Task delivery is already pending'
-        );
-      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to redeliver task';
       showError(message);
     } finally {
       setIsLoading(false);
     }
-  }, [task, redeliverTask, clear, show, showError]);
+  }, [task, redeliverTask, clear, showError]);
 
   const handleForceComplete = useCallback(async () => {
     if (!task) return;

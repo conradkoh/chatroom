@@ -76,10 +76,10 @@ describe('triage: pending task feed and redelivery', () => {
       sessionId,
       taskId: task!._id,
     });
+    const refreshed = await pendingTask(chatroomId);
     expect(redelivered).toEqual({
-      eventIds: [],
       taskId: task!._id,
-      skipped: false,
+      updatedAt: refreshed!.updatedAt,
     });
 
     await expect(
@@ -144,10 +144,10 @@ describe('triage: pending task feed and redelivery', () => {
       sessionId,
       taskId: task!._id,
     });
-    expect(redelivered).toEqual({ eventIds: [], taskId: task!._id, skipped: false });
 
     const refreshed = await pendingTask(chatroomId);
     expect(refreshed?.updatedAt).toBeGreaterThanOrEqual(task!.updatedAt);
+    expect(redelivered).toEqual({ taskId: task!._id, updatedAt: refreshed!.updatedAt });
     const after = await t.query(api.daemon.taskStatus.listActive, {
       sessionId,
       machineId,
