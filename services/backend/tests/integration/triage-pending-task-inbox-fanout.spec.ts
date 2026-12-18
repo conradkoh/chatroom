@@ -1,9 +1,9 @@
 /**
  * Triage evidence: "task stays pending and is never injected".
  *
- * These tests record the observable backend state at each failure point of the
- * message-send → task-inbox → daemon path. They assert current behaviour so the
- * report can cite a deterministic run, not a hypothesis.
+ * P5 evidence: message-send creates the task and syncs the active-task header;
+ * the placement-derived status feed is the only delivery source. No code writes
+ * `chatroomWorkspaceTaskInbox`, and `redeliverTask` re-emits through the feed.
  */
 
 import type { SessionId } from 'convex-helpers/server/sessions';
@@ -42,8 +42,8 @@ async function pendingTask(chatroomId: Id<'chatroom_rooms'>) {
   );
 }
 
-describe('triage: pending task fan-out and redelivery', () => {
-  test('a user message with no launch request writes no inbox event and redeliverTask skips', async () => {
+describe('triage: pending task feed and redelivery', () => {
+  test('a user message with no placement writes no inbox event and the feed stays empty', async () => {
     const { sessionId, chatroomId, machineId } = await seed('no-launch-request');
 
     await t.mutation(api.messages.sendMessage, {
@@ -58,40 +58,36 @@ describe('triage: pending task fan-out and redelivery', () => {
     expect(task?.status).toBe('pending');
     expect(task?.assignedTo).toBeTruthy();
 
-    // No row in chatroom_agentLastSentLaunchRequests exists yet, so
-    // writeWorkspaceTaskInboxEvent has zero targets and inserts nothing.
     const pendingEvents = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
       sessionId,
       machineId,
     });
     expect(pendingEvents).toEqual([]);
 
-    // The daemon's status feed is built from the same launch requests.
+    // The placement-derived feed has no row without a placement.
     const activeStatuses = await t.query(api.daemon.taskStatus.listActive, {
       sessionId,
       machineId,
     });
     expect(activeStatuses).toEqual([]);
 
-    // Redelivery writes nothing and reports skipped.
+    // Redelivery bumps the header revision so a later placement sees it.
     const redelivered = await t.mutation(api.tasks.redeliverTask, {
       sessionId,
       taskId: task!._id,
     });
-    expect(redelivered).toMatchObject({
+    expect(redelivered).toEqual({
       eventIds: [],
-      skipped: true,
-      reason: 'no_target',
+      taskId: task!._id,
+      skipped: false,
     });
 
-    const afterRedeliver = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
-      sessionId,
-      machineId,
-    });
-    expect(afterRedeliver).toEqual([]);
+    await expect(
+      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
+    ).resolves.toEqual([]);
   });
 
-  test('with a launch request a pending inbox event exists, yet redeliverTask still skips', async () => {
+  test('with a placement the feed serves the task and redeliverTask bumps the header revision', async () => {
     const { sessionId, chatroomId, machineId } = await seed('with-launch-request');
     const role = 'planner';
 
@@ -133,34 +129,37 @@ describe('triage: pending task fan-out and redelivery', () => {
     const task = await pendingTask(chatroomId);
     expect(task?.assignedTo).toBe(role);
 
-    const pendingEvents = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
-      sessionId,
-      machineId,
-    });
-    expect(pendingEvents).toHaveLength(1);
-    expect(pendingEvents[0]).toMatchObject({ taskId: task!._id, role, status: 'pending' });
+    // P5 writes no inbox event; the placement-derived feed is the only source.
+    await expect(
+      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
+    ).resolves.toEqual([]);
 
-    // The status feed now rehydrates the daemon's local read model.
     const activeStatuses = await t.query(api.daemon.taskStatus.listActive, {
       sessionId,
       machineId,
     });
     expect(activeStatuses.map((row) => row.taskId)).toEqual([task!._id]);
 
-    // Redelivery is a no-op while any pending event exists, even when nothing
-    // on the machine consumes it.
     const redelivered = await t.mutation(api.tasks.redeliverTask, {
       sessionId,
       taskId: task!._id,
     });
-    expect(redelivered).toMatchObject({
-      eventIds: [],
-      skipped: true,
-      reason: 'already_pending',
+    expect(redelivered).toEqual({ eventIds: [], taskId: task!._id, skipped: false });
+
+    const refreshed = await pendingTask(chatroomId);
+    expect(refreshed?.updatedAt).toBeGreaterThanOrEqual(task!.updatedAt);
+    const after = await t.query(api.daemon.taskStatus.listActive, {
+      sessionId,
+      machineId,
     });
+    expect(after.map((row) => row.taskId)).toEqual([task!._id]);
+    expect(after[0]?.updatedAt).toBe(refreshed?.updatedAt);
+    await expect(
+      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
+    ).resolves.toEqual([]);
   });
 
-  test('a pending event addressed to another machineId is invisible to this daemon', async () => {
+  test('a stale placement makes the task invisible on the former machine feed', async () => {
     const { sessionId, chatroomId, machineId } = await seed('machine-mismatch');
     const role = 'planner';
 
@@ -182,9 +181,12 @@ describe('triage: pending task fan-out and redelivery', () => {
       type: 'message',
     });
 
-    // Simulate a stale placement: the routing target moved, so the machine
-    // identity of the already-written event no longer matches. The placement
-    // wins over the legacy launch request.
+    const task = await pendingTask(chatroomId);
+    const before = await t.query(api.daemon.taskStatus.listActive, { sessionId, machineId });
+    expect(before.map((row) => row.taskId)).toEqual([task!._id]);
+
+    // Simulate a stale placement: the routing target moved. The placement
+    // wins over the legacy launch request on every read path.
     await t.run(async (ctx) => {
       const row = await ctx.db
         .query('chatroom_agentRolePlacements')
@@ -196,23 +198,19 @@ describe('triage: pending task fan-out and redelivery', () => {
         });
     });
 
-    const pendingEvents = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
-      sessionId,
-      machineId,
-    });
-    expect(pendingEvents).toHaveLength(1);
-    expect(pendingEvents[0]?.machineId).toBe(machineId);
-
-    // The event is addressed to the live machine here (it was written before
-    // the placement went stale). Rewriting the placement then makes the
-    // authoritative task lookup reject the delivery.
+    await expect(
+      t.query(api.daemon.taskStatus.listActive, { sessionId, machineId })
+    ).resolves.toEqual([]);
     const result = await t.query(api.machines.getAssignedTaskForAction, {
       sessionId,
       machineId,
-      taskId: pendingEvents[0]!.taskId as Id<'chatroom_tasks'>,
+      taskId: task!._id as Id<'chatroom_tasks'>,
       role,
     });
     expect(result).toBeNull();
+    await expect(
+      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
+    ).resolves.toEqual([]);
   });
 
   test('a saved-config start writes the missing placement without republishing config', async () => {
@@ -277,7 +275,7 @@ describe('triage: pending task fan-out and redelivery', () => {
     // The legacy fallback routes the pending task and writes no placement.
     await expect(
       t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
-    ).resolves.toHaveLength(1);
+    ).resolves.toEqual([]);
     await expect(
       t.query(api.daemon.taskStatus.listActive, { sessionId, machineId })
     ).resolves.toHaveLength(1);

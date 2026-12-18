@@ -27,6 +27,7 @@ import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { assertTeamSwitchStopComplete } from '../src/domain/usecase/agent/team-switch-stop';
 import { writeWorkspaceTaskInboxEvent } from '../src/domain/usecase/machine/write-workspace-task-inbox-event';
 import { acknowledgePendingTask } from '../src/domain/usecase/task/acknowledge-pending-task';
+import { syncActiveTaskHeader } from '../src/domain/usecase/task/active-task-header';
 import {
   createTask as createTaskUsecase,
   deriveTaskPolicyProjection,
@@ -172,10 +173,13 @@ export const updateTaskStartInNewSession = mutation({
   },
 });
 
-/** Why `redeliverTask` skipped enqueueing new inbox events for a task. */
+/** Legacy skip reason from the retired task-inbox fan-out. Retained in the result shape. */
 export type RedeliverTaskSkipReason = 'no_target' | 'already_pending';
 
-/** What `redeliverTask` wrote: the new inbox event ids, or why it skipped. */
+/**
+ * Result of a redelivery request. `eventIds` is always empty after P5; the task
+ * `updatedAt` bump and the active-header sync re-emit the status feed instead.
+ */
 export interface RedeliverTaskResult {
   eventIds: Id<'chatroomWorkspaceTaskInbox'>[];
   taskId: Id<'chatroom_tasks'>;
@@ -184,7 +188,10 @@ export interface RedeliverTaskResult {
   reason?: RedeliverTaskSkipReason;
 }
 
-/** Re-enqueues a stuck task through the durable workspace task inbox. */
+/**
+ * Re-emits a stuck task through the placement-derived `daemon.taskStatus.listActive`
+ * feed by bumping `updatedAt` and syncing the active-task header.
+ */
 export const redeliverTask = mutation({
   args: {
     ...SessionIdArg,
@@ -198,28 +205,11 @@ export const redeliverTask = mutation({
       throw new Error('Only pending or acknowledged tasks can be redelivered');
     }
 
-    const existingEvents = await ctx.db
-      .query('chatroomWorkspaceTaskInbox')
-      .withIndex('by_chatroom_taskId', (q) =>
-        q.eq('chatroomId', task.chatroomId).eq('taskId', task._id)
-      )
-      .collect();
-    if (existingEvents.some((event) => event.status === 'pending')) {
-      return { eventIds: [], taskId: task._id, skipped: true, reason: 'already_pending' };
-    }
-
     await ctx.db.patch('chatroom_tasks', task._id, { updatedAt: Date.now() });
     const refreshedTask = await ctx.db.get('chatroom_tasks', task._id);
     if (!refreshedTask) throw new Error('Task disappeared during redelivery');
-    const eventIds = await writeWorkspaceTaskInboxEvent(
-      ctx,
-      WorkspaceTaskInboxEventType.TaskUpdated,
-      refreshedTask
-    );
-    if (eventIds.length === 0) {
-      return { eventIds, taskId: task._id, skipped: true, reason: 'no_target' };
-    }
-    return { eventIds, taskId: task._id, skipped: false };
+    await syncActiveTaskHeader(ctx, refreshedTask);
+    return { eventIds: [], taskId: task._id, skipped: false };
   },
 });
 

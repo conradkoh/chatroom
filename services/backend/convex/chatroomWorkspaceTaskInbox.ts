@@ -44,10 +44,9 @@ export const listPending = query({
 });
 
 /**
- * Diagnostic history of this machine's task inbox events for one chatroom is
- * served by `daemon:chatroom.debug`, which reports this model alongside the
- * other models a stuck task touches. `listPending` stays the only inbox read on
- * the delivery path so acknowledged work can never replay.
+ * Legacy acknowledgement retained during the P5 compatibility window so an
+ * older daemon can drain rows written before P5. P5 writes no new task inbox
+ * events and the daemon no longer calls this endpoint. P7 removes the table.
  */
 export const markProcessed = mutation({
   args: { ...SessionIdArg, machineId: v.string(), eventId: v.id('chatroomWorkspaceTaskInbox') },

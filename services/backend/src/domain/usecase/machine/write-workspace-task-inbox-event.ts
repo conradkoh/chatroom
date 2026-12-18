@@ -1,23 +1,15 @@
-// fallow-ignore-file complexity
-
-import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
-
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { omitUndefined } from '../../../../convex/lib/omitUndefined';
 import {
-  WorkspaceTaskInboxEventStatus,
-  WorkspaceTaskAssigneeType,
   WorkspaceTaskInboxEventType,
   type WorkspaceTaskInboxTaskHeader,
 } from '../../entities/chatroom-workspace-task-inbox';
-import { getRolePlacementOrLegacy } from '../agent/get-role-placement';
 import { removeActiveTaskHeader, syncActiveTaskHeader } from '../task/active-task-header';
 
 /**
- * Builds the slim task header stored on inbox events and served by `listPending`.
- * Single picker shared by the writer and the view; it keeps only the header keys,
- * so content stays on `chatroom_tasks`.
+ * Builds the slim task header served by the legacy `listPending` view.
+ * It keeps only the header keys, so content stays on `chatroom_tasks`.
  */
 export function toWorkspaceTaskInboxTaskHeader(task: {
   taskId: Id<'chatroom_tasks'>;
@@ -40,111 +32,18 @@ export function toWorkspaceTaskInboxTaskHeader(task: {
 }
 
 /**
- * Writes a task lifecycle event to the machine that owns the task's role and
- * maintains the `chatroom_activeTaskHeaders` projection that `listActive`
- * reads. Every task header change calls this function, so it is the single
- * projection sync point.
+ * Syncs the `chatroom_activeTaskHeaders` projection that `listActive` reads.
+ * Every task header change calls this function, so it is the single projection
+ * sync point. P5 stops writing the legacy `chatroomWorkspaceTaskInbox` events.
  */
 export async function writeWorkspaceTaskInboxEvent(
   ctx: MutationCtx,
   eventType: WorkspaceTaskInboxEventType,
   task: Doc<'chatroom_tasks'>
-): Promise<Id<'chatroomWorkspaceTaskInbox'>[]> {
-  // Keep the slim listActive projection in sync on every task header change.
-  // This runs before the "no assigned role" early return so unassigned or
-  // completed tasks still drop any stale projection row.
+): Promise<void> {
   if (eventType === WorkspaceTaskInboxEventType.TaskDeleted) {
     await removeActiveTaskHeader(ctx, task._id);
-  } else {
-    await syncActiveTaskHeader(ctx, task);
+    return;
   }
-
-  const assignedRole = task.assignedTo;
-  if (!assignedRole || assignedRole.toLowerCase() === 'user') {
-    return [];
-  }
-
-  // The placement (or legacy launch-request fallback for an unconverted
-  // chatroom) is the single routing target for this role.
-  const placement = await getRolePlacementOrLegacy(ctx, {
-    chatroomId: task.chatroomId,
-    role: assignedRole,
-  });
-
-  const taskPayload = toWorkspaceTaskInboxTaskHeader({ ...task, taskId: task._id });
-
-  const targets = new Map<
-    string,
-    { machineId: string; role: string; ephemeral?: EphemeralAgentConfig }
-  >();
-  if (eventType === WorkspaceTaskInboxEventType.TaskDeleted) {
-    const existingEvents = await ctx.db
-      .query('chatroomWorkspaceTaskInbox')
-      .withIndex('by_chatroom_taskId', (q) =>
-        q.eq('chatroomId', task.chatroomId).eq('taskId', task._id)
-      )
-      .collect();
-    for (const event of existingEvents) {
-      targets.set(`${event.machineId}:${event.role.toLowerCase()}`, {
-        machineId: event.machineId,
-        role: event.role,
-        ...(event.assignee?.type === WorkspaceTaskAssigneeType.Ephemeral
-          ? { ephemeral: event.assignee.ephemeral }
-          : {}),
-      });
-    }
-  }
-  if (placement) {
-    targets.set(`${placement.machineId}:${placement.role.toLowerCase()}`, {
-      machineId: placement.machineId,
-      role: placement.role,
-      ...(isEphemeralAgentRole(placement.role)
-        ? { ephemeral: requireEphemeralAgentConfig(placement) }
-        : {}),
-    });
-  }
-
-  const eventIds: Id<'chatroomWorkspaceTaskInbox'>[] = [];
-  for (const target of targets.values()) {
-    if (isEphemeralAgentRole(target.role) && !target.ephemeral) continue;
-    const eventId = await ctx.db.insert('chatroomWorkspaceTaskInbox', {
-      machineId: target.machineId,
-      chatroomId: task.chatroomId,
-      taskId: task._id,
-      role: target.role,
-      assignee: target.ephemeral
-        ? {
-            type: WorkspaceTaskAssigneeType.Ephemeral,
-            ephemeral: target.ephemeral,
-          }
-        : { type: WorkspaceTaskAssigneeType.Permanent },
-      eventType,
-      status: WorkspaceTaskInboxEventStatus.Pending,
-      task: taskPayload,
-      createdAt: Date.now(),
-    });
-    eventIds.push(eventId);
-  }
-  return eventIds;
-}
-
-type EphemeralAgentConfig = {
-  agentHarness: string;
-  model: string;
-  workingDir: string;
-};
-
-function requireEphemeralAgentConfig(target: {
-  agentHarness?: string;
-  model?: string;
-  workingDir?: string;
-}): { agentHarness: string; model: string; workingDir: string } {
-  if (!target.agentHarness || !target.model || !target.workingDir) {
-    throw new Error('Ephemeral task inbox events require agentHarness, model, and workingDir');
-  }
-  return {
-    agentHarness: target.agentHarness,
-    model: target.model,
-    workingDir: target.workingDir,
-  };
+  await syncActiveTaskHeader(ctx, task);
 }

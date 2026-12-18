@@ -667,9 +667,7 @@ describe('projectAgentLifecycleFact task_read branch', () => {
     const signals = await signalsForTask(taskId);
     expect(signals.map((row) => row.taskStatus)).toEqual(['in_progress']);
     const events = await t.run((ctx) => ctx.db.query('chatroomWorkspaceTaskInbox').collect());
-    expect(
-      events.some((event) => event.taskId === taskId && event.task.status === 'in_progress')
-    ).toBe(true);
+    expect(events.filter((event) => event.taskId === taskId)).toEqual([]);
   });
 
   test('treats a repeated fact as idempotent and does not transition twice', async () => {
