@@ -64,13 +64,27 @@ describe('UI/UX ownership and snapshot-first implementation', () => {
     expect(getUiuxEngineerGuidance({ recipientRole: 'planner' })).toContain(
       'Provide the target markup, classes, and styles in your handoff.'
     );
-    for (const role of ['planner', 'solo'] as const)
-      expect(getUiuxEngineerToEntryPointHandoffTemplate(role)).toContain(
+    for (const toRole of ['planner', 'solo'] as const)
+      expect(
+        getUiuxEngineerToEntryPointHandoffTemplate({ fromRole: 'uiux-engineer', toRole })
+      ).toContain(
         'Provide the target HTML markup with exact class attributes and any required CSS/styles in the handoff.'
       );
     expect(getHandoffTemplate({ fromRole: 'uiux-engineer', toRole: 'planner' })).toContain(
       'Target HTML markup, exact class attributes, and required CSS/styles.'
     );
+  });
+
+  test('engineer guidance and handback send asset generation to the team implementation role', () => {
+    expect(getUiuxEngineerGuidance({ recipientRole: 'planner' })).toContain(
+      "You do not generate asset files: the team's implementation role generates any icon or illustration."
+    );
+    for (const toRole of ['planner', 'solo'] as const)
+      expect(
+        getUiuxEngineerToEntryPointHandoffTemplate({ fromRole: 'uiux-engineer', toRole })
+      ).toContain(
+        "- Do not generate asset files; the team's implementation role generates any icon or illustration."
+      );
   });
 
   test('builder and Solo require a failing rendered snapshot before implementation', () => {
