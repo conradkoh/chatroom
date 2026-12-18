@@ -22,7 +22,8 @@ type TaskStatusView = {
   requestsNativeColdSession?: boolean;
 };
 
-interface MachineRoleTargetsArgs {
+/** Machine-scoped routing target query and optional chatroom/role filters. */
+export interface MachineRoleTargetsArgs {
   machineId: string;
   chatroomId?: Id<'chatroom_rooms'> | undefined;
   role?: string | undefined;

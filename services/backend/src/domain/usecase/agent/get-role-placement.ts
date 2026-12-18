@@ -27,8 +27,8 @@ export interface RolePlacementView {
   source: 'placement' | 'legacy';
 }
 
-/** Reads the placement for one (chatroom, role); null when absent. */
-async function getRolePlacement(
+/** Reads the placement for one (chatroom, role); null when absent. Normalizes the role. */
+export async function getRolePlacement(
   ctx: DbCtx,
   args: { chatroomId: Id<'chatroom_rooms'>; role: string }
 ): Promise<RolePlacement | null> {

@@ -8,6 +8,7 @@
  * event and only when the effective config differs.
  */
 
+import { getRolePlacement } from './get-role-placement';
 import { ensureWorkspaceAgentConfigInboxEvent } from './write-workspace-agent-config-inbox-event';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -50,7 +51,7 @@ export async function recordRolePlacement(
   input: RolePlacementInput
 ): Promise<Doc<'chatroom_agentRolePlacements'>> {
   const role = input.role.trim().toLowerCase();
-  const existing = await findPlacement(ctx, input.chatroomId, role);
+  const existing = await getRolePlacement(ctx, { chatroomId: input.chatroomId, role });
   const fields = rolePlacementFields(role, input);
 
   if (existing && samePlacement(existing, fields)) return existing;
@@ -67,17 +68,6 @@ export async function recordRolePlacement(
   });
 
   return await readSavedPlacement(ctx, id);
-}
-
-async function findPlacement(
-  ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
-  role: string
-): Promise<Doc<'chatroom_agentRolePlacements'> | null> {
-  return await ctx.db
-    .query('chatroom_agentRolePlacements')
-    .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', role))
-    .first();
 }
 
 function rolePlacementFields(role: string, input: RolePlacementInput): RolePlacementFields {

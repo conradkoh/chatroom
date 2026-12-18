@@ -118,6 +118,10 @@ describe('daemon.chatroom.debug', () => {
     });
     expect(models.chatroom_agentLastSentLaunchRequests).toBeDefined();
     expect('chatroom_agentDesiredConfigs' in models).toBe(false);
+    // No placement or legacy launch request exists for the role: the task is unrouted.
+    expect(snapshot.activeTaskPlacements).toEqual([
+      { taskId, assignedTo: 'planner', source: null, machineId: null, role: null },
+    ]);
   });
 
   test('keeps every active task even when completions exceed the limit', async () => {

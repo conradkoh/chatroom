@@ -63,27 +63,40 @@ function toTaskRow(task: Doc<'chatroom_tasks'>) {
   };
 }
 
-interface TaskInboxTarget {
+interface PlacementInboxTarget {
   machineId: string;
   role: string;
-  source: 'placement' | 'legacy';
-  teamStructureId?: string;
-  requestedAt?: number;
-  updatedAt?: number;
+  source: 'placement';
+  updatedAt: number;
 }
 
-interface LegacyTaskInboxTarget extends TaskInboxTarget {
+interface LegacyInboxTarget {
+  machineId: string;
+  role: string;
+  source: 'legacy';
   teamStructureId: string;
   requestedAt: number;
 }
 
-interface ActiveTaskPlacement {
+type TaskInboxTarget = PlacementInboxTarget | LegacyInboxTarget;
+
+interface RoutedTaskPlacement {
   taskId: Id<'chatroom_tasks'>;
   assignedTo: string | undefined;
-  source: 'placement' | 'legacy' | null;
-  machineId: string | null;
-  role: string | null;
+  source: RolePlacementView['source'];
+  machineId: string;
+  role: string;
 }
+
+interface UnroutedTaskPlacement {
+  taskId: Id<'chatroom_tasks'>;
+  assignedTo: string | undefined;
+  source: null;
+  machineId: null;
+  role: null;
+}
+
+type ActiveTaskPlacement = RoutedTaskPlacement | UnroutedTaskPlacement;
 
 function isActiveRemoteRequest(
   activeStructureIds: ReadonlySet<string>,
@@ -96,7 +109,7 @@ function legacyInboxTarget(
   activeStructureIds: ReadonlySet<string>,
   placedRoles: ReadonlySet<string>,
   request: Doc<'chatroom_agentLastSentLaunchRequests'>
-): LegacyTaskInboxTarget | undefined {
+): LegacyInboxTarget | undefined {
   if (!isActiveRemoteRequest(activeStructureIds, request)) return undefined;
   const role = request.role.trim().toLowerCase();
   if (placedRoles.has(role)) return undefined;
@@ -110,12 +123,12 @@ function legacyInboxTarget(
 }
 
 function keepNewestLegacyTarget(
-  targets: Map<string, TaskInboxTarget>,
-  target: LegacyTaskInboxTarget
+  targets: Map<string, LegacyInboxTarget>,
+  target: LegacyInboxTarget
 ): void {
   const key = `${target.machineId}:${target.role}`;
   const current = targets.get(key);
-  if (current?.requestedAt !== undefined && current.requestedAt >= target.requestedAt) return;
+  if (current && current.requestedAt >= target.requestedAt) return;
   targets.set(key, target);
 }
 
@@ -140,9 +153,13 @@ function resolveTaskInboxTargets(
       updatedAt: placement.updatedAt,
     });
   }
+  const legacyTargets = new Map<string, LegacyInboxTarget>();
   for (const request of launchRequests) {
     const target = legacyInboxTarget(activeStructureIds, placedRoles, request);
-    if (target) keepNewestLegacyTarget(targets, target);
+    if (target) keepNewestLegacyTarget(legacyTargets, target);
+  }
+  for (const [key, target] of legacyTargets) {
+    if (!targets.has(key)) targets.set(key, target);
   }
 
   return [...targets.values()].sort((a, b) => a.role.localeCompare(b.role));
@@ -152,12 +169,21 @@ function taskPlacementFromView(
   task: Doc<'chatroom_tasks'>,
   placement: RolePlacementView | null
 ): ActiveTaskPlacement {
+  if (!placement) {
+    return {
+      taskId: task._id,
+      assignedTo: task.assignedTo,
+      source: null,
+      machineId: null,
+      role: null,
+    };
+  }
   return {
     taskId: task._id,
     assignedTo: task.assignedTo,
-    source: placement ? placement.source : null,
-    machineId: placement ? placement.machineId : null,
-    role: placement ? placement.role : null,
+    source: placement.source,
+    machineId: placement.machineId,
+    role: placement.role,
   };
 }
 
