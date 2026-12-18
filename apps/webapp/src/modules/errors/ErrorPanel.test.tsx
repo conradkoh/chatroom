@@ -63,10 +63,10 @@ describe('ErrorPanel', () => {
 
   it('uses the neutral tone without destructive text classes', () => {
     const { unmount } = render(<ErrorPanel message="Missing" tone="neutral" />);
-    expect(screen.getByRole('alert')).not.toHaveClass('text-destructive');
+    expect(screen.getByRole('alert')).not.toHaveClass('text-chatroom-status-error');
     unmount();
 
     render(<ErrorPanel message="Missing" />);
-    expect(screen.getByRole('alert')).toHaveClass('text-destructive');
+    expect(screen.getByRole('alert')).toHaveClass('text-chatroom-status-error');
   });
 });

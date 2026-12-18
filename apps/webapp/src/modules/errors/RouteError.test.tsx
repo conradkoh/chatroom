@@ -77,7 +77,7 @@ describe('RouteError', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     const home = screen.getByRole('link', { name: 'Go to home' });
     expect(home).toHaveAttribute('href', '/');
-    expect(home).toHaveClass('bg-primary');
+    expect(home).toHaveClass('bg-chatroom-accent');
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 

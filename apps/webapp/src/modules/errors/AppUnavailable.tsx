@@ -39,7 +39,7 @@ export function AppUnavailable({ error }: AppUnavailableProps) {
           }}
         >
           {isReloading ? (
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <Loader2 data-icon="inline-start" className="animate-spin motion-reduce:animate-none" />
           ) : (
             <RotateCw data-icon="inline-start" />
           )}

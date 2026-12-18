@@ -85,7 +85,10 @@ export function RouteError({
               className="w-full sm:w-auto"
             >
               {isPending ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <Loader2
+                  data-icon="inline-start"
+                  className="animate-spin motion-reduce:animate-none"
+                />
               ) : (
                 <RotateCw data-icon="inline-start" />
               )}

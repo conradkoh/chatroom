@@ -12,7 +12,7 @@ import { useUiScale } from '@/modules/ui-scale/UiScaleProvider';
 
 const GRID_CLASS = 'grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-1.5';
 const CARD_HEIGHT = 'min-h-[max(3rem,44px)]';
-const CARD_CLASS = `flex ${CARD_HEIGHT} min-w-0 items-center rounded-md border hover:bg-accent/50 has-data-checked:border-primary has-data-checked:bg-accent has-data-checked:hover:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50`;
+const CARD_CLASS = `flex ${CARD_HEIGHT} min-w-0 items-center rounded-none border border-chatroom-border hover:bg-chatroom-bg-hover/50 has-data-checked:border-chatroom-accent has-data-checked:bg-chatroom-accent-subtle has-data-checked:hover:bg-chatroom-accent-subtle has-focus-visible:ring-3 has-focus-visible:ring-chatroom-accent/50`;
 const LABEL_CLASS =
   'flex flex-1 cursor-pointer items-center self-stretch py-2 pr-1.5 pl-1.5 text-base font-medium whitespace-nowrap tabular-nums';
 
@@ -25,7 +25,7 @@ function DisplaySettingsSkeleton() {
       aria-label="Loading display size preferences"
     >
       {UI_SCALE_PRESETS.map((preset) => (
-        <Skeleton key={preset} className={`${CARD_HEIGHT} rounded-md`} />
+        <Skeleton key={preset} className={`${CARD_HEIGHT} rounded-none`} />
       ))}
     </div>
   );
@@ -43,11 +43,14 @@ export function DisplaySettings() {
   };
 
   return (
-    <div className="mt-6 border-t pt-6">
-      <h2 id="display-size-heading" className="text-xl font-semibold mb-2">
+    <div className="mt-6 border-t border-chatroom-border pt-6">
+      <h2
+        id="display-size-heading"
+        className="text-xl font-semibold text-chatroom-text-primary mb-2"
+      >
         Display Size
       </h2>
-      <p id="display-size-description" className="text-sm text-muted-foreground mb-4">
+      <p id="display-size-description" className="text-sm text-chatroom-text-muted mb-4">
         Make text and controls larger or smaller across the app. This is saved on this device only.
         The default is 100%.
       </p>

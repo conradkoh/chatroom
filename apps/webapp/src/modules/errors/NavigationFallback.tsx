@@ -8,12 +8,12 @@ import { Button } from '@/components/ui/button';
 export function NavigationFallback() {
   const [isReloading, setIsReloading] = useState(false);
   return (
-    <header className="z-50 w-full shrink-0 border-b bg-background">
+    <header className="z-50 w-full shrink-0 border-b border-chatroom-border bg-chatroom-bg-primary">
       <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
         <a href="/" className="mr-auto text-sm font-medium underline-offset-4 hover:underline">
           Home
         </a>
-        <p className="hidden text-xs text-muted-foreground sm:block">
+        <p className="hidden text-xs text-chatroom-text-muted sm:block">
           The menu couldn&apos;t load.
         </p>
         <Button

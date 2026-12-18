@@ -61,17 +61,17 @@ describe('MarkdownToolbar', () => {
   it('moves the active heading with the caret and clears it when the caret leaves', () => {
     const fake = fakeEditor({ name: 'paragraph' });
     render(<MarkdownToolbar editor={fake.editor as never} />);
-    expect(screen.getByTitle('Heading 2')).not.toHaveClass('bg-foreground/10');
+    expect(screen.getByTitle('Heading 2')).not.toHaveClass('bg-chatroom-bg-tertiary');
 
     act(() => fake.moveCaret({ name: 'heading', attrs: { level: 1 } }));
-    expect(screen.getByTitle('Heading 1')).toHaveClass('bg-foreground/10');
+    expect(screen.getByTitle('Heading 1')).toHaveClass('bg-chatroom-bg-tertiary');
 
     act(() => fake.moveCaret({ name: 'heading', attrs: { level: 2 } }));
-    expect(screen.getByTitle('Heading 2')).toHaveClass('bg-foreground/10');
-    expect(screen.getByTitle('Heading 1')).not.toHaveClass('bg-foreground/10');
-    expect(screen.getByTitle('Heading 3')).not.toHaveClass('bg-foreground/10');
+    expect(screen.getByTitle('Heading 2')).toHaveClass('bg-chatroom-bg-tertiary');
+    expect(screen.getByTitle('Heading 1')).not.toHaveClass('bg-chatroom-bg-tertiary');
+    expect(screen.getByTitle('Heading 3')).not.toHaveClass('bg-chatroom-bg-tertiary');
 
     act(() => fake.moveCaret({ name: 'paragraph' }));
-    expect(screen.getByTitle('Heading 2')).not.toHaveClass('bg-foreground/10');
+    expect(screen.getByTitle('Heading 2')).not.toHaveClass('bg-chatroom-bg-tertiary');
   });
 });

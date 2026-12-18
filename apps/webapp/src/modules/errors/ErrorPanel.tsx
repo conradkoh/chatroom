@@ -63,7 +63,7 @@ export function ErrorPanel({
     >
       <Alert
         variant={tone === 'error' ? 'destructive' : 'default'}
-        className="*:data-[slot=alert-description]:text-muted-foreground"
+        className="*:data-[slot=alert-description]:text-chatroom-text-muted"
       >
         {icon ?? <AlertCircle className={isRegion ? undefined : 'size-5'} />}
         <AlertTitle>
@@ -95,11 +95,11 @@ export function ErrorPanel({
       ) : null}
 
       {devDetail && process.env.NODE_ENV !== 'production' ? (
-        <details className="rounded-md border bg-muted/40 text-xs">
-          <summary className="cursor-pointer px-3 py-2 text-muted-foreground select-none">
+        <details className="rounded-none border border-chatroom-border bg-chatroom-bg-tertiary/40 text-xs">
+          <summary className="cursor-pointer px-3 py-2 text-chatroom-text-muted select-none">
             Technical details (development only)
           </summary>
-          <pre className="max-h-60 overflow-auto border-t px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap text-foreground">
+          <pre className="max-h-60 overflow-auto border-t px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap text-chatroom-text-primary">
             {devDetail}
           </pre>
         </details>
@@ -110,7 +110,7 @@ export function ErrorPanel({
   if (isRegion) return body;
   if (variant === 'screen') {
     return (
-      <div className="flex h-dvh w-full overflow-y-auto bg-background p-4 sm:p-8">
+      <div className="flex h-dvh w-full overflow-y-auto bg-chatroom-bg-primary p-4 sm:p-8">
         <div className="m-auto w-full max-w-md">{body}</div>
       </div>
     );
