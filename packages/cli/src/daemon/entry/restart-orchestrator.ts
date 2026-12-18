@@ -153,6 +153,12 @@ export async function runRestartOrchestrator(
       reason: 'user.restart',
       mode: 'explicit',
     });
+    await deps.session.backend.mutation(api.daemon.agentStop.stopRole, {
+      sessionId: deps.session.sessionId,
+      machineId: deps.session.machineId,
+      chatroomId,
+      role,
+    });
     await emitPhase(deps, event, 'reset');
     await emitPhase(deps, event, 'spawn');
     const spawnResult = await deps.runSerializedForAgent(

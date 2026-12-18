@@ -343,19 +343,41 @@ describe('executeChatroomStopCommand working-directory matching', () => {
     expect(state.awaitRoomLifecycleSettled).toHaveBeenCalledWith(ROOM);
     expect(state.harnessService.stop).toHaveBeenCalledTimes(2);
     expect([...state.alive]).toEqual([]);
-    // One recovery per role after both directories are stopped.
-    expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledTimes(1);
-    expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledWith(
-      expect.objectContaining({ role: 'builder', reconcile: false })
-    );
+    // One stopRole per affected role stops both directories and stays silent.
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledTimes(1);
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith({
+      chatroomId: ROOM,
+      role: 'builder',
+      reason: 'user.stop',
+      mode: 'explicit',
+      reconcile: false,
+    });
+    expect(state.agentStop.stopRole).toHaveBeenCalledTimes(1);
+    expect(state.agentStop.stopRole).toHaveBeenCalledWith({ chatroomId: ROOM, role: 'builder' });
+    expect(state.nativeDelivery.prepareRoleRecovery).not.toHaveBeenCalled();
+    expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
   });
 
   it('a marked team switch does not reconcile after a successful stop and carries the proof', async () => {
     const state = setup();
     await state.runTeamSwitch('command-switch');
-    expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledWith(
-      expect.objectContaining({ mode: 'explicit', reconcile: false })
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatroomId: ROOM,
+        role: 'coordinator',
+        mode: 'explicit',
+        reconcile: false,
+      })
     );
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatroomId: ROOM,
+        role: 'architect',
+        mode: 'explicit',
+        reconcile: false,
+      })
+    );
+    expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
     expect(state.lifecycleEnqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: 'chatroom_shutdown_complete',
@@ -390,10 +412,11 @@ describe('executeChatroomStopCommand working-directory matching', () => {
         entry: { pid: 55, harness: 'claude-sdk' as const, workingDir: '/Users/me/p' },
       },
     ];
-    // First read succeeds and yields a persisted-only PID; the strict final
-    // verification read fails. The captured PID must still be handled.
+    // Strict capture and the role stop both see the persisted-only PID; the
+    // strict final verification read fails. The captured PID must still be handled.
     const listAgentEntries = vi
       .fn()
+      .mockResolvedValueOnce(persistedOnly)
       .mockResolvedValueOnce(persistedOnly)
       .mockRejectedValueOnce(new Error('verification read failed'));
     const persistence = {
@@ -419,9 +442,34 @@ describe('executeChatroomStopCommand working-directory matching', () => {
       convexUrl: 'http://test:3210',
     });
     const nativeDelivery = {
-      stopRole: vi.fn(async () => ({ released: 0 })),
-      prepareRoleRecovery: vi.fn(async () => {}),
-      recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
+      stopRole: vi.fn(
+        async ({
+          chatroomId,
+          role,
+          reason,
+        }: {
+          chatroomId: string;
+          role: string;
+          reason: 'user.stop';
+          mode: 'explicit';
+          reconcile?: boolean | undefined;
+        }) => {
+          const result = await runRoleScopedStop({
+            apm,
+            confirmedDeps: apm.getConfirmedStopAdapterDeps(),
+            chatroomId,
+            role,
+            reason,
+          });
+          if (result.failures.length > 0) {
+            throw new AggregateError(
+              result.failures.map((failure) => failure.error),
+              `agent stop failed room=${chatroomId} role=${role}`
+            );
+          }
+          return { released: 0 };
+        }
+      ),
     };
     const taskService = { listMachineTaskRolesForChatroom: vi.fn(async () => []) };
     const agentStop = { stopRole: vi.fn(async () => ({ released: 0, cancelledCommands: 0 })) };
@@ -480,6 +528,9 @@ describe('executeChatroomStopCommand working-directory matching', () => {
         },
       },
     });
+    // The probe is the proof: no stop attempt is required for the uncertain
+    // liveness read to fail the marked completion.
+    state.nativeDelivery.stopRole.mockImplementation(async () => ({ released: 0 }));
     state.harnessService.stop.mockImplementation(async () => {});
 
     await expect(state.runTeamSwitch('eperm-command')).rejects.toThrow(/marked agent stop failed/);
