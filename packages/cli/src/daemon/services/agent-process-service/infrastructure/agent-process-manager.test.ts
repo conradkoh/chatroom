@@ -275,48 +275,26 @@ describe('AgentProcessManager', () => {
     manager = new AgentProcessManager(deps);
   });
 
-  test('scoped stop cleanup resets the slot without emitting session loss', async () => {
+  test('role reset removes the slot without emitting session loss', async () => {
     const onSessionLost = vi.fn();
     manager.subscribeAgentSessionLost(onSessionLost);
     await manager.ensureRunning(createOpts());
 
-    await manager.syncSlotsAfterScopedStop({
-      targets: [
-        {
-          target: {
-            chatroomId: CHATROOM_ID,
-            role: ROLE,
-            pid: PID,
-            workingDir: '/tmp/test',
-          },
-        },
-      ],
-    });
+    await manager.reset({ scope: 'chatroom-role', chatroomId: CHATROOM_ID, role: ROLE });
 
     expect(onSessionLost).not.toHaveBeenCalled();
-    expect(manager.getSlot(CHATROOM_ID, ROLE)).toEqual(
-      expect.objectContaining({ state: 'idle', pid: undefined })
-    );
+    expect(manager.getSlot(CHATROOM_ID, ROLE)).toBeUndefined();
   });
 
-  test('strict stop discovery succeeds after a scoped stop reset the slot (marked team-switch proof)', async () => {
+  test('strict stop discovery succeeds after a role reset (marked team-switch proof)', async () => {
     await manager.ensureRunning(createOpts());
     const captured = await manager.discoverStopTargets(CHATROOM_ID, { failureMode: 'strict' });
     expect(captured).toHaveLength(1);
 
-    await manager.syncSlotsAfterScopedStop({
-      targets: [
-        { target: { chatroomId: CHATROOM_ID, role: ROLE, pid: PID, workingDir: '/tmp/test' } },
-      ],
-    });
-    expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({
-      state: 'idle',
-      pid: undefined,
-      harness: 'opencode-sdk',
-    });
+    await manager.reset({ scope: 'chatroom-role', chatroomId: CHATROOM_ID, role: ROLE });
 
-    // Step 8 of executeMarkedTeamSwitchStop: a stopped (idle, pid-less) slot is
-    // not a live target and must not poison strict discovery.
+    // The marked team-switch proof runs strict discovery after the role stop:
+    // a reset role leaves no slot for discovery to reject.
     await expect(
       manager.discoverStopTargets(CHATROOM_ID, { failureMode: 'strict' })
     ).resolves.toEqual([]);
@@ -437,19 +415,6 @@ describe('AgentProcessManager', () => {
     ).rejects.toThrow(`invalid in-memory stop descriptor for ${ROLE} in room ${CHATROOM_ID}`);
     // Best effort at the same public seam skips the ambiguous descriptor instead.
     await expect(manager.discoverStopTargets(CHATROOM_ID)).resolves.toEqual([]);
-  });
-
-  test('stale scoped stop target does not notify or clear a replacement slot', async () => {
-    const onSessionLost = vi.fn();
-    manager.subscribeAgentSessionLost(onSessionLost);
-    await manager.ensureRunning(createOpts());
-    await manager.syncSlotsAfterScopedStop({
-      targets: [
-        { target: { chatroomId: CHATROOM_ID, role: ROLE, pid: PID + 1, workingDir: '/tmp/test' } },
-      ],
-    });
-    expect(onSessionLost).not.toHaveBeenCalled();
-    expect(manager.getSlot(CHATROOM_ID, ROLE)?.pid).toBe(PID);
   });
 
   // ── ensureRunning ─────────────────────────────────────────────────────

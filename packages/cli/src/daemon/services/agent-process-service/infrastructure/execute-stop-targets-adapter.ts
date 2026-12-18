@@ -1,20 +1,13 @@
-import {
-  buildAgentStopRevisionKey,
-  normalizeAgentStopRole,
-} from '@workspace/shared/domain/agent-stop-command';
+import { normalizeAgentStopRole } from '@workspace/shared/domain/agent-stop-command';
 
 import type { AgentProcessManager } from './agent-process-manager.js';
 import {
   createStopAgentConfirmedDeps,
   type ConfirmedStopAdapterDeps,
 } from './stop-agent-confirmed-adapter.js';
-import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
 import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
 import { buildExitedLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
-import type {
-  AgentStopReason,
-  AgentStopTargetDescriptor,
-} from '../../../domain/entities/agent-stop.js';
+import type { AgentStopReason } from '../../../domain/entities/agent-stop.js';
 import type { StopAgentTargetsDeps } from '../../../domain/usecase/stop-agent-targets.js';
 import { stopAgentTargets } from '../../../domain/usecase/stop-agent-targets.js';
 
@@ -104,64 +97,4 @@ export async function runRoleScopedStop(args: {
     reason: args.reason,
     targets,
   });
-}
-
-export function createStopAgentTargetsDepsForCommand(args: {
-  apm: AgentProcessManager;
-  confirmedDeps: ConfirmedStopAdapterDeps;
-  stopCommandId: string;
-}): StopAgentTargetsDeps {
-  const base = createStopAgentTargetsDeps(args);
-  return {
-    ...base,
-    buildRevisionKey: (target) =>
-      buildAgentStopRevisionKey({ stopCommandId: args.stopCommandId, targetKey: target.targetKey }),
-  };
-}
-
-// fallow-ignore-next-line complexity
-export async function runExactTargetsStop(args: {
-  apm: AgentProcessManager;
-  confirmedDeps: ConfirmedStopAdapterDeps;
-  stopCommandId: string;
-  chatroomId: string;
-  targets: AgentStopTargetDescriptor[];
-  reason: AgentStopReason;
-}) {
-  // A marked stop proves each captured target individually; an uncertain OS
-  // probe must fail the proof rather than look like an absent process.
-  const deps = createStopAgentTargetsDepsForCommand({
-    ...args,
-    confirmedDeps: { ...args.confirmedDeps, strictLiveness: true },
-  });
-  const targets = args.targets.map((target) => ({
-    ...target,
-    agentHarness: target.agentHarness as AgentHarness,
-  }));
-
-  // Serialize by the raw slot directory. Two descriptors for the same physical
-  // slot must not race each other through stop intent and termination.
-  const groups = new Map<string, AgentStopTargetDescriptor[]>();
-  for (const target of targets) {
-    const key = `${normalizeAgentStopRole(target.role)}|${target.workingDir ?? ''}`;
-    const group = groups.get(key);
-    if (group) group.push(target);
-    else groups.set(key, [target]);
-  }
-
-  const combined = {
-    targets: [] as Awaited<ReturnType<typeof stopAgentTargets>>['targets'],
-    failures: [] as Awaited<ReturnType<typeof stopAgentTargets>>['failures'],
-  };
-  for (const group of groups.values()) {
-    const result = await stopAgentTargets(deps, {
-      chatroomId: args.chatroomId,
-      scope: { kind: 'chatroom' },
-      reason: args.reason,
-      targets: group,
-    });
-    combined.targets.push(...result.targets);
-    combined.failures.push(...result.failures);
-  }
-  return combined;
 }
