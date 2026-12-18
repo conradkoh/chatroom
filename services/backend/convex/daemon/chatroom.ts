@@ -58,6 +58,37 @@ function toTaskRow(task: Doc<'chatroom_tasks'>) {
   };
 }
 
+/**
+ * One inbox fan-out target per (machineId, role) derived the same way as
+ * `writeWorkspaceTaskInboxEvent`: remote launch requests whose team structure
+ * is the chatroom's active one, newest request per target.
+ */
+function resolveTaskInboxTargets(
+  activeTeamStructures: readonly Doc<'chatroom_activeTeamStructures'>[],
+  launchRequests: readonly Doc<'chatroom_agentLastSentLaunchRequests'>[]
+) {
+  const activeStructureIds = new Set(activeTeamStructures.map((row) => row.teamStructureId));
+  const latest = new Map<
+    string,
+    { machineId: string; role: string; teamStructureId: string; requestedAt: number }
+  >();
+  for (const request of launchRequests) {
+    if (request.agentType !== 'remote') continue;
+    if (!activeStructureIds.has(request.teamStructureId)) continue;
+    const role = request.role.trim().toLowerCase();
+    const key = `${request.machineId}:${role}`;
+    const current = latest.get(key);
+    if (current && current.requestedAt >= request.requestedAt) continue;
+    latest.set(key, {
+      machineId: request.machineId,
+      role,
+      teamStructureId: request.teamStructureId,
+      requestedAt: request.requestedAt,
+    });
+  }
+  return [...latest.values()].sort((a, b) => a.role.localeCompare(b.role));
+}
+
 export const debug = query({
   args: {
     ...SessionIdArg,
@@ -71,29 +102,34 @@ export const debug = query({
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const limit = Math.min(args.limit ?? DEFAULT_ROW_LIMIT, MAX_ROW_LIMIT);
 
-    const [activeTasksByStatus, recentCompletedTasks, launchRequests] = await Promise.all([
-      Promise.all(
-        ACTIVE_TASK_STATUSES.map((status) =>
-          ctx.db
-            .query('chatroom_tasks')
-            .withIndex('by_chatroom_status', (q) =>
-              q.eq('chatroomId', args.chatroomId).eq('status', status)
-            )
-            .collect()
-        )
-      ),
-      ctx.db
-        .query('chatroom_tasks')
-        .withIndex('by_chatroom_status', (q) =>
-          q.eq('chatroomId', args.chatroomId).eq('status', 'completed')
-        )
-        .order('desc')
-        .take(limit),
-      ctx.db
-        .query('chatroom_agentLastSentLaunchRequests')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-        .collect(),
-    ]);
+    const [activeTasksByStatus, recentCompletedTasks, launchRequests, activeTeamStructures] =
+      await Promise.all([
+        Promise.all(
+          ACTIVE_TASK_STATUSES.map((status) =>
+            ctx.db
+              .query('chatroom_tasks')
+              .withIndex('by_chatroom_status', (q) =>
+                q.eq('chatroomId', args.chatroomId).eq('status', status)
+              )
+              .collect()
+          )
+        ),
+        ctx.db
+          .query('chatroom_tasks')
+          .withIndex('by_chatroom_status', (q) =>
+            q.eq('chatroomId', args.chatroomId).eq('status', 'completed')
+          )
+          .order('desc')
+          .take(limit),
+        ctx.db
+          .query('chatroom_agentLastSentLaunchRequests')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
+          .collect(),
+        ctx.db
+          .query('chatroom_activeTeamStructures')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
+          .collect(),
+      ]);
 
     const activeTasks = activeTasksByStatus
       .flat()
@@ -148,12 +184,21 @@ export const debug = query({
       .filter((row) => 'chatroomId' in row.command && row.command.chatroomId === args.chatroomId)
       .sort((a, b) => a.createdAt - b.createdAt);
 
+    // Fan-out targets the task-inbox writer resolves for this chatroom: one
+    // target per (machineId, role) from the active team structure's remote
+    // launch requests. Zero targets is the stuck-pending precondition.
+    const resolvedTargets = resolveTaskInboxTargets(activeTeamStructures, launchRequests);
+
     const taskRows = [...activeTasks, ...recentCompletedTasks].map(toTaskRow);
 
     return {
       queriedAt: Date.now(),
       machineId: args.machineId,
       chatroomId: args.chatroomId,
+      resolvedTargets: {
+        count: resolvedTargets.length,
+        rows: resolvedTargets.slice(0, limit),
+      },
       models: {
         chatroom_tasks: {
           count: taskRows.length,
@@ -166,6 +211,11 @@ export const debug = query({
         chatroom_agentLastSentLaunchRequests: bounded(
           launchRequests.length,
           [...launchRequests].sort((a, b) => b.requestedAt - a.requestedAt),
+          limit
+        ),
+        chatroom_activeTeamStructures: bounded(
+          activeTeamStructures.length,
+          activeTeamStructures,
           limit
         ),
         chatroom_machineCommandInbox: bounded(machineCommands.length, machineCommands, limit),

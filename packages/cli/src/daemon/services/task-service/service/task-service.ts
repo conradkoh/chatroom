@@ -1155,6 +1155,24 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
       let released = 0;
       let skipped = 0;
+      const logSkipped = (task: AssignedTask, predicate: string): void => {
+        console.log(
+          `[TaskService] in-flight recovery skipped mode=${mode} chatroom=${chatroomId ?? '*'} role=${role ?? '*'} task=${task.taskId} taskChatroom=${task.chatroomId} taskRole=${task.agentConfig.role} taskStatus=${task.status} predicate=${predicate}`
+        );
+      };
+      const selectSkipPredicate = (task: AssignedTask): string | undefined => {
+        const normalizedTaskRole = task.agentConfig.role.toLowerCase();
+        if (task.agentConfig.machineId !== deps.machineId) return 'machine_mismatch';
+        if (task.status !== 'acknowledged' && task.status !== 'in_progress') {
+          return `status=${task.status}`;
+        }
+        if (chatroomId !== undefined && task.chatroomId !== chatroomId) return 'chatroom_mismatch';
+        if (selectedRole !== undefined && normalizedTaskRole !== selectedRole) {
+          return 'role_mismatch';
+        }
+        if (task.assignedTo?.toLowerCase() !== normalizedTaskRole) return 'assignee_mismatch';
+        return undefined;
+      };
       const latestHandoffs = new Map<string, Promise<TaskHandoffRecord | null>>();
       const candidates: AssignedTask[] = [];
       let selectingTask: AssignedTask | undefined;
@@ -1163,14 +1181,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           selectingTask = task;
           const taskRole = task.agentConfig.role;
           const normalizedTaskRole = taskRole.toLowerCase();
-          const matches =
-            task.agentConfig.machineId === deps.machineId &&
-            (task.status === 'acknowledged' || task.status === 'in_progress') &&
-            (chatroomId === undefined || task.chatroomId === chatroomId) &&
-            (selectedRole === undefined || normalizedTaskRole === selectedRole) &&
-            task.assignedTo?.toLowerCase() === normalizedTaskRole;
-          if (!matches) {
+          const skipPredicate = selectSkipPredicate(task);
+          if (skipPredicate !== undefined) {
             skipped += 1;
+            logSkipped(task, skipPredicate);
             continue;
           }
           if (mode === 'automatic') {
@@ -1181,6 +1195,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
             // (explicit) recovery bypasses both.
             if (isRedeliveryExhausted(tracking) || pendingTurnFailureReleases.has(key)) {
               skipped += 1;
+              logSkipped(
+                task,
+                isRedeliveryExhausted(tracking)
+                  ? 'redelivery_exhausted'
+                  : 'turn_failure_release_pending'
+              );
               continue;
             }
             const handoffKey = `${task.chatroomId}:${normalizedTaskRole}`;
@@ -1191,6 +1211,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
             }
             if ((await latest)?.taskIds.includes(task.taskId)) {
               skipped += 1;
+              logSkipped(task, 'handoff_covered');
               continue;
             }
           }
@@ -1212,8 +1233,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
             role: task.agentConfig.role,
             taskId: task.taskId,
           });
-          if (result.released) released += 1;
-          else skipped += 1;
+          if (result.released) {
+            released += 1;
+          } else {
+            skipped += 1;
+            logSkipped(task, 'release_refused');
+          }
         }
       } catch (error) {
         console.warn(
@@ -1222,7 +1247,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         throw error;
       }
       console.log(
-        `[TaskService] in-flight recovery complete mode=${mode} chatroom=${chatroomId ?? '*'} role=${role ?? '*'} released=${released} skipped=${skipped}`
+        `[TaskService] in-flight recovery complete mode=${mode} chatroom=${chatroomId ?? '*'} role=${role ?? '*'} statuses=${statuses.length} released=${released} skipped=${skipped}`
       );
       return { released, skipped };
     },

@@ -178,6 +178,54 @@ describe('daemon.chatroom.debug', () => {
     );
   });
 
+  test('reports the active team structure and the resolved fan-out target count', async () => {
+    const { sessionId, machineId, chatroomId } = await setup();
+    const empty = await t.query(api.daemon.chatroom.debug, {
+      sessionId,
+      machineId,
+      chatroomId,
+    });
+    expect(empty.models.chatroom_activeTeamStructures.count).toBe(1);
+    expect(empty.models.chatroom_activeTeamStructures.rows[0]).toMatchObject({
+      chatroomId,
+      teamStructureId: 'duo@1',
+    });
+    expect(empty.resolvedTargets).toEqual({ count: 0, rows: [] });
+
+    const user = await t.run((ctx) => ctx.db.query('users').first());
+    await t.run(async (ctx) => {
+      await ctx.db.insert('chatroom_agentLastSentLaunchRequests', {
+        requestKey: `${chatroomId}:duo@1:planner`,
+        requestId: 'req-1',
+        commandId: 'cmd-1',
+        chatroomId,
+        teamStructureId: 'duo@1',
+        role: 'planner',
+        agentType: 'remote',
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: 'test-model',
+        workingDir: '/test/workspace',
+        reason: 'user.start',
+        wantResume: false,
+        requestedBy: user!._id,
+        requestedAt: 500,
+      });
+    });
+
+    const withTarget = await t.query(api.daemon.chatroom.debug, {
+      sessionId,
+      machineId,
+      chatroomId,
+    });
+    expect(withTarget.resolvedTargets).toMatchObject({
+      count: 1,
+      rows: [
+        expect.objectContaining({ machineId, role: 'planner', teamStructureId: 'duo@1' }),
+      ],
+    });
+  });
+
   test('rejects a machine that does not own the session', async () => {
     const { sessionId, chatroomId } = await setup();
 

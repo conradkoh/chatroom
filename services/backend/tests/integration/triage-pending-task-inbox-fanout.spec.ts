@@ -78,7 +78,11 @@ describe('triage: pending task fan-out and redelivery', () => {
       sessionId,
       taskId: task!._id,
     });
-    expect(redelivered).toMatchObject({ eventIds: [], skipped: true });
+    expect(redelivered).toMatchObject({
+      eventIds: [],
+      skipped: true,
+      reason: 'no_target',
+    });
 
     const afterRedeliver = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
       sessionId,
@@ -133,7 +137,11 @@ describe('triage: pending task fan-out and redelivery', () => {
       sessionId,
       taskId: task!._id,
     });
-    expect(redelivered).toMatchObject({ eventIds: [], skipped: true });
+    expect(redelivered).toMatchObject({
+      eventIds: [],
+      skipped: true,
+      reason: 'already_pending',
+    });
   });
 
   test('a pending event addressed to another machineId is invisible to this daemon', async () => {

@@ -255,6 +255,17 @@ describe('TaskDetailModal — redeliver feedback', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Task delivery is already pending');
   });
 
+  it('explains a redelivery with no target for the role', async () => {
+    mocks.redeliverTask.mockResolvedValue({ skipped: true, reason: 'no_target' });
+    render(<TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} />);
+
+    await clickRedeliver();
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Task delivery has no target for this role'
+    );
+  });
+
   it('stays silent when the redelivery is queued', async () => {
     mocks.redeliverTask.mockResolvedValue({ skipped: false });
     render(<TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} />);

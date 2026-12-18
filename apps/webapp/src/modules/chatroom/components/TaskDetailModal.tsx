@@ -174,7 +174,14 @@ function TaskDetailForm({
     try {
       const result = await redeliverTask({ taskId: task._id });
       // Success is silent: the queue state shows the redelivery.
-      if (result.skipped) show('info', 'Task delivery is already pending');
+      if (result.skipped) {
+        show(
+          'info',
+          result.reason === 'no_target'
+            ? 'Task delivery has no target for this role'
+            : 'Task delivery is already pending'
+        );
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to redeliver task';
       showError(message);

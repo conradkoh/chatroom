@@ -192,7 +192,12 @@ export const redeliverTask = mutation({
       )
       .collect();
     if (existingEvents.some((event) => event.status === 'pending')) {
-      return { eventIds: [], taskId: task._id, skipped: true };
+      return {
+        eventIds: [],
+        taskId: task._id,
+        skipped: true,
+        reason: 'already_pending' as const,
+      };
     }
 
     await ctx.db.patch('chatroom_tasks', task._id, { updatedAt: Date.now() });
@@ -203,7 +208,12 @@ export const redeliverTask = mutation({
       WorkspaceTaskInboxEventType.TaskUpdated,
       refreshedTask
     );
-    return { eventIds, taskId: task._id, skipped: eventIds.length === 0 };
+    return {
+      eventIds,
+      taskId: task._id,
+      skipped: eventIds.length === 0,
+      ...(eventIds.length === 0 ? { reason: 'no_target' as const } : {}),
+    };
   },
 });
 

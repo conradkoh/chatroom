@@ -18,7 +18,10 @@
 import { AGENT_OPERATION_BUDGET } from './agent-operation-limits';
 import { assertAgentHarnessAvailable } from './assert-agent-harness-available';
 import { assertWorkspaceBelongsToAgentRequest } from './assert-workspace-belongs-to-agent-request';
-import { recordLastSentLaunchRequest } from './record-last-sent-launch-request';
+import {
+  recordLastSentLaunchRequest,
+  upsertLastSentLaunchRequest,
+} from './record-last-sent-launch-request';
 import { resolveDefaultWantResume } from './resolve-default-want-resume';
 import { assertTeamSwitchStopComplete } from './team-switch-stop';
 import { normalizeWorkingDir } from './workspace-match';
@@ -276,6 +279,31 @@ export async function startAgent(
         workingDir,
       });
     }
+    // Every start must leave a fan-out target for a pending task. The saved
+    // start writes the launch request when it is missing and keeps an existing
+    // snapshot's request metadata unchanged.
+    if (!structure) throw new Error(`Chatroom ${chatroomId} has no team structure`);
+    await upsertLastSentLaunchRequest(
+      ctx,
+      {
+        requestId: startCommand.requestId,
+        commandId: commandId.toString(),
+        chatroomId,
+        workspaceId,
+        teamStructureId: structure.teamStructureId,
+        role,
+        agentType: 'remote',
+        machineId,
+        agentHarness,
+        model,
+        workingDir,
+        reason,
+        wantResume: resolvedWantResume,
+        requestedBy: input.userId,
+        requestedAt: now,
+      },
+      { preserveExisting: true }
+    );
     return {
       agentHarness,
       model,

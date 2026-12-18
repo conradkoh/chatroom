@@ -49,14 +49,31 @@ export async function recordLastSentLaunchRequest(
   return saved;
 }
 
-async function upsertLastSentLaunchRequest(
+export interface UpsertLastSentLaunchRequestOptions {
+  /**
+   * Keep an existing snapshot untouched. A saved-config start reuses the saved
+   * request and writes the row only when it is missing, so the snapshot's
+   * original request metadata stays intact.
+   */
+  readonly preserveExisting?: boolean | undefined;
+}
+
+/**
+ * Inserts or updates the launch-request snapshot for the role's request key.
+ * It publishes no config inbox event: callers that need one call
+ * `ensureWorkspaceAgentConfigInboxEvent` or `recordLastSentLaunchRequest`.
+ */
+export async function upsertLastSentLaunchRequest(
   ctx: MutationCtx,
-  input: LastSentLaunchRequestInput
+  input: LastSentLaunchRequestInput,
+  options: UpsertLastSentLaunchRequestOptions = {}
 ): Promise<Doc<'chatroom_agentLastSentLaunchRequests'>> {
   const existing = await ctx.db
     .query('chatroom_agentLastSentLaunchRequests')
     .withIndex('by_requestKey', (q) => q.eq('requestKey', launchRequestKey(input)))
     .first();
+
+  if (existing && options.preserveExisting) return existing;
 
   const fields = launchRequestFields(input);
 
