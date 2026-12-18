@@ -166,6 +166,13 @@ describe('runRestartOrchestrator', () => {
         role: 'builder',
       })
     );
+    // The backend stop runs after the local role stop and before the spawn, so
+    // the released task is pending when the new agent reconciles.
+    const backendStopOrder = backendMock.mutation.mock.invocationCallOrder[0];
+    expect(backendStopOrder).toBeGreaterThan(
+      deps.nativeDelivery.stopRole.mock.invocationCallOrder[0]
+    );
+    expect(backendStopOrder).toBeLessThan(serializedStartAgent.mock.invocationCallOrder[0]);
 
     const phaseEvents = auditLog.filter((event) => event.type === 'agent.restartPhase');
     expect(phaseEvents.map((event) => event.phase)).toEqual([

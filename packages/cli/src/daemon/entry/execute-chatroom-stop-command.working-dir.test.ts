@@ -137,8 +137,6 @@ function setup(
         return { released: 0 };
       }
     ),
-    prepareRoleRecovery: vi.fn(async () => {}),
-    recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
   };
   const taskService = { listMachineTaskRolesForChatroom: vi.fn(async () => []) };
   const agentStop = {
@@ -354,8 +352,6 @@ describe('executeChatroomStopCommand working-directory matching', () => {
     });
     expect(state.agentStop.stopRole).toHaveBeenCalledTimes(1);
     expect(state.agentStop.stopRole).toHaveBeenCalledWith({ chatroomId: ROOM, role: 'builder' });
-    expect(state.nativeDelivery.prepareRoleRecovery).not.toHaveBeenCalled();
-    expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
   });
 
   it('a marked team switch does not reconcile after a successful stop and carries the proof', async () => {
@@ -377,7 +373,6 @@ describe('executeChatroomStopCommand working-directory matching', () => {
         reconcile: false,
       })
     );
-    expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
     expect(state.lifecycleEnqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: 'chatroom_shutdown_complete',
@@ -535,6 +530,19 @@ describe('executeChatroomStopCommand working-directory matching', () => {
 
     await expect(state.runTeamSwitch('eperm-command')).rejects.toThrow(/marked agent stop failed/);
     expect(state.lifecycleEnqueue).not.toHaveBeenCalled();
+  });
+
+  it('fails the marked proof when a role stop resolves but leaves a captured target alive', async () => {
+    const state = setup();
+    // The role stop reports success without touching the process: the proof
+    // must fail closed and emit no completion.
+    state.nativeDelivery.stopRole.mockResolvedValue({ released: 0 });
+
+    await expect(state.runTeamSwitch('alive-command')).rejects.toThrow(
+      /residual live agent after marked stop room=room-1 role=coordinator pid=101/
+    );
+    expect(state.lifecycleEnqueue).not.toHaveBeenCalled();
+    expect([...state.alive]).toEqual([101, 102]);
   });
 
   it('a failed marked stop throws so the same command can be retried', async () => {
