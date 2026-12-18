@@ -8,6 +8,7 @@ import {
   parseAssignedTaskRows,
   parseAssignedTaskPresenceSignal,
   parseAssignedTaskSignal,
+  parseAssignedTaskView,
 } from './assigned-task-contract';
 import type { AssignedTaskSignal } from './assigned-tasks-types';
 
@@ -126,6 +127,53 @@ describe('assignedTaskSignalSchema', () => {
     };
     const parsed = parseAssignedTaskPresenceSignal(full);
     expect(parsed).toEqual(full);
+  });
+
+  it('parses a full action view with content and envelope', () => {
+    const view = parseAssignedTaskView({
+      taskId: 'task_1',
+      chatroomId: 'room_1',
+      status: 'pending',
+      assignedTo: 'builder',
+      updatedAt: 1_000,
+      createdAt: 900,
+      agentConfig: { role: 'builder', machineId: 'machine-1' },
+      assignee: { type: 'permanent' },
+      taskContent: 'Do the thing',
+      taskEnvelope: {
+        version: 1,
+        conversationMode: 'code',
+        sessionPolicy: 'new',
+        handoffWorkflow: { preset: 'team', phase: 'implementation' },
+      },
+      startInNewSession: true,
+    });
+
+    expect(view.taskContent).toBe('Do the thing');
+    expect(view.assignedTo).toBe('builder');
+    expect(view.taskEnvelope?.conversationMode).toBe('code');
+    expect(view.startInNewSession).toBe(true);
+  });
+
+  it('rejects an action view without task content or with a malformed envelope', () => {
+    const base = {
+      taskId: 'task_1',
+      chatroomId: 'room_1',
+      status: 'pending',
+      assignedTo: 'builder',
+      updatedAt: 1_000,
+      createdAt: 900,
+      agentConfig: { role: 'builder', machineId: 'machine-1' },
+    };
+
+    expect(() => parseAssignedTaskView(base)).toThrow();
+    expect(() =>
+      parseAssignedTaskView({
+        ...base,
+        taskContent: 'Do the thing',
+        taskEnvelope: { version: 2 },
+      })
+    ).toThrow();
   });
 
   it('parses slim deltas when full-wire keys are present but undefined', () => {

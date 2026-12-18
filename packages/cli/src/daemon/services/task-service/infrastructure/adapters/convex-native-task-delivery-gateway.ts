@@ -7,13 +7,10 @@ import { z } from 'zod';
 import { api, type Id } from '../../../../../api.js';
 import { createPromptRecordWriter } from '../../../../../infrastructure/convex/prompt-record-writer.js';
 import {
-  mapAssignedTaskView,
   parseActiveTaskFeed,
+  parseAssignedTaskView,
 } from '../../../../../infrastructure/mappers/map-assigned-task-view.js';
-import type {
-  AssignedTask,
-  AssignedTaskWithContent,
-} from '../../../../domain/entities/assigned-task.js';
+import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
 import type {
   NativeDeliveryPromptRecordHint,
   NativeTaskDeliveryGateway,
@@ -130,14 +127,14 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
       await backend.mutation(api.daemon.agentEvents.sessionAugmented, args);
     },
     loadAssignedTaskForAction: async (args) => {
-      const row = (await backend.query(api.machines.getAssignedTaskForAction, {
+      const row = await backend.query(api.machines.getAssignedTaskForAction, {
         sessionId: args.sessionId,
         machineId: args.machineId,
         taskId: args.taskId as Id<'chatroom_tasks'>,
         role: args.role,
-      })) as Parameters<typeof mapAssignedTaskView>[0] | null;
+      });
       if (!row) return null;
-      return mapAssignedTaskView(row) satisfies AssignedTaskWithContent;
+      return parseAssignedTaskView(row);
     },
   };
 }

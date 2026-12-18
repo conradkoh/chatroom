@@ -9,6 +9,13 @@
 // fallow-ignore-file unused-export
 // fallow-ignore-file unused-type
 
+import { CONVERSATION_MODES } from '@workspace/shared/domain/conversation-mode';
+import {
+  HANDOFF_WORKFLOW_PHASES,
+  HANDOFF_WORKFLOW_PRESETS,
+  TASK_ENVELOPE_VERSION,
+  TASK_SESSION_POLICIES,
+} from '@workspace/shared/domain/task-envelope';
 import { z } from 'zod';
 
 import { convexIdSchema } from '../../entities/_shared/convex-id';
@@ -100,18 +107,42 @@ export const assignedTaskPresenceDeltaSchema = z.object({
 
 export type AssignedTaskPresenceDelta = z.infer<typeof assignedTaskPresenceDeltaSchema>;
 
-export const assignedTaskRowSchema = z
+const assignedTaskRowFields = {
+  taskId: chatroomTaskIdSchema,
+  chatroomId: chatroomRoomIdSchema,
+  status: activeTaskStatusSchema,
+  assignedTo: z.string().optional(),
+  updatedAt: z.number(),
+  createdAt: z.number(),
+  agentConfig: assignedTaskAgentConfigSchema,
+  participant: assignedTaskParticipantSchema.optional(),
+  requestsNativeColdSession: z.boolean().optional(),
+  assignee: assignedTaskAssigneeSchema.optional(),
+} as const;
+
+export const assignedTaskRowSchema = z.object(assignedTaskRowFields).transform((row) => ({
+  ...row,
+  assignedTo: row.assignedTo,
+}));
+
+/** Task envelope derived from the shared contract constants, so it cannot drift. */
+const taskEnvelopeSchema = z.object({
+  version: z.literal(TASK_ENVELOPE_VERSION),
+  conversationMode: z.enum(CONVERSATION_MODES),
+  sessionPolicy: z.enum(TASK_SESSION_POLICIES),
+  handoffWorkflow: z.object({
+    preset: z.enum(HANDOFF_WORKFLOW_PRESETS),
+    phase: z.enum(HANDOFF_WORKFLOW_PHASES),
+  }),
+});
+
+/** Full action-view wire contract, including task content. */
+export const assignedTaskViewSchema = z
   .object({
-    taskId: chatroomTaskIdSchema,
-    chatroomId: chatroomRoomIdSchema,
-    status: activeTaskStatusSchema,
-    assignedTo: z.string().optional(),
-    updatedAt: z.number(),
-    createdAt: z.number(),
-    agentConfig: assignedTaskAgentConfigSchema,
-    participant: assignedTaskParticipantSchema.optional(),
-    requestsNativeColdSession: z.boolean().optional(),
-    assignee: assignedTaskAssigneeSchema.optional(),
+    ...assignedTaskRowFields,
+    taskContent: z.string(),
+    taskEnvelope: taskEnvelopeSchema.optional(),
+    startInNewSession: z.boolean().optional(),
   })
   .transform((row) => ({
     ...row,
@@ -121,6 +152,7 @@ export const assignedTaskRowSchema = z
 export type AssignedTaskAgentConfigView = z.infer<typeof assignedTaskAgentConfigSchema>;
 export type AssignedTaskParticipantView = z.infer<typeof assignedTaskParticipantSchema>;
 export type AssignedTask = z.output<typeof assignedTaskRowSchema>;
+export type AssignedTaskView = z.output<typeof assignedTaskViewSchema>;
 export type AssignedTaskSignal = z.infer<typeof assignedTaskSignalSchema>;
 export type AssignedTaskPresenceSignal = z.infer<typeof assignedTaskPresenceSignalSchema>;
 export type EphemeralAgentConfig = z.infer<typeof ephemeralAgentConfigSchema>;
@@ -157,6 +189,11 @@ export function parseAssignedTaskPresenceSignal(raw: unknown): AssignedTaskPrese
     };
   }
   return assignedTaskPresenceSignalSchema.parse(raw);
+}
+
+/** Parse one assigned-task action view; throws ZodError on mismatch. */
+export function parseAssignedTaskView(raw: unknown): AssignedTaskView {
+  return assignedTaskViewSchema.parse(raw);
 }
 
 /** Parse one assigned-task row; throws ZodError on mismatch. */

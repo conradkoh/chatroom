@@ -1,6 +1,9 @@
 // fallow-ignore-file unused-export
 
-import { assignedTaskRowSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
+import {
+  assignedTaskRowSchema,
+  assignedTaskViewSchema,
+} from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
 import type {
   AssignedTask as BackendAssignedTask,
   AssignedTaskView as BackendAssignedTaskView,
@@ -44,6 +47,20 @@ export function mapAssignedTaskView(row: BackendAssignedTaskView): AssignedTaskW
 
 export function mapAssignedTaskList(rows: readonly BackendAssignedTask[]): AssignedTask[] {
   return rows.map(mapAssignedTask);
+}
+
+/**
+ * Parses one `machines.getAssignedTaskForAction` payload into a daemon task
+ * with content. Throws one message that names the query and the invalid field.
+ */
+export function parseAssignedTaskView(raw: unknown): AssignedTaskWithContent {
+  const parsed = assignedTaskViewSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid machines.getAssignedTaskForAction payload: ${z.prettifyError(parsed.error)}`
+    );
+  }
+  return mapAssignedTaskView(parsed.data);
 }
 
 /**
