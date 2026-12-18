@@ -30,7 +30,7 @@ export interface CursorSdkSessionOptions {
   readonly agent: SDKAgent;
   readonly opencodeSessionId: string;
   readonly sessionTitle: string;
-  readonly onClose?:( (sessionId: string) => void) | undefined;
+  readonly onClose?: ((sessionId: string) => void) | undefined;
 }
 
 export class CursorSdkSession implements DirectHarnessSession {
@@ -41,7 +41,7 @@ export class CursorSdkSession implements DirectHarnessSession {
   }
 
   private readonly agent: SDKAgent;
-  private readonly onClose?:( (sessionId: string) => void) | undefined;
+  private readonly onClose?: ((sessionId: string) => void) | undefined;
   private readonly listeners = new Set<(event: DirectHarnessSessionEvent) => void>();
   private closed = false;
   private turnCount = 0;
@@ -168,11 +168,18 @@ export class CursorSdkSession implements DirectHarnessSession {
       case 'shell-output-delta':
       case 'step-started':
       case 'step-completed':
+      case 'model-call-completed':
+      case 'tool-requests-listed':
+      case 'shell-tool-call-delta':
         // Expected protocol deltas — not agent output for the direct harness.
         break;
-      default:
-        logUnhandledInteractionDelta(HARNESS_LOG_PREFIX, update, warnWriteLine);
+      default: {
+        // Compile-time guard: a new InteractionUpdate type fails this assignment.
+        // At runtime an unexpected type still warns instead of throwing.
+        const _exhaustive: never = update;
+        logUnhandledInteractionDelta(HARNESS_LOG_PREFIX, _exhaustive, warnWriteLine);
         break;
+      }
     }
   }
 
@@ -196,11 +203,16 @@ export class CursorSdkSession implements DirectHarnessSession {
       case 'usage':
       case 'user':
       case 'request':
+      case 'summary':
         // Expected protocol messages — not agent output for the direct harness.
         break;
-      default:
-        logUnhandledSdkMessage(HARNESS_LOG_PREFIX, message, warnWriteLine);
+      default: {
+        // Compile-time guard: a new SDKMessage type fails this assignment.
+        // At runtime an unexpected type still warns instead of throwing.
+        const _exhaustive: never = message;
+        logUnhandledSdkMessage(HARNESS_LOG_PREFIX, _exhaustive, warnWriteLine);
         break;
+      }
     }
   }
 }

@@ -110,14 +110,21 @@ export class CursorSdkStreamAdapter extends NativeStreamAdapterBase {
       case 'usage':
         // Per-turn token usage at turn end — informational only, not agent output.
         break;
+      case 'summary':
+        // Conversation compaction status — informational only, not agent output.
+        break;
       case 'user':
       case 'request':
         // Echo/internal protocol messages — informational, not agent output.
         logUnhandledSdkMessage(this.logPrefix, message, (line) => this.writeLine(line));
         break;
-      default:
-        logUnhandledSdkMessage(this.logPrefix, message, (line) => this.writeLine(line));
+      default: {
+        // Compile-time guard: a new SDKMessage type fails this assignment.
+        // At runtime an unexpected type still logs instead of throwing.
+        const _exhaustive: never = message;
+        logUnhandledSdkMessage(this.logPrefix, _exhaustive, (line) => this.writeLine(line));
         break;
+      }
     }
   }
 
@@ -179,10 +186,17 @@ export class CursorSdkStreamAdapter extends NativeStreamAdapterBase {
       case 'thinking-completed':
       case 'token-delta':
       case 'user-message-appended':
+      case 'model-call-completed':
+      case 'tool-requests-listed':
+      case 'shell-tool-call-delta':
         // intentionally silent — informational / handled elsewhere
         break;
-      default:
-        logUnhandledInteractionDelta(this.logPrefix, update, (line) => this.writeLine(line));
+      default: {
+        // Compile-time guard: a new InteractionUpdate type fails this assignment.
+        // At runtime an unexpected type still logs instead of throwing.
+        const _exhaustive: never = update;
+        logUnhandledInteractionDelta(this.logPrefix, _exhaustive, (line) => this.writeLine(line));
+      }
     }
   }
 
@@ -233,14 +247,15 @@ export class CursorSdkStreamAdapter extends NativeStreamAdapterBase {
       case 'partial-tool-call':
       case 'step-started':
       case 'step-completed':
+      case 'tool-requests-listed':
         // informational — handled via top-level updates or elsewhere
         break;
-      default:
-        logUnhandledInteractionDelta(
-          this.logPrefix,
-          nested as unknown as InteractionUpdate,
-          (line) => this.writeLine(line)
-        );
+      default: {
+        // Compile-time guard: a new NestedTaskUpdate type fails this assignment.
+        // At runtime an unexpected nested type still logs instead of throwing.
+        const _exhaustive: never = nested;
+        logUnhandledInteractionDelta(this.logPrefix, _exhaustive, (line) => this.writeLine(line));
+      }
     }
   }
 
