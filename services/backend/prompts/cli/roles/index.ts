@@ -6,7 +6,6 @@
 // fallow-ignore-next-line code-duplication
 import { getArchitectGuidance } from './architect';
 import { getBuilderGuidance } from './builder';
-import { getGameAssetDesignerGuidance } from './game-asset-designer';
 import { getPlannerGuidance } from './planner';
 import { getProductManagerGuidance } from './product-manager';
 import { getPromptEngineerGuidance } from './prompt-engineer';
@@ -61,12 +60,6 @@ const ROLE_GUIDANCE_BY_ROLE: Record<string, (params: RoleSpecificGuidanceParams)
     }),
   reviewer: (params) =>
     getReviewerGuidance({
-      recipientRole: params.recipientRole,
-      nativeIntegration: params.nativeIntegration,
-      cli: SPECIALIST_EXAMPLE_CLI,
-    }),
-  'game-asset-designer': (params) =>
-    getGameAssetDesignerGuidance({
       recipientRole: params.recipientRole,
       nativeIntegration: params.nativeIntegration,
       cli: SPECIALIST_EXAMPLE_CLI,

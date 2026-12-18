@@ -141,7 +141,6 @@ describe('Handoff target role validation', () => {
       'triage',
       'reviewer',
       'uiux-engineer',
-      'game-asset-designer',
       'builder',
     ]);
   });

@@ -62,11 +62,6 @@ export const CUSTOM_TEAM_ROLE_IDENTITY: { readonly [R in BuiltinAgentRole]: Role
     description:
       "You are the reviewer responsible for inspecting the artifacts the coordinator names, reporting the issues you observe, and judging from chatroom logs whether the user's request was achieved; you are advisory only.",
   },
-  'game-asset-designer': {
-    title: 'Game Asset Designer',
-    description:
-      'You are the game asset designer responsible for specifying and generating production-quality game and UI assets (generation is the default unless the brief says `spec only`); you do not implement application code.',
-  },
   triage: {
     title: 'Triage Agent',
     description:

@@ -5,7 +5,7 @@ import { getPlannerGuidance } from './planner';
 const CONVEX_URL = 'http://127.0.0.1:3210';
 
 describe('duo planner asset lighting guidance', () => {
-  test('defers the brief fields and the lighting contract to the designer template', () => {
+  test('sends the brief fields and the lighting contract to the game-asset skill prompt', () => {
     const guidance = getPlannerGuidance({
       role: 'planner',
       teamRoles: ['planner', 'builder'],
@@ -16,7 +16,7 @@ describe('duo planner asset lighting guidance', () => {
     });
 
     expect(guidance).toContain(
-      'The `game-asset-designer` handoff template defines the request, including the brief fields, the `## Lighting contract`, and the verification-only brief.'
+      'The game-asset skill prompt defines the brief fields it needs, including the `## Lighting contract`.'
     );
     expect(guidance).not.toContain('The brief must name: target engine');
   });

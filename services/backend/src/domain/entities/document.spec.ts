@@ -127,7 +127,6 @@ describe('defaultDocumentKindForRole', () => {
     ['solo', 'note'],
     ['specifier', 'note'],
     ['builder', 'note'],
-    ['game-asset-designer', 'note'],
     ['prime', 'note'],
     ['refine', 'note'],
   ];

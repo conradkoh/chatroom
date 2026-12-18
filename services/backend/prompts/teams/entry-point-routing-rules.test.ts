@@ -503,15 +503,22 @@ describe('prompt engineer routing is team-correct', () => {
   });
 });
 
-describe('trio and duo asset rule routes to the designer; solo handles assets itself', () => {
-  test.each([ENTRY_POINTS.trio, ENTRY_POINTS.duo])('%s', (_name, _entry, _impl, guidance) => {
+describe('asset rule routes to each team implementation role; solo handles assets itself', () => {
+  test.each([
+    ['duo', ENTRY_POINTS.duo[3], '`builder`'],
+    ['trio', ENTRY_POINTS.trio[3], '`specifier`'],
+    ['trio-v2', renderPresetEntryPoint('trio-v2'), '`prime`'],
+  ] as const)('%s routes asset work to %s', (_teamId, guidance, implementationRole) => {
     expect(guidance).toContain(
-      'go to `game-asset-designer`, not to `product-manager` and not to `uiux-engineer`'
+      `go to ${implementationRole} with the matching game-asset skill, not to \`product-manager\` and not to \`uiux-engineer\``
     );
   });
 
-  test('solo', () => {
-    expect(ENTRY_POINTS.solo[3]).toContain('this team has no `game-asset-designer`');
+  test('solo handles the asset work itself and names no role', () => {
+    expect(ENTRY_POINTS.solo[3]).toContain(
+      'you handle the asset work yourself with the matching game-asset skill; never send it to `product-manager` or `uiux-engineer`'
+    );
+    expect(ENTRY_POINTS.solo[3]).not.toContain('this team has no');
   });
 });
 
@@ -533,16 +540,22 @@ describe('product manager UI and UX review reminder', () => {
 describe('trio v2 entry point names prime in the asset gate', () => {
   const guidance = renderPresetEntryPoint('trio-v2');
 
-  test('routes asset-integration edits away from prime and uiux-engineer', () => {
-    expect(guidance).toContain('those asset-integration edits to `prime` or `uiux-engineer`');
+  test('hands asset work to prime and keeps uiux-engineer out of asset files', () => {
+    expect(guidance).toContain('hand off to `prime` and name the matching game-asset skill');
+    expect(guidance).toContain(
+      'Do not assign asset generation, or those asset-integration edits, to `uiux-engineer`'
+    );
     expect(guidance).toContain('The `prime` role owns application logic outside those paths');
     expect(guidance).not.toContain('`builder`');
   });
 
-  test('duo and trio still route asset-integration edits away from builder', () => {
-    for (const teamId of ['duo', 'trio'] as const) {
-      expect(renderPresetEntryPoint(teamId)).toContain('to `builder` or `uiux-engineer`');
-    }
+  test('duo and trio hand asset work to their implementation role and keep builder as the logic owner', () => {
+    expect(renderPresetEntryPoint('duo')).toContain(
+      'hand off to `builder` and name the matching game-asset skill'
+    );
+    const trio = renderPresetEntryPoint('trio');
+    expect(trio).toContain('hand off to `specifier` and name the matching game-asset skill');
+    expect(trio).toContain('The builder generates the asset files itself');
   });
 });
 

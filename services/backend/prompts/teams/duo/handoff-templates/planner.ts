@@ -8,7 +8,6 @@
 
 import { getPlannerArchitectCodeTemplate } from './planner-architect-code';
 import { getPlannerBuilderCodeTemplate } from './planner-builder-code';
-import { getPlannerGameAssetDesignerCodeTemplate } from './planner-game-asset-designer-code';
 import { getPlannerProductManagerCodeTemplate } from './planner-product-manager-code';
 import { getPlannerPromptEngineerCodeTemplate } from './planner-prompt-engineer-code';
 import { getPlannerResearcherCodeTemplate } from './planner-researcher-code';
@@ -30,7 +29,6 @@ export const duoPlannerHandoffContract = {
     'triage',
     'researcher',
     'reviewer',
-    'game-asset-designer',
   ],
   returnsTo: [
     'user',
@@ -42,7 +40,6 @@ export const duoPlannerHandoffContract = {
     'triage',
     'researcher',
     'reviewer',
-    'game-asset-designer',
   ],
   outboundTemplates: {
     builder: getPlannerBuilderCodeTemplate,
@@ -53,7 +50,6 @@ export const duoPlannerHandoffContract = {
     triage: getPlannerTriageCodeTemplate,
     researcher: getPlannerResearcherCodeTemplate,
     reviewer: getPlannerReviewerCodeTemplate,
-    'game-asset-designer': getPlannerGameAssetDesignerCodeTemplate,
     user: getUserReplyTemplate,
   },
 } as const satisfies BuiltinTeamRoleHandoffContract<'duo', 'planner'>;

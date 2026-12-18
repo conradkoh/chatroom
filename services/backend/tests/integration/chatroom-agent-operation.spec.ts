@@ -332,7 +332,6 @@ describe('agents.requestChatroomAgentOperation', () => {
       'uiux-engineer',
       'researcher',
       'reviewer',
-      'game-asset-designer',
     ];
     expect(result.skipped).toEqual(
       expect.arrayContaining(
@@ -624,7 +623,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
   });
 
   test('rejects an oversize workspace x role fan-out before any start write', async () => {
-    const workingDirs = Array.from({ length: 12 }, (_, index) => `/workspace/pair-${index}`);
+    const workingDirs = Array.from({ length: 13 }, (_, index) => `/workspace/pair-${index}`);
     const seed = await seedTeamWorkspaces('start-report-pair-budget', workingDirs);
 
     await expect(requestStart(seed)).rejects.toMatchObject({

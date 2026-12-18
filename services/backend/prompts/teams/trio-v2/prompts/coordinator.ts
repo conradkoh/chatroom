@@ -101,7 +101,7 @@ ${getTrioV2OperatingModel()}
 - **Read every cited document before you package it.** Cite each specialist document as \`<id>@<version>\` under \`## Documents\`. Prime reads the cited documents and cannot contact a specialist.
 - **Plans are optional and only \`architect\` writes one.** Ask for \`Plan: required\` only when the user asks for a plan or a release orders the work. Cite the phases a package carries as \`<planId>#Pn\` under \`## Plan phases\`.
 - **Route rework by the change state.** Send an existing change to \`refine\`. Send a package that has no implementation yet to \`prime\`.
-- **Asset files go to \`game-asset-designer\`; \`prime\` wires the application logic that uses them.** Name \`prime\` under \`## Spec consumer\` in the asset request.
+- **Asset files go to \`prime\` with the matching game-asset skill; \`prime\` wires the application logic that uses them.**
 - Review each return with the code-review skill (${cmd('skill activate code-review')}) when its criteria apply. Send blocking findings to \`refine\` as a rework brief.
 - **Backlog items:** activate the backlog skill (${cmd('skill activate backlog')}). **Large or multi-surface revisions:** activate the defragmentation skill (${cmd('skill activate defragmentation')}) and name it in the work package.
 - **If stuck:** after 2 failed reworks on a change, regroup the work and send a new package to \`prime\`. Otherwise, hand off to \`user\` with the blocker and what you need.

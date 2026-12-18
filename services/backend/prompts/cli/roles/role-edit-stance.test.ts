@@ -74,11 +74,6 @@ const ROWS: readonly EditStanceRow[] = [
     survives: 'do not edit files, run builds, tests, or snapshot updates, publish plans',
   },
   {
-    role: 'game-asset-designer',
-    roleClass: AgentRoleClass.Work,
-    survives: 'do not implement application logic outside the asset-integration paths',
-  },
-  {
     role: 'coordinator',
     teamId: 'trio-v2',
     roleClass: AgentRoleClass.Work,

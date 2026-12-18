@@ -1,12 +1,14 @@
 import { cliCommand } from '../../../../../../prompts/cli/command-surface';
 import type { SkillModule } from '../../registry';
 import { format3dModelChecklist } from '../../shared/game-asset-3d-checklist';
+import { formatAllAssetsChecklist } from '../../shared/game-asset-all-assets-checklist';
+import { formatGameAssetRulesSection } from '../../shared/game-asset-rules';
 import { resolveSkillPromptRefs } from '../../shared/prompt-context';
 
 export const gameAsset3dAiSkill: SkillModule = {
   skillId: 'game-asset-3d-ai',
   name: '3D Game Asset Design (AI Generation)',
-  description: `Use when a task needs a 3D model asset generated with \`${cliCommand('chatroom', 'generate-3d', '--platform=fal')}\`, including its PBR materials, rigging options, and package outputs. (game-asset-designer only)`,
+  description: `Use when a task needs a 3D model asset generated with \`${cliCommand('chatroom', 'generate-3d', '--platform=fal')}\`, including its PBR materials, rigging options, and package outputs.`,
   getPrompt: (ctx) => {
     const { exampleCli } = resolveSkillPromptRefs(ctx);
     return `You have been activated with the "game-asset-3d-ai" skill.
@@ -15,7 +17,7 @@ export const gameAsset3dAiSkill: SkillModule = {
 
 Activate this skill when the asset is a 3D model produced by \`${cliCommand(exampleCli, 'generate-3d', '--platform=fal')}\`, including its PBR materials, rig and animation options, and package outputs. The brief is the contract: it names the model, the output paths, the allowed tools, and the lighting contract.
 
-The shared rules in your role prompt apply, including its evidence labels; this skill adds only the 3D procedure and checklist below.
+${formatGameAssetRulesSection()}
 
 ## Procedure
 
@@ -32,7 +34,9 @@ The shared rules in your role prompt apply, including its evidence labels; this 
 
 Mark each applicable item \`pass\`, \`fail\`, \`n/a\`, or \`not checked\` with its evidence label.
 
-Also apply the role prompt's All assets checklist.
+Also apply the All assets checklist with the same evidence labels:
+
+${formatAllAssetsChecklist()}
 
 ${format3dModelChecklist({
   metalnessLine:

@@ -9,7 +9,6 @@
 import { trioArchitectHandoffContract } from './architect';
 import { trioBuilderHandoffContract } from './builder';
 import { trioCoordinatorHandoffContract } from './coordinator';
-import { trioGameAssetDesignerHandoffContract } from './game-asset-designer';
 import { trioProductManagerHandoffContract } from './product-manager';
 import { trioPromptEngineerHandoffContract } from './prompt-engineer';
 import { trioResearcherHandoffContract } from './researcher';
@@ -25,7 +24,7 @@ import type {
 
 export type { HandoffTemplateQuery as TrioHandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 
-/** Role-owned trio catalog, including ephemeral architect, prompt engineer, product manager, researcher, triage, reviewer, UI/UX, and game asset designer roles. */
+/** Role-owned trio catalog, including ephemeral architect, prompt engineer, product manager, researcher, triage, reviewer, and UI/UX roles. */
 export const TRIO_ROLE_HANDOFF_CATALOG = {
   coordinator: trioCoordinatorHandoffContract,
   specifier: trioSpecifierHandoffContract,
@@ -36,7 +35,6 @@ export const TRIO_ROLE_HANDOFF_CATALOG = {
   researcher: trioResearcherHandoffContract,
   reviewer: trioReviewerHandoffContract,
   'uiux-engineer': trioUiuxEngineerHandoffContract,
-  'game-asset-designer': trioGameAssetDesignerHandoffContract,
   triage: trioTriageHandoffContract,
 } satisfies BuiltinTeamHandoffCatalog<'trio'>;
 

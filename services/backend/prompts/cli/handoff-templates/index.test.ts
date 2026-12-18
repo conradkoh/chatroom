@@ -151,7 +151,7 @@ describe('getHandoffTemplate — role-owned catalog compatibility', () => {
 });
 
 describe('listHandoffTemplatePairs', () => {
-  test('lists the 19 duo pairs in contract order', () => {
+  test('lists the 17 duo pairs in contract order', () => {
     expect(listHandoffTemplatePairs('duo')).toEqual([
       { teamId: 'duo', fromRole: 'planner', toRole: 'user' },
       { teamId: 'duo', fromRole: 'planner', toRole: 'builder' },
@@ -162,7 +162,6 @@ describe('listHandoffTemplatePairs', () => {
       { teamId: 'duo', fromRole: 'planner', toRole: 'triage' },
       { teamId: 'duo', fromRole: 'planner', toRole: 'researcher' },
       { teamId: 'duo', fromRole: 'planner', toRole: 'reviewer' },
-      { teamId: 'duo', fromRole: 'planner', toRole: 'game-asset-designer' },
       { teamId: 'duo', fromRole: 'builder', toRole: 'planner' },
       { teamId: 'duo', fromRole: 'architect', toRole: 'planner' },
       { teamId: 'duo', fromRole: 'prompt-engineer', toRole: 'planner' },
@@ -170,7 +169,6 @@ describe('listHandoffTemplatePairs', () => {
       { teamId: 'duo', fromRole: 'researcher', toRole: 'planner' },
       { teamId: 'duo', fromRole: 'reviewer', toRole: 'planner' },
       { teamId: 'duo', fromRole: 'uiux-engineer', toRole: 'planner' },
-      { teamId: 'duo', fromRole: 'game-asset-designer', toRole: 'planner' },
       { teamId: 'duo', fromRole: 'triage', toRole: 'planner' },
     ]);
   });
@@ -215,8 +213,8 @@ describe('renderHandoffTemplate — callout and pair-title invariants', () => {
     ...listHandoffTemplatePairs('solo'),
   ] as const;
 
-  test('covers every permanent pair (19 duo + 13 solo)', () => {
-    expect(ALL_PAIRS).toHaveLength(32);
+  test('covers every permanent pair (17 duo + 13 solo)', () => {
+    expect(ALL_PAIRS).toHaveLength(30);
   });
 
   for (const pair of ALL_PAIRS) {
@@ -634,7 +632,6 @@ describe('trio-v2 handoff graph', () => {
       'triage',
       'researcher',
       'reviewer',
-      'game-asset-designer',
     ]);
     expect(getEnforcedHandoffTargets('trio-v2', 'prime')).toEqual(['refine', 'coordinator']);
     expect(getEnforcedHandoffTargets('trio-v2', 'refine')).toEqual(['coordinator']);

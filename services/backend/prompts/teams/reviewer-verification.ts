@@ -47,7 +47,7 @@ const REVIEWER_DELIVERABLE_EVIDENCE: Record<ReviewerDeliverableType, string> = {
   research:
     'the findings message that answers each research question, with its sources (URLs, file paths, or message ids)',
   asset:
-    'the generated asset output paths; the game-asset-designer checklist results with their evidence labels; the asset-in-rig render when the brief required one',
+    'the generated asset output paths; the game-asset skill checklist results with their evidence labels; the asset-in-rig render when the brief required one',
 };
 
 /** One bullet per deliverable type, for the gate and the request instructions. */

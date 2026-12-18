@@ -56,7 +56,6 @@ const DUO_EPHEMERAL_RENDER_ORDER = [
   'researcher',
   'triage',
   'reviewer',
-  'game-asset-designer',
   'prompt-engineer',
 ];
 
@@ -299,11 +298,11 @@ describe('AgentPanel', () => {
       />
     );
     expect(screen.getByText('1 online')).toBeInTheDocument();
-    expect(screen.getByText('6 offline')).toBeInTheDocument();
+    expect(screen.getByText('5 offline')).toBeInTheDocument();
     expect(screen.getByText('1 errored')).toBeInTheDocument();
     expect(
       screen.getByRole('button', {
-        name: 'Ephemeral (8): 1 online, 6 offline, 1 errored. Show group.',
+        name: 'Ephemeral (7): 1 online, 5 offline, 1 errored. Show group.',
       })
     ).toHaveAttribute('aria-expanded', 'false');
   });
@@ -369,7 +368,7 @@ describe('AgentPanel', () => {
 
     expect(screen.queryByTestId('agent-sidebar-row-architect')).toBeNull();
     expect(screen.getByText('1 online')).toBeInTheDocument();
-    expect(screen.getByText('7 offline')).toBeInTheDocument();
+    expect(screen.getByText('6 offline')).toBeInTheDocument();
     expandEphemerals();
     expect(screen.getByTestId('agent-sidebar-row-architect')).toHaveTextContent('WORKING');
   });
@@ -517,7 +516,7 @@ describe('AgentPanel', () => {
 
   it('shows the loading line once while statuses load, then resolves', () => {
     render(<AgentPanel {...panelProps} teamStructure={duoStructure} statusReadModel={undefined} />);
-    expect(screen.getByText('Agents (10)')).toBeInTheDocument();
+    expect(screen.getByText('Agents (9)')).toBeInTheDocument();
     expect(screen.getAllByText('Loading statuses…')).toHaveLength(1);
     expandEphemerals();
     const triage = screen.getByLabelText(/^triage \(Exploration\): Loading\.\.\./i);

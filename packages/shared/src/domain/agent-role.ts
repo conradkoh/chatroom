@@ -141,15 +141,6 @@ const roleMetadata = {
       { teamId: 'trio-v2', order: 35 },
     ],
   },
-  'game-asset-designer': {
-    roleClass: AgentRoleClass.Work,
-    tags: [AgentRoleLifecycleTag.Ephemeral],
-    teams: [
-      { teamId: 'duo', order: 42 },
-      { teamId: 'trio', order: 42 },
-      { teamId: 'trio-v2', order: 42 },
-    ],
-  },
   specifier: {
     roleClass: AgentRoleClass.Coordination,
     tags: [AgentRoleLifecycleTag.Permanent],
@@ -207,7 +198,7 @@ export function normalizeAgentRole(role: string): string {
 }
 
 /** Exact legacy role names that are no longer available for new configuration. */
-const RETIRED_AGENT_ROLES = new Set(['enhancer', 'verifier']);
+const RETIRED_AGENT_ROLES = new Set(['enhancer', 'game-asset-designer', 'verifier']);
 
 export function isRetiredAgentRole(role: string): boolean {
   return RETIRED_AGENT_ROLES.has(normalizeAgentRole(role));

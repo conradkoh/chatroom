@@ -203,11 +203,11 @@ test.describe('New chatroom wizard steps layout', { tag: [TAG_DOWNSTREAM] }, () 
         'Optional role: choose a harness and model to start it.'
       );
 
-      // The default team is Trio v2: eleven cards with reviewer, and no verifier card.
+      // The default team is Trio v2: ten cards with reviewer, and no verifier card.
       const cardRoles = page.getByText(
-        /^(coordinator|prime|refine|product-manager|architect|prompt-engineer|researcher|triage|reviewer|uiux-engineer|game-asset-designer)$/
+        /^(coordinator|prime|refine|product-manager|architect|prompt-engineer|researcher|triage|reviewer|uiux-engineer)$/
       );
-      await expect(cardRoles).toHaveCount(11);
+      await expect(cardRoles).toHaveCount(10);
       await expect(page.getByText('verifier', { exact: true })).toHaveCount(0);
     });
 

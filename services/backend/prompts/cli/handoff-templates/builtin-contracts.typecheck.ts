@@ -63,7 +63,6 @@ const missingTrioV2Identity: { readonly [R in BuiltinTeamRole<'trio-v2'>]: RoleI
   triage: TRIO_V2_ROLE_IDENTITY.triage,
   reviewer: TRIO_V2_ROLE_IDENTITY.reviewer,
   'uiux-engineer': TRIO_V2_ROLE_IDENTITY['uiux-engineer'],
-  'game-asset-designer': TRIO_V2_ROLE_IDENTITY['game-asset-designer'],
 };
 void missingTrioV2Identity;
 
@@ -77,7 +76,6 @@ const missingDuoContract: BuiltinTeamHandoffCatalog<'duo'> = {
   builder: DUO_ROLE_HANDOFF_CATALOG.builder,
   researcher: DUO_ROLE_HANDOFF_CATALOG.researcher,
   reviewer: DUO_ROLE_HANDOFF_CATALOG.reviewer,
-  'game-asset-designer': DUO_ROLE_HANDOFF_CATALOG['game-asset-designer'],
   triage: DUO_ROLE_HANDOFF_CATALOG.triage,
   'uiux-engineer': DUO_ROLE_HANDOFF_CATALOG['uiux-engineer'],
 };
@@ -90,7 +88,6 @@ const missingTrioContract: BuiltinTeamHandoffCatalog<'trio'> = {
   architect: TRIO_ROLE_HANDOFF_CATALOG.architect,
   researcher: TRIO_ROLE_HANDOFF_CATALOG.researcher,
   reviewer: TRIO_ROLE_HANDOFF_CATALOG.reviewer,
-  'game-asset-designer': TRIO_ROLE_HANDOFF_CATALOG['game-asset-designer'],
   triage: TRIO_ROLE_HANDOFF_CATALOG.triage,
   'uiux-engineer': TRIO_ROLE_HANDOFF_CATALOG['uiux-engineer'],
 };
@@ -107,7 +104,6 @@ const missingTrioV2Contract: BuiltinTeamHandoffCatalog<'trio-v2'> = {
   triage: TRIO_V2_ROLE_HANDOFF_CATALOG.triage,
   reviewer: TRIO_V2_ROLE_HANDOFF_CATALOG.reviewer,
   'uiux-engineer': TRIO_V2_ROLE_HANDOFF_CATALOG['uiux-engineer'],
-  'game-asset-designer': TRIO_V2_ROLE_HANDOFF_CATALOG['game-asset-designer'],
 };
 void missingTrioV2Contract;
 

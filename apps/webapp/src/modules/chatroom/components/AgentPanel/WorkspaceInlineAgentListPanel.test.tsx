@@ -95,7 +95,6 @@ const teamFacts = [
       'researcher',
       'triage',
       'reviewer',
-      'game-asset-designer',
       'prompt-engineer',
     ],
   },
@@ -296,6 +295,6 @@ describe('WorkspaceInlineAgentListPanel canonical directory rendering', () => {
     mockBoundaries(getTeamStructure({ teamId: 'duo' }));
     render(<WorkspaceInlineAgentListPanel chatroomId={workspaceContext.chatroomId} />);
 
-    expect(screen.getByText('Ephemeral (8)')).toBeInTheDocument();
+    expect(screen.getByText('Ephemeral (7)')).toBeInTheDocument();
   });
 });

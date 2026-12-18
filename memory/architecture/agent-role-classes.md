@@ -129,8 +129,7 @@ permission that lives only in prose drifts silently the moment a role file is ed
   declares an edit exception. `prompt-engineer` and `coordinator` are the two edit narrowings — `work`
   roles whose own guidance is stricter than the class ceiling. `prompt-engineer` forbids editing; `coordinator`
   limits edits to administrative tasks and small edits. Both prompts render the `work` ceiling note after
-  the permission. The narrowing wins. `game-asset-designer` keeps a scope limit on _what_ it edits, not an edit
-  prohibition, so it needs no narrowing and renders the same ceiling note.
+  the permission. The narrowing wins.
 
 ## Related
 

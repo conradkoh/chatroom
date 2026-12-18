@@ -1,10 +1,9 @@
 /**
  * Trio v2 handoff template catalog — role-owned contracts.
  */
-// fallow-ignore-file unused-export unused-type
+// fallow-ignore-file unused-export
 import { trioV2ArchitectHandoffContract } from './architect';
 import { trioV2CoordinatorHandoffContract } from './coordinator';
-import { trioV2GameAssetDesignerHandoffContract } from './game-asset-designer';
 import { trioV2PrimeHandoffContract } from './prime';
 import { trioV2ProductManagerHandoffContract } from './product-manager';
 import { trioV2PromptEngineerHandoffContract } from './prompt-engineer';
@@ -29,7 +28,6 @@ export const TRIO_V2_ROLE_HANDOFF_CATALOG = {
   researcher: trioV2ResearcherHandoffContract,
   reviewer: trioV2ReviewerHandoffContract,
   'uiux-engineer': trioV2UiuxEngineerHandoffContract,
-  'game-asset-designer': trioV2GameAssetDesignerHandoffContract,
   triage: trioV2TriageHandoffContract,
 } satisfies BuiltinTeamHandoffCatalog<'trio-v2'>;
 

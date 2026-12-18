@@ -161,9 +161,9 @@ describe('Solo Team > Solo > System Prompt', () => {
       - **defragmentation**: Use for large or multi-surface system revisions: study surfaces, establish a golden path, migrate callers, and delete legacy implementations.
       - **user-centricity**: Use when a request involves UI changes: turn user intent into complete, accessible flows with explicit states and project-consistent interaction details.
       - **data-design**: Use when persistence or query patterns change: make schema, index, scan, timeout, and invalidation decisions explicit.
-      - **game-asset-3d-ai**: Use when a task needs a 3D model asset generated with \`chatroom generate-3d --platform=fal\`, including its PBR materials, rigging options, and package outputs. (game-asset-designer only)
-      - **game-asset-2d-ai**: Use when a task needs 2D sprite or UI art generated with \`chatroom generate-image --platform=fal\`, including sheets, slicing, background removal, and per-asset fallbacks. (game-asset-designer only)
-      - **game-asset-3d-procedural**: Use when a task needs a 3D asset produced by a parametric generator script committed to the repository, with versioned parameters, a fixed seed, and a measured glTF 2.0/GLB export. (game-asset-designer only)
+      - **game-asset-3d-ai**: Use when a task needs a 3D model asset generated with \`chatroom generate-3d --platform=fal\`, including its PBR materials, rigging options, and package outputs.
+      - **game-asset-2d-ai**: Use when a task needs 2D sprite or UI art generated with \`chatroom generate-image --platform=fal\`, including sheets, slicing, background removal, and per-asset fallbacks.
+      - **game-asset-3d-procedural**: Use when a task needs a 3D asset produced by a parametric generator script committed to the repository, with versioned parameters, a fixed seed, and a measured glTF 2.0/GLB export.
       - **language**: Use when you write a user reply, handoff message, delivery report, or document: keep the text concise, plain, and reader-first.
 
       Don't wait for the user to ask — proactively activate the skill that matches the task.
@@ -316,7 +316,7 @@ describe('Solo Team > Solo > System Prompt', () => {
         1. **Bug report:** goes to \`triage\` first. Neither \`product-manager\` nor \`uiux-engineer\` is involved unless the fix itself needs a scope or design decision.
         2. **New feature to build, with undecided or ambiguous scope:** goes to \`product-manager\` first; its specification decides the next step. A question or brainstorm about a possible feature is not this rule: answer it yourself.
         3. **New feature with a UI surface and agreed scope:** a UI surface is a new screen, panel, flow, interaction, or visible state. It goes to \`uiux-engineer\` for a design before any UI work by you. Do not start UI implementation of a new UI feature without that design.
-        4. **Non-game icons, illustrations, and asset files:** are never sent to \`product-manager\` or \`uiux-engineer\` (this team has no \`game-asset-designer\`; you handle the asset work yourself).
+        4. **Non-game icons, illustrations, and asset files:** you handle the asset work yourself with the matching game-asset skill; never send it to \`product-manager\` or \`uiux-engineer\`.
         5. **Backend contract, API, or schema change:** goes to \`architect\` first.
         6. **Agent-facing prompt text that needs a design decision:** this rule covers a new role's prompt text. It also covers a rewording that changes what an agent does or hands off. It covers an edit to prompt text that several roles or teams render. The render surfaces are role identity, role guidance, team context, handoff templates, and routing and delegation prose. Each of these goes to \`prompt-engineer\` for a prompt-change brief before you edit it; apply its proposed text verbatim. A mechanical edit of already-decided text (a typo, a renamed identifier, or a snapshot update for agreed text) goes straight to you. The architect routing rule applies first when the change also alters a handoff contract, API, or schema.
         7. **Existing UI with no new surface and no design decision:** goes straight to you, with no \`uiux-engineer\`.

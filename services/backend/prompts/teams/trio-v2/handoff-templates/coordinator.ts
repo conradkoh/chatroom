@@ -22,7 +22,6 @@ import type {
 import { getFileReferenceGuidanceComment } from '../../../utils/file-reference-guidance';
 import { getDelegationBriefIntro } from '../../../utils/handoff-section-guidance';
 import { getEntryPointToArchitectHandoffTemplate } from '../../architect-handoff-templates';
-import { getEntryPointToGameAssetDesignerHandoffTemplate } from '../../game-asset-designer-handoff-templates';
 import { getEntryPointToProductManagerHandoffTemplate } from '../../product-manager-handoff-templates';
 import { getEntryPointToPromptEngineerHandoffTemplate } from '../../prompt-engineer-handoff-templates';
 import { getEntryPointToResearcherHandoffTemplate } from '../../researcher-handoff-templates';
@@ -63,13 +62,9 @@ function getCoordinatorReviewerTemplate(query: HandoffTemplateQuery): string {
   });
 }
 
-function getCoordinatorGameAssetDesignerTemplate(query: HandoffTemplateQuery): string {
-  return getEntryPointToGameAssetDesignerHandoffTemplate(query);
-}
-
 function getCoordinatorPrimeTemplate(_query: HandoffTemplateQuery): string {
   const exampleCli = getCliInvocation(undefined);
-  return `Instructions (not part of the message): Delegate one work package to \`prime\`. A package is a group of requirements one Prime pass can deliver and one Refine pass can rework. Prime reads the grounding, validates the proposed idea, implements the accepted scope, runs the local checks, and hands the change range to \`refine\`. Prime returns to you only when a blocker or an invalid assumption stops it. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer). Cite each specialist document as \`<id>@<version>\`; Prime reads it and cannot contact those roles. Do not write file-level code instructions; Prime owns the implementation.
+  return `Instructions (not part of the message): Delegate one work package to \`prime\`. A package is a group of requirements one Prime pass can deliver and one Refine pass can rework. Prime reads the grounding, validates the proposed idea, implements the accepted scope, runs the local checks, and hands the change range to \`refine\`. Prime returns to you only when a blocker or an invalid assumption stops it. Clear every required gate first (researcher, triage, architect, uiux-engineer). Cite each specialist document as \`<id>@<version>\`; Prime reads it and cannot contact those roles. Do not write file-level code instructions; Prime owns the implementation.
 
 ${getDelegationBriefIntro()}
 
@@ -183,7 +178,6 @@ export const trioV2CoordinatorHandoffContract = {
     'triage',
     'researcher',
     'reviewer',
-    'game-asset-designer',
   ],
   returnsTo: [
     'user',
@@ -196,7 +190,6 @@ export const trioV2CoordinatorHandoffContract = {
     'triage',
     'researcher',
     'reviewer',
-    'game-asset-designer',
   ],
   outboundTemplates: {
     user: getTrioV2UserReplyTemplate,
@@ -209,6 +202,5 @@ export const trioV2CoordinatorHandoffContract = {
     triage: getCoordinatorTriageTemplate,
     researcher: getCoordinatorResearcherTemplate,
     reviewer: getCoordinatorReviewerTemplate,
-    'game-asset-designer': getCoordinatorGameAssetDesignerTemplate,
   },
 } as const satisfies BuiltinTeamRoleHandoffContract<'trio-v2', 'coordinator'>;

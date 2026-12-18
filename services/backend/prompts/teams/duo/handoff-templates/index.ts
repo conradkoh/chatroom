@@ -8,7 +8,6 @@
 
 import { duoArchitectHandoffContract } from './architect';
 import { duoBuilderHandoffContract } from './builder';
-import { duoGameAssetDesignerHandoffContract } from './game-asset-designer';
 import { duoPlannerHandoffContract } from './planner';
 import { duoProductManagerHandoffContract } from './product-manager';
 import { duoPromptEngineerHandoffContract } from './prompt-engineer';
@@ -24,7 +23,7 @@ import type {
 
 export type { HandoffTemplateQuery as DuoHandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 
-/** Role-owned duo catalog, including ephemeral architect, prompt engineer, product manager, researcher, triage, reviewer, UI/UX, and game asset designer roles. */
+/** Role-owned duo catalog, including ephemeral architect, prompt engineer, product manager, researcher, triage, reviewer, and UI/UX roles. */
 export const DUO_ROLE_HANDOFF_CATALOG = {
   planner: duoPlannerHandoffContract,
   builder: duoBuilderHandoffContract,
@@ -34,7 +33,6 @@ export const DUO_ROLE_HANDOFF_CATALOG = {
   researcher: duoResearcherHandoffContract,
   reviewer: duoReviewerHandoffContract,
   'uiux-engineer': duoUiuxEngineerHandoffContract,
-  'game-asset-designer': duoGameAssetDesignerHandoffContract,
   triage: duoTriageHandoffContract,
 } satisfies BuiltinTeamHandoffCatalog<'duo'>;
 
