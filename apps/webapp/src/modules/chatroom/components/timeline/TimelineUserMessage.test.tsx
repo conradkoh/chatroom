@@ -51,7 +51,7 @@ describe('TimelineUserMessage', () => {
         chatroomId="room-1"
       />
     );
-    expect(screen.getByTestId('scheduled-message-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('scheduled-message-badge')).toHaveClass('text-label');
   });
 
   it('shows telegram badge for telegram messages', () => {
@@ -61,7 +61,9 @@ describe('TimelineUserMessage', () => {
         chatroomId="room-1"
       />
     );
-    expect(screen.getByText('Telegram')).toBeInTheDocument();
+    const tag = screen.getByText('Telegram');
+    expect(tag).toHaveClass('text-label');
+    expect(tag).not.toHaveClass('text-[9px]');
   });
 
   it('renders message content', () => {
