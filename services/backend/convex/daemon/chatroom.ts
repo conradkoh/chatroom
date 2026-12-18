@@ -58,35 +58,51 @@ function toTaskRow(task: Doc<'chatroom_tasks'>) {
   };
 }
 
+interface TaskInboxTarget {
+  machineId: string;
+  role: string;
+  teamStructureId: string;
+  requestedAt: number;
+}
+
+/** One launch request's fan-out target, or `undefined` when it is not remote-active. */
+function taskInboxTarget(
+  activeStructureIds: ReadonlySet<string>,
+  request: Doc<'chatroom_agentLastSentLaunchRequests'>
+): TaskInboxTarget | undefined {
+  if (request.agentType !== 'remote' || !activeStructureIds.has(request.teamStructureId)) {
+    return undefined;
+  }
+  return {
+    machineId: request.machineId,
+    role: request.role.trim().toLowerCase(),
+    teamStructureId: request.teamStructureId,
+    requestedAt: request.requestedAt,
+  };
+}
+
+function keepNewestTarget(targets: Map<string, TaskInboxTarget>, target: TaskInboxTarget): void {
+  const key = `${target.machineId}:${target.role}`;
+  const current = targets.get(key);
+  if (!current || target.requestedAt > current.requestedAt) targets.set(key, target);
+}
+
 /**
- * One inbox fan-out target per (machineId, role) derived the same way as
- * `writeWorkspaceTaskInboxEvent`: remote launch requests whose team structure
- * is the chatroom's active one, newest request per target.
+ * One inbox fan-out target per (machineId, role), from the same source as
+ * `writeWorkspaceTaskInboxEvent`: remote launch requests for the chatroom's
+ * active team structure, newest request per target.
  */
 function resolveTaskInboxTargets(
   activeTeamStructures: readonly Doc<'chatroom_activeTeamStructures'>[],
   launchRequests: readonly Doc<'chatroom_agentLastSentLaunchRequests'>[]
-) {
+): TaskInboxTarget[] {
   const activeStructureIds = new Set(activeTeamStructures.map((row) => row.teamStructureId));
-  const latest = new Map<
-    string,
-    { machineId: string; role: string; teamStructureId: string; requestedAt: number }
-  >();
+  const targets = new Map<string, TaskInboxTarget>();
   for (const request of launchRequests) {
-    if (request.agentType !== 'remote') continue;
-    if (!activeStructureIds.has(request.teamStructureId)) continue;
-    const role = request.role.trim().toLowerCase();
-    const key = `${request.machineId}:${role}`;
-    const current = latest.get(key);
-    if (current && current.requestedAt >= request.requestedAt) continue;
-    latest.set(key, {
-      machineId: request.machineId,
-      role,
-      teamStructureId: request.teamStructureId,
-      requestedAt: request.requestedAt,
-    });
+    const target = taskInboxTarget(activeStructureIds, request);
+    if (target) keepNewestTarget(targets, target);
   }
-  return [...latest.values()].sort((a, b) => a.role.localeCompare(b.role));
+  return [...targets.values()].sort((a, b) => a.role.localeCompare(b.role));
 }
 
 export const debug = query({

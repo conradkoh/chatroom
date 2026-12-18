@@ -75,16 +75,22 @@ export async function upsertLastSentLaunchRequest(
 
   if (existing && options.preserveExisting) return existing;
 
-  const fields = launchRequestFields(input);
-
-  const id = existing
-    ? (await ctx.db.patch('chatroom_agentLastSentLaunchRequests', existing._id, fields),
-      existing._id)
-    : await ctx.db.insert('chatroom_agentLastSentLaunchRequests', fields);
+  const id = await upsertLaunchRequestRow(ctx, existing, launchRequestFields(input));
 
   const updated = await ctx.db.get('chatroom_agentLastSentLaunchRequests', id);
   if (!updated) throw new Error('Failed to persist last-sent launch request');
   return updated;
+}
+
+/** Writes the snapshot row: inserts when absent, patches the existing row otherwise. */
+async function upsertLaunchRequestRow(
+  ctx: MutationCtx,
+  existing: Doc<'chatroom_agentLastSentLaunchRequests'> | null,
+  fields: ReturnType<typeof launchRequestFields>
+): Promise<Id<'chatroom_agentLastSentLaunchRequests'>> {
+  if (!existing) return ctx.db.insert('chatroom_agentLastSentLaunchRequests', fields);
+  await ctx.db.patch('chatroom_agentLastSentLaunchRequests', existing._id, fields);
+  return existing._id;
 }
 
 function launchRequestKey(input: LastSentLaunchRequestInput): string {

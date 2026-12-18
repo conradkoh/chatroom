@@ -9,6 +9,7 @@ import {
   type BackendErrorCode,
 } from '../config/errorCodes';
 import { RECOVERY_GRACE_PERIOD_MS } from '../config/reliability';
+import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { getSession } from './auth/session';
@@ -171,13 +172,25 @@ export const updateTaskStartInNewSession = mutation({
   },
 });
 
+/** Why `redeliverTask` skipped enqueueing new inbox events for a task. */
+export type RedeliverTaskSkipReason = 'no_target' | 'already_pending';
+
+/** What `redeliverTask` wrote: the new inbox event ids, or why it skipped. */
+export interface RedeliverTaskResult {
+  eventIds: Id<'chatroomWorkspaceTaskInbox'>[];
+  taskId: Id<'chatroom_tasks'>;
+  skipped: boolean;
+  /** Present only when `skipped` is true. */
+  reason?: RedeliverTaskSkipReason;
+}
+
 /** Re-enqueues a stuck task through the durable workspace task inbox. */
 export const redeliverTask = mutation({
   args: {
     ...SessionIdArg,
     taskId: v.id('chatroom_tasks'),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<RedeliverTaskResult> => {
     const task = await ctx.db.get('chatroom_tasks', args.taskId);
     if (!task) throw new Error('Task not found');
     await requireChatroomAccess(ctx, args.sessionId, task.chatroomId);
@@ -192,12 +205,7 @@ export const redeliverTask = mutation({
       )
       .collect();
     if (existingEvents.some((event) => event.status === 'pending')) {
-      return {
-        eventIds: [],
-        taskId: task._id,
-        skipped: true,
-        reason: 'already_pending' as const,
-      };
+      return { eventIds: [], taskId: task._id, skipped: true, reason: 'already_pending' };
     }
 
     await ctx.db.patch('chatroom_tasks', task._id, { updatedAt: Date.now() });
@@ -208,12 +216,10 @@ export const redeliverTask = mutation({
       WorkspaceTaskInboxEventType.TaskUpdated,
       refreshedTask
     );
-    return {
-      eventIds,
-      taskId: task._id,
-      skipped: eventIds.length === 0,
-      ...(eventIds.length === 0 ? { reason: 'no_target' as const } : {}),
-    };
+    if (eventIds.length === 0) {
+      return { eventIds, taskId: task._id, skipped: true, reason: 'no_target' };
+    }
+    return { eventIds, taskId: task._id, skipped: false };
   },
 });
 
