@@ -1,4 +1,4 @@
-import { writeWorkspaceAgentConfigInboxEvent } from './write-workspace-agent-config-inbox-event';
+import { recordRolePlacement } from './record-role-placement';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { AgentHarness, AgentType } from '../../entities/agent';
@@ -22,7 +22,9 @@ export interface LastSentLaunchRequestInput {
 }
 
 /**
- * Records the latest complete launch request sent by the webapp for a role.
+ * Records the latest complete launch request sent by the webapp for a role and
+ * dual-writes the role placement that routing readers consume first.
+ *
  * This is a request snapshot, not a desired-state record: the daemon remains
  * authoritative for whether the request was accepted or what is running.
  */
@@ -30,23 +32,7 @@ export async function recordLastSentLaunchRequest(
   ctx: MutationCtx,
   input: LastSentLaunchRequestInput
 ): Promise<Doc<'chatroom_agentLastSentLaunchRequests'>> {
-  const saved = await upsertLastSentLaunchRequest(ctx, input);
-
-  // Agent config sync: every save/start/restart of a remote agent publishes the
-  // config to the machine's inbox so the daemon can resolve it independently
-  // of any running process.
-  if (input.agentType === 'remote') {
-    await writeWorkspaceAgentConfigInboxEvent(ctx, {
-      machineId: input.machineId,
-      chatroomId: input.chatroomId,
-      role: input.role,
-      agentHarness: input.agentHarness,
-      model: input.model,
-      workingDir: input.workingDir,
-    });
-  }
-
-  return saved;
+  return upsertLastSentLaunchRequest(ctx, input);
 }
 
 export interface UpsertLastSentLaunchRequestOptions {
@@ -59,9 +45,10 @@ export interface UpsertLastSentLaunchRequestOptions {
 }
 
 /**
- * Inserts or updates the launch-request snapshot for the role's request key.
- * It publishes no config inbox event: callers that need one call
- * `ensureWorkspaceAgentConfigInboxEvent` or `recordLastSentLaunchRequest`.
+ * Inserts or updates the launch-request snapshot for the role's request key and
+ * dual-writes the role placement. The placement writer owns the config inbox
+ * publish (`ensureWorkspaceAgentConfigInboxEvent`), so this dual-write cannot
+ * publish two config events.
  */
 export async function upsertLastSentLaunchRequest(
   ctx: MutationCtx,
@@ -73,13 +60,40 @@ export async function upsertLastSentLaunchRequest(
     .withIndex('by_requestKey', (q) => q.eq('requestKey', launchRequestKey(input)))
     .first();
 
-  if (existing && options.preserveExisting) return existing;
+  const saved =
+    existing && options.preserveExisting
+      ? existing
+      : await upsertAndReadLaunchRequest(ctx, existing, input);
 
+  await recordRolePlacementForLaunchRequest(ctx, input);
+  return saved;
+}
+
+async function upsertAndReadLaunchRequest(
+  ctx: MutationCtx,
+  existing: Doc<'chatroom_agentLastSentLaunchRequests'> | null,
+  input: LastSentLaunchRequestInput
+): Promise<Doc<'chatroom_agentLastSentLaunchRequests'>> {
   const id = await upsertLaunchRequestRow(ctx, existing, launchRequestFields(input));
-
   const updated = await ctx.db.get('chatroom_agentLastSentLaunchRequests', id);
   if (!updated) throw new Error('Failed to persist last-sent launch request');
   return updated;
+}
+
+async function recordRolePlacementForLaunchRequest(
+  ctx: MutationCtx,
+  input: LastSentLaunchRequestInput
+): Promise<void> {
+  await recordRolePlacement(ctx, {
+    chatroomId: input.chatroomId,
+    role: input.role,
+    machineId: input.machineId,
+    workspaceId: input.workspaceId,
+    agentHarness: input.agentHarness,
+    model: input.model,
+    workingDir: input.workingDir,
+    now: input.requestedAt,
+  });
 }
 
 /** Writes the snapshot row: inserts when absent, patches the existing row otherwise. */

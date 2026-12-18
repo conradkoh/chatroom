@@ -1771,6 +1771,25 @@ export default defineSchema({
     .index('by_machineId', ['machineId']),
 
   /**
+   * One routing and launch-configuration record per (chatroom, role).
+   * The sole routing authority for task delivery to a role.
+   * Invariant: at most one row per (chatroomId, normalized role).
+   */
+  chatroom_agentRolePlacements: defineTable({
+    chatroomId: v.id('chatroom_rooms'),
+    role: v.string(),
+    machineId: v.string(),
+    workspaceId: v.optional(v.id('chatroom_workspaces')),
+    agentHarness: agentHarnessValidator,
+    model: v.string(),
+    workingDir: v.string(),
+    updatedAt: v.number(),
+  })
+    .index('by_chatroom_role', ['chatroomId', 'role'])
+    .index('by_machineId', ['machineId'])
+    .index('by_chatroom', ['chatroomId']),
+
+  /**
    * @deprecated Compatibility-only schema for rows created by the removed
    * desired-state reconciler. Daemon lifecycle state is now projected into
    * chatroom_agentRoleStatusReadModel.

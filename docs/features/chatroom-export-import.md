@@ -280,6 +280,7 @@ rebuilt decisions into `omitted`, using these exact reasons:
 - `chatroom_agentDesiredConfigs` — Deprecated desired-config rows; replaced by launch requests.
 - `chatroom_agentModelPresetSelections` — Per-user model preset selection; the importing user starts with no preset.
 - `chatroom_agentRestartMetrics` — Runtime restart telemetry; not portable.
+- `chatroom_agentRolePlacements` — One routing placement per (chatroom, role), derived from the imported launch configs.
 - `chatroom_agentRoleStatusReadModel` — Agent status is a daemon projection of live processes.
 - `chatroom_agentRuntimeStates` —
   Live agent process state; rebuilt by the daemon on the target machine.
