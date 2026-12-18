@@ -188,7 +188,7 @@ describe('ChatroomTable ephemeral children', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it('styles the table child group as a full-width inset band with a bottom divider', () => {
+  it('indents the table child group under its row with the sidebar left guide and a bottom divider', () => {
     state.isDesktop = false;
     childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
     renderTable(makeChatroom());
@@ -198,12 +198,13 @@ describe('ChatroomTable ephemeral children', () => {
     expect(group).toHaveClass(
       'border-b',
       'border-chatroom-border',
-      'pl-2',
       'last:border-b-0',
+      'ml-4',
+      'border-l',
       'lg:hidden'
     );
-    expect(group).not.toHaveClass('ml-4');
-    expect(group).not.toHaveClass('border-l');
+    expect(group).not.toHaveClass('pl-2');
+    expect(group).not.toHaveClass('border-t');
     const row = screen.getByTestId('ephemeral-child-row');
     expect(row).toHaveAttribute('data-density', 'listing');
   });
