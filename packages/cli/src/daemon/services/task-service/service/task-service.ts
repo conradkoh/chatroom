@@ -823,7 +823,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           taskId: departed.taskId,
         })
         .then(({ exists }) => {
-          if (exists) return;
+          if (exists || inboxStopped) return;
           return notify({
             kind: 'task-removed',
             chatroomId: departed.chatroomId,

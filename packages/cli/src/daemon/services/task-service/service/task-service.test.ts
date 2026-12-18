@@ -967,18 +967,26 @@ function trackerService(
 }
 
 describe('TaskService feed departure check', () => {
-  function departureHarness(options: { exists?: boolean; presenceError?: Error } = {}) {
+  function departureHarness(
+    options: { exists?: boolean; presenceError?: Error; deferPresence?: boolean } = {}
+  ) {
     const task = activeTask({ taskId: 'task-1', status: 'in_progress', updatedAt: 2_000 });
     const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
     const getTaskPresenceName = getFunctionName(api.daemon.taskStatus.getTaskPresence);
     const queries: { name: string; args: Record<string, unknown> }[] = [];
     let feed: unknown[] = [task];
+    let resolvePresence: ((value: { exists: boolean }) => void) | undefined;
     const query = vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
       const name = getFunctionName(fn as never);
       queries.push({ name, args });
       if (name === listActiveName) return feed;
       if (name === getTaskPresenceName) {
         if (options.presenceError) throw options.presenceError;
+        if (options.deferPresence) {
+          return new Promise((resolve) => {
+            resolvePresence = resolve;
+          });
+        }
         return { exists: options.exists ?? false };
       }
       return [];
@@ -1007,6 +1015,7 @@ describe('TaskService feed departure check', () => {
         feed = next;
         onFeed?.(next);
       },
+      resolvePresence: (value: { exists: boolean }) => resolvePresence?.(value),
     };
   }
 
@@ -1074,6 +1083,26 @@ describe('TaskService feed departure check', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  test('a stopped inbox drops an in-flight presence result', async () => {
+    const harness = departureHarness({ deferPresence: true });
+    const notifications: { kind?: string }[] = [];
+    harness.service.subscribe((notification) => {
+      notifications.push(notification as never);
+    });
+    await harness.start();
+    harness.emitFeed([]);
+
+    await vi.waitFor(() =>
+      expect(harness.queries.some((entry) => entry.name === harness.getTaskPresenceName)).toBe(true)
+    );
+    harness.service.stopTaskInbox();
+    harness.resolvePresence({ exists: false });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(notifications.filter((notification) => notification.kind === 'task-removed')).toEqual(
+      []
+    );
   });
 });
 
