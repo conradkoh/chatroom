@@ -2,13 +2,7 @@ import { cliCommand } from '../../../../../../prompts/cli/command-surface';
 import type { SkillModule } from '../../registry';
 import { format3dModelChecklist } from '../../shared/game-asset-3d-checklist';
 import { formatAllAssetsChecklist } from '../../shared/game-asset-all-assets-checklist';
-import {
-  GAME_ASSET_EVIDENCE_DEFINITIONS,
-  GAME_ASSET_EVIDENCE_LABEL_LIST,
-  GAME_ASSET_NEVER_CLAIM_RULE,
-  GAME_ASSET_RESULT_RULE,
-} from '../../shared/game-asset-evidence';
-import { formatGameAssetRules } from '../../shared/game-asset-rules';
+import { formatGameAssetRulesSection } from '../../shared/game-asset-rules';
 import { resolveSkillPromptRefs } from '../../shared/prompt-context';
 
 export const gameAsset3dProceduralSkill: SkillModule = {
@@ -23,15 +17,7 @@ export const gameAsset3dProceduralSkill: SkillModule = {
 
 Activate this skill when the brief asks for a 3D asset produced by a parametric/procedural generator script committed to the repository, instead of an AI generation service. The asset is built from numbers you control: parameters in a versioned config, a fixed seed, and a glTF 2.0/GLB export.
 
-## Game asset rules
-
-${formatGameAssetRules()}
-
-Say exactly how each claim was established, using only these evidence labels (${GAME_ASSET_EVIDENCE_LABEL_LIST}):
-
-${GAME_ASSET_EVIDENCE_DEFINITIONS}
-
-${GAME_ASSET_NEVER_CLAIM_RULE} ${GAME_ASSET_RESULT_RULE}
+${formatGameAssetRulesSection()}
 
 ## Rules
 

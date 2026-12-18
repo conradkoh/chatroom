@@ -2,13 +2,7 @@ import { cliCommand } from '../../../../../../prompts/cli/command-surface';
 import type { SkillModule } from '../../registry';
 import { format3dModelChecklist } from '../../shared/game-asset-3d-checklist';
 import { formatAllAssetsChecklist } from '../../shared/game-asset-all-assets-checklist';
-import {
-  GAME_ASSET_EVIDENCE_DEFINITIONS,
-  GAME_ASSET_EVIDENCE_LABEL_LIST,
-  GAME_ASSET_NEVER_CLAIM_RULE,
-  GAME_ASSET_RESULT_RULE,
-} from '../../shared/game-asset-evidence';
-import { formatGameAssetRules } from '../../shared/game-asset-rules';
+import { formatGameAssetRulesSection } from '../../shared/game-asset-rules';
 import { resolveSkillPromptRefs } from '../../shared/prompt-context';
 
 export const gameAsset3dAiSkill: SkillModule = {
@@ -23,15 +17,7 @@ export const gameAsset3dAiSkill: SkillModule = {
 
 Activate this skill when the asset is a 3D model produced by \`${cliCommand(exampleCli, 'generate-3d', '--platform=fal')}\`, including its PBR materials, rig and animation options, and package outputs. The brief is the contract: it names the model, the output paths, the allowed tools, and the lighting contract.
 
-## Game asset rules
-
-${formatGameAssetRules()}
-
-Say exactly how each claim was established, using only these evidence labels (${GAME_ASSET_EVIDENCE_LABEL_LIST}):
-
-${GAME_ASSET_EVIDENCE_DEFINITIONS}
-
-${GAME_ASSET_NEVER_CLAIM_RULE} ${GAME_ASSET_RESULT_RULE}
+${formatGameAssetRulesSection()}
 
 ## Procedure
 

@@ -12,7 +12,14 @@
  * 3D/2D checklists) live in the matching skill.
  */
 
-export const GAME_ASSET_RULES: readonly string[] = [
+import {
+  GAME_ASSET_EVIDENCE_DEFINITIONS,
+  GAME_ASSET_EVIDENCE_LABEL_LIST,
+  GAME_ASSET_NEVER_CLAIM_RULE,
+  GAME_ASSET_RESULT_RULE,
+} from './game-asset-evidence';
+
+const GAME_ASSET_RULES: readonly string[] = [
   'Write only under `Output location` and `Allowed edit paths`; never overwrite or delete unless the brief names the path.',
   'Mark `pass` or `fail` only with `measured` or `inspected` evidence (labels below).',
   'If the generator is missing, `FAL_API_KEY` is not set, or generation fails, stop generation, deliver `spec only`, quote the exact error in Summary, and list it under Open questions. Do not retry in a loop.',
@@ -27,6 +34,23 @@ export const GAME_ASSET_RULES: readonly string[] = [
 ];
 
 /** `- R1 <rule>` lines used inside a skill prompt's rules block. */
-export function formatGameAssetRules(): string {
+function formatGameAssetRules(): string {
   return GAME_ASSET_RULES.map((rule, index) => `- R${index + 1} ${rule}`).join('\n');
+}
+
+/**
+ * The complete `## Game asset rules` section every game-asset skill prompt
+ * renders: the numbered rules, the four evidence labels, and the claim rules.
+ * Three skills read it, so it renders from here and nowhere else.
+ */
+export function formatGameAssetRulesSection(): string {
+  return `## Game asset rules
+
+${formatGameAssetRules()}
+
+Say exactly how each claim was established, using only these evidence labels (${GAME_ASSET_EVIDENCE_LABEL_LIST}):
+
+${GAME_ASSET_EVIDENCE_DEFINITIONS}
+
+${GAME_ASSET_NEVER_CLAIM_RULE} ${GAME_ASSET_RESULT_RULE}`;
 }

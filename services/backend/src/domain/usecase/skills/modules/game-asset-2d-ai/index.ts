@@ -1,13 +1,7 @@
 import { cliCommand } from '../../../../../../prompts/cli/command-surface';
 import type { SkillModule } from '../../registry';
 import { formatAllAssetsChecklist } from '../../shared/game-asset-all-assets-checklist';
-import {
-  GAME_ASSET_EVIDENCE_DEFINITIONS,
-  GAME_ASSET_EVIDENCE_LABEL_LIST,
-  GAME_ASSET_NEVER_CLAIM_RULE,
-  GAME_ASSET_RESULT_RULE,
-} from '../../shared/game-asset-evidence';
-import { formatGameAssetRules } from '../../shared/game-asset-rules';
+import { formatGameAssetRulesSection } from '../../shared/game-asset-rules';
 import { resolveSkillPromptRefs } from '../../shared/prompt-context';
 
 export const gameAsset2dAiSkill: SkillModule = {
@@ -22,15 +16,7 @@ export const gameAsset2dAiSkill: SkillModule = {
 
 Activate this skill when the asset is 2D sprite or UI art produced by \`${cliCommand(exampleCli, 'generate-image', '--platform=fal')}\`, whether one image at a time or a sheet that is sliced into tiles. The brief is the contract: it names the model, the sheet grid, the perspective, the output paths, the allowed tools, and the lighting contract.
 
-## Game asset rules
-
-${formatGameAssetRules()}
-
-Say exactly how each claim was established, using only these evidence labels (${GAME_ASSET_EVIDENCE_LABEL_LIST}):
-
-${GAME_ASSET_EVIDENCE_DEFINITIONS}
-
-${GAME_ASSET_NEVER_CLAIM_RULE} ${GAME_ASSET_RESULT_RULE}
+${formatGameAssetRulesSection()}
 
 ## Procedure
 
