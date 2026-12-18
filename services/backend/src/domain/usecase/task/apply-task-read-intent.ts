@@ -10,7 +10,7 @@ import { transitionTask } from './transition-task';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { TaskReadFact } from '../../../../convex/validators/agent_lifecycle_fact';
-import { getLastSentLaunchRequestForRole } from '../agent/get-last-sent-launch-request';
+import { resolveRolePlacement } from '../agent/get-role-placement';
 import { isActiveTeamMemberRole } from '../team/active-team-structure';
 
 export type TaskReadIntentSkipReason =
@@ -75,11 +75,11 @@ async function isLaunchMachineForAssignedTask(
   task: Doc<'chatroom_tasks'>
 ): Promise<boolean> {
   if (!task.assignedTo) return true;
-  const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
+  const placement = await resolveRolePlacement(ctx, {
     chatroomId: args.chatroomId,
     role: args.role,
   });
-  return launchRequest !== null && launchRequest.machineId === args.machineId;
+  return placement !== null && placement.machineId === args.machineId;
 }
 
 async function loadScopedTask(
