@@ -119,30 +119,26 @@ export async function executeChatroomStopCommand({
       normalizeWorkingDirForLookup(target.workingDir) === scopeDir);
 
   const targets = await deps.apm.discoverStopTargets(chatroomId);
-  // Role spelling used for the stop intent and role-scoped reset. For a
-  // workspace-scoped stop this is the matched slot's own spelling (slot keys use
-  // the raw launch path), not the command's normalized spelling.
-  const roles = new Map<string, { role: string; workingDir: string | undefined }>();
-  const addRole = (role: string, workingDir: string | undefined) => {
-    const key = role.toLowerCase();
-    if (!roles.has(key)) roles.set(key, { role, workingDir });
-  };
+  // Lowercased role names for the role-scoped stop. The stop resets every slot
+  // of a role, so a workspace-scoped stop refuses while a same-role process
+  // lives outside the requested directory.
+  const roles = new Set<string>();
   for (const target of targets) {
     if (target.chatroomId !== chatroomId) continue;
     const role = target.role.toLowerCase();
     if (requestedRole && role !== requestedRole.toLowerCase()) continue;
     if (!isInScope(target)) continue;
-    addRole(role, requestedWorkingDir ? target.workingDir : undefined);
+    roles.add(role);
   }
-  if (requestedRole && roles.size === 0) addRole(requestedRole.toLowerCase(), requestedWorkingDir);
+  if (requestedRole && roles.size === 0) roles.add(requestedRole.toLowerCase());
   if (!requestedRole && !requestedWorkingDir) {
     for (const role of await deps.taskService.listMachineTaskRolesForChatroom(chatroomId)) {
-      if (!roles.has(role.toLowerCase())) addRole(role.toLowerCase(), undefined);
+      roles.add(role.toLowerCase());
     }
   }
 
   const results = await Promise.allSettled(
-    [...roles.values()].map(async ({ role }) => {
+    [...roles].map(async (role) => {
       if (requestedWorkingDir) {
         // The role-scoped reset touches every slot of the role. Refuse before
         // stopping anything while a same-role process lives outside the scope.

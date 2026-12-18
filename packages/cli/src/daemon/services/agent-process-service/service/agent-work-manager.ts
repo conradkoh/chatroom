@@ -23,6 +23,7 @@ import {
   isDeliverableTaskStatus,
   type AssignedTask,
 } from '../../../domain/entities/assigned-task.js';
+import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
 import { isSlotRunning, isTurnPhaseIdle } from '../../../domain/usecase/check-agent-slot.js';
 import {
   computeBackoffDelay,
@@ -404,6 +405,7 @@ export class AgentWorkManager {
    * role's in-flight tasks. Explicit stops clear the redelivery ladder;
    * automatic stops preserve it.
    */
+  // fallow-ignore-next-line unused-class-member
   async stopRole(args: {
     chatroomId: string;
     role: string;
@@ -471,21 +473,12 @@ export class AgentWorkManager {
 
   /** Role-scoped diagnostic counts for `chatroom debug`. */
   debugState(chatroomId: string): AgentWorkManagerDebugState {
-    const chatroomPrefix = `${chatroomId}:`;
-    const roles = new Set<string>();
-    const collectRoles = (keys: Iterable<string>): void => {
-      for (const key of keys) {
-        if (!key.startsWith(chatroomPrefix)) continue;
-        const remainder = key.slice(chatroomPrefix.length);
-        const separator = remainder.indexOf(':');
-        const role = separator === -1 ? remainder : remainder.slice(0, separator);
-        if (role) roles.add(role);
-      }
-    };
-    collectRoles(this.reconcileStates.keys());
-    collectRoles(this.recoveryGates.keys());
-    collectRoles(this.respawnStartRetries.keys());
-    collectRoles(this.turnFailureReleaseTimers.keys());
+    const roles = rolesInRoleKeys(chatroomId, [
+      ...this.reconcileStates.keys(),
+      ...this.recoveryGates.keys(),
+      ...this.respawnStartRetries.keys(),
+      ...this.turnFailureReleaseTimers.keys(),
+    ]);
     for (const task of this.deps.taskInboxState.listAll()) {
       if (task.chatroomId === chatroomId) roles.add(task.agentConfig.role.toLowerCase());
     }
@@ -493,13 +486,7 @@ export class AgentWorkManager {
     const queueState = this.nativeTaskDeliveryQueue.debugState();
     const roleScopedCounts: Record<string, AgentWorkManagerRoleStateCounts> = {};
     for (const role of [...roles].sort()) {
-      const prefix = `${chatroomId}:${role}`;
-      const matchesRole = (key: string): boolean => key === prefix || key.startsWith(`${prefix}:`);
-      const countKeys = (keys: Iterable<string>): number => {
-        let count = 0;
-        for (const key of keys) if (matchesRole(key)) count += 1;
-        return count;
-      };
+      const countKeys = (keys: Iterable<string>): number => countRoleKeys(chatroomId, role, keys);
       roleScopedCounts[role] = {
         reconcileStates: countKeys(this.reconcileStates.keys()),
         recoveryGates: countKeys(this.recoveryGates.keys()),

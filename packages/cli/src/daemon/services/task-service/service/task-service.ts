@@ -31,6 +31,7 @@ import type {
 } from '../../../domain/entities/agent-lifecycle-fact.js';
 import { buildTaskReadLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { TaskAssigneeType, AssignedTask } from '../../../domain/entities/assigned-task.js';
+import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
 import {
   computeBackoffDelay,
   type BackoffOptions,
@@ -1033,27 +1034,18 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   };
 
   const roleScopedCountsFor = (chatroomId: string): Record<string, TaskServiceRoleStateCounts> => {
-    const chatroomPrefix = `${chatroomId}:`;
-    const roles = new Set<string>();
-    const collectRoles = (keys: Iterable<string>): void => {
-      for (const key of keys) {
-        if (!key.startsWith(chatroomPrefix)) continue;
-        const remainder = key.slice(chatroomPrefix.length);
-        const separator = remainder.indexOf(':');
-        const role = separator === -1 ? remainder : remainder.slice(0, separator);
-        if (role) roles.add(role);
-      }
-    };
-    collectRoles(turnFailureCounts.keys());
-    collectRoles(uncoveredLadder.keys());
-    collectRoles(redeliveryExhaustedKeys);
-    collectRoles(retryWarnings.keys());
-    collectRoles(warningProbed);
-    collectRoles(pendingTurnFailureReleases);
-    collectRoles(backendTaskStatuses.keys());
-    collectRoles(workEvidence.keys());
-    collectRoles(taskReadIntentTokens.keys());
-    collectRoles(taskChains.keys());
+    const roles = rolesInRoleKeys(chatroomId, [
+      ...turnFailureCounts.keys(),
+      ...uncoveredLadder.keys(),
+      ...redeliveryExhaustedKeys,
+      ...retryWarnings.keys(),
+      ...warningProbed,
+      ...pendingTurnFailureReleases,
+      ...backendTaskStatuses.keys(),
+      ...workEvidence.keys(),
+      ...taskReadIntentTokens.keys(),
+      ...taskChains.keys(),
+    ]);
     for (const event of pendingEvents.values()) {
       if (event.chatroomId === chatroomId) roles.add(event.role.toLowerCase());
     }
@@ -1063,14 +1055,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
     const countsByRole: Record<string, TaskServiceRoleStateCounts> = {};
     for (const role of [...roles].sort()) {
-      const prefix = roleKeyPrefix(chatroomId, role);
-      const countKeys = (keys: Iterable<string>): number => {
-        let count = 0;
-        for (const key of keys) if (key.startsWith(prefix)) count += 1;
-        return count;
-      };
+      const countKeys = (keys: Iterable<string>): number => countRoleKeys(chatroomId, role, keys);
       const roleEvents = [...pendingEvents.values()].filter((event) =>
-        taskKey(event).startsWith(prefix)
+        taskKey(event).startsWith(roleKeyPrefix(chatroomId, role))
       );
       countsByRole[role] = {
         turnFailureCounts: countKeys(turnFailureCounts.keys()),

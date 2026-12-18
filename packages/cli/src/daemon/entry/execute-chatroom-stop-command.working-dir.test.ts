@@ -107,6 +107,7 @@ function setup(
   const markStopIntent = vi.spyOn(apm, 'markStopIntent');
   vi.spyOn(apm, 'markChatroomStopIntent');
   const awaitRoomLifecycleSettled = vi.spyOn(apm, 'awaitRoomLifecycleSettled');
+  const events: string[] = [];
   const nativeDelivery = {
     stopRole: vi.fn(
       async ({
@@ -119,6 +120,7 @@ function setup(
         reason: 'user.stop';
         mode: 'explicit';
       }) => {
+        events.push(`daemon-stop:${role}`);
         const result = await runRoleScopedStop({
           apm,
           confirmedDeps: apm.getConfirmedStopAdapterDeps(),
@@ -139,7 +141,12 @@ function setup(
     recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
   };
   const taskService = { listMachineTaskRolesForChatroom: vi.fn(async () => []) };
-  const agentStop = { stopRole: vi.fn(async () => ({ released: 0, cancelledCommands: 0 })) };
+  const agentStop = {
+    stopRole: vi.fn(async ({ role }: { chatroomId: string; role: string }) => {
+      events.push(`backend-stop:${role}`);
+      return { released: 0, cancelledCommands: 0 };
+    }),
+  };
   return {
     alive,
     apm,
@@ -147,6 +154,7 @@ function setup(
     lifecycleEnqueue,
     markStopIntent,
     awaitRoomLifecycleSettled,
+    events,
     nativeDelivery,
     taskService,
     agentStop,
@@ -230,10 +238,13 @@ describe('executeChatroomStopCommand working-directory matching', () => {
   it('records the backend stop after each daemon role stop and never calls it for an empty scope', async () => {
     const state = setup();
     await state.run(WORKSPACE_WORKING_DIR);
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledTimes(2);
     expect(state.agentStop.stopRole).toHaveBeenCalledTimes(2);
-    const backendOrder = state.agentStop.stopRole.mock.invocationCallOrder;
-    const daemonOrder = state.nativeDelivery.stopRole.mock.invocationCallOrder;
-    expect(Math.max(...daemonOrder)).toBeLessThan(Math.min(...backendOrder));
+    for (const role of ['coordinator', 'architect']) {
+      const daemonIndex = state.events.indexOf(`daemon-stop:${role}`);
+      expect(daemonIndex, role).toBeGreaterThanOrEqual(0);
+      expect(state.events.indexOf(`backend-stop:${role}`), role).toBeGreaterThan(daemonIndex);
+    }
 
     const empty = setup();
     await empty.run(OTHER_WORKING_DIR);

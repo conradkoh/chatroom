@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-file
 /**
  * Role-scoped daemon state inventory.
  *
@@ -18,32 +19,52 @@ export type RoleStateService =
 export type RoleStateReset =
   'clearRoleDeliveryState' | 'resetRole' | 'apm.reset' | 'resetDeliveryState' | 'survives';
 
-/** Owned service files, relative to the repository root. */
-export const OWNED_STATE_FILES = [
-  'packages/cli/src/daemon/services/task-service/service/task-service.ts',
-  'packages/cli/src/daemon/services/task-service/service/watchers/pending-task-reconciliation-watcher.ts',
-  'packages/cli/src/daemon/services/task-service/service/watchers/retry-timer-watcher.ts',
-  'packages/cli/src/daemon/services/task-service/service/watchers/task-read-discrepancy-watcher.ts',
-  'packages/cli/src/daemon/services/task-service/service/native-task-delivery-queue.ts',
-  'packages/cli/src/daemon/services/task-service/service/native-delivery/role-delivery-state.ts',
-  'packages/cli/src/daemon/services/task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.ts',
-  'packages/cli/src/daemon/infrastructure/inbox/task-inbox-state.ts',
-  'packages/cli/src/daemon/services/agent-process-service/service/agent-work-manager.ts',
-  'packages/cli/src/daemon/services/agent-process-service/service/agent-process-manager-service.ts',
-  'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-manager.ts',
-  'packages/cli/src/daemon/services/task-service/infrastructure/repository/task-handoff-repository.ts',
-  'packages/cli/src/daemon/services/chatroom-workspace-configuration-service/service/agent-config-registry.ts',
-] as const;
+/** Owned service files, relative to the repository root, keyed by responsibility. */
+export const OWNED_STATE_FILES = {
+  taskService: 'packages/cli/src/daemon/services/task-service/service/task-service.ts',
+  pendingTaskReconciliationWatcher:
+    'packages/cli/src/daemon/services/task-service/service/watchers/pending-task-reconciliation-watcher.ts',
+  retryTimerWatcher:
+    'packages/cli/src/daemon/services/task-service/service/watchers/retry-timer-watcher.ts',
+  taskReadDiscrepancyWatcher:
+    'packages/cli/src/daemon/services/task-service/service/watchers/task-read-discrepancy-watcher.ts',
+  nativeTaskDeliveryQueue:
+    'packages/cli/src/daemon/services/task-service/service/native-task-delivery-queue.ts',
+  roleDeliveryState:
+    'packages/cli/src/daemon/services/task-service/service/native-delivery/role-delivery-state.ts',
+  inMemoryTaskDeliverySnapshots:
+    'packages/cli/src/daemon/services/task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.ts',
+  taskInboxState: 'packages/cli/src/daemon/infrastructure/inbox/task-inbox-state.ts',
+  agentWorkManager:
+    'packages/cli/src/daemon/services/agent-process-service/service/agent-work-manager.ts',
+  agentProcessManagerService:
+    'packages/cli/src/daemon/services/agent-process-service/service/agent-process-manager-service.ts',
+  agentProcessManager:
+    'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-manager.ts',
+  taskHandoffRepository:
+    'packages/cli/src/daemon/services/task-service/infrastructure/repository/task-handoff-repository.ts',
+  agentConfigRegistry:
+    'packages/cli/src/daemon/services/chatroom-workspace-configuration-service/service/agent-config-registry.ts',
+} as const;
 
-export type OwnedStateFile = (typeof OWNED_STATE_FILES)[number];
+export type OwnedStateFile = (typeof OWNED_STATE_FILES)[keyof typeof OWNED_STATE_FILES];
 
-export interface RoleStateEntry {
+/** Every owned service file, in inventory order. */
+export const OWNED_STATE_FILE_LIST: readonly OwnedStateFile[] = Object.values(OWNED_STATE_FILES);
+
+interface RoleStateEntryBase {
   readonly service: RoleStateService;
   readonly file: OwnedStateFile;
   readonly holder: string;
-  readonly reset: RoleStateReset;
-  readonly reason?: string;
 }
+
+/** A `survives` entry must state why it survives; a reset entry may add a note. */
+export type RoleStateEntry =
+  | (RoleStateEntryBase & { readonly reset: 'survives'; readonly reason: string })
+  | (RoleStateEntryBase & {
+      readonly reset: Exclude<RoleStateReset, 'survives'>;
+      readonly reason?: string;
+    });
 
 // ─── State declaration scanner ────────────────────────────────────────────────
 
@@ -85,19 +106,19 @@ export function findUnclassifiedStateDeclarations(
   return unclassified;
 }
 
-const TASK_SERVICE = OWNED_STATE_FILES[0];
-const RECONCILIATION_WATCHER = OWNED_STATE_FILES[1];
-const RETRY_TIMER_WATCHER = OWNED_STATE_FILES[2];
-const READ_DISCREPANCY_WATCHER = OWNED_STATE_FILES[3];
-const DELIVERY_QUEUE = OWNED_STATE_FILES[4];
-const ROLE_DELIVERY_STATE = OWNED_STATE_FILES[5];
-const IN_MEMORY_SNAPSHOTS = OWNED_STATE_FILES[6];
-const TASK_INBOX_STATE = OWNED_STATE_FILES[7];
-const WORK_MANAGER = OWNED_STATE_FILES[8];
-const PROCESS_MANAGER_SERVICE = OWNED_STATE_FILES[9];
-const PROCESS_MANAGER = OWNED_STATE_FILES[10];
-const HANDOFF_REPOSITORY = OWNED_STATE_FILES[11];
-const CONFIG_REGISTRY = OWNED_STATE_FILES[12];
+const TASK_SERVICE = OWNED_STATE_FILES.taskService;
+const RECONCILIATION_WATCHER = OWNED_STATE_FILES.pendingTaskReconciliationWatcher;
+const RETRY_TIMER_WATCHER = OWNED_STATE_FILES.retryTimerWatcher;
+const READ_DISCREPANCY_WATCHER = OWNED_STATE_FILES.taskReadDiscrepancyWatcher;
+const DELIVERY_QUEUE = OWNED_STATE_FILES.nativeTaskDeliveryQueue;
+const ROLE_DELIVERY_STATE = OWNED_STATE_FILES.roleDeliveryState;
+const IN_MEMORY_SNAPSHOTS = OWNED_STATE_FILES.inMemoryTaskDeliverySnapshots;
+const TASK_INBOX_STATE = OWNED_STATE_FILES.taskInboxState;
+const WORK_MANAGER = OWNED_STATE_FILES.agentWorkManager;
+const PROCESS_MANAGER_SERVICE = OWNED_STATE_FILES.agentProcessManagerService;
+const PROCESS_MANAGER = OWNED_STATE_FILES.agentProcessManager;
+const HANDOFF_REPOSITORY = OWNED_STATE_FILES.taskHandoffRepository;
+const CONFIG_REGISTRY = OWNED_STATE_FILES.agentConfigRegistry;
 
 const LOCAL_TEMPORARY = 'local temporary within one call';
 const REGISTERED_LISTENERS = 'daemon-scoped listener set, not role-scoped';

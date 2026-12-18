@@ -9,19 +9,32 @@
  */
 
 import { AGENT_OPERATION_BUDGET } from './agent-operation-limits';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { releaseTaskAfterTurnFailure } from '../task/release-task-after-turn-failure';
 import { syncTaskDeliveryFailure } from '../task/task-delivery-failure-projection';
 
-const TASK_STATUSES_TO_RESET = ['pending', 'acknowledged', 'in_progress'] as const;
+type TaskStatusToReset = 'pending' | 'acknowledged' | 'in_progress';
+
+const TASK_STATUSES_TO_RESET: readonly TaskStatusToReset[] = [
+  'pending',
+  'acknowledged',
+  'in_progress',
+];
+const RELEASABLE_STATUSES: ReadonlySet<TaskStatusToReset> = new Set([
+  'acknowledged',
+  'in_progress',
+]);
 const COMMAND_STATUSES_TO_CANCEL = ['pending', 'processing'] as const;
 
-function isRoleCommandForChatroom(
-  command: { type: string; chatroomId: Id<'chatroom_rooms'>; role: string },
+type MachineCommand = Doc<'chatroom_machineCommandInbox'>['command'];
+
+function isRoleStartOrRestartCommand(
+  command: MachineCommand,
   chatroomId: Id<'chatroom_rooms'>,
   normalizedRole: string
 ): boolean {
+  if (command.type !== 'agent.requestStart' && command.type !== 'agent.restart') return false;
   return command.chatroomId === chatroomId && command.role.trim().toLowerCase() === normalizedRole;
 }
 
@@ -39,13 +52,7 @@ async function cancelRoleCommands(
       )
       .take(AGENT_OPERATION_BUDGET.commands);
     for (const row of rows) {
-      const command = row.command;
-      if (
-        (command.type !== 'agent.requestStart' && command.type !== 'agent.restart') ||
-        !isRoleCommandForChatroom(command, args.chatroomId, args.normalizedRole)
-      ) {
-        continue;
-      }
+      if (!isRoleStartOrRestartCommand(row.command, args.chatroomId, args.normalizedRole)) continue;
       await ctx.db.delete('chatroom_machineCommandInbox', row._id);
       cancelledCommands += 1;
     }
@@ -53,10 +60,46 @@ async function cancelRoleCommands(
   return cancelledCommands;
 }
 
+/** Clears a task's delivery failure and repairs the projection row. */
+async function clearTaskDeliveryFailure(
+  ctx: MutationCtx,
+  taskId: Id<'chatroom_tasks'>
+): Promise<void> {
+  const current = await ctx.db.get('chatroom_tasks', taskId);
+  if (current?.deliveryFailure) {
+    await ctx.db.patch('chatroom_tasks', taskId, { deliveryFailure: undefined });
+  }
+  // Repairs projection drift too: absence means "no delivery failure".
+  await syncTaskDeliveryFailure(ctx, taskId, undefined);
+}
+
+/** Resets one role-assigned task; returns 1 when it released an in-flight task. */
+async function resetRoleTask(
+  ctx: MutationCtx,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    assignedTo: string;
+    taskId: Id<'chatroom_tasks'>;
+    releasable: boolean;
+  }
+): Promise<number> {
+  let released = 0;
+  if (args.releasable) {
+    const result = await releaseTaskAfterTurnFailure(ctx, {
+      chatroomId: args.chatroomId,
+      role: args.assignedTo,
+      taskId: args.taskId,
+    });
+    released = result.released ? 1 : 0;
+  }
+  await clearTaskDeliveryFailure(ctx, args.taskId);
+  return released;
+}
+
 /** Releases one role's in-flight tasks and clears its active delivery failures. */
 async function resetRoleTasks(
   ctx: MutationCtx,
-  args: { chatroomId: Id<'chatroom_rooms'>; role: string; normalizedRole: string }
+  args: { chatroomId: Id<'chatroom_rooms'>; normalizedRole: string }
 ): Promise<number> {
   let released = 0;
   for (const status of TASK_STATUSES_TO_RESET) {
@@ -67,21 +110,14 @@ async function resetRoleTasks(
       )
       .collect();
     for (const task of tasks) {
-      if (task.assignedTo?.toLowerCase() !== args.normalizedRole) continue;
-      if (status === 'acknowledged' || status === 'in_progress') {
-        const result = await releaseTaskAfterTurnFailure(ctx, {
-          chatroomId: args.chatroomId,
-          role: task.assignedTo ?? args.role,
-          taskId: task._id,
-        });
-        if (result.released) released += 1;
-      }
-      const current = await ctx.db.get('chatroom_tasks', task._id);
-      if (current?.deliveryFailure) {
-        await ctx.db.patch('chatroom_tasks', task._id, { deliveryFailure: undefined });
-      }
-      // Repairs projection drift too: absence means "no delivery failure".
-      await syncTaskDeliveryFailure(ctx, task._id, undefined);
+      const assignedTo = task.assignedTo;
+      if (assignedTo?.toLowerCase() !== args.normalizedRole) continue;
+      released += await resetRoleTask(ctx, {
+        chatroomId: args.chatroomId,
+        assignedTo,
+        taskId: task._id,
+        releasable: RELEASABLE_STATUSES.has(status),
+      });
     }
   }
   return released;
@@ -99,7 +135,6 @@ export async function stopRole(
   });
   const released = await resetRoleTasks(ctx, {
     chatroomId: args.chatroomId,
-    role: args.role,
     normalizedRole,
   });
   return { released, cancelledCommands };

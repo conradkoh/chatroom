@@ -14,15 +14,15 @@ import { describe, expect, test } from 'vitest';
 import {
   findStateDeclarationHolders,
   findUnclassifiedStateDeclarations,
-  OWNED_STATE_FILES,
+  OWNED_STATE_FILE_LIST,
   ROLE_STATE_INVENTORY,
-} from './role-state-inventory.js';
+} from './test-fixtures/role-state-inventory.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../../../../../', import.meta.url));
 
 function readOwnedSources(): Record<string, string> {
   const sources: Record<string, string> = {};
-  for (const file of OWNED_STATE_FILES) {
+  for (const file of OWNED_STATE_FILE_LIST) {
     sources[file] = readFileSync(`${REPO_ROOT}${file}`, 'utf8');
   }
   return sources;
@@ -31,7 +31,7 @@ function readOwnedSources(): Record<string, string> {
 describe('role state inventory', () => {
   test('every owned service file exists and declares state', () => {
     const sources = readOwnedSources();
-    expect(Object.keys(sources)).toHaveLength(OWNED_STATE_FILES.length);
+    expect(Object.keys(sources)).toHaveLength(OWNED_STATE_FILE_LIST.length);
     for (const [file, source] of Object.entries(sources)) {
       expect(source.length, file).toBeGreaterThan(0);
       expect(findStateDeclarationHolders(source).length, file).toBeGreaterThan(0);
@@ -44,7 +44,7 @@ describe('role state inventory', () => {
 
   test('fails when a new map, set, or timer declaration is not classified', () => {
     const sources = readOwnedSources();
-    const file = OWNED_STATE_FILES[0];
+    const file = OWNED_STATE_FILE_LIST[0];
     const source = sources[file];
     if (!source) throw new Error('owned source missing');
     sources[file] = `${source}
@@ -64,7 +64,7 @@ const sneakyInterval = setInterval(() => undefined, 1000);
 
   test('every surviving holder states why it survives', () => {
     const missingReasons = ROLE_STATE_INVENTORY.filter(
-      (entry) => entry.reset === 'survives' && !entry.reason?.trim()
+      (entry) => entry.reset === 'survives' && !entry.reason.trim()
     );
     expect(missingReasons).toEqual([]);
   });
