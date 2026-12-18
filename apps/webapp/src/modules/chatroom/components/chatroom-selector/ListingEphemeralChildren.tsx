@@ -13,9 +13,19 @@ import { cn } from '@/lib/utils';
 
 export type ListingEphemeralSurface = 'card' | 'table';
 
+/**
+ * The sidebar group (`EphemeralChildren`) uses the same box, so the child list
+ * reads as nested under its parent on every surface.
+ */
+const NESTED_GUIDE_CLASS = 'ml-4 border-l border-chatroom-border';
+
+/**
+ * The divider the group draws against its parent surface. The guide supplies
+ * the border color, so a surface entry sets the width only.
+ */
 const SURFACE_CLASS: Record<ListingEphemeralSurface, string> = {
-  card: 'border-t border-chatroom-border',
-  table: 'border-b border-chatroom-border pl-2 last:border-b-0',
+  card: 'border-t',
+  table: 'border-b last:border-b-0',
 };
 
 export interface ListingEphemeralChildrenProps {
@@ -53,7 +63,7 @@ export function ListingEphemeralChildren({
       data-surface={surface}
       // `lg:hidden` is the first-paint guard: the desktop gate unmounts this
       // subtree one effect later, and the class keeps the first frame stable.
-      className={cn('lg:hidden', SURFACE_CLASS[surface])}
+      className={cn('lg:hidden', NESTED_GUIDE_CLASS, SURFACE_CLASS[surface])}
     >
       <div className="flex flex-col divide-y divide-chatroom-border">
         <EphemeralChildList

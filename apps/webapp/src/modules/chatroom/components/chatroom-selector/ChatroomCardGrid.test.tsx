@@ -153,9 +153,13 @@ describe('ChatroomCardGrid', () => {
     expect(parentButton.parentElement).toBe(surface);
     expect(group.parentElement).toBe(surface);
     expect(cell.children).toHaveLength(1);
-    expect(group).toHaveClass('border-t', 'border-chatroom-border', 'lg:hidden');
-    expect(group).not.toHaveClass('ml-4');
-    expect(group).not.toHaveClass('border-l');
+    expect(group).toHaveClass(
+      'border-t',
+      'border-chatroom-border',
+      'ml-4',
+      'border-l',
+      'lg:hidden'
+    );
   });
 
   it('renders no child group at 1024px and wider', () => {
