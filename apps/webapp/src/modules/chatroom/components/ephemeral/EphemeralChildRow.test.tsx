@@ -236,7 +236,7 @@ describe('EphemeralChildRow', () => {
               Alpha copy
             </span>
             <span
-              class="shrink-0 text-label font-bold uppercase tracking-wider text-chatroom-text-muted"
+              class="shrink-0 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted"
               data-testid="ephemeral-child-state"
             >
               Archived
@@ -679,7 +679,7 @@ describe('EphemeralChildRow', () => {
   it('uses the label and body tiers for the listing state word and note', () => {
     renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' }, { density: 'listing' });
     expect(screen.getByTestId('ephemeral-child-state')).toHaveClass(
-      'text-label',
+      'text-[10px]',
       'font-bold',
       'uppercase',
       'tracking-wider',

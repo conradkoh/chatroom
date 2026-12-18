@@ -14,7 +14,6 @@ import {
 import type { ActiveAgentModelPreset, AgentModelPresetSummary } from '../types/modelPresets';
 
 import { cn } from '@/lib/utils';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface AgentModelPresetPickerProps {
   presets: readonly AgentModelPresetSummary[];
@@ -147,7 +146,7 @@ export function AgentModelPresetPicker(props: AgentModelPresetPickerProps) {
             props.onSaveNew();
           }}
           data-testid="preset-save-new"
-          className={`flex h-7 w-full items-center justify-center gap-1.5 border border-chatroom-border bg-chatroom-bg-secondary px-2 ${chatroomLabelClassName} text-chatroom-text-primary transition-colors enabled:hover:bg-chatroom-bg-hover disabled:cursor-not-allowed disabled:opacity-50`}
+          className="flex h-7 w-full items-center justify-center gap-1.5 border border-chatroom-border bg-chatroom-bg-secondary px-2 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary transition-colors enabled:hover:bg-chatroom-bg-hover disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Plus size={12} aria-hidden="true" />
           Save preset...

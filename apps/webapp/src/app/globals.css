@@ -35,9 +35,6 @@
   --color-chatroom-accent: var(--chatroom-accent);
   --color-chatroom-accent-subtle: var(--chatroom-accent-subtle);
   --color-chatroom-text-on-accent: var(--chatroom-text-on-accent);
-
-  /* Type scale labels — 10px size for chatroomLabelClassName. */
-  --text-label: 10px;
 }
 
 @keyframes chatroom-status-pulse {
@@ -67,6 +64,20 @@
   --text-xl: 1.25rem;
   --text-2xl: 1.5rem;
   --text-3xl: 1.875rem;
+}
+
+/* Mobile overrides - more compact sizing */
+@media (max-width: 640px) {
+  :root {
+    /* Smaller font sizes for mobile */
+    --text-xs: 0.625rem;
+    --text-sm: 0.75rem;
+    --text-base: 0.875rem;
+    --text-lg: 1rem;
+    --text-xl: 1.125rem;
+    --text-2xl: 1.25rem;
+    --text-3xl: 1.5rem;
+  }
 }
 
 /* Add smooth transitions for theme changes */

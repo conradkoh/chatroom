@@ -11,10 +11,7 @@ import { useCallback, useRef } from 'react';
 import type * as React from 'react';
 
 import { cn } from '@/lib/utils';
-import {
-  chatroomLabelClassName,
-  chatroomPortaledMenuFloatingClassName,
-} from '@/modules/chatroom/components/shared/industrialDialogStyles';
+import { chatroomPortaledMenuFloatingClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 import { useOverlayPortalContainer } from '@/modules/chatroom/components/shared/overlayPortalContainer';
 import { useOverlayDismissStack } from '@/modules/chatroom/hooks/useOverlayDismissStack';
 
@@ -205,7 +202,7 @@ function DropdownMenuLabel({
       data-slot="dropdown-menu-label"
       data-inset={inset}
       className={cn(
-        `px-2.5 pt-1.5 pb-0.5 ${chatroomLabelClassName} text-chatroom-text-muted select-none`,
+        `px-2.5 pt-1.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted select-none`,
         inset && 'pl-8',
         className
       )}

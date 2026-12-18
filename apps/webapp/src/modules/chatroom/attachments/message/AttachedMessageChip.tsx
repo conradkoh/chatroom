@@ -9,8 +9,6 @@ import { AttachmentChipShell } from '../shared/AttachmentChipShell';
 import { AttachmentMarkdownModal } from '../shared/AttachmentMarkdownModal';
 import { useAttachmentChipPreview } from '../shared/useAttachmentChipPreview';
 
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
-
 type AttachedMessageChipProps =
   | {
       mode: 'editable';
@@ -37,7 +35,7 @@ export function AttachedMessageChip(props: AttachedMessageChipProps) {
         ariaLabel="View attached message"
         icon={<MessageSquare size={12} className="text-chatroom-text-muted flex-shrink-0" />}
         prefix={
-          <span className={`text-chatroom-text-muted ${chatroomLabelClassName} flex-shrink-0`}>
+          <span className="text-chatroom-text-muted text-[10px] font-bold uppercase tracking-wider flex-shrink-0">
             {props.senderRole}:
           </span>
         }
@@ -55,7 +53,7 @@ export function AttachedMessageChip(props: AttachedMessageChipProps) {
         title={
           <>
             Attached Message
-            <span className={`ml-2 text-chatroom-text-muted ${chatroomLabelClassName}`}>
+            <span className="ml-2 text-chatroom-text-muted text-[10px] font-bold uppercase tracking-wider">
               from {props.senderRole}
             </span>
           </>

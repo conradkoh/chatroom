@@ -21,10 +21,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import {
-  chatroomLabelClassName,
-  chatroomIndustrialButtonPrimaryClassName,
-} from '@/modules/chatroom/components/shared/industrialDialogStyles';
+import { chatroomIndustrialButtonPrimaryClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface SavePresetDialogProps {
   open: boolean;
@@ -127,7 +124,7 @@ export function SavePresetDialog(props: SavePresetDialogProps) {
         <div className="space-y-1">
           <label
             htmlFor="preset-name-input"
-            className={`block ${chatroomLabelClassName} text-chatroom-text-secondary`}
+            className="block text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary"
           >
             Name
           </label>
@@ -223,11 +220,7 @@ export function SavePresetDialog(props: SavePresetDialogProps) {
           >
             {saving ? (
               <>
-                <Loader2
-                  size={14}
-                  aria-hidden
-                  className="animate-spin motion-reduce:animate-none"
-                />
+                <Loader2 size={14} aria-hidden className="animate-spin" />
                 Saving...
               </>
             ) : replaces ? (

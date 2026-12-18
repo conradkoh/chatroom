@@ -42,20 +42,20 @@ function BacklogItemModalTitle({
     <div className="flex items-center gap-2">
       <span>Backlog Item</span>
       {priority !== undefined && (
-        <span className="px-1 py-0.5 text-label font-bold bg-chatroom-accent/15 text-chatroom-accent">
+        <span className="px-1 py-0.5 text-[8px] font-bold bg-chatroom-accent/15 text-chatroom-accent">
           P:{priority}
         </span>
       )}
       {complexity && (
         <span
-          className={`px-1 py-0.5 text-label font-bold ${getScoringBadge('complexity', complexity).classes}`}
+          className={`px-1 py-0.5 text-[8px] font-bold ${getScoringBadge('complexity', complexity).classes}`}
         >
           {getScoringBadge('complexity', complexity).label}
         </span>
       )}
       {value && (
         <span
-          className={`px-1 py-0.5 text-label font-bold ${getScoringBadge('value', value).classes}`}
+          className={`px-1 py-0.5 text-[8px] font-bold ${getScoringBadge('value', value).classes}`}
         >
           {getScoringBadge('value', value).label}
         </span>

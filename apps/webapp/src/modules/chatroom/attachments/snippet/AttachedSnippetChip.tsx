@@ -10,7 +10,6 @@ import {
   FixedModalHeader,
   FixedModalTitle,
 } from '@/components/ui/fixed-modal';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 function basename(path: string): string {
   const normalized = path.replace(/\\/g, '/');
@@ -49,7 +48,7 @@ export function AttachedSnippetChip(props: AttachedSnippetChipProps) {
         >
           <FileCode size={12} className="text-chatroom-text-muted flex-shrink-0" />
           <span
-            className={`text-chatroom-text-secondary truncate max-w-[150px] hover:text-chatroom-text-primary transition-colors ${chatroomLabelClassName}`}
+            className="text-chatroom-text-secondary truncate max-w-[150px] hover:text-chatroom-text-primary transition-colors text-[10px] font-bold uppercase tracking-wider"
             title={props.fileSource}
           >
             {fileName}

@@ -1,7 +1,6 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface ModelFilterProviderHeaderProps {
   providerLabel: string;
@@ -21,7 +20,7 @@ export function ModelFilterProviderHeader({
       <span
         title={providerLabel}
         className={cn(
-          `min-w-0 truncate ${chatroomLabelClassName}`,
+          `min-w-0 truncate text-[10px] font-bold uppercase tracking-wider`,
           isProviderHidden ? 'text-chatroom-text-muted opacity-60' : 'text-chatroom-text-secondary'
         )}
       >

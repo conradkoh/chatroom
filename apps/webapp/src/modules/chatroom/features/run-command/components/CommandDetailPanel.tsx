@@ -10,8 +10,6 @@ import { ChevronLeft } from 'lucide-react';
 import type { RunnableCommand, CommandRun } from '../types/run';
 import { isActiveRun } from '../utils/run-status';
 
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
-
 interface CommandDetailPanelProps {
   command: RunnableCommand;
   isFavorite: boolean;
@@ -120,7 +118,7 @@ export function CommandDetailPanel({
                   </button>
                   <button
                     onClick={() => onStop(run._id)}
-                    className={`px-2 py-0.5 ${chatroomLabelClassName} bg-chatroom-status-error hover:bg-chatroom-status-error/90 text-white transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0`}
+                    className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-chatroom-status-error hover:bg-chatroom-status-error/90 text-white transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0"
                   >
                     Stop
                   </button>

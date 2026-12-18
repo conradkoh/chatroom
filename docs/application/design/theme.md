@@ -121,17 +121,14 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 Headers (Section):     text-sm (14px) - font-bold uppercase tracking-wider
 Headers (Main):        text-2xl (24px) - font-bold uppercase tracking-tight
 Body Text:            text-xs (12px) - font-medium/font-bold
-Labels:               text-label (10px) - font-bold uppercase tracking-wider (`chatroomLabelClassName`)
+Labels:               text-[10px] (10px) - font-bold uppercase tracking-wider
 Micro Text:           text-[9px] (9px) - font-mono font-bold
 Metrics (Large):      text-lg (18px) - font-bold tracking-tight tabular-nums
 ```
 
-The scale stays fixed at every width: no breakpoint overrides `--text-*`, so `text-xs` is 12px at 375px and on desktop.
-
 ### Typography Rules
 
 - All section headers: UPPERCASE with wide tracking (tracking-wider)
-- All 10px labels use one recipe: `chatroomLabelClassName` in `industrialDialogStyles.ts` (`text-label font-bold uppercase tracking-wider`)
 - All labels: UPPERCASE with bold weight
 - Numeric data: Always use `tabular-nums` for alignment
 - Process/item names: UPPERCASE with wide tracking for industrial feel
@@ -268,10 +265,10 @@ Tight spacing:         0.5rem (gap-2)
 
 **Typography:**
 
-- Label: `chatroomLabelClassName` (text-label, 10px) uppercase tracking-wider font-bold
+- Label: text-[10px] uppercase tracking-wider font-bold
 - Value: text-lg font-bold tabular-nums
-- Unit: text-label font-bold
-- Change: text-label font-mono font-bold (colored)
+- Unit: text-[10px] font-bold
+- Change: text-[10px] font-mono font-bold (colored)
 
 ### Progress Bars
 
@@ -471,7 +468,7 @@ The scan skips four accepted exceptions: `src/app/page.tsx`, `/test`, `/dev` and
 
 /* Labels */
 .label {
-  @apply text-label font-bold uppercase tracking-wider text-chatroom-text-muted;
+  @apply text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted;
 }
 
 /* Metrics */
@@ -481,10 +478,10 @@ The scan skips four accepted exceptions: `src/app/page.tsx`, `/test`, `/dev` and
 
 /* Status Text */
 .status-success {
-  @apply text-chatroom-status-success text-label font-bold font-mono;
+  @apply text-chatroom-status-success text-[10px] font-bold font-mono;
 }
 .status-warning {
-  @apply text-chatroom-status-warning text-label font-bold font-mono;
+  @apply text-chatroom-status-warning text-[10px] font-bold font-mono;
 }
 ```
 
@@ -498,7 +495,9 @@ The scan skips four accepted exceptions: `src/app/page.tsx`, `/test`, `/dev` and
     <Icon className="w-3.5 h-3.5 text-chatroom-text-muted" strokeWidth={2} />
     <span className="text-[10px] font-mono font-bold text-success">+12.3%</span>
   </div>
-  <div className="text-[10px] text-chatroom-text-muted uppercase tracking-wider font-bold mb-0.5">Throughput</div>
+  <div className="text-[10px] text-chatroom-text-muted uppercase tracking-wider font-bold mb-0.5">
+    Throughput
+  </div>
   <div className="flex items-baseline gap-0.5">
     <span className="text-lg font-bold tracking-tight tabular-nums">12.4K</span>
     <span className="text-[10px] text-chatroom-text-muted font-bold">/s</span>
@@ -512,7 +511,7 @@ The scan skips four accepted exceptions: `src/app/page.tsx`, `/test`, `/dev` and
 <div className="flex items-center gap-2">
   <div className="w-1.5 h-1.5 bg-chatroom-status-success"></div>
   <span className="text-xs font-bold uppercase tracking-wide">Database</span>
-  <span className="text-chatroom-status-success text-label font-bold font-mono">OPERATIONAL</span>
+  <span className="text-chatroom-status-success text-[10px] font-bold font-mono">OPERATIONAL</span>
 </div>
 ```
 

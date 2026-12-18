@@ -10,7 +10,6 @@ import {
 
 import { ConfigFavoriteRowActions } from '@/modules/chatroom/components/ConfigFavoriteRowActions';
 import { HarnessModelConfigRow } from '@/modules/chatroom/components/HarnessModelConfigRow';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 import type { HarnessOption } from '@/modules/chatroom/direct-harness/hooks/useHarnessConfig';
 
 export interface SearchConfigFavoritesListProps {
@@ -34,7 +33,9 @@ export const SearchConfigFavoritesList = memo(function SearchConfigFavoritesList
 
   return (
     <div data-testid="search-config-favorites-list">
-      <div className={`${chatroomLabelClassName} text-chatroom-text-muted mb-1`}>Favorites</div>
+      <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted mb-1">
+        Favorites
+      </div>
       <div className="space-y-0.5">
         {favorites.map((fav, i) => (
           <HarnessModelConfigRow

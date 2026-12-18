@@ -15,12 +15,11 @@ import { prepareHandoffSectionMarkdown } from '../../utils/prepareHandoffSection
 import { messageFeedProseClassNames } from '../markdown-utils';
 
 import { cn } from '@/lib/utils';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 const SECTION = 'border border-chatroom-border';
 const SECTION_HEADER =
   'flex items-center gap-1.5 border-b border-chatroom-border bg-chatroom-bg-tertiary px-3 py-2';
-const SECTION_LABEL = `min-w-0 ${chatroomLabelClassName}`;
+const SECTION_LABEL = `min-w-0 text-[10px] font-bold uppercase tracking-wider`;
 const SECTION_BODY = 'px-3 py-2';
 const BULLET_LIST = 'space-y-1.5';
 const BULLET_ROW = 'flex items-start';

@@ -15,8 +15,6 @@ import type { CommandRun, OutputChunk } from '../types/run';
 import { LOG_HEAD_LINE_COUNT, formatLogHead } from '../utils/log-head';
 import { isActiveRun } from '../utils/run-status';
 
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
-
 interface OutputPanelProps {
   run: CommandRun | null;
   chunks: OutputChunk[];
@@ -108,7 +106,7 @@ export function OutputPanel({
           <button
             type="button"
             onClick={handleShowLive}
-            className={`px-2 py-1 ${chatroomLabelClassName} transition-colors ${viewButtonClass(!showLogHead)}`}
+            className={`px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${viewButtonClass(!showLogHead)}`}
           >
             Live
           </button>
@@ -116,7 +114,7 @@ export function OutputPanel({
             type="button"
             onClick={() => void handleShowLogHead()}
             disabled={fullOutputPending || pendingLogHead}
-            className={`px-2 py-1 ${chatroomLabelClassName} transition-colors disabled:opacity-50 ${viewButtonClass(showLogHead)}`}
+            className={`px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors disabled:opacity-50 ${viewButtonClass(showLogHead)}`}
           >
             Log head
           </button>

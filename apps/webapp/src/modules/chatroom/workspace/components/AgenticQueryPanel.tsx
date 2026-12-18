@@ -20,7 +20,6 @@ import { FileReferenceAutocomplete } from '@/modules/chatroom/components/FileRef
 import type { FileEntry } from '@/modules/chatroom/components/FileSelector/useFileSelector';
 import { measureTextareaContentHeightPx } from '@/modules/chatroom/components/messageInputAutosize';
 import {
-  chatroomLabelClassName,
   chatroomIndustrialButtonPrimaryClassName,
   chatroomIndustrialButtonSecondaryClassName,
 } from '@/modules/chatroom/components/shared/industrialDialogStyles';
@@ -67,7 +66,7 @@ function AgenticStreamingBody({ runId }: { runId: Id<'chatroom_agenticQueryRuns'
   if (isLoading && !content && !reasoning) {
     return (
       <div className="flex items-center gap-2 text-xs text-chatroom-text-muted">
-        <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
+        <Loader2 className="size-3 animate-spin" />
         Agent is working…
       </div>
     );
@@ -103,18 +102,24 @@ function AgenticTurnBlock({
       className="space-y-2"
       data-testid={isLatest ? 'agentic-query-latest-turn' : 'agentic-query-history-turn'}
     >
-      <div className={`${chatroomLabelClassName} text-chatroom-text-muted`}>You</div>
+      <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+        You
+      </div>
       <p className="text-[13px] text-chatroom-text-primary whitespace-pre-wrap font-mono">
         {turn.userMessage}
       </p>
       {turn.assistantResponse ? (
         <>
-          <div className={`${chatroomLabelClassName} text-chatroom-text-muted pt-2`}>Agent</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted pt-2">
+            Agent
+          </div>
           <TimelineMarkdownBody content={turn.assistantResponse} />
         </>
       ) : showStreaming ? (
         <>
-          <div className={`${chatroomLabelClassName} text-chatroom-text-muted pt-2`}>Agent</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted pt-2">
+            Agent
+          </div>
           <AgenticStreamingBody runId={activeRunId} />
         </>
       ) : null}
@@ -423,7 +428,7 @@ export function AgenticQueryPanel({
         <div className="flex items-center gap-2">
           {isRunning ? (
             <span className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-chatroom-text-muted">
-              <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
+              <Loader2 className="size-3 animate-spin" />
               Running
             </span>
           ) : null}
@@ -496,7 +501,7 @@ export function AgenticQueryPanel({
             )}
           >
             {isSubmitting ? (
-              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+              <Loader2 className="size-4 animate-spin" />
             ) : isFollowUpMode ? (
               <Send className="size-4" />
             ) : (

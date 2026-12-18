@@ -63,7 +63,6 @@ import {
 } from '@/components/ui/fixed-modal';
 import { useCopiedIndicator } from '@/hooks/useCopiedIndicator';
 import { useCopyOwnedFeedback, type CopySucceededInfo } from '@/hooks/useCopyOwnedFeedback';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface FilePreviewDialogProps {
   filePath: string | null;
@@ -333,7 +332,7 @@ const FileTreeSidebar = memo(function FileTreeSidebar({
       <div className="overflow-y-auto flex-1 py-1">
         {filteredTree.length === 0 && filter.trim() ? (
           <div className="px-3 py-4 text-center">
-            <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
               NO MATCHING FILES
             </span>
           </div>
@@ -422,7 +421,7 @@ const FileContentPanel = memo(function FileContentPanel({
   if (contentResult === undefined) {
     return (
       <div className="flex h-full items-center justify-center">
-        <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none text-chatroom-text-muted" />
+        <Loader2 className="h-5 w-5 animate-spin text-chatroom-text-muted" />
       </div>
     );
   }
@@ -646,14 +645,12 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
                 className="h-4 w-4 shrink-0 text-chatroom-text-muted"
               />
             )}
-            <span
-              className={`${chatroomLabelClassName} text-chatroom-text-muted font-mono truncate min-w-0`}
-            >
+            <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted font-mono truncate min-w-0">
               {effectiveFilePath}
             </span>
             {effectiveFilePath && <FileCopyActionsMenu {...previewMenuArgs} />}
             {contentResult?.truncated && (
-              <span className={`${chatroomLabelClassName} text-chatroom-status-warning shrink-0`}>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-status-warning shrink-0">
                 TRUNCATED
               </span>
             )}

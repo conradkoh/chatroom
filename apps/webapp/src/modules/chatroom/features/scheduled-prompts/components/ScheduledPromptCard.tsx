@@ -32,7 +32,6 @@ import { Popover, PopoverContent } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { useFeedback } from '@/hooks/useFeedback';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface ScheduledPromptCardProps {
   prompt: Pick<
@@ -98,15 +97,11 @@ export function ActionsMenuContent({
           <Button
             variant="destructive"
             size="sm"
-            className={`flex-1 px-4 py-2 ${chatroomLabelClassName}`}
+            className="flex-1 px-4 py-2 text-[10px] font-bold uppercase tracking-wider"
             onClick={onDelete}
             disabled={isDeleting}
           >
-            {isDeleting ? (
-              <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
-            ) : (
-              'Confirm Delete'
-            )}
+            {isDeleting ? <Loader2 size={12} className="animate-spin" /> : 'Confirm Delete'}
           </Button>
           <Button
             variant="ghost"
@@ -240,7 +235,7 @@ export function ScheduledPromptCard({
             {displayName}
           </span>
           <span
-            className={`inline-flex shrink-0 items-center gap-1 px-1.5 py-0.5 rounded-none ${chatroomLabelClassName} ${badge.className}`}
+            className={`inline-flex shrink-0 items-center gap-1 px-1.5 py-0.5 rounded-none text-[10px] font-bold uppercase tracking-wider ${badge.className}`}
           >
             {badge.Icon && <badge.Icon size={10} />}
             {statusLabel}

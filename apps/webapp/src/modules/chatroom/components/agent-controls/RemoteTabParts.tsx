@@ -55,7 +55,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 /** The machine's display name, or its id when it is not in the connected list, or a placeholder. */
 function machineLabelFor(connectedMachines: MachineInfo[], machineId: string | null): string {
@@ -144,7 +143,7 @@ function showModelFilter(machineId: string | null, harness: AgentHarness | null)
 
 type Controls = ReturnType<typeof useAgentControls>;
 
-const BASE_READ_ONLY = `w-full bg-chatroom-bg-tertiary border border-chatroom-border ${chatroomLabelClassName} text-chatroom-text-primary px-2 py-1.5 opacity-50 truncate`;
+const BASE_READ_ONLY = `w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary px-2 py-1.5 opacity-50 truncate`;
 
 const ACTION_BUTTON = 'w-7 h-7 flex items-center justify-center transition-all';
 
@@ -158,10 +157,7 @@ interface RowProps {
 export function LoadingNotice() {
   return (
     <div className="flex items-center justify-center py-1">
-      <Loader2
-        size={14}
-        className="animate-spin motion-reduce:animate-none text-chatroom-text-muted"
-      />
+      <Loader2 size={14} className="animate-spin text-chatroom-text-muted" />
       <span className="ml-2 text-[10px] text-chatroom-text-muted">Loading machines...</span>
     </div>
   );
@@ -217,7 +213,7 @@ function MachineField({
           trigger={
             <button
               disabled={isBusy}
-              className={`w-full bg-chatroom-bg-tertiary border border-chatroom-border ${chatroomLabelClassName} text-chatroom-text-primary px-2 py-1.5 h-auto hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between`}
+              className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary px-2 py-1.5 h-auto hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between"
               title="Select Machine"
             >
               <span className="truncate">{label}</span>
@@ -285,7 +281,7 @@ function HarnessField({ controls, model }: RowProps) {
           trigger={
             <button
               disabled={disabled}
-              className={`w-full bg-chatroom-bg-tertiary border border-chatroom-border ${chatroomLabelClassName} text-chatroom-text-primary px-2 py-1.5 h-auto hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between`}
+              className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary px-2 py-1.5 h-auto hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between"
               {...harnessTriggerAttributes(
                 controls.harnessListLoading,
                 availableHarnessesForMachine.length
@@ -456,7 +452,7 @@ function ReadOnlyModelField({ model }: { model: RemoteTabModel }) {
     <div className="flex-1 min-w-0">
       <div
         className={cn(
-          `w-full bg-chatroom-bg-tertiary border border-chatroom-border ${chatroomLabelClassName} text-chatroom-text-primary px-2 py-1.5 opacity-50 flex items-center justify-between`,
+          `w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary px-2 py-1.5 opacity-50 flex items-center justify-between`,
           deriveModelWarning(modelUnavailable, isSelectedModelHidden) &&
             'text-chatroom-status-warning'
         )}
@@ -589,11 +585,7 @@ function SaveButton({
       }`}
       title="Save configuration"
     >
-      {isSaving ? (
-        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-      ) : (
-        <Save size={14} />
-      )}
+      {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
     </button>
   );
 }
@@ -616,11 +608,7 @@ function StopButton({ controls, stopFailed }: { controls: Controls; stopFailed: 
       }`}
       title="Stop Agent"
     >
-      {isStopping ? (
-        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-      ) : (
-        <Square size={14} />
-      )}
+      {isStopping ? <Loader2 size={14} className="animate-spin" /> : <Square size={14} />}
     </button>
   );
 }
@@ -642,11 +630,7 @@ function RestartButton({ controls }: { controls: Controls }) {
       }`}
       title="Restart Agent"
     >
-      {isStarting ? (
-        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-      ) : (
-        <RotateCw size={14} />
-      )}
+      {isStarting ? <Loader2 size={14} className="animate-spin" /> : <RotateCw size={14} />}
     </button>
   );
 }
@@ -668,11 +652,7 @@ function StartButton({ controls }: { controls: Controls }) {
       }`}
       title="Start Agent"
     >
-      {isStarting ? (
-        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-      ) : (
-        <Play size={14} />
-      )}
+      {isStarting ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
     </button>
   );
 }

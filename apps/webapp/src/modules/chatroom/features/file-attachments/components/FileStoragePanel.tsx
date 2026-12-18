@@ -23,7 +23,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export type FileStorageScope =
   { kind: 'user' } | { kind: 'chatroom'; chatroomId: Id<'chatroom_rooms'> };
@@ -223,7 +222,9 @@ function PurgeControls({
   const disabled = fileCount === 0 || purgeActive;
   return (
     <div className="flex flex-col gap-1.5">
-      <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>Free up space</span>
+      <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+        Free up space
+      </span>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px] text-chatroom-text-muted">Files larger than</span>
         <Select<number> value={minSize} onValueChange={(value) => onMinSizeChange(value ?? 0)}>
@@ -251,7 +252,7 @@ function PurgeProgressBanner({ activePurge }: { activePurge: ActivePurge }) {
       role="status"
       className="flex items-start gap-2 border border-chatroom-status-info/40 bg-chatroom-status-info/10 px-2 py-1.5 text-[11px] text-chatroom-status-info"
     >
-      <Loader2 size={12} className="mt-0.5 shrink-0 animate-spin motion-reduce:animate-none" />
+      <Loader2 size={12} className="mt-0.5 shrink-0 animate-spin" />
       <span>Purge in progress. {activePurge.deletedSoFar} files deleted so far…</span>
     </div>
   );

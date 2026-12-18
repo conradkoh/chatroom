@@ -134,19 +134,31 @@ describe('chatroom token contrast in globals.css', () => {
 });
 
 describe('type scale tokens in globals.css', () => {
-  it('defines --text-label as 10px in @theme inline', () => {
-    const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
-    const themeInline = /@theme inline\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
-    expect(themeInline).toContain('--text-label: 10px;');
-  });
+  const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
 
-  it('keeps --text-xs at 12px because no 640px media query overrides the type scale', () => {
-    const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
+  it('shrinks the --text-* tokens inside the 640px media query', () => {
     const mobileBlocks = [...css.matchAll(/@media\s*\(max-width:\s*640px\)\s*\{([\s\S]*?)\n\}/g)]
       .map((match) => match[1])
       .join('\n');
-    expect(mobileBlocks).not.toContain('--text-');
-    expect(/--text-xs:\s*([^;]+);/.exec(css)?.[1]?.trim()).toBe('0.75rem');
+    expect(mobileBlocks).toContain('--text-xs: 0.625rem;');
+    expect(mobileBlocks).toContain('--text-sm: 0.75rem;');
+    expect(mobileBlocks).toContain('--text-base: 0.875rem;');
+    expect(mobileBlocks).toContain('--text-lg: 1rem;');
+    expect(mobileBlocks).toContain('--text-xl: 1.125rem;');
+    expect(mobileBlocks).toContain('--text-2xl: 1.25rem;');
+    expect(mobileBlocks).toContain('--text-3xl: 1.5rem;');
+  });
+
+  it('keeps the desktop --text-* tokens at their default sizes', () => {
+    const desktop = css.split('@media (max-width: 640px)')[0];
+    expect(desktop).toContain('--text-xs: 0.75rem;');
+    expect(desktop).toContain('--text-sm: 0.875rem;');
+    expect(desktop).toContain('--text-base: 1rem;');
+  });
+
+  it('defines no --text-label token in @theme inline', () => {
+    const themeInline = /@theme inline\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(themeInline).not.toContain('--text-label');
   });
 });
 

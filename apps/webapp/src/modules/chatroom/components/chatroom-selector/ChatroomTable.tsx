@@ -28,7 +28,6 @@ import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { cn } from '@/lib/utils';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 /** Stops clicks inside a row cell from also selecting the row. */
 function StopClickPropagation({
@@ -202,10 +201,14 @@ export const ChatroomTable = memo(function ChatroomTable({
       <div className="border-2 border-chatroom-border overflow-hidden">
         {/* Table Header */}
         <div className="grid grid-cols-[32px_1fr_auto_40px] gap-4 px-4 py-2 bg-chatroom-bg-tertiary border-b-2 border-chatroom-border">
-          <span className={`${chatroomLabelClassName} text-chatroom-text-muted`} />
-          <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>Name</span>
-          <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>Status</span>
-          <span className={`${chatroomLabelClassName} text-chatroom-text-muted`} />
+          <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted" />
+          <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+            Name
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+            Status
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted" />
         </div>
         {/* Table Rows */}
         {filteredChatrooms.map((chatroom) => {

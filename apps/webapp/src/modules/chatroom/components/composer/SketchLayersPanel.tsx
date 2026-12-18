@@ -4,7 +4,6 @@ import { Brush, Image } from 'lucide-react';
 import type { SketchLayerMeta, SketchLayerId } from './sketchDocument';
 
 import { cn } from '@/lib/utils';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export function SketchLayersPanel({
   layersTopFirst,
@@ -26,7 +25,7 @@ export function SketchLayersPanel({
     >
       <h3
         id="sketch-layers-heading"
-        className={`px-3 py-2 ${chatroomLabelClassName} text-chatroom-text-muted lg:px-4`}
+        className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted lg:px-4"
       >
         Layers
       </h3>
