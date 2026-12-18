@@ -44,7 +44,9 @@ The prompt files directly under `teams/` belong to no preset team. They are para
 
 - `*-handoff-templates.ts` — the shared specialist handoff bodies. Each renders from the handoff query or its caller's options. `reviewer-verification.ts` also holds the verdict vocabulary.
 - `entry-point-coordination-gates.ts` — the entry-point gates, rendered from the `entryPointRole` and `implementationRole` a preset passes.
-- `game-asset-designer-evidence.ts` and `game-asset-designer-workflow.ts` — the fixed game asset rules, workflow steps, and evidence labels that the role guidance and the templates share.
+
+Game-asset skill text shared by the three game-asset skills lives outside this folder in `services/backend/src/domain/usecase/skills/shared/`. That folder holds the game-asset rules, the evidence labels, and the All assets checklist that each skill prompt renders.
+
 - `plan-authoring-guidance.ts` — the optional plan request and plan-authoring text, rendered from its options.
 - `registry.ts` — the only team dispatch table. It holds `TeamPromptModule<T>` and `TEAM_PROMPT_MODULES`.
 - `index.ts` — the team-config barrel.
