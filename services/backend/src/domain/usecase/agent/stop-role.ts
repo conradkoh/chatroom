@@ -3,9 +3,8 @@
  *
  * An explicit stop cancels queued start/restart commands for the role on the
  * machine that routes the role, releases in-flight tasks to `pending`, and
- * clears the delivery failure record. The placement (or legacy launch request)
- * survives: a stop is not a placement change, so the next start can deliver
- * the pending tasks.
+ * clears the delivery failure record. The placement survives: a stop is not a
+ * placement change, so the next start can deliver the pending tasks.
  */
 
 import { AGENT_OPERATION_BUDGET } from './agent-operation-limits';

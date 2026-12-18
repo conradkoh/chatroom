@@ -609,8 +609,8 @@ async function assertAttachedArtifactsInRoom(
 
 /**
  * Builds the derived target delivery snapshot inside the committed handoff
- * transaction. Returns undefined when the target role has no remote launch
- * request, so the caller falls back to the existing delivery queries.
+ * transaction. Returns undefined when the target role has no placement, so the
+ * caller falls back to the existing delivery queries.
  */
 async function buildHandoffTargetDelivery(
   ctx: MutationCtx,
@@ -640,8 +640,8 @@ async function buildHandoffTargetDelivery(
     prompt: await buildTaskDeliveryPrompt(ctx, {
       sessionId: input.sessionId,
       chatroomId: input.chatroomId,
-      // Use the resolved placement role so the staged prompt matches the
-      // fallback getTaskDeliveryPrompt query for mixed-case legacy rows.
+      // Use the resolved placement role so the staged prompt matches
+      // getTaskDeliveryPrompt for the same role.
       role: taskView.agentConfig.role,
       taskId: input.taskId,
       convexUrl: input.convexUrl,

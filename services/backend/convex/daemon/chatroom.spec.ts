@@ -118,9 +118,9 @@ describe('daemon.chatroom.debug', () => {
     });
     expect(models.chatroom_agentLastSentLaunchRequests).toBeDefined();
     expect('chatroom_agentDesiredConfigs' in models).toBe(false);
-    // No placement or legacy launch request exists for the role: the task is unrouted.
+    // No placement exists for the role: the task is unrouted.
     expect(snapshot.activeTaskPlacements).toEqual([
-      { taskId, assignedTo: 'planner', source: null, machineId: null, role: null },
+      { taskId, assignedTo: 'planner', placementSource: null, machineId: null, role: null },
     ]);
   });
 
@@ -183,7 +183,7 @@ describe('daemon.chatroom.debug', () => {
     );
   });
 
-  test('reports the active team structure and the resolved fan-out target count', async () => {
+  test('reports the active team structure and resolves fan-out targets from placements only', async () => {
     const { sessionId, machineId, chatroomId } = await setup();
     const empty = await t.query(api.daemon.chatroom.debug, {
       sessionId,
@@ -197,6 +197,7 @@ describe('daemon.chatroom.debug', () => {
     });
     expect(empty.resolvedTargets).toEqual({ count: 0, rows: [] });
 
+    // A legacy launch request with no placement no longer resolves a target.
     const user = await t.run((ctx) => ctx.db.query('users').first());
     await t.run(async (ctx) => {
       await ctx.db.insert('chatroom_agentLastSentLaunchRequests', {
@@ -218,15 +219,13 @@ describe('daemon.chatroom.debug', () => {
       });
     });
 
-    const withTarget = await t.query(api.daemon.chatroom.debug, {
+    const legacyOnly = await t.query(api.daemon.chatroom.debug, {
       sessionId,
       machineId,
       chatroomId,
     });
-    expect(withTarget.resolvedTargets).toMatchObject({
-      count: 1,
-      rows: [expect.objectContaining({ machineId, role: 'planner', teamStructureId: 'duo@1' })],
-    });
+    expect(legacyOnly.models.chatroom_agentLastSentLaunchRequests.count).toBe(1);
+    expect(legacyOnly.resolvedTargets).toEqual({ count: 0, rows: [] });
   });
 
   test('reports placements and resolves each active task placement', async () => {
@@ -275,13 +274,19 @@ describe('daemon.chatroom.debug', () => {
       machineId,
       updatedAt: 500,
     });
-    // The placement wins over the legacy launch request for the same role.
+    // The placement resolves the only target; the legacy launch request adds none.
     expect(snapshot.resolvedTargets).toMatchObject({
       count: 1,
-      rows: [expect.objectContaining({ machineId, role: 'planner', source: 'placement' })],
+      rows: [expect.objectContaining({ machineId, role: 'planner', placementSource: 'placement' })],
     });
     expect(snapshot.activeTaskPlacements).toEqual([
-      { taskId, assignedTo: 'planner', source: 'placement', machineId, role: 'planner' },
+      {
+        taskId,
+        assignedTo: 'planner',
+        placementSource: 'placement',
+        machineId,
+        role: 'planner',
+      },
     ]);
   });
 

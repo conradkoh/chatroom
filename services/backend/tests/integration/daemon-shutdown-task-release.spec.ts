@@ -150,13 +150,13 @@ describe('releaseMachineTasks (daemon shutdown)', () => {
     expect(task?.status).toBe('acknowledged');
   });
 
-  test('releases tasks for a legacy launch request that has no placement', async () => {
+  test('does not release tasks when a legacy launch request has no placement', async () => {
     const { sessionId } = await createTestSession('release-shutdown-legacy');
     const machineId = 'machine-release-legacy';
     await registerMachineWithDaemon(sessionId, machineId);
     const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
     await setupRemoteAgentConfig(sessionId, chatroomId, machineId, 'builder');
-    // Drop the placement so the reader falls back to the legacy launch request.
+    // Drop the placement: the legacy launch request no longer routes the role.
     await t.run(async (ctx) => {
       for (const row of await ctx.db
         .query('chatroom_agentRolePlacements')
@@ -176,9 +176,9 @@ describe('releaseMachineTasks (daemon shutdown)', () => {
       sessionId,
       machineId,
     });
-    expect(released).toBe(1);
+    expect(released).toBe(0);
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
-    expect(task?.status).toBe('pending');
+    expect(task?.status).toBe('acknowledged');
   });
 
   test('does not release tasks when the placement routes the role to another machine', async () => {

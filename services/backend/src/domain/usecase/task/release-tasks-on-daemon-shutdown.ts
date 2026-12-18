@@ -7,8 +7,7 @@
  * reprocessing on the next daemon boot.
  *
  * The backend still stores task status, so the release runs as a backend
- * mutation scoped to the machine's routing targets (placements, with the
- * legacy launch-request fallback for unconverted chatrooms) — broader than the
+ * mutation scoped to the machine's placement routing targets — broader than the
  * daemon's local read model, which may have lost track of roles.
  */
 

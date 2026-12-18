@@ -1,13 +1,11 @@
 /**
  * Role placement readers.
  *
- * `chatroom_agentRolePlacements` is the routing authority. During the P2
- * dual-read window, readers fall back to the legacy launch request on a miss
- * and never write: Convex queries are read-only, and a lazy write on read would
- * re-emit the machine feed and race with a concurrent start or save.
+ * `chatroom_agentRolePlacements` is the sole routing authority. The P2
+ * dual-read fallback to `chatroom_agentLastSentLaunchRequests` was removed in
+ * P7, so routing readers never read the legacy launch request.
  */
 
-import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import type { AgentHarness } from '../../entities/agent';
@@ -15,7 +13,7 @@ import type { AgentHarness } from '../../entities/agent';
 type DbCtx = QueryCtx | MutationCtx;
 type RolePlacement = Doc<'chatroom_agentRolePlacements'>;
 
-/** Routing fields shared by a placement row and the legacy launch-request fallback. */
+/** Routing fields of one placement row. */
 export interface RolePlacementView {
   chatroomId: Id<'chatroom_rooms'>;
   role: string;
@@ -24,7 +22,7 @@ export interface RolePlacementView {
   agentHarness: AgentHarness;
   model: string;
   workingDir: string;
-  source: 'placement' | 'legacy';
+  source: 'placement';
 }
 
 /** Reads the placement for one (chatroom, role); null when absent. Normalizes the role. */
@@ -74,36 +72,13 @@ export function toRolePlacementView(placement: RolePlacement): RolePlacementView
 }
 
 /**
- * Dual-read routing lookup: placement first, legacy launch request on a miss.
- * Never writes. A placement exists for converted chatrooms; an unconverted
- * chatroom keeps its existing launch-request lookup and converts on its next write.
+ * Routing lookup for one (chatroom, role): the placement, else null.
+ * Never writes and never reads the legacy launch request.
  */
 export async function getRolePlacementOrLegacy(
   ctx: DbCtx,
   args: { chatroomId: Id<'chatroom_rooms'>; role: string }
 ): Promise<RolePlacementView | null> {
   const placement = await getRolePlacement(ctx, args);
-  if (placement) return toRolePlacementView(placement);
-  return await legacyRolePlacementView(ctx, args);
-}
-
-async function legacyRolePlacementView(
-  ctx: DbCtx,
-  args: { chatroomId: Id<'chatroom_rooms'>; role: string }
-): Promise<RolePlacementView | null> {
-  const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
-    chatroomId: args.chatroomId,
-    role: args.role,
-  });
-  if (!launchRequest || launchRequest.agentType !== 'remote') return null;
-  return {
-    chatroomId: launchRequest.chatroomId,
-    role: launchRequest.role,
-    machineId: launchRequest.machineId,
-    ...(launchRequest.workspaceId === undefined ? {} : { workspaceId: launchRequest.workspaceId }),
-    agentHarness: launchRequest.agentHarness,
-    model: launchRequest.model,
-    workingDir: launchRequest.workingDir,
-    source: 'legacy',
-  };
+  return placement ? toRolePlacementView(placement) : null;
 }
