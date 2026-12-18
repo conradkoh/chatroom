@@ -7,7 +7,7 @@ workspace. Setup is host-only: it needs no Docker, image, container or machine
 credential. Archive retires the copied workspace and keeps the chatroom history.
 
 This page records the backend contract, the host behaviour, and the webapp
-surfaces. The "New Ephemeral Chatroom" palette row creates the child. At 1024px
+surfaces. At 1024px
 and wider, the nested sidebar row shows each child phase and its actions. Below
 1024px the listing sidebar is hidden, so a **main** chatroom's name menu offers
 **View Ephemeral Chatrooms**. A child cannot be a parent, so a child's menu
@@ -15,6 +15,15 @@ omits that entry. The entry opens a bottom sheet with the same rows, phases and
 actions. The sheet shows loading, empty and error states, and its header and
 `Close` button stay in every state. Its `Try again` button retries the read
 without a reload. A viewport that grows past 1024px closes the sheet.
+
+The "New Ephemeral Chatroom" palette row opens a dialog. The dialog has a
+message input with focus on open, the composer's `File` and `Sketch`
+attachments, paste, and drop. Submit with empty text and no attachments
+creates the child with no first message, as before. Submit with text passes
+`firstMessage` to the create call. Attachments upload to the parent workspace
+before the create call, so the copied workspace contains them. On success the
+dialog closes and the user stays in the parent chatroom. Cancel and Escape
+discard the text and the upload rows.
 
 ## The chatroom row
 
@@ -401,6 +410,26 @@ the marker.
 
 A parent with no started role yields the message and no agent. The run remains
 visible in the child timeline.
+
+## First message
+
+`chatrooms.createEphemeralChatroom` accepts an optional `firstMessage`. The
+create transaction rejects an empty trimmed value and stores
+`firstMessageContent` with the pending marker `firstMessageRequestedAt`. The
+first-message marker is separate from `runBacklogItemId` and `runRequestedAt`,
+so a later Run in Chatroom on the same child still arms and delivers its run.
+
+On the ready transition, `internal.ephemeralRuns.dispatch` settles the pending
+first message before the pending run. It writes one user message with the
+stored text, starts the inherited agents, and schedules the message wake. The
+same transaction clears the marker and content and stores
+`firstMessageDispatchedAt` and `firstMessageMessageId`. A repeat dispatch, a
+repeat ready report, a setup retry and a sweep rescue send nothing more.
+
+The sweep selects pending first messages through `by_firstMessageRequestedAt`.
+A first message on a non-active or deleting child settles with
+`chatroom-not-active`. One abandoned past the seven-day window settles with
+`expired`. Every settle clears the marker and content.
 
 ## Delete
 

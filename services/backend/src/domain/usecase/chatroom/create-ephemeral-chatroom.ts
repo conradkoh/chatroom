@@ -22,6 +22,7 @@ import {
   deriveEphemeralPhase,
   isMainChatroom,
 } from '../../entities/chatroom';
+import { parseFirstMessage } from '../../entities/ephemeral-first-message';
 import {
   EPHEMERAL_START_MAX_IDEMPOTENCY_KEY_LENGTH,
   isValidIdempotencyKey,
@@ -44,6 +45,8 @@ export interface CreateEphemeralChatroomInput {
   idempotencyKey: string;
   /** When present, the child runs this item once its setup is ready. */
   runBacklogItemId?: Id<'chatroom_backlog'> | undefined;
+  /** When present, the child's first user message, delivered once its setup is ready. */
+  firstMessage?: string | undefined;
   now: number;
 }
 
@@ -168,6 +171,11 @@ export async function createEphemeralChatroom(
     await validateAttachedBacklogItems(ctx, parent._id, [input.runBacklogItemId]);
   }
 
+  const firstMessage = parseFirstMessage(input.firstMessage);
+  if (firstMessage.status === 'blank') {
+    throw validationError('firstMessage must not be empty', ['firstMessage']);
+  }
+
   const eligibility = await getEphemeralEligibility(ctx, {
     userId: input.userId,
     parentChatroomId: parent._id,
@@ -215,6 +223,9 @@ export async function createEphemeralChatroom(
     ...(input.runBacklogItemId === undefined
       ? {}
       : { runBacklogItemId: input.runBacklogItemId, runRequestedAt: input.now }),
+    ...(firstMessage.status === 'ok'
+      ? { firstMessageContent: firstMessage.content, firstMessageRequestedAt: input.now }
+      : {}),
     createdAt: input.now,
     updatedAt: input.now,
   });

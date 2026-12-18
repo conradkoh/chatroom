@@ -36,10 +36,13 @@ function FixedModalHeader({
   className,
   children,
   onClose,
+  closeDisabled,
   ...props
 }: React.ComponentProps<'div'> & {
   /** Called when the close button is clicked. If omitted, no close button is shown. */
   onClose?: () => void;
+  /** Disables the close button without removing it, so the header keeps its geometry. */
+  closeDisabled?: boolean;
 }) {
   return (
     <div
@@ -55,8 +58,9 @@ function FixedModalHeader({
         <button
           type="button"
           onClick={onClose}
+          disabled={closeDisabled}
           aria-label="Close"
-          className="w-8 h-8 flex items-center justify-center text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors flex-shrink-0"
+          className="w-8 h-8 flex items-center justify-center text-chatroom-text-muted hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover transition-colors flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <X size={18} aria-hidden />
         </button>

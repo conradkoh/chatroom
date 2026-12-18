@@ -748,14 +748,14 @@ describe('useCommandPaletteCommands', () => {
 
     it('places an enabled row directly after New Chatroom', () => {
       mockEligibilityState.value = eligible;
-      const onCreateEphemeralChatroom = vi.fn();
+      const onOpenNewEphemeralChatroomDialog = vi.fn();
 
       const { result } = renderHook(() =>
         useCommandPaletteCommands({
           ...baseProps,
           onCreateNewChatroom: vi.fn(),
           currentChatroomId: 'chatroom-1',
-          onCreateEphemeralChatroom,
+          onOpenNewEphemeralChatroomDialog,
         })
       );
 
@@ -777,7 +777,7 @@ describe('useCommandPaletteCommands', () => {
       expect(row?.detail).toBeUndefined();
 
       row?.action();
-      expect(onCreateEphemeralChatroom).toHaveBeenCalledTimes(1);
+      expect(onOpenNewEphemeralChatroomDialog).toHaveBeenCalledTimes(1);
     });
 
     it('is absent when no chatroom is open', () => {
@@ -788,7 +788,7 @@ describe('useCommandPaletteCommands', () => {
           ...baseProps,
           onCreateNewChatroom: vi.fn(),
           currentChatroomId: null,
-          onCreateEphemeralChatroom: vi.fn(),
+          onOpenNewEphemeralChatroomDialog: vi.fn(),
         })
       );
 
@@ -803,7 +803,7 @@ describe('useCommandPaletteCommands', () => {
           ...baseProps,
           onCreateNewChatroom: vi.fn(),
           currentChatroomId: 'chatroom-1',
-          onCreateEphemeralChatroom: vi.fn(),
+          onOpenNewEphemeralChatroomDialog: vi.fn(),
         })
       );
 
@@ -820,7 +820,7 @@ describe('useCommandPaletteCommands', () => {
           ...baseProps,
           onCreateNewChatroom: vi.fn(),
           currentChatroomId: 'chatroom-1',
-          onCreateEphemeralChatroom: vi.fn(),
+          onOpenNewEphemeralChatroomDialog: vi.fn(),
         })
       );
 
@@ -845,7 +845,7 @@ describe('useCommandPaletteCommands', () => {
           ...baseProps,
           onCreateNewChatroom: vi.fn(),
           currentChatroomId: 'chatroom-1',
-          onCreateEphemeralChatroom: vi.fn(),
+          onOpenNewEphemeralChatroomDialog: vi.fn(),
         })
       );
 

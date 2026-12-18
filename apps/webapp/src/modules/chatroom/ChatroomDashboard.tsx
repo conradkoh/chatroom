@@ -48,7 +48,7 @@ import {
 } from './components/CommandPalette';
 import { EphemeralChatroomsSheet } from './components/ephemeral/EphemeralChatroomsSheet';
 import { showEphemeralListingEntry } from './components/ephemeral/ephemeralListingEntry';
-import { useCreateEphemeralChatroom } from './components/ephemeral/useCreateEphemeralChatroom';
+import { NewEphemeralChatroomDialog } from './components/ephemeral/NewEphemeralChatroomDialog';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
 import type { FileEntry } from './components/FileSelector/useFileSelector';
@@ -65,10 +65,12 @@ import { WorkQueue } from './components/WorkQueue';
 import { ChatroomWorkspaceProvider } from './context/ChatroomWorkspaceContext';
 import { useCommandDialogActions } from './context/CommandDialogContext';
 import {
+  getCommandPaletteOpen,
   getCommandPaletteRunsActive,
   subscribeCommandDialogAnyClose,
   subscribeCommandPaletteRunsActive,
 } from './context/commandPaletteController';
+import { getActiveContextManagedDialog } from './context/contextManagedDialogsController';
 import { PendingFileHighlightProvider } from './context/PendingFileHighlightContext';
 import { WorkspaceFileLinkProvider } from './context/WorkspaceFileLinkContext';
 import { RightSplitPanel } from './explorer-split-panels/RightSplitPanel';
@@ -873,7 +875,11 @@ function ChatroomDashboardContent({
   useEffect(() => {
     return subscribeCommandDialogAnyClose(() => {
       if (isMessagesComposerVisible({ activeView, explorerSplitViewEnabled })) {
-        setTimeout(() => focusSendFormRef.current?.(), 0);
+        setTimeout(() => {
+          // A command dialog that is opening must keep its own focus.
+          if (getActiveContextManagedDialog() !== null || getCommandPaletteOpen()) return;
+          focusSendFormRef.current?.();
+        }, 0);
       }
     });
   }, [activeView, explorerSplitViewEnabled]);
@@ -1144,7 +1150,6 @@ function ChatroomDashboardContent({
 
   // Mark chatroom as read mutation (for unread indicators)
   const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
-  const createEphemeralChatroom = useSessionMutation(api.chatrooms.createEphemeralChatroom);
 
   // Mark chatroom as read when it loads (and periodically while viewing)
   useEffect(() => {
@@ -1602,16 +1607,9 @@ function ChatroomDashboardContent({
     router.push('/app?create=true');
   }, [router]);
 
-  // One palette click creates one ephemeral child; a failure reports in place.
-  const reportEphemeralCreateFailure = useCallback(
-    (message: string) => reportDashboardFeedback({ tone: 'error', message }),
-    [reportDashboardFeedback]
-  );
-  const handleCreateEphemeralChatroom = useCreateEphemeralChatroom({
-    parentChatroomId: chatroomId as Id<'chatroom_rooms'>,
-    create: createEphemeralChatroom,
-    reportFailure: reportEphemeralCreateFailure,
-  });
+  const handleOpenNewEphemeralChatroomDialog = useCallback(() => {
+    openDialog('new-ephemeral-chatroom');
+  }, [openDialog]);
 
   const handleGoToMachines = useCallback(() => {
     router.push('/app/machines');
@@ -1676,7 +1674,7 @@ function ChatroomDashboardContent({
     onOpenChatroomSwitcher: handleOpenChatroomSwitcher,
     onCreateNewChatroom: handleCreateNewChatroom,
     currentChatroomId: chatroomId,
-    onCreateEphemeralChatroom: handleCreateEphemeralChatroom,
+    onOpenNewEphemeralChatroomDialog: handleOpenNewEphemeralChatroomDialog,
     onGoToMachines: handleGoToMachines,
     onOpenFileSelector: handleOpenFileSelector,
     onOpenInVSCode: handleOpenInVSCode,
@@ -2274,6 +2272,12 @@ function ChatroomDashboardContent({
                     parentName={displayName}
                   />
                 )}
+
+                {/* New Ephemeral Chatroom dialog, opened from the palette row. */}
+                <NewEphemeralChatroomDialog
+                  parentChatroomId={chatroomId as Id<'chatroom_rooms'>}
+                  onAfterClose={handleRequestComposerFocus}
+                />
 
                 {/* Command Palette (Cmd+Shift+P) */}
                 <CommandPalette

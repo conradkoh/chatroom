@@ -774,6 +774,113 @@ describe('createEphemeralChatroom', () => {
     expect(after).toHaveLength(before.length);
   });
 
+  test('writes the first message with its pending marker when asked', async () => {
+    const session = await owner('create-first-message');
+    const { parentId } = await seedEligibleParent(session, 'create-first-message');
+
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'key-first-message',
+      firstMessage: '  Review the diff  ',
+    });
+
+    const setup = await setupFor(child.chatroomId);
+    expect(setup).toMatchObject({
+      firstMessageContent: 'Review the diff',
+      firstMessageRequestedAt: T0,
+    });
+    expect(setup?.firstMessageDispatchedAt).toBeUndefined();
+    expect(setup?.runRequestedAt).toBeUndefined();
+  });
+
+  test('a create with no first message leaves both first-message fields undefined', async () => {
+    const session = await owner('create-no-first-message');
+    const { parentId } = await seedEligibleParent(session, 'create-no-first-message');
+
+    const child = await createChild(session, parentId, 'key-no-first-message');
+
+    const setup = await setupFor(child.chatroomId);
+    expect(setup?.firstMessageContent).toBeUndefined();
+    expect(setup?.firstMessageRequestedAt).toBeUndefined();
+  });
+
+  test('rejects an empty or whitespace first message and writes no child', async () => {
+    const session = await owner('create-first-message-empty');
+    const { parentId } = await seedEligibleParent(session, 'create-first-message-empty');
+    const before = await t.run(async (ctx) => ({
+      rooms: (await ctx.db.query('chatroom_rooms').collect()).length,
+      setups: (await ctx.db.query('chatroom_ephemeralSetups').collect()).length,
+      requests: (await ctx.db.query('chatroom_ephemeralStartRequests').collect()).length,
+    }));
+
+    for (const [index, firstMessage] of ['', '   '].entries()) {
+      await expect(
+        t.mutation(api.chatrooms.createEphemeralChatroom, {
+          sessionId: session.sessionId,
+          parentChatroomId: parentId,
+          idempotencyKey: `key-first-message-empty-${index}`,
+          firstMessage,
+        })
+      ).rejects.toMatchObject({
+        data: { code: 'VALIDATION_ERROR', fields: ['firstMessage'] },
+      });
+    }
+
+    const after = await t.run(async (ctx) => ({
+      rooms: (await ctx.db.query('chatroom_rooms').collect()).length,
+      setups: (await ctx.db.query('chatroom_ephemeralSetups').collect()).length,
+      requests: (await ctx.db.query('chatroom_ephemeralStartRequests').collect()).length,
+    }));
+    expect(after).toEqual(before);
+  });
+
+  test('a repeated create with one key keeps the first stored message', async () => {
+    const session = await owner('create-first-message-repeat');
+    const { parentId } = await seedEligibleParent(session, 'create-first-message-repeat');
+
+    const first = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'key-first-message-repeat',
+      firstMessage: 'first text',
+    });
+    at(1_000);
+    const repeated = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'key-first-message-repeat',
+      firstMessage: 'second text',
+    });
+
+    expect(repeated).toEqual(first);
+    expect(await setupFor(first.chatroomId)).toMatchObject({
+      firstMessageContent: 'first text',
+      firstMessageRequestedAt: T0,
+    });
+  });
+
+  test('a create can carry a first message and a run item together', async () => {
+    const session = await owner('create-first-message-with-run');
+    const { parentId } = await seedEligibleParent(session, 'create-first-message-with-run');
+    const itemId = await seedBacklogItem(session, parentId);
+
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'key-first-message-with-run',
+      runBacklogItemId: itemId,
+      firstMessage: 'Review the diff',
+    });
+
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      firstMessageContent: 'Review the diff',
+      firstMessageRequestedAt: T0,
+      runBacklogItemId: itemId,
+      runRequestedAt: T0,
+    });
+  });
+
   test('a retry keeps every run field, including a pending marker', async () => {
     const session = await owner('create-run-retry');
     const { parentId } = await seedEligibleParent(session, 'create-run-retry');
