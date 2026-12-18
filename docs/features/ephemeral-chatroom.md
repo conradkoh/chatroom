@@ -77,9 +77,10 @@ continue.
 Below 1024px the `/app` listing nests each parent's active children under its
 card, and under its row in the table view. The group uses a compact listing
 density that matches the card and table typography and shares the parent
-surface. It keeps the same phases, actions, recovery and menus. At 1024px and
-wider the listing shows no group; the desktop sidebar carries the same rows and
-recovery block.
+surface. It indents under the parent with the same left border guide as the
+sidebar group. It keeps the same phases, actions, recovery and menus. At 1024px
+and wider the listing shows no group; the desktop sidebar carries the same rows
+and recovery block.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
 Only a `ready` child has a row. An archived child never has a row and never
