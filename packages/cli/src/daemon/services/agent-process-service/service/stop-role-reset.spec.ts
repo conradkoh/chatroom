@@ -9,6 +9,7 @@ import {
   WorkspaceTaskInboxEventStatus,
   WorkspaceTaskInboxEventType,
 } from '@workspace/backend/src/domain/entities/chatroom-workspace-task-inbox.js';
+import { getFunctionName } from 'convex/server';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -121,11 +122,19 @@ function inboxRow(args: {
   };
 }
 
-function createHarness() {
+function createHarness(
+  options: {
+    getSlot?: () => { state: string; pid?: number } | undefined;
+    assignedTaskForAction?: (args: Record<string, unknown>) => unknown;
+    acquireNativeDeliverySlot?: (input: never) => Promise<unknown>;
+  } = {}
+) {
   const snapshots = createInMemoryTaskDeliverySnapshotStore();
   const agentTaskState = createAgentTaskStateService();
   const handoffRepository = createInMemoryTaskHandoffRepository();
   const feedStatuses: unknown[] = [];
+  const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
+  const assignedTaskForActionName = getFunctionName(api.machines.getAssignedTaskForAction);
 
   const backend = {
     mutation: vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
@@ -140,7 +149,14 @@ function createHarness() {
         updatedAt: 3000,
       };
     }),
-    query: vi.fn(async () => feedStatuses),
+    query: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+      const name = getFunctionName(fn as never);
+      if (name === listActiveName) return feedStatuses;
+      if (name === assignedTaskForActionName) {
+        return options.assignedTaskForAction?.(args) ?? null;
+      }
+      return [];
+    }),
   };
 
   const taskService = createTaskService({
@@ -182,7 +198,7 @@ function createHarness() {
   const manager = new AgentWorkManager({
     configurationService: { get: () => CONFIG, state: () => 'ready' } as never,
     agentMgr: {
-      getSlot: () => undefined,
+      getSlot: options.getSlot ?? (() => undefined),
       isStopRequested: () => false,
       resumeTurnForSlot: () => Effect.promise(async () => undefined),
       subscribeAgentStarted: () => () => undefined,
@@ -211,7 +227,8 @@ function createHarness() {
         { signal: new AbortController().signal }
       )
     ) as never,
-    acquireNativeDeliverySlot: vi.fn(async () => null) as never,
+    acquireNativeDeliverySlot: (options.acquireNativeDeliverySlot ??
+      vi.fn(async () => null)) as never,
     sessionDeps: {
       sessionId: 'session-1',
       machineId: MACHINE,
@@ -274,6 +291,62 @@ function readModelStatuses(harness: Harness, role: string): string[] {
     .listForRole(CHATROOM, role)
     .map((entry) => `${entry.taskId}:${entry.status}`)
     .sort();
+}
+
+/** Seeds the automatic-retry ladder: turn failures, uncovered steps, pending release and warning. */
+async function seedRedeliveryLadder(
+  taskService: Harness['taskService'],
+  role: string,
+  suffix: string
+): Promise<void> {
+  await taskService.decideUncoveredTurnEnd({
+    chatroomId: CHATROOM,
+    role,
+    taskId: `task-${suffix}-park`,
+    sessionKey: '1:a',
+  });
+  taskService.confirmNudgeSent({
+    chatroomId: CHATROOM,
+    role,
+    taskId: `task-${suffix}-park`,
+    sessionKey: '1:a',
+  });
+  await taskService.decideUncoveredTurnEnd({
+    chatroomId: CHATROOM,
+    role,
+    taskId: `task-${suffix}-park`,
+    sessionKey: '1:a',
+  });
+  await taskService.decideUncoveredTurnEnd({
+    chatroomId: CHATROOM,
+    role,
+    taskId: `task-${suffix}-park`,
+    sessionKey: '2:b',
+  });
+  taskService.confirmNudgeSent({
+    chatroomId: CHATROOM,
+    role,
+    taskId: `task-${suffix}-park`,
+    sessionKey: '2:b',
+  });
+  await taskService.decideUncoveredTurnEnd({
+    chatroomId: CHATROOM,
+    role,
+    taskId: `task-${suffix}-park`,
+    sessionKey: '2:b',
+  });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await taskService.recordTurnFailure({
+      chatroomId: CHATROOM,
+      role,
+      taskId: `task-${suffix}-fail`,
+    });
+  }
+  taskService.markTurnFailureReleasePending({
+    chatroomId: CHATROOM,
+    role,
+    taskId: `task-${suffix}-release`,
+  });
 }
 
 afterEach(() => {
@@ -359,55 +432,7 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
 
     for (const role of [ROLE_A, ROLE_B]) {
       const suffix = role === ROLE_A ? 'a' : 'b';
-      // Turn-failure counts, retry warning, uncovered ladder, park, pending release.
-      await taskService.decideUncoveredTurnEnd({
-        chatroomId: CHATROOM,
-        role,
-        taskId: `task-${suffix}-park`,
-        sessionKey: '1:a',
-      });
-      taskService.confirmNudgeSent({
-        chatroomId: CHATROOM,
-        role,
-        taskId: `task-${suffix}-park`,
-        sessionKey: '1:a',
-      });
-      await taskService.decideUncoveredTurnEnd({
-        chatroomId: CHATROOM,
-        role,
-        taskId: `task-${suffix}-park`,
-        sessionKey: '1:a',
-      });
-      await taskService.decideUncoveredTurnEnd({
-        chatroomId: CHATROOM,
-        role,
-        taskId: `task-${suffix}-park`,
-        sessionKey: '2:b',
-      });
-      taskService.confirmNudgeSent({
-        chatroomId: CHATROOM,
-        role,
-        taskId: `task-${suffix}-park`,
-        sessionKey: '2:b',
-      });
-      await taskService.decideUncoveredTurnEnd({
-        chatroomId: CHATROOM,
-        role,
-        taskId: `task-${suffix}-park`,
-        sessionKey: '2:b',
-      });
-      for (let attempt = 0; attempt < 4; attempt++) {
-        await taskService.recordTurnFailure({
-          chatroomId: CHATROOM,
-          role,
-          taskId: `task-${suffix}-fail`,
-        });
-      }
-      taskService.markTurnFailureReleasePending({
-        chatroomId: CHATROOM,
-        role,
-        taskId: `task-${suffix}-release`,
-      });
+      await seedRedeliveryLadder(taskService, role, suffix);
       // Work evidence and task-read intent from turn progress.
       await taskService.handleAgentTurnProgress({
         chatroomId: CHATROOM,
@@ -620,6 +645,239 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
     blocked.resolve();
     pendingSenders.get(ROLE_B)?.();
     await settleTicks();
+    manager.dispose();
+    taskService.stopTaskInbox();
+    consoleLog.mockRestore();
+    consoleWarn.mockRestore();
+  });
+});
+
+describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
+  test('clears transient state and preserves the redelivery ladder and pending releases', async () => {
+    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const harness = createHarness();
+    const { taskService, manager, snapshots, agentTaskState, processState, feedStatuses } = harness;
+
+    feedStatuses.push(
+      task('task-a-inflight', ROLE_A, 'in_progress'),
+      task('task-b-inflight', ROLE_B, 'in_progress')
+    );
+    const inboxState = taskService.taskInboxState as unknown as TaskInboxState;
+    inboxState.upsert([
+      task('task-a-inflight', ROLE_A, 'in_progress'),
+      task('task-b-inflight', ROLE_B, 'in_progress'),
+    ]);
+
+    for (const role of [ROLE_A, ROLE_B]) {
+      const suffix = role === ROLE_A ? 'a' : 'b';
+      await seedRedeliveryLadder(taskService, role, suffix);
+      await taskService.handleAgentTurnProgress({
+        chatroomId: CHATROOM,
+        role,
+        taskId: `task-${suffix}-inflight`,
+        isFirstForTurn: true,
+      });
+      snapshots.put({
+        chatroomId: CHATROOM,
+        role,
+        taskId: `task-${suffix}-inflight`,
+        snapshot: {
+          task: { ...task(`task-${suffix}-inflight`, role, 'in_progress'), taskContent: 'x' },
+          prompt: { fullCliOutput: 'prompt' },
+          stagedAt: 1,
+        } as never,
+      });
+      processState.slots.set(`${CHATROOM}:${role}:/work`, { chatroomId: CHATROOM, role });
+      processState.queuedCommands.push({ chatroomId: CHATROOM, role, type: 'agent.requestStart' });
+      processState.pendingOperations.add(`${CHATROOM}:${role.toLowerCase()}:op-1`);
+    }
+
+    await manager.prepareRoleRecovery({ chatroomId: CHATROOM, role: ROLE_A });
+    await manager.prepareRoleRecovery({ chatroomId: CHATROOM, role: ROLE_B });
+    const internals = manager as unknown as {
+      reconcileStates: Map<string, unknown>;
+      respawnStartRetries: Map<string, unknown>;
+      turnFailureReleaseTimers: Map<string, unknown>;
+      recoveryGates: Map<string, { retryTimer?: ReturnType<typeof setTimeout> }>;
+    };
+    for (const role of [ROLE_A, ROLE_B]) {
+      const suffix = role === ROLE_A ? 'a' : 'b';
+      const key = `${CHATROOM}:${role}`;
+      internals.reconcileStates.set(key, {
+        pendingSource: undefined,
+        pendingAgentConfigOverride: undefined,
+        promise: Promise.resolve([]),
+      });
+      internals.respawnStartRetries.set(key, {
+        restartId: 1,
+        request: { chatroomId: CHATROOM, role, workingDir: '/work', startInput: {} },
+        attempts: 1,
+        timer: setTimeout(() => undefined, 60_000),
+      });
+      internals.turnFailureReleaseTimers.set(
+        `${CHATROOM}:${role.toLowerCase()}:task-${suffix}-release`,
+        {
+          key: { chatroomId: CHATROOM, role, taskId: `task-${suffix}-release` },
+          timer: setTimeout(() => undefined, 60_000),
+        }
+      );
+      const gate = internals.recoveryGates.get(key);
+      if (!gate) throw new Error(`recovery gate missing for ${role}`);
+      gate.retryTimer = setTimeout(() => undefined, 60_000);
+      agentTaskState.start({ chatroomId: CHATROOM, role, taskId: `task-${suffix}-inflight` });
+      expect(getRoleDeliveryState().tryAcquireDelivery(CHATROOM, role)).toBe(true);
+    }
+
+    const seededA = taskService.debugState(CHATROOM).roleScopedCounts[ROLE_A];
+    expect(seededA).toMatchObject({
+      turnFailureCounts: 1,
+      uncoveredLadder: 1,
+      redeliveryExhaustedKeys: 1,
+      retryWarnings: 1,
+      warningProbed: 1,
+      pendingTurnFailureReleases: 1,
+      workEvidence: 1,
+      stagedSnapshots: 1,
+    });
+    const seededB = snapshotRole(harness, ROLE_B);
+    expect(manager.debugState(CHATROOM).roleScopedCounts[ROLE_A]).toEqual({
+      reconcileStates: 1,
+      recoveryGates: 1,
+      respawnStartRetries: 1,
+      turnFailureReleaseTimers: 1,
+      deliveryQueueTails: 0,
+      deliveryQueueEpochs: 0,
+      deliveryInFlight: true,
+      hasAgentTaskState: true,
+    });
+
+    await expect(
+      manager.stopRole({
+        chatroomId: CHATROOM,
+        role: ROLE_A,
+        reason: 'daemon.respawn',
+        mode: 'automatic',
+      })
+    ).resolves.toEqual({ released: 1 });
+    await settleTicks();
+
+    expect(taskService.debugState(CHATROOM).roleScopedCounts[ROLE_A]).toMatchObject({
+      turnFailureCounts: 1,
+      uncoveredLadder: 1,
+      redeliveryExhaustedKeys: 1,
+      retryWarnings: 1,
+      warningProbed: 1,
+      pendingTurnFailureReleases: 1,
+      workEvidence: 0,
+      taskReadIntentTokens: 0,
+      pendingEvents: 0,
+      scheduledEventIds: 0,
+      deliveredEventIds: 0,
+      taskChains: 0,
+      stagedSnapshots: 0,
+      // Automatic recovery re-arms pending tracking for the task it released.
+      backendTaskStatuses: 1,
+      pendingTaskReconciliationTimers: 1,
+    });
+    expect(manager.debugState(CHATROOM).roleScopedCounts[ROLE_A]).toEqual({
+      reconcileStates: 0,
+      recoveryGates: 0,
+      respawnStartRetries: 0,
+      // The redelivery ladder keeps its pending release timers on automatic mode.
+      turnFailureReleaseTimers: 1,
+      deliveryQueueTails: 0,
+      deliveryQueueEpochs: 0,
+      deliveryInFlight: false,
+      hasAgentTaskState: false,
+    });
+    expect(processScopeSnapshot(harness, ROLE_A)).toEqual(CLEAN_PROCESS_SCOPE);
+    expect(readModelStatuses(harness, ROLE_A)).toEqual(['task-a-inflight:pending']);
+    expect(harness.stoppedRoles).toEqual([ROLE_A]);
+    // Role B is unchanged by role A's automatic stop.
+    expect(snapshotRole(harness, ROLE_B)).toEqual(seededB);
+    expect(readModelStatuses(harness, ROLE_B)).toEqual(['task-b-inflight:in_progress']);
+
+    manager.dispose();
+    taskService.stopTaskInbox();
+    consoleLog.mockRestore();
+    consoleWarn.mockRestore();
+  });
+});
+
+describe('AgentWorkManager.stopRole stop then start', () => {
+  test('delivers the pending task after an explicit stop', async () => {
+    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const slotRef: { current: { state: string; pid?: number } | undefined } = {
+      current: undefined,
+    };
+    const harness = createHarness({
+      getSlot: () => slotRef.current,
+      acquireNativeDeliverySlot: vi.fn(async () => ({
+        state: 'running',
+        pid: 1001,
+        harnessSessionId: 'sess-1',
+      })),
+      assignedTaskForAction: (args) => ({
+        taskId: args.taskId,
+        chatroomId: CHATROOM,
+        status: 'pending',
+        assignedTo: ROLE_A,
+        updatedAt: 3000,
+        createdAt: 1000,
+        agentConfig: { role: ROLE_A, machineId: MACHINE },
+        taskContent: 'Task for role',
+      }),
+    });
+    const { taskService, manager, feedStatuses } = harness;
+    feedStatuses.push(task('task-a-inflight', ROLE_A, 'in_progress'));
+    const inboxState = taskService.taskInboxState as unknown as TaskInboxState;
+    inboxState.upsert([task('task-a-inflight', ROLE_A, 'in_progress')]);
+
+    await expect(
+      manager.stopRole({
+        chatroomId: CHATROOM,
+        role: ROLE_A,
+        reason: 'user.stop',
+        mode: 'explicit',
+      })
+    ).resolves.toEqual({ released: 1 });
+    await settleTicks();
+    expect(readModelStatuses(harness, ROLE_A)).toEqual(['task-a-inflight:pending']);
+
+    const delivered: string[] = [];
+    const internals = manager as unknown as {
+      nativeTaskDeliveryQueue: {
+        sender: (entry: {
+          task: { taskId: string; chatroomId: string; agentConfig: { role: string } };
+          harnessSessionId?: string;
+          onTaskDelivered?: (args: {
+            chatroomId: string;
+            role: string;
+            taskId: string;
+            harnessSessionId: string;
+          }) => void;
+        }) => Promise<void>;
+      };
+    };
+    internals.nativeTaskDeliveryQueue.sender = async (entry) => {
+      delivered.push(entry.task.taskId);
+      entry.onTaskDelivered?.({
+        chatroomId: entry.task.chatroomId,
+        role: entry.task.agentConfig.role,
+        taskId: entry.task.taskId,
+        harnessSessionId: entry.harnessSessionId ?? 'sess-1',
+      });
+    };
+
+    slotRef.current = { state: 'running', pid: 1001 };
+    await manager.handleAgentStarted({ chatroomId: CHATROOM, role: ROLE_A });
+    await vi.waitFor(() => expect(delivered).toEqual(['task-a-inflight']));
+    expect(harness.agentTaskState.get({ chatroomId: CHATROOM, role: ROLE_A })?.taskId).toBe(
+      'task-a-inflight'
+    );
+
     manager.dispose();
     taskService.stopTaskInbox();
     consoleLog.mockRestore();
