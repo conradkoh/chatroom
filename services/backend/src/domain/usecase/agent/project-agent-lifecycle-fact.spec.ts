@@ -879,7 +879,7 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips an assigned task whose role placement is on a different machine', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder', 'other-machine');
+    await recordPlacementFor(s, 'builder', 'other-machine');
     const taskId = await seedTask(s);
 
     const result = await project(s, taskReadFact(s, taskId));
@@ -924,9 +924,10 @@ describe('projectAgentLifecycleFact task_read branch', () => {
     expect(launchRequests).toEqual([]);
   });
 
-  test('applies an assigned task when the role placement belongs to the reporting machine', async () => {
+  test('applies an assigned task when the placement overrides a launch request on another machine', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
+    await recordLaunchRequestFor(s, 'builder', 'other-machine');
+    await recordPlacementFor(s, 'builder');
     const taskId = await seedTask(s);
 
     const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
