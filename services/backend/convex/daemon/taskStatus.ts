@@ -26,6 +26,24 @@ export const listActive = query({
   },
 });
 
+/**
+ * Reports whether the task row still exists. The daemon checks a departed feed
+ * task: a missing row means the task was deleted; an existing row means the
+ * task completed or moved.
+ */
+export const getTaskPresence = query({
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    taskId: v.id('chatroom_tasks'),
+  },
+  handler: async (ctx, args) => {
+    await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    const task = await ctx.db.get('chatroom_tasks', args.taskId);
+    return { exists: task !== null };
+  },
+});
+
 export const clearDeliveryFailure = mutation({
   args: {
     ...SessionIdArg,
