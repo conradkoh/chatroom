@@ -3054,11 +3054,8 @@ describe('TaskService.rehydrateRoleTasks', () => {
       chatroomId: 'room-1',
       role: 'Builder',
     });
-    expect(statuses.map((task) => task.taskId)).toEqual([
-      'task-pending',
-      'task-ack',
-      'task-other-role',
-    ]);
+    // The return value is the role's snapshot, not the unscoped feed.
+    expect(statuses.map((task) => task.taskId)).toEqual(['task-pending', 'task-ack']);
     expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
       { taskId: 'task-pending', status: 'pending', updatedAt: 3_000 },
       { taskId: 'task-ack', status: 'acknowledged', updatedAt: 3_100 },

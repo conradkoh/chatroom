@@ -211,8 +211,9 @@ export interface TaskService extends TaskDeliveryOperations {
   }): void;
   /**
    * Refreshes one (chatroom, role) from the authoritative backend feed and
-   * replaces the role's entries in the local read model. The rehydration
-   * source lives here so callers never depend on the backend feed directly.
+   * replaces the role's entries in the local read model. Returns the role's
+   * tasks after the replace. The rehydration source lives here so callers
+   * never depend on the backend feed directly.
    */
   rehydrateRoleTasks(args: { chatroomId: string; role: string }): Promise<readonly AssignedTask[]>;
   /**
@@ -1247,7 +1248,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       snapshots.evictRole({ chatroomId, role });
     },
     rehydrateRoleTasks: async ({ chatroomId, role }) => {
-      const roleLower = role.toLowerCase();
       const statuses = await gateway.listActiveTaskStatuses({
         sessionId: deps.sessionId,
         machineId: deps.machineId,
@@ -1257,16 +1257,15 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       // The backend feed replaces this role's local entries; roles and
       // chatrooms outside this key are left untouched.
       taskInboxState.replaceRole(chatroomId, role, statuses);
-      for (const task of statuses) {
-        if (task.chatroomId !== chatroomId) continue;
-        if (task.agentConfig.role.toLowerCase() !== roleLower) continue;
+      const roleTasks = taskInboxState.listForRole(chatroomId, role);
+      for (const task of roleTasks) {
         if (task.status === 'pending' || task.status === 'acknowledged') {
           pendingTaskReconciliationWatcher.watch(task);
         } else {
           pendingTaskReconciliationWatcher.clear(chatroomId, task.agentConfig.role, task.taskId);
         }
       }
-      return statuses;
+      return roleTasks;
     },
     recoverInFlightTasks: async ({ chatroomId, role, mode }) => {
       if ((chatroomId === undefined) !== (role === undefined)) {
