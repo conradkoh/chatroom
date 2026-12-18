@@ -180,9 +180,9 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'TaskService',
     file: TASK_SERVICE,
-    holder: 'feedRoleSignatures',
+    holder: 'feedGroups',
     reset: 'clearRoleDeliveryState',
-    reason: 'clearRole deletes the role feed snapshot marker',
+    reason: 'clearRole deletes the role feed group snapshot marker',
   },
   {
     service: 'TaskService',

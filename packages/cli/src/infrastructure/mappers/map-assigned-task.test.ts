@@ -13,6 +13,7 @@ import {
   mapAssignedTask,
   mapAssignedTaskList,
   mapAssignedTaskView,
+  parseActiveTaskFeed,
 } from './map-assigned-task-view.js';
 import { TaskAssigneeType } from '../../daemon/domain/entities/assigned-task.js';
 
@@ -88,5 +89,47 @@ describe('map-assigned-task', () => {
     expect(mapped).toHaveLength(2);
     expect(mapped[0]?.taskId).toBe('task_1');
     expect(mapped[1]?.taskId).toBe('task_1');
+  });
+});
+
+describe('parseActiveTaskFeed', () => {
+  const wireRow = {
+    taskId: 'task_1',
+    chatroomId: 'room_1',
+    status: 'acknowledged',
+    assignedTo: 'builder',
+    updatedAt: 1_700_000_000_000,
+    createdAt: 1_699_999_000_000,
+    agentConfig: { role: 'builder', machineId: 'machine_1' },
+    requestsNativeColdSession: true,
+  };
+
+  test('maps a listActive payload to daemon tasks with literal values', () => {
+    expect(parseActiveTaskFeed([wireRow])).toEqual([
+      {
+        taskId: 'task_1',
+        chatroomId: 'room_1',
+        status: 'acknowledged',
+        assignedTo: 'builder',
+        updatedAt: 1_700_000_000_000,
+        createdAt: 1_699_999_000_000,
+        agentConfig: { role: 'builder', machineId: 'machine_1' },
+        assignee: undefined,
+        participant: undefined,
+        requestsNativeColdSession: true,
+      },
+    ]);
+  });
+
+  test('rejects a row with an unknown status and names the query and path', () => {
+    expect(() => parseActiveTaskFeed([{ ...wireRow, status: 'completed' }])).toThrowError(
+      /^Invalid daemon\.taskStatus\.listActive payload:.*\[0\]\.status/s
+    );
+  });
+
+  test('rejects a payload that is not an array', () => {
+    expect(() => parseActiveTaskFeed({ rows: [wireRow] })).toThrowError(
+      /^Invalid daemon\.taskStatus\.listActive payload:/
+    );
   });
 });

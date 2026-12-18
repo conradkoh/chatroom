@@ -1,14 +1,19 @@
 // fallow-ignore-file unused-export
 
+import { assignedTaskRowSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
 import type {
   AssignedTask as BackendAssignedTask,
   AssignedTaskView as BackendAssignedTaskView,
 } from '@workspace/backend/src/domain/usecase/machine/assigned-tasks-types.js';
+import { z } from 'zod';
 
 import type {
   AssignedTask,
   AssignedTaskWithContent,
 } from '../../daemon/domain/entities/assigned-task.js';
+
+/** Wire contract for one `daemon.taskStatus.listActive` feed row. */
+const activeTaskFeedSchema = z.array(assignedTaskRowSchema);
 
 export function mapAssignedTask(row: BackendAssignedTask): AssignedTask {
   return {
@@ -39,4 +44,19 @@ export function mapAssignedTaskView(row: BackendAssignedTaskView): AssignedTaskW
 
 export function mapAssignedTaskList(rows: readonly BackendAssignedTask[]): AssignedTask[] {
   return rows.map(mapAssignedTask);
+}
+
+/**
+ * Parses one `daemon.taskStatus.listActive` payload into daemon tasks. Throws
+ * one message that names the query and the first invalid field, so a caller
+ * keeps its prior read-model state instead of reconciling against bad rows.
+ */
+export function parseActiveTaskFeed(raw: unknown): AssignedTask[] {
+  const parsed = activeTaskFeedSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid daemon.taskStatus.listActive payload: ${z.prettifyError(parsed.error)}`
+    );
+  }
+  return parsed.data.map(mapAssignedTask);
 }

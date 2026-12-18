@@ -146,7 +146,7 @@ describe('TaskService.recoverInFlightTasks', () => {
     const { service, mutation } = recoveryService({
       statuses: [
         activeTask({ taskId: 'pending', status: 'pending' }),
-        activeTask({ taskId: 'completed', status: 'completed' }),
+        activeTask({ taskId: 'pending-again', status: 'pending' }),
         activeTask({
           taskId: 'other-machine',
           agentConfig: { role: 'builder', machineId: 'machine-2' },
@@ -845,6 +845,104 @@ describe('TaskService feed consumption', () => {
     expect(mutation).not.toHaveBeenCalled();
     expect(query).toHaveBeenCalled();
     service.stopTaskInbox();
+  });
+
+  test('wakes only the role whose feed entry changed', async () => {
+    const builderTask = activeTask({
+      taskId: 'task-builder',
+      status: 'pending',
+      updatedAt: 1_000,
+    });
+    const reviewerTask = activeTask({
+      taskId: 'task-reviewer',
+      status: 'pending',
+      assignedTo: 'reviewer',
+      updatedAt: 1_000,
+      agentConfig: { role: 'reviewer', machineId: 'machine-1' },
+    });
+    const query = vi.fn().mockResolvedValueOnce([builderTask, reviewerTask]).mockResolvedValue([]);
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
+      backend: { mutation: vi.fn(async () => ({ processed: true })), query },
+    });
+    const notifications: { kind: string; role?: string; tasks?: readonly unknown[] }[] = [];
+    service.subscribe((notification) => {
+      notifications.push(notification as never);
+    });
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn((_queryRef, _args, callback) => {
+        onFeed = callback as typeof onFeed;
+        return () => {};
+      }),
+    };
+
+    await service.startTaskInbox(wsClient as never);
+    await vi.waitFor(() => expect(notifications).toHaveLength(2));
+
+    const bumpedBuilder = { ...builderTask, updatedAt: 4_000 };
+    onFeed?.([bumpedBuilder, reviewerTask]);
+    await vi.waitFor(() => expect(notifications).toHaveLength(3));
+
+    expect(notifications.slice(2)).toEqual([
+      {
+        kind: 'feed-changed',
+        chatroomId: 'room-1',
+        role: 'builder',
+        tasks: [bumpedBuilder],
+      },
+    ]);
+    service.stopTaskInbox();
+  });
+
+  test('rejects a malformed feed payload and keeps the prior read model', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const task = activeTask({ taskId: 'task-1', status: 'pending', updatedAt: 1_000 });
+    const query = vi.fn().mockResolvedValueOnce([task]).mockResolvedValue([]);
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
+      backend: { mutation: vi.fn(async () => ({ processed: true })), query },
+    });
+    const notifications: unknown[] = [];
+    service.subscribe((notification) => {
+      notifications.push(notification);
+    });
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn((_queryRef, _args, callback) => {
+        onFeed = callback as typeof onFeed;
+        return () => {};
+      }),
+    };
+
+    try {
+      await service.startTaskInbox(wsClient as never);
+      await vi.waitFor(() => expect(notifications).toHaveLength(1));
+
+      onFeed?.([{ ...task, status: 'completed' }]);
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('Invalid daemon.taskStatus.listActive payload')
+        )
+      );
+      expect(notifications).toHaveLength(1);
+      expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+        { taskId: 'task-1', status: 'pending' },
+      ]);
+    } finally {
+      service.stopTaskInbox();
+      warn.mockRestore();
+    }
   });
 });
 

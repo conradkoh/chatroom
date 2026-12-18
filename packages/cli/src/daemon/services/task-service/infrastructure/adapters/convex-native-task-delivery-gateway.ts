@@ -6,8 +6,8 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { api, type Id } from '../../../../../api.js';
 import { createPromptRecordWriter } from '../../../../../infrastructure/convex/prompt-record-writer.js';
 import {
-  mapAssignedTaskList,
   mapAssignedTaskView,
+  parseActiveTaskFeed,
 } from '../../../../../infrastructure/mappers/map-assigned-task-view.js';
 import type {
   AssignedTask,
@@ -50,7 +50,7 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
         ...(chatroomId === undefined ? {} : { chatroomId }),
         ...(role === undefined ? {} : { role }),
       });
-      return mapAssignedTaskList(rows as Parameters<typeof mapAssignedTaskList>[0]);
+      return parseActiveTaskFeed(rows);
     },
     claimPendingTask: async (args) => {
       await backend.mutation(api.tasks.claimTask, args);

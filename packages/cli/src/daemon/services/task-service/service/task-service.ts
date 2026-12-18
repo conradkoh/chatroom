@@ -21,6 +21,7 @@ import {
   type TaskWorkEvidence,
 } from './watchers/task-read-discrepancy-watcher.js';
 import { api } from '../../../../api.js';
+import { parseActiveTaskFeed } from '../../../../infrastructure/mappers/map-assigned-task-view.js';
 import type {
   AgentLifecycleFact,
   TaskReadReason,
@@ -37,6 +38,12 @@ import {
   type TaskInboxStateReader,
 } from '../../../infrastructure/inbox/task-inbox-state.js';
 import type { AgentConfigRegistry } from '../../chatroom-workspace-configuration-service/index.js';
+import {
+  diffRoleTaskFeed,
+  groupRoleTaskFeed,
+  roleTaskFeedKey,
+  type RoleTaskFeedGroup,
+} from '../domain/usecase/role-task-feed.js';
 import {
   decideUncoveredTurnEnd as decideLadderStep,
   withNudgeSent,
@@ -149,7 +156,7 @@ export interface TaskService extends TaskDeliveryOperations {
   }): Promise<{ released: number; skipped: number }>;
   /**
    * Clears every role-scoped delivery state entry: redelivery ladder state
-   * (explicit only), event/chain tracking, backend status and work evidence,
+   * (explicit only), feed group signatures, backend status and work evidence,
    * role watchers and staged snapshots. Pending tasks stay in the read model.
    */
   clearRoleDeliveryState(args: {
@@ -215,10 +222,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const listeners = new Set<TaskServiceListener>();
   let stopTaskStatusWatch: (() => void) | undefined;
   let inboxStopped = false;
-  // Last observed placement-derived feed revision per (chatroom, role). A role
-  // is woken for reconciliation only when its feed task set changes. A restart
+  // Last observed placement-derived feed group per (chatroom, role). A role
+  // is woken for reconciliation only when its feed entry changes. A restart
   // starts empty so the first feed read adopts every existing task.
-  const feedRoleSignatures = new Map<string, string>();
+  const feedGroups = new Map<string, RoleTaskFeedGroup>();
   let bootstrapRecoveryPending = true;
   let bootstrapRecoveryAttempts = 0;
   let bootstrapRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -719,43 +726,21 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     await notifyForDelivery(notification);
   };
 
-  interface RoleFeedGroup {
-    readonly chatroomId: string;
-    readonly role: string;
-    readonly tasks: AssignedTask[];
-    readonly signature: string;
-  }
-
-  const roleFeedKey = (chatroomId: string, role: string): string =>
-    `${chatroomId}:${role.toLowerCase()}`;
-
-  const roleTaskSetSignature = (tasks: readonly AssignedTask[]): string =>
-    tasks
-      .map(
-        (task) =>
-          `${task.taskId}:${task.status}:${task.updatedAt}:${task.assignedTo?.toLowerCase() ?? ''}`
-      )
-      .sort()
-      .join('|');
-
-  const groupTasksByRole = (tasks: readonly AssignedTask[]): Map<string, RoleFeedGroup> => {
-    const groups = new Map<string, { chatroomId: string; role: string; tasks: AssignedTask[] }>();
-    for (const task of tasks) {
-      const key = roleFeedKey(task.chatroomId, task.agentConfig.role);
-      const group = groups.get(key) ?? {
-        chatroomId: task.chatroomId,
-        role: task.agentConfig.role,
-        tasks: [],
-      };
-      group.tasks.push(task);
-      groups.set(key, group);
+  /**
+   * Parses one subscription payload at the wire boundary. A rejected payload
+   * keeps the prior local read model instead of reconciling against bad rows.
+   */
+  const applyFeedPayload = (raw: unknown): void => {
+    let tasks: AssignedTask[];
+    try {
+      tasks = parseActiveTaskFeed(raw);
+    } catch (error) {
+      console.warn(
+        `[TaskService] task-status feed rejected: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return;
     }
-    return new Map(
-      [...groups.entries()].map(([key, group]) => [
-        key,
-        { ...group, signature: roleTaskSetSignature(group.tasks) },
-      ])
-    );
+    reconcileTaskStatuses(tasks);
   };
 
   /**
@@ -764,31 +749,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
    * for a role is adopted here from the feed.
    */
   const reconcileTaskStatuses = (tasks: readonly AssignedTask[]): void => {
-    const nextGroups = groupTasksByRole(tasks);
-    const changedGroups: {
-      readonly chatroomId: string;
-      readonly role: string;
-      readonly tasks: readonly AssignedTask[];
-    }[] = [];
-    for (const [key, group] of nextGroups) {
-      if (feedRoleSignatures.get(key) === group.signature) continue;
-      changedGroups.push({
-        chatroomId: group.chatroomId,
-        role: group.role,
-        tasks: group.tasks,
-      });
-    }
-    for (const key of feedRoleSignatures.keys()) {
-      if (nextGroups.has(key)) continue;
-      const separator = key.indexOf(':');
-      changedGroups.push({
-        chatroomId: key.slice(0, separator),
-        role: key.slice(separator + 1),
-        tasks: [],
-      });
-    }
-    feedRoleSignatures.clear();
-    for (const [key, group] of nextGroups) feedRoleSignatures.set(key, group.signature);
+    const nextGroups = groupRoleTaskFeed(tasks);
+    const changedGroups = diffRoleTaskFeed(feedGroups, nextGroups);
+    feedGroups.clear();
+    for (const [key, group] of nextGroups) feedGroups.set(key, group);
 
     const previousTasks = new Map<string, AssignedTask>();
     for (const task of taskInboxState.listAll()) {
@@ -911,7 +875,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       ...backendTaskStatuses.keys(),
       ...workEvidence.keys(),
       ...taskReadIntentTokens.keys(),
-      ...feedRoleSignatures.keys(),
+      ...feedGroups.keys(),
     ]);
     for (const task of taskInboxState.listAll()) {
       if (task.chatroomId === chatroomId) roles.add(task.agentConfig.role.toLowerCase());
@@ -930,7 +894,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         backendTaskStatuses: countKeys(backendTaskStatuses.keys()),
         workEvidence: countKeys(workEvidence.keys()),
         taskReadIntentTokens: countKeys(taskReadIntentTokens.keys()),
-        feedRoleSignatures: countKeys(feedRoleSignatures.keys()),
+        feedRoleSignatures: countKeys(feedGroups.keys()),
         pendingTaskReconciliationTimers: pendingTaskReconciliationWatcher.countForRole(
           chatroomId,
           role
@@ -961,7 +925,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         stopTaskStatusWatch = wsClient.onUpdate(
           api.daemon.taskStatus.listActive,
           { sessionId: deps.sessionId as SessionId, machineId: deps.machineId },
-          (tasks) => reconcileTaskStatuses(tasks as AssignedTask[]),
+          (rows) => applyFeedPayload(rows),
           (error) => console.warn(`[daemon] task-status watch error: ${String(error)}`)
         );
       }
@@ -982,7 +946,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       backendTaskStatuses.clear();
       workEvidence.clear();
       taskReadIntentTokens.clear();
-      feedRoleSignatures.clear();
+      feedGroups.clear();
       handoffRepository.close();
     },
     listTasksForRole: (chatroomId, role) => taskInboxState.listForRole(chatroomId, role),
@@ -1055,7 +1019,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     clearRoleDeliveryState: ({ chatroomId, role, mode }) => {
       if (mode === 'explicit') clearRoleRedeliveryTracking(chatroomId, role);
       clearRoleProgressState(chatroomId, role);
-      feedRoleSignatures.delete(roleFeedKey(chatroomId, role));
+      feedGroups.delete(roleTaskFeedKey(chatroomId, role));
       pendingTaskReconciliationWatcher.clearRole(chatroomId, role);
       taskReadDiscrepancyWatcher.clearRole(chatroomId, role);
       snapshots.evictRole({ chatroomId, role });
