@@ -124,25 +124,33 @@ is not serial and has no claim window, so a navigation can be superseded in plac
 behind a slow command.
 
 - The contract is [folderBrowse.ts](../../services/backend/convex/folderBrowse.ts): `open`,
-  `navigate`, `close`, `get`, `getListing`, the `daemonPending` subscription and `reportListing`.
+  `navigate`, `search`, `close`, `get`, `getListing`, `getSearchResult`, the `daemonPending`
+  subscription and `reportListing`.
 - One `chatroom_folderBrowseSessions` row per browse, plus one replaceable
-  `chatroom_folderBrowseListings` row. The selected path is never stored server-side.
-- `open` creates the session at `navSeq: 1` in `pending`. Each `navigate` advances `navSeq` in place
-  and returns the session to `pending`, so the latest navigation wins. A report applies only when
-  its `navSeq` matches and the session is still `pending`. `reportListing` returns `applied`,
-  `stale`, `duplicate`, `expired` or `not_found`, and anything but `applied` changes nothing.
-- `close` (select or cancel) deletes both rows, so a session is ephemeral for the lifetime of the
-  pick. `get` reads the header by id and `getListing` reads the one current listing, never history.
+  `chatroom_folderBrowseListings` row and one replaceable `chatroom_folderBrowseSearches` row. The
+  selected path is never stored server-side.
+- `open` creates the session at `navSeq: 1` in `pending`. Each `navigate` and `search` advances
+  `navSeq` in place and returns the session to `pending`, so the latest request wins. One session
+  has one pending request: `search` stores the search request (`query`, `rootPath`, `kind`) on the
+  session row, and `navigate` clears it. A report applies only when its `navSeq` matches, the
+  session is still `pending`, and the result kind matches the pending request kind.
+  `reportListing` returns `applied`, `stale`, `duplicate`, `expired` or `not_found`, and anything
+  but `applied` changes nothing.
+- `close` (select or cancel) deletes all three rows, so a session is ephemeral for the lifetime of
+  the pick. `get` reads the header by id, `getListing` reads the one current listing, and
+  `getSearchResult` reads the one current search result; never history.
 - The daemon side is `startFolderBrowse`
   ([start-folder-browse.ts](../../packages/cli/src/daemon/entry/folder-browse/start-folder-browse.ts)):
-  it subscribes with `folderBrowse.daemonPending`, lists one directory per navigation through the
-  `list-browse-directory` local action, and reports with `reportListing`. It keeps no durable queue:
-  at most one listing per browse runs at a time. A newer navigation waits behind it and replaces any
-  older queued one. It recovers after a restart because the pending rows are re-delivered.
-- An idle session expires 10 minutes after `open` or the last `navigate`
+  it subscribes with `folderBrowse.daemonPending`, runs one directory listing or one subtree search
+  per pending row through the `list-browse-directory` and `search-browse-entries` local actions,
+  and reports with `reportListing`. The pending row's `request` field (`listing` or `search`)
+  selects the action. It keeps no durable queue: at most one request per browse runs at a time. A
+  newer request waits behind it and replaces any older queued one. It recovers after a restart
+  because the pending rows are re-delivered.
+- An idle session expires 10 minutes after `open`, the last `navigate`, or the last `search`
   (`FOLDER_BROWSE_IDLE_TTL_MS`). `folderBrowse.cleanupExpiredFolderBrowseSessions` runs every five
-  minutes, deletes 100 sessions per run with their listings, and reschedules itself when the batch
-  is full. Machine deletion purges both tables.
+  minutes, deletes 100 sessions per run with their listings and search rows, and reschedules itself
+  when the batch is full. Machine deletion purges all three tables.
 
 ### When to use a pending-row session instead of a command
 
