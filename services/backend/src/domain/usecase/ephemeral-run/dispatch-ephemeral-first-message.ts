@@ -13,25 +13,30 @@
  * stores a skip reason and clears the marker too.
  */
 
-import { startInheritedAgents, type SkippedInheritedRole } from './start-inherited-agents';
+import { startInheritedAgents, type StartInheritedAgentsResult } from './start-inherited-agents';
 import { internal } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { EphemeralSetupPhase } from '../../entities/chatroom';
-import type { EphemeralFirstMessageSkipReason } from '../../entities/ephemeral-first-message';
+import {
+  pendingFirstMessageOf,
+  type EphemeralFirstMessageSkipReason,
+} from '../../entities/ephemeral-first-message';
 import { getEphemeralSetup } from '../chatroom/ephemeral-eligibility';
 import { resolveEphemeralPhase } from '../chatroom/resolve-ephemeral-phase';
 import { sendAutomatedUserMessage } from '../chatroom/send-automated-user-message';
 
 export type DispatchEphemeralFirstMessageResult =
+  // A missing setup row reports the same status as a cleared marker: neither
+  // child has a first message to settle.
   | { status: 'no-pending-first-message' }
   | { status: 'not-ready'; phase: EphemeralSetupPhase }
   | { status: 'skipped'; reason: EphemeralFirstMessageSkipReason }
   | {
       status: 'dispatched';
       messageId: Id<'chatroom_messages'> | Id<'chatroom_messageQueue'>;
-      startedRoles: string[];
-      skippedRoles: SkippedInheritedRole[];
+      startedRoles: StartInheritedAgentsResult['started'];
+      skippedRoles: StartInheritedAgentsResult['skipped'];
     };
 
 /** Settle a pending first message without sending, and clear the marker and content. */
@@ -58,9 +63,8 @@ export async function dispatchEphemeralFirstMessage(
 ): Promise<DispatchEphemeralFirstMessageResult> {
   const setup = await getEphemeralSetup(ctx, input.chatroomId);
   if (setup === null) return { status: 'no-pending-first-message' };
-  if (setup.firstMessageRequestedAt === undefined || setup.firstMessageContent === undefined) {
-    return { status: 'no-pending-first-message' };
-  }
+  const pending = pendingFirstMessageOf(setup);
+  if (pending === null) return { status: 'no-pending-first-message' };
 
   const phase = await resolveEphemeralPhase(ctx, setup);
   if (phase !== 'ready') return { status: 'not-ready', phase };
@@ -74,7 +78,7 @@ export async function dispatchEphemeralFirstMessage(
 
   const sent = await sendAutomatedUserMessage(ctx, {
     chatroomId: input.chatroomId,
-    content: setup.firstMessageContent,
+    content: pending.content,
     sourcePlatform: 'ephemeral-first-message',
     startInNewSession: true,
     userId: chatroom.ownerId,
