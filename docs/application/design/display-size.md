@@ -26,7 +26,8 @@ Profile → **Display Size** lets each device choose a UI scale of 67 / 75 / 80 
 - `rem`-based spacing, text, control heights and layout utilities scale with the setting.
 - `px` utilities, `px` borders, and `vh`/`dvh` units do not scale. That is accepted for this mechanism.
 - CSS media queries resolve against the browser's initial font size, so `sm:`/`md:` breakpoints do not move with the root scale. The Display Size control therefore uses a rem-based `auto-fit` grid and no breakpoints; avoid adding breakpoint-based layout inside scaled surfaces.
-- On viewports ≤ 640 px, `globals.css` intentionally shrinks the `--text-*` tokens, so text is smallest at 67 % on a phone. This is an expected consequence of the preset.
+- No viewport-based text shrink exists. No `@media` rule overrides `--text-*`; `globals.tokens.test.ts` guards this.
+- `--text-label` is `0.625rem`, so labels follow the preset like `text-xs` and `text-sm`.
 
 ## Accessibility
 
