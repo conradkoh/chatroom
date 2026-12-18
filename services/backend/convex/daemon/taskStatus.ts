@@ -32,6 +32,7 @@ export const listActive = query({
  * Zero-legacy-rows check for the P7 contract. Counts routable launch requests
  * for active team structures whose (chatroomId, role) has no placement, and
  * pending task-inbox rows. Both must be zero before the legacy path is removed.
+ * Internal: run `npx convex run daemon/taskStatus:getLegacyRoutingCounts`.
  */
 export const getLegacyRoutingCounts = internalQuery({
   args: {},

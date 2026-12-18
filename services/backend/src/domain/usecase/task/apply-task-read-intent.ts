@@ -69,7 +69,7 @@ async function isAuthorizedRole(
   return isActiveTeamMemberRole(ctx, args.chatroomId, args.role);
 }
 
-async function isLaunchMachineForAssignedTask(
+async function isPlacementMachineForAssignedTask(
   ctx: MutationCtx,
   args: TaskReadIntentArgs,
   task: Doc<'chatroom_tasks'>
@@ -90,7 +90,7 @@ async function loadScopedTask(
   if (!task) return { outcome: { kind: 'skipped', reason: 'task_not_found' } };
   const skipReason = scopeSkipReason(task, args);
   if (skipReason) return { outcome: { kind: 'skipped', reason: skipReason } };
-  if (!(await isLaunchMachineForAssignedTask(ctx, args, task))) {
+  if (!(await isPlacementMachineForAssignedTask(ctx, args, task))) {
     return { outcome: { kind: 'skipped', reason: 'not_configured' } };
   }
   return { task };
