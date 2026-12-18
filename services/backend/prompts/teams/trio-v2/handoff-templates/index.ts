@@ -1,7 +1,7 @@
 /**
  * Trio v2 handoff template catalog — role-owned contracts.
  */
-// fallow-ignore-file unused-export unused-type
+// fallow-ignore-file unused-export
 import { trioV2ArchitectHandoffContract } from './architect';
 import { trioV2CoordinatorHandoffContract } from './coordinator';
 import { trioV2PrimeHandoffContract } from './prime';

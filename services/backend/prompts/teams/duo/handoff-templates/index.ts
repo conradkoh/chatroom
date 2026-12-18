@@ -23,7 +23,7 @@ import type {
 
 export type { HandoffTemplateQuery as DuoHandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 
-/** Role-owned duo catalog, including ephemeral architect, prompt engineer, product manager, researcher, triage, reviewer, UI/UX, roles. */
+/** Role-owned duo catalog, including ephemeral architect, prompt engineer, product manager, researcher, triage, reviewer, and UI/UX roles. */
 export const DUO_ROLE_HANDOFF_CATALOG = {
   planner: duoPlannerHandoffContract,
   builder: duoBuilderHandoffContract,

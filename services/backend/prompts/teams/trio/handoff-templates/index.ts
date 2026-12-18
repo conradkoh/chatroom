@@ -24,7 +24,7 @@ import type {
 
 export type { HandoffTemplateQuery as TrioHandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 
-/** Role-owned trio catalog, including ephemeral architect, prompt engineer, product manager, researcher, triage, reviewer, UI/UX, roles. */
+/** Role-owned trio catalog, including ephemeral architect, prompt engineer, product manager, researcher, triage, reviewer, and UI/UX roles. */
 export const TRIO_ROLE_HANDOFF_CATALOG = {
   coordinator: trioCoordinatorHandoffContract,
   specifier: trioSpecifierHandoffContract,
