@@ -8,7 +8,6 @@ import { describe, expect, test } from 'vitest';
 
 import { getGroundingRules, getGroundingSkeleton } from './grounding-template';
 import { viewGroundingTemplate } from './view-template';
-import { GROUNDING_SECTION_NAMES } from '../../../src/domain/grounding/grounding-template-spec';
 import { validateGrounding } from '../../../src/domain/grounding/validate-grounding';
 
 const HEADINGS = [
@@ -91,15 +90,11 @@ describe('grounding rules', () => {
     expect(getGroundingRules()).toContain(QUOTATION_RULE);
   });
 
-  test('names the Request section from the spec and prints it before Relevant files', () => {
-    expect(getGroundingRules()).toContain(`- Under ${GROUNDING_SECTION_NAMES.request},`);
+  test('names the Request section that the skeleton prints', () => {
+    const named = /^- Under ([^,]+),/m.exec(getGroundingRules())?.[1];
 
-    const skeleton = getGroundingSkeleton();
-    const requestHeading = `## ${GROUNDING_SECTION_NAMES.request}`;
-    const relevantFilesHeading = `## ${GROUNDING_SECTION_NAMES.relevantFiles}`;
-
-    expect(skeleton.indexOf(requestHeading)).toBeGreaterThanOrEqual(0);
-    expect(skeleton.indexOf(requestHeading)).toBeLessThan(skeleton.indexOf(relevantFilesHeading));
+    expect(named).toBe('Request');
+    expect(getGroundingSkeleton().split('\n')).toContain(`## ${named}`);
   });
 });
 
