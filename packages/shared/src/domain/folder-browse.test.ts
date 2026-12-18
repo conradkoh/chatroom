@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 
 import {
   FOLDER_BROWSE_MAX_PATH_LENGTH,
+  FOLDER_BROWSE_MAX_SEARCH_RESULTS,
+  FOLDER_BROWSE_SEARCH_KINDS,
   FolderBrowsePathError,
   folderBrowseNameBytes,
   normalizeBrowsePath,
@@ -50,5 +52,15 @@ describe('folderBrowseNameBytes', () => {
   test('sums UTF-8 bytes, not characters', () => {
     expect(folderBrowseNameBytes([{ name: 'ab' }, { name: 'é' }])).toBe(4);
     expect(folderBrowseNameBytes([])).toBe(0);
+  });
+});
+
+describe('search constants', () => {
+  test('cap one search response at 10 results', () => {
+    expect(FOLDER_BROWSE_MAX_SEARCH_RESULTS).toBe(10);
+  });
+
+  test('allow only the folder and file kinds', () => {
+    expect(FOLDER_BROWSE_SEARCH_KINDS).toEqual(['folder', 'file']);
   });
 });
