@@ -2091,6 +2091,26 @@ describe('AgentWorkManager', () => {
     service.dispose();
   });
 
+  test('clears the active task without a stop when the slot is idle', async () => {
+    const stopAgent = vi.fn().mockResolvedValue({ success: true });
+    const service = createService({
+      getSlot: () => ({ state: 'idle' }),
+      stopAgent,
+    });
+    service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+    await service.handleTaskServiceNotification({
+      kind: 'task-removed',
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+    });
+
+    expect(stopAgent).not.toHaveBeenCalled();
+    expect(service.agentTaskState.get({ chatroomId: 'room-1', role: 'builder' })).toBeUndefined();
+    service.dispose();
+  });
+
   test('evicts a stale staged snapshot on feed revision mismatch and never reaches slot acquisition', async () => {
     const now = Date.now();
     const task = pendingTask('task-stale-snapshot');
