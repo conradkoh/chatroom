@@ -6,8 +6,9 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { getGroundingSkeleton } from './grounding-template';
+import { getGroundingRules, getGroundingSkeleton } from './grounding-template';
 import { viewGroundingTemplate } from './view-template';
+import { GROUNDING_SECTION_NAMES } from '../../../src/domain/grounding/grounding-template-spec';
 import { validateGrounding } from '../../../src/domain/grounding/validate-grounding';
 
 const HEADINGS = [
@@ -33,6 +34,18 @@ describe('grounding skeleton', () => {
     const lines = getGroundingSkeleton().split('\n');
     const headings = lines.filter((line) => line.startsWith('## '));
     expect(headings).toEqual([...HEADINGS]);
+  });
+
+  test('shows two quoted user-snippet bullets under Request, each with a source message id', () => {
+    const lines = getGroundingSkeleton().split('\n');
+    const start = lines.indexOf('## Request');
+    const end = lines.indexOf('## Relevant files');
+    const body = lines.slice(start + 1, end).filter((line) => line.trim() !== '');
+
+    expect(body).toEqual([
+      '- "<quoted words from a user message>" (source: <message id>)',
+      '- "<quoted words from another user message>" (source: <message id>)',
+    ]);
   });
 
   test('keeps the mermaid flow block inside the skeleton', () => {
@@ -67,6 +80,26 @@ describe('grounding skeleton', () => {
     if (!result.ok) {
       expect(result.errors.map((error) => error.code)).toContain('GROUNDING_SECTION_ORDER');
     }
+  });
+});
+
+describe('grounding rules', () => {
+  const QUOTATION_RULE =
+    "- Under Request, write one bullet for each relevant user snippet from any user message in the chatroom. Copy the user's words exactly inside double quotes. Cite the source message id in parentheses. If you do not quote the user's words, restate the request without interpretation.";
+
+  test('states the quotation rule in the rules block', () => {
+    expect(getGroundingRules()).toContain(QUOTATION_RULE);
+  });
+
+  test('names the Request section from the spec and prints it before Relevant files', () => {
+    expect(getGroundingRules()).toContain(`- Under ${GROUNDING_SECTION_NAMES.request},`);
+
+    const skeleton = getGroundingSkeleton();
+    const requestHeading = `## ${GROUNDING_SECTION_NAMES.request}`;
+    const relevantFilesHeading = `## ${GROUNDING_SECTION_NAMES.relevantFiles}`;
+
+    expect(skeleton.indexOf(requestHeading)).toBeGreaterThanOrEqual(0);
+    expect(skeleton.indexOf(requestHeading)).toBeLessThan(skeleton.indexOf(relevantFilesHeading));
   });
 });
 

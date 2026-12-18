@@ -46,6 +46,33 @@ describe('validateGrounding', () => {
     expect(validateGrounding(VALID_FIXTURE)).toEqual({ ok: true });
   });
 
+  it('accepts several quoted user snippets with source message ids under Request', () => {
+    const content = [
+      '# Grounding: Add grounding messages',
+      '',
+      '## Request',
+      '- "add grounding messages to the handoff flow" (source: jd753kwhvfehdf89ta93zyntnh8jxa39)',
+      '- "cite the newest grounding id" (source: jd753kwhvfehdf89ta93zyntnh8jxw00)',
+      '',
+      '## Relevant files',
+      '- `services/backend/convex/plans.ts` — plan publish and read functions, as observed.',
+      '',
+      '## Entry points',
+      '- None observed.',
+      '',
+      '## Flow',
+      '- None observed.',
+      '',
+      '## Prior records',
+      '- None observed.',
+      '',
+      '## Not inspected',
+      '- None observed.',
+    ].join('\n');
+
+    expect(validateGrounding(content)).toEqual({ ok: true });
+  });
+
   it('treats heading-like lines inside a mermaid fence as content', () => {
     const content = [
       '# Grounding: Add grounding messages',
