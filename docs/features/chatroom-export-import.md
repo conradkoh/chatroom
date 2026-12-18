@@ -275,7 +275,6 @@ rebuilt decisions into `omitted`, using these exact reasons:
 - `attachedWorkflows` — Deprecated workflow attachments are not carried.
 - `backlogDeleted` — Backlog rows with status deleted are filtered out and counted.
 - `chatroomWorkspaceAgentConfigInbox` — Machine inbox events are runtime delivery state.
-- `chatroomWorkspaceTaskInbox` — Machine inbox events are runtime delivery state.
 - `chatroom_activeTaskHeaders` — Active task headers are derived from imported task state.
 - `chatroom_agentDesiredConfigs` — Deprecated desired-config rows; replaced by launch requests.
 - `chatroom_agentModelPresetSelections` — Per-user model preset selection; the importing user starts with no preset.

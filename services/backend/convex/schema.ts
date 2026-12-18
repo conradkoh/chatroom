@@ -2225,7 +2225,7 @@ export default defineSchema({
   /**
    * Agent configuration events for workspace daemons — the durable sync of
    * "who runs where and how" (harness, model, workingDir). Written in the same
-   * mutation as task inbox events for the same `(machineId, role)`. Events are
+   * mutation as the role placement for the same `(chatroomId, role)`. Events are
    * not leased or retried: the daemon marks an event processed after applying
    * it to its local agent registry.
    */
