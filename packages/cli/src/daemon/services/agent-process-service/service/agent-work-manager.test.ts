@@ -2041,6 +2041,56 @@ describe('AgentWorkManager', () => {
     service.dispose();
   });
 
+  test('stops the active agent when its task is removed', async () => {
+    const stopAgent = vi.fn().mockResolvedValue({ success: true });
+    const service = createService({
+      getSlot: () => ({ state: 'running', pid: 42 }),
+      stopAgent,
+    });
+    service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+    await service.handleTaskServiceNotification({
+      kind: 'task-removed',
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+    });
+
+    expect(stopAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatroomId: 'room-1',
+        role: 'builder',
+        pid: 42,
+        reason: 'platform.task_cancelled',
+      }),
+      expect.any(AbortSignal)
+    );
+    expect(service.agentTaskState.get({ chatroomId: 'room-1', role: 'builder' })).toBeUndefined();
+    service.dispose();
+  });
+
+  test('does not stop the agent when a different task is removed', async () => {
+    const stopAgent = vi.fn().mockResolvedValue({ success: true });
+    const service = createService({
+      getSlot: () => ({ state: 'running', pid: 42 }),
+      stopAgent,
+    });
+    service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-2' });
+
+    await service.handleTaskServiceNotification({
+      kind: 'task-removed',
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+    });
+
+    expect(stopAgent).not.toHaveBeenCalled();
+    expect(service.agentTaskState.get({ chatroomId: 'room-1', role: 'builder' })?.taskId).toBe(
+      'task-2'
+    );
+    service.dispose();
+  });
+
   test('evicts a stale staged snapshot on feed revision mismatch and never reaches slot acquisition', async () => {
     const now = Date.now();
     const task = pendingTask('task-stale-snapshot');

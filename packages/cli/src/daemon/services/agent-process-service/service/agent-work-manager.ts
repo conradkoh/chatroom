@@ -1433,6 +1433,10 @@ export class AgentWorkManager {
     }
     if (notification.kind === 'feed-changed') {
       await this.handleTaskFeedChanged(notification);
+      return;
+    }
+    if (notification.kind === 'task-removed') {
+      await this.handleTaskRemoved(notification);
     }
   }
 
@@ -1462,6 +1466,55 @@ export class AgentWorkManager {
     });
     if (!hydrated) return;
     await this.requestReconcile({ chatroomId, role, source: 'feed-changed' });
+  }
+
+  /**
+   * Stops the role's agent when the removed task is its active task. A new
+   * task delivered in the same feed emit is not stopped: the active task id
+   * must match the removed task id before stopping.
+   */
+  private async handleTaskRemoved(args: {
+    readonly chatroomId: string;
+    readonly role: string;
+    readonly taskId: string;
+  }): Promise<void> {
+    await this.cancelRemovedTaskWork(args.chatroomId, args.role, args.taskId);
+  }
+
+  private async cancelRemovedTaskWork(
+    chatroomId: string,
+    role: string,
+    taskId: string
+  ): Promise<void> {
+    this.cancelTurnFailureRelease({ chatroomId, role, taskId });
+    const activeTask = this.deps.agentTaskState.get({ chatroomId, role });
+    if (activeTask?.taskId !== taskId) return;
+
+    this.deps.agentTaskState.clear({ chatroomId, role });
+    const slot = this.deps.agentMgr.getSlot(chatroomId, role);
+    if (!slot || slot.state === AGENT_SLOT_STATE.IDLE || slot.state === AGENT_SLOT_STATE.STOPPING)
+      return;
+
+    try {
+      await this.deps.runSerializedForAgent(
+        { chatroomId, role },
+        { timeoutMs: 120_000 },
+        (ops, context) =>
+          ops.stopAgent(
+            {
+              chatroomId,
+              role,
+              reason: AgentStopReasonEnum['platform.task_cancelled'],
+              ...(slot.pid === undefined ? {} : { pid: slot.pid }),
+            },
+            context.signal
+          )
+      );
+    } catch (error) {
+      console.warn(
+        `[AgentWorkManager] task cancellation stop failed for ${role}@${chatroomId} task=${taskId}: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
   }
 
   /** Cancels a waiting provider-failure release when its task is no longer in progress. */
