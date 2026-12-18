@@ -1,6 +1,6 @@
 /**
- * P2: one placement record per (chatroomId, role), dual-write from the launch
- * request funnel, and dual-read routing fallback for unconverted chatrooms.
+ * One placement record per (chatroomId, role), dual-written from the launch
+ * request funnel. Routing readers read placements only.
  */
 
 import { readFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { describe, expect, test } from 'vitest';
 import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import {
-  getRolePlacementOrLegacy,
+  resolveRolePlacement,
   listRolePlacementsForMachine,
 } from '../../src/domain/usecase/agent/get-role-placement';
 import { upsertLastSentLaunchRequest } from '../../src/domain/usecase/agent/record-last-sent-launch-request';
@@ -409,9 +409,9 @@ describe('role placements — dual-write', () => {
     expect(snapshots).toHaveLength(1);
     expect(snapshots[0]).toMatchObject({ role: 'planner', agentType: 'custom' });
     expect(await placementsFor(chatroomId)).toEqual([]);
-    // The dual read keeps the custom snapshot non-routable.
+    // No placement exists, so the custom snapshot stays non-routable.
     await expect(
-      t.run((ctx) => getRolePlacementOrLegacy(ctx, { chatroomId, role: 'planner' }))
+      t.run((ctx) => resolveRolePlacement(ctx, { chatroomId, role: 'planner' }))
     ).resolves.toBeNull();
   });
 
@@ -471,8 +471,8 @@ describe('role placements — routing', () => {
     await seedLegacyLaunchRequest({ chatroomId, role, machineId, userId });
 
     // The P7 removal: routing readers never read the legacy launch request.
-    const legacyView = await t.run((ctx) => getRolePlacementOrLegacy(ctx, { chatroomId, role }));
-    expect(legacyView).toBeNull();
+    const routingView = await t.run((ctx) => resolveRolePlacement(ctx, { chatroomId, role }));
+    expect(routingView).toBeNull();
     expect(await placementsFor(chatroomId)).toEqual([]);
 
     await t.mutation(api.messages.sendMessage, {
@@ -614,6 +614,24 @@ describe('role placements — routing', () => {
         role,
       })
     ).resolves.toBeNull();
+
+    // Delivery failure follows the placement machine, not the other machine.
+    await expect(
+      t.mutation(api.daemon.taskStatus.recordDeliveryFailure, {
+        sessionId,
+        machineId: otherMachineId,
+        taskId: task!._id,
+        reason: 'injection_not_confirmed',
+      })
+    ).resolves.toEqual({ recorded: false });
+    await expect(
+      t.mutation(api.daemon.taskStatus.recordDeliveryFailure, {
+        sessionId,
+        machineId,
+        taskId: task!._id,
+        reason: 'injection_not_confirmed',
+      })
+    ).resolves.toEqual({ recorded: true });
 
     const placements = await placementsFor(chatroomId);
     expect(placements).toHaveLength(1);
