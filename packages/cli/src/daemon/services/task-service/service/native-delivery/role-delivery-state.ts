@@ -21,6 +21,11 @@ class RoleDeliveryState {
     return next;
   }
 
+  /** Whether a delivery attempt still holds the role's delivery mutex. */
+  isDeliveryInFlight(chatroomId: string, role: string): boolean {
+    return this.inFlight.has(roleKey(chatroomId, role));
+  }
+
   tryAcquireDelivery(chatroomId: string, role: string): boolean {
     const key = roleKey(chatroomId, role);
     if (this.inFlight.has(key)) return false;

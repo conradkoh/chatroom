@@ -8,6 +8,10 @@ export interface PendingTaskReconciliationWatcher {
   watch(task: AssignedTask): void;
   /** Stops the fallback timer for one task identity. */
   clear(chatroomId: string, role: string, taskId: string): void;
+  /** Stops every fallback timer for one role. */
+  clearRole(chatroomId: string, role: string): void;
+  /** Number of live fallback timers for one role. */
+  countForRole(chatroomId: string, role: string): number;
   /** Stops all task timers when the task service shuts down. */
   stop(): void;
 }
@@ -41,6 +45,26 @@ export function createPendingTaskReconciliationWatcher(deps: {
     const timer = timers.get(key);
     if (timer) clearInterval(timer);
     timers.delete(key);
+  };
+
+  const rolePrefix = (chatroomId: string, role: string): string =>
+    `${chatroomId}:${role.toLowerCase()}:`;
+
+  const clearRole = (chatroomId: string, role: string): void => {
+    const prefix = rolePrefix(chatroomId, role);
+    for (const key of [...timers.keys()]) {
+      if (!key.startsWith(prefix)) continue;
+      const timer = timers.get(key);
+      if (timer) clearInterval(timer);
+      timers.delete(key);
+    }
+  };
+
+  const countForRole = (chatroomId: string, role: string): number => {
+    const prefix = rolePrefix(chatroomId, role);
+    let count = 0;
+    for (const key of timers.keys()) if (key.startsWith(prefix)) count += 1;
+    return count;
   };
 
   return {
@@ -79,6 +103,8 @@ export function createPendingTaskReconciliationWatcher(deps: {
       timers.set(key, timer);
     },
     clear,
+    clearRole,
+    countForRole,
     stop: () => {
       for (const timer of timers.values()) clearInterval(timer);
       timers.clear();

@@ -18,6 +18,7 @@ import { executeChatroomStopCommand } from './execute-chatroom-stop-command.js';
 import {
   AgentProcessManager,
   buildStopTargetDescriptor,
+  runRoleScopedStop,
 } from '../services/agent-process-service/index.js';
 
 const ROOM = 'room-1';
@@ -107,13 +108,38 @@ function setup(
   vi.spyOn(apm, 'markChatroomStopIntent');
   const awaitRoomLifecycleSettled = vi.spyOn(apm, 'awaitRoomLifecycleSettled');
   const nativeDelivery = {
+    stopRole: vi.fn(
+      async ({
+        chatroomId,
+        role,
+        reason,
+      }: {
+        chatroomId: string;
+        role: string;
+        reason: 'user.stop';
+        mode: 'explicit';
+      }) => {
+        const result = await runRoleScopedStop({
+          apm,
+          confirmedDeps: apm.getConfirmedStopAdapterDeps(),
+          chatroomId,
+          role,
+          reason,
+        });
+        if (result.failures.length > 0) {
+          throw new AggregateError(
+            result.failures.map((failure) => failure.error),
+            `agent stop failed room=${chatroomId} role=${role}`
+          );
+        }
+        return { released: 0 };
+      }
+    ),
     prepareRoleRecovery: vi.fn(async () => {}),
     recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
   };
   const taskService = { listMachineTaskRolesForChatroom: vi.fn(async () => []) };
-  const runSerializedForAgent = vi.fn(async (_key, _options, operation) =>
-    operation({}, { signal: new AbortController().signal })
-  );
+  const agentStop = { stopRole: vi.fn(async () => ({ released: 0, cancelledCommands: 0 })) };
   return {
     alive,
     apm,
@@ -122,23 +148,23 @@ function setup(
     markStopIntent,
     awaitRoomLifecycleSettled,
     nativeDelivery,
-    runSerializedForAgent,
     taskService,
+    agentStop,
     run: (workingDir: string) =>
       executeChatroomStopCommand({
         apm,
         command: { kind: 'ordinary', chatroomId: ROOM, commandId: 'command-1', workingDir },
-        runSerializedForAgent,
         nativeDelivery,
         taskService,
+        agentStop,
       }),
     runTeamSwitch: (commandId = 'command-1') =>
       executeChatroomStopCommand({
         apm,
         command: { kind: 'team-switch', chatroomId: ROOM, commandId },
-        runSerializedForAgent,
         nativeDelivery,
         taskService,
+        agentStop,
       }),
   };
 }
@@ -165,18 +191,28 @@ describe('executeChatroomStopCommand working-directory matching', () => {
     expect([...state.alive]).toEqual([101, 102]);
   });
 
-  it('recovers stopped roles and acknowledges the stop command', async () => {
+  it('stops each matched role through stopRole and acknowledges the stop command', async () => {
     const state = setup();
     await expect(state.run(WORKSPACE_WORKING_DIR)).resolves.toBeUndefined();
-    expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledWith({
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith({
       chatroomId: ROOM,
       role: 'coordinator',
+      reason: 'user.stop',
       mode: 'explicit',
     });
-    expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledWith({
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith({
       chatroomId: ROOM,
       role: 'architect',
+      reason: 'user.stop',
       mode: 'explicit',
+    });
+    expect(state.agentStop.stopRole).toHaveBeenCalledWith({
+      chatroomId: ROOM,
+      role: 'coordinator',
+    });
+    expect(state.agentStop.stopRole).toHaveBeenCalledWith({
+      chatroomId: ROOM,
+      role: 'architect',
     });
     const shutdownCalls = state.lifecycleEnqueue.mock.calls.filter(
       ([fact]) =>
@@ -191,17 +227,18 @@ describe('executeChatroomStopCommand working-directory matching', () => {
     );
   });
 
-  it('uses the matched slot spelling for stop intent and serialization', async () => {
+  it('records the backend stop after each daemon role stop and never calls it for an empty scope', async () => {
     const state = setup();
     await state.run(WORKSPACE_WORKING_DIR);
-    const markStopIntentCalls = state.markStopIntent.mock.calls;
-    expect(markStopIntentCalls.length).toBeGreaterThan(0);
-    expect(markStopIntentCalls.map((call) => call[4])).toEqual(
-      markStopIntentCalls.map(() => '/Users/me/project/')
-    );
-    for (const call of state.runSerializedForAgent.mock.calls) {
-      expect(call[0]).toEqual(expect.objectContaining({ workingDir: '/Users/me/project/' }));
-    }
+    expect(state.agentStop.stopRole).toHaveBeenCalledTimes(2);
+    const backendOrder = state.agentStop.stopRole.mock.invocationCallOrder;
+    const daemonOrder = state.nativeDelivery.stopRole.mock.invocationCallOrder;
+    expect(Math.max(...daemonOrder)).toBeLessThan(Math.min(...backendOrder));
+
+    const empty = setup();
+    await empty.run(OTHER_WORKING_DIR);
+    expect(empty.nativeDelivery.stopRole).not.toHaveBeenCalled();
+    expect(empty.agentStop.stopRole).not.toHaveBeenCalled();
   });
 
   it('stops both spellings when one role has two slot spellings', async () => {
@@ -229,20 +266,13 @@ describe('executeChatroomStopCommand working-directory matching', () => {
     await state.run('/Users/me/project');
     expect(state.harnessService.stop).toHaveBeenCalledTimes(2);
     expect([...state.alive]).toEqual([]);
-    expect(state.apm.markStopIntent).toHaveBeenCalledWith(
-      'room-1',
-      'coordinator',
-      'user.stop',
-      undefined,
-      '/Users/me/project/'
-    );
-    expect(state.apm.markStopIntent).toHaveBeenCalledWith(
-      'room-1',
-      'coordinator',
-      'user.stop',
-      103,
-      '/Users/me/project'
-    );
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledTimes(1);
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith({
+      chatroomId: ROOM,
+      role: 'coordinator',
+      reason: 'user.stop',
+      mode: 'explicit',
+    });
   });
 
   it('still throws when a live process remains outside the requested scope', async () => {
@@ -267,9 +297,10 @@ describe('executeChatroomStopCommand working-directory matching', () => {
       ],
       alivePids: [101, 104],
     });
-    await expect(state.run('/Users/me/project')).rejects.toThrow();
+    await expect(state.run('/Users/me/project')).rejects.toThrow('chatroom stop failed');
     expect(state.alive.has(104)).toBe(true);
-    expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
+    expect(state.harnessService.stop).not.toHaveBeenCalled();
+    expect(state.nativeDelivery.stopRole).not.toHaveBeenCalled();
   });
 
   it('a marked team switch stops the same role in every directory', async () => {
@@ -377,20 +408,19 @@ describe('executeChatroomStopCommand working-directory matching', () => {
       convexUrl: 'http://test:3210',
     });
     const nativeDelivery = {
+      stopRole: vi.fn(async () => ({ released: 0 })),
       prepareRoleRecovery: vi.fn(async () => {}),
       recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
     };
     const taskService = { listMachineTaskRolesForChatroom: vi.fn(async () => []) };
-    const runSerializedForAgent = vi.fn(async (_key, _options, operation) =>
-      operation({}, { signal: new AbortController().signal })
-    );
+    const agentStop = { stopRole: vi.fn(async () => ({ released: 0, cancelledCommands: 0 })) };
     const run = () =>
       executeChatroomStopCommand({
         apm,
         command: { kind: 'team-switch', chatroomId: ROOM, commandId: 'switch-command' },
-        runSerializedForAgent,
         nativeDelivery,
         taskService,
+        agentStop,
       });
 
     await expect(run()).rejects.toThrow('verification read failed');

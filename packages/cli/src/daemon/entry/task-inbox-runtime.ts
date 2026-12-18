@@ -57,6 +57,12 @@ export const startTaskInboxEffect = (
       agentTaskState,
       lifecycleOutbox,
       taskService: session.taskService,
+      resetProcessScope: (input) =>
+        commandService.reset({
+          scope: 'chatroom-role',
+          chatroomId: input.chatroomId,
+          role: input.role,
+        }),
       snapshots: session.snapshots,
     });
     yield* Effect.tryPromise(() => session.taskService.startTaskInbox(wsClient)).pipe(

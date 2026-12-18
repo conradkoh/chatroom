@@ -224,6 +224,7 @@ describe('native queued delivery after agent_end', () => {
       isRedeliveryExhausted: vi.fn(() => false),
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
+      clearRoleDeliveryState: vi.fn(),
       handleAgentTurnProgress: vi.fn(),
     } satisfies AgentWorkManagerTaskService;
     const configurationService = {
@@ -268,6 +269,7 @@ describe('native queued delivery after agent_end', () => {
         taskInboxState: state,
         agentTaskState: createAgentTaskStateService(),
         lifecycleOutbox: { enqueue: async () => undefined },
+        resetProcessScope: async () => undefined,
         taskService,
       });
     const inboxEvent = (taskId: string, role: string, eventId: string) => ({
@@ -487,6 +489,7 @@ describe('native queued delivery after agent_end', () => {
         isRedeliveryExhausted: vi.fn(() => false),
         clearRedeliveryTracking: vi.fn(),
         forgetStaleTask: vi.fn(),
+        clearRoleDeliveryState: vi.fn(),
         handleAgentTurnProgress: vi.fn(),
       } satisfies AgentWorkManagerTaskService;
       const acquireNativeDeliverySlot = vi.fn(managerService.acquireNativeDeliverySlot);
@@ -512,6 +515,7 @@ describe('native queued delivery after agent_end', () => {
         taskInboxState: inbox,
         agentTaskState: createAgentTaskStateService(),
         lifecycleOutbox: { enqueue: async () => undefined },
+        resetProcessScope: async () => undefined,
         taskService,
       });
       try {
@@ -666,6 +670,7 @@ describe('native queued delivery after agent_end', () => {
       isRedeliveryExhausted: vi.fn(() => false),
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
+      clearRoleDeliveryState: vi.fn(),
       handleAgentTurnProgress: vi.fn(),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({
@@ -700,6 +705,7 @@ describe('native queued delivery after agent_end', () => {
       taskInboxState: inbox,
       agentTaskState: createAgentTaskStateService(),
       lifecycleOutbox: { enqueue: async (fact) => logEvents.push(fact as Record<string, unknown>) },
+      resetProcessScope: async () => undefined,
       taskService: taskService,
     });
     const inboxEvent = {
@@ -916,6 +922,7 @@ describe('native queued delivery after agent_end', () => {
       isRedeliveryExhausted: vi.fn(() => false),
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
+      clearRoleDeliveryState: vi.fn(),
       handleAgentTurnProgress: vi.fn(),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({
@@ -954,6 +961,7 @@ describe('native queued delivery after agent_end', () => {
           logEvents.push(fact as Record<string, unknown>);
         },
       },
+      resetProcessScope: async () => undefined,
       taskService,
     });
     const session = {

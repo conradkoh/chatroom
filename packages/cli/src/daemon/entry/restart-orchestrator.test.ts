@@ -95,10 +95,10 @@ function createMockDeps(overrides?: {
         )
       ),
       nativeDelivery: {
-        prepareRoleRecovery: vi.fn(async () => {
+        stopRole: vi.fn(async ({ chatroomId, role }: { chatroomId: string; role: string }) => {
           calls.push('prepare');
-        }),
-        recoverStoppedRole: vi.fn(async () => {
+          const result = await agentMgr.stop({ chatroomId, role, reason: 'user.restart' });
+          if (!result?.success) throw new Error('stop failed');
           calls.push('recover');
           if (overrides?.releaseFailureCount && overrides.releaseFailureCount > 0) {
             overrides.releaseFailureCount -= 1;
@@ -226,8 +226,7 @@ describe('runRestartOrchestrator', () => {
       wantResume: false,
     });
     expect(calls).toEqual(['admit']);
-    expect(deps.nativeDelivery.prepareRoleRecovery).not.toHaveBeenCalled();
-    expect(deps.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
+    expect(deps.nativeDelivery.stopRole).not.toHaveBeenCalled();
     expect(
       auditLog
         .filter((event) => event.type === 'agent.restartPhase')
@@ -249,7 +248,7 @@ describe('runRestartOrchestrator', () => {
     });
 
     expect(calls).toEqual(['admit', 'prepare', 'stop']);
-    expect(deps.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
+    expect(deps.nativeDelivery.stopRole).toHaveBeenCalledTimes(1);
     expect(deps.nativeDelivery.reconcileAfterAgentRestart).not.toHaveBeenCalled();
     expect(deps.agentMgr.ensureRunning).not.toHaveBeenCalled();
     expect(auditLog.filter((event) => event.phase === 'failed')).toHaveLength(1);

@@ -12,6 +12,8 @@ export interface RetryTimerWatcher {
   schedule(eventId: string): void;
   clear(eventId: string): void;
   stop(): void;
+  /** Active timer and attempt counts for diagnostics. */
+  debugCounts(): { timers: number; attempts: number };
 }
 
 export function createRetryTimerWatcher(deps: {
@@ -55,5 +57,10 @@ export function createRetryTimerWatcher(deps: {
     attempts.clear();
   };
 
-  return { schedule, clear, stop };
+  return {
+    schedule,
+    clear,
+    stop,
+    debugCounts: () => ({ timers: timers.size, attempts: attempts.size }),
+  };
 }

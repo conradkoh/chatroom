@@ -83,11 +83,20 @@ export function decideTaskReadDiscrepancy(args: {
   });
 }
 
+export interface TaskReadDiscrepancyWatcher {
+  start(): void;
+  stop(): void;
+  /** Clears role-scoped evidence held for discrepancy evaluation. */
+  clearRole(chatroomId: string, role: string): void;
+}
+
 export function createTaskReadDiscrepancyWatcher(deps: {
   evaluate: () => void | Promise<void>;
   isStopped: () => boolean;
   intervalMs?: number;
-}): { start(): void; stop(): void } {
+  /** Clears the role-scoped evidence the evaluator reads (work evidence and read tokens). */
+  clearRoleEvidence?: ((chatroomId: string, role: string) => void) | undefined;
+}): TaskReadDiscrepancyWatcher {
   const intervalMs = deps.intervalMs ?? NATIVE_DELIVERY_RECONCILE_MS;
   let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -112,5 +121,8 @@ export function createTaskReadDiscrepancyWatcher(deps: {
       timer.unref?.();
     },
     stop,
+    clearRole: (chatroomId, role) => {
+      deps.clearRoleEvidence?.(chatroomId, role);
+    },
   };
 }

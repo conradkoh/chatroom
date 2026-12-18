@@ -17,8 +17,7 @@ import type { ClaimedStopCommand } from '../infrastructure/convex/subscribers/ma
 import {
   AgentProcessManager,
   type AgentProcessManagerDeps,
-  type AgentProcessManagerService,
-  type SerializedAgentOperations,
+  runRoleScopedStop,
 } from '../services/agent-process-service/index.js';
 
 const ROOM = 'room-1';
@@ -59,8 +58,6 @@ function setup(options: SetupOptions = {}) {
   const nonConfirming = new Set(options.nonConfirmingPids ?? []);
   const alive = new Set<number>(physical.map((entry) => entry.pid));
   const events: string[] = [];
-  const serializedScopes: { chatroomId: string; role: string; workingDir?: string | undefined }[] =
-    [];
   const recoveredRoles: string[] = [];
 
   const harnessService = {
@@ -127,42 +124,61 @@ function setup(options: SetupOptions = {}) {
   });
 
   const nativeDelivery = {
-    prepareRoleRecovery: vi.fn(async () => {
-      events.push('prepare');
-    }),
-    recoverStoppedRole: vi.fn(async ({ role }: { role: string }) => {
-      recoveredRoles.push(role);
-      events.push('recover');
-      return { released: 0 };
-    }),
+    stopRole: vi.fn(
+      async ({
+        chatroomId,
+        role,
+        reason,
+      }: {
+        chatroomId: string;
+        role: string;
+        reason: 'user.stop';
+        mode: 'explicit';
+      }) => {
+        events.push('stop');
+        const result = await runRoleScopedStop({
+          apm,
+          confirmedDeps: apm.getConfirmedStopAdapterDeps(),
+          chatroomId,
+          role,
+          reason,
+        });
+        if (result.failures.length > 0) {
+          throw new AggregateError(
+            result.failures.map((failure) => failure.error),
+            `agent stop failed room=${chatroomId} role=${role}`
+          );
+        }
+        recoveredRoles.push(role);
+        events.push('recover');
+        return { released: 0 };
+      }
+    ),
+    prepareRoleRecovery: vi.fn(async () => {}),
+    recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
   };
 
   const taskService = {
     listMachineTaskRolesForChatroom: vi.fn(async () => options.feedRoles ?? []),
   };
 
-  const runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'] = async (
-    key,
-    _options,
-    operation
-  ) => {
-    serializedScopes.push(key);
-    return operation({} as SerializedAgentOperations, {
-      signal: new AbortController().signal,
-    });
+  const agentStop = {
+    stopRole: vi.fn(async () => {
+      events.push('backend-stop');
+      return { released: 0, cancelledCommands: 0 };
+    }),
   };
 
   return {
     alive,
     events,
-    serializedScopes,
     recoveredRoles,
     apm,
     harnessService,
     lifecycleEnqueue,
     nativeDelivery,
     taskService,
-    runSerializedForAgent,
+    agentStop,
     run: (scope: { role?: string; workingDir?: string } = {}) =>
       executeChatroomStopCommand({
         apm,
@@ -173,17 +189,17 @@ function setup(options: SetupOptions = {}) {
           ...(scope.role === undefined ? {} : { role: scope.role }),
           ...(scope.workingDir === undefined ? {} : { workingDir: scope.workingDir }),
         },
-        runSerializedForAgent,
         nativeDelivery,
         taskService,
+        agentStop,
       }),
     runClaimed: (claim: ClaimedStopCommand) =>
       executeClaimedChatroomStopCommand({
         apm,
         claim,
-        runSerializedForAgent,
         nativeDelivery,
         taskService,
+        agentStop,
       }),
     shutdownCompletions: () =>
       lifecycleEnqueue.mock.calls.map(([fact]) => fact).filter(isShutdownComplete),
@@ -191,39 +207,50 @@ function setup(options: SetupOptions = {}) {
 }
 
 describe('executeChatroomStopCommand', () => {
-  it('orders preparation, physical stop, explicit recovery and durable acknowledgement', async () => {
+  it('stops each role through stopRole, records the backend stop and then acknowledges', async () => {
     const state = setup({ physical: [process_('Builder', 101, '/work')] });
     await state.run();
-    expect(state.events).toEqual(['prepare', 'stop', 'recover', 'ack']);
-    expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledWith({
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith({
       chatroomId: ROOM,
       role: 'builder',
+      reason: 'user.stop',
       mode: 'explicit',
     });
+    expect(state.agentStop.stopRole).toHaveBeenCalledWith({ chatroomId: ROOM, role: 'builder' });
+    // harnessService.stop records its own 'stop' event for the confirmed stop.
+    expect(state.events).toEqual(['stop', 'stop', 'recover', 'backend-stop', 'ack']);
     expect(state.recoveredRoles).toEqual(['builder']);
     expect(state.harnessService.stop).toHaveBeenCalledWith(101);
     expect([...state.alive]).toEqual([]);
+    expect(state.nativeDelivery.prepareRoleRecovery).not.toHaveBeenCalled();
+    expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
   });
 
-  it('recovers an explicitly requested role with no PID and sends no signal', async () => {
+  it('stops and records an explicitly requested role with no PID without signalling it', async () => {
     const state = setup();
     await state.run({ role: 'NoPid' });
-    expect(state.nativeDelivery.prepareRoleRecovery).toHaveBeenCalledWith({
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith({
       chatroomId: ROOM,
       role: 'nopid',
+      reason: 'user.stop',
+      mode: 'explicit',
     });
+    expect(state.agentStop.stopRole).toHaveBeenCalledWith({ chatroomId: ROOM, role: 'nopid' });
     expect(state.recoveredRoles).toEqual(['nopid']);
     expect(state.harnessService.stop).not.toHaveBeenCalled();
     expect(state.taskService.listMachineTaskRolesForChatroom).not.toHaveBeenCalled();
-    expect(state.events).toEqual(['prepare', 'recover', 'ack']);
+    expect(state.events).toEqual(['stop', 'recover', 'backend-stop', 'ack']);
   });
 
-  it('serializes and recovers a task-only role without signalling it', async () => {
+  it('stops and recovers a task-only role without signalling it', async () => {
     const state = setup({ feedRoles: ['Tester'] });
     await state.run();
-    expect(state.serializedScopes).toEqual([
-      { chatroomId: ROOM, role: 'tester', workingDir: undefined },
-    ]);
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith({
+      chatroomId: ROOM,
+      role: 'tester',
+      reason: 'user.stop',
+      mode: 'explicit',
+    });
     expect(state.recoveredRoles).toEqual(['tester']);
     expect(state.harnessService.stop).not.toHaveBeenCalled();
     expect(state.shutdownCompletions()).toHaveLength(1);
@@ -236,22 +263,25 @@ describe('executeChatroomStopCommand', () => {
     });
     await state.run();
     expect(state.recoveredRoles.sort()).toEqual(['builder', 'reviewer', 'tester']);
-    for (const role of ['builder', 'reviewer', 'tester'])
-      expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledWith({
+    for (const role of ['builder', 'reviewer', 'tester']) {
+      expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith({
         chatroomId: ROOM,
         role,
+        reason: 'user.stop',
         mode: 'explicit',
       });
+      expect(state.agentStop.stopRole).toHaveBeenCalledWith({ chatroomId: ROOM, role });
+    }
     expect(state.harnessService.stop).toHaveBeenCalledTimes(2);
     expect(state.taskService.listMachineTaskRolesForChatroom).toHaveBeenCalledOnce();
     expect(state.shutdownCompletions()).toHaveLength(1);
   });
 
-  it('acknowledges an empty room without recovering anything', async () => {
+  it('acknowledges an empty room without stopping anything', async () => {
     const state = setup();
     await state.run();
-    expect(state.nativeDelivery.prepareRoleRecovery).not.toHaveBeenCalled();
-    expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
+    expect(state.nativeDelivery.stopRole).not.toHaveBeenCalled();
+    expect(state.agentStop.stopRole).not.toHaveBeenCalled();
     expect(state.harnessService.stop).not.toHaveBeenCalled();
     expect(state.shutdownCompletions()).toHaveLength(1);
     expect(state.shutdownCompletions()[0]).toEqual(
@@ -264,7 +294,7 @@ describe('executeChatroomStopCommand', () => {
     );
   });
 
-  it('stops only the selected role and directory, and blocks recovery while a same-role worker lives outside it', async () => {
+  it('refuses a workspace-scoped role stop while a same-role worker lives outside the directory', async () => {
     const state = setup({
       physical: [
         process_('Builder', 121, '/selected'),
@@ -275,14 +305,14 @@ describe('executeChatroomStopCommand', () => {
     await expect(state.run({ role: 'BUILDER', workingDir: '/selected' })).rejects.toThrow(
       'chatroom stop failed'
     );
-    expect(state.harnessService.stop).toHaveBeenCalledTimes(1);
-    expect(state.harnessService.stop).toHaveBeenCalledWith(121);
-    expect([...state.alive].sort()).toEqual([122, 123]);
+    // Nothing is stopped or reset when the role-scoped reset would reach the
+    // live same-role process outside the requested directory.
+    expect(state.harnessService.stop).not.toHaveBeenCalled();
+    expect([...state.alive].sort()).toEqual([121, 122, 123]);
+    expect(state.nativeDelivery.stopRole).not.toHaveBeenCalled();
+    expect(state.agentStop.stopRole).not.toHaveBeenCalled();
     expect(state.recoveredRoles).toEqual([]);
     expect(state.shutdownCompletions()).toEqual([]);
-    expect(state.serializedScopes).toEqual([
-      { chatroomId: ROOM, role: 'builder', workingDir: '/selected' },
-    ]);
     expect(state.taskService.listMachineTaskRolesForChatroom).not.toHaveBeenCalled();
   });
 
@@ -311,16 +341,14 @@ describe('executeChatroomStopCommand', () => {
     expect(state.shutdownCompletions()).toEqual([]);
   });
 
-  it('retries a failed recovery from an explicit role without signalling twice', async () => {
+  it('retries a failed stopRole from an explicit role without signalling twice', async () => {
     const state = setup({ physical: [process_('Builder', 151, '/selected')] });
-    state.nativeDelivery.recoverStoppedRole.mockRejectedValueOnce(
-      new Error('backend release failed')
-    );
+    state.nativeDelivery.stopRole.mockRejectedValueOnce(new Error('backend release failed'));
     await expect(state.run({ role: 'Builder', workingDir: '/selected' })).rejects.toThrow(
       'chatroom stop failed'
     );
     expect(state.shutdownCompletions()).toEqual([]);
-    expect(state.harnessService.stop).toHaveBeenCalledTimes(1);
+    expect(state.harnessService.stop).not.toHaveBeenCalled();
 
     await state.run({ role: 'Builder', workingDir: '/selected' });
     expect(state.harnessService.stop).toHaveBeenCalledTimes(1);
@@ -350,9 +378,13 @@ describe('executeChatroomStopCommand', () => {
     expect(state.harnessService.stop).toHaveBeenCalledWith(161);
     expect(state.alive.has(162)).toBe(true);
     expect(state.recoveredRoles).toEqual(['builder']);
-    expect(state.serializedScopes).toEqual([
-      { chatroomId: ROOM, role: 'builder', workingDir: '/selected' },
-    ]);
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith({
+      chatroomId: ROOM,
+      role: 'builder',
+      reason: 'user.stop',
+      mode: 'explicit',
+    });
+    expect(state.agentStop.stopRole).toHaveBeenCalledWith({ chatroomId: ROOM, role: 'builder' });
     const completions = state.shutdownCompletions();
     expect(completions).toHaveLength(1);
     expect(completions[0]).toEqual(

@@ -83,6 +83,18 @@ export function createInMemoryTaskDeliverySnapshotStore(
     evict(args) {
       removeEntry(snapshotKey(args));
     },
+    evictRole({ chatroomId, role }) {
+      const prefix = `${chatroomId}\u0000${normalizeRole(role)}\u0000`;
+      for (const key of [...entries.keys()]) {
+        if (key.startsWith(prefix)) removeEntry(key);
+      }
+    },
+    countForRole({ chatroomId, role }) {
+      const prefix = `${chatroomId}\u0000${normalizeRole(role)}\u0000`;
+      let count = 0;
+      for (const key of entries.keys()) if (key.startsWith(prefix)) count += 1;
+      return count;
+    },
     stats(): TaskDeliverySnapshotStats {
       return { hits, misses, evictions, size: entries.size };
     },

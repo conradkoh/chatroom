@@ -17,6 +17,7 @@ import {
   type AgentLifecycleFact,
 } from '../../../domain/entities/agent-lifecycle-fact.js';
 import { AGENT_SLOT_STATE } from '../../../domain/entities/agent-slot.js';
+import type { AgentStopReason } from '../../../domain/entities/agent-stop.js';
 import {
   ACTIVE_TASK_STATUSES,
   isDeliverableTaskStatus,
@@ -123,6 +124,7 @@ export type AgentWorkManagerTaskService = Pick<
   TaskService,
   | 'subscribe'
   | 'recoverInFlightTasks'
+  | 'clearRoleDeliveryState'
   | 'releaseTaskAfterTurnFailure'
   | 'recordDeliveryFailure'
   | 'clearDeliveryFailure'
@@ -153,8 +155,25 @@ export interface AgentWorkManagerDependencies {
   readonly agentTaskState: AgentTaskStateService;
   readonly lifecycleOutbox: { enqueue: (fact: AgentLifecycleFact) => Promise<unknown> };
   readonly taskService: AgentWorkManagerTaskService;
+  /** Role-scoped process, slot, and command-queue reset (AgentProcessManagerService.reset). */
+  readonly resetProcessScope: (input: { chatroomId: string; role: string }) => Promise<unknown>;
   /** Shared in-memory delivery snapshots staged by the CLI gateway. */
   readonly snapshots?: TaskDeliverySnapshotStore | undefined;
+}
+
+export interface AgentWorkManagerRoleStateCounts {
+  readonly reconcileStates: number;
+  readonly recoveryGates: number;
+  readonly respawnStartRetries: number;
+  readonly turnFailureReleaseTimers: number;
+  readonly deliveryQueueTails: number;
+  readonly deliveryQueueEpochs: number;
+  readonly deliveryInFlight: boolean;
+  readonly hasAgentTaskState: boolean;
+}
+
+export interface AgentWorkManagerDebugState {
+  readonly roleScopedCounts: Readonly<Record<string, AgentWorkManagerRoleStateCounts>>;
 }
 
 type RoleRecoveryGate = {
@@ -377,6 +396,122 @@ export class AgentWorkManager {
       source: 'agent-started',
       ...(agentConfigOverride ? { agentConfigOverride } : {}),
     });
+  }
+
+  /**
+   * Role-scoped stop: fence, prepare recovery, confirmed stop, clear delivery
+   * state, reset role state and process scope, then recover and release the
+   * role's in-flight tasks. Explicit stops clear the redelivery ladder;
+   * automatic stops preserve it.
+   */
+  async stopRole(args: {
+    chatroomId: string;
+    role: string;
+    reason: AgentStopReason;
+    mode: 'automatic' | 'explicit';
+    reconcile?: boolean | undefined;
+  }): Promise<{ released: number }> {
+    await this.prepareRoleRecovery(args);
+    // Let any automatic recovery pass already in flight settle before the stop
+    // resets role state, so it cannot interleave with the explicit pass.
+    const gate = this.recoveryGates.get(recoveryKey(args.chatroomId, args.role));
+    if (gate?.recoveryPromise) {
+      await gate.recoveryPromise.catch(() => undefined);
+    }
+    await this.deps.runSerializedForAgent(
+      { chatroomId: args.chatroomId, role: args.role },
+      { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
+      (ops, context) =>
+        ops.stopAgent(
+          { chatroomId: args.chatroomId, role: args.role, reason: args.reason },
+          context.signal
+        )
+    );
+    this.deps.taskService.clearRoleDeliveryState(args);
+    this.resetRole(args);
+    await this.deps.resetProcessScope({ chatroomId: args.chatroomId, role: args.role });
+    // resetRole closed the prior gate: open the fresh gate this recovery owns.
+    await this.prepareRoleRecovery(args);
+    return this.recoverStoppedRole(args);
+  }
+
+  /**
+   * Resets every role-scoped in-memory holder to the clean baseline. Process
+   * scope reset is separate through `resetProcessScope`.
+   */
+  resetRole(args: { chatroomId: string; role: string; mode: 'explicit' | 'automatic' }): void {
+    const { chatroomId, role, mode } = args;
+    this.cancelReconcileState(chatroomId, role);
+    this.closeRecoveryGate(chatroomId, role);
+    this.cancelRespawnStart(recoveryKey(chatroomId, role), 'role_reset');
+    if (mode === 'explicit') this.cancelTurnFailureReleasesForRole(chatroomId, role);
+    this.deps.agentTaskState.clear({ chatroomId, role });
+    void this.nativeTaskDeliveryQueue.invalidateRole(chatroomId, role);
+    getRoleDeliveryState().resetDeliveryState(chatroomId, role);
+  }
+
+  private cancelReconcileState(chatroomId: string, role: string): void {
+    const key = recoveryKey(chatroomId, role);
+    const state = this.reconcileStates.get(key);
+    if (!state) return;
+    state.pendingSource = undefined;
+    state.pendingAgentConfigOverride = undefined;
+    this.reconcileStates.delete(key);
+  }
+
+  private closeRecoveryGate(chatroomId: string, role: string): void {
+    const key = recoveryKey(chatroomId, role);
+    const gate = this.recoveryGates.get(key);
+    if (!gate) return;
+    if (gate.retryTimer) clearTimeout(gate.retryTimer);
+    gate.retryTimer = undefined;
+    this.recoveryGates.delete(key);
+    gate.resolveCompletion();
+  }
+
+  /** Role-scoped diagnostic counts for `chatroom debug`. */
+  debugState(chatroomId: string): AgentWorkManagerDebugState {
+    const chatroomPrefix = `${chatroomId}:`;
+    const roles = new Set<string>();
+    const collectRoles = (keys: Iterable<string>): void => {
+      for (const key of keys) {
+        if (!key.startsWith(chatroomPrefix)) continue;
+        const remainder = key.slice(chatroomPrefix.length);
+        const separator = remainder.indexOf(':');
+        const role = separator === -1 ? remainder : remainder.slice(0, separator);
+        if (role) roles.add(role);
+      }
+    };
+    collectRoles(this.reconcileStates.keys());
+    collectRoles(this.recoveryGates.keys());
+    collectRoles(this.respawnStartRetries.keys());
+    collectRoles(this.turnFailureReleaseTimers.keys());
+    for (const task of this.deps.taskInboxState.listAll()) {
+      if (task.chatroomId === chatroomId) roles.add(task.agentConfig.role.toLowerCase());
+    }
+
+    const queueState = this.nativeTaskDeliveryQueue.debugState();
+    const roleScopedCounts: Record<string, AgentWorkManagerRoleStateCounts> = {};
+    for (const role of [...roles].sort()) {
+      const prefix = `${chatroomId}:${role}`;
+      const matchesRole = (key: string): boolean => key === prefix || key.startsWith(`${prefix}:`);
+      const countKeys = (keys: Iterable<string>): number => {
+        let count = 0;
+        for (const key of keys) if (matchesRole(key)) count += 1;
+        return count;
+      };
+      roleScopedCounts[role] = {
+        reconcileStates: countKeys(this.reconcileStates.keys()),
+        recoveryGates: countKeys(this.recoveryGates.keys()),
+        respawnStartRetries: countKeys(this.respawnStartRetries.keys()),
+        turnFailureReleaseTimers: countKeys(this.turnFailureReleaseTimers.keys()),
+        deliveryQueueTails: countKeys(queueState.tails),
+        deliveryQueueEpochs: countKeys(queueState.epochs),
+        deliveryInFlight: getRoleDeliveryState().isDeliveryInFlight(chatroomId, role),
+        hasAgentTaskState: this.deps.agentTaskState.get({ chatroomId, role }) !== undefined,
+      };
+    }
+    return { roleScopedCounts };
   }
 
   private canReconcileRole(chatroomId: string, role: string): boolean {

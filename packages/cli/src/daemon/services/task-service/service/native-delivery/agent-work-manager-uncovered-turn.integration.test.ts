@@ -206,6 +206,7 @@ function createDaemon(options: { agents?: ReturnType<typeof createFakeAgents> } 
     taskInboxState: taskService.taskInboxState,
     agentTaskState: createAgentTaskStateService(),
     lifecycleOutbox: { enqueue: async () => undefined },
+    resetProcessScope: async () => undefined,
     taskService,
   });
 

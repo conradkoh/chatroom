@@ -41,5 +41,9 @@ export interface TaskDeliverySnapshotStore {
     taskId: string;
   }): TaskDeliverySnapshot | undefined;
   evict(args: { chatroomId: string; role: string; taskId: string }): void;
+  /** Evicts every staged snapshot for one role. */
+  evictRole(args: { chatroomId: string; role: string }): void;
+  /** Number of staged snapshots held for one role. */
+  countForRole(args: { chatroomId: string; role: string }): number;
   stats(): TaskDeliverySnapshotStats;
 }

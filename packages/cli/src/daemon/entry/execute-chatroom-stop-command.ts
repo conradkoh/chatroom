@@ -1,5 +1,3 @@
-import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
-
 // fallow-ignore-file complexity
 import { normalizeWorkingDirForLookup } from '../../infrastructure/services/workspace/normalize-working-dir.js';
 import type { ClaimedStopCommand } from '../infrastructure/convex/subscribers/machine-command-inbox.js';
@@ -7,20 +5,21 @@ import {
   createChatroomScopeBarrier,
   isProcessAliveStrict,
   runExactTargetsStop,
-  runRoleScopedStop,
 } from '../services/agent-process-service/index.js';
 import type {
   AgentProcessManager,
-  AgentProcessManagerService,
   AgentWorkManager,
   TaskService,
 } from '../services/service-interfaces.js';
 
 type StopCommandDeps = {
   apm: AgentProcessManager;
-  runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'];
-  nativeDelivery: Pick<AgentWorkManager, 'prepareRoleRecovery' | 'recoverStoppedRole'>;
+  nativeDelivery: Pick<AgentWorkManager, 'prepareRoleRecovery' | 'recoverStoppedRole' | 'stopRole'>;
   taskService: Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
+  /** Backend role-scoped stop, called after the daemon stop succeeds. */
+  agentStop: {
+    stopRole(input: { chatroomId: string; role: string }): Promise<unknown>;
+  };
 };
 
 /**
@@ -111,7 +110,6 @@ export async function executeChatroomStopCommand({
     deps.apm.markChatroomStopIntent(chatroomId, 'user.stop');
   }
 
-  const confirmedDeps = deps.apm.getConfirmedStopAdapterDeps();
   const scopeDir = requestedWorkingDir
     ? normalizeWorkingDirForLookup(requestedWorkingDir)
     : undefined;
@@ -121,84 +119,54 @@ export async function executeChatroomStopCommand({
       normalizeWorkingDirForLookup(target.workingDir) === scopeDir);
 
   const targets = await deps.apm.discoverStopTargets(chatroomId);
-  // role + working-dir spelling used for serialization and stop intent. For a
+  // Role spelling used for the stop intent and role-scoped reset. For a
   // workspace-scoped stop this is the matched slot's own spelling (slot keys use
   // the raw launch path), not the command's normalized spelling.
-  const stopScopes = new Map<string, { role: string; workingDir: string | undefined }>();
-  const addScope = (role: string, workingDir: string | undefined) => {
-    const key = `${role.toLowerCase()}|${workingDir ?? ''}`;
-    if (!stopScopes.has(key)) stopScopes.set(key, { role, workingDir });
+  const roles = new Map<string, { role: string; workingDir: string | undefined }>();
+  const addRole = (role: string, workingDir: string | undefined) => {
+    const key = role.toLowerCase();
+    if (!roles.has(key)) roles.set(key, { role, workingDir });
   };
   for (const target of targets) {
     if (target.chatroomId !== chatroomId) continue;
     const role = target.role.toLowerCase();
     if (requestedRole && role !== requestedRole.toLowerCase()) continue;
     if (!isInScope(target)) continue;
-    if (![...stopScopes.values()].some((scope) => scope.role.toLowerCase() === role))
-      addScope(role, requestedWorkingDir ? target.workingDir : undefined);
+    addRole(role, requestedWorkingDir ? target.workingDir : undefined);
   }
-  if (requestedRole && stopScopes.size === 0)
-    addScope(requestedRole.toLowerCase(), requestedWorkingDir);
+  if (requestedRole && roles.size === 0) addRole(requestedRole.toLowerCase(), requestedWorkingDir);
   if (!requestedRole && !requestedWorkingDir) {
-    for (const role of await deps.taskService.listMachineTaskRolesForChatroom(chatroomId))
-      if (
-        ![...stopScopes.values()].some((scope) => scope.role.toLowerCase() === role.toLowerCase())
-      )
-        addScope(role.toLowerCase(), undefined);
+    for (const role of await deps.taskService.listMachineTaskRolesForChatroom(chatroomId)) {
+      if (!roles.has(role.toLowerCase())) addRole(role.toLowerCase(), undefined);
+    }
   }
 
-  // Recovery is per role, not per directory: claim it once across all scopes.
-  const recoveryClaimed = new Set<string>();
   const results = await Promise.allSettled(
-    [...stopScopes.values()].map(({ role, workingDir }) =>
-      deps.runSerializedForAgent(
-        { chatroomId, role, workingDir },
-        { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
-        async (_ops, context) => {
-          if (context.signal.aborted) throw context.signal.reason;
-          const normalizedRole = role.toLowerCase();
-          const doRecover = !recoveryClaimed.has(normalizedRole);
-          if (doRecover) recoveryClaimed.add(normalizedRole);
-          if (doRecover) await deps.nativeDelivery.prepareRoleRecovery({ chatroomId, role });
-          const result = await runRoleScopedStop({
-            apm: deps.apm,
-            confirmedDeps,
-            chatroomId,
-            role,
-            reason: 'user.stop',
-            workingDir,
-          });
-          if (result.failures.length > 0)
-            throw new AggregateError(
-              result.failures.map((failure) => failure.error),
-              `agent stop failed room=${chatroomId} role=${role}`
-            );
-
-          if (requestedWorkingDir) {
-            // Re-discover after stopping so targets stopped by this operation are
-            // not mistaken for live processes outside the requested directory.
-            const remainingTargets = await deps.apm.discoverStopTargets(chatroomId);
-            const liveOutsideScope = remainingTargets.some(
-              (target) =>
-                target.chatroomId === chatroomId &&
-                target.role.toLowerCase() === role &&
-                !isInScope(target)
-            );
-            if (liveOutsideScope)
-              throw new Error(
-                `cannot recover role with a live process outside working directory room=${chatroomId} role=${role}`
-              );
-          }
-
-          if (doRecover)
-            await deps.nativeDelivery.recoverStoppedRole({
-              chatroomId,
-              role,
-              mode: 'explicit',
-            });
+    [...roles.values()].map(async ({ role }) => {
+      if (requestedWorkingDir) {
+        // The role-scoped reset touches every slot of the role. Refuse before
+        // stopping anything while a same-role process lives outside the scope.
+        const remainingTargets = await deps.apm.discoverStopTargets(chatroomId);
+        const liveOutsideScope = remainingTargets.some(
+          (target) =>
+            target.chatroomId === chatroomId &&
+            target.role.toLowerCase() === role &&
+            !isInScope(target)
+        );
+        if (liveOutsideScope) {
+          throw new Error(
+            `cannot recover role with a live process outside working directory room=${chatroomId} role=${role}`
+          );
         }
-      )
-    )
+      }
+      await deps.nativeDelivery.stopRole({
+        chatroomId,
+        role,
+        reason: 'user.stop',
+        mode: 'explicit',
+      });
+      await deps.agentStop.stopRole({ chatroomId, role });
+    })
   );
   const failures = results.flatMap((result) =>
     result.status === 'rejected' ? [result.reason] : []
@@ -207,6 +175,7 @@ export async function executeChatroomStopCommand({
   if (failures.length > 0)
     throw new AggregateError(failures, `chatroom stop failed room=${chatroomId}`);
 
+  const confirmedDeps = deps.apm.getConfirmedStopAdapterDeps();
   // Persist the backend acknowledgement only after every process stop and role
   // recovery has succeeded. Delivery can finish after reconnect.
   await confirmedDeps.lifecycleOutbox.enqueue({

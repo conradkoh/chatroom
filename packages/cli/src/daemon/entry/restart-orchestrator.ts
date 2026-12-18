@@ -54,10 +54,7 @@ interface RestartOrchestratorDeps {
   session: RestartOrchestratorSession;
   agentMgr: DaemonAgentProcessManagerServiceShape;
   runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'];
-  nativeDelivery: Pick<
-    AgentWorkManager,
-    'prepareRoleRecovery' | 'recoverStoppedRole' | 'reconcileAfterAgentRestart'
-  >;
+  nativeDelivery: Pick<AgentWorkManager, 'stopRole' | 'reconcileAfterAgentRestart'>;
 }
 
 async function emitPhase(
@@ -129,31 +126,39 @@ export async function runRestartOrchestrator(
 
   markRestartOrchestratorInFlight(chatroomId, role, event.correlationId);
   try {
+    const startInput = {
+      chatroomId,
+      role,
+      agentHarness: event.agentHarness as AgentHarness,
+      model: event.model,
+      workingDir: event.workingDir,
+      reason: AgentStartReasonCode.USER_RESTART,
+      wantResume: event.wantResume,
+    };
+    // Admission is checked before the role-scoped stop so a refusal leaves the
+    // live agent running.
+    const probe = await deps.runSerializedForAgent(
+      { chatroomId, role, workingDir: event.workingDir },
+      { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
+      (ops, context) => ops.probeStart(startInput, context.signal)
+    );
+    if (!probe.ok) {
+      await emitPhase(deps, event, 'failed', probe.result.error ?? 'start rejected');
+      return;
+    }
+
+    await deps.nativeDelivery.stopRole({
+      chatroomId,
+      role,
+      reason: 'user.restart',
+      mode: 'explicit',
+    });
+    await emitPhase(deps, event, 'reset');
+    await emitPhase(deps, event, 'spawn');
     const spawnResult = await deps.runSerializedForAgent(
       { chatroomId, role, workingDir: event.workingDir },
       { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
-      async (ops, context) => {
-        const startInput = {
-          chatroomId,
-          role,
-          agentHarness: event.agentHarness as AgentHarness,
-          model: event.model,
-          workingDir: event.workingDir,
-          reason: AgentStartReasonCode.USER_RESTART,
-          wantResume: event.wantResume,
-        };
-        const probe = await ops.probeStart(startInput, context.signal);
-        if (!probe.ok) return probe.result;
-        await deps.nativeDelivery.prepareRoleRecovery({ chatroomId, role });
-        await ops.stopAgent(
-          { chatroomId, role, reason: 'user.restart', workingDir: event.workingDir },
-          context.signal
-        );
-        await deps.nativeDelivery.recoverStoppedRole({ chatroomId, role, mode: 'explicit' });
-        await emitPhase(deps, event, 'reset');
-        await emitPhase(deps, event, 'spawn');
-        return ops.startAgent(startInput, context.signal);
-      }
+      (ops, context) => ops.startAgent(startInput, context.signal)
     );
 
     if (!spawnResult.success || !spawnResult.pid) {

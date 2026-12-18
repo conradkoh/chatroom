@@ -74,6 +74,7 @@ describe('NativeTaskDeliveryQueue', () => {
   test('exposes only scheduling operations and has no subscription or Convex surface', () => {
     expect(Object.getOwnPropertyNames(NativeTaskDeliveryQueue.prototype).sort()).toEqual([
       'constructor',
+      'debugState',
       'enqueue',
       'invalidateRole',
       'stop',
