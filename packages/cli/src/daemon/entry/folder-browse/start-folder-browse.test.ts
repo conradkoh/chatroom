@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -55,7 +55,18 @@ describe('startFolderBrowse', () => {
     );
     expect(subscribedArgs).toEqual({ sessionId: 's1', machineId: 'm1' });
 
-    callbacks[0]?.([{ browseId: 'b1', navSeq: 1, path: root, showHidden: false, filter: null }]);
+    callbacks[0]?.([
+      {
+        browseId: 'b1',
+        navSeq: 1,
+        request: 'listing',
+        path: root,
+        showHidden: false,
+        filter: null,
+        query: null,
+        kind: null,
+      },
+    ]);
 
     await vi.waitFor(() => expect(reportListing).toHaveBeenCalledOnce());
     expect(getFunctionName(reportListing.mock.calls[0]?.[0] as never)).toBe(
@@ -83,8 +94,82 @@ describe('startFolderBrowse', () => {
     handle.stop();
     expect(unsubscribe).toHaveBeenCalledOnce();
 
-    callbacks[0]?.([{ browseId: 'b1', navSeq: 2, path: root, showHidden: false, filter: null }]);
+    callbacks[0]?.([
+      {
+        browseId: 'b1',
+        navSeq: 2,
+        request: 'listing',
+        path: root,
+        showHidden: false,
+        filter: null,
+        query: null,
+        kind: null,
+      },
+    ]);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(reportListing).toHaveBeenCalledOnce();
+  });
+
+  it('searches a pending search row and reports the result through api.folderBrowse.reportListing', async () => {
+    const reportListing = vi.fn(async (..._args: unknown[]) => ({ outcome: 'applied' }));
+    const query = vi.fn();
+    const backend = { mutation: reportListing, query };
+
+    const unsubscribe = vi.fn();
+    const callbacks: SubscriptionCallback[] = [];
+    const onUpdate = vi.fn(
+      (_query: unknown, _args: unknown, onUpdateCallback: SubscriptionCallback) => {
+        callbacks.push(onUpdateCallback);
+        return unsubscribe;
+      }
+    );
+
+    const handle = startFolderBrowse({ sessionId: 's1', machineId: 'm1', backend }, {
+      onUpdate,
+    } as never);
+
+    callbacks[0]?.([
+      {
+        browseId: 'b2',
+        navSeq: 1,
+        request: 'search',
+        path: root,
+        showHidden: false,
+        filter: null,
+        query: 'proj',
+        kind: 'folder',
+      },
+    ]);
+
+    await vi.waitFor(() => expect(reportListing).toHaveBeenCalledOnce());
+    expect(getFunctionName(reportListing.mock.calls[0]?.[0] as never)).toBe(
+      getFunctionName(api.folderBrowse.reportListing)
+    );
+    const stats = await lstat(join(root, 'projects'));
+    expect(reportListing.mock.calls[0]?.[1]).toEqual({
+      sessionId: 's1',
+      machineId: 'm1',
+      browseId: 'b2',
+      navSeq: 1,
+      result: {
+        kind: 'search',
+        results: [
+          {
+            name: 'projects',
+            path: join(root, 'projects'),
+            parentPath: root,
+            kind: 'folder',
+            createdAt: stats.birthtimeMs > 0 ? Math.trunc(stats.birthtimeMs) : null,
+            modifiedAt: Math.trunc(stats.mtimeMs),
+          },
+        ],
+        complete: true,
+        truncated: false,
+      },
+    });
+    expect(query).not.toHaveBeenCalled();
+
+    handle.stop();
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 });

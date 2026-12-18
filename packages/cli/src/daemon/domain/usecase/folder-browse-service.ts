@@ -3,29 +3,43 @@
  *
  * The daemon subscribes to `api.folderBrowse.daemonPending` and hands every snapshot to
  * `onPending`. This service owns the daemon-side policy:
- * - dedup: one (browseId, navSeq) pair is listed at most once;
- * - latest wins: only the newest navSeq per browse is listed, older queued work is replaced;
- * - cancellation: queued work and completed listings for a browse absent from the newest
+ * - dedup: one (browseId, navSeq) pair is listed or searched at most once;
+ * - latest wins: only the newest navSeq per browse runs, older queued work is replaced;
+ * - cancellation: queued work and completed results for a browse absent from the newest
  *   snapshot are dropped (never reported);
- * - bounded concurrency: at most `concurrency` (default 2) listings run at once, and at most one
+ * - bounded concurrency: at most `concurrency` (default 2) requests run at once, and at most one
  *   per browseId (a newer navSeq waits for the in-flight run, then starts);
  * - one report retry, then the report is logged and dropped (the UI shows no-response and the
  *   user can retry).
+ *
+ * One (browseId, navSeq) lists one directory or searches one subtree, chosen by `request`.
  */
+
+import type { FolderBrowseSearchKind } from '@workspace/shared/domain/folder-browse';
 
 import type {
   ListBrowseDirectoryInput,
   ListBrowseDirectoryResult,
 } from '../../../infrastructure/local-actions/list-browse-directory.js';
+import type {
+  SearchBrowseEntriesInput,
+  SearchBrowseEntriesResult,
+} from '../../../infrastructure/local-actions/search-browse-entries.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
 
 export interface PendingFolderBrowse {
   browseId: string;
   navSeq: number;
+  request: 'listing' | 'search';
+  /** Listing: browse path (null = home). Search: the search root. */
   path: string | null;
   showHidden: boolean;
   filter: string | null;
+  query: string | null;
+  kind: FolderBrowseSearchKind | null;
 }
+
+export type FolderBrowseReportResult = ListBrowseDirectoryResult | SearchBrowseEntriesResult;
 
 export interface FolderBrowseReportOutcome {
   outcome: string;
@@ -33,10 +47,11 @@ export interface FolderBrowseReportOutcome {
 
 export interface FolderBrowseServicePorts {
   listDirectory: (input: ListBrowseDirectoryInput) => Promise<ListBrowseDirectoryResult>;
+  searchDirectory: (input: SearchBrowseEntriesInput) => Promise<SearchBrowseEntriesResult>;
   reportListing: (args: {
     browseId: string;
     navSeq: number;
-    result: ListBrowseDirectoryResult;
+    result: FolderBrowseReportResult;
   }) => Promise<FolderBrowseReportOutcome>;
 }
 
@@ -65,6 +80,18 @@ function formatTimestamp(): string {
 
 function warn(message: string): void {
   console.warn(`[${formatTimestamp()}] ⚠️  ${message}`);
+}
+
+interface SearchRequestFields {
+  path: string;
+  query: string;
+  kind: FolderBrowseSearchKind;
+}
+
+/** The three fields a search row needs, or null when one is absent. */
+function searchFieldsOf(row: PendingFolderBrowse): SearchRequestFields | null {
+  if (row.path === null || row.query === null || row.kind === null) return null;
+  return { path: row.path, query: row.query, kind: row.kind };
 }
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
@@ -129,7 +156,7 @@ export function createFolderBrowseService(
   // fallow-ignore-next-line complexity
   async function reportWithRetry(
     row: PendingFolderBrowse,
-    result: ListBrowseDirectoryResult
+    result: FolderBrowseReportResult
   ): Promise<void> {
     let lastError: unknown = null;
     for (let attempt = 0; attempt < REPORT_ATTEMPTS; attempt += 1) {
@@ -158,18 +185,43 @@ export function createFolderBrowseService(
     );
   }
 
-  async function runRow(row: PendingFolderBrowse): Promise<void> {
-    try {
-      const result = await ports.listDirectory({
+  /** True while work for `browseId` may still be reported. */
+  function canReport(browseId: string): boolean {
+    return !stopped && present.has(browseId);
+  }
+
+  /** Run the request for one row. Null when a search row is missing path, query or kind. */
+  async function runRequest(row: PendingFolderBrowse): Promise<FolderBrowseReportResult | null> {
+    if (row.request !== 'search') {
+      return ports.listDirectory({
         path: row.path,
         showHidden: row.showHidden,
         filter: row.filter,
       });
-      if (stopped || !present.has(row.browseId)) return;
+    }
+    const fields = searchFieldsOf(row);
+    if (fields === null) {
+      warn(
+        `Folder browse search skipped for ${row.browseId} navSeq ${row.navSeq}: missing path, query or kind`
+      );
+      return null;
+    }
+    return ports.searchDirectory({
+      rootPath: fields.path,
+      query: fields.query,
+      showHidden: row.showHidden,
+      kind: fields.kind,
+    });
+  }
+
+  async function runRow(row: PendingFolderBrowse): Promise<void> {
+    try {
+      const result = await runRequest(row);
+      if (result === null || !canReport(row.browseId)) return;
       await reportWithRetry(row, result);
     } catch (error) {
       warn(
-        `Folder browse listing failed for ${row.browseId} navSeq ${row.navSeq}: ${getErrorMessage(error)}`
+        `Folder browse ${row.request} failed for ${row.browseId} navSeq ${row.navSeq}: ${getErrorMessage(error)}`
       );
     }
   }

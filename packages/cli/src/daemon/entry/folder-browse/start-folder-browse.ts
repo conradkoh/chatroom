@@ -11,6 +11,7 @@ import type { ConvexClient } from 'convex/browser';
 import { api } from '../../../api.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
 import { listBrowseDirectory } from '../../../infrastructure/local-actions/list-browse-directory.js';
+import { searchBrowseEntries } from '../../../infrastructure/local-actions/search-browse-entries.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
 import { createFolderBrowseService } from '../../domain/usecase/folder-browse-service.js';
 import { asConvexSessionId, type SessionId } from '../daemon-types.js';
@@ -30,6 +31,7 @@ export function startFolderBrowse(
 ): { stop: () => void } {
   const service = createFolderBrowseService({
     listDirectory: listBrowseDirectory,
+    searchDirectory: searchBrowseEntries,
     reportListing: ({ browseId, navSeq, result }) =>
       session.backend.mutation(api.folderBrowse.reportListing, {
         sessionId: asConvexSessionId(session.sessionId),
