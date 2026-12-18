@@ -595,7 +595,7 @@ describe('team switch agent lifecycle', () => {
     });
   });
 
-  test('reroutes in-flight tasks without emitting a daemon task nudge', async () => {
+  test('reroutes in-flight tasks to the active team role', async () => {
     const { sessionId, chatroomId } = await setup('tsw-tasks');
     const machineId = unique('machine');
     await registerMachine(sessionId, machineId);
@@ -620,25 +620,11 @@ describe('team switch agent lifecycle', () => {
         status: 'acknowledged',
       });
     });
-    const nudgesBefore = await t.run((ctx) =>
-      ctx.db
-        .query('chatroomWorkspaceTaskInbox')
-        .withIndex('by_chatroom_taskId', (q) => q.eq('chatroomId', chatroomId).eq('taskId', taskId))
-        .collect()
-    );
-
     await switchTeam(sessionId, chatroomId);
 
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(task?.status).toBe('pending');
     expect(task?.assignedTo).toBe('solo');
-    const nudgesAfter = await t.run((ctx) =>
-      ctx.db
-        .query('chatroomWorkspaceTaskInbox')
-        .withIndex('by_chatroom_taskId', (q) => q.eq('chatroomId', chatroomId).eq('taskId', taskId))
-        .collect()
-    );
-    expect(nudgesAfter.length).toBe(nudgesBefore.length);
   });
 
   test('an oversized active task set returns the typed limit with zero switch writes', async () => {

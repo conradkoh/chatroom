@@ -1,19 +1,14 @@
 /**
- * P7 task delivery placement routing migrations.
+ * P7 task delivery placement routing migration.
  *
  * `convertRemainingLaunchRequests` creates the missing placement for a
- * legacy-only active row and is idempotent. `purgeTaskInboxEvents` deletes
- * every legacy task-inbox row while the table remains in the schema.
+ * legacy-only active row and is idempotent.
  */
 
 import { beforeEach, describe, expect, test } from 'vitest';
 
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import {
-  WorkspaceTaskInboxEventStatus,
-  WorkspaceTaskInboxEventType,
-} from '../src/domain/entities/chatroom-workspace-task-inbox';
 import { recordRolePlacement } from '../src/domain/usecase/agent/record-role-placement';
 import { t } from '../test.setup';
 import {
@@ -37,14 +32,6 @@ async function runConvert() {
   return await t.mutation(internal.migrations.convertRemainingLaunchRequests, {
     cursor: null,
     batchSize: 25,
-    reset: true,
-  });
-}
-
-async function runPurge() {
-  return await t.mutation(internal.migrations.purgeTaskInboxEvents, {
-    cursor: null,
-    batchSize: 100,
     reset: true,
   });
 }
@@ -94,9 +81,6 @@ async function clearRoutingTables(): Promise<void> {
     }
     for (const row of await ctx.db.query('chatroomWorkspaceAgentConfigInbox').collect()) {
       await ctx.db.delete('chatroomWorkspaceAgentConfigInbox', row._id);
-    }
-    for (const row of await ctx.db.query('chatroomWorkspaceTaskInbox').collect()) {
-      await ctx.db.delete('chatroomWorkspaceTaskInbox', row._id);
     }
   });
 }
@@ -277,67 +261,8 @@ describe('migration: convertRemainingLaunchRequests', () => {
   });
 });
 
-describe('migration: purgeTaskInboxEvents', () => {
-  beforeEach(clearRoutingTables);
-
-  test('deletes every task-inbox row and is idempotent', async () => {
-    const { chatroomId, machineId } = await seed('purge');
-    const taskId = await t.run((ctx) =>
-      ctx.db.insert('chatroom_tasks', {
-        chatroomId,
-        createdBy: 'user',
-        content: 'body',
-        status: 'pending',
-        assignedTo: 'planner',
-        createdAt: 100,
-        updatedAt: 100,
-        queuePosition: 0,
-      })
-    );
-    await t.run(async (ctx) => {
-      for (const status of [
-        WorkspaceTaskInboxEventStatus.Pending,
-        WorkspaceTaskInboxEventStatus.Processed,
-      ]) {
-        await ctx.db.insert('chatroomWorkspaceTaskInbox', {
-          machineId,
-          chatroomId,
-          taskId,
-          role: 'planner',
-          eventType: WorkspaceTaskInboxEventType.TaskAssigned,
-          status,
-          task: {
-            taskId,
-            chatroomId,
-            status: 'pending',
-            assignedTo: 'planner',
-            createdAt: 100,
-            updatedAt: 100,
-          },
-          createdAt: 100,
-          ...(status === WorkspaceTaskInboxEventStatus.Processed ? { processedAt: 200 } : {}),
-        });
-      }
-    });
-    const countInboxRows = () =>
-      t.run((ctx) =>
-        ctx.db
-          .query('chatroomWorkspaceTaskInbox')
-          .collect()
-          .then((rows) => rows.length)
-      );
-    expect(await countInboxRows()).toBe(2);
-
-    await runPurge();
-    expect(await countInboxRows()).toBe(0);
-
-    await runPurge();
-    expect(await countInboxRows()).toBe(0);
-  });
-});
-
 describe('task placement routing migration registration', () => {
-  test('registers both P7 migrations in the ordered run plan', async () => {
+  test('registers the P7 conversion migration without the removed inbox purge', async () => {
     const statuses = await t.query(api.migrations.getRunAllStatus, {});
     const names = statuses.map((status) => status.name);
     const indexOf = (suffix: string) => names.findIndex((name) => name.endsWith(suffix));
@@ -345,10 +270,8 @@ describe('task placement routing migration registration', () => {
 
     expect(backfillIndex).toBeGreaterThan(-1);
     const convertIndex = indexOf('convertRemainingLaunchRequests');
-    const purgeIndex = indexOf('purgeTaskInboxEvents');
     expect(convertIndex).toBeGreaterThan(-1);
     expect(convertIndex).toBeLessThan(backfillIndex);
-    expect(purgeIndex).toBeGreaterThan(-1);
-    expect(purgeIndex).toBeLessThan(backfillIndex);
+    expect(indexOf('purgeTaskInboxEvents')).toBe(-1);
   });
 });

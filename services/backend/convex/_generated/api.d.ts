@@ -34,7 +34,6 @@ import type * as chatroomCleanup from "../chatroomCleanup.js";
 import type * as chatroomExport from "../chatroomExport.js";
 import type * as chatroomImport from "../chatroomImport.js";
 import type * as chatroomSkillCustomizations from "../chatroomSkillCustomizations.js";
-import type * as chatroomWorkspaceTaskInbox from "../chatroomWorkspaceTaskInbox.js";
 import type * as chatrooms from "../chatrooms.js";
 import type * as checklists from "../checklists.js";
 import type * as cleanupTasks from "../cleanupTasks.js";
@@ -203,7 +202,6 @@ declare const fullApi: ApiFromModules<{
   chatroomExport: typeof chatroomExport;
   chatroomImport: typeof chatroomImport;
   chatroomSkillCustomizations: typeof chatroomSkillCustomizations;
-  chatroomWorkspaceTaskInbox: typeof chatroomWorkspaceTaskInbox;
   chatrooms: typeof chatrooms;
   checklists: typeof checklists;
   cleanupTasks: typeof cleanupTasks;

@@ -1,17 +1,13 @@
 /**
- * Tests for writeWorkspaceTaskInboxEvent — P5 retires the legacy task-inbox
- * writer, so it must only sync the active-task header projection and must
- * never insert a `chatroomWorkspaceTaskInbox` row.
+ * Tests for writeWorkspaceTaskInboxEvent — it syncs only the active-task header
+ * projection.
  */
 
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
-import {
-  toWorkspaceTaskInboxTaskHeader,
-  writeWorkspaceTaskInboxEvent,
-} from './write-workspace-task-inbox-event';
+import { writeWorkspaceTaskInboxEvent } from './write-workspace-task-inbox-event';
 import { api } from '../../../../convex/_generated/api';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import { t } from '../../../../test.setup';
@@ -77,15 +73,6 @@ async function seedBuilderTask(chatroomId: Id<'chatroom_rooms'>) {
     const task = await ctx.db.get('chatroom_tasks', taskId);
     if (!task) throw new Error('seeded task missing');
     return task;
-  });
-}
-
-async function listInboxEvents(chatroomId: Id<'chatroom_rooms'>, taskId: Id<'chatroom_tasks'>) {
-  return await t.run(async (ctx) => {
-    return await ctx.db
-      .query('chatroomWorkspaceTaskInbox')
-      .withIndex('by_chatroom_taskId', (q) => q.eq('chatroomId', chatroomId).eq('taskId', taskId))
-      .collect();
   });
 }
 
@@ -162,43 +149,8 @@ async function expectProjectionMatchesTasks(chatroomId: Id<'chatroom_rooms'>) {
   });
 }
 
-describe('toWorkspaceTaskInboxTaskHeader', () => {
-  test('keeps only the header keys and drops legacy fat fields', () => {
-    const legacyTask = {
-      taskId: 'task_1' as Id<'chatroom_tasks'>,
-      chatroomId: 'room_1' as Id<'chatroom_rooms'>,
-      status: 'pending',
-      createdAt: 100,
-      updatedAt: 200,
-      createdBy: 'user',
-      content: 'heavy content',
-      queuePosition: 3,
-      taskEnvelope: { anything: true },
-    };
-
-    const header = toWorkspaceTaskInboxTaskHeader(legacyTask);
-
-    expect(header).toEqual({
-      taskId: 'task_1',
-      chatroomId: 'room_1',
-      status: 'pending',
-      createdAt: 100,
-      updatedAt: 200,
-    });
-    expect(Object.keys(header).sort()).toEqual(
-      ['chatroomId', 'createdAt', 'status', 'taskId', 'updatedAt'].sort()
-    );
-    expect(header).not.toHaveProperty('assignedTo');
-    expect(header).not.toHaveProperty('startInNewSession');
-    expect(header).not.toHaveProperty('content');
-    expect(header).not.toHaveProperty('taskEnvelope');
-    expect(header).not.toHaveProperty('queuePosition');
-    expect(header).not.toHaveProperty('createdBy');
-  });
-});
-
 describe('writeWorkspaceTaskInboxEvent', () => {
-  test('writes no inbox event and syncs the active-task header', async () => {
+  test('syncs the active-task header', async () => {
     const { sessionId } = await createTestSession('inbox-slim-header');
     const chatroomId = await createChatroom(sessionId);
     const machineId = 'inbox-slim-machine-1';
@@ -209,7 +161,6 @@ describe('writeWorkspaceTaskInboxEvent', () => {
       writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskAssigned, task)
     );
 
-    expect(await listInboxEvents(chatroomId, task._id)).toEqual([]);
     const header = await readHeader(task._id);
     expect(header).toMatchObject({
       taskId: task._id,
@@ -222,7 +173,7 @@ describe('writeWorkspaceTaskInboxEvent', () => {
     expect(header).not.toHaveProperty('content');
   });
 
-  test('TaskDeleted removes the header and writes no inbox event', async () => {
+  test('TaskDeleted removes the header', async () => {
     const { sessionId } = await createTestSession('inbox-task-deleted');
     const chatroomId = await createChatroom(sessionId);
     const machineId = 'inbox-slim-machine-deleted';
@@ -236,7 +187,6 @@ describe('writeWorkspaceTaskInboxEvent', () => {
       writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskDeleted, task)
     );
 
-    expect(await listInboxEvents(chatroomId, task._id)).toEqual([]);
     expect(await readHeader(task._id)).toBeNull();
   });
 });
