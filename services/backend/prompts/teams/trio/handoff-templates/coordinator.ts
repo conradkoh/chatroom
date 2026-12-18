@@ -6,7 +6,6 @@
  */
 
 import { getCoordinatorArchitectCodeTemplate } from './coordinator-architect-code';
-import { getCoordinatorGameAssetDesignerCodeTemplate } from './coordinator-game-asset-designer-code';
 import { getCoordinatorProductManagerCodeTemplate } from './coordinator-product-manager-code';
 import { getCoordinatorPromptEngineerCodeTemplate } from './coordinator-prompt-engineer-code';
 import { getCoordinatorResearcherCodeTemplate } from './coordinator-researcher-code';
@@ -29,7 +28,6 @@ export const trioCoordinatorHandoffContract = {
     'triage',
     'researcher',
     'reviewer',
-    'game-asset-designer',
   ],
   returnsTo: [
     'user',
@@ -41,7 +39,6 @@ export const trioCoordinatorHandoffContract = {
     'triage',
     'researcher',
     'reviewer',
-    'game-asset-designer',
   ],
   outboundTemplates: {
     user: getUserReplyTemplate,
@@ -53,6 +50,5 @@ export const trioCoordinatorHandoffContract = {
     triage: getCoordinatorTriageCodeTemplate,
     researcher: getCoordinatorResearcherCodeTemplate,
     reviewer: getCoordinatorReviewerCodeTemplate,
-    'game-asset-designer': getCoordinatorGameAssetDesignerCodeTemplate,
   },
 } as const satisfies BuiltinTeamRoleHandoffContract<'trio', 'coordinator'>;

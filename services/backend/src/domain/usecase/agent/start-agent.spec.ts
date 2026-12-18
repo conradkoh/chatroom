@@ -76,7 +76,7 @@ async function startAgent(
 // ---------------------------------------------------------------------------
 
 describe('startAgent use case — request snapshots', () => {
-  test('starts configured roles and skips unconfigured product-manager, prompt-engineer, researcher, triage, reviewer, and game-asset-designer', async () => {
+  test('starts configured roles and skips unconfigured product-manager, prompt-engineer, researcher, triage, and reviewer', async () => {
     const { sessionId } = await createTestSession('start-agent-all-current-config');
     const chatroomId = await createChatroom(sessionId, ['planner', 'builder', 'architect']);
     const machineId = 'start-machine-all-current-config';
@@ -139,10 +139,6 @@ describe('startAgent use case — request snapshots', () => {
         {
           role: 'reviewer',
           reason: 'No favourite is configured for reviewer in this team on this machine',
-        },
-        {
-          role: 'game-asset-designer',
-          reason: 'No favourite is configured for game-asset-designer in this team on this machine',
         },
       ],
       failed: [],

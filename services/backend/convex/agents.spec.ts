@@ -20,7 +20,6 @@ const canonicalTeamFacts = [
       'triage',
       'reviewer',
       'uiux-engineer',
-      'game-asset-designer',
       'builder',
     ],
     permanentRoles: ['planner', 'builder'],

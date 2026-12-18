@@ -36,7 +36,6 @@ describe('getAgentViewStatus', () => {
       'stopped',
       'stopped',
       'stopped',
-      'stopped',
     ]);
   });
 
@@ -92,10 +91,9 @@ describe('getAgentViewStatus — fresh team', () => {
       'triage',
       'reviewer',
       'uiux-engineer',
-      'game-asset-designer',
       'builder',
     ]);
-    expect(result!.agents).toHaveLength(10);
+    expect(result!.agents).toHaveLength(9);
     expect(result!.agents.every((a) => a.state === 'stopped')).toBe(true);
   });
 });

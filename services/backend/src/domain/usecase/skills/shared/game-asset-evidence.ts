@@ -1,10 +1,13 @@
 /**
- * The game asset designer's evidence-label rules.
+ * The game asset evidence-label rules shared by the `game-asset-2d-ai`,
+ * `game-asset-3d-ai`, and `game-asset-3d-procedural` skills.
+ *
+ * Lives outside `modules/`, which holds one `<skill-id>/index.ts` per registry
+ * skill (see `../registry.ts`). This file is a helper shared by three skills,
+ * not a skill itself.
  *
  * The four labels and every rule about how they may be used are authored here
- * once. Both the role guidance and the handoff templates use them. That way the
- * wording cannot drift between what the designer is told and what it is asked
- * to report.
+ * once, so the three skill prompts cannot drift apart.
  */
 const GAME_ASSET_EVIDENCE_LABELS = ['measured', 'inspected', 'specified', 'unverified'] as const;
 

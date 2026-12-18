@@ -74,7 +74,7 @@ describe('Duo Team > Planner > System Prompt', () => {
     // Planner CAN hand off to user in duo team
     expect(prompt).toContain('### Handoff Options');
     expect(prompt).toContain(
-      'Available targets: product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, builder, user'
+      'Available targets: product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, builder, user'
     );
     // Researcher nudge points to the researcher handoff template rather than restating its criteria
     expect(prompt).toContain('Ground new work first');
@@ -141,9 +141,9 @@ describe('Duo Team > Planner > System Prompt', () => {
       - **defragmentation**: Use for large or multi-surface system revisions: study surfaces, establish a golden path, migrate callers, and delete legacy implementations.
       - **user-centricity**: Use when a request involves UI changes: turn user intent into complete, accessible flows with explicit states and project-consistent interaction details.
       - **data-design**: Use when persistence or query patterns change: make schema, index, scan, timeout, and invalidation decisions explicit.
-      - **game-asset-3d-ai**: Use when a task needs a 3D model asset generated with \`chatroom generate-3d --platform=fal\`, including its PBR materials, rigging options, and package outputs. (game-asset-designer only)
-      - **game-asset-2d-ai**: Use when a task needs 2D sprite or UI art generated with \`chatroom generate-image --platform=fal\`, including sheets, slicing, background removal, and per-asset fallbacks. (game-asset-designer only)
-      - **game-asset-3d-procedural**: Use when a task needs a 3D asset produced by a parametric generator script committed to the repository, with versioned parameters, a fixed seed, and a measured glTF 2.0/GLB export. (game-asset-designer only)
+      - **game-asset-3d-ai**: Use when a task needs a 3D model asset generated with \`chatroom generate-3d --platform=fal\`, including its PBR materials, rigging options, and package outputs.
+      - **game-asset-2d-ai**: Use when a task needs 2D sprite or UI art generated with \`chatroom generate-image --platform=fal\`, including sheets, slicing, background removal, and per-asset fallbacks.
+      - **game-asset-3d-procedural**: Use when a task needs a 3D asset produced by a parametric generator script committed to the repository, with versioned parameters, a fixed seed, and a measured glTF 2.0/GLB export.
       - **language**: Use when you write a user reply, handoff message, delivery report, or document: keep the text concise, plain, and reader-first.
 
       Don't wait for the user to ask — proactively activate the skill that matches the task.
@@ -310,7 +310,7 @@ describe('Duo Team > Planner > System Prompt', () => {
       - **Read each cited document before you act on it:** \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --document-id "<documentId>" --expect-version "<n>"\`. The command prints \`⚠ Revised since the package: version <n>\` when the document changed after the package was written. Read it again and follow the latest version. Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`coding-standards-audit\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document revise\`.
       - **Only you can hand off to \`user\`**
 
-      **Team composition:** Duo team — you coordinate with \`product-manager\`, \`architect\`, \`prompt-engineer\`, \`researcher\`, \`triage\`, \`reviewer\`, \`uiux-engineer\`, \`game-asset-designer\`, \`builder\` for implementation.
+      **Team composition:** Duo team — you coordinate with \`product-manager\`, \`architect\`, \`prompt-engineer\`, \`researcher\`, \`triage\`, \`reviewer\`, \`uiux-engineer\`, \`builder\` for implementation.
 
       **Agent presence:** This prompt does **not** tell you who is online. Other agents may be offline. Delegate code-changing work by handing off when appropriate; do not infer availability from team configuration or prior chat history.
 
@@ -351,7 +351,6 @@ describe('Duo Team > Planner > System Prompt', () => {
       chatroom handoff view-template --from="planner" --to="triage" --team-id="duo"
       chatroom handoff view-template --from="planner" --to="researcher" --team-id="duo"
       chatroom handoff view-template --from="planner" --to="reviewer" --team-id="duo"
-      chatroom handoff view-template --from="planner" --to="game-asset-designer" --team-id="duo"
       \`\`\`
       All of --from and --to are required. This lists who you receive work from, who you return to, and every outbound handoff template you can use.
 
@@ -448,7 +447,7 @@ describe('Duo Team > Planner > System Prompt', () => {
       **Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
       ### Handoff Options
-      Available targets: product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, builder, user
+      Available targets: product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, builder, user
 
       ### Commands
 

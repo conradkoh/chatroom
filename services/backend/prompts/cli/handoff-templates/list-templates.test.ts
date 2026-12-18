@@ -140,14 +140,13 @@ describe('listHandoffTemplatesCommand', () => {
       'triage',
       'researcher',
       'reviewer',
-      'game-asset-designer',
     ]) {
       expect(error.message).toContain(
         `chatroom handoff list-templates --from="planner" --to="${to}" --team-id="duo"`
       );
     }
     expect(error.message.match(/chatroom handoff list-templates --from="planner"/g)).toHaveLength(
-      10
+      9
     );
   });
 

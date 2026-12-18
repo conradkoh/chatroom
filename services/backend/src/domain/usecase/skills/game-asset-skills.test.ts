@@ -42,11 +42,8 @@ describe('game-asset skills registration', () => {
     }
   });
 
-  it.each(NEW_SKILLS)('$id is scoped to the game asset designer', ({ id, module }) => {
-    expect(module.description).toContain('(game-asset-designer only)');
-    expect(SKILLS_REGISTRY.find((skill) => skill.skillId === id)?.description).toContain(
-      '(game-asset-designer only)'
-    );
+  it.each(NEW_SKILLS)('$id description does not name a role', ({ module }) => {
+    expect(module.description).not.toContain('game-asset-designer');
   });
 });
 
@@ -57,12 +54,26 @@ describe('game-asset skill prompts', () => {
     expect(prompt.startsWith(`You have been activated with the "${id}" skill.`)).toBe(true);
   });
 
-  it.each(NEW_SKILLS)('$id defers to the shared rules in the role prompt', ({ module }) => {
-    const prompt = module.getPrompt({ cli: 'chatroom' });
-    expect(prompt).toContain('shared rules in your role prompt apply');
-    expect(prompt).not.toContain('- R1 ');
-    expect(prompt).not.toContain('a tool or script you ran on the actual file');
-  });
+  it.each(NEW_SKILLS)(
+    '$id renders its own rules, evidence labels, and All assets checklist',
+    ({ module }) => {
+      const prompt = module.getPrompt({ cli: 'chatroom' });
+      expect(prompt).toContain('## Game asset rules');
+      expect(prompt).toContain('- R1 ');
+      expect(prompt).toContain('`measured`, `inspected`, `specified`, `unverified`');
+      expect(prompt).toContain(
+        'Also apply the All assets checklist with the same evidence labels:'
+      );
+      expect(prompt).toContain('- Name follows the project convention');
+      expect(prompt).toContain('- Style matches the named style reference');
+      expect(prompt).toContain(
+        "- **Lighting**: renders correctly under the brief's `## Lighting contract`"
+      );
+      expect(prompt).not.toContain('role prompt');
+      expect(prompt).not.toContain('the designer');
+      expect(prompt).not.toContain('game-asset-designer');
+    }
+  );
 
   it.each(NEW_SKILLS)('$id lets an unverified item be marked not checked', ({ module }) => {
     const prompt = module.getPrompt({ cli: 'chatroom' });
@@ -98,26 +109,42 @@ describe('game-asset skill prompts', () => {
   });
 
   it.each(NEW_SKILLS.map(({ id, module }) => [id, module] as const))(
-    'ai and procedural prompts: %s references the shared All assets checklist instead of restating it',
+    'ai and procedural prompts: %s renders the shared All assets checklist',
     (_id, module) => {
       const prompt = module.getPrompt({ cli: 'chatroom' });
-      expect(prompt).toContain("Also apply the role prompt's All assets checklist.");
-      expect(prompt).not.toContain('Naming follows the project convention');
-      expect(prompt).not.toContain('Style matches the named style reference');
-      expect(prompt).not.toContain('Budgets in the request');
+      expect(prompt).toContain(
+        'Also apply the All assets checklist with the same evidence labels:'
+      );
+      expect(prompt).toContain('- Name follows the project convention');
+      expect(prompt).toContain('- Style matches the named style reference');
+      expect(prompt).toContain('- Budgets in the request are met');
     }
   );
 
   it.each([
     ['3D AI', gameAsset3dAiSkill],
     ['procedural', gameAsset3dProceduralSkill],
-  ] as const)('%s prompt defers the lighting definitions to the role prompt', (_label, module) => {
+  ] as const)('%s prompt renders the lighting definitions it relies on', (_label, module) => {
     const prompt = module.getPrompt({ cli: 'chatroom' });
-    expect(prompt).not.toContain('the existing render of the target rig');
-    expect(prompt).not.toContain(
-      "a render of the generated asset loaded in the project's real scene"
-    );
+    expect(prompt).toContain('the existing render of the target rig');
+    expect(prompt).toContain("a render of the generated asset loaded in the project's real scene");
     expect(prompt).not.toContain('`not checked` blocks delivery');
+  });
+
+  it('2D prompt requires the lighting contract and marks it n/a when not applicable', () => {
+    const prompt = gameAsset2dAiSkill.getPrompt({ cli: 'chatroom' });
+    expect(prompt).toContain(
+      'Do not generate unless `## Output location`, `## Allowed tools`, `## Model`, `## Perspective`, and `## Lighting contract` are present.'
+    );
+    expect(prompt).toContain(
+      'If `## Lighting contract` is `Not applicable.`, mark the lighting item `n/a`.'
+    );
+  });
+
+  it.each(NEW_SKILLS)('$id prompt has no duplicate section heading', ({ module }) => {
+    const prompt = module.getPrompt({ cli: 'chatroom' });
+    const headings = [...prompt.matchAll(/^## (.+)$/gm)].map((match) => match[1]);
+    expect(new Set(headings).size).toBe(headings.length);
   });
 
   it('procedural prompt shares the AI 3D PBR checklist', () => {
@@ -140,7 +167,7 @@ describe('game-asset skill prompts', () => {
     ['procedural', gameAsset3dProceduralSkill],
   ] as const)('%s prompt marks the shared lighting item once', (_label, module) => {
     const prompt = module.getPrompt({ cli: 'chatroom' });
-    expect(prompt.match(/\*\*Lighting\*\*/g)).toHaveLength(1);
+    expect(prompt.match(/\*\*Lighting\*\*/g)).toHaveLength(2);
     expect(prompt).toContain('This is the same item as in All assets; mark it once.');
   });
 

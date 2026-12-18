@@ -35,7 +35,7 @@ const CORE_PAIRS = [
 ] as const;
 
 /** Specialist roles the duo team resolves through the base-guidance fallback. */
-const SPECIALIST_ROLES = ['researcher', 'reviewer', 'game-asset-designer'] as const;
+const SPECIALIST_ROLES = ['researcher', 'reviewer'] as const;
 
 function renderDuoPair(fromRole: string, toRole: string): string {
   const template = renderHandoffTemplate(

@@ -29,7 +29,6 @@ const GROUNDING_REFERENCE_PAIRS: readonly GroundingReferencePair[] = [
   { teamId: 'duo', fromRole: 'planner', toRole: 'triage' },
   { teamId: 'duo', fromRole: 'planner', toRole: 'researcher' },
   { teamId: 'duo', fromRole: 'planner', toRole: 'reviewer' },
-  { teamId: 'duo', fromRole: 'planner', toRole: 'game-asset-designer' },
   // solo: solo is the entry point.
   { teamId: 'solo', fromRole: 'solo', toRole: 'architect' },
   { teamId: 'solo', fromRole: 'solo', toRole: 'prompt-engineer' },
@@ -46,7 +45,6 @@ const GROUNDING_REFERENCE_PAIRS: readonly GroundingReferencePair[] = [
   { teamId: 'trio', fromRole: 'coordinator', toRole: 'triage' },
   { teamId: 'trio', fromRole: 'coordinator', toRole: 'researcher' },
   { teamId: 'trio', fromRole: 'coordinator', toRole: 'reviewer' },
-  { teamId: 'trio', fromRole: 'coordinator', toRole: 'game-asset-designer' },
   { teamId: 'trio', fromRole: 'specifier', toRole: 'builder' },
   // trio-v2: coordinator is the entry point; prime → refine is the extra edge.
   { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'prime' },
@@ -58,7 +56,6 @@ const GROUNDING_REFERENCE_PAIRS: readonly GroundingReferencePair[] = [
   { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'triage' },
   { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'researcher' },
   { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'reviewer' },
-  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'game-asset-designer' },
   { teamId: 'trio-v2', fromRole: 'prime', toRole: 'refine' },
 ];
 

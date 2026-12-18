@@ -59,9 +59,4 @@ export const TRIO_V2_ROLE_IDENTITY: {
     description:
       'You are the UI/UX engineer responsible for producing one complete interface and experience design for the request; you are not an implementer.',
   },
-  'game-asset-designer': {
-    title: 'Game Asset Designer',
-    description:
-      'You are the game asset designer responsible for specifying and generating production-quality game and UI assets (generation is the default unless the brief says `spec only`); you do not implement application code.',
-  },
 };

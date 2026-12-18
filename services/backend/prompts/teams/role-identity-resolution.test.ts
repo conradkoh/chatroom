@@ -98,9 +98,6 @@ describe('per-team role identity catalogues', () => {
       'UI/UX Engineer'
     );
     expect(resolveRoleIdentity({ team: 'trio', role: 'triage' }).title).toBe('Triage Agent');
-    expect(resolveRoleIdentity({ team: 'unknown', role: 'game-asset-designer' }).title).toBe(
-      'Game Asset Designer'
-    );
   });
 
   test('roles absent from every catalogue resolve through the shared fallback chain', () => {
@@ -126,6 +123,11 @@ describe('per-team role identity catalogues', () => {
       'You are an ephemeral team agent. Complete the assigned task using the configured team workflow, then hand off when the task is complete.'
     );
     expect(ephemeral.description).not.toMatch(/enhancer/i);
+
+    const retired = resolveRoleIdentity({ team: 'duo', role: 'game-asset-designer' });
+    expect(retired.title).toBe('Ephemeral Agent');
+    expect(retired.description).toBe(ephemeral.description);
+    expect(retired.description).not.toMatch(/game-asset-designer/i);
   });
 
   test('role lookup is case-insensitive', () => {

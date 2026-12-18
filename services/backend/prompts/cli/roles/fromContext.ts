@@ -4,7 +4,6 @@
 
 import { getArchitectGuidance } from './architect';
 import { getBuilderGuidance } from './builder';
-import { getGameAssetDesignerGuidance } from './game-asset-designer';
 import { getPlannerGuidance } from './planner';
 import { getProductManagerGuidance } from './product-manager';
 import { getPromptEngineerGuidance } from './prompt-engineer';
@@ -104,12 +103,6 @@ const BASE_ROLE_GUIDANCE_BY_ROLE: Record<string, ((ctx: SelectorContext) => stri
     }),
   reviewer: (ctx) =>
     getReviewerGuidance({
-      nativeIntegration: ctx.nativeIntegration,
-      recipientRole: resolveSpecialistRecipientRole(ctx),
-      cli: SPECIALIST_EXAMPLE_CLI,
-    }),
-  'game-asset-designer': (ctx) =>
-    getGameAssetDesignerGuidance({
       nativeIntegration: ctx.nativeIntegration,
       recipientRole: resolveSpecialistRecipientRole(ctx),
       cli: SPECIALIST_EXAMPLE_CLI,

@@ -1,11 +1,19 @@
 import { cliCommand } from '../../../../../../prompts/cli/command-surface';
 import type { SkillModule } from '../../registry';
+import { formatAllAssetsChecklist } from '../../shared/game-asset-all-assets-checklist';
+import {
+  GAME_ASSET_EVIDENCE_DEFINITIONS,
+  GAME_ASSET_EVIDENCE_LABEL_LIST,
+  GAME_ASSET_NEVER_CLAIM_RULE,
+  GAME_ASSET_RESULT_RULE,
+} from '../../shared/game-asset-evidence';
+import { formatGameAssetRules } from '../../shared/game-asset-rules';
 import { resolveSkillPromptRefs } from '../../shared/prompt-context';
 
 export const gameAsset2dAiSkill: SkillModule = {
   skillId: 'game-asset-2d-ai',
   name: '2D Game Asset Design (AI Generation)',
-  description: `Use when a task needs 2D sprite or UI art generated with \`${cliCommand('chatroom', 'generate-image', '--platform=fal')}\`, including sheets, slicing, background removal, and per-asset fallbacks. (game-asset-designer only)`,
+  description: `Use when a task needs 2D sprite or UI art generated with \`${cliCommand('chatroom', 'generate-image', '--platform=fal')}\`, including sheets, slicing, background removal, and per-asset fallbacks.`,
   getPrompt: (ctx) => {
     const { exampleCli } = resolveSkillPromptRefs(ctx);
     return `You have been activated with the "game-asset-2d-ai" skill.
@@ -14,11 +22,19 @@ export const gameAsset2dAiSkill: SkillModule = {
 
 Activate this skill when the asset is 2D sprite or UI art produced by \`${cliCommand(exampleCli, 'generate-image', '--platform=fal')}\`, whether one image at a time or a sheet that is sliced into tiles. The brief is the contract: it names the model, the sheet grid, the perspective, the output paths, the allowed tools, and the lighting contract.
 
-The shared rules in your role prompt apply, including its evidence labels; this skill adds only the 2D procedure and checklist below.
+## Game asset rules
+
+${formatGameAssetRules()}
+
+Say exactly how each claim was established, using only these evidence labels (${GAME_ASSET_EVIDENCE_LABEL_LIST}):
+
+${GAME_ASSET_EVIDENCE_DEFINITIONS}
+
+${GAME_ASSET_NEVER_CLAIM_RULE} ${GAME_ASSET_RESULT_RULE}
 
 ## Procedure
 
-1. Recover the brief. Do not generate unless \`## Output location\`, \`## Allowed tools\`, \`## Model\`, and \`## Perspective\` are present. If the perspective is \`Not specified.\`, pick one, record it under assumptions, and use it for the whole set.
+1. Recover the brief. Do not generate unless \`## Output location\`, \`## Allowed tools\`, \`## Model\`, \`## Perspective\`, and \`## Lighting contract\` are present. If \`## Lighting contract\` is \`Not applicable.\`, mark the lighting item \`n/a\`. If the perspective is \`Not specified.\`, pick one, record it under assumptions, and use it for the whole set.
 2. Count the assets (N). If N is 1 or the styles differ, use the per-asset path (step 4). Otherwise use \`ceil(N/(C×R))\` sheets at most the brief's \`## Sheet grid\` (default 2x2); a larger grid needs a user request quoted in the brief, one asset per cell, \`CxR\` cells, no borders and no duplicates.
 3. Dry run each command shape (sheet, per-asset, and reference edit) before its first real call: \`${cliCommand(exampleCli, 'generate-image', `--platform=fal --model <Model> --prompt "<prompt>" --out <out> --input '<JSON>' --dry-run`)}\` (sheet: \`<Output location>/_work/<sheet>.png\`; per-asset and reference edit: the step 4 path). Apply every constraint it prints; never add a parameter the dry run reports as unsupported. Then generate with the same shape, adding \`--seed <n>\`. Use \`fal-ai/flux-2/flash/edit\` with \`--input-image <path>\` only when the brief names that model and \`## Perspective\` names a reference path; in edit mode generate every asset individually and never use a sheet.
 4. Per-asset path, one call per asset: \`${cliCommand(exampleCli, 'generate-image', `--platform=fal --model <Model> --prompt "<prompt>" --out <Output location>/_work/<ascii-name>.png --seed <n> --input '<JSON>'`)}\`.
@@ -48,7 +64,9 @@ Assets used together must share one camera perspective. The model's constraints 
 
 Mark each applicable item \`pass\`, \`fail\`, \`n/a\`, or \`not checked\` with its evidence label.
 
-Also apply the role prompt's All assets checklist.
+Also apply the All assets checklist with the same evidence labels:
+
+${formatAllAssetsChecklist()}
 
 - Fixed grid and pixels-per-unit declared; sprite sizes are multiples of the grid; no sub-pixel offsets.
 - Palette size and colors declared; transparent background with clean alpha edges.

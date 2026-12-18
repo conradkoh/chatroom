@@ -329,7 +329,6 @@ describe('getSenderClasses', () => {
     'product-manager',
     'researcher',
     'prompt-engineer',
-    'game-asset-designer',
   ])('keeps %s on the informational blue token', (role) => {
     expect(getSenderClasses(role)).toBe(`${BASE} text-chatroom-status-info`);
     expect(getSenderClasses(role)).not.toContain('text-chatroom-status-coordination');

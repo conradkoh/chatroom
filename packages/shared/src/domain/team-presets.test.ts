@@ -32,7 +32,6 @@ const expectedStructures = {
     { role: 'triage', lifecycle: 'ephemeral', optional: true },
     { role: 'reviewer', lifecycle: 'ephemeral', optional: true },
     { role: 'uiux-engineer', lifecycle: 'ephemeral', optional: true },
-    { role: 'game-asset-designer', lifecycle: 'ephemeral', optional: true },
     { role: 'builder', lifecycle: 'permanent', optional: false },
   ],
   solo: [
@@ -53,7 +52,6 @@ const expectedStructures = {
     { role: 'triage', lifecycle: 'ephemeral', optional: true },
     { role: 'reviewer', lifecycle: 'ephemeral', optional: true },
     { role: 'uiux-engineer', lifecycle: 'ephemeral', optional: true },
-    { role: 'game-asset-designer', lifecycle: 'ephemeral', optional: true },
     { role: 'specifier', lifecycle: 'permanent', optional: false },
     { role: 'builder', lifecycle: 'permanent', optional: false },
   ],
@@ -66,7 +64,6 @@ const expectedStructures = {
     { role: 'triage', lifecycle: 'ephemeral', optional: true },
     { role: 'reviewer', lifecycle: 'ephemeral', optional: true },
     { role: 'uiux-engineer', lifecycle: 'ephemeral', optional: true },
-    { role: 'game-asset-designer', lifecycle: 'ephemeral', optional: true },
     { role: 'prime', lifecycle: 'permanent', optional: false },
     { role: 'refine', lifecycle: 'permanent', optional: false },
   ],
@@ -78,7 +75,7 @@ describe('team presets', () => {
       name: 'Duo',
       structureId: 'duo@1',
       description:
-        'A planner and builder working as a pair, planner as coordinator, with optional ephemeral architect, prompt-engineer, product-manager, researcher, triage, reviewer, uiux-engineer, and game-asset-designer roles',
+        'A planner and builder working as a pair, planner as coordinator, with optional ephemeral architect, prompt-engineer, product-manager, researcher, triage, reviewer, and uiux-engineer roles',
       roles: [
         'planner',
         'product-manager',
@@ -88,7 +85,6 @@ describe('team presets', () => {
         'triage',
         'reviewer',
         'uiux-engineer',
-        'game-asset-designer',
         'builder',
       ],
       entryPoint: 'planner',
@@ -113,7 +109,7 @@ describe('team presets', () => {
       name: 'Trio',
       structureId: 'trio@1',
       description:
-        'A coordinator, specifier, and builder: the coordinator owns the user conversation and routes all work, the specifier turns each work package into one code-level builder brief, with optional ephemeral architect, prompt-engineer, product-manager, researcher, triage, reviewer, uiux-engineer, and game-asset-designer roles',
+        'A coordinator, specifier, and builder: the coordinator owns the user conversation and routes all work, the specifier turns each work package into one code-level builder brief, with optional ephemeral architect, prompt-engineer, product-manager, researcher, triage, reviewer, and uiux-engineer roles',
       roles: [
         'coordinator',
         'product-manager',
@@ -123,7 +119,6 @@ describe('team presets', () => {
         'triage',
         'reviewer',
         'uiux-engineer',
-        'game-asset-designer',
         'specifier',
         'builder',
       ],
@@ -145,7 +140,6 @@ describe('team presets', () => {
         'triage',
         'reviewer',
         'uiux-engineer',
-        'game-asset-designer',
         'prime',
         'refine',
       ],
@@ -250,7 +244,6 @@ describe('team presets', () => {
         'triage',
         'reviewer',
         'uiux-engineer',
-        'game-asset-designer',
         'builder',
       ],
     ],
@@ -268,7 +261,6 @@ describe('team presets', () => {
         'triage',
         'reviewer',
         'uiux-engineer',
-        'game-asset-designer',
         'builder',
       ],
     ],
@@ -324,7 +316,6 @@ describe('team presets', () => {
             'triage',
             'reviewer',
             'uiux-engineer',
-            'game-asset-designer',
           ].includes(role)
             ? 'ephemeral'
             : 'permanent',
@@ -336,7 +327,6 @@ describe('team presets', () => {
             'triage',
             'reviewer',
             'uiux-engineer',
-            'game-asset-designer',
           ].includes(role),
         })),
       });
@@ -369,7 +359,6 @@ describe('start-all role order', () => {
       'triage',
       'reviewer',
       'uiux-engineer',
-      'game-asset-designer',
     ]);
   });
 

@@ -1,12 +1,20 @@
 import { cliCommand } from '../../../../../../prompts/cli/command-surface';
 import type { SkillModule } from '../../registry';
 import { format3dModelChecklist } from '../../shared/game-asset-3d-checklist';
+import { formatAllAssetsChecklist } from '../../shared/game-asset-all-assets-checklist';
+import {
+  GAME_ASSET_EVIDENCE_DEFINITIONS,
+  GAME_ASSET_EVIDENCE_LABEL_LIST,
+  GAME_ASSET_NEVER_CLAIM_RULE,
+  GAME_ASSET_RESULT_RULE,
+} from '../../shared/game-asset-evidence';
+import { formatGameAssetRules } from '../../shared/game-asset-rules';
 import { resolveSkillPromptRefs } from '../../shared/prompt-context';
 
 export const gameAsset3dProceduralSkill: SkillModule = {
   skillId: 'game-asset-3d-procedural',
   name: '3D Game Asset Design (Procedural Generation)',
-  description: `Use when a task needs a 3D asset produced by a parametric generator script committed to the repository, with versioned parameters, a fixed seed, and a measured glTF 2.0/GLB export. (game-asset-designer only)`,
+  description: `Use when a task needs a 3D asset produced by a parametric generator script committed to the repository, with versioned parameters, a fixed seed, and a measured glTF 2.0/GLB export.`,
   getPrompt: (ctx) => {
     const { exampleCli } = resolveSkillPromptRefs(ctx);
     return `You have been activated with the "game-asset-3d-procedural" skill.
@@ -15,7 +23,15 @@ export const gameAsset3dProceduralSkill: SkillModule = {
 
 Activate this skill when the brief asks for a 3D asset produced by a parametric/procedural generator script committed to the repository, instead of an AI generation service. The asset is built from numbers you control: parameters in a versioned config, a fixed seed, and a glTF 2.0/GLB export.
 
-The shared rules in your role prompt apply, including its evidence labels; this skill adds only the procedural procedure and checklist below.
+## Game asset rules
+
+${formatGameAssetRules()}
+
+Say exactly how each claim was established, using only these evidence labels (${GAME_ASSET_EVIDENCE_LABEL_LIST}):
+
+${GAME_ASSET_EVIDENCE_DEFINITIONS}
+
+${GAME_ASSET_NEVER_CLAIM_RULE} ${GAME_ASSET_RESULT_RULE}
 
 ## Rules
 
@@ -41,7 +57,9 @@ The shared rules in your role prompt apply, including its evidence labels; this 
 
 Mark each applicable item \`pass\`, \`fail\`, \`n/a\`, or \`not checked\` with its evidence label.
 
-Also apply the role prompt's All assets checklist.
+Also apply the All assets checklist with the same evidence labels:
+
+${formatAllAssetsChecklist()}
 
 ${format3dModelChecklist({
   metalnessLine:
@@ -54,7 +72,7 @@ ${format3dModelChecklist({
 
 ## Procedural animation reference
 
-Reference knowledge for procedural (runtime) motion of creatures built from chains. Source: argonaut, "A simple procedural animation technique". Use it when a brief or builder slice needs such motion; the designer does not implement animation.
+Reference knowledge for procedural (runtime) motion of creatures built from chains. Source: argonaut, "A simple procedural animation technique". Use it when a brief or builder slice needs such motion; this skill generates no animation.
 
 ### Distance-constraint chains
 
@@ -82,7 +100,7 @@ Reference knowledge for procedural (runtime) motion of creatures built from chai
 - Forward kinematics computes an end position from known angles; inverse kinematics (IK) computes the joint angles that reach a target.
 - FABRIC (Forward And Backward Reaching Inverse Kinematics) repeatedly pulls a chain back and forth between the root anchor and a target until it converges.
 - Legs: pair a FABRIC chain with a "next step" distance threshold. The foot stays planted until the body moves beyond the threshold, then steps forward. This suits multi-legged creatures such as lizards.
-- The designer does not implement animation; a builder does, so animation content in a brief goes to \`builder\` via the normal path.
+- This skill generates no animation; animation content in a brief goes to the team's implementation role through the normal path.
 
 ## Proof of Principles
 

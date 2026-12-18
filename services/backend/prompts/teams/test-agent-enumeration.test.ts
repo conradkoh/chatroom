@@ -24,7 +24,7 @@ const PERMANENT_MEMBERS = {
 } as const satisfies Record<TeamPresetId, readonly string[]>;
 
 /** Pinned totals: adding a preset member must update this guard deliberately. */
-const TOTAL_MEMBERSHIPS = 39;
+const TOTAL_MEMBERSHIPS = 36;
 const TOTAL_PERMANENT_MEMBERSHIPS = 9;
 
 const pairKey = (teamId: string, role: string): string => `${teamId}/${role}`;
@@ -74,7 +74,15 @@ describe('getTestTeamAgentRoles', () => {
 
   test('never names a user, custom, retired, or fallback-only role', () => {
     const roles = getAllTestTeamAgents().map(({ role }) => role);
-    for (const excluded of ['user', 'tester', 'designer', 'enhancer', 'verifier', 'legacy-role']) {
+    for (const excluded of [
+      'user',
+      'tester',
+      'designer',
+      'enhancer',
+      'game-asset-designer',
+      'verifier',
+      'legacy-role',
+    ]) {
       expect(roles).not.toContain(excluded);
     }
   });

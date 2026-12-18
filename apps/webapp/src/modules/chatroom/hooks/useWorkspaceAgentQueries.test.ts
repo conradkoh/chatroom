@@ -47,7 +47,6 @@ const teamFacts = [
       'researcher',
       'triage',
       'reviewer',
-      'game-asset-designer',
       'prompt-engineer',
     ],
     permanentRoles: ['planner', 'builder'],
@@ -58,7 +57,6 @@ const teamFacts = [
       'researcher',
       'triage',
       'reviewer',
-      'game-asset-designer',
       'prompt-engineer',
     ],
   },
@@ -181,7 +179,6 @@ describe('getWorkspaceAgentRoles', () => {
         'researcher',
         'triage',
         'reviewer',
-        'game-asset-designer',
         'prompt-engineer',
       ].map((role) => ({
         role,

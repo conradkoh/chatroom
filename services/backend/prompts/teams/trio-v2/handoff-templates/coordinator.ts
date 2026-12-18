@@ -22,7 +22,6 @@ import type {
 import { getFileReferenceGuidanceComment } from '../../../utils/file-reference-guidance';
 import { getDelegationBriefIntro } from '../../../utils/handoff-section-guidance';
 import { getEntryPointToArchitectHandoffTemplate } from '../../architect-handoff-templates';
-import { getEntryPointToGameAssetDesignerHandoffTemplate } from '../../game-asset-designer-handoff-templates';
 import { getEntryPointToProductManagerHandoffTemplate } from '../../product-manager-handoff-templates';
 import { getEntryPointToPromptEngineerHandoffTemplate } from '../../prompt-engineer-handoff-templates';
 import { getEntryPointToResearcherHandoffTemplate } from '../../researcher-handoff-templates';
@@ -61,10 +60,6 @@ function getCoordinatorReviewerTemplate(query: HandoffTemplateQuery): string {
   return getEntryPointToReviewerHandoffTemplate(query, {
     implementationRoleLabel: '`prime` or `refine`',
   });
-}
-
-function getCoordinatorGameAssetDesignerTemplate(query: HandoffTemplateQuery): string {
-  return getEntryPointToGameAssetDesignerHandoffTemplate(query);
 }
 
 function getCoordinatorPrimeTemplate(_query: HandoffTemplateQuery): string {
@@ -183,7 +178,6 @@ export const trioV2CoordinatorHandoffContract = {
     'triage',
     'researcher',
     'reviewer',
-    'game-asset-designer',
   ],
   returnsTo: [
     'user',
@@ -196,7 +190,6 @@ export const trioV2CoordinatorHandoffContract = {
     'triage',
     'researcher',
     'reviewer',
-    'game-asset-designer',
   ],
   outboundTemplates: {
     user: getTrioV2UserReplyTemplate,
@@ -209,6 +202,5 @@ export const trioV2CoordinatorHandoffContract = {
     triage: getCoordinatorTriageTemplate,
     researcher: getCoordinatorResearcherTemplate,
     reviewer: getCoordinatorReviewerTemplate,
-    'game-asset-designer': getCoordinatorGameAssetDesignerTemplate,
   },
 } as const satisfies BuiltinTeamRoleHandoffContract<'trio-v2', 'coordinator'>;

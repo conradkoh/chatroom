@@ -38,7 +38,8 @@ describe('agent-role lifecycle tags', () => {
     expect(getAgentRoleTags('researcher')).toEqual([AgentRoleLifecycleTag.Ephemeral]);
     expect(getAgentRoleTags('product-manager')).toEqual([AgentRoleLifecycleTag.Ephemeral]);
     expect(getAgentRoleTags('reviewer')).toEqual([AgentRoleLifecycleTag.Ephemeral]);
-    expect(getAgentRoleTags('game-asset-designer')).toEqual([AgentRoleLifecycleTag.Ephemeral]);
+    expect('game-asset-designer' in AGENT_ROLE_DEFINITIONS).toBe(false);
+    expect(getAgentRoleTags('game-asset-designer')).toEqual([AgentRoleLifecycleTag.Permanent]);
     expect('verifier' in AGENT_ROLE_DEFINITIONS).toBe(false);
     expect(getAgentRoleTags('verifier')).toEqual([AgentRoleLifecycleTag.Permanent]);
     expect('enhancer' in AGENT_ROLE_DEFINITIONS).toBe(false);
@@ -47,6 +48,7 @@ describe('agent-role lifecycle tags', () => {
     expect(isBuiltinAgentRole('Triage')).toBe(false);
     expect(isBuiltinAgentRole(' triage ')).toBe(false);
     expect(isBuiltinAgentRole('user')).toBe(false);
+    expect(isBuiltinAgentRole('game-asset-designer')).toBe(false);
     expect(isBuiltinAgentRole('enhancer')).toBe(false);
     expect(isBuiltinAgentRole('verifier')).toBe(false);
   });
@@ -65,11 +67,13 @@ describe('agent-role lifecycle tags', () => {
     expect(isEphemeralAgentRole('Researcher')).toBe(true);
     expect(isEphemeralAgentRole('Product-Manager')).toBe(true);
     expect(isEphemeralAgentRole('Reviewer')).toBe(true);
-    expect(isEphemeralAgentRole('Game-Asset-Designer')).toBe(true);
+    expect(isEphemeralAgentRole('Game-Asset-Designer')).toBe(false);
     expect(isEphemeralAgentRole('Verifier')).toBe(false);
     expect(isPermanentAgentRole('PLANNER')).toBe(true);
     expect(isRetiredAgentRole('Enhancer')).toBe(true);
     expect(isRetiredAgentRole('ENHANCER')).toBe(true);
+    expect(isRetiredAgentRole('Game-Asset-Designer')).toBe(true);
+    expect(isRetiredAgentRole('GAME-ASSET-DESIGNER')).toBe(true);
     expect(isRetiredAgentRole('Verifier')).toBe(true);
     expect(isRetiredAgentRole('VERIFIER')).toBe(true);
     expect(isRetiredAgentRole('architect')).toBe(false);
@@ -137,13 +141,6 @@ describe('agent-role lifecycle tags', () => {
     }
   });
 
-  test('game-asset-designer is an ephemeral role ordered directly after uiux-engineer', () => {
-    const duoRoles = getBuiltinRolesForTeam('duo');
-    expect(duoRoles).toContain('game-asset-designer');
-    expect(duoRoles.indexOf('game-asset-designer')).toBe(duoRoles.indexOf('uiux-engineer') + 1);
-    expect(getBuiltinRolesForTeam('solo')).not.toContain('game-asset-designer');
-  });
-
   test('trio has coordinator, specifier, and builder with duo-mirrored ordering', () => {
     expect(getBuiltinRolesForTeam('trio')).toEqual([
       'coordinator',
@@ -154,7 +151,6 @@ describe('agent-role lifecycle tags', () => {
       'triage',
       'reviewer',
       'uiux-engineer',
-      'game-asset-designer',
       'specifier',
       'builder',
     ]);
@@ -177,7 +173,6 @@ describe('agent-role lifecycle tags', () => {
       'triage',
       'reviewer',
       'uiux-engineer',
-      'game-asset-designer',
       'prime',
       'refine',
     ]);
@@ -331,6 +326,17 @@ describe('agent-role lifecycle tags', () => {
       expectedError: 'Agent role "enhancer" is reserved or retired',
     },
     {
+      label: 'retired game-asset-designer role',
+      definitions: [
+        {
+          role: 'game-asset-designer',
+          tags: [AgentRoleLifecycleTag.Permanent],
+          teams: [{ teamId: 'duo', order: 10 }],
+        },
+      ],
+      expectedError: 'Agent role "game-asset-designer" is reserved or retired',
+    },
+    {
       label: 'retired verifier role',
       definitions: [
         {
@@ -390,7 +396,6 @@ describe('agent-role classes', () => {
     reviewer: AgentRoleClass.Review,
     builder: AgentRoleClass.Work,
     'prompt-engineer': AgentRoleClass.Work,
-    'game-asset-designer': AgentRoleClass.Work,
     solo: AgentRoleClass.Work,
     prime: AgentRoleClass.Work,
     refine: AgentRoleClass.Work,
@@ -431,15 +436,7 @@ describe('agent-role classes', () => {
       'Exception: the single regression test your own guidance permits as evidence.'
     );
     expect(AGENT_ROLE_DEFINITIONS.coordinator).not.toHaveProperty('fileEditException');
-    for (const role of [
-      'researcher',
-      'builder',
-      'coordinator',
-      'prompt-engineer',
-      'game-asset-designer',
-      'tester',
-      '',
-    ]) {
+    for (const role of ['researcher', 'builder', 'coordinator', 'prompt-engineer', 'tester', '']) {
       expect(getAgentRoleFileEditException(role)).toBe('');
     }
   });
@@ -450,7 +447,16 @@ describe('agent-role classes', () => {
     expect(getAgentRoleClassPolicyForRole('Builder')).toBe(
       AGENT_ROLE_CLASS_POLICIES[AgentRoleClass.Work]
     );
-    for (const role of ['user', 'enhancer', 'verifier', 'tester', 'custom-role', 'designer', '']) {
+    for (const role of [
+      'user',
+      'enhancer',
+      'game-asset-designer',
+      'verifier',
+      'tester',
+      'custom-role',
+      'designer',
+      '',
+    ]) {
       expect(getAgentRoleClass(role)).toBeUndefined();
       expect(getAgentRoleClassPolicyForRole(role)).toBeUndefined();
     }

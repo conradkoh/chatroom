@@ -93,7 +93,6 @@ describe('buildAvailableHandoffRoles', () => {
       'triage',
       'researcher',
       'reviewer',
-      'game-asset-designer',
     ]);
     expect(targets).not.toContain('builder');
   });
@@ -156,5 +155,24 @@ describe('buildAvailableHandoffRoles', () => {
         fallbackParticipantRoles: ['ENHANCER', 'architect'],
       })
     ).toEqual(['architect', 'user']);
+  });
+
+  test('drops a retired role from advertising while keeping the rest of the membership', () => {
+    expect(
+      buildAvailableHandoffRoles({
+        teamId: 'duo',
+        teamRoles: ['planner', 'builder', 'game-asset-designer'],
+        currentRole: 'planner',
+        fallbackParticipantRoles: [],
+      })
+    ).toEqual(['builder', 'user']);
+
+    expect(
+      buildAvailableHandoffRoles({
+        teamRoles: ['planner', 'game-asset-designer'],
+        currentRole: 'game-asset-designer',
+        fallbackParticipantRoles: [],
+      })
+    ).toEqual(['planner', 'user']);
   });
 });

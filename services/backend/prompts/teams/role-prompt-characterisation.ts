@@ -22,7 +22,14 @@ export interface CharacterisationTeam {
 }
 
 /** Roles outside every preset's membership: custom-role and legacy fallbacks. */
-const FALLBACK_ROLES = ['tester', 'enhancer', 'verifier', 'designer', 'legacy-role'];
+const FALLBACK_ROLES = [
+  'tester',
+  'enhancer',
+  'game-asset-designer',
+  'verifier',
+  'designer',
+  'legacy-role',
+];
 
 /** Roles authored by the three legacy presets; pinned so a new preset cannot grow their snapshots. */
 const LEGACY_PRESET_ROLES = new Set([

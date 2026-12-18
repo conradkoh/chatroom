@@ -10,7 +10,6 @@ const SPECIALISTS = [
   'triage',
   'researcher',
   'reviewer',
-  'game-asset-designer',
 ] as const;
 
 const trioV2Pairs = listHandoffTemplatePairs('trio-v2');

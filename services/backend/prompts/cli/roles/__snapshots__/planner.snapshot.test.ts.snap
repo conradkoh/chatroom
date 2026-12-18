@@ -48,7 +48,6 @@ chatroom handoff view-template --from="planner" --to="uiux-engineer" --team-id="
 chatroom handoff view-template --from="planner" --to="triage" --team-id="duo"
 chatroom handoff view-template --from="planner" --to="researcher" --team-id="duo"
 chatroom handoff view-template --from="planner" --to="reviewer" --team-id="duo"
-chatroom handoff view-template --from="planner" --to="game-asset-designer" --team-id="duo"
 \`\`\`
 All of --from and --to are required. This lists who you receive work from, who you return to, and every outbound handoff template you can use.
 

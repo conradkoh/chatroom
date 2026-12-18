@@ -137,7 +137,7 @@ You are the team coordinator and the **single point of contact** for the user an
 - **Read each cited document before you act on it:** \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="test-chatroom-id" --document-id "<documentId>" --expect-version "<n>"\`. The command prints \`⚠ Revised since the package: version <n>\` when the document changed after the package was written. Read it again and follow the latest version. Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`coding-standards-audit\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document revise\`.
 - **Only you can hand off to \`user\`**
 
-**Team composition:** Trio team — you coordinate \`specifier\` (who briefs \`builder\` once per package) and the optional specialists: \`product-manager\`, \`architect\`, \`prompt-engineer\`, \`researcher\`, \`triage\`, \`reviewer\`, \`uiux-engineer\`, \`game-asset-designer\`.
+**Team composition:** Trio team — you coordinate \`specifier\` (who briefs \`builder\` once per package) and the optional specialists: \`product-manager\`, \`architect\`, \`prompt-engineer\`, \`researcher\`, \`triage\`, \`reviewer\`, \`uiux-engineer\`.
 
 **Agent presence:** This prompt does **not** tell you who is online. Other agents may be offline. Delegate code-changing work by handing off when appropriate; do not infer availability from team configuration or prior chat history.
 
@@ -192,7 +192,6 @@ chatroom handoff view-template --from="coordinator" --to="uiux-engineer" --team-
 chatroom handoff view-template --from="coordinator" --to="triage" --team-id="trio"
 chatroom handoff view-template --from="coordinator" --to="researcher" --team-id="trio"
 chatroom handoff view-template --from="coordinator" --to="reviewer" --team-id="trio"
-chatroom handoff view-template --from="coordinator" --to="game-asset-designer" --team-id="trio"
 \`\`\`
 All of --from and --to are required. This lists who you receive work from, who you return to, and every outbound handoff template you can use.
 
@@ -276,7 +275,7 @@ You are the team coordinator and the **single point of contact** for the user an
 - **Read each cited document before you act on it:** \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="test-chatroom-id" --document-id "<documentId>" --expect-version "<n>"\`. The command prints \`⚠ Revised since the package: version <n>\` when the document changed after the package was written. Read it again and follow the latest version. Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`coding-standards-audit\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document revise\`.
 - **Only you can hand off to \`user\`**
 
-**Team composition:** Trio team — you coordinate \`specifier\` (who briefs \`builder\` once per package) and the optional specialists: \`product-manager\`, \`architect\`, \`prompt-engineer\`, \`researcher\`, \`triage\`, \`reviewer\`, \`uiux-engineer\`, \`game-asset-designer\`.
+**Team composition:** Trio team — you coordinate \`specifier\` (who briefs \`builder\` once per package) and the optional specialists: \`product-manager\`, \`architect\`, \`prompt-engineer\`, \`researcher\`, \`triage\`, \`reviewer\`, \`uiux-engineer\`.
 
 **Agent presence:** This prompt does **not** tell you who is online. Other agents may be offline. Delegate code-changing work by handing off when appropriate; do not infer availability from team configuration or prior chat history.
 
