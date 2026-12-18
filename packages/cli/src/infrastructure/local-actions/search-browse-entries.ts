@@ -65,6 +65,7 @@ export const SEARCH_LIMITS = {
   yieldEvery: SCAN_DEFAULTS.yieldEvery, // 200
   maxResults: FOLDER_BROWSE_MAX_SEARCH_RESULTS, // 10
 } as const;
+
 export interface SearchBrowseEntriesOptions {
   now?: () => number;
   maxDepth?: number;
@@ -100,10 +101,8 @@ interface Candidate {
   entry: FolderBrowseSearchEntry;
 }
 
-interface PreparedSearch {
-  rootPath: string;
-  needle: string;
-}
+type PreparedSearch =
+  { ok: true; rootPath: string; needle: string } | { ok: false; result: BrowseErrorResult };
 
 interface SearchContext {
   rootPath: string;
@@ -314,13 +313,16 @@ async function searchOnce(
 }
 
 /** Validate the platform, the root path, and the query before any filesystem read. */
-function prepareSearch(input: SearchBrowseEntriesInput): PreparedSearch | BrowseErrorResult {
+function prepareSearch(input: SearchBrowseEntriesInput): PreparedSearch {
   if (platform() === 'win32') {
     return {
-      kind: 'error',
-      code: 'UNSUPPORTED_PLATFORM',
-      message: 'Folder search requires a POSIX platform',
-      path: input.rootPath,
+      ok: false,
+      result: {
+        kind: 'error',
+        code: 'UNSUPPORTED_PLATFORM',
+        message: 'Folder search requires a POSIX platform',
+        path: input.rootPath,
+      },
     };
   }
 
@@ -328,19 +330,22 @@ function prepareSearch(input: SearchBrowseEntriesInput): PreparedSearch | Browse
   try {
     rootPath = normalizeBrowsePath(input.rootPath);
   } catch (error) {
-    return toBrowseErrorResult(error, input.rootPath);
+    return { ok: false, result: toBrowseErrorResult(error, input.rootPath) };
   }
 
   const needle = normalizeNeedle(input.query);
   if (needle === null) {
     return {
-      kind: 'error',
-      code: 'READ_FAILED',
-      message: `Search query must be 1 to ${FOLDER_BROWSE_MAX_FILTER_LENGTH} characters`,
-      path: input.rootPath,
+      ok: false,
+      result: {
+        kind: 'error',
+        code: 'READ_FAILED',
+        message: `Search query must be 1 to ${FOLDER_BROWSE_MAX_FILTER_LENGTH} characters`,
+        path: input.rootPath,
+      },
     };
   }
-  return { rootPath, needle };
+  return { ok: true, rootPath, needle };
 }
 
 /** Search bounds: SEARCH_LIMITS, with the test overrides applied. */
@@ -362,7 +367,7 @@ export async function searchBrowseEntries(
   options: SearchBrowseEntriesOptions = {}
 ): Promise<SearchBrowseEntriesResult> {
   const prepared = prepareSearch(input);
-  if ('kind' in prepared) return prepared;
+  if (!prepared.ok) return prepared.result;
 
   const bounds = resolveBounds(options);
   let aborted = false;

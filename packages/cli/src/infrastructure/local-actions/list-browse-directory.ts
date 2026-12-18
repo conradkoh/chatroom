@@ -185,17 +185,17 @@ function matchingSorted(
   return matched.sort(compareEntries);
 }
 
-/**
- * Names that cannot be returned as a directory entry. They are excluded from `entries` and counted
- * with the files, so a report never violates the backend's entry-name rule.
- */
-
+/** Sorted candidates cut to the caps, plus the count of names dropped as unlistable. */
 interface CappedEntries {
   entries: FolderBrowseEntry[];
   unlistableCount: number;
 }
 
-/** Applies the entry-count and name-byte caps to sorted candidates. */
+/**
+ * Applies the entry-count and name-byte caps to sorted candidates. Names that cannot be returned as
+ * a directory entry are excluded from `entries` and counted, so a report never violates the
+ * backend's entry-name rule.
+ */
 // fallow-ignore-next-line complexity
 function capEntries(sorted: FolderBrowseEntry[]): CappedEntries {
   const entries: FolderBrowseEntry[] = [];
