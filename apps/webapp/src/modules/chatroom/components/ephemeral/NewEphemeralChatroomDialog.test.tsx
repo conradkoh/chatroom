@@ -25,6 +25,13 @@ const mocks = vi.hoisted(() => ({
     targetHostId: 'host-1',
     sourceMachineId: 'machine-1',
     sourceWorkingDir: '/repo',
+  } as {
+    eligible: boolean;
+    reason?: string;
+    parentChatroomId: string;
+    targetHostId?: string;
+    sourceMachineId?: string;
+    sourceWorkingDir?: string;
   },
 }));
 
@@ -141,6 +148,13 @@ describe('NewEphemeralChatroomDialog', () => {
     resetContextManagedDialogsForTests();
     mocks.isDesktop = true;
     mocks.keyboardInsetPx = 0;
+    mocks.eligibility = {
+      eligible: true,
+      parentChatroomId: 'parent-1',
+      targetHostId: 'host-1',
+      sourceMachineId: 'machine-1',
+      sourceWorkingDir: '/repo',
+    };
     mocks.create.mockReset();
     mocks.create.mockResolvedValue({ chatroomId: 'child-1', startRequestId: 'request-1' });
     mocks.uploadFile.mockReset();
@@ -173,6 +187,27 @@ describe('NewEphemeralChatroomDialog', () => {
     await waitFor(() => {
       expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
     });
+  });
+
+  it('shows the no-workspace attach error inside the body and dismisses it', async () => {
+    const user = userEvent.setup();
+    mocks.eligibility = {
+      eligible: false,
+      reason: 'workspace-missing',
+      parentChatroomId: 'parent-1',
+    };
+    renderOpenDialog();
+
+    pickFile('notes.txt');
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Connect a workspace to attach files');
+    expect(document.querySelector('[data-slot="fixed-modal-body"]')?.contains(alert)).toBe(true);
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
+    expect(getTextarea()).toHaveValue('');
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('applies the desktop panel geometry and lifts the footer by the mobile keyboard inset', async () => {
