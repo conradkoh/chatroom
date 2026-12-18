@@ -88,8 +88,8 @@ and no index is stored.
   itself is not filtered by the skip list or the dot-name rule. It skips entries whose metadata
   cannot be read, names the backend rejects, and paths over 1024 characters.
 - Results contain only entries of the requested `kind`. Each result has `name`, absolute `path`,
-  `parentPath` (`null` only at root), `kind`, `createdAt` (null when the filesystem reports no
-  creation time), and `modifiedAt` in epoch milliseconds.
+  `parentPath` (the parent directory of `path`, never `null` in a report), `kind`, `createdAt`
+  (null when the filesystem reports no creation time), and `modifiedAt` in epoch milliseconds.
 - Ranking is deterministic: exact case-insensitive name, then name prefix, then name substring.
   Within one tier, shallower relative depth wins, then natural case-insensitive name order, then
   full path. The response has at most 10 results; `truncated` is true when more matched.
