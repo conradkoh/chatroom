@@ -33,13 +33,14 @@ import {
 import {
   closeContextManagedDialog,
   getActiveContextManagedDialog,
+  isContextManagedDialogCloseBlocked,
   openContextManagedDialog,
   resetContextManagedDialogs,
   subscribeActiveContextManagedDialog,
 } from './contextManagedDialogsController';
 
 /** Dialogs managed by the module controller (mutually exclusive with each other + palette). */
-export type ContextManagedDialog = 'switcher' | 'file-selector';
+export type ContextManagedDialog = 'switcher' | 'file-selector' | 'new-ephemeral-chatroom';
 
 /** @deprecated Use ContextManagedDialog — kept for shortcut hook compatibility */
 export type CommandDialogType = ContextManagedDialog | 'command-palette' | null;
@@ -60,11 +61,13 @@ const CommandDialogActionsContext = createContext<CommandDialogActions | null>(n
 
 export function CommandDialogProvider({ children }: { children: ReactNode }) {
   const closeDialog = useCallback(() => {
+    if (isContextManagedDialogCloseBlocked()) return;
     if (getActiveContextManagedDialog() !== null) notifyCommandDialogClosed();
     closeContextManagedDialog();
   }, []);
 
   const openDialog = useCallback((dialog: ContextManagedDialog) => {
+    if (isContextManagedDialogCloseBlocked()) return;
     if (getCommandPaletteOpen()) {
       setCommandPaletteOpen(false);
       notifyCommandDialogClosed();
@@ -73,6 +76,7 @@ export function CommandDialogProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openCommandPalette = useCallback(() => {
+    if (isContextManagedDialogCloseBlocked()) return;
     closeContextManagedDialog();
     setCommandPaletteOpen(true);
   }, []);
@@ -83,6 +87,7 @@ export function CommandDialogProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleCommandPalette = useCallback(() => {
+    if (isContextManagedDialogCloseBlocked()) return;
     closeContextManagedDialog();
     const wasOpen = getCommandPaletteOpen();
     toggleCommandPaletteOpen();

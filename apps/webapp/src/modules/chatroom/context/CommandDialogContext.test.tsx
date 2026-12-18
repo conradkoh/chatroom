@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
@@ -14,7 +14,12 @@ import {
   resetCommandPalette,
   subscribeCommandPaletteOpen,
 } from './commandPaletteController';
-import { resetContextManagedDialogsForTests } from './contextManagedDialogsController';
+import {
+  getActiveContextManagedDialog,
+  openContextManagedDialog,
+  resetContextManagedDialogsForTests,
+  setContextManagedDialogCloseBlocked,
+} from './contextManagedDialogsController';
 
 let mockPathname = '/app/chatroom';
 vi.mock('next/navigation', () => ({
@@ -34,7 +39,7 @@ function SwitcherProbe() {
 }
 
 function PaletteProbe() {
-  const { openCommandPalette } = useCommandDialogActions();
+  const { openCommandPalette, toggleCommandPalette } = useCommandDialogActions();
   const paletteOpen = useSyncExternalStore(
     subscribeCommandPaletteOpen,
     getCommandPaletteOpen,
@@ -47,6 +52,9 @@ function PaletteProbe() {
       <span data-testid="palette-open">{paletteOpen ? 'open' : 'closed'}</span>
       <button type="button" onClick={() => openCommandPalette()}>
         open-palette
+      </button>
+      <button type="button" onClick={() => toggleCommandPalette()}>
+        toggle-palette
       </button>
     </div>
   );
@@ -150,5 +158,48 @@ describe('CommandDialogProvider route reset', () => {
     await user.click(screen.getByRole('button', { name: 'open-switcher' }));
     expect(screen.getByTestId('palette-open')).toHaveTextContent('closed');
     expect(screen.getByTestId('active')).toHaveTextContent('switcher');
+  });
+
+  it('openCommandPalette clears the active new ephemeral dialog and opens the palette', async () => {
+    const user = userEvent.setup();
+    render(
+      <CommandDialogProvider>
+        <PaletteProbe />
+      </CommandDialogProvider>
+    );
+
+    act(() => openContextManagedDialog('new-ephemeral-chatroom'));
+    expect(screen.getByTestId('active')).toHaveTextContent('new-ephemeral-chatroom');
+
+    await user.click(screen.getByRole('button', { name: 'open-palette' }));
+
+    expect(screen.getByTestId('active')).toHaveTextContent('null');
+    expect(screen.getByTestId('palette-open')).toHaveTextContent('open');
+  });
+
+  it('blocks the palette openers while the active dialog close block is set', async () => {
+    const user = userEvent.setup();
+    render(
+      <CommandDialogProvider>
+        <PaletteProbe />
+      </CommandDialogProvider>
+    );
+
+    act(() => openContextManagedDialog('new-ephemeral-chatroom'));
+    setContextManagedDialogCloseBlocked(true);
+
+    await user.click(screen.getByRole('button', { name: 'open-palette' }));
+    expect(screen.getByTestId('palette-open')).toHaveTextContent('closed');
+    expect(getActiveContextManagedDialog()).toBe('new-ephemeral-chatroom');
+
+    await user.click(screen.getByRole('button', { name: 'toggle-palette' }));
+    expect(screen.getByTestId('palette-open')).toHaveTextContent('closed');
+    expect(getActiveContextManagedDialog()).toBe('new-ephemeral-chatroom');
+
+    setContextManagedDialogCloseBlocked(false);
+
+    await user.click(screen.getByRole('button', { name: 'open-palette' }));
+    expect(screen.getByTestId('active')).toHaveTextContent('null');
+    expect(screen.getByTestId('palette-open')).toHaveTextContent('open');
   });
 });

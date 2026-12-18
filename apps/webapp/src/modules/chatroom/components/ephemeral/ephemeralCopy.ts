@@ -1,9 +1,10 @@
 /**
  * The one source of ephemeral-chatroom copy.
  *
- * The palette row, the nested sidebar row and (from slice 6) the setup progress
- * view read these strings. Slice 6's `runInChatroomCopy` re-exports the step and
- * category labels from here so the two surfaces cannot drift.
+ * The palette row, the dialog, the nested sidebar row and (from slice 6) the
+ * setup progress view read these strings. Slice 6's `runInChatroomCopy`
+ * re-exports the step and category labels from here so the two surfaces cannot
+ * drift.
  */
 
 import type {
@@ -14,6 +15,19 @@ import type {
 import type { EphemeralEligibilityReason } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 
 export const NEW_EPHEMERAL_CHATROOM_LABEL = 'New Ephemeral Chatroom';
+
+/** The New Ephemeral Chatroom dialog. `failure` reuses `CREATE_FAILED_COPY` below. */
+export const NEW_EPHEMERAL_CHATROOM_DIALOG = {
+  title: NEW_EPHEMERAL_CHATROOM_LABEL,
+  inputLabel: 'First message',
+  placeholder: 'Type the first message...',
+  emptyNote: 'An empty message creates the chatroom without a first message.',
+  attachLabel: 'Add Attachment',
+  attachAriaLabel: 'Add attachment',
+  submit: 'Create Chatroom',
+  submitting: 'Creating...',
+  cancel: 'Cancel',
+} as const;
 
 export const EPHEMERAL_GROUP_LABEL = 'Ephemeral chatrooms';
 

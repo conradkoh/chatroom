@@ -2,7 +2,6 @@ import { act, renderHook } from '@testing-library/react';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
-import { CREATE_FAILED_COPY } from './ephemeralCopy';
 import type { CreateEphemeralChatroomArgs } from './useCreateEphemeralChatroom';
 import { useCreateEphemeralChatroom } from './useCreateEphemeralChatroom';
 
@@ -12,31 +11,57 @@ type Create = (args: CreateEphemeralChatroomArgs) => Promise<unknown>;
 
 function setup(overrides: { create?: Mock<Create>; newIdempotencyKey?: () => string } = {}) {
   const create = overrides.create ?? vi.fn<Create>().mockResolvedValue(undefined);
-  const reportFailure = vi.fn();
   const hook = renderHook(() =>
     useCreateEphemeralChatroom({
       parentChatroomId: PARENT,
       create,
-      reportFailure,
       ...(overrides.newIdempotencyKey === undefined
         ? {}
         : { newIdempotencyKey: overrides.newIdempotencyKey }),
     })
   );
-  return { create, reportFailure, ...hook };
+  return { create, ...hook };
 }
 
 describe('useCreateEphemeralChatroom', () => {
-  it('sends one create with the parent and a fresh key', async () => {
+  it('returns created and sends one create with the parent and a fresh key', async () => {
     const { create, result } = setup({ newIdempotencyKey: () => 'key-1' });
 
-    await act(() => result.current());
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current();
+    });
 
+    expect(outcome).toBe('created');
     expect(create).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledWith({ parentChatroomId: PARENT, idempotencyKey: 'key-1' });
+    expect(create.mock.calls[0]?.[0]).not.toHaveProperty('firstMessage');
   });
 
-  it('drops a second click while the first create is pending', async () => {
+  it('sends firstMessage only when it is provided', async () => {
+    const keys = ['key-1', 'key-2'];
+    const { create, result } = setup({ newIdempotencyKey: () => keys.shift() ?? 'unexpected' });
+
+    await act(async () => {
+      await result.current('Review the diff');
+    });
+    await act(async () => {
+      await result.current();
+    });
+
+    expect(create.mock.calls[0]?.[0]).toEqual({
+      parentChatroomId: PARENT,
+      idempotencyKey: 'key-1',
+      firstMessage: 'Review the diff',
+    });
+    expect(create.mock.calls[1]?.[0]).toEqual({
+      parentChatroomId: PARENT,
+      idempotencyKey: 'key-2',
+    });
+    expect(create.mock.calls[1]?.[0]).not.toHaveProperty('firstMessage');
+  });
+
+  it('returns dropped and sends no second create while one is pending', async () => {
     let resolveCreate!: (value: unknown) => void;
     const create = vi.fn<Create>(
       () =>
@@ -46,25 +71,32 @@ describe('useCreateEphemeralChatroom', () => {
     );
     const { result } = setup({ create });
 
-    const first = result.current();
-    const second = result.current();
-
-    expect(create).toHaveBeenCalledTimes(1);
-
-    resolveCreate(undefined);
+    let first: unknown;
+    let second: unknown;
     await act(async () => {
-      await Promise.all([first, second]);
+      const firstPromise = result.current();
+      const secondPromise = result.current();
+      second = await secondPromise;
+      expect(create).toHaveBeenCalledTimes(1);
+      resolveCreate(undefined);
+      first = await firstPromise;
     });
+
+    expect(first).toBe('created');
+    expect(second).toBe('dropped');
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('sends a new idempotency key on the next attempt', async () => {
     const keys = ['key-1', 'key-2'];
-    const { create, result } = setup({
-      newIdempotencyKey: () => keys.shift() ?? 'unexpected',
-    });
+    const { create, result } = setup({ newIdempotencyKey: () => keys.shift() ?? 'unexpected' });
 
-    await act(() => result.current());
-    await act(() => result.current());
+    await act(async () => {
+      await result.current();
+    });
+    await act(async () => {
+      await result.current();
+    });
 
     expect(create.mock.calls).toEqual([
       [{ parentChatroomId: PARENT, idempotencyKey: 'key-1' }],
@@ -72,21 +104,24 @@ describe('useCreateEphemeralChatroom', () => {
     ]);
   });
 
-  it('reports one failure sentence and lets the next click retry', async () => {
+  it('returns failed on rejection and lets the next attempt create', async () => {
     const create = vi
       .fn<Create>()
       .mockRejectedValueOnce(new Error('host offline'))
       .mockResolvedValueOnce(undefined);
-    const { reportFailure, result } = setup({ create });
+    const { result } = setup({ create });
 
-    await act(() => result.current());
+    let first: unknown;
+    let second: unknown;
+    await act(async () => {
+      first = await result.current();
+    });
+    await act(async () => {
+      second = await result.current();
+    });
 
-    expect(reportFailure).toHaveBeenCalledTimes(1);
-    expect(reportFailure).toHaveBeenCalledWith(CREATE_FAILED_COPY);
-
-    await act(() => result.current());
-
+    expect(first).toBe('failed');
+    expect(second).toBe('created');
     expect(create).toHaveBeenCalledTimes(2);
-    expect(reportFailure).toHaveBeenCalledTimes(1);
   });
 });

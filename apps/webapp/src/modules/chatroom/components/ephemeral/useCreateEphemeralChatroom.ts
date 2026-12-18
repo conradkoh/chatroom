@@ -3,20 +3,21 @@
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useCallback, useRef } from 'react';
 
-import { CREATE_FAILED_COPY } from './ephemeralCopy';
-
 /** The create args the palette click sends. */
 export interface CreateEphemeralChatroomArgs {
   parentChatroomId: Id<'chatroom_rooms'>;
   idempotencyKey: string;
+  /** The child's first user message. Absent means no first message. */
+  firstMessage?: string;
 }
+
+/** `dropped` means a second call arrived while one was pending. */
+export type CreateEphemeralChatroomOutcome = 'created' | 'failed' | 'dropped';
 
 interface UseCreateEphemeralChatroomInput {
   parentChatroomId: Id<'chatroom_rooms'>;
   /** The session mutation; injected so the guard can be tested without Convex. */
   create: (args: CreateEphemeralChatroomArgs) => Promise<unknown>;
-  /** Receives the one failure sentence; the dashboard reports it in place. */
-  reportFailure: (message: string) => void;
   /** Defaults to a fresh UUID per attempt. */
   newIdempotencyKey?: () => string;
 }
@@ -30,25 +31,34 @@ function newIdempotencyKey(): string {
  *
  * A call made while a create is pending is dropped, so a double click never
  * sends two start requests. Each attempt sends a fresh idempotency key, and a
- * rejection reports one error sentence without closing the dashboard context.
+ * rejection reports `failed` so the dialog keeps its input for a retry.
  */
 export function useCreateEphemeralChatroom({
   parentChatroomId,
   create,
-  reportFailure,
   newIdempotencyKey: makeKey = newIdempotencyKey,
-}: UseCreateEphemeralChatroomInput): () => Promise<void> {
+}: UseCreateEphemeralChatroomInput): (
+  firstMessage?: string
+) => Promise<CreateEphemeralChatroomOutcome> {
   const pending = useRef(false);
 
-  return useCallback(async () => {
-    if (pending.current) return;
-    pending.current = true;
-    try {
-      await create({ parentChatroomId, idempotencyKey: makeKey() });
-    } catch {
-      reportFailure(CREATE_FAILED_COPY);
-    } finally {
-      pending.current = false;
-    }
-  }, [create, makeKey, parentChatroomId, reportFailure]);
+  return useCallback(
+    async (firstMessage?: string) => {
+      if (pending.current) return 'dropped';
+      pending.current = true;
+      try {
+        await create({
+          parentChatroomId,
+          idempotencyKey: makeKey(),
+          ...(firstMessage === undefined ? {} : { firstMessage }),
+        });
+        return 'created';
+      } catch {
+        return 'failed';
+      } finally {
+        pending.current = false;
+      }
+    },
+    [create, makeKey, parentChatroomId]
+  );
 }

@@ -1,10 +1,11 @@
-/** Module-level store for switcher/file-selector open state — avoids ChatroomDashboard context rerender. */
+/** Module-level store for switcher/file-selector/new-ephemeral-chatroom open state — avoids ChatroomDashboard context rerender. */
 
 import type { ContextManagedDialog } from './CommandDialogContext';
 
 type Listener = () => void;
 
 let activeDialog: ContextManagedDialog | null = null;
+let closeBlocked = false;
 const listeners = new Set<Listener>();
 
 function notify() {
@@ -28,6 +29,10 @@ export function getChatroomSwitcherOpen(): boolean {
   return activeDialog === 'switcher';
 }
 
+export function getNewEphemeralChatroomOpen(): boolean {
+  return activeDialog === 'new-ephemeral-chatroom';
+}
+
 /** Set active dialog (null closes). No-op if unchanged. */
 // fallow-ignore-next-line unused-export
 export function setActiveContextManagedDialog(dialog: ContextManagedDialog | null): void {
@@ -36,16 +41,29 @@ export function setActiveContextManagedDialog(dialog: ContextManagedDialog | nul
   notify();
 }
 
+/** While blocked, no command surface may close or replace the active dialog. */
+export function setContextManagedDialogCloseBlocked(blocked: boolean): void {
+  if (closeBlocked === blocked) return;
+  closeBlocked = blocked;
+}
+
+export function isContextManagedDialogCloseBlocked(): boolean {
+  return closeBlocked;
+}
+
 export function openContextManagedDialog(dialog: ContextManagedDialog): void {
+  if (closeBlocked) return;
   setActiveContextManagedDialog(dialog);
 }
 
 export function closeContextManagedDialog(): void {
+  if (closeBlocked) return;
   setActiveContextManagedDialog(null);
 }
 
 /** Reset on route change. */
 export function resetContextManagedDialogs(): void {
+  closeBlocked = false;
   if (activeDialog === null) return;
   activeDialog = null;
   notify();
@@ -55,5 +73,6 @@ export function resetContextManagedDialogs(): void {
 // fallow-ignore-next-line unused-export
 export function resetContextManagedDialogsForTests(): void {
   activeDialog = null;
+  closeBlocked = false;
   listeners.clear();
 }
