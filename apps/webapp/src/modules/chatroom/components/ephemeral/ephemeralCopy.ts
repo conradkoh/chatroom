@@ -16,7 +16,7 @@ import type { EphemeralEligibilityReason } from '@workspace/backend/src/domain/u
 
 export const NEW_EPHEMERAL_CHATROOM_LABEL = 'New Ephemeral Chatroom';
 
-/** The New Ephemeral Chatroom dialog. `failure` reuses `CREATE_FAILED_COPY` below. */
+/** The New Ephemeral Chatroom dialog. Its failure line is `CREATE_FAILED_COPY` below. */
 export const NEW_EPHEMERAL_CHATROOM_DIALOG = {
   title: NEW_EPHEMERAL_CHATROOM_LABEL,
   inputLabel: 'First message',
