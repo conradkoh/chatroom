@@ -144,10 +144,8 @@ export const assignedTaskViewSchema = z
     taskEnvelope: taskEnvelopeSchema.optional(),
     startInNewSession: z.boolean().optional(),
   })
-  .transform((row) => ({
-    ...row,
-    assignedTo: row.assignedTo,
-  }));
+  // The wire type declares `assignedTo` as a present-but-possibly-undefined key.
+  .transform((row) => ({ ...row, assignedTo: row.assignedTo }));
 
 export type AssignedTaskAgentConfigView = z.infer<typeof assignedTaskAgentConfigSchema>;
 export type AssignedTaskParticipantView = z.infer<typeof assignedTaskParticipantSchema>;
@@ -189,11 +187,6 @@ export function parseAssignedTaskPresenceSignal(raw: unknown): AssignedTaskPrese
     };
   }
   return assignedTaskPresenceSignalSchema.parse(raw);
-}
-
-/** Parse one assigned-task action view; throws ZodError on mismatch. */
-export function parseAssignedTaskView(raw: unknown): AssignedTaskView {
-  return assignedTaskViewSchema.parse(raw);
 }
 
 /** Parse one assigned-task row; throws ZodError on mismatch. */

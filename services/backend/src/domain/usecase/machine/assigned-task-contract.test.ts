@@ -5,10 +5,10 @@ import {
   assignedTaskPresenceDeltaSchema,
   assignedTaskSignalBootstrapFields,
   assignedTaskSignalSchema,
+  assignedTaskViewSchema,
   parseAssignedTaskRows,
   parseAssignedTaskPresenceSignal,
   parseAssignedTaskSignal,
-  parseAssignedTaskView,
 } from './assigned-task-contract';
 import type { AssignedTaskSignal } from './assigned-tasks-types';
 
@@ -130,7 +130,7 @@ describe('assignedTaskSignalSchema', () => {
   });
 
   it('parses a full action view with content and envelope', () => {
-    const view = parseAssignedTaskView({
+    const view = assignedTaskViewSchema.parse({
       taskId: 'task_1',
       chatroomId: 'room_1',
       status: 'pending',
@@ -166,9 +166,9 @@ describe('assignedTaskSignalSchema', () => {
       agentConfig: { role: 'builder', machineId: 'machine-1' },
     };
 
-    expect(() => parseAssignedTaskView(base)).toThrow();
+    expect(() => assignedTaskViewSchema.parse(base)).toThrow();
     expect(() =>
-      parseAssignedTaskView({
+      assignedTaskViewSchema.parse({
         ...base,
         taskContent: 'Do the thing',
         taskEnvelope: { version: 2 },

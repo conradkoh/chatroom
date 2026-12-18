@@ -49,18 +49,23 @@ export function mapAssignedTaskList(rows: readonly BackendAssignedTask[]): Assig
   return rows.map(mapAssignedTask);
 }
 
+/** Parses one query response, naming the query in the single thrown message. */
+function parseWirePayload<T>(schema: z.ZodType<T>, queryName: string, raw: unknown): T {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(`Invalid ${queryName} payload: ${z.prettifyError(parsed.error)}`);
+  }
+  return parsed.data;
+}
+
 /**
  * Parses one `machines.getAssignedTaskForAction` payload into a daemon task
  * with content. Throws one message that names the query and the invalid field.
  */
 export function parseAssignedTaskView(raw: unknown): AssignedTaskWithContent {
-  const parsed = assignedTaskViewSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new Error(
-      `Invalid machines.getAssignedTaskForAction payload: ${z.prettifyError(parsed.error)}`
-    );
-  }
-  return mapAssignedTaskView(parsed.data);
+  return mapAssignedTaskView(
+    parseWirePayload(assignedTaskViewSchema, 'machines.getAssignedTaskForAction', raw)
+  );
 }
 
 /**
@@ -69,11 +74,7 @@ export function parseAssignedTaskView(raw: unknown): AssignedTaskWithContent {
  * keeps its prior read-model state instead of reconciling against bad rows.
  */
 export function parseActiveTaskFeed(raw: unknown): AssignedTask[] {
-  const parsed = activeTaskFeedSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new Error(
-      `Invalid daemon.taskStatus.listActive payload: ${z.prettifyError(parsed.error)}`
-    );
-  }
-  return parsed.data.map(mapAssignedTask);
+  return parseWirePayload(activeTaskFeedSchema, 'daemon.taskStatus.listActive', raw).map(
+    mapAssignedTask
+  );
 }

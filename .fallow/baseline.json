@@ -859,7 +859,6 @@
     "getAuthUserId|services/backend/modules/auth/cli-session.ts|services/backend/modules/auth/session.ts",
     "getBuilderGuidance|services/backend/prompts/cli/roles/builder.ts|services/backend/prompts/teams/duo/prompts/builder.ts",
     "listLogDimensions|packages/cli/src/daemon/domain/usecase/list-log-history.ts|packages/cli/src/infrastructure/log-server/log-store.ts",
-    "parseAssignedTaskView|packages/cli/src/infrastructure/mappers/map-assigned-task-view.ts|services/backend/src/domain/usecase/machine/assigned-task-contract.ts",
     "requireAccess|services/backend/modules/auth/accessCheck.ts|services/backend/src/domain/usecase/auth/extensions/check-access.ts",
     "requireAuthUserId|services/backend/modules/auth/cli-session.ts|services/backend/modules/auth/session.ts"
   ],
