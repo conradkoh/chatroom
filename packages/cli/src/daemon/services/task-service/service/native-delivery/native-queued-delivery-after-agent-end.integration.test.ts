@@ -225,6 +225,7 @@ describe('native queued delivery after agent_end', () => {
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
       clearRoleDeliveryState: vi.fn(),
+      rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
     } satisfies AgentWorkManagerTaskService;
     const configurationService = {
@@ -490,6 +491,7 @@ describe('native queued delivery after agent_end', () => {
         clearRedeliveryTracking: vi.fn(),
         forgetStaleTask: vi.fn(),
         clearRoleDeliveryState: vi.fn(),
+        rehydrateRoleTasks: vi.fn(async () => []),
         handleAgentTurnProgress: vi.fn(),
       } satisfies AgentWorkManagerTaskService;
       const acquireNativeDeliverySlot = vi.fn(managerService.acquireNativeDeliverySlot);
@@ -671,6 +673,7 @@ describe('native queued delivery after agent_end', () => {
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
       clearRoleDeliveryState: vi.fn(),
+      rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({
@@ -923,6 +926,7 @@ describe('native queued delivery after agent_end', () => {
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
       clearRoleDeliveryState: vi.fn(),
+      rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({

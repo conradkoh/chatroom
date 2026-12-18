@@ -126,6 +126,7 @@ export type AgentWorkManagerTaskService = Pick<
   | 'subscribe'
   | 'recoverInFlightTasks'
   | 'clearRoleDeliveryState'
+  | 'rehydrateRoleTasks'
   | 'releaseTaskAfterTurnFailure'
   | 'recordDeliveryFailure'
   | 'clearDeliveryFailure'
@@ -361,18 +362,29 @@ export class AgentWorkManager {
     // by the previous process. Clear the local dedup marker before the first
     // post-start reconciliation so a stop/start cycle can recover delivery.
     this.deps.agentTaskState.clear({ chatroomId: event.chatroomId, role: event.role });
-    // A user-initiated agent restart is an explicit intervention: reset the
-    // redelivery failure streak and clear the retry warning (plan V2, amended 2026-11).
-    if (event.reason === 'user.start') {
-      this.deps.taskService.clearRedeliveryTracking({
+    // The daemon's own uncovered-turn respawn is part of an automatic
+    // recovery: keep the redelivery ladder so the restarted session can park.
+    const mode = event.reason === DaemonStartReasonCode.RESPAWN ? 'automatic' : 'explicit';
+    if (mode === 'explicit') {
+      // A start supersedes any provider-failure release still waiting out its
+      // backoff; the counter and the timer reset together.
+      this.cancelTurnFailureReleasesForRole(event.chatroomId, event.role);
+    }
+    this.deps.taskService.clearRoleDeliveryState({
+      chatroomId: event.chatroomId,
+      role: event.role,
+      mode,
+    });
+    try {
+      await this.deps.taskService.rehydrateRoleTasks({
         chatroomId: event.chatroomId,
         role: event.role,
       });
-    }
-    // A user start/restart supersedes any provider-failure release still waiting
-    // out its backoff; the counter and the timer reset together.
-    if (event.reason === 'user.start' || event.reason === 'user.restart') {
-      this.cancelTurnFailureReleasesForRole(event.chatroomId, event.role);
+    } catch (error) {
+      // A failed refresh must not block delivery of the tasks already known locally.
+      console.warn(
+        `[AgentWorkManager] start rehydration failed room=${event.chatroomId} role=${event.role}: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
     // The configuration inbox updates independently and can lag behind this explicit start.
     const slot =
@@ -405,7 +417,6 @@ export class AgentWorkManager {
    * role's in-flight tasks. Explicit stops clear the redelivery ladder;
    * automatic stops preserve it.
    */
-  // fallow-ignore-next-line unused-class-member
   async stopRole(args: {
     chatroomId: string;
     role: string;

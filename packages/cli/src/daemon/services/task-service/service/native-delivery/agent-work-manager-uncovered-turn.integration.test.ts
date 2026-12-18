@@ -172,6 +172,11 @@ function createDaemon(options: { agents?: ReturnType<typeof createFakeAgents> } 
     query: vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
       if ('machineId' in args && 'taskId' in args && !('chatroomId' in args)) return task;
       if ('chatroomId' in args && 'taskId' in args) return { fullCliOutput: 'DELIVERY OUTPUT' };
+      if ('chatroomId' in args && 'role' in args) {
+        const matchesRole =
+          task.agentConfig.role.toLowerCase() === String(args.role).trim().toLowerCase();
+        return args.chatroomId === task.chatroomId && matchesRole ? [task] : [];
+      }
       return [];
     }),
   };
@@ -335,8 +340,12 @@ describe('uncovered-turn ladder, end to end', () => {
         expect(d.exhaustedWrites()).toHaveLength(0);
         await vi.advanceTimersByTimeAsync(delayAfter[attempt - 1]!);
         await vi.advanceTimersByTimeAsync(0);
-        // A start redelivers the now-pending task (as the next daemon pass would).
-        await d.start();
+        // The next daemon pass redelivers the now-pending task without a process start.
+        await d.manager.requestReconcile({
+          chatroomId: CHATROOM,
+          role: ROLE,
+          source: 'periodic-reconcile',
+        });
         await vi.advanceTimersByTimeAsync(0);
         expect(d.injections()).toHaveLength(attempt + 1);
       }
@@ -360,7 +369,11 @@ describe('uncovered-turn ladder, end to end', () => {
     await vi.waitFor(() => expect(d.nudges()).toHaveLength(1));
 
     await d.turnEnded('failed', 'fail-1');
-    await d.start();
+    await d.manager.requestReconcile({
+      chatroomId: CHATROOM,
+      role: ROLE,
+      source: 'periodic-reconcile',
+    });
     await vi.waitFor(() => expect(d.injections()).toHaveLength(2));
 
     await d.turnEnded('completed', 'turn-2');
