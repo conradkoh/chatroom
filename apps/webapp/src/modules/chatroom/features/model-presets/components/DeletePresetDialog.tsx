@@ -98,11 +98,7 @@ export function DeletePresetDialog(props: DeletePresetDialogProps) {
           >
             {deleting ? (
               <>
-                <Loader2
-                  size={14}
-                  aria-hidden
-                  className="animate-spin motion-reduce:animate-none"
-                />
+                <Loader2 size={14} aria-hidden className="animate-spin" />
                 Deleting...
               </>
             ) : (

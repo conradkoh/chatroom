@@ -4,7 +4,6 @@ import { ScrollArea as ScrollAreaPrimitive } from '@base-ui/react/scroll-area';
 import * as React from 'react';
 
 import { cn } from '@/lib/utils';
-import { chatroomFocusOutlineClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 function ScrollArea({ className, children, ...props }: ScrollAreaPrimitive.Root.Props) {
   return (
@@ -15,7 +14,9 @@ function ScrollArea({ className, children, ...props }: ScrollAreaPrimitive.Root.
     >
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
-        className={`size-full rounded-none transition-[color,box-shadow] outline-none ${chatroomFocusOutlineClassName}`}
+        className={
+          'size-full rounded-none transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-chatroom-text-muted/50 focus-visible:outline-1'
+        }
       >
         {children}
       </ScrollAreaPrimitive.Viewport>

@@ -102,10 +102,7 @@ export function LoginCodeGenerator() {
     if (isGenerating) {
       return (
         <>
-          <Loader2
-            className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none"
-            aria-hidden="true"
-          />
+          <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
           <span>Generating...</span>
         </>
       );
@@ -216,10 +213,7 @@ export function LoginCodeGenerator() {
                   <Button onClick={handleGenerateCode} disabled={isGenerating} size="sm">
                     {isGenerating ? (
                       <>
-                        <Loader2
-                          className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none"
-                          aria-hidden="true"
-                        />
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
                         Generating...
                       </>
                     ) : (

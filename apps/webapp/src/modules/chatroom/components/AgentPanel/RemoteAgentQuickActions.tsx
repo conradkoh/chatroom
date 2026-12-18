@@ -78,7 +78,7 @@ export const RemoteAgentQuickActions = memo(function RemoteAgentQuickActions({
         )}
       >
         {isStopping ? (
-          <Loader2 size={10} className="animate-spin motion-reduce:animate-none" />
+          <Loader2 size={10} className="animate-spin" />
         ) : (
           <Square size={8} fill="currentColor" />
         )}

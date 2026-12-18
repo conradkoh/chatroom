@@ -169,7 +169,7 @@ function PurgeDescription({
       <AlertDialogDescription>
         {preview.calculating ? (
           <span className="flex items-center gap-1.5">
-            <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
+            <Loader2 size={12} className="animate-spin" />
             Calculating…
           </span>
         ) : (

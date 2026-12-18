@@ -130,10 +130,7 @@ function StartButton({
       className={`${CONTROL[size].button} text-chatroom-status-info hover:text-chatroom-status-info/80 hover:bg-chatroom-status-info/10 disabled:opacity-50 disabled:pointer-events-none`}
     >
       {isStarting ? (
-        <Loader2
-          size={CONTROL[size].busyIcon}
-          className="animate-spin motion-reduce:animate-none"
-        />
+        <Loader2 size={CONTROL[size].busyIcon} className="animate-spin" />
       ) : (
         <Play size={CONTROL[size].runIcon} fill="currentColor" />
       )}
@@ -158,10 +155,7 @@ function RestartButton({
       className={`${CONTROL[size].button} text-chatroom-status-info hover:text-chatroom-status-info/80 hover:bg-chatroom-status-info/10 disabled:opacity-50 disabled:pointer-events-none`}
     >
       {isRestarting ? (
-        <Loader2
-          size={CONTROL[size].busyIcon}
-          className="animate-spin motion-reduce:animate-none"
-        />
+        <Loader2 size={CONTROL[size].busyIcon} className="animate-spin" />
       ) : (
         <RefreshCw size={CONTROL[size].runIcon} />
       )}

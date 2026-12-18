@@ -184,11 +184,7 @@ function handleSlot(messageId: string, reorder: QueuedItemReorderProps | undefin
         className="flex h-9 w-7 items-center justify-center"
         data-testid="queued-reorder-saving"
       >
-        <Loader2
-          size={14}
-          className="animate-spin motion-reduce:animate-none text-chatroom-text-muted"
-          aria-hidden
-        />
+        <Loader2 size={14} className="animate-spin text-chatroom-text-muted" aria-hidden />
       </span>
     );
   }

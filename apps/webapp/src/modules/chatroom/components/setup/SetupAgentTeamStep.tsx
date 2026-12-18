@@ -227,11 +227,7 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
       disabled={isStartingAll || isLoadingMachines || harnessesLoading}
       className={setupPrimaryButtonClassName}
     >
-      {isStartingAll ? (
-        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-      ) : (
-        <Play size={14} />
-      )}
+      {isStartingAll ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
       Start Agents
     </button>
   ) : undefined;

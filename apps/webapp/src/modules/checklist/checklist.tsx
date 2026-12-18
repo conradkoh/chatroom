@@ -436,9 +436,7 @@ function ChecklistItemComponent({
       />
       <div className="flex-1 min-w-0 flex items-center gap-2">
         <span className={textClassName}>{item.text}</span>
-        {isPending && (
-          <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none text-chatroom-text-muted" />
-        )}
+        {isPending && <Loader2 className="h-3 w-3 animate-spin text-chatroom-text-muted" />}
       </div>
       <div className="w-8 h-8 flex items-center justify-center">
         {isActive && !isOptimistic && (

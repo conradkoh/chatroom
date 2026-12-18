@@ -101,7 +101,7 @@ function CliAuthContent() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
         <div className="flex flex-col items-center gap-2">
-          <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none text-chatroom-accent" />
+          <Loader2 className="h-8 w-8 animate-spin text-chatroom-accent" />
           <p className="text-sm text-chatroom-text-muted">Loading...</p>
         </div>
       </main>
@@ -185,7 +185,7 @@ function CliAuthContent() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
         <div className="flex flex-col items-center gap-2">
-          <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none text-chatroom-accent" />
+          <Loader2 className="h-8 w-8 animate-spin text-chatroom-accent" />
           <p className="text-sm text-chatroom-text-muted">
             {actionState === 'approving' ? 'Approving...' : 'Denying...'}
           </p>
@@ -293,7 +293,7 @@ export default function CliAuthPage() {
       fallback={
         <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
           <div className="flex flex-col items-center gap-2">
-            <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none text-chatroom-accent" />
+            <Loader2 className="h-8 w-8 animate-spin text-chatroom-accent" />
             <p className="text-sm text-chatroom-text-muted">Loading...</p>
           </div>
         </main>

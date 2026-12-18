@@ -124,13 +124,7 @@ function CleanupRecoveryItem({
         onClick={handleRetry}
         className={`${styles.button} ${isRetrying ? 'opacity-50 cursor-wait' : ''}`}
       >
-        {isRetrying && (
-          <Loader2
-            size={styles.icon}
-            className="animate-spin motion-reduce:animate-none"
-            aria-hidden
-          />
-        )}
+        {isRetrying && <Loader2 size={styles.icon} className="animate-spin" aria-hidden />}
         {EPHEMERAL_CLEANUP_RETRY_LABEL}
       </button>
       <InlineFeedback

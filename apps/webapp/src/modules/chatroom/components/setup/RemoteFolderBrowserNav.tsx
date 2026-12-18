@@ -131,7 +131,7 @@ export function RemoteFolderBrowserNav({ browser }: { browser: RemoteFolderBrows
         onClick={searchActive ? browser.retrySearch : browser.retry}
       >
         {browser.isNavigating ? (
-          <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
+          <Loader2 size={14} aria-hidden className="animate-spin" />
         ) : (
           <RefreshCw size={14} aria-hidden />
         )}

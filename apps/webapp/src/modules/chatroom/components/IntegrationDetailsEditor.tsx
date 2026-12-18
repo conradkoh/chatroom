@@ -123,7 +123,7 @@ export function IntegrationDetailsEditor({ integration, onClose }: IntegrationDe
         >
           {isSaving ? (
             <>
-              <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
+              <Loader2 size={12} className="animate-spin" />
               Saving...
             </>
           ) : (

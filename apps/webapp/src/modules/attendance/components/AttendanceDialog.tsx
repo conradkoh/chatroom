@@ -366,7 +366,7 @@ export function AttendanceDialog({
                         className="w-fit"
                       >
                         {deleteLoading ? (
-                          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                          <Loader2 className="h-4 w-4 animate-spin" />
                         ) : (
                           <>
                             <Trash2 className="h-4 w-4 mr-1" /> Delete this response
@@ -396,8 +396,7 @@ export function AttendanceDialog({
             <Button onClick={handleSubmit} disabled={loading} size="sm">
               {loading ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" />{' '}
-                  Saving...
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...
                 </>
               ) : (
                 'Save'

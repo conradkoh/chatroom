@@ -93,7 +93,7 @@ export const WorkspaceGitLog = memo(function WorkspaceGitLog({
   if (status === 'loading') {
     return (
       <div className="flex items-center justify-center h-32 gap-1.5 text-xs text-chatroom-text-muted">
-        <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
+        <Loader2 size={12} className="animate-spin" />
         Loading commits…
       </div>
     );
@@ -127,9 +127,7 @@ export const WorkspaceGitLog = memo(function WorkspaceGitLog({
             disabled={loadingMore}
             className="text-xs text-chatroom-text-secondary w-full gap-1.5"
           >
-            {loadingMore && (
-              <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
-            )}
+            {loadingMore && <Loader2 size={12} className="animate-spin" />}
             {loadingMore ? 'Loading…' : 'Load more commits'}
           </Button>
         </div>

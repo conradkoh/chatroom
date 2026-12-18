@@ -80,7 +80,7 @@ function _renderListVariant(isLoading: boolean, handleClick: () => void, error: 
           </div>
         </div>
         {isLoading ? (
-          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none text-chatroom-text-muted" />
+          <Loader2 className="h-4 w-4 animate-spin text-chatroom-text-muted" />
         ) : (
           <ChevronRight className="h-4 w-4 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
         )}

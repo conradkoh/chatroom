@@ -57,11 +57,7 @@ export function ProjectRootRow({ root, onRemove }: ProjectRootRowProps) {
           aria-label={`Remove project root ${root.path}`}
           className="flex h-10 w-10 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:text-chatroom-status-error disabled:opacity-50 sm:h-8 sm:w-8"
         >
-          {pending ? (
-            <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-          ) : (
-            <X size={14} />
-          )}
+          {pending ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />}
         </button>
       </div>
       {error && (

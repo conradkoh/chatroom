@@ -21,7 +21,7 @@ const STEP_ICON = {
   pending: { Icon: Square, className: 'text-chatroom-text-muted' },
   running: {
     Icon: Loader2,
-    className: 'text-chatroom-status-info animate-spin motion-reduce:animate-none',
+    className: 'text-chatroom-status-info animate-spin',
   },
   succeeded: { Icon: Check, className: 'text-chatroom-status-success' },
   failed: { Icon: X, className: 'text-chatroom-status-error' },

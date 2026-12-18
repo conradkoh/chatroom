@@ -22,7 +22,7 @@ export function PasswordProtectedConditionalRender({
     return (
       <div className="flex flex-col items-center justify-center min-h-[200px] p-4">
         <div className="flex flex-col items-center space-y-4">
-          <div className="animate-spin motion-reduce:animate-none rounded-none h-8 w-8 border-4 border-chatroom-border border-t-chatroom-accent" />
+          <div className="animate-spin rounded-none h-8 w-8 border-4 border-chatroom-border border-t-chatroom-accent" />
           <p className="text-sm text-chatroom-text-muted">Checking authentication...</p>
         </div>
       </div>

@@ -638,7 +638,7 @@ export default function GoogleAuthConfigPage() {
           <div className="flex flex-col sm:flex-row gap-3">
             <Button onClick={handleSave} disabled={isFormLoading}>
               {isFormLoading ? (
-                <RefreshCw className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" />
+                <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
               ) : (
                 <Save className="mr-2 h-4 w-4" />
               )}
@@ -648,7 +648,7 @@ export default function GoogleAuthConfigPage() {
             {(clientId.trim() || clientSecret.trim()) && (
               <Button variant="outline" onClick={handleTest} disabled={isTesting}>
                 {isTesting ? (
-                  <RefreshCw className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" />
+                  <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
                   <TestTube className="mr-2 h-4 w-4" />
                 )}

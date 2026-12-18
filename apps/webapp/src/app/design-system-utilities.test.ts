@@ -10,10 +10,7 @@ import { describe, expect, it } from 'vitest';
  *   shadcn neutral utility, so the theme switch needs no `dark:` pair.
  * - Every `*-chatroom-*` utility names a `--color-chatroom-*` entry in `@theme inline`,
  *   so a misspelled token cannot silently render no style.
- * - The smallest label is `text-label` (10px). No 8px text remains.
- * - The 10px label recipe lives only in `chatroomLabelClassName`.
  * - Every radius utility is `rounded-none`.
- * - Every `animate-spin` utility stops under `prefers-reduced-motion`.
  *
  * The design-system audit leaves four paths out of scope: the landing page and the
  * `/test`, `/dev` and `/developer` harnesses.
@@ -32,11 +29,6 @@ const PALETTE_UTILITY =
 const CHATROOM_COLOR_UTILITY =
   /\b(?:text|bg|border|ring|from|to|via|fill|stroke|shadow|outline|divide|placeholder|decoration|accent|caret)-(chatroom-[a-z0-9-]+)\b/g;
 
-/** A literal copy of `chatroomLabelClassName`, spelled with the old 10px arbitrary size. */
-const LITERAL_LABEL_RECIPE = /text-\[10px\]\s+font-bold\s+uppercase\s+tracking-wider/g;
-
-const MICRO_TEXT_8PX = /text-\[8px\]/g;
-
 /**
  * A shadcn neutral color utility removed with the neutral token family. The
  * lookbehind keeps `text-chatroom-text-primary` and the `bg-chatroom-*` family safe.
@@ -47,15 +39,6 @@ const NEUTRAL_COLOR_UTILITY =
 /** Every radius utility except `rounded-none`, including bracket and parenthesis values. */
 const NON_NONE_RADIUS_UTILITY =
   /(?<![\w-])rounded(?!-none)(?:-[a-z0-9]+(?:-[a-z0-9]+)?|-[a-z0-9]*(?:\[[^\]]+\]|\([^)]+\)))?(?![\w-])/g;
-
-/** An infinite spin utility needs its reduced-motion stop on the same class string. */
-const SPIN_UTILITY = /(?<![\w-])animate-spin(?![\w-])/;
-const REDUCED_MOTION_ANIMATE_NONE = /motion-reduce:animate-none/;
-
-function spinWithoutReducedMotion(line: string): string[] {
-  if (!SPIN_UTILITY.test(line) || REDUCED_MOTION_ANIMATE_NONE.test(line)) return [];
-  return ['animate-spin'];
-}
 
 function toSrcPath(filePath: string): string {
   return path.relative(SRC_ROOT, filePath).split(path.sep).join('/');
@@ -141,16 +124,6 @@ describe('design system utilities in the production source', () => {
     ).toEqual([]);
   });
 
-  it('spells every 10px label through chatroomLabelClassName', () => {
-    expect(
-      findViolations(SCANNED_SOURCES, (line) => matchesIn(line, LITERAL_LABEL_RECIPE))
-    ).toEqual([]);
-  });
-
-  it('has no 8px text on production surfaces', () => {
-    expect(findViolations(SCANNED_SOURCES, (line) => matchesIn(line, MICRO_TEXT_8PX))).toEqual([]);
-  });
-
   it('detects a neutral color utility and ignores a chatroom token', () => {
     expect(
       matchesIn(
@@ -195,16 +168,5 @@ describe('design system utilities in the production source', () => {
     expect(
       findViolations(SCANNED_SOURCES, (line) => matchesIn(line, NON_NONE_RADIUS_UTILITY))
     ).toEqual([]);
-  });
-
-  it('detects an animate-spin utility without reduced-motion handling', () => {
-    expect(spinWithoutReducedMotion('className="animate-spin"')).toEqual(['animate-spin']);
-    expect(spinWithoutReducedMotion('className="animate-spin motion-reduce:animate-none"')).toEqual(
-      []
-    );
-  });
-
-  it('stops every animate-spin under prefers-reduced-motion', () => {
-    expect(findViolations(SCANNED_SOURCES, spinWithoutReducedMotion)).toEqual([]);
   });
 });

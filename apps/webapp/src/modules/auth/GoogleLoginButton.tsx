@@ -75,7 +75,7 @@ export const GoogleLoginButton = ({
             </div>
           </div>
           {isLoading || isInitializing ? (
-            <div className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none rounded-none border-2 border-current border-t-transparent" />
+            <div className="mr-2 h-4 w-4 animate-spin rounded-none border-2 border-current border-t-transparent" />
           ) : (
             <ChevronRight className="h-4 w-4 text-chatroom-text-muted group-hover:text-chatroom-text-primary transition-colors" />
           )}
@@ -100,7 +100,7 @@ export const GoogleLoginButton = ({
       >
         {isInitializing ? (
           <>
-            <div className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none rounded-none border-2 border-current border-t-transparent" />
+            <div className="mr-2 h-4 w-4 animate-spin rounded-none border-2 border-current border-t-transparent" />
             Initializing Google sign-in…
           </>
         ) : isUnavailable ? (
@@ -110,7 +110,7 @@ export const GoogleLoginButton = ({
           </>
         ) : isLoading ? (
           <>
-            <div className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none rounded-none border-2 border-current border-t-transparent" />
+            <div className="mr-2 h-4 w-4 animate-spin rounded-none border-2 border-current border-t-transparent" />
             Connecting to Google...
           </>
         ) : (

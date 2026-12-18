@@ -121,7 +121,7 @@ export const WorkspaceCapabilitiesRefreshButton = memo(function WorkspaceCapabil
         <RefreshCw
           size={14}
           strokeWidth={2}
-          className={`shrink-0 ${isRefreshing ? 'animate-spin motion-reduce:animate-none' : ''}`}
+          className={`shrink-0 ${isRefreshing ? 'animate-spin' : ''}`}
           aria-hidden
         />
       )}

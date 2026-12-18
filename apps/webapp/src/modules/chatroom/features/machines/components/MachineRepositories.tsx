@@ -89,11 +89,7 @@ function LedgerAsking({ displayName, onCancel }: { displayName: string; onCancel
   return (
     <div data-testid="ledger-asking" className="mt-3 space-y-3">
       <div className="flex items-center gap-2 text-xs text-chatroom-text-primary">
-        <Loader2
-          size={14}
-          className="animate-spin motion-reduce:animate-none text-chatroom-text-muted"
-          aria-hidden
-        />
+        <Loader2 size={14} className="animate-spin text-chatroom-text-muted" aria-hidden />
         Asking daemon…
       </div>
       <p className="text-xs text-chatroom-text-muted">
@@ -133,7 +129,7 @@ function RescanButton({
     >
       {asking ? (
         <>
-          <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden />
+          <Loader2 size={12} className="animate-spin" aria-hidden />
           Asking daemon…
         </>
       ) : (

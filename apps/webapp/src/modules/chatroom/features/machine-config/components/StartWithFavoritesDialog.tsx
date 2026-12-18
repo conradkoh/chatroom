@@ -272,14 +272,14 @@ function PrimaryLabel({
   if (phase === 'applying')
     return (
       <>
-        <Loader2 size={14} className="mr-1 animate-spin motion-reduce:animate-none" aria-hidden />
+        <Loader2 size={14} className="mr-1 animate-spin" aria-hidden />
         {applying}
       </>
     );
   if (phase === 'starting')
     return (
       <>
-        <Loader2 size={14} className="mr-1 animate-spin motion-reduce:animate-none" aria-hidden />
+        <Loader2 size={14} className="mr-1 animate-spin" aria-hidden />
         {starting}
       </>
     );
@@ -405,11 +405,7 @@ function StaleFooter({ phase, recheckRef, onRecheck }: StaleFooterProps) {
       >
         {busy ? (
           <>
-            <Loader2
-              size={14}
-              className="mr-1 animate-spin motion-reduce:animate-none"
-              aria-hidden
-            />
+            <Loader2 size={14} className="mr-1 animate-spin" aria-hidden />
             Checking…
           </>
         ) : (

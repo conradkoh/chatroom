@@ -99,7 +99,7 @@ function ImagePreview({
     <div className="relative flex min-h-[40vh] items-center justify-center bg-chatroom-bg-tertiary p-4">
       {status === 'loading' && (
         <div className="absolute inset-0 flex items-center justify-center gap-2 text-xs text-chatroom-text-muted">
-          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+          <Loader2 size={14} className="animate-spin" />
           Loading preview…
         </div>
       )}
@@ -147,7 +147,7 @@ function FileLoadState({
 
   return (
     <PreviewMessage>
-      <Loader2 size={24} className="animate-spin motion-reduce:animate-none" />
+      <Loader2 size={24} className="animate-spin" />
       <span>Loading file…</span>
     </PreviewMessage>
   );
@@ -325,11 +325,7 @@ export function FilePreviewDialog({ open, onClose, file, url }: FilePreviewDialo
       title="Download"
       aria-label={`Download ${file.filename}`}
     >
-      {busy ? (
-        <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
-      ) : (
-        <Download size={12} />
-      )}
+      {busy ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
       Download
     </Button>
   ) : null;

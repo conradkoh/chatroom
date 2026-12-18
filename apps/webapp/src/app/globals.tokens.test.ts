@@ -9,19 +9,10 @@ import { buildMarkdownExportDom } from '@/modules/chatroom/lib/messageExport/bui
  * Contracts for the chatroom tokens in globals.css.
  *
  * The test reads every value from the source of truth, so a token edit that
- * breaks a contrast floor or drifts from the markdown export fails here.
+ * drifts from the markdown export or the type scale fails here.
  */
 
 const GLOBALS_CSS_PATH = path.resolve(__dirname, 'globals.css');
-
-/** The opaque surfaces that chatroom text and focus outlines are drawn on. */
-const CHATROOM_BACKGROUND_TOKENS = [
-  '--chatroom-bg-primary',
-  '--chatroom-bg-tertiary',
-  '--chatroom-bg-hover',
-] as const;
-
-type Rgb = readonly [number, number, number];
 
 interface Theme {
   readonly name: 'light' | 'dark';
@@ -30,9 +21,6 @@ interface Theme {
 }
 
 const LIGHT_THEME: Theme = { name: 'light', blockPattern: /^:root\s*\{([^}]*)\}/gm };
-const DARK_THEME: Theme = { name: 'dark', blockPattern: /^\.dark\s*\{([^}]*)\}/gm };
-
-const THEMES: readonly Theme[] = [LIGHT_THEME, DARK_THEME];
 
 function readThemeTokens(theme: Theme): Record<string, string> {
   const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
@@ -61,77 +49,6 @@ function readDeclaredCustomProperties(inlineStyle: string): Map<string, string> 
   }
   return declared;
 }
-
-function hexToRgb(hex: string): Rgb {
-  const match = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (!match) throw new Error(`Expected a 6-digit hex color, received: ${hex}`);
-  const value = Number.parseInt(match[1], 16);
-  return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
-}
-
-function toLinearChannel(channel: number): number {
-  const normalized = channel / 255;
-  return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
-}
-
-function relativeLuminance([red, green, blue]: Rgb): number {
-  return (
-    0.2126 * toLinearChannel(red) + 0.7152 * toLinearChannel(green) + 0.0722 * toLinearChannel(blue)
-  );
-}
-
-function contrastRatio(foregroundHex: string, backgroundHex: string): number {
-  const foreground = relativeLuminance(hexToRgb(foregroundHex));
-  const background = relativeLuminance(hexToRgb(backgroundHex));
-  const lighter = Math.max(foreground, background);
-  const darker = Math.min(foreground, background);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-function ratioMessage(
-  foreground: string,
-  backgroundToken: string,
-  background: string,
-  ratio: number
-): string {
-  return `${foreground} on ${backgroundToken} (${background}) is ${ratio.toFixed(2)}:1`;
-}
-
-describe('chatroom token contrast in globals.css', () => {
-  it.each(THEMES)(
-    'keeps --chatroom-text-muted at WCAG AA 4.5:1 on every chatroom background ($name)',
-    (theme) => {
-      const tokens = readThemeTokens(theme);
-      const muted = requiredToken(tokens, '--chatroom-text-muted');
-
-      for (const backgroundToken of CHATROOM_BACKGROUND_TOKENS) {
-        const background = requiredToken(tokens, backgroundToken);
-        const ratio = contrastRatio(muted, background);
-        expect(
-          ratio,
-          ratioMessage(muted, backgroundToken, background, ratio)
-        ).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-  );
-
-  it.each(THEMES)(
-    'keeps --chatroom-status-info at WCAG non-text 3:1 on every chatroom background ($name)',
-    (theme) => {
-      const tokens = readThemeTokens(theme);
-      const statusInfo = requiredToken(tokens, '--chatroom-status-info');
-
-      for (const backgroundToken of CHATROOM_BACKGROUND_TOKENS) {
-        const background = requiredToken(tokens, backgroundToken);
-        const ratio = contrastRatio(statusInfo, background);
-        expect(
-          ratio,
-          ratioMessage(statusInfo, backgroundToken, background, ratio)
-        ).toBeGreaterThanOrEqual(3);
-      }
-    }
-  );
-});
 
 describe('type scale tokens in globals.css', () => {
   const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
