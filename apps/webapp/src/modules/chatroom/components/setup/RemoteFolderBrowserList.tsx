@@ -12,8 +12,12 @@ import type { RemoteFolderBrowserState } from '@/hooks/useRemoteFolderBrowser';
 export const BODY_BUTTON_CLASS_NAME =
   'inline-flex h-10 items-center justify-center border border-chatroom-border px-3 text-xs font-bold uppercase tracking-wider text-chatroom-text-primary hover:bg-chatroom-bg-hover sm:h-8';
 
-const ROW_CLASS_NAME =
-  'group flex min-h-10 w-full items-center gap-2 px-3 text-left text-sm text-chatroom-text-secondary hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary active:bg-chatroom-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent transition-colors duration-75 sm:min-h-8';
+export const LIST_PROGRESS_TEST_ID = 'remote-folder-browser-progress';
+export const LIST_PROGRESS_CLASS_NAME =
+  'pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-chatroom-accent';
+export const LIST_ROW_BASE_CLASS_NAME =
+  'group flex w-full gap-2 px-3 text-left text-chatroom-text-secondary hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary active:bg-chatroom-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent transition-colors duration-75';
+const ROW_CLASS_NAME = `${LIST_ROW_BASE_CLASS_NAME} min-h-10 items-center sm:min-h-8`;
 
 const EMPTY_CLASS_NAME =
   'flex h-full flex-col items-center justify-center gap-2 px-4 text-center text-xs text-chatroom-text-secondary';
@@ -22,7 +26,7 @@ const EMPTY_CLASS_NAME =
  * Where the arrow and Home/End keys move the roving focus, given the current row and the last
  * index. ArrowUp without Alt lands here; Alt+ArrowUp goes up a folder instead.
  */
-const ROW_NAVIGATION = new Map<string, (current: number, last: number) => number>([
+export const ROW_NAVIGATION = new Map<string, (current: number, last: number) => number>([
   ['ArrowDown', (current, last) => Math.min(current + 1, last)],
   ['ArrowUp', (current) => Math.max(current - 1, 0)],
   ['Home', () => 0],
@@ -120,7 +124,13 @@ function EmptyRows({
  * listing at 500 entries. Rows stay on screen while a navigation is in flight.
  */
 // fallow-ignore-next-line complexity
-export function RemoteFolderBrowserList({ browser }: { browser: RemoteFolderBrowserState }) {
+export function RemoteFolderBrowserList({
+  browser,
+  focusFirstRow = false,
+}: {
+  browser: RemoteFolderBrowserState;
+  focusFirstRow?: boolean;
+}) {
   const listing = browser.listing;
   const path = listing?.path ?? null;
   const [activeRow, setActiveRow] = useState<ActiveRow>({ path, index: 0 });
@@ -130,6 +140,13 @@ export function RemoteFolderBrowserList({ browser }: { browser: RemoteFolderBrow
   // Tracked by focus events, not read from document.activeElement: a row that navigated away is
   // removed from the DOM, which takes focus with it before any effect can look.
   const focusInListRef = useRef(false);
+  const initialFocusRef = useRef(focusFirstRow);
+  const busy = browser.isNavigating || browser.search.phase === 'searching';
+
+  // A folder that a search result opened puts focus on its first row.
+  useEffect(() => {
+    if (initialFocusRef.current) rowRefs.current[0]?.focus();
+  }, []);
 
   // A new folder starts at its first row. Focus moves there only when focus was in the list.
   useEffect(() => {
@@ -169,7 +186,7 @@ export function RemoteFolderBrowserList({ browser }: { browser: RemoteFolderBrow
       ref={listRef}
       role="list"
       aria-label={`Folders in ${listing.path}`}
-      aria-busy={browser.isNavigating}
+      aria-busy={busy}
       onKeyDown={handleKeyDown}
       onFocus={() => {
         focusInListRef.current = true;
@@ -181,11 +198,11 @@ export function RemoteFolderBrowserList({ browser }: { browser: RemoteFolderBrow
       }}
       className="relative h-full"
     >
-      {browser.isNavigating && (
+      {busy && (
         <li
           aria-hidden="true"
-          data-testid="remote-folder-browser-progress"
-          className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-chatroom-accent"
+          data-testid={LIST_PROGRESS_TEST_ID}
+          className={LIST_PROGRESS_CLASS_NAME}
         />
       )}
       {empty ? (
