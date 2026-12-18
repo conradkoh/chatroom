@@ -83,6 +83,13 @@ export type TaskServiceNotification =
       /** In-process target wake after the CLI gateway staged and recorded a handoff. */
       readonly kind: 'handoff-committed';
       readonly task: AssignedTask;
+    }
+  | {
+      /** A departed feed task has no backend row: it was deleted. */
+      readonly kind: 'task-removed';
+      readonly chatroomId: string;
+      readonly role: string;
+      readonly taskId: string;
     };
 
 /** Why the in-process handoff wake did not start target delivery. */
@@ -779,9 +786,14 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         clearRedeliveryTrackingForTask(task.chatroomId, task.agentConfig.role, task.taskId);
       }
     }
+    // The feed carries active task statuses only, so every departed local entry
+    // was active. Check its backend row after the loop: a missing row means the
+    // task was deleted; an existing row means it completed or moved.
+    const departedActiveTasks: AssignedTask[] = [];
     for (const [key, task] of previousTasks) {
       if (snapshotKeys.has(key)) continue;
       // The task completed or was deleted: drop its role state and warnings.
+      departedActiveTasks.push(task);
       pendingTaskReconciliationWatcher.clear(task.chatroomId, task.agentConfig.role, task.taskId);
       clearRedeliveryTrackingForTask(task.chatroomId, task.agentConfig.role, task.taskId);
       snapshots.evict({
@@ -800,6 +812,28 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         .catch((error: unknown) => {
           console.warn(
             `[TaskService] task end delivery-failure clear failed task=${task.taskId}: ${error instanceof Error ? error.message : String(error)}`
+          );
+        });
+    }
+    for (const departed of departedActiveTasks) {
+      void gateway
+        .getTaskPresence({
+          sessionId: deps.sessionId,
+          machineId: deps.machineId,
+          taskId: departed.taskId,
+        })
+        .then(({ exists }) => {
+          if (exists) return;
+          return notify({
+            kind: 'task-removed',
+            chatroomId: departed.chatroomId,
+            role: departed.agentConfig.role,
+            taskId: departed.taskId,
+          });
+        })
+        .catch((error: unknown) => {
+          console.warn(
+            `[TaskService] task presence check failed task=${departed.taskId}: ${String(error)}`
           );
         });
     }

@@ -52,6 +52,14 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
       });
       return parseActiveTaskFeed(rows);
     },
+    getTaskPresence: async ({ sessionId, machineId, taskId }) => {
+      const result = (await backend.query(api.daemon.taskStatus.getTaskPresence, {
+        sessionId,
+        machineId,
+        taskId: taskId as Id<'chatroom_tasks'>,
+      })) as { exists?: unknown };
+      return { exists: result?.exists === true };
+    },
     claimPendingTask: async (args) => {
       await backend.mutation(api.tasks.claimTask, args);
     },

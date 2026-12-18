@@ -55,6 +55,16 @@ export interface NativeTaskDeliveryGateway {
     chatroomId?: string | undefined;
     role?: string | undefined;
   }): Promise<readonly AssignedTask[]>;
+  /**
+   * Reports whether the task row still exists. The daemon checks a departed
+   * feed task: a missing row means deletion; an existing row means the task
+   * completed or moved.
+   */
+  getTaskPresence(args: {
+    sessionId: string;
+    machineId: string;
+    taskId: string;
+  }): Promise<{ exists: boolean }>;
   claimPendingTask(args: {
     sessionId: string;
     chatroomId: string;

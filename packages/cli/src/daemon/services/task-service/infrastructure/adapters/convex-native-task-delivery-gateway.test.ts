@@ -23,6 +23,46 @@ function backendRow() {
   };
 }
 
+describe('createConvexNativeTaskDeliveryGateway.getTaskPresence', () => {
+  test('queries the task presence endpoint with the machine and task ids', async () => {
+    const query = vi.fn(async () => ({ exists: false }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => undefined),
+      query,
+    });
+
+    await expect(
+      gateway.getTaskPresence({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        taskId: 'task_1',
+      })
+    ).resolves.toEqual({ exists: false });
+
+    expect(query).toHaveBeenCalledWith(api.daemon.taskStatus.getTaskPresence, {
+      sessionId: 'session_1',
+      machineId: 'machine_1',
+      taskId: 'task_1',
+    });
+  });
+
+  test('reports a row as present only when the payload confirms it', async () => {
+    const query = vi.fn(async () => ({ exists: true }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => undefined),
+      query,
+    });
+
+    await expect(
+      gateway.getTaskPresence({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        taskId: 'task_1',
+      })
+    ).resolves.toEqual({ exists: true });
+  });
+});
+
 describe('createConvexNativeTaskDeliveryGateway.loadAssignedTaskForAction', () => {
   test('queries the exact-task endpoint and maps to the daemon AssignedTaskWithContent shape', async () => {
     const query = vi.fn(async () => backendRow());

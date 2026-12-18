@@ -966,6 +966,117 @@ function trackerService(
   } as never);
 }
 
+describe('TaskService feed departure check', () => {
+  function departureHarness(options: { exists?: boolean; presenceError?: Error } = {}) {
+    const task = activeTask({ taskId: 'task-1', status: 'in_progress', updatedAt: 2_000 });
+    const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
+    const getTaskPresenceName = getFunctionName(api.daemon.taskStatus.getTaskPresence);
+    const queries: { name: string; args: Record<string, unknown> }[] = [];
+    let feed: unknown[] = [task];
+    const query = vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+      const name = getFunctionName(fn as never);
+      queries.push({ name, args });
+      if (name === listActiveName) return feed;
+      if (name === getTaskPresenceName) {
+        if (options.presenceError) throw options.presenceError;
+        return { exists: options.exists ?? false };
+      }
+      return [];
+    });
+    const service = trackerService(
+      vi.fn(async () => ({ cleared: true })),
+      query
+    );
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn(
+        (_fn: unknown, _args: unknown, callback: (rows: readonly unknown[]) => void) => {
+          onFeed = callback;
+          return () => {};
+        }
+      ),
+    };
+    return {
+      service,
+      queries,
+      getTaskPresenceName,
+      start: async () => {
+        await service.startTaskInbox(wsClient as never);
+      },
+      emitFeed: (next: unknown[]) => {
+        feed = next;
+        onFeed?.(next);
+      },
+    };
+  }
+
+  test('a departed task with no backend row notifies task-removed', async () => {
+    const harness = departureHarness({ exists: false });
+    const notifications: unknown[] = [];
+    harness.service.subscribe((notification) => {
+      notifications.push(notification);
+    });
+    await harness.start();
+    harness.emitFeed([]);
+
+    await vi.waitFor(() =>
+      expect(notifications).toContainEqual({
+        kind: 'task-removed',
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      })
+    );
+    expect(harness.queries).toContainEqual({
+      name: harness.getTaskPresenceName,
+      args: { sessionId: 'session-1', machineId: 'machine-1', taskId: 'task-1' },
+    });
+    harness.service.stopTaskInbox();
+  });
+
+  test('a departed task whose backend row exists does not notify task-removed', async () => {
+    const harness = departureHarness({ exists: true });
+    const notifications: { kind?: string }[] = [];
+    harness.service.subscribe((notification) => {
+      notifications.push(notification as never);
+    });
+    await harness.start();
+    harness.emitFeed([]);
+
+    await vi.waitFor(() =>
+      expect(harness.queries.some((entry) => entry.name === harness.getTaskPresenceName)).toBe(true)
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(notifications.filter((notification) => notification.kind === 'task-removed')).toEqual(
+      []
+    );
+    harness.service.stopTaskInbox();
+  });
+
+  test('a failed presence check logs a warning and does not notify task-removed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const harness = departureHarness({ presenceError: new Error('presence failed') });
+      const notifications: { kind?: string }[] = [];
+      harness.service.subscribe((notification) => {
+        notifications.push(notification as never);
+      });
+      await harness.start();
+      harness.emitFeed([]);
+
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('task presence check failed'))
+      );
+      expect(notifications.filter((notification) => notification.kind === 'task-removed')).toEqual(
+        []
+      );
+      harness.service.stopTaskInbox();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe('TaskService provider-failure retries (plan V2, amended 2026-11)', () => {
   test('provider failures never park: 20 consecutive recordTurnFailure calls return parked:false and write no redelivery_exhausted', async () => {
     const mutation = vi.fn().mockResolvedValue({ recorded: true });
