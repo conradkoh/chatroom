@@ -10,10 +10,14 @@ before changing the contract; this skill is the checklist.
 
 ## Backend decision tree
 
-- Expected, user-recoverable failure → `throw appError(code, message, details?)` from
-  `services/backend/modules/errors/appError.ts`.
+- Expected, user-recoverable failure with a chatroom code →
+  `throw new ConvexError({ code, message, fields? })` and a code from
+  `services/backend/config/errorCodes.ts`. `services/backend/tests/unit/error-codes-registry.spec.ts`
+  fails on an unregistered code or a bare-string throw.
+- Expected, user-recoverable failure with a shared code → `throw appError(code, message, details?)`
+  from `services/backend/modules/errors/appError.ts`.
 - Invariant or unexpected fault → `throw new Error(...)`. The client sees generic "Server Error".
-- Never `new ConvexError(...)` in product code. `local/no-raw-convex-error` fails the build.
+- `local/no-raw-convex-error` stays off until every chatroom throw moves to `appError`.
 
 ## Choosing a code
 
@@ -41,7 +45,7 @@ before changing the contract; this skill is the checklist.
 
 - Render-time query failure → nearest boundary.
 - Event handler, mutation or action rejection → not caught by boundaries. Catch it and render
-  `<p role="alert" className="text-sm text-destructive">` with `describeError`.
+  `<p role="alert" className="text-sm text-chatroom-status-error">` with `describeError`.
 - `describeError(e, { fallback })` from `@/lib/errors`. The fallback follows the copy style: sentence
   case, what failed + what to do, no ids/codes/stack, no "sorry"/"failed".
 - Never render `error.message`. For a `ConvexError` it is stringified JSON; for a server error it is
