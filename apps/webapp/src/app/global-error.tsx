@@ -1,34 +1,47 @@
 'use client';
 
+import './globals.css';
 import * as Sentry from '@sentry/nextjs';
 import { useEffect } from 'react';
 
+import { reportError } from '@/lib/errors';
+import { AppUnavailable } from '@/modules/errors/AppUnavailable';
+
+// Self-contained on purpose: no imports or closures, because it is also serialised into an inline <script>.
+// fallow-ignore-next-line complexity
+function applyStoredTheme() {
+  try {
+    const stored = localStorage.getItem('theme') || 'system';
+    const dark =
+      stored === 'dark' ||
+      (stored === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.classList.toggle('dark', dark);
+  } catch {
+    /* storage unavailable: keep light */
+  }
+}
+const THEME_SCRIPT = `(${applyStoredTheme.toString()})()`;
+
+/** Replaces the root layout on a root-level crash: own <html>/<body>, no providers. */
 export default function GlobalError({
   error,
-  reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
   useEffect(() => {
+    applyStoredTheme();
     Sentry.captureException(error);
+    reportError({ error, scope: 'global', digest: error.digest });
   }, [error]);
 
   return (
-    <html lang="en">
-      <body className="flex min-h-dvh items-center justify-center bg-chatroom-bg-primary p-4">
-        <div className="w-full max-w-md space-y-4 text-center">
-          <h2 className="text-2xl font-bold text-chatroom-text-primary">Something went wrong</h2>
-          <p className="text-sm text-chatroom-text-muted">
-            An unexpected error occurred. Please try refreshing the page.
-          </p>
-          <button
-            onClick={() => reset()}
-            className="rounded-none bg-chatroom-accent px-4 py-2 text-sm font-medium text-chatroom-bg-primary hover:bg-chatroom-accent/90"
-          >
-            Try again
-          </button>
-        </div>
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
+      <body className="bg-chatroom-bg-primary font-[family-name:ui-sans-serif,system-ui,sans-serif] text-chatroom-text-primary antialiased">
+        <AppUnavailable error={error} />
       </body>
     </html>
   );

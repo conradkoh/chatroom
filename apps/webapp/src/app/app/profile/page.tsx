@@ -11,6 +11,7 @@ import { FileStorageSettings } from '@/modules/profile/FileStorageSettings';
 import { NameEditForm } from '@/modules/profile/NameEditForm';
 import { RecoveryCodeSection } from '@/modules/profile/RecoveryCodeSection';
 import { ThemeSettings } from '@/modules/theme/ThemeSettings';
+import { DisplaySettings } from '@/modules/ui-scale/DisplaySettings';
 
 /**
  * Displays the user profile page with account management, theme settings, and recovery options.
@@ -53,6 +54,8 @@ function ProfilePageContent() {
         </div>
 
         <ThemeSettings />
+
+        <DisplaySettings />
 
         <FileStorageSettings />
 

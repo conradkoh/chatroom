@@ -68,7 +68,10 @@ function runGate(
     encoding: 'utf8',
     env,
   });
-  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  return {
+    status: result.status,
+    output: `${result.stdout}${result.stderr}`,
+  };
 }
 
 const BASELINE_FILES = {
@@ -202,5 +205,51 @@ describe('check-upstream-modifications gate', () => {
     expect(status).toBe(1);
     expect(output).toContain('- src/app.ts');
     expect(output).not.toContain('services/backend/package.json');
+  });
+
+  it('skips a fork without an upstream remote without git diagnostics', () => {
+    git(root, 'remote', 'remove', 'upstream');
+    writeRepoFile(root, 'src/app.ts', 'export const app = 2;\n');
+    git(root, 'add', 'src/app.ts');
+
+    const { status, output } = runGate(root);
+    expect(status).toBe(0);
+    expect(output).toBe('');
+  });
+
+  it('allows a staged modification to a fork-only tracked file without git diagnostics', () => {
+    writeRepoFile(root, 'src/fork-only.ts', 'export const fork = 1;\n');
+    git(root, 'add', 'src/fork-only.ts');
+    git(root, 'commit', '-q', '-m', 'add fork-only file');
+    writeRepoFile(root, 'src/fork-only.ts', 'export const fork = 2;\n');
+    git(root, 'add', 'src/fork-only.ts');
+
+    const { status, output } = runGate(root);
+    expect(status).toBe(0);
+    expect(output).toBe('');
+  });
+
+  it('falls back to upstream/main without leaking missing-ref diagnostics', () => {
+    git(root, 'update-ref', 'refs/remotes/upstream/main', 'HEAD');
+    git(root, 'update-ref', '-d', 'refs/remotes/upstream/master');
+    writeRepoFile(root, 'src/app.ts', 'export const app = 2;\n');
+    git(root, 'add', 'src/app.ts');
+
+    const { status, output } = runGate(root);
+    expect(status).toBe(1);
+    expect(output).toContain('Upstream ref: upstream/main');
+    expect(output).toContain('- src/app.ts');
+    expect(output).not.toContain('fatal:');
+  });
+
+  it('keeps the missing-upstream warning without leaking git diagnostics', () => {
+    git(root, 'update-ref', '-d', 'refs/remotes/upstream/master');
+    writeRepoFile(root, 'src/app.ts', 'export const app = 2;\n');
+    git(root, 'add', 'src/app.ts');
+
+    const { status, output } = runGate(root);
+    expect(status).toBe(0);
+    expect(output).toContain('Skipping template file check: no upstream branch found.');
+    expect(output).not.toContain('fatal:');
   });
 });

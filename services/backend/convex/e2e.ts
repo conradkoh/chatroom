@@ -6,6 +6,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { mutation } from './_generated/server';
 import type { MutationCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
+import { appError } from '../modules/errors/appError';
 import {
   ephemeralCleanupStateValidator,
   isMainChatroom,
@@ -37,11 +38,7 @@ import {
 /** Fail closed unless the deployment opted into e2e seeding. */
 function assertE2eSeedingEnabled(): void {
   if (process.env.E2E_SEEDING_ENABLED !== 'true') {
-    throw new ConvexError({
-      code: 'FORBIDDEN',
-      message:
-        'E2E seeding is disabled. Run: cd services/backend && npx convex env set E2E_SEEDING_ENABLED true',
-    });
+    throw appError('FORBIDDEN', 'This action is not available');
   }
 }
 
@@ -55,7 +52,13 @@ function assertE2eSeedingEnabled(): void {
  *
  * Promotes the user bound to the given session to `system_admin` so e2e
  * specs can exercise the admin UI. Gated by E2E_SEEDING_ENABLED (must be "true").
- * When the gate is off, the mutation throws FORBIDDEN.
+ *
+ * Enable the gate for a deployment with:
+ *   cd services/backend && npx convex env set E2E_SEEDING_ENABLED true
+ *
+ * When the gate is off the mutation throws a neutral `FORBIDDEN`
+ * ("This action is not available"): the setup instruction must never appear in
+ * a message that any caller can read.
  */
 export const promoteSessionToSystemAdmin = mutation({
   args: { ...SessionIdArg },
@@ -68,7 +71,7 @@ export const promoteSessionToSystemAdmin = mutation({
       .first();
 
     if (!session?.userId) {
-      throw new ConvexError({ code: 'NOT_FOUND', message: 'Session has no user' });
+      throw appError('NOT_FOUND', 'Session has no user', { resource: 'user' });
     }
 
     await ctx.db.patch('users', session.userId, {

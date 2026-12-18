@@ -12,10 +12,15 @@ import { ServiceWorkerRegistration } from '@/components/ServiceWorkerRegistratio
 import { getAppTitle } from '@/lib/environment';
 import { AppInfoProvider } from '@/modules/app/AppInfoProvider';
 import { AuthProvider } from '@/modules/auth/AuthProvider';
+import { AppUnavailable } from '@/modules/errors/AppUnavailable';
+import { ErrorBoundary } from '@/modules/errors/ErrorBoundary';
+import { NavigationFallback } from '@/modules/errors/NavigationFallback';
 import { HeaderPortalProvider } from '@/modules/header/HeaderPortalProvider';
 import { PwaInstallProvider, InstallAppMobileBanner } from '@/modules/pwa-install';
 import { SentryErrorBoundary } from '@/modules/sentry/SentryErrorBoundary';
 import { ThemeProvider, themeScript } from '@/modules/theme/ThemeProvider';
+import { uiScaleScript } from '@/modules/ui-scale/ui-scale-script';
+import { UiScaleProvider } from '@/modules/ui-scale/UiScaleProvider';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -30,7 +35,6 @@ const geistMono = Geist_Mono({
 export const viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: 'cover',
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#f5f5f5' },
@@ -56,6 +60,8 @@ export const metadata: Metadata = {
 /**
  * Root layout component that wraps the entire application with providers and global structure.
  * Sets up authentication, theming, and navigation for all pages.
+ * Contains three error boundaries: providers (whole-app screen), navigation (minimal header),
+ * and install banner (silent removal), so a render failure is contained to its smallest region.
  */
 export default function RootLayout({
   children,
@@ -74,31 +80,42 @@ export default function RootLayout({
         <Script id="theme-init" strategy="beforeInteractive">
           {themeScript}
         </Script>
+        <Script id="ui-scale-init" strategy="beforeInteractive">
+          {uiScaleScript}
+        </Script>
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         <SentryErrorBoundary>
-          <ConvexClientProvider>
-            <ConvexQueryCacheProvider>
-              <AppInfoProvider>
-                <AuthProvider>
-                  <ThemeProvider>
-                    <PwaInstallProvider>
-                      <HeaderPortalProvider>
-                        <div className="flex h-dvh flex-col overflow-hidden bg-chatroom-bg-primary text-chatroom-text-primary">
-                          <MacPageNavigation />
-                          <Navigation />
-                          <AppMain>
-                            <InstallAppMobileBanner />
-                            {children}
-                          </AppMain>
-                        </div>
-                      </HeaderPortalProvider>
-                    </PwaInstallProvider>
-                  </ThemeProvider>
-                </AuthProvider>
-              </AppInfoProvider>
-            </ConvexQueryCacheProvider>
-          </ConvexClientProvider>
+          <ErrorBoundary scope="app-providers" fallback={<AppUnavailable />}>
+            <ConvexClientProvider>
+              <ConvexQueryCacheProvider>
+                <AppInfoProvider>
+                  <AuthProvider>
+                    <ThemeProvider>
+                      <UiScaleProvider>
+                        <PwaInstallProvider>
+                          <HeaderPortalProvider>
+                            <div className="flex h-dvh flex-col overflow-hidden bg-chatroom-bg-primary text-chatroom-text-primary">
+                              <MacPageNavigation />
+                              <ErrorBoundary scope="navigation" fallback={<NavigationFallback />}>
+                                <Navigation />
+                              </ErrorBoundary>
+                              <AppMain>
+                                <ErrorBoundary scope="install-banner" fallback={null}>
+                                  <InstallAppMobileBanner />
+                                </ErrorBoundary>
+                                {children}
+                              </AppMain>
+                            </div>
+                          </HeaderPortalProvider>
+                        </PwaInstallProvider>
+                      </UiScaleProvider>
+                    </ThemeProvider>
+                  </AuthProvider>
+                </AppInfoProvider>
+              </ConvexQueryCacheProvider>
+            </ConvexClientProvider>
+          </ErrorBoundary>
           <ServiceWorkerRegistration />
           {process.env.NODE_ENV === 'development' && (
             <Script

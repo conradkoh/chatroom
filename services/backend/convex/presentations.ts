@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { mutation, query } from './_generated/server';
+import { appError } from '../modules/errors/appError';
 
 /**
  * Presentations are a standalone test-page utility keyed by a caller-supplied `key`. The
@@ -133,7 +134,7 @@ export const stopPresenting = mutation({
 
     // Verify the requester is the presenter
     if (state.activePresentation.presenterId !== args.sessionId) {
-      throw new Error('Only the presenter can stop the presentation');
+      throw appError('FORBIDDEN', 'Only the presenter can stop the presentation');
     }
 
     // Remove the activePresentation field

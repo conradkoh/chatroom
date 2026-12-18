@@ -54,7 +54,7 @@ function hasAcknowledgement(): boolean {
 }
 
 function getRemoteUrl(remoteName: string): string | null {
-  return tryGit(`remote get-url ${remoteName}`);
+  return probeGit(`remote get-url ${remoteName}`);
 }
 
 function isDerivedFromTemplate(): boolean {

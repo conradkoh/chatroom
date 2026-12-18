@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { getErrorMessage } from '@/lib/convexError';
+import { describeError } from '@/lib/errors';
 
 type EffectiveRole = 'standard_user' | 'admin' | 'system_admin';
 
@@ -50,7 +50,7 @@ export default function UserRolesPage() {
       try {
         await updateRoles({ userId, effectiveRole });
       } catch (error) {
-        setRoleError(getErrorMessage(error, 'Failed to update role'));
+        setRoleError(describeError(error, { fallback: 'Failed to update role' }).message);
       } finally {
         setSavingUserId(null);
       }
