@@ -43,8 +43,7 @@ export const TIMELINE_SCROLL_CONTAINER =
   '[&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:bg-chatroom-border ' +
   '[&::-webkit-scrollbar-thumb]:rounded-none [&::-webkit-scrollbar-track]:bg-chatroom-bg-primary';
 
-export const BADGE_BASE =
-  'inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5';
+export const BADGE_BASE = 'inline-flex items-center gap-1 px-1.5 py-0.5 ' + chatroomLabelClassName;
 
 export const ICON_SIZE = 10;
 
@@ -151,7 +150,7 @@ const ENTRY_POINT_ROLES: ReadonlySet<string> = new Set(
 );
 
 export function getSenderClasses(role: string): string {
-  const base = 'font-bold text-[10px] uppercase tracking-wide';
+  const base = chatroomLabelClassName;
   const normalized = role.toLowerCase();
   if (normalized === 'user') {
     return `${base} text-chatroom-status-warning drop-shadow-[0_0_3px_rgba(251,191,36,0.4)]`;

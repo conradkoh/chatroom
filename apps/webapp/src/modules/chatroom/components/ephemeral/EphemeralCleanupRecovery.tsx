@@ -18,16 +18,16 @@ import type { EphemeralChild } from './types';
 
 import { InlineFeedback } from '@/components/inline-feedback';
 import { useFeedback } from '@/hooks/useFeedback';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 const DENSITY = {
   nested: {
     container: 'px-3 pb-2 pt-1.5',
-    heading:
-      'flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-widest text-chatroom-status-warning',
+    heading: `flex items-center gap-1.5 ${chatroomLabelClassName} text-chatroom-status-warning`,
     item: 'py-1.5',
     nameRow: 'flex min-w-0 items-center gap-1.5',
     name: 'min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary',
-    archived: 'shrink-0 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted',
+    archived: `shrink-0 ${chatroomLabelClassName} text-chatroom-text-muted`,
     reason: 'mt-0.5 text-[10px] leading-snug text-chatroom-text-muted line-clamp-2',
     button:
       'mt-1 inline-flex h-6 items-center justify-center gap-1 border border-chatroom-border px-2 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-primary transition-colors hover:border-chatroom-border-strong hover:bg-chatroom-bg-hover',
@@ -35,8 +35,7 @@ const DENSITY = {
   },
   panel: {
     container: 'px-4 pb-3 pt-2',
-    heading:
-      'flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-chatroom-status-warning',
+    heading: `flex items-center gap-2 ${chatroomLabelClassName} text-chatroom-status-warning`,
     item: 'py-2',
     nameRow: 'flex min-w-0 items-center gap-2',
     name: 'min-w-0 flex-1 truncate text-[13px] font-bold text-chatroom-text-primary',
@@ -48,8 +47,7 @@ const DENSITY = {
   },
   listing: {
     container: 'px-3 pb-2 pt-2',
-    heading:
-      'flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-chatroom-status-warning',
+    heading: `flex items-center gap-2 ${chatroomLabelClassName} text-chatroom-status-warning`,
     item: 'py-2',
     nameRow: 'flex min-w-0 items-center gap-2',
     name: 'min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary',

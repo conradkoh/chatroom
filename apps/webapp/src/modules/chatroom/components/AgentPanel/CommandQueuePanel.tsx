@@ -11,6 +11,7 @@ import { getModelDisplayLabel } from '../../types/machine';
 import {
   chatroomIndustrialButtonDestructiveClassName,
   chatroomIndustrialButtonSecondaryClassName,
+  chatroomLabelClassName,
 } from '../shared/industrialDialogStyles';
 
 import { InlineFeedback, type Feedback } from '@/components/inline-feedback';
@@ -212,7 +213,7 @@ function QueuedCommandRow({ command, isDeleting, isFlushing, onDelete }: QueuedC
           </p>
           <span
             className={cn(
-              'text-[9px] font-bold uppercase tracking-wide',
+              chatroomLabelClassName,
               command.status === 'processing'
                 ? 'text-chatroom-status-info'
                 : isExpired

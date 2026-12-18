@@ -26,6 +26,7 @@ import type { SenderAgentSnapshot } from '../../types/message';
 import { DocumentKindBadge } from '../documents/DocumentKindBadge';
 
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface BadgeStyle {
   className: string;
@@ -105,7 +106,9 @@ export function TimelineMessageRoute({
     <>
       <span className={getSenderClasses(senderRole)}>{senderRole}</span>
       {sourcePlatform === 'telegram' && (
-        <span className="inline-flex items-center gap-0.5 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-chatroom-text-muted bg-chatroom-bg-tertiary rounded-none">
+        <span
+          className={`inline-flex items-center gap-0.5 px-1 py-0.5 ${chatroomLabelClassName} text-chatroom-text-muted bg-chatroom-bg-tertiary rounded-none`}
+        >
           Telegram
         </span>
       )}

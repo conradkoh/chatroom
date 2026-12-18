@@ -29,4 +29,17 @@ describe('CompactBacklogItem', () => {
     fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
     expect(onClick).toHaveBeenCalledTimes(2);
   });
+
+  it('renders P:, complexity, and value badges with the 10px label recipe', () => {
+    render(
+      <CompactBacklogItem
+        item={makeItem({ priority: 4, complexity: 'high', value: 'medium' })}
+        onClick={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('P:4')).toHaveClass('text-label');
+    expect(screen.getByText('C:H')).toHaveClass('text-label');
+    expect(screen.getByText('V:M')).toHaveClass('text-label');
+  });
 });

@@ -12,6 +12,7 @@ import {
   FixedModalContent,
   FixedModalHeader,
 } from '@/components/ui/fixed-modal';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 // Backlog Queue Modal Component - shows all backlog items
 export interface BacklogQueueModalProps {
@@ -52,7 +53,7 @@ export function BacklogQueueModal({ items, onClose, onItemClick }: BacklogQueueM
                   const itemBadge = getBacklogStatusBadge(item.status);
                   return (
                     <span
-                      className={`flex-shrink-0 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${itemBadge.classes}`}
+                      className={`flex-shrink-0 px-1.5 py-0.5 ${chatroomLabelClassName} ${itemBadge.classes}`}
                     >
                       {itemBadge.label}
                     </span>
@@ -62,20 +63,22 @@ export function BacklogQueueModal({ items, onClose, onItemClick }: BacklogQueueM
                 {(item.complexity || item.value || item.priority !== undefined) && (
                   <div className="flex-shrink-0 flex items-center gap-1">
                     {item.priority !== undefined && (
-                      <span className="px-1 py-0.5 text-label font-bold bg-chatroom-accent/15 text-chatroom-accent">
+                      <span
+                        className={`px-1 py-0.5 ${chatroomLabelClassName} bg-chatroom-accent/15 text-chatroom-accent`}
+                      >
                         P:{item.priority}
                       </span>
                     )}
                     {item.complexity && (
                       <span
-                        className={`px-1 py-0.5 text-label font-bold ${getScoringBadge('complexity', item.complexity).classes}`}
+                        className={`px-1 py-0.5 ${chatroomLabelClassName} ${getScoringBadge('complexity', item.complexity).classes}`}
                       >
                         {getScoringBadge('complexity', item.complexity).label}
                       </span>
                     )}
                     {item.value && (
                       <span
-                        className={`px-1 py-0.5 text-label font-bold ${getScoringBadge('value', item.value).classes}`}
+                        className={`px-1 py-0.5 ${chatroomLabelClassName} ${getScoringBadge('value', item.value).classes}`}
                       >
                         {getScoringBadge('value', item.value).label}
                       </span>

@@ -2,6 +2,8 @@ import type { Task } from '../types';
 import { formatRelativeTime } from '../utils';
 import { WorkQueuePreviewText } from '../WorkQueuePreviewText';
 
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
 export interface PendingReviewModalItemProps {
   task: Task;
   onClick: () => void;
@@ -24,7 +26,9 @@ export function PendingReviewModalItem({ task, onClick }: PendingReviewModalItem
       }}
     >
       {/* Review Badge */}
-      <span className="flex-shrink-0 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-chatroom-status-purple/15 text-chatroom-status-purple">
+      <span
+        className={`flex-shrink-0 px-1.5 py-0.5 ${chatroomLabelClassName} bg-chatroom-status-purple/15 text-chatroom-status-purple`}
+      >
         Review
       </span>
 

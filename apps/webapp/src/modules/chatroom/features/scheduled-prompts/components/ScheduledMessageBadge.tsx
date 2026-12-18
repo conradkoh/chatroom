@@ -2,8 +2,9 @@
 
 import { Clock } from 'lucide-react';
 
-const BADGE_CLASS =
-  'inline-flex items-center gap-0.5 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-chatroom-text-muted bg-chatroom-bg-hover rounded-none flex-shrink-0';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
+
+const BADGE_CLASS = `inline-flex items-center gap-0.5 px-1 py-0.5 ${chatroomLabelClassName} text-chatroom-text-muted bg-chatroom-bg-hover rounded-none flex-shrink-0`;
 
 interface ScheduledMessageBadgeProps {
   scheduledPromptId?: string;

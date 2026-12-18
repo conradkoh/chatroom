@@ -33,6 +33,7 @@ import {
   FixedModalHeader,
   FixedModalTitle,
 } from '@/components/ui/fixed-modal';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -189,7 +190,9 @@ function QueuedMessageDetailForm({
           <div className="flex items-center gap-2">
             <Timer size={16} className="text-chatroom-status-slow" />
             <FixedModalTitle>Queued Message</FixedModalTitle>
-            <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-chatroom-status-slow/20 text-chatroom-status-slow">
+            <span
+              className={`px-1.5 py-0.5 ${chatroomLabelClassName} bg-chatroom-status-slow/20 text-chatroom-status-slow`}
+            >
               Queued
             </span>
             <span className="text-[10px] text-chatroom-text-muted tabular-nums">

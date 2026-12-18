@@ -16,6 +16,7 @@ import { WorkQueueRow } from '../shared/WorkQueueRow';
 import { Button } from '@/components/ui/button';
 import { useIsCoarsePointer } from '@/hooks/useIsCoarsePointer';
 import { cn } from '@/lib/utils';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -200,7 +201,7 @@ function CoarseLabel({ children }: { children: React.ReactNode }) {
   return (
     <span
       aria-hidden
-      className="hidden text-[9px] font-bold uppercase leading-none pointer-coarse:block"
+      className={`hidden ${chatroomLabelClassName} leading-none pointer-coarse:block`}
     >
       {children}
     </span>
@@ -274,7 +275,7 @@ function ReorderActions({ reorder }: { reorder: QueuedItemReorderProps }) {
 function SavingLabel() {
   return (
     <span
-      className="px-1 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted"
+      className={`px-1 ${chatroomLabelClassName} text-chatroom-text-muted`}
       data-testid="queued-reorder-saving-label"
     >
       Saving

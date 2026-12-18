@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
 import {
+  BADGE_BASE,
   getSenderClasses,
   getTimelineVirtualRowZIndex,
   TIMELINE_AGENT_DOT,
@@ -286,6 +287,7 @@ describe('TIMELINE_AGENT_HARNESS / TIMELINE_AGENT_MODEL / TIMELINE_AGENT_DOT', (
 
 describe('TIMELINE_PLAN_LABEL', () => {
   it('is a small caps label using only chatroom tokens', () => {
+    expect(TIMELINE_PLAN_LABEL).toContain('text-label');
     expect(TIMELINE_PLAN_LABEL).toContain('uppercase');
     expect(TIMELINE_PLAN_LABEL).toContain('text-chatroom-text-muted');
     expect(TIMELINE_PLAN_LABEL).not.toMatch(HARD_CODED_COLOUR);
@@ -301,8 +303,16 @@ describe('TIMELINE_PLAN_CONTROL', () => {
   });
 });
 
+describe('BADGE_BASE', () => {
+  it('uses the rem label recipe for timeline badges', () => {
+    expect(BADGE_BASE).toContain('text-label');
+    expect(BADGE_BASE).not.toContain('text-[10px]');
+    expect(BADGE_BASE).toContain('inline-flex items-center gap-1 px-1.5 py-0.5');
+  });
+});
+
 describe('getSenderClasses', () => {
-  const BASE = 'font-bold text-[10px] uppercase tracking-wide';
+  const BASE = 'text-label font-bold uppercase tracking-wider';
   const ENTRY_POINT_ROLES = ['coordinator', 'planner', 'solo'];
 
   it.each(ENTRY_POINT_ROLES)(

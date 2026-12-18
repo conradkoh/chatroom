@@ -51,17 +51,17 @@ const DENSITY = {
   nested: {
     row: 'group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border',
     name: 'min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary',
-    state: 'flex-shrink-0 text-[9px] font-bold uppercase tracking-wide',
+    state: `flex-shrink-0 ${chatroomLabelClassName}`,
     actions: 'flex flex-shrink-0 items-center gap-0.5',
     action:
       'flex h-5 w-5 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary',
-    note: 'pl-3 pr-3 pb-1.5 text-[9px] uppercase tracking-wide text-chatroom-text-muted truncate',
+    note: 'pl-3 pr-3 pb-1.5 text-[10px] uppercase tracking-wide text-chatroom-text-muted truncate',
     icon: 12,
   },
   panel: {
     row: 'group/child flex min-h-14 items-center gap-3 border-b border-chatroom-border px-4 py-2',
     name: 'min-w-0 flex-1 truncate text-[13px] font-bold text-chatroom-text-primary',
-    state: 'shrink-0 text-[10px] font-bold uppercase tracking-wide',
+    state: `shrink-0 ${chatroomLabelClassName}`,
     actions: 'flex flex-shrink-0 items-center gap-1',
     action:
       'flex h-11 w-11 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary',
