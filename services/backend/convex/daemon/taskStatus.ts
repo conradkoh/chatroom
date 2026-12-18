@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { WorkspaceTaskInboxEventStatus } from '../../src/domain/entities/chatroom-workspace-task-inbox';
+import { normalizePlacementRole } from '../../src/domain/usecase/agent/get-role-placement';
 import { clearTaskDeliveryFailure } from '../../src/domain/usecase/machine/clear-task-delivery-failure';
 import { listAssignedTaskStatusForMachine } from '../../src/domain/usecase/machine/list-assigned-task-status-for-machine';
 import { recordTaskDeliveryFailure } from '../../src/domain/usecase/machine/record-task-delivery-failure';
@@ -45,14 +46,14 @@ export const getLegacyRoutingCounts = query({
     const activeStructureByChatroom = new Map(
       activeStructures.map((row) => [row.chatroomId, row.teamStructureId])
     );
-    const placedKeys = new Set(
-      placements.map((row) => `${row.chatroomId}:${row.role.trim().toLowerCase()}`)
-    );
+    const placementKey = (chatroomId: string, role: string) =>
+      `${chatroomId}:${normalizePlacementRole(role)}`;
+    const placedKeys = new Set(placements.map((row) => placementKey(row.chatroomId, row.role)));
     const legacyOnlyLaunchRequests = launchRequests.filter(
       (row) =>
         row.agentType === 'remote' &&
         activeStructureByChatroom.get(row.chatroomId) === row.teamStructureId &&
-        !placedKeys.has(`${row.chatroomId}:${row.role.trim().toLowerCase()}`)
+        !placedKeys.has(placementKey(row.chatroomId, row.role))
     ).length;
     const pendingTaskInboxRows = inboxRows.filter(
       (row) => row.status === WorkspaceTaskInboxEventStatus.Pending

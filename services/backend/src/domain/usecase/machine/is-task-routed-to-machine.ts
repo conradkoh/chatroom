@@ -8,8 +8,10 @@ export async function isTaskRoutedToMachine(
   task: { chatroomId: Id<'chatroom_rooms'>; assignedTo?: string },
   machineId: string
 ): Promise<boolean> {
-  const role = task.assignedTo?.trim().toLowerCase();
-  if (!role) return false;
-  const placement = await getRolePlacement(ctx, { chatroomId: task.chatroomId, role });
+  if (!task.assignedTo) return false;
+  const placement = await getRolePlacement(ctx, {
+    chatroomId: task.chatroomId,
+    role: task.assignedTo,
+  });
   return placement?.machineId === machineId;
 }

@@ -23,7 +23,7 @@ import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import {
-  getRolePlacementOrLegacy,
+  resolveRolePlacement,
   listRolePlacementsForChatroom,
   type RolePlacementView,
 } from '../../src/domain/usecase/agent/get-role-placement';
@@ -96,10 +96,10 @@ function resolveTaskInboxTargets(
   placements: readonly Doc<'chatroom_agentRolePlacements'>[]
 ): PlacementInboxTarget[] {
   return placements
-    .map((placement) => ({
+    .map((placement): PlacementInboxTarget => ({
       machineId: placement.machineId,
       role: placement.role,
-      placementSource: 'placement' as const,
+      placementSource: 'placement',
       updatedAt: placement.updatedAt,
     }))
     .sort((a, b) => a.role.localeCompare(b.role));
@@ -132,7 +132,7 @@ async function resolveTaskPlacement(
   task: Doc<'chatroom_tasks'>
 ): Promise<ActiveTaskPlacement> {
   if (!task.assignedTo) return taskPlacementFromView(task, null);
-  const placement = await getRolePlacementOrLegacy(ctx, {
+  const placement = await resolveRolePlacement(ctx, {
     chatroomId: task.chatroomId,
     role: task.assignedTo,
   });

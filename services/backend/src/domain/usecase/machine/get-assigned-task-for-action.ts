@@ -12,7 +12,7 @@ import type { Doc } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import { retireEnhancedTaskEnvelope } from '../../../../convex/lib/enhancedModeRetirement';
 import { WorkspaceTaskAssigneeType } from '../../entities/chatroom-workspace-task-inbox';
-import { getRolePlacementOrLegacy, type RolePlacementView } from '../agent/get-role-placement';
+import { resolveRolePlacement, type RolePlacementView } from '../agent/get-role-placement';
 
 /**
  * Projects one task row and its role's placement view into the exact action view
@@ -89,7 +89,7 @@ export async function getAssignedTaskForAction(
   if (!task) return null;
   if (task.assignedTo?.toLowerCase() !== input.role.toLowerCase()) return null;
 
-  const placement = await getRolePlacementOrLegacy(ctx, {
+  const placement = await resolveRolePlacement(ctx, {
     chatroomId: task.chatroomId,
     role: input.role,
   });

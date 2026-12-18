@@ -25,12 +25,17 @@ export interface RolePlacementView {
   source: 'placement';
 }
 
+/** Normalizes one role key for every placement lookup and key comparison. */
+export function normalizePlacementRole(role: string): string {
+  return role.trim().toLowerCase();
+}
+
 /** Reads the placement for one (chatroom, role); null when absent. Normalizes the role. */
 export async function getRolePlacement(
   ctx: DbCtx,
   args: { chatroomId: Id<'chatroom_rooms'>; role: string }
 ): Promise<RolePlacement | null> {
-  const role = args.role.trim().toLowerCase();
+  const role = normalizePlacementRole(args.role);
   return await ctx.db
     .query('chatroom_agentRolePlacements')
     .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', args.chatroomId).eq('role', role))
@@ -72,10 +77,10 @@ export function toRolePlacementView(placement: RolePlacement): RolePlacementView
 }
 
 /**
- * Routing lookup for one (chatroom, role): the placement, else null.
+ * Routing lookup for one (chatroom, role): the placement view, else null.
  * Never writes and never reads the legacy launch request.
  */
-export async function getRolePlacementOrLegacy(
+export async function resolveRolePlacement(
   ctx: DbCtx,
   args: { chatroomId: Id<'chatroom_rooms'>; role: string }
 ): Promise<RolePlacementView | null> {

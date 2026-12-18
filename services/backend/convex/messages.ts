@@ -49,7 +49,7 @@ import {
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { getAgentConfig } from '../src/domain/usecase/agent/get-agent-config';
 import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
-import { getRolePlacementOrLegacy } from '../src/domain/usecase/agent/get-role-placement';
+import { resolveRolePlacement } from '../src/domain/usecase/agent/get-role-placement';
 import { validateAttachedBacklogItems } from '../src/domain/usecase/backlog/attached-backlog-items';
 import {
   requireAvailableBacklogChatroom,
@@ -626,7 +626,7 @@ async function buildHandoffTargetDelivery(
     convexUrl: string | undefined;
   }
 ): Promise<HandoffTargetDelivery | undefined> {
-  const placement = await getRolePlacementOrLegacy(ctx, {
+  const placement = await resolveRolePlacement(ctx, {
     chatroomId: input.chatroomId,
     role: input.targetRole,
   });

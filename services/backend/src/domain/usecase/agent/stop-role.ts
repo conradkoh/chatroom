@@ -8,7 +8,7 @@
  */
 
 import { AGENT_OPERATION_BUDGET } from './agent-operation-limits';
-import { getRolePlacementOrLegacy } from './get-role-placement';
+import { resolveRolePlacement } from './get-role-placement';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { releaseTaskAfterTurnFailure } from '../task/release-task-after-turn-failure';
@@ -130,7 +130,7 @@ export async function stopRole(
   const normalizedRole = args.role.trim().toLowerCase();
   // A role routed to another machine is not this machine's to stop: its
   // queued commands and in-flight tasks belong to the placement's machine.
-  const target = await getRolePlacementOrLegacy(ctx, {
+  const target = await resolveRolePlacement(ctx, {
     chatroomId: args.chatroomId,
     role: normalizedRole,
   });
