@@ -380,6 +380,9 @@ for (const viewport of VIEWPORTS) {
 
       await enabledRow.click();
       await expect(page.getByPlaceholder('Type a command...')).toBeHidden();
+      // The palette row opens the New Ephemeral Chatroom dialog; an empty first message is allowed.
+      await expect(page.getByRole('button', { name: 'Create Chatroom' })).toBeVisible();
+      await page.getByRole('button', { name: 'Create Chatroom' }).click();
       // The sidebar is mounted but CSS-hidden below the lg breakpoint.
       await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(1, { timeout: 15_000 });
       if (viewport.name === 'desktop') {
