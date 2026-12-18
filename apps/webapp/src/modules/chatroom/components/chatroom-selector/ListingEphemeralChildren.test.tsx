@@ -257,7 +257,7 @@ describe('ListingEphemeralChildren', () => {
     expect(screen.queryByText('Archived')).toBeNull();
   });
 
-  it('renders a failed archived child as recovery, not as a listing row', () => {
+  it('renders a failed archived child as recovery in the indented group, not as a listing row', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_child_failed', {
         archived: true,
@@ -268,7 +268,7 @@ describe('ListingEphemeralChildren', () => {
     renderChildren(vi.fn(), PARENT_ID, 'card');
 
     const group = screen.getByTestId('listing-ephemeral-children');
-    expect(group).toHaveClass('border-t', 'border-chatroom-border');
+    expect(group).toHaveClass('border-t', 'border-chatroom-border', 'ml-4', 'border-l');
     expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
     expect(screen.getByRole('group', { name: 'Failed workspace cleanup' })).toBeInTheDocument();
     const retry = screen.getByRole('button', {
