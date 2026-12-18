@@ -61,7 +61,6 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { getDaemonStartCommand } from '@/lib/environment';
 import { normalizeWorkspaceWorkingDir } from '@/lib/workspaceIdentifier';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 import { FileStoragePanel } from '@/modules/chatroom/features/file-attachments/components/FileStoragePanel';
 
 // ─── Types ──────────────────────────────────────────────────────────────
@@ -165,7 +164,7 @@ const SetupContent = memo(function SetupContent({
         <Button
           variant="destructive"
           size="sm"
-          className={`px-4 py-2 ${chatroomLabelClassName}`}
+          className="px-4 py-2 text-[10px] font-bold uppercase tracking-wider"
           onClick={handleArchive}
         >
           Archive Chat
@@ -314,7 +313,7 @@ const TeamConfigContent = memo(function TeamConfigContent({
             ref={saveButtonRef}
             onClick={handleSave}
             disabled={!hasChanges || teamSwitch.isBusy}
-            className={`px-4 py-2 ${chatroomLabelClassName} transition-colors ${
+            className={`px-4 py-2 text-[10px] font-bold uppercase tracking-wider transition-colors ${
               hasChanges && !teamSwitch.isBusy
                 ? 'bg-chatroom-accent text-chatroom-text-on-accent hover:bg-chatroom-accent/90'
                 : 'bg-chatroom-bg-tertiary text-chatroom-text-muted cursor-not-allowed'

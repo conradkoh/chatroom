@@ -2,8 +2,6 @@
 
 import React, { memo } from 'react';
 
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
-
 interface WorkingIndicatorProps {
   activeTask?: { status: string; assignedTo?: string } | null;
   /** Compact mode for bottom bar integration */
@@ -29,8 +27,12 @@ export const WorkingIndicator = memo(function WorkingIndicator({
         <div className="flex items-center gap-1.5">
           {/* Pulsing indicator - square per theme */}
           <span className="w-2 h-2 bg-chatroom-status-info animate-pulse" />
-          <span className={`${chatroomLabelClassName} text-chatroom-status-info`}>{roleName}</span>
-          <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>WORKING</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-status-info">
+            {roleName}
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+            WORKING
+          </span>
         </div>
       </button>
     );
@@ -50,7 +52,9 @@ export const WorkingIndicator = memo(function WorkingIndicator({
           <span className="text-xs font-bold uppercase tracking-wider text-chatroom-status-info">
             {roleName}
           </span>
-          <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>WORKING</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+            WORKING
+          </span>
         </div>
       </div>
     </div>

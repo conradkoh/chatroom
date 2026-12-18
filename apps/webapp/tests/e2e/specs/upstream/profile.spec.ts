@@ -122,7 +122,7 @@ test.describe('Profile Page', { tag: [TAG_UPSTREAM, TAG_NAV] }, () => {
     }
   });
 
-  test('does not cap page zoom in the viewport meta', async ({ authenticatedPage }) => {
+  test('caps page zoom in the viewport meta', async ({ authenticatedPage }) => {
     await authenticatedPage.goto('/app/profile');
 
     const content = await authenticatedPage
@@ -130,6 +130,6 @@ test.describe('Profile Page', { tag: [TAG_UPSTREAM, TAG_NAV] }, () => {
       .getAttribute('content');
 
     expect(content).toBeTruthy();
-    expect(content).not.toContain('maximum-scale');
+    expect(content).toContain('maximum-scale=1');
   });
 });

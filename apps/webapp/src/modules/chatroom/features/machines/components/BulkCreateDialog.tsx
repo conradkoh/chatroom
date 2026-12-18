@@ -140,7 +140,7 @@ function PendingBody({ count }: { count: number }) {
             data-testid="bulk-create-pending"
             className="flex items-center gap-2 text-xs text-chatroom-text-primary"
           >
-            <Loader2 className="animate-spin motion-reduce:animate-none" size={14} aria-hidden />
+            <Loader2 className="animate-spin" size={14} aria-hidden />
             Creating {chatroomCount(count)}…
           </p>
         </AlertDialogDescription>
@@ -152,7 +152,7 @@ function PendingBody({ count }: { count: number }) {
           variant="default"
           className={chatroomIndustrialButtonPrimaryClassName}
         >
-          <Loader2 className="animate-spin motion-reduce:animate-none" size={14} aria-hidden />
+          <Loader2 className="animate-spin" size={14} aria-hidden />
           Creating…
         </AlertDialogAction>
       </AlertDialogFooter>

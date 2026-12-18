@@ -157,7 +157,7 @@ export default function RootLayout({
 }
 ```
 
-> **Keep browser zoom available.** Do not set `maximumScale` below `2` (or `user-scalable=no`): a `maximum-scale` below 2 fails the WCAG ACT rule "Meta viewport allows for zoom" (b4f0c3) and blocks pinch-zoom for users who need it. This starter leaves zoom uncapped and offers an in-app Display Size preference instead — see [Display Size](../../docs/application/design/display-size.md).
+> **This project caps zoom.** The root viewport sets `maximumScale: 1`, so the user interface cannot zoom, including the automatic input focus-zoom. The template default leaves zoom uncapped (WCAG ACT rule b4f0c3, "Meta viewport allows for zoom") and offers an in-app Display Size preference instead — see [Display Size](../../docs/application/design/display-size.md).
 
 ## Step 5: Testing Your PWA
 

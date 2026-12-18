@@ -850,7 +850,7 @@ export function MessageInput({
             className="rounded-none w-8 h-8 flex-shrink-0 flex items-center justify-center transition-all duration-100 bg-chatroom-accent text-chatroom-bg-primary hover:bg-chatroom-text-secondary disabled:opacity-40 disabled:cursor-not-allowed select-none [-webkit-touch-callout:none]"
           >
             {wakeFlow.isBusy ? (
-              <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden />
+              <Loader2 size={16} className="animate-spin" aria-hidden />
             ) : (
               <ArrowUp size={16} />
             )}

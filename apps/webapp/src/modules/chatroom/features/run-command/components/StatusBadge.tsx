@@ -79,7 +79,7 @@ export function StatusBadge({ status, terminationReason, variant = 'badge' }: St
     <span
       className={`flex items-center gap-1 ${config.color} text-xs font-bold ${variant === 'inline' ? '' : 'uppercase tracking-wider'}`}
     >
-      <Icon size={12} className={config.spin ? 'animate-spin motion-reduce:animate-none' : ''} />
+      <Icon size={12} className={config.spin ? 'animate-spin' : ''} />
       {config.text}
     </span>
   );

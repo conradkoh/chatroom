@@ -39,7 +39,6 @@ import { SIDEBAR_PREVIEW_LIMIT, SidebarSection } from './sidebar/SidebarSection'
 
 import { InlineFeedback, type Feedback } from '@/components/inline-feedback';
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 interface AgentPanelProps {
   chatroomId: Id<'chatroom_rooms'>;
@@ -349,7 +348,7 @@ export const AgentPanel = memo(function AgentPanel({
             <div
               data-testid="agent-team-read-only"
               aria-label={`Team ${teamName} (read-only)`}
-              className={`w-full bg-chatroom-bg-tertiary border border-chatroom-border ${chatroomLabelClassName} text-chatroom-text-secondary px-2 py-1.5 flex items-center justify-between`}
+              className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary px-2 py-1.5 flex items-center justify-between"
             >
               <span className="truncate">{teamName}</span>
             </div>

@@ -8,7 +8,6 @@ import type { EditableMarkdownProps } from '../types';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { chatroomFocusOutlineClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export function EditableMarkdown({
   markdown,
@@ -90,7 +89,7 @@ export function EditableMarkdown({
       onKeyDown={handleViewKeyDown}
       className={cn(
         'rounded-none p-4 cursor-pointer transition-colors',
-        `hover:bg-chatroom-bg-tertiary/30 ${chatroomFocusOutlineClassName}`,
+        'hover:bg-chatroom-bg-tertiary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-text-muted',
         isEmpty && 'text-chatroom-text-muted',
         className
       )}

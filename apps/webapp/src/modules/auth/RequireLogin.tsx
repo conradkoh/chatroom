@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 
-import { PageLoader } from '@/components/ui/chatroom-loader';
+import { PageSpinner } from '@/components/ui/spinner';
 import { UnauthorizedPage } from '@/components/UnauthorizedPage';
 import { useAuthState } from '@/modules/auth/AuthProvider';
 
@@ -20,7 +20,7 @@ export const RequireLogin = ({ children }: { children: React.ReactNode }) => {
   }, [authState]);
 
   if (authStatus === 'loading') {
-    return <PageLoader />;
+    return <PageSpinner />;
   }
 
   if (authStatus === 'unauthorized') {

@@ -8,7 +8,6 @@ import { DialogOverlay, DialogPortal } from './dialog';
 
 import { useAllowTouchSelection } from '@/hooks/useAllowTouchSelection';
 import { cn } from '@/lib/utils';
-import { chatroomFocusOutlineClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 /**
  * FixedSizeDialog - A production-grade dialog component with fixed sizing and composition model
@@ -113,7 +112,7 @@ export const FixedSizeDialog = React.forwardRef<
             className={cn(
               'absolute top-4 right-4 z-10',
               'rounded-none opacity-70 transition-opacity hover:opacity-100',
-              chatroomFocusOutlineClassName,
+              'ring-offset-chatroom-bg-primary focus-visible:ring-chatroom-text-muted focus-visible:ring-2 focus-visible:ring-offset-2 focus:outline-hidden',
               'data-open:bg-chatroom-bg-hover data-open:text-chatroom-text-muted',
               'disabled:pointer-events-none',
               '[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4'

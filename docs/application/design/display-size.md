@@ -30,9 +30,9 @@ Profile → **Display Size** lets each device choose a UI scale of 67 / 75 / 80 
 
 ## Accessibility
 
-- The control is an author-provided scaling mechanism, not a replacement for browser or OS zoom. WCAG 1.4.4 is served by leaving zoom uncapped: the root viewport does not set `maximumScale` (a `maximum-scale` below 2 fails WCAG ACT rule b4f0c3).
+- The root viewport sets `maximumScale: 1`, so the page cannot zoom. This is the project constraint: the user interface must not be able to zoom. The in-app Display Size control is the only scaling mechanism.
 - Selection is conveyed by the filled radio dot, `border-primary` and `bg-accent` — never colour alone — and every card keeps a 44 CSS px minimum height at every preset, so the control that reverses the setting stays usable.
 
 ## Known trade-offs
 
-- **iOS input focus-zoom.** On iPhone and iPad Safari, focusing a form field whose computed font size is under 16 px can trigger an automatic page zoom. Because the preset scales the root font size, inputs can fall below 16 px — most visibly at 67 % on a phone. This starter does not apply a global input font-size floor (that would change every phone form), so verify the behaviour on a device before relying on a low preset for form-heavy screens.
+- **iOS input focus-zoom.** On iPhone and iPad Safari, focusing a form field whose computed font size is under 16 px can trigger an automatic page zoom. Because the preset scales the root font size, inputs can fall below 16 px — most visibly at 67 % on a phone. The root viewport sets `maximumScale: 1`, which blocks that zoom. This project does not apply a global input font-size floor.

@@ -13,7 +13,6 @@ import type { SketchToolId } from '../sketchTools';
 import type { UseSketchDocumentResult } from '../useSketchDocument';
 
 import { cn } from '@/lib/utils';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export type SketchEditorPropertiesProps = {
   brushColor: SketchBrushColor;
@@ -56,7 +55,7 @@ export function SketchEditorProperties({
       ) : null}
       {activeTool === 'select' ? (
         <>
-          <p className={`hidden ${chatroomLabelClassName} text-chatroom-text-muted lg:block`}>
+          <p className="hidden text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted lg:block">
             Selection
           </p>
           <p className="text-sm text-chatroom-text-secondary">
@@ -81,7 +80,9 @@ export function SketchEditorProperties({
         </>
       ) : activeTool === 'move' || activeTool === 'transform' ? (
         <>
-          <p className={`${chatroomLabelClassName} text-chatroom-text-muted`}>{activeTool}</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+            {activeTool}
+          </p>
           <p className="text-sm text-chatroom-text-secondary">
             {floating
               ? 'Adjust the floating selection, then apply or cancel.'
@@ -142,7 +143,7 @@ export function SketchEditorProperties({
         </>
       ) : activeTool === 'eraser' ? (
         <>
-          <p className={`hidden ${chatroomLabelClassName} text-chatroom-text-muted lg:block`}>
+          <p className="hidden text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted lg:block">
             Eraser
           </p>
           <p className="text-sm text-chatroom-text-secondary">Drag on canvas to erase pixels.</p>
@@ -154,7 +155,7 @@ export function SketchEditorProperties({
         </>
       ) : (
         <>
-          <p className={`hidden ${chatroomLabelClassName} text-chatroom-text-muted lg:block`}>
+          <p className="hidden text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted lg:block">
             Brush
           </p>
           <SketchColorPicker value={brushColor} onChange={onBrushColorChange} disabled={disabled} />

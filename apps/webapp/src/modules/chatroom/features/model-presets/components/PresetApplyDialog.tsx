@@ -233,11 +233,7 @@ export function PresetApplyDialog(props: PresetApplyDialogProps) {
             >
               {isApplying ? (
                 <>
-                  <Loader2
-                    size={14}
-                    aria-hidden
-                    className="animate-spin motion-reduce:animate-none"
-                  />
+                  <Loader2 size={14} aria-hidden className="animate-spin" />
                   Applying...
                 </>
               ) : (

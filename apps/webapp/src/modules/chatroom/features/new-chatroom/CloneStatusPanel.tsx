@@ -28,7 +28,7 @@ function WaitingPanel({ machineName, offline }: { machineName: string; offline: 
   return (
     <div role="status" className="flex flex-col gap-2 text-xs text-chatroom-text-muted">
       <p className="flex items-center gap-2">
-        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+        <Loader2 size={14} className="animate-spin" />
         Waiting for {machineName}…
       </p>
       {offline && <p>Machine appears offline.</p>}

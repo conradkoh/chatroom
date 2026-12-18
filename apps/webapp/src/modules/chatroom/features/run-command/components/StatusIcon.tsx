@@ -16,19 +16,9 @@ interface StatusIconProps {
 export function StatusIcon({ status }: StatusIconProps) {
   switch (status) {
     case 'pending':
-      return (
-        <Loader2
-          size={12}
-          className="animate-spin motion-reduce:animate-none text-chatroom-status-warning"
-        />
-      );
+      return <Loader2 size={12} className="animate-spin text-chatroom-status-warning" />;
     case 'running':
-      return (
-        <Loader2
-          size={12}
-          className="animate-spin motion-reduce:animate-none text-chatroom-status-info"
-        />
-      );
+      return <Loader2 size={12} className="animate-spin text-chatroom-status-info" />;
     case 'completed':
       return <CheckCircle2 size={12} className="text-chatroom-status-success" />;
     case 'failed':

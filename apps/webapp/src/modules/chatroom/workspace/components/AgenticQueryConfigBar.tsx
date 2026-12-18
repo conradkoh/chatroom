@@ -6,7 +6,6 @@ import { memo, useState } from 'react';
 import { AgenticQueryConfigModal } from './AgenticQueryConfigModal';
 
 import type { UseMachineModelFilterResult } from '@/modules/chatroom/components/model-selection';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 import type { ProviderOption } from '@/modules/chatroom/direct-harness/components/harness-selectors/types';
 import type { HarnessOption } from '@/modules/chatroom/direct-harness/hooks/useHarnessConfig';
 import { SearchConfigFavoriteDropdown } from '@/modules/chatroom/features/search-config/components/SearchConfigFavoriteDropdown';
@@ -70,7 +69,7 @@ export const AgenticQueryConfigBar = memo(function AgenticQueryConfigBar({
           type="button"
           disabled={disabled}
           onClick={() => setConfigModalOpen(true)}
-          className={`flex items-center gap-1 px-2 py-1 ${chatroomLabelClassName} shrink-0 bg-chatroom-bg-tertiary border border-chatroom-border text-chatroom-text-muted hover:text-chatroom-text-primary hover:border-chatroom-border-strong disabled:opacity-50 disabled:cursor-not-allowed`}
+          className="flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider shrink-0 bg-chatroom-bg-tertiary border border-chatroom-border text-chatroom-text-muted hover:text-chatroom-text-primary hover:border-chatroom-border-strong disabled:opacity-50 disabled:cursor-not-allowed"
           title="Configure"
         >
           <Settings2 size={12} />

@@ -81,7 +81,7 @@ export function SwitchWorkspaceReviewStep({ flow }: { flow: SwitchWorkspaceFlow 
             >
               {busy ? (
                 <>
-                  <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+                  <Loader2 size={14} className="animate-spin" />
                   Switching…
                 </>
               ) : (

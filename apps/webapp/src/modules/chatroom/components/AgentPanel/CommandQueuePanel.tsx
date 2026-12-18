@@ -236,11 +236,7 @@ function QueuedCommandRow({ command, isDeleting, isFlushing, onDelete }: QueuedC
         }
       >
         {isDeleting ? (
-          <Loader2
-            size={13}
-            className="animate-spin motion-reduce:animate-none"
-            aria-hidden="true"
-          />
+          <Loader2 size={13} className="animate-spin" aria-hidden="true" />
         ) : (
           <Trash2 size={13} aria-hidden="true" />
         )}
@@ -449,13 +445,7 @@ function FlushCommandDialog({
               'gap-1.5 disabled:cursor-not-allowed disabled:opacity-50'
             )}
           >
-            {isFlushing && (
-              <Loader2
-                size={14}
-                className="animate-spin motion-reduce:animate-none"
-                aria-hidden="true"
-              />
-            )}
+            {isFlushing && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
             Flush queue
           </button>
         </AlertDialogFooter>

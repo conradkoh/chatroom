@@ -13,10 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DialogFooter, DialogScrollBody } from '@/components/ui/dialog';
-import {
-  chatroomLabelClassName,
-  chatroomIndustrialDialogFooterClassName,
-} from '@/modules/chatroom/components/shared/industrialDialogStyles';
+import { chatroomIndustrialDialogFooterClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 import { formatTimestampFull } from '@/modules/chatroom/utils/chatroomTimestamp';
 
 type ListedState = Extract<ImportViewState, { kind: 'listed' }>;
@@ -82,9 +79,7 @@ export function ImportSelectStep({
             <p className="text-xs text-chatroom-text-muted">
               {pluralize(listing.entries.length, 'chatroom')} · {invalid} not importable
             </p>
-            <label
-              className={`flex items-center gap-2 border-b-2 border-chatroom-border pb-2 ${chatroomLabelClassName}`}
-            >
+            <label className="flex items-center gap-2 border-b-2 border-chatroom-border pb-2 text-[10px] font-bold uppercase tracking-wider">
               <Checkbox
                 ref={selectAllRef}
                 checked={allSelected}

@@ -272,7 +272,7 @@ export const SetupChecklistModal = memo(function SetupChecklistModal({
             <FixedModalBody className="flex flex-col overflow-hidden">
               {isLoadingWorkspaces ? (
                 <div className="flex flex-1 items-center justify-center py-12 text-chatroom-text-muted">
-                  <Loader2 size={18} className="animate-spin motion-reduce:animate-none mr-2" />
+                  <Loader2 size={18} className="animate-spin mr-2" />
                   <span className="text-sm">Loading workspace...</span>
                 </div>
               ) : step === 'workspace' ? (

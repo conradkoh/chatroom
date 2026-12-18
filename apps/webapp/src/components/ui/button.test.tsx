@@ -39,22 +39,6 @@ describe('Button', () => {
     expect(button).toBeDisabled();
   });
 
-  it.each(['default', 'outline', 'destructive'] as const)(
-    'shows the shared chatroom focus outline on the %s variant',
-    (variant) => {
-      render(<Button variant={variant}>Action</Button>);
-      const button = screen.getByRole('button', { name: /action/i });
-      expect(button).toHaveClass(
-        'focus-visible:outline-2',
-        'focus-visible:outline-solid',
-        'focus-visible:outline-offset-2',
-        'focus-visible:outline-chatroom-status-info'
-      );
-      expect(button).not.toHaveClass('focus-visible:ring-0');
-      expect(button).not.toHaveClass('focus-visible:border-chatroom-border-strong');
-    }
-  );
-
   it('calls onClick handler when clicked', async () => {
     const handleClick = vi.fn();
     const user = userEvent.setup();

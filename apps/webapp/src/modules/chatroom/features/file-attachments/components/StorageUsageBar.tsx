@@ -5,7 +5,6 @@ import { Progress as ProgressPrimitive } from '@base-ui/react/progress';
 import { formatFileSize } from '../lib/formatFileSize';
 
 import { ProgressIndicator, ProgressTrack } from '@/components/ui/progress';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface StorageUsageBarProps {
   usedBytes: number;
@@ -60,9 +59,7 @@ export function StorageUsageBar({
         </span>
         <span className="flex items-center gap-2">
           {isDefault && (
-            <span
-              className={`px-1.5 py-0.5 ${chatroomLabelClassName} bg-chatroom-bg-tertiary text-chatroom-text-muted`}
-            >
+            <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-chatroom-bg-tertiary text-chatroom-text-muted">
               Default
             </span>
           )}

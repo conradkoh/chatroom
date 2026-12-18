@@ -59,7 +59,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { TRUNCATED_FILE_COPY_MESSAGE, type CopySucceededInfo } from '@/hooks/useCopyOwnedFeedback';
 import { useFeedback } from '@/hooks/useFeedback';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface FileExplorerPanelHandle {
   refresh: () => void;
@@ -127,7 +126,9 @@ function ExplorerPanelHeader({
 
   return (
     <div className="px-3 py-2 border-b border-chatroom-border-strong flex items-center justify-between shrink-0">
-      <span className={`${chatroomLabelClassName} text-chatroom-text-muted`}>Explorer</span>
+      <span className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+        Explorer
+      </span>
       {showMenu ? (
         <DropdownMenu>
           <DropdownMenuTrigger

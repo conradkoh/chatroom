@@ -89,10 +89,7 @@ export function ScheduledPromptDetailDialog({
           <div className="px-4 pb-4">
             {prompt === undefined ? (
               <div className="flex justify-center py-8">
-                <Loader2
-                  size={20}
-                  className="animate-spin motion-reduce:animate-none text-chatroom-text-muted"
-                />
+                <Loader2 size={20} className="animate-spin text-chatroom-text-muted" />
               </div>
             ) : (
               <div className="space-y-4">
@@ -118,10 +115,7 @@ export function ScheduledPromptDetailDialog({
                     Trigger history
                   </h4>
                   {triggered === undefined ? (
-                    <Loader2
-                      size={16}
-                      className="animate-spin motion-reduce:animate-none text-chatroom-text-muted"
-                    />
+                    <Loader2 size={16} className="animate-spin text-chatroom-text-muted" />
                   ) : triggered.length === 0 ? (
                     <p className="text-xs text-chatroom-text-muted">No messages triggered yet.</p>
                   ) : (
@@ -165,11 +159,7 @@ export function ScheduledPromptDetailDialog({
               onClick={handleDisable}
               disabled={disabling}
             >
-              {disabling ? (
-                <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />
-              ) : (
-                'Disable schedule'
-              )}
+              {disabling ? <Loader2 size={12} className="animate-spin" /> : 'Disable schedule'}
             </Button>
             <p className="text-[10px] text-chatroom-text-muted text-center">
               Stops future runs. Existing messages are kept. Re-enable from the Scheduled prompts

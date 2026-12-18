@@ -27,7 +27,6 @@ import { popOverlayDismiss, pushOverlayDismiss } from '../shared/overlayDismissS
 
 import { Skeleton } from '@/components/ui/skeleton';
 import type { RemoteFolderBrowserState } from '@/hooks/useRemoteFolderBrowser';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface RemoteFolderBrowserProps {
   /** DOM id of the panel; the Browse button uses it for aria-controls. */
@@ -212,7 +211,7 @@ function SearchScopeBar({ browser }: { browser: RemoteFolderBrowserState }) {
       <button
         type="button"
         onClick={browser.clearSearch}
-        className={`inline-flex h-8 shrink-0 items-center border border-chatroom-border px-2 ${chatroomLabelClassName} text-chatroom-text-primary hover:bg-chatroom-bg-hover sm:h-7`}
+        className="inline-flex h-8 shrink-0 items-center border border-chatroom-border px-2 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary hover:bg-chatroom-bg-hover sm:h-7"
       >
         Clear search
       </button>

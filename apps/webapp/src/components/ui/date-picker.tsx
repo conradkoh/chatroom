@@ -8,7 +8,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
-import { chatroomFocusOutlineClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 type DatePickerProps = {
   date?: Date;
@@ -34,7 +33,7 @@ function DatePicker({
         disabled={disabled}
         className={cn(
           'flex h-9 w-full items-center rounded-none border border-chatroom-border bg-transparent px-2.5 py-1 text-sm shadow-xs',
-          `outline-none ${chatroomFocusOutlineClassName}`,
+          'outline-none focus-visible:border-chatroom-border-strong focus-visible:ring-3 focus-visible:ring-chatroom-text-muted/50',
           !date && 'text-chatroom-text-muted',
           disabled && 'pointer-events-none opacity-50',
           className

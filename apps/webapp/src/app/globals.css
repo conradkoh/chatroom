@@ -35,9 +35,6 @@
   --color-chatroom-accent: var(--chatroom-accent);
   --color-chatroom-accent-subtle: var(--chatroom-accent-subtle);
   --color-chatroom-text-on-accent: var(--chatroom-text-on-accent);
-
-  /* Type scale labels — 10px size for chatroomLabelClassName. */
-  --text-label: 10px;
 }
 
 @keyframes chatroom-status-pulse {
@@ -67,6 +64,20 @@
   --text-xl: 1.25rem;
   --text-2xl: 1.5rem;
   --text-3xl: 1.875rem;
+}
+
+/* Mobile overrides - more compact sizing */
+@media (max-width: 640px) {
+  :root {
+    /* Smaller font sizes for mobile */
+    --text-xs: 0.625rem;
+    --text-sm: 0.75rem;
+    --text-base: 0.875rem;
+    --text-lg: 1rem;
+    --text-xl: 1.125rem;
+    --text-2xl: 1.25rem;
+    --text-3xl: 1.5rem;
+  }
 }
 
 /* Add smooth transitions for theme changes */
@@ -149,7 +160,7 @@ input,
   /* Text */
   --chatroom-text-primary: #171717; /* neutral-900 */
   --chatroom-text-secondary: #525252; /* neutral-600 */
-  --chatroom-text-muted: #666666; /* 4.56:1 minimum against bg-hover — WCAG AA */
+  --chatroom-text-muted: #737373; /* neutral-500 */
 
   /* Loader — dark squares with wide opacity range for visible pulse on light backgrounds */
   --chatroom-loader-square: #171717; /* neutral-900 — matches --chatroom-text-primary */
@@ -205,7 +216,7 @@ input,
   /* Text */
   --chatroom-text-primary: #fafafa; /* zinc-100 */
   --chatroom-text-secondary: #a1a1aa; /* zinc-400 */
-  --chatroom-text-muted: #9a9aa3; /* 5.34:1 minimum against bg-hover — WCAG AA */
+  --chatroom-text-muted: #71717a; /* zinc-500 */
 
   /* Loader — soft zinc squares; lower dim opacity reads well on dark steel */
   --chatroom-loader-square: #e4e4e7; /* zinc-200 */
