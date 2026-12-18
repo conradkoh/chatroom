@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildMarkdownExportDom } from '@/modules/chatroom/lib/messageExport/buildMarkdownExportDom';
+import { UI_SCALE_PRESETS } from '@/modules/ui-scale/ui-scale-utils';
 
 /**
  * Contracts for the chatroom tokens in globals.css.
@@ -134,10 +135,24 @@ describe('chatroom token contrast in globals.css', () => {
 });
 
 describe('type scale tokens in globals.css', () => {
-  it('defines --text-label as 10px in @theme inline', () => {
+  it('defines --text-label as 0.625rem in @theme inline', () => {
     const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
     const themeInline = /@theme inline\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
-    expect(themeInline).toContain('--text-label: 10px;');
+    expect(themeInline).toContain('--text-label: 0.625rem;');
+  });
+
+  it('keeps the label below the section header at every Display Size preset', () => {
+    const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
+    const labelRem = Number(/--text-label:\s*([0-9.]+)rem;/.exec(css)?.[1]);
+    const headerRem = Number(/--text-sm:\s*([0-9.]+)rem;/.exec(css)?.[1]);
+    expect(headerRem / labelRem).toBeGreaterThanOrEqual(1.4);
+    for (const preset of UI_SCALE_PRESETS) {
+      const rootPx = 16 * (preset / 100);
+      const headerPx = headerRem * rootPx;
+      const labelPx = labelRem * rootPx;
+      expect(headerPx).toBeGreaterThan(labelPx);
+      expect(headerPx / labelPx).toBeCloseTo(1.4, 6);
+    }
   });
 
   it('keeps --text-xs at 12px because no 640px media query overrides the type scale', () => {

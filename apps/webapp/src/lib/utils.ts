@@ -15,6 +15,7 @@ const twMerge = extendTailwindMerge({
           ],
         },
       ],
+      'font-size': ['text-label'],
     },
   },
 });

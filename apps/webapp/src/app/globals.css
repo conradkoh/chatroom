@@ -36,8 +36,8 @@
   --color-chatroom-accent-subtle: var(--chatroom-accent-subtle);
   --color-chatroom-text-on-accent: var(--chatroom-text-on-accent);
 
-  /* Type scale labels — 10px size for chatroomLabelClassName. */
-  --text-label: 10px;
+  /* Type scale: one label size (0.625rem = 10px at 100%). Follows Display Size. */
+  --text-label: 0.625rem;
 }
 
 @keyframes chatroom-status-pulse {

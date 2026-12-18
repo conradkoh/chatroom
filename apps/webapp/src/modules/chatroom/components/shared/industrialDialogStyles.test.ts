@@ -8,6 +8,7 @@ import {
   chatroomIndustrialModalContentClassName,
   chatroomIndustrialOverlayClassName,
   chatroomLabelClassName,
+  chatroomSectionHeaderClassName,
 } from './industrialDialogStyles';
 
 describe('industrialDialogStyles overlay z-index', () => {
@@ -21,6 +22,17 @@ describe('industrialDialogStyles label recipe', () => {
   it('uses one 10px uppercase label recipe for chatroom labels', () => {
     expect(chatroomLabelClassName.split(/\s+/)).toEqual([
       'text-label',
+      'font-bold',
+      'uppercase',
+      'tracking-wider',
+    ]);
+  });
+});
+
+describe('industrialDialogStyles section header recipe', () => {
+  it('uses one section-header recipe above the label', () => {
+    expect(chatroomSectionHeaderClassName.split(/\s+/)).toEqual([
+      'text-sm',
       'font-bold',
       'uppercase',
       'tracking-wider',
