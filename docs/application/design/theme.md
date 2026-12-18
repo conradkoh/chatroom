@@ -118,23 +118,21 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 ### Type Scale
 
 ```
-Headers (Section):     text-sm (0.875rem; 14px at 100%) - font-bold uppercase tracking-wider (`chatroomSectionHeaderClassName`)
+Headers (Section):     text-sm (14px) - font-bold uppercase tracking-wider
 Headers (Main):        text-2xl (24px) - font-bold uppercase tracking-tight
 Body Text:            text-xs (12px) - font-medium/font-bold
-Labels:               text-label (0.625rem; 10px at 100%) - font-bold uppercase tracking-wider (`chatroomLabelClassName`)
-Micro Text:           text-[9px] (9px) - font-mono only
+Labels:               text-label (10px) - font-bold uppercase tracking-wider (`chatroomLabelClassName`)
+Micro Text:           text-[9px] (9px) - font-mono font-bold
 Metrics (Large):      text-lg (18px) - font-bold tracking-tight tabular-nums
 ```
 
-No breakpoint overrides `--text-*`. The header and the label are `rem`, so they follow Display Size. At every preset the header stays 1.4 times the label. At 100% they read 14px and 10px.
+The scale stays fixed at every width: no breakpoint overrides `--text-*`, so `text-xs` is 12px at 375px and on desktop.
 
 ### Typography Rules
 
-- All section headers: UPPERCASE, bold, `tracking-wider`, `text-sm`. Use `chatroomSectionHeaderClassName`.
-- A section header is larger than every label in its section. Never put `text-label` on a section-header bar.
-- All labels, tags, and sub-heading labels use one recipe: `chatroomLabelClassName` in `industrialDialogStyles.ts`.
-- Labels are eyebrow text. They are smaller than body copy. Weight, case, tracking, and colour carry the hierarchy.
-- Use `text-[9px]` only with `font-mono` for technical micro text. Never use it for a label, tag, or heading.
+- All section headers: UPPERCASE with wide tracking (tracking-wider)
+- All 10px labels use one recipe: `chatroomLabelClassName` in `industrialDialogStyles.ts` (`text-label font-bold uppercase tracking-wider`)
+- All labels: UPPERCASE with bold weight
 - Numeric data: Always use `tabular-nums` for alignment
 - Process/item names: UPPERCASE with wide tracking for industrial feel
 - Use font-bold liberally for hierarchy
@@ -401,13 +399,10 @@ Placeholders are the loaded content's structural twin, not a grey box.
 
 ### Typography Accessibility
 
-- WCAG 2.2 sets no minimum font size. Do not add a pixel floor.
-- Sizes are `rem`, so they follow Display Size: the label is 0.625rem and body copy is 0.75rem.
-- At 100% the label reads 10px and body copy reads 12px. At 67% they read 6.7px and 8.04px.
-- Readability comes from bold weight, uppercase tracking, and contrast, not from a 10px floor.
-- WCAG 1.4.4 is met by uncapped browser zoom and the Display Size presets (67-125%).
-- Tabular numbers for scanability.
-- High contrast between text weights.
+- Minimum text size: 10px (only for labels)
+- Body text: 12px minimum
+- Tabular numbers for scanability
+- High contrast between text weights
 
 ### Focus Indicators
 
@@ -503,9 +498,7 @@ The scan skips four accepted exceptions: `src/app/page.tsx`, `/test`, `/dev` and
     <Icon className="w-3.5 h-3.5 text-chatroom-text-muted" strokeWidth={2} />
     <span className="text-[10px] font-mono font-bold text-success">+12.3%</span>
   </div>
-  <div className="text-[10px] text-chatroom-text-muted uppercase tracking-wider font-bold mb-0.5">
-    Throughput
-  </div>
+  <div className="text-[10px] text-chatroom-text-muted uppercase tracking-wider font-bold mb-0.5">Throughput</div>
   <div className="flex items-baseline gap-0.5">
     <span className="text-lg font-bold tracking-tight tabular-nums">12.4K</span>
     <span className="text-[10px] text-chatroom-text-muted font-bold">/s</span>

@@ -70,7 +70,7 @@ describe('EphemeralCleanupRecovery', () => {
         role="group"
       >
         <p
-          class="flex items-center gap-1.5 text-label font-bold uppercase tracking-wider text-chatroom-status-warning"
+          class="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-widest text-chatroom-status-warning"
         >
           <svg
             aria-hidden="true"
@@ -115,7 +115,7 @@ describe('EphemeralCleanupRecovery', () => {
                 Alpha copy
               </span>
               <span
-                class="shrink-0 text-label font-bold uppercase tracking-wider text-chatroom-text-muted"
+                class="shrink-0 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted"
               >
                 Archived
               </span>
@@ -190,7 +190,7 @@ describe('EphemeralCleanupRecovery', () => {
     {
       density: 'nested' as const,
       container: ['px-3', 'pb-2', 'pt-1.5'],
-      heading: 'text-label',
+      heading: 'text-[9px]',
       name: 'text-[11px]',
       reason: 'text-[10px]',
       button: 'h-6',
@@ -198,7 +198,7 @@ describe('EphemeralCleanupRecovery', () => {
     {
       density: 'panel' as const,
       container: ['px-4', 'pb-3', 'pt-2'],
-      heading: 'text-label',
+      heading: 'text-[10px]',
       name: 'text-[13px]',
       reason: 'text-[11px]',
       button: 'h-11',
@@ -206,7 +206,7 @@ describe('EphemeralCleanupRecovery', () => {
     {
       density: 'listing' as const,
       container: ['px-3', 'pb-2', 'pt-2'],
-      heading: 'text-label',
+      heading: 'text-[10px]',
       name: 'text-xs',
       reason: 'text-xs',
       button: 'min-h-11',

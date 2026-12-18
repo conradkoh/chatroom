@@ -38,11 +38,6 @@ import {
   FixedModalBody,
   FixedModalSidebar,
 } from '@/components/ui/fixed-modal';
-import { cn } from '@/lib/utils';
-import {
-  chatroomLabelClassName,
-  chatroomSectionHeaderClassName,
-} from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 // ─── Constants ──────────────────────────────────────────────────────────
 
@@ -84,22 +79,20 @@ const ScoringBadges = memo(function ScoringBadges({
   return (
     <div className="flex items-center gap-1">
       {priority !== undefined && (
-        <span
-          className={`px-1 py-0.5 ${chatroomLabelClassName} bg-chatroom-accent/15 text-chatroom-accent`}
-        >
+        <span className="px-1 py-0.5 text-label font-bold bg-chatroom-accent/15 text-chatroom-accent">
           P:{priority}
         </span>
       )}
       {complexity && (
         <span
-          className={`px-1 py-0.5 ${chatroomLabelClassName} ${getScoringBadge('complexity', complexity).classes}`}
+          className={`px-1 py-0.5 text-label font-bold ${getScoringBadge('complexity', complexity).classes}`}
         >
           {getScoringBadge('complexity', complexity).label}
         </span>
       )}
       {value && (
         <span
-          className={`px-1 py-0.5 ${chatroomLabelClassName} ${getScoringBadge('value', value).classes}`}
+          className={`px-1 py-0.5 text-label font-bold ${getScoringBadge('value', value).classes}`}
         >
           {getScoringBadge('value', value).label}
         </span>
@@ -290,7 +283,7 @@ const UndoBar = memo(function UndoBar({ entries, onUndo }: UndoBarProps) {
   return (
     <div className="border-t-2 border-chatroom-border-strong bg-chatroom-bg-tertiary flex-shrink-0">
       {/* Header */}
-      <div className={cn('px-3 py-1.5 text-chatroom-text-muted', chatroomSectionHeaderClassName)}>
+      <div className="px-3 py-1.5 text-[9px] font-bold uppercase tracking-widest text-chatroom-text-muted">
         Recently Dismissed ({entries.length})
       </div>
 
@@ -302,7 +295,7 @@ const UndoBar = memo(function UndoBar({ entries, onUndo }: UndoBarProps) {
         >
           {/* Action indicator */}
           <span
-            className={`flex-shrink-0 px-1 py-0.5 ${chatroomLabelClassName} ${
+            className={`flex-shrink-0 px-1 py-0.5 text-[7px] font-bold uppercase tracking-wide ${
               entry.action === 'completed'
                 ? 'bg-chatroom-status-success/15 text-chatroom-status-success'
                 : 'bg-chatroom-text-muted/15 text-chatroom-text-muted'
@@ -320,7 +313,7 @@ const UndoBar = memo(function UndoBar({ entries, onUndo }: UndoBarProps) {
           <button
             type="button"
             onClick={() => onUndo(entry)}
-            className={`flex-shrink-0 flex items-center gap-1 px-1.5 py-0.5 ${chatroomLabelClassName} text-chatroom-text-muted hover:text-chatroom-accent transition-colors`}
+            className="flex-shrink-0 flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted hover:text-chatroom-accent transition-colors"
           >
             <Undo2 size={10} />
             Undo

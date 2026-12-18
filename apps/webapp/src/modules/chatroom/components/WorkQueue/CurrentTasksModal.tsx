@@ -13,7 +13,6 @@ import {
   FixedModalContent,
   FixedModalHeader,
 } from '@/components/ui/fixed-modal';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 // Current Tasks Modal Component
 export interface CurrentTasksModalProps {
@@ -79,11 +78,13 @@ export function CurrentTasksModalItem({ task, onClick }: CurrentTasksModalItemPr
       <div className="flex-1 min-w-0">
         {/* Status Badge */}
         <div className="flex items-center gap-2 mb-1">
-          <span className={`px-1.5 py-0.5 ${chatroomLabelClassName} ${badge.classes}`}>
+          <span
+            className={`px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${badge.classes}`}
+          >
             {badge.label}
           </span>
           {task.assignedTo && (
-            <span className="text-[10px] text-chatroom-text-muted">→ {task.assignedTo}</span>
+            <span className="text-[9px] text-chatroom-text-muted">→ {task.assignedTo}</span>
           )}
         </div>
 

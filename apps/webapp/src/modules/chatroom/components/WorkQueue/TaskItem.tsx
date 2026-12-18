@@ -7,8 +7,6 @@ import { getStatusBadge } from './utils';
 import { WorkQueuePreviewText } from './WorkQueuePreviewText';
 import { MessageAttachmentChips } from '../../attachments';
 
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
-
 export interface TaskItemProps {
   task: Task;
   isProtected?: boolean;
@@ -48,11 +46,13 @@ export function TaskItem({ task, isProtected = false, onDelete, onClick }: TaskI
       <div className="flex-1 min-w-0">
         {/* Status Badge */}
         <div className="flex items-center gap-2 mb-1">
-          <span className={`px-1.5 py-0.5 ${chatroomLabelClassName} ${badge.classes}`}>
+          <span
+            className={`px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${badge.classes}`}
+          >
             {badge.label}
           </span>
           {task.assignedTo && (
-            <span className="text-[10px] text-chatroom-text-muted">→ {task.assignedTo}</span>
+            <span className="text-[9px] text-chatroom-text-muted">→ {task.assignedTo}</span>
           )}
         </div>
 
@@ -86,7 +86,7 @@ export function TaskItem({ task, isProtected = false, onDelete, onClick }: TaskI
             return (
               <div className="mt-2">
                 <span
-                  className="inline-flex items-center gap-1 text-[10px] text-chatroom-status-warning"
+                  className="inline-flex items-center gap-1 text-[9px] text-chatroom-status-warning"
                   title={failure.title}
                 >
                   <AlertCircle size={10} />

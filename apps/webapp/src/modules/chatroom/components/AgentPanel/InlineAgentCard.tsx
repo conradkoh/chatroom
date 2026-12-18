@@ -24,7 +24,6 @@ import {
 import { useChatroomWorkspaces } from '../../workspace/hooks/useChatroomWorkspaces';
 
 import { getDaemonStartCommand } from '@/lib/environment';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 // Re-export helpers that are still imported from this file elsewhere
 export { formatLastSeen } from './AgentStatusRow';
@@ -110,7 +109,7 @@ const AgentCardRestartSection = memo(function AgentCardRestartSection({
   return (
     <>
       <div className="mt-2 pt-2 border-t border-chatroom-border flex items-center gap-2">
-        <span className={`${chatroomLabelClassName} text-chatroom-text-muted flex-shrink-0`}>
+        <span className="text-[9px] font-bold uppercase tracking-widest text-chatroom-text-muted flex-shrink-0">
           Restarts
         </span>
         <span className="text-[10px] text-chatroom-text-secondary">
@@ -124,7 +123,7 @@ const AgentCardRestartSection = memo(function AgentCardRestartSection({
           <button
             type="button"
             onClick={onOpenStats}
-            className={`ml-auto ${chatroomLabelClassName} text-chatroom-accent hover:text-chatroom-text-primary transition-colors flex-shrink-0`}
+            className="ml-auto text-[9px] font-bold uppercase tracking-widest text-chatroom-accent hover:text-chatroom-text-primary transition-colors flex-shrink-0"
           >
             View Stats →
           </button>

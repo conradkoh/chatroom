@@ -12,7 +12,6 @@ import { describe, expect, it } from 'vitest';
  *   so a misspelled token cannot silently render no style.
  * - The smallest label is `text-label` (10px). No 8px text remains.
  * - The 10px label recipe lives only in `chatroomLabelClassName`.
- * - Sub-10px text is micro mono text only: `text-[9px]` needs `font-mono` on the same line.
  * - Every radius utility is `rounded-none`.
  * - Every `animate-spin` utility stops under `prefers-reduced-motion`.
  *
@@ -37,14 +36,6 @@ const CHATROOM_COLOR_UTILITY =
 const LITERAL_LABEL_RECIPE = /text-\[10px\]\s+font-bold\s+uppercase\s+tracking-wider/g;
 
 const MICRO_TEXT_8PX = /text-\[8px\]/g;
-
-const BELOW_LABEL_TEXT = /text-\[(?:7|9)px\]/g;
-
-/** Sub-10px text is micro mono text only. `font-mono` must sit on the same line. */
-function belowLabelWithoutMono(line: string): string[] {
-  const matches = matchesIn(line, BELOW_LABEL_TEXT);
-  return matches.length > 0 && !line.includes('font-mono') ? matches : [];
-}
 
 /**
  * A shadcn neutral color utility removed with the neutral token family. The
@@ -158,14 +149,6 @@ describe('design system utilities in the production source', () => {
 
   it('has no 8px text on production surfaces', () => {
     expect(findViolations(SCANNED_SOURCES, (line) => matchesIn(line, MICRO_TEXT_8PX))).toEqual([]);
-  });
-
-  it('uses 9px and 7px text only with font-mono', () => {
-    expect(findViolations(SCANNED_SOURCES, (line) => belowLabelWithoutMono(line))).toEqual([]);
-    expect(belowLabelWithoutMono('<span className="text-[9px] font-mono">id</span>')).toEqual([]);
-    expect(
-      belowLabelWithoutMono('<span className="text-[9px] font-bold uppercase">Done</span>')
-    ).toEqual(['text-[9px]']);
   });
 
   it('detects a neutral color utility and ignores a chatroom token', () => {

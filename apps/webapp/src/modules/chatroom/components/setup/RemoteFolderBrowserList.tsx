@@ -7,7 +7,6 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { emptyCopy, type EmptyCopy } from './remoteFolderBrowserCopy';
 
 import type { RemoteFolderBrowserState } from '@/hooks/useRemoteFolderBrowser';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 /** Body buttons (empty-state actions, error and session-end actions) share one style. */
 export const BODY_BUTTON_CLASS_NAME =
@@ -76,7 +75,7 @@ function FolderRow({
         <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{entry.name}</span>
         {entry.symlink && (
           <span
-            className={`shrink-0 border border-chatroom-border px-1 ${chatroomLabelClassName} text-chatroom-text-muted`}
+            className="shrink-0 border border-chatroom-border px-1 text-[9px] font-bold uppercase tracking-wider text-chatroom-text-muted"
             title="Symbolic link to a folder"
           >
             Link

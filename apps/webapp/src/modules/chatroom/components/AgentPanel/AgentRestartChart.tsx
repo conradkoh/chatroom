@@ -9,7 +9,6 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LabelList } 
 import { getHarnessModelKeyLabel } from '../../types/machine';
 
 import { DateInput } from '@/components/ui/date-picker';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 // ─── Color palette for model bars ───────────────────────────────────────────
 
@@ -305,7 +304,7 @@ export function AgentRestartChart({
       {/* Control row: presets + date inputs */}
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div className="flex items-center gap-1">
-          <span className={`${chatroomLabelClassName} text-chatroom-text-muted mr-1`}>
+          <span className="text-[9px] font-bold uppercase tracking-widest text-chatroom-text-muted mr-1">
             Restarts
           </span>
           {(['3d', '7d', '30d'] as const).map((preset) => (
@@ -331,7 +330,7 @@ export function AgentRestartChart({
             data-testid="restart-chart-start"
             inputClassName="bg-chatroom-bg-tertiary border-chatroom-border text-chatroom-text-primary"
           />
-          <span className="text-[10px] text-chatroom-text-muted">–</span>
+          <span className="text-[9px] text-chatroom-text-muted">–</span>
           <DateInput
             size="compact"
             value={dateRange.end}
@@ -419,7 +418,7 @@ export function AgentRestartChart({
           {modelKeys.length > 1 && (
             <button
               onClick={toggleAll}
-              className="text-[10px] font-medium text-chatroom-text-muted hover:text-chatroom-text-primary transition-colors mr-1"
+              className="text-[9px] font-medium text-chatroom-text-muted hover:text-chatroom-text-primary transition-colors mr-1"
             >
               {selectedModels.size === modelKeys.length ? 'Deselect all' : 'Select all'}
             </button>
@@ -439,7 +438,7 @@ export function AgentRestartChart({
                   className="w-2.5 h-2.5 flex-shrink-0"
                   style={{ backgroundColor: getModelColor(idx) }}
                 />
-                <span className="text-[10px] text-chatroom-text-muted truncate max-w-[160px]">
+                <span className="text-[9px] text-chatroom-text-muted truncate max-w-[160px]">
                   {getHarnessModelKeyLabel(model)}
                 </span>
               </button>

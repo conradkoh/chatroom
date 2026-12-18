@@ -180,7 +180,7 @@ describe('EphemeralChildRow', () => {
               Alpha copy
             </span>
             <span
-              class="flex-shrink-0 text-label font-bold uppercase tracking-wider text-chatroom-text-muted"
+              class="flex-shrink-0 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted"
               data-testid="ephemeral-child-state"
             >
               Archived
@@ -191,7 +191,7 @@ describe('EphemeralChildRow', () => {
           />
         </div>
         <p
-          class="pl-3 pr-3 pb-1.5 text-[10px] uppercase tracking-wide text-chatroom-text-muted truncate"
+          class="pl-3 pr-3 pb-1.5 text-[9px] uppercase tracking-wide text-chatroom-text-muted truncate"
           data-cleanup-state="pending"
           data-testid="ephemeral-child-cleanup"
         >
@@ -933,7 +933,7 @@ describe('EphemeralChildRow', () => {
       'pl-3',
       'pr-3',
       'pb-1.5',
-      'text-[10px]',
+      'text-[9px]',
       'truncate'
     );
 

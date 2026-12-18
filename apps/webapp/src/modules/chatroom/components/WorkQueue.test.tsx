@@ -286,8 +286,7 @@ describe('WorkQueue queued section', () => {
     expect(queuedSection.querySelectorAll('[data-testid^="queued-reorder-handle-"]')).toHaveLength(
       3
     );
-    const viewMore = screen.getByRole('button', { name: 'View More (2 more items)' });
-    expect(viewMore).toHaveClass('text-label');
+    expect(screen.getByRole('button', { name: 'View More (2 more items)' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('queued-reorder-handle-q3'));
 

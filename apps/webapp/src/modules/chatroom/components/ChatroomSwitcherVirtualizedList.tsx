@@ -14,7 +14,6 @@ import { VirtualizedScrollList } from './virtual-list';
 
 import { CommandItem } from '@/components/ui/command';
 import { getEphemeralChildRowModel } from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 import type { ChatroomWithStatus } from '@/modules/chatroom/context/ChatroomListingContext';
 import { useChatroomStatus } from '@/modules/chatroom/hooks/useChatroomStatus';
 import {
@@ -146,7 +145,9 @@ function ChatroomSwitcherChildItem({
         {name}
       </span>
       {model.word && (
-        <span className={`flex-shrink-0 ${chatroomLabelClassName} ${model.wordClassName}`}>
+        <span
+          className={`flex-shrink-0 text-[9px] font-bold uppercase tracking-wide ${model.wordClassName}`}
+        >
           {model.word}
         </span>
       )}

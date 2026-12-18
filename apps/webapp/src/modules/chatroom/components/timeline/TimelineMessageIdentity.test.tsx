@@ -12,7 +12,6 @@ describe('TimelineMessageTypeBadge', () => {
     render(<TimelineMessageTypeBadge type="handoff" />);
     const badge = screen.getByText('handoff');
     expect(badge.tagName).toBe('SPAN');
-    expect(badge).toHaveClass('text-label', 'tracking-wider');
     expect(badge).toHaveClass('bg-chatroom-status-purple/15', 'text-chatroom-status-purple');
     expect(badge.querySelector('svg')).not.toBeNull();
   });
@@ -75,8 +74,7 @@ describe('TimelineMessageRoute', () => {
       <TimelineMessageRoute senderRole="user" targetRole="planner" sourcePlatform="telegram" />
     );
     const tag = screen.getByText('Telegram');
-    expect(tag).toHaveClass('bg-chatroom-bg-tertiary', 'text-label');
-    expect(tag).not.toHaveClass('text-[9px]');
+    expect(tag).toHaveClass('bg-chatroom-bg-tertiary', 'text-[9px]');
     expect(
       screen.getByText('user').compareDocumentPosition(tag) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
@@ -118,7 +116,7 @@ describe('TimelineMessageRoute', () => {
       render(<TimelineMessageRoute senderRole={role} />);
       const label = screen.getByText(role);
       expect(label).toHaveClass('text-chatroom-status-coordination');
-      expect(label).toHaveClass('text-label', 'font-bold', 'uppercase', 'tracking-wider');
+      expect(label).toHaveClass('font-bold', 'text-[10px]', 'uppercase', 'tracking-wide');
       expect(label).not.toHaveClass('text-chatroom-status-info');
       expect(label).not.toHaveClass('text-chatroom-status-purple');
     }

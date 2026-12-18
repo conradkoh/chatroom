@@ -12,7 +12,6 @@ import {
   FixedModalHeader,
   FixedModalTitle,
 } from '@/components/ui/fixed-modal';
-import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface AgentConfigModalProps {
   isOpen: boolean;
@@ -50,7 +49,7 @@ export const AgentConfigModal = memo(function AgentConfigModal({
             </FixedModalTitle>
             <span
               data-testid="agent-config-modal-lifecycle"
-              className={`flex-shrink-0 px-1.5 py-0.5 ${chatroomLabelClassName} border border-chatroom-border text-chatroom-text-muted bg-chatroom-bg-tertiary`}
+              className="flex-shrink-0 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-widest border border-chatroom-border text-chatroom-text-muted bg-chatroom-bg-tertiary"
             >
               {ephemeral ? 'Ephemeral' : 'Permanent'}
             </span>
