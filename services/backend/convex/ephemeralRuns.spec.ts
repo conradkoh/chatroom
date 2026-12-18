@@ -933,6 +933,65 @@ describe('ephemeral first message dispatch', () => {
     });
   });
 
+  test('a dispatch on a preparing child keeps the pending first message', async () => {
+    const session = await owner('first-message-prepare-dispatch');
+    const parent = await seedEligibleParent(session, 'first-message-prepare-dispatch');
+    const child = await firstMessageChild(
+      session,
+      parent.parentId,
+      'first-message-prepare-dispatch'
+    );
+    // A claimed host that has not reported the copy leaves the child preparing.
+    await claim(session, parent.hostId);
+
+    const result = await t.mutation(internal.ephemeralRuns.dispatch, {
+      chatroomId: child.chatroomId,
+    });
+    await finishScheduled();
+
+    expect(result.firstMessage).toEqual({ status: 'not-ready', phase: 'preparing' });
+    expect(await messagesFor(child.chatroomId)).toHaveLength(0);
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      firstMessageRequestedAt: T0,
+      firstMessageContent: FIRST_MESSAGE,
+    });
+  });
+
+  test('an archived child settles a pending first message and a pending run together', async () => {
+    const session = await owner('first-message-archived-both');
+    const parent = await seedEligibleParent(session, 'first-message-archived-both');
+    const itemId = await seedItem(session, parent.parentId);
+    const child = await createChild(
+      session,
+      parent.parentId,
+      'first-message-archived-both',
+      itemId,
+      FIRST_MESSAGE
+    );
+    await copyChildWorkspace(session, child.chatroomId);
+    await claim(session, parent.hostId);
+    await completeReady(session, child.startRequestId);
+    await t.run((ctx) => ctx.db.patch('chatroom_rooms', child.chatroomId, { status: 'completed' }));
+
+    const result = await t.mutation(internal.ephemeralRuns.dispatch, {
+      chatroomId: child.chatroomId,
+    });
+    await finishScheduled();
+
+    expect(result).toEqual({
+      firstMessage: { status: 'skipped', reason: 'chatroom-not-active' },
+      run: { status: 'skipped', reason: 'chatroom-not-active' },
+    });
+    expect(await messagesFor(child.chatroomId)).toHaveLength(0);
+    expect(await queuedMessagesFor(child.chatroomId)).toHaveLength(0);
+    const setup = await setupFor(child.chatroomId);
+    expect(setup.firstMessageRequestedAt).toBeUndefined();
+    expect(setup.firstMessageContent).toBeUndefined();
+    expect(setup.firstMessageSkipReason).toBe('chatroom-not-active');
+    expect(setup.runRequestedAt).toBeUndefined();
+    expect(setup.runSkipReason).toBe('chatroom-not-active');
+  });
+
   test('a parent with no saved configuration writes the message and starts no agent', async () => {
     const session = await owner('first-message-no-snapshot');
     const parent = await seedEligibleParent(session, 'first-message-no-snapshot');
