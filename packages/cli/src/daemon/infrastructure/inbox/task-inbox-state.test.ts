@@ -104,10 +104,7 @@ describe('TaskInboxState', () => {
 
     it('ignores rows for another chatroom and replaces only the requested role', () => {
       const state = new TaskInboxState();
-      state.replace([
-        row('builder-task'),
-        { ...row('other-chatroom'), chatroomId: 'room-2' as never },
-      ]);
+      state.replace([row('builder-task'), { ...row('other-chatroom'), chatroomId: 'room-2' }]);
 
       state.replaceRole('room-1', 'builder', []);
 

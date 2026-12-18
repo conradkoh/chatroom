@@ -188,6 +188,7 @@ describe('agent start rehydrates the role before reconciling', () => {
     const harness = createHarness();
     try {
       const taskService = harness.taskService;
+      // Provider failures past the warning threshold record the retry warning.
       for (let attempt = 0; attempt < 4; attempt += 1) {
         await taskService.recordTurnFailure({
           chatroomId: CHATROOM,
@@ -195,6 +196,8 @@ describe('agent start rehydrates the role before reconciling', () => {
           taskId: WARN_TASK_ID,
         });
       }
+      // Walk the uncovered-turn ladder: nudge in session 1:a, restart-session,
+      // nudge in session 2:b, then park.
       await taskService.decideUncoveredTurnEnd({
         chatroomId: CHATROOM,
         role: ROLE,
