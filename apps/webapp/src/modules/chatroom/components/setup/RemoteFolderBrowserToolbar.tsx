@@ -35,11 +35,6 @@ function HiddenToggle({
 }
 
 /**
- * Filter input, hidden toggle and counts. The filter is never a form field that submits: Enter
- * is prevented, so a host `<form>` cannot be submitted from here.
- */
-// fallow-ignore-next-line complexity
-/**
  * Filter input, hidden toggle and counts, then the search row in the same bordered block. The
  * filter is never a form field that submits: Enter is prevented, so a host `<form>` cannot be
  * submitted from here.

@@ -75,15 +75,11 @@ export interface RemoteFolderBrowserError {
 
 export type RemoteFolderSearchPhase = 'idle' | 'searching' | 'ready' | 'error' | 'no-response';
 
-/** One match as the picker renders it. The picker shows folders only. */
-export interface RemoteFolderSearchResult {
-  name: string;
-  path: string;
-  parentPath: string | null;
-  kind: 'folder';
-  createdAt: number | null;
-  modifiedAt: number;
-}
+/**
+ * One match as the picker renders it. The shared search entry is the one source of the fields, so
+ * a change there reaches the picker; `kind` narrows to the only kind the picker renders.
+ */
+export type RemoteFolderSearchResult = Omit<FolderBrowseSearchEntry, 'kind'> & { kind: 'folder' };
 
 export interface RemoteFolderSearchState {
   /** Text typed in the search field. Never sent before submit. */
@@ -233,14 +229,7 @@ function toSearchResults(results: readonly FolderBrowseSearchEntry[]): RemoteFol
   const folders: RemoteFolderSearchResult[] = [];
   for (const entry of results) {
     if (entry.kind !== 'folder') continue;
-    folders.push({
-      name: entry.name,
-      path: entry.path,
-      parentPath: entry.parentPath,
-      kind: 'folder',
-      createdAt: entry.createdAt,
-      modifiedAt: entry.modifiedAt,
-    });
+    folders.push({ ...entry, kind: 'folder' });
   }
   return folders;
 }
