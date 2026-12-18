@@ -40,7 +40,13 @@ vi.mock('convex-helpers/react/sessions', () => ({
       return mocks.capabilities?.[(args as { machineId?: string })?.machineId ?? ''];
     }
     if (name === 'machineProjectRoots:list') return { roots: mocks.roots };
-    if (name === 'folderBrowse:get' || name === 'folderBrowse:getListing') return undefined;
+    if (
+      name === 'folderBrowse:get' ||
+      name === 'folderBrowse:getListing' ||
+      name === 'folderBrowse:getSearchResult'
+    ) {
+      return undefined;
+    }
     if (name === 'repositoryLedger:get' || name === 'repositoryLedger:listEntries') {
       return undefined;
     }
@@ -57,6 +63,7 @@ vi.mock('convex-helpers/react/sessions', () => ({
     if (name === 'folderBrowse:open') return vi.fn();
     if (name === 'folderBrowse:navigate') return vi.fn();
     if (name === 'folderBrowse:close') return vi.fn();
+    if (name === 'folderBrowse:search') return vi.fn();
     if (name === 'repositoryLedger:request') return mocks.ledgerRequest;
     if (name === 'repositoryLedger:discard') return mocks.ledgerDiscard;
     if (name.startsWith('machineBackups:')) {

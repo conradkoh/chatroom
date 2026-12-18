@@ -15,12 +15,14 @@ import { resetOverlayDismissStackForTests } from '../shared/overlayDismissStack'
 const queryState = vi.hoisted(() => ({
   header: undefined as unknown,
   listing: undefined as unknown,
+  search: undefined as unknown,
 }));
 
 const mutations = vi.hoisted(() => ({
   open: vi.fn(),
   navigate: vi.fn(),
   close: vi.fn(),
+  search: vi.fn(),
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
@@ -28,11 +30,13 @@ vi.mock('convex-helpers/react/sessions', () => ({
     if (args === 'skip') return undefined;
     if (fn === 'folderBrowse:get') return queryState.header;
     if (fn === 'folderBrowse:getListing') return queryState.listing;
+    if (fn === 'folderBrowse:getSearchResult') return queryState.search;
     return undefined;
   },
   useSessionMutation: (fn: string) => {
     if (fn === 'folderBrowse:open') return mutations.open;
     if (fn === 'folderBrowse:navigate') return mutations.navigate;
+    if (fn === 'folderBrowse:search') return mutations.search;
     return mutations.close;
   },
 }));
@@ -43,8 +47,10 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       open: 'folderBrowse:open',
       navigate: 'folderBrowse:navigate',
       close: 'folderBrowse:close',
+      search: 'folderBrowse:search',
       get: 'folderBrowse:get',
       getListing: 'folderBrowse:getListing',
+      getSearchResult: 'folderBrowse:getSearchResult',
     },
   },
 }));
@@ -59,6 +65,7 @@ function readyHeader(overrides: Record<string, unknown> = {}) {
     machineId: 'machine-1',
     state: 'ready',
     navSeq: 1,
+    request: 'listing',
     requestedPath: '/srv/app',
     showHidden: false,
     filter: null,
@@ -140,9 +147,11 @@ describe('SetupFolderPickerField with useSetupWorkspaceFolderPicker', () => {
     resetOverlayDismissStackForTests();
     queryState.header = undefined;
     queryState.listing = undefined;
+    queryState.search = undefined;
     mutations.open.mockReset().mockResolvedValue({ browseId: BROWSE_ID });
     mutations.navigate.mockReset().mockResolvedValue(null);
     mutations.close.mockReset().mockResolvedValue(null);
+    mutations.search.mockReset().mockResolvedValue({ navSeq: 2 });
   });
 
   it('Browse with an empty value opens the machine home, and the panel mounts under the input', async () => {

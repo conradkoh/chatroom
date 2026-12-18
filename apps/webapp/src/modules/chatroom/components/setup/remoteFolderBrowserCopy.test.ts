@@ -9,15 +9,37 @@ import {
   hiddenToggleLabel,
   liveRegionText,
   noticeCopy,
+  resultCreatedLabel,
+  resultModifiedLabel,
+  resultTimeLabel,
+  searchCountLabel,
+  searchEmptyCopy,
+  searchErrorCopy,
+  searchNoResponseCopy,
+  searchPlaceholder,
+  searchScopeLabel,
   selectDisabledReason,
 } from './remoteFolderBrowserCopy';
 
 import type {
   RemoteFolderBrowserListing,
   RemoteFolderBrowserState,
+  RemoteFolderSearchResult,
+  RemoteFolderSearchState,
 } from '@/hooks/useRemoteFolderBrowser';
 
 const noop = () => undefined;
+
+const IDLE_SEARCH: RemoteFolderSearchState = {
+  draft: '',
+  query: '',
+  phase: 'idle',
+  rootPath: null,
+  results: [],
+  complete: true,
+  truncated: false,
+  error: null,
+};
 
 const LISTING: RemoteFolderBrowserListing = {
   path: '/srv/app',
@@ -42,6 +64,7 @@ function makeBrowser(overrides: Partial<RemoteFolderBrowserState> = {}): RemoteF
     showHidden: false,
     filter: '',
     error: null,
+    search: IDLE_SEARCH,
     navigate: noop,
     goUp: noop,
     goHome: noop,
@@ -50,6 +73,31 @@ function makeBrowser(overrides: Partial<RemoteFolderBrowserState> = {}): RemoteF
     retry: noop,
     select: noop,
     cancel: noop,
+    setSearchDraft: noop,
+    submitSearch: noop,
+    clearSearch: noop,
+    retrySearch: noop,
+    activateResult: noop,
+    ...overrides,
+  };
+}
+
+const NOV_3_2026 = new Date(2026, 10, 3, 12, 0, 0).getTime();
+const DEC_18_2026 = new Date(2026, 11, 18, 12, 0, 0).getTime();
+const JAN_2_2027 = new Date(2027, 0, 2, 12, 0, 0).getTime();
+
+function makeSearch(overrides: Partial<RemoteFolderSearchState> = {}): RemoteFolderSearchState {
+  return { ...IDLE_SEARCH, ...overrides };
+}
+
+function makeResult(overrides: Partial<RemoteFolderSearchResult> = {}): RemoteFolderSearchResult {
+  return {
+    name: 'alpha',
+    path: '/srv/app/alpha',
+    parentPath: '/srv/projects',
+    kind: 'folder',
+    createdAt: NOV_3_2026,
+    modifiedAt: DEC_18_2026,
     ...overrides,
   };
 }
@@ -102,6 +150,74 @@ describe('bodyKindOf', () => {
   it('treats ready without a listing as loading, and ready with a listing as the list', () => {
     expect(bodyKindOf(makeBrowser({ phase: 'ready', listing: null }))).toBe('loading');
     expect(bodyKindOf(makeBrowser({ phase: 'ready' }))).toBe('list');
+  });
+
+  it('renders ended before search mode', () => {
+    expect(
+      bodyKindOf(
+        makeBrowser({
+          phase: 'ended',
+          search: makeSearch({ query: 'alpha', phase: 'ready', results: [makeResult()] }),
+        })
+      )
+    ).toBe('ended');
+  });
+
+  it('renders search results while searching only when rows exist, else the kept listing', () => {
+    expect(
+      bodyKindOf(makeBrowser({ search: makeSearch({ query: 'alpha', phase: 'searching' }) }))
+    ).toBe('list');
+    expect(
+      bodyKindOf(
+        makeBrowser({ listing: null, search: makeSearch({ query: 'alpha', phase: 'searching' }) })
+      )
+    ).toBe('loading');
+    expect(
+      bodyKindOf(
+        makeBrowser({
+          search: makeSearch({ query: 'alpha', phase: 'searching', results: [makeResult()] }),
+        })
+      )
+    ).toBe('search-results');
+  });
+
+  it('renders ready results or the no-matches body', () => {
+    expect(
+      bodyKindOf(
+        makeBrowser({
+          search: makeSearch({ query: 'alpha', phase: 'ready', results: [makeResult()] }),
+        })
+      )
+    ).toBe('search-results');
+    expect(
+      bodyKindOf(makeBrowser({ search: makeSearch({ query: 'alpha', phase: 'ready' }) }))
+    ).toBe('search-empty');
+  });
+
+  it('renders an error with results as results, else as the search error body', () => {
+    expect(
+      bodyKindOf(
+        makeBrowser({
+          search: makeSearch({ query: 'alpha', phase: 'error', results: [makeResult()] }),
+        })
+      )
+    ).toBe('search-results');
+    expect(
+      bodyKindOf(makeBrowser({ search: makeSearch({ query: 'alpha', phase: 'error' }) }))
+    ).toBe('search-error');
+  });
+
+  it('renders a no-response with results as results, else as the search no-response body', () => {
+    expect(
+      bodyKindOf(
+        makeBrowser({
+          search: makeSearch({ query: 'alpha', phase: 'no-response', results: [makeResult()] }),
+        })
+      )
+    ).toBe('search-results');
+    expect(
+      bodyKindOf(makeBrowser({ search: makeSearch({ query: 'alpha', phase: 'no-response' }) }))
+    ).toBe('search-no-response');
   });
 });
 
@@ -158,6 +274,17 @@ describe('selectDisabledReason', () => {
 
   it('is null when the listing is selectable and idle', () => {
     expect(selectDisabledReason(makeBrowser(), 'laptop-m2')).toBeNull();
+  });
+
+  it('stays null while a search is active with a ready listing', () => {
+    expect(
+      selectDisabledReason(
+        makeBrowser({
+          search: makeSearch({ query: 'alpha', phase: 'searching' }),
+        }),
+        'laptop-m2'
+      )
+    ).toBeNull();
   });
 });
 
@@ -320,5 +447,239 @@ describe('liveRegionText', () => {
 
   it('is empty when the session ended', () => {
     expect(liveRegionText(makeBrowser({ phase: 'ended' }))).toBe('');
+  });
+
+  it('announces each search phase', () => {
+    expect(
+      liveRegionText(
+        makeBrowser({
+          search: makeSearch({ query: 'alpha', phase: 'searching', rootPath: '/srv/app' }),
+        })
+      )
+    ).toBe('Searching /srv/app for alpha');
+    expect(
+      liveRegionText(
+        makeBrowser({
+          search: makeSearch({
+            query: 'alpha',
+            phase: 'ready',
+            rootPath: '/srv/app',
+            results: [makeResult()],
+          }),
+        })
+      )
+    ).toBe('1 match for alpha in /srv/app');
+    expect(
+      liveRegionText(
+        makeBrowser({
+          search: makeSearch({
+            query: 'alpha',
+            phase: 'ready',
+            rootPath: '/srv/app',
+            results: [makeResult(), makeResult({ path: '/srv/app/beta' })],
+          }),
+        })
+      )
+    ).toBe('2 matches for alpha in /srv/app');
+    expect(
+      liveRegionText(
+        makeBrowser({
+          search: makeSearch({ query: 'alpha', phase: 'ready', rootPath: '/srv/app' }),
+        })
+      )
+    ).toBe('No matches for alpha in /srv/app');
+    expect(
+      liveRegionText(
+        makeBrowser({
+          search: makeSearch({ query: 'alpha', phase: 'error', rootPath: '/srv/app' }),
+        })
+      )
+    ).toBe('Search failed for alpha in /srv/app');
+    expect(
+      liveRegionText(
+        makeBrowser({
+          search: makeSearch({ query: 'alpha', phase: 'no-response', rootPath: '/srv/app' }),
+        })
+      )
+    ).toBe('No response for alpha in /srv/app');
+  });
+});
+
+describe('search copy', () => {
+  it('names the root in the placeholder', () => {
+    expect(searchPlaceholder('/srv/app')).toBe('Search in /srv/app');
+    expect(searchPlaceholder(null)).toBe('Search in /');
+  });
+
+  it('labels the scope bar per phase and returns empty when idle', () => {
+    expect(searchScopeLabel(makeSearch())).toBe('');
+    expect(
+      searchScopeLabel(makeSearch({ query: 'alpha', phase: 'searching', rootPath: '/srv/app' }))
+    ).toBe('Searching /srv/app for “alpha”…');
+    expect(
+      searchScopeLabel(makeSearch({ query: 'alpha', phase: 'ready', rootPath: '/srv/app' }))
+    ).toBe('“alpha” in /srv/app');
+    expect(searchScopeLabel(makeSearch({ query: 'alpha', phase: 'error', rootPath: null }))).toBe(
+      '“alpha” in /'
+    );
+  });
+
+  it('builds the no-matches copy naming the query and the root', () => {
+    expect(searchEmptyCopy(makeSearch({ query: 'zeta', rootPath: '/srv/app' }))).toEqual({
+      title: 'No folders match “zeta”.',
+      body: 'Searched /srv/app and its subfolders.',
+    });
+    expect(searchEmptyCopy(makeSearch({ query: 'zeta', rootPath: null }))).toEqual({
+      title: 'No folders match “zeta”.',
+      body: 'Searched / and its subfolders.',
+    });
+  });
+
+  it('has exact search error copy for each code', () => {
+    expect(
+      searchErrorCopy({ code: 'PERMISSION_DENIED', path: '/srv/app' }, 'laptop-m2', '/srv/app')
+    ).toBe('Permission denied for /srv/app. Clear search and open a folder you can read.');
+    expect(searchErrorCopy({ code: 'TIMEOUT', path: '/srv/app' }, 'laptop-m2', '/srv/app')).toBe(
+      'Searching /srv/app took too long. Try again or search a smaller folder.'
+    );
+    expect(
+      searchErrorCopy({ code: 'UNSUPPORTED_PLATFORM', path: '/srv/app' }, 'laptop-m2', '/srv/app')
+    ).toBe('Folder search is not available on laptop-m2. Type the folder path instead.');
+    expect(
+      searchErrorCopy({ code: 'READ_FAILED', path: '/srv/app' }, 'laptop-m2', '/srv/app')
+    ).toBe('The search in /srv/app failed. Try again or clear search.');
+    expect(searchErrorCopy(null, 'laptop-m2', null)).toBe(
+      'The search in / failed. Try again or clear search.'
+    );
+  });
+
+  it('builds the search no-response copy', () => {
+    expect(searchNoResponseCopy('laptop-m2')).toBe(
+      'laptop-m2 did not answer within 15 seconds. Its daemon may be offline, or its CLI may be too old to search folders.'
+    );
+  });
+
+  it('formats times and the Created unavailable placeholder', () => {
+    expect(resultTimeLabel(NOV_3_2026)).toBe('Nov 3, 2026');
+    expect(resultCreatedLabel(NOV_3_2026)).toBe('Created Nov 3, 2026');
+    expect(resultCreatedLabel(null)).toBe('Created unavailable');
+    expect(resultModifiedLabel(DEC_18_2026)).toBe('Modified Dec 18, 2026');
+    expect(resultModifiedLabel(JAN_2_2027)).toBe('Modified Jan 2, 2027');
+  });
+
+  it('labels one match and several matches', () => {
+    expect(searchCountLabel(0)).toBe('0 matches');
+    expect(searchCountLabel(1)).toBe('1 match');
+    expect(searchCountLabel(3)).toBe('3 matches');
+  });
+});
+
+describe('search notices', () => {
+  it('shows an error notice with Retry when results stay on screen', () => {
+    expect(
+      noticeCopy(
+        makeBrowser({
+          search: makeSearch({
+            query: 'alpha',
+            phase: 'error',
+            rootPath: '/srv/app',
+            results: [makeResult()],
+            error: { code: 'TIMEOUT', message: 'slow', path: '/srv/app' },
+          }),
+        })
+      )
+    ).toEqual([
+      {
+        tone: 'error',
+        message: 'Searching /srv/app took too long. Try again or search a smaller folder.',
+        action: 'retry-search',
+        actionLabel: 'Retry',
+      },
+    ]);
+  });
+
+  it('shows no search error notice when the error body replaces the results', () => {
+    expect(
+      noticeCopy(
+        makeBrowser({
+          search: makeSearch({
+            query: 'alpha',
+            phase: 'error',
+            rootPath: '/srv/app',
+            error: { code: 'READ_FAILED', message: 'x', path: '/srv/app' },
+          }),
+        })
+      )
+    ).toEqual([]);
+  });
+
+  it('shows the out-of-date notice when a no-response keeps results', () => {
+    expect(
+      noticeCopy(
+        makeBrowser({
+          search: makeSearch({
+            query: 'alpha',
+            phase: 'no-response',
+            rootPath: '/srv/app',
+            results: [makeResult()],
+          }),
+        })
+      )
+    ).toEqual([
+      {
+        tone: 'error',
+        message: 'laptop-m2 did not answer within 15 seconds. These results may be out of date.',
+        action: 'retry-search',
+        actionLabel: 'Try again',
+      },
+    ]);
+  });
+
+  it('shows the incomplete and truncated warnings for a ready search', () => {
+    expect(
+      noticeCopy(
+        makeBrowser({
+          search: makeSearch({
+            query: 'alpha',
+            phase: 'ready',
+            rootPath: '/srv/app',
+            results: [makeResult()],
+            complete: false,
+            truncated: true,
+          }),
+        })
+      )
+    ).toEqual([
+      {
+        tone: 'warning',
+        message:
+          'The search stopped at its limit, so some folders may be missing. Clear search and open a subfolder to search a smaller area.',
+        action: null,
+        actionLabel: null,
+      },
+      {
+        tone: 'warning',
+        message: 'Showing the top 10 matches. Type a more specific name to see other folders.',
+        action: null,
+        actionLabel: null,
+      },
+    ]);
+  });
+
+  it('shows no search warnings while a search is still running', () => {
+    expect(
+      noticeCopy(
+        makeBrowser({
+          search: makeSearch({
+            query: 'alpha',
+            phase: 'searching',
+            rootPath: '/srv/app',
+            results: [makeResult()],
+            complete: false,
+            truncated: true,
+          }),
+        })
+      )
+    ).toEqual([]);
   });
 });

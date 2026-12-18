@@ -23,12 +23,14 @@ const mocks = vi.hoisted(() => ({
   roots: undefined as RootRow[] | undefined,
   browseHeader: undefined as unknown,
   browseListing: undefined as unknown,
+  browseSearch: undefined as unknown,
   listMachineIds: [] as string[],
   add: vi.fn(),
   remove: vi.fn(),
   openBrowse: vi.fn(),
   navigateBrowse: vi.fn(),
   closeBrowse: vi.fn(),
+  searchBrowse: vi.fn(),
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
@@ -45,6 +47,9 @@ vi.mock('convex-helpers/react/sessions', () => ({
     if (name === 'folderBrowse:getListing') {
       return args === 'skip' ? undefined : mocks.browseListing;
     }
+    if (name === 'folderBrowse:getSearchResult') {
+      return args === 'skip' ? undefined : mocks.browseSearch;
+    }
     throw new Error(`Unexpected query: ${name}`);
   },
   useSessionMutation: (mutation: unknown) => {
@@ -54,6 +59,7 @@ vi.mock('convex-helpers/react/sessions', () => ({
     if (name === 'folderBrowse:open') return mocks.openBrowse;
     if (name === 'folderBrowse:navigate') return mocks.navigateBrowse;
     if (name === 'folderBrowse:close') return mocks.closeBrowse;
+    if (name === 'folderBrowse:search') return mocks.searchBrowse;
     throw new Error(`Unexpected mutation: ${name}`);
   },
 }));
@@ -64,6 +70,7 @@ function readyHeader() {
     machineId: 'm-1',
     state: 'ready',
     navSeq: 1,
+    request: 'listing',
     requestedPath: '/Users/me/picked',
     showHidden: false,
     filter: null,
@@ -120,12 +127,14 @@ describe('MachineProjectRoots', () => {
     mocks.roots = undefined;
     mocks.browseHeader = undefined;
     mocks.browseListing = undefined;
+    mocks.browseSearch = undefined;
     mocks.listMachineIds = [];
     mocks.add.mockReset();
     mocks.remove.mockReset();
     mocks.openBrowse.mockReset().mockResolvedValue({ browseId: BROWSE_ID });
     mocks.navigateBrowse.mockReset().mockResolvedValue(null);
     mocks.closeBrowse.mockReset().mockResolvedValue(null);
+    mocks.searchBrowse.mockReset().mockResolvedValue({ navSeq: 2 });
     Element.prototype.scrollIntoView = vi.fn();
     resetOverlayDismissStackForTests();
   });

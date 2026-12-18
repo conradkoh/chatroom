@@ -64,6 +64,7 @@ vi.mock('convex-helpers/react/sessions', () => ({
       }
       case 'folderBrowse:get':
       case 'folderBrowse:getListing':
+      case 'folderBrowse:getSearchResult':
         return undefined;
       case 'repositoryLedger:get':
         return undefined;
