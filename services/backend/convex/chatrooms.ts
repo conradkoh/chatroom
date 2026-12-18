@@ -411,6 +411,8 @@ export const createEphemeralChatroom = mutation({
     parentChatroomId: v.id('chatroom_rooms'),
     idempotencyKey: v.string(),
     runBacklogItemId: v.optional(v.id('chatroom_backlog')),
+    /** The child's first user message, delivered once when setup becomes ready. */
+    firstMessage: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const auth = await requireSession(ctx, args.sessionId);
@@ -419,6 +421,7 @@ export const createEphemeralChatroom = mutation({
       parentChatroomId: args.parentChatroomId,
       idempotencyKey: args.idempotencyKey,
       ...(args.runBacklogItemId === undefined ? {} : { runBacklogItemId: args.runBacklogItemId }),
+      ...(args.firstMessage === undefined ? {} : { firstMessage: args.firstMessage }),
       now: Date.now(),
     });
   },

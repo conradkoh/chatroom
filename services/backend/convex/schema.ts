@@ -12,6 +12,7 @@ import {
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
 import { workspaceTaskInboxEventValidator } from '../src/domain/entities/chatroom-workspace-task-inbox';
 import { documentKindValidator } from '../src/domain/entities/document';
+import { ephemeralFirstMessageSkipReasonValidator } from '../src/domain/entities/ephemeral-first-message';
 import { ephemeralRunSkipReasonValidator } from '../src/domain/entities/ephemeral-run';
 import {
   ephemeralCredentialWarningValidator,
@@ -490,6 +491,20 @@ export default defineSchema({
     runMessageId: v.optional(v.union(v.id('chatroom_messages'), v.id('chatroom_messageQueue'))),
     runSkippedAt: v.optional(v.number()),
     runSkipReason: v.optional(ephemeralRunSkipReasonValidator),
+    /** The user-authored first message stored with the create call. Cleared on settle. */
+    firstMessageContent: v.optional(v.string()),
+    /**
+     * Pending first-message marker. Set with the content on create. Cleared by
+     * the one dispatch or the one skip. Independent of `runRequestedAt`.
+     */
+    firstMessageRequestedAt: v.optional(v.number()),
+    /** Set by the one dispatch. */
+    firstMessageDispatchedAt: v.optional(v.number()),
+    firstMessageMessageId: v.optional(
+      v.union(v.id('chatroom_messages'), v.id('chatroom_messageQueue'))
+    ),
+    firstMessageSkippedAt: v.optional(v.number()),
+    firstMessageSkipReason: v.optional(ephemeralFirstMessageSkipReasonValidator),
     /**
      * The one non-blocking host warning about a credential prerequisite for
      * this setup. An absent value means the host reported no warning.
@@ -524,6 +539,8 @@ export default defineSchema({
     .index('by_machineId', ['machineId'])
     // Sparse: every settled run clears the marker, so only pending rows are indexed.
     .index('by_runRequestedAt', ['runRequestedAt'])
+    // Sparse: every settled first message clears the marker, so only pending rows are indexed.
+    .index('by_firstMessageRequestedAt', ['firstMessageRequestedAt'])
     .index('by_userId_deleteState_deleteRequestedAt', [
       'userId',
       'deleteState',
