@@ -6,7 +6,7 @@ export const FOLDER_BROWSE_MAX_NAME_LENGTH = 255;
 export const FOLDER_BROWSE_MAX_NAME_BYTES = 64 * 1024;
 /** Cap on a browse path, in characters after trim. */
 export const FOLDER_BROWSE_MAX_PATH_LENGTH = 1024;
-/** Cap on the daemon-side directory-name filter. */
+/** Cap on the daemon-side directory-name filter and the search query. */
 export const FOLDER_BROWSE_MAX_FILTER_LENGTH = 128;
 /** Cap on a daemon error message stored on the session. */
 export const FOLDER_BROWSE_MAX_ERROR_MESSAGE_LENGTH = 500;
@@ -29,6 +29,27 @@ export type FolderBrowseErrorCode = (typeof FOLDER_BROWSE_ERROR_CODES)[number];
 export interface FolderBrowseEntry {
   name: string;
   symlink?: true;
+}
+
+/** The two kinds of request one browse session serves. `get` and `daemonPending` report it. */
+export const FOLDER_BROWSE_REQUEST_KINDS = ['listing', 'search'] as const;
+export type FolderBrowseRequestKind = (typeof FOLDER_BROWSE_REQUEST_KINDS)[number];
+
+/** Cap on results in one search response (backend-enforced). */
+export const FOLDER_BROWSE_MAX_SEARCH_RESULTS = 10;
+
+/** Required kind filter in a search request and the kind of each result entry. */
+export const FOLDER_BROWSE_SEARCH_KINDS = ['folder', 'file'] as const;
+export type FolderBrowseSearchKind = (typeof FOLDER_BROWSE_SEARCH_KINDS)[number];
+
+/** One search match. `createdAt` is null only when the filesystem reports no creation time. */
+export interface FolderBrowseSearchEntry {
+  name: string;
+  path: string;
+  parentPath: string | null;
+  kind: FolderBrowseSearchKind;
+  createdAt: number | null;
+  modifiedAt: number;
 }
 
 /** Thrown by `normalizeBrowsePath` for any input that is not a browsable absolute path. */

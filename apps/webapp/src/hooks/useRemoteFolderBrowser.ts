@@ -7,6 +7,9 @@ import {
   FOLDER_BROWSE_NO_RESPONSE_MS,
   type FolderBrowseEntry,
   type FolderBrowseErrorCode,
+  type FolderBrowseRequestKind,
+  type FolderBrowseSearchEntry,
+  type FolderBrowseSearchKind,
 } from '@workspace/shared/domain/folder-browse';
 import { ConvexError } from 'convex/values';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
@@ -18,9 +21,10 @@ import { getErrorMessage } from '@/lib/convexError';
  * Remote folder browsing over the daemon (`api.folderBrowse.*`).
  *
  * One hook invocation owns at most one browse session. The web subscribes to the session header
- * (`get`) and its one listing (`getListing`) separately, so navigating never resends the listing.
- * The session is ephemeral: select and cancel delete it, unmount closes it, and an idle session
- * expires server-side. The selected path is never stored here.
+ * (`get`), its one listing (`getListing`) and its one search result (`getSearchResult`) separately,
+ * so navigating never resends the listing and a search never resends the search result. The
+ * session is ephemeral: select and cancel delete it, unmount closes it, and an idle session expires
+ * server-side. The selected path is never stored here.
  */
 
 /** Delay between the last filter keystroke and the navigate that applies it. */
@@ -69,6 +73,30 @@ export interface RemoteFolderBrowserError {
   path: string;
 }
 
+export type RemoteFolderSearchPhase = 'idle' | 'searching' | 'ready' | 'error' | 'no-response';
+
+/**
+ * One match as the picker renders it. The shared search entry is the one source of the fields, so
+ * a change there reaches the picker; `kind` narrows to the only kind the picker renders.
+ */
+export type RemoteFolderSearchResult = Omit<FolderBrowseSearchEntry, 'kind'> & { kind: 'folder' };
+
+export interface RemoteFolderSearchState {
+  /** Text typed in the search field. Never sent before submit. */
+  draft: string;
+  /** Trimmed submitted query. '' when phase is 'idle'. */
+  query: string;
+  phase: RemoteFolderSearchPhase;
+  /** Folder the submitted search ran in: the listing path at submit time. */
+  rootPath: string | null;
+  results: readonly RemoteFolderSearchResult[];
+  /** False when traversal stopped at a bound. */
+  complete: boolean;
+  /** True when the 10-result cap dropped matches. */
+  truncated: boolean;
+  error: RemoteFolderBrowserError | null;
+}
+
 export interface RemoteFolderBrowserState {
   phase: RemoteFolderBrowserPhase;
   machineDisplayName: string | null;
@@ -78,6 +106,7 @@ export interface RemoteFolderBrowserState {
   showHidden: boolean;
   filter: string;
   error: RemoteFolderBrowserError | null;
+  search: RemoteFolderSearchState;
   navigate: (path: string) => void;
   goUp: () => void;
   goHome: () => void;
@@ -86,13 +115,56 @@ export interface RemoteFolderBrowserState {
   retry: () => void;
   select: () => void;
   cancel: () => void;
+  setSearchDraft: (text: string) => void;
+  /** Submit the trimmed draft. No-op when empty, when searching, or without a listing. */
+  submitSearch: () => void;
+  /** Leave search mode and request the listing of the current folder. */
+  clearSearch: () => void;
+  /** Re-run the submitted query against the current root and showHidden. */
+  retrySearch: () => void;
+  /** Open a result in browse view and leave search mode. */
+  activateResult: (path: string) => void;
 }
 
 interface BrowseHeaderView {
   state: 'pending' | 'ready' | 'error';
+  navSeq: number;
+  request: FolderBrowseRequestKind;
   pendingSince: number | null;
   expiresAt: number;
+  error: RemoteFolderBrowserError | null;
 }
+
+interface SearchResultView {
+  seq: number;
+  query: string;
+  rootPath: string;
+  kind: FolderBrowseSearchKind;
+  requestedAt: number;
+  complete: boolean;
+  truncated: boolean;
+  results: FolderBrowseSearchEntry[];
+}
+
+/** Local search input and request bookkeeping; server rows stay the result source. */
+interface SearchLocalState {
+  draft: string;
+  /** Trimmed submitted query; '' when idle. */
+  query: string;
+  rootPath: string | null;
+  /** True when a re-run keeps the previous rows on screen while searching. */
+  retainRows: boolean;
+  /** navSeq returned by the latest search mutation; null while it is in flight. */
+  requestSeq: number | null;
+}
+
+const EMPTY_SEARCH_LOCAL: SearchLocalState = {
+  draft: '',
+  query: '',
+  rootPath: null,
+  retainRows: false,
+  requestSeq: null,
+};
 
 interface BrowseListingView {
   seq: number;
@@ -152,6 +224,78 @@ function toBrowserListing(view: BrowseListingView): RemoteFolderBrowserListing {
   };
 }
 
+/** Keep only folder rows, so a file result can never reach the picker. */
+function toSearchResults(results: readonly FolderBrowseSearchEntry[]): RemoteFolderSearchResult[] {
+  const folders: RemoteFolderSearchResult[] = [];
+  for (const entry of results) {
+    if (entry.kind !== 'folder') continue;
+    folders.push({ ...entry, kind: 'folder' });
+  }
+  return folders;
+}
+
+/** Search phase and rows. The first matching precedence rule wins; rows stay the server source. */
+// fallow-ignore-next-line complexity
+function deriveSearchState(input: {
+  phase: RemoteFolderBrowserPhase;
+  header: BrowseHeaderView | null | undefined;
+  row: SearchResultView | null | undefined;
+  local: SearchLocalState;
+  now: number;
+}): RemoteFolderSearchState {
+  const { phase, header, row, local, now } = input;
+  const idle: RemoteFolderSearchState = {
+    draft: local.draft,
+    query: '',
+    phase: 'idle',
+    rootPath: null,
+    results: [],
+    complete: true,
+    truncated: false,
+    error: null,
+  };
+  if (local.query === '') return idle;
+  // An ended session shows the ended body; reopening starts in browse mode.
+  if (phase === 'ended') return idle;
+
+  const searchError =
+    header?.state === 'error' && header.request === 'search' ? (header.error ?? null) : null;
+  const pendingSearch = header?.state === 'pending' && header.request === 'search';
+  const noResponse =
+    pendingSearch &&
+    header.pendingSince !== null &&
+    now - header.pendingSince >= FOLDER_BROWSE_NO_RESPONSE_MS;
+  const rowMatches = row != null && row.query === local.query && row.rootPath === local.rootPath;
+  const rowAnswers =
+    rowMatches &&
+    header?.state === 'ready' &&
+    header.request === 'search' &&
+    row.seq === header.navSeq;
+
+  let searchPhase: RemoteFolderSearchPhase;
+  if (local.requestSeq === null) searchPhase = 'searching';
+  else if (header == null || header.navSeq < local.requestSeq) searchPhase = 'searching';
+  else if (searchError !== null) searchPhase = 'error';
+  else if (noResponse) searchPhase = 'no-response';
+  else if (pendingSearch) searchPhase = 'searching';
+  else if (rowAnswers) searchPhase = 'ready';
+  else searchPhase = 'searching';
+
+  // A re-run of the same query keeps its rows until the new answer replaces them.
+  const keepRows = rowAnswers || (local.retainRows && rowMatches && searchPhase !== 'ready');
+
+  return {
+    draft: local.draft,
+    query: local.query,
+    phase: searchPhase,
+    rootPath: local.rootPath,
+    results: keepRows && row != null ? toSearchResults(row.results) : [],
+    complete: keepRows && row != null ? row.complete : true,
+    truncated: keepRows && row != null ? row.truncated : false,
+    error: searchPhase === 'error' ? searchError : null,
+  };
+}
+
 /** The `code` of a ConvexError object payload, when present. */
 function convexErrorCode(error: unknown): string | null {
   if (!(error instanceof ConvexError)) return null;
@@ -194,6 +338,7 @@ export function useRemoteFolderBrowser({
   const openSession = useSessionMutation(api.folderBrowse.open);
   const navigateSession = useSessionMutation(api.folderBrowse.navigate);
   const closeSession = useSessionMutation(api.folderBrowse.close);
+  const searchSession = useSessionMutation(api.folderBrowse.search);
 
   const [active, setActive] = useState(false);
   const [browseId, setBrowseId] = useState<Id<'chatroom_folderBrowseSessions'> | null>(null);
@@ -203,10 +348,15 @@ export function useRemoteFolderBrowser({
   const [endedLocally, setEndedLocally] = useState(false);
   const [lastStartPath, setLastStartPath] = useState<string | null>(null);
   const [clock, setClock] = useState<number | null>(null);
+  const [searchLocal, setSearchLocal] = useState<SearchLocalState>(EMPTY_SEARCH_LOCAL);
 
   const header = useSessionQuery(api.folderBrowse.get, browseId ? { browseId } : 'skip');
   const listingView = useSessionQuery(
     api.folderBrowse.getListing,
+    browseId ? { browseId } : 'skip'
+  );
+  const searchView = useSessionQuery(
+    api.folderBrowse.getSearchResult,
     browseId ? { browseId } : 'skip'
   );
 
@@ -224,7 +374,13 @@ export function useRemoteFolderBrowser({
     hasMutationError: mutationError !== null,
     now,
   });
-  const isNavigating = header != null && header.state === 'pending' && listing !== null;
+  // Only a pending listing is a navigation; a search leaves Select enabled.
+  const isNavigating =
+    header != null &&
+    header.state === 'pending' &&
+    header.request === 'listing' &&
+    listing !== null;
+  const search = deriveSearchState({ phase, header, row: searchView, local: searchLocal, now });
   const currentPath = listing?.path ?? header?.requestedPath ?? lastStartPath;
 
   const browseIdRef = useRef<Id<'chatroom_folderBrowseSessions'> | null>(null);
@@ -232,6 +388,7 @@ export function useRemoteFolderBrowser({
   const navigateToRef = useRef<
     (path: string | null, nextShowHidden: boolean, nextFilter: string) => void
   >(() => undefined);
+  const resetSearchRef = useRef<() => void>(() => undefined);
   const latestParamsRef = useRef<{ path: string | null; showHidden: boolean }>({
     path: null,
     showHidden: false,
@@ -239,6 +396,8 @@ export function useRemoteFolderBrowser({
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Bumped by every open and close, so a slow open that was superseded never adopts its session.
   const generationRef = useRef(0);
+  // Bumped by every search request and reset, so a late search response never applies.
+  const searchGenRef = useRef(0);
 
   useEffect(() => {
     browseIdRef.current = browseId;
@@ -269,6 +428,54 @@ export function useRemoteFolderBrowser({
       path,
     });
   }, []);
+
+  const resetSearch = useCallback(() => {
+    searchGenRef.current += 1;
+    setSearchLocal(EMPTY_SEARCH_LOCAL);
+  }, []);
+
+  useEffect(() => {
+    resetSearchRef.current = resetSearch;
+  }, [resetSearch]);
+
+  const performSearch = useCallback(
+    (
+      id: Id<'chatroom_folderBrowseSessions'>,
+      query: string,
+      rootPath: string,
+      nextShowHidden: boolean
+    ) => {
+      searchGenRef.current += 1;
+      const generation = searchGenRef.current;
+      void searchSession({
+        browseId: id,
+        query,
+        rootPath,
+        showHidden: nextShowHidden,
+        kind: 'folder',
+      })
+        .then((result) => {
+          if (searchGenRef.current !== generation) return;
+          setSearchLocal((prev) => ({ ...prev, requestSeq: result.navSeq }));
+        })
+        .catch((error: unknown) => {
+          if (searchGenRef.current !== generation) return;
+          resetSearch();
+          applySessionError(error, rootPath);
+        });
+    },
+    [applySessionError, resetSearch, searchSession]
+  );
+
+  const runSearch = useCallback(
+    (query: string, rootPath: string, nextShowHidden: boolean, retainRows: boolean) => {
+      const id = browseIdRef.current;
+      if (!id) return;
+      setSearchLocal((prev) => ({ ...prev, query, rootPath, retainRows, requestSeq: null }));
+      performSearch(id, query, rootPath, nextShowHidden);
+    },
+    [performSearch]
+  );
 
   const navigateTo = useCallback(
     (path: string | null, nextShowHidden: boolean, nextFilter: string) => {
@@ -315,6 +522,7 @@ export function useRemoteFolderBrowser({
       setEndedLocally(false);
       setLastStartPath(path);
       setClock(null);
+      resetSearch();
 
       try {
         const result = await openSession(path === null ? { machineId } : { machineId, path });
@@ -329,7 +537,7 @@ export function useRemoteFolderBrowser({
         throw error;
       }
     },
-    [closeSession, machineId, openSession]
+    [closeSession, machineId, openSession, resetSearch]
   );
 
   const close = useCallback(() => {
@@ -349,7 +557,8 @@ export function useRemoteFolderBrowser({
     setEndedLocally(false);
     setLastStartPath(null);
     setClock(null);
-  }, [closeSession]);
+    resetSearch();
+  }, [closeSession, resetSearch]);
 
   // Unmount closes the session; no state is written after unmount.
   useEffect(() => {
@@ -362,25 +571,42 @@ export function useRemoteFolderBrowser({
   }, []);
 
   const navigate = useCallback(
-    (path: string) => navigateTo(path, showHidden, filter),
-    [navigateTo, showHidden, filter]
+    (path: string) => {
+      resetSearch();
+      navigateTo(path, showHidden, filter);
+    },
+    [resetSearch, navigateTo, showHidden, filter]
   );
 
   const goUp = useCallback(() => {
     if (!listing || listing.parentPath === null) return;
+    resetSearch();
     navigateTo(listing.parentPath, showHidden, filter);
-  }, [listing, navigateTo, showHidden, filter]);
+  }, [listing, resetSearch, navigateTo, showHidden, filter]);
 
   const goHome = useCallback(() => {
+    resetSearch();
     navigateTo(null, showHidden, filter);
-  }, [navigateTo, showHidden, filter]);
+  }, [resetSearch, navigateTo, showHidden, filter]);
 
   const setShowHidden = useCallback(
     (value: boolean) => {
       setShowHiddenState(value);
+      if (search.phase !== 'idle') {
+        runSearch(searchLocal.query, searchLocal.rootPath ?? currentPath ?? '/', value, true);
+        return;
+      }
       navigateTo(currentPath, value, filter);
     },
-    [navigateTo, currentPath, filter]
+    [
+      search.phase,
+      searchLocal.query,
+      searchLocal.rootPath,
+      runSearch,
+      navigateTo,
+      currentPath,
+      filter,
+    ]
   );
 
   const setFilter = useCallback((text: string) => {
@@ -389,9 +615,89 @@ export function useRemoteFolderBrowser({
     debounceRef.current = setTimeout(() => {
       debounceRef.current = null;
       const params = latestParamsRef.current;
+      resetSearchRef.current();
       navigateToRef.current(params.path, params.showHidden, text);
     }, FILTER_DEBOUNCE_MS);
   }, []);
+
+  const setSearchDraft = useCallback((text: string) => {
+    setSearchLocal((prev) => ({ ...prev, draft: text }));
+  }, []);
+
+  // fallow-ignore-next-line complexity
+  const submitSearch = useCallback(() => {
+    if (!active || !listing || phase === 'ended') return;
+    if (search.phase === 'searching') return;
+    const trimmed = searchLocal.draft.trim();
+    if (trimmed === '') return;
+    // A re-run of the shown query keeps its rows; a new query clears them for the listing.
+    runSearch(trimmed, listing.path, showHidden, trimmed === search.query);
+  }, [
+    active,
+    listing,
+    phase,
+    search.phase,
+    search.query,
+    searchLocal.draft,
+    showHidden,
+    runSearch,
+  ]);
+
+  const clearSearch = useCallback(() => {
+    resetSearch();
+    navigateTo(currentPath, showHidden, filter);
+  }, [resetSearch, navigateTo, currentPath, showHidden, filter]);
+
+  const activateResult = useCallback(
+    (path: string) => {
+      resetSearch();
+      navigateTo(path, showHidden, filter);
+    },
+    [resetSearch, navigateTo, showHidden, filter]
+  );
+
+  // A pending or untracked session is reopened at the search root, then the same query runs in
+  // the new session. Otherwise the query runs again through the normal search write.
+  // fallow-ignore-next-line complexity
+  const retrySearch = useCallback(() => {
+    if (!active) return;
+    const query = searchLocal.query;
+    if (query === '') return;
+    const root = searchLocal.rootPath ?? currentPath ?? lastStartPath ?? '';
+    if (!browseId || phase === 'ended' || phase === 'no-response') {
+      const reopening = open(root);
+      const expected = generationRef.current;
+      void reopening
+        .then(() => {
+          if (generationRef.current !== expected) return;
+          const id = browseIdRef.current;
+          if (!id) return;
+          setSearchLocal({
+            draft: query,
+            query,
+            rootPath: root,
+            retainRows: false,
+            requestSeq: null,
+          });
+          performSearch(id, query, root, false);
+        })
+        .catch(() => undefined);
+      return;
+    }
+    runSearch(query, root, showHidden, true);
+  }, [
+    active,
+    searchLocal.query,
+    searchLocal.rootPath,
+    currentPath,
+    lastStartPath,
+    browseId,
+    phase,
+    open,
+    runSearch,
+    performSearch,
+    showHidden,
+  ]);
 
   // A pending navigate with identical params is a server no-op, so a stuck session is reopened
   // rather than re-navigated. `ended` already covers a local end flag and a null header.
@@ -421,6 +727,7 @@ export function useRemoteFolderBrowser({
         showHidden,
         filter,
         error: header?.error ?? mutationError,
+        search,
         navigate,
         goUp,
         goHome,
@@ -429,6 +736,11 @@ export function useRemoteFolderBrowser({
         retry,
         select,
         cancel: close,
+        setSearchDraft,
+        submitSearch,
+        clearSearch,
+        retrySearch,
+        activateResult,
       }
     : null;
 

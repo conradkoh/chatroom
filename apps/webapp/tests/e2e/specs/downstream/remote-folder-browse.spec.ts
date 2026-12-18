@@ -41,6 +41,23 @@ function listing(path: string, parentPath: string, entries: { name: string }[]) 
   };
 }
 
+/** Polls the daemon-side pending subscription until the search request for `query` appears. */
+async function claimPendingSearch(
+  client: ConvexHttpClient,
+  sessionId: SessionId,
+  machineId: string,
+  query: string
+) {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const pending = await client.query(api.folderBrowse.daemonPending, { sessionId, machineId });
+    const match = pending.find((row) => row.request === 'search' && row.query === query);
+    if (match) return match;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`No pending folder search for ${query} within ${POLL_TIMEOUT_MS} ms`);
+}
+
 test.describe('Remote folder browse', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
@@ -129,5 +146,115 @@ test.describe('Remote folder browse', { tag: [TAG_DOWNSTREAM] }, () => {
       });
     }
     expect(claimedTypes).not.toContain('daemon.pickFolder');
+  });
+
+  test('searches the machine from the folder picker and opens a folder result', async ({
+    authenticatedPage: page,
+  }) => {
+    const sessionId = await readSessionId(page);
+    const client = new ConvexHttpClient(getConvexUrl());
+    const machineId = await seedConnectedMachine(client, sessionId);
+    await openWorkspaceStep(page);
+    await page.getByRole('tab', { name: 'Existing folder' }).click();
+
+    const browse = page.getByRole('button', { name: 'Browse' });
+    const dialog = page.getByTestId('folder-picker-dialog');
+    const panel = dialog.locator('[data-slot="remote-folder-browser"]');
+    await browse.click();
+    await expect(dialog).toBeVisible();
+    await expect(panel).toBeVisible();
+
+    // The test stands in for the daemon: answer the first (home) listing.
+    const opened = await claimPendingBrowse(client, sessionId, machineId, null);
+    expect(
+      await client.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId: opened.browseId,
+        navSeq: opened.navSeq,
+        result: listing(HOME, '/home', [{ name: 'alpha' }]),
+      })
+    ).toEqual({ outcome: 'applied' });
+
+    const searchInput = panel.getByRole('textbox', { name: 'Search folders' });
+    await expect(searchInput).toHaveAttribute('placeholder', `Search in ${HOME}`);
+    await searchInput.fill('alpha');
+    await searchInput.press('Enter');
+
+    // A submit sends one search request for the shown folder with the folder kind filter.
+    const pending = await claimPendingSearch(client, sessionId, machineId, 'alpha');
+    expect(pending).toMatchObject({
+      request: 'search',
+      path: HOME,
+      query: 'alpha',
+      kind: 'folder',
+    });
+    const scopeBar = panel.locator('[data-slot="remote-folder-browser-search-scope"]');
+    await expect(scopeBar).toContainText(`Searching ${HOME} for “alpha”…`);
+    await expect(panel.getByRole('button', { name: 'Select' })).toBeEnabled();
+
+    // Noon local time, so the browser renders the same calendar day in any time zone.
+    const createdAt = new Date(2026, 10, 3, 12, 0, 0).getTime();
+    const modifiedAt = new Date(2026, 11, 18, 12, 0, 0).getTime();
+    expect(
+      await client.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId: pending.browseId,
+        navSeq: pending.navSeq,
+        result: {
+          kind: 'search',
+          complete: true,
+          truncated: false,
+          results: [
+            {
+              name: 'alpha',
+              path: `${HOME}/alpha`,
+              parentPath: HOME,
+              kind: 'folder',
+              createdAt,
+              modifiedAt,
+            },
+            {
+              name: 'alpha-backup',
+              path: `${HOME}/archive/alpha-backup`,
+              parentPath: `${HOME}/archive`,
+              kind: 'folder',
+              createdAt: null,
+              modifiedAt,
+            },
+          ],
+        },
+      })
+    ).toEqual({ outcome: 'applied' });
+
+    // Both rows show the parent path and times; a null created time shows the placeholder.
+    const firstRow = panel.locator(`button[data-path="${HOME}/alpha"]`);
+    const secondRow = panel.locator(`button[data-path="${HOME}/archive/alpha-backup"]`);
+    await expect(firstRow).toBeVisible();
+    await expect(firstRow).toContainText('Created Nov 3, 2026');
+    await expect(firstRow).toContainText('Modified Dec 18, 2026');
+    await expect(secondRow).toBeVisible();
+    await expect(secondRow).toContainText(`${HOME}/archive`);
+    await expect(secondRow).toContainText('Created unavailable');
+    await expect(scopeBar).toContainText(`“alpha” in ${HOME}`);
+
+    // Activating the first result leaves search mode and opens that folder in the picker.
+    await firstRow.click();
+    const navigated = await claimPendingBrowse(client, sessionId, machineId, `${HOME}/alpha`);
+    expect(navigated.request).toBe('listing');
+    expect(
+      await client.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId: navigated.browseId,
+        navSeq: navigated.navSeq,
+        result: listing(`${HOME}/alpha`, HOME, [{ name: 'nested' }]),
+      })
+    ).toEqual({ outcome: 'applied' });
+
+    await expect(panel.getByRole('button', { name: 'nested' })).toBeVisible();
+    await expect(panel).toContainText(`Folder: ${HOME}/alpha`);
+    await expect(scopeBar).toHaveCount(0);
   });
 });

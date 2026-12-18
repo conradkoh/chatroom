@@ -25,6 +25,8 @@ import { fileAttachmentStatusValidator } from '../src/domain/entities/file-attac
 import {
   folderBrowseEntryValidator,
   folderBrowseErrorCodeValidator,
+  folderBrowseSearchEntryValidator,
+  folderBrowseSearchKindValidator,
   folderBrowseStateValidator,
 } from '../src/domain/entities/folder-browse';
 import {
@@ -1985,6 +1987,17 @@ export default defineSchema({
     requestedPath: v.union(v.string(), v.null()), // null = the daemon's home directory
     showHidden: v.boolean(),
     filter: v.optional(v.string()),
+    /**
+     * Present when the latest request is a search; absent for a listing request.
+     * `navigate` clears it. The pending search request is served by `daemonPending`.
+     */
+    search: v.optional(
+      v.object({
+        query: v.string(), // trimmed, 1..FOLDER_BROWSE_MAX_FILTER_LENGTH
+        rootPath: v.string(), // normalized absolute POSIX path
+        kind: folderBrowseSearchKindValidator,
+      })
+    ),
     pendingSince: v.optional(v.number()),
     error: v.optional(
       v.object({
@@ -2020,6 +2033,27 @@ export default defineSchema({
     complete: v.boolean(),
     selectable: v.boolean(),
     listedAt: v.number(),
+  })
+    .index('by_browseId', ['browseId'])
+    .index('by_machineId', ['machineId']),
+
+  /**
+   * The one current search result of a browse session. Replaced per search; never history.
+   * Read by id only (`by_browseId`); `by_machineId` exists only for the machine-delete purge.
+   * Deleted with its session by close, eviction, expiry cleanup, or machine purge.
+   */
+  chatroom_folderBrowseSearches: defineTable({
+    browseId: v.id('chatroom_folderBrowseSessions'),
+    userId: v.id('users'),
+    machineId: v.string(),
+    seq: v.number(),
+    query: v.string(),
+    rootPath: v.string(),
+    kind: folderBrowseSearchKindValidator,
+    requestedAt: v.number(),
+    complete: v.boolean(),
+    truncated: v.boolean(),
+    results: v.array(folderBrowseSearchEntryValidator),
   })
     .index('by_browseId', ['browseId'])
     .index('by_machineId', ['machineId']),

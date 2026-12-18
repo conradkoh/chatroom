@@ -3,12 +3,53 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createFolderBrowseService,
   type FolderBrowseServicePorts,
-  type PendingFolderBrowse,
+  type PendingListingRow,
+  type PendingSearchRow,
 } from './folder-browse-service.js';
 import type { ListBrowseDirectoryResult } from '../../../infrastructure/local-actions/list-browse-directory.js';
+import type { SearchBrowseEntriesResult } from '../../../infrastructure/local-actions/search-browse-entries.js';
 
-function row(overrides: Partial<PendingFolderBrowse> = {}): PendingFolderBrowse {
-  return { browseId: 'b1', navSeq: 1, path: '/tmp', showHidden: false, filter: null, ...overrides };
+function row(overrides: Partial<PendingListingRow> = {}): PendingListingRow {
+  return {
+    request: 'listing',
+    browseId: 'b1',
+    navSeq: 1,
+    path: '/tmp',
+    showHidden: false,
+    filter: null,
+    ...overrides,
+  };
+}
+
+function searchRow(overrides: Partial<PendingSearchRow> = {}): PendingSearchRow {
+  return {
+    request: 'search',
+    browseId: 'b1',
+    navSeq: 1,
+    path: '/tmp',
+    showHidden: false,
+    query: 'alpha',
+    kind: 'folder',
+    ...overrides,
+  };
+}
+
+function searchResult(path = '/tmp'): SearchBrowseEntriesResult {
+  return {
+    kind: 'search',
+    results: [
+      {
+        name: 'alpha',
+        path: `${path}/alpha`,
+        parentPath: path,
+        kind: 'folder',
+        createdAt: null,
+        modifiedAt: 1_700_000_000_000,
+      },
+    ],
+    complete: true,
+    truncated: false,
+  };
 }
 
 function listing(path = '/tmp'): ListBrowseDirectoryResult {
@@ -42,6 +83,7 @@ async function settle(times = 32): Promise<void> {
 function createPorts(overrides: Partial<FolderBrowseServicePorts> = {}): FolderBrowseServicePorts {
   return {
     listDirectory: vi.fn(async () => listing()),
+    searchDirectory: vi.fn(async (input) => searchResult(input.rootPath)),
     reportListing: vi.fn(async () => ({ outcome: 'applied' })),
     ...overrides,
   };
@@ -74,12 +116,116 @@ describe('createFolderBrowseService', () => {
       showHidden: false,
       filter: null,
     });
+    expect(ports.searchDirectory).not.toHaveBeenCalled();
     expect(ports.reportListing).toHaveBeenCalledOnce();
     expect(ports.reportListing).toHaveBeenCalledWith({
       browseId: 'b1',
       navSeq: 4,
       result: listing('/tmp/work'),
     });
+  });
+
+  it('searches a pending search row and reports the result', async () => {
+    const ports = createPorts({
+      searchDirectory: vi.fn(async (input) => searchResult(input.rootPath)),
+    });
+    const service = createFolderBrowseService(ports);
+
+    const search = searchRow({
+      navSeq: 3,
+      path: '/tmp/work',
+      query: 'alpha',
+      showHidden: true,
+      kind: 'file',
+    });
+    service.onPending([search]);
+    service.onPending([search]);
+    await settle();
+
+    expect(ports.searchDirectory).toHaveBeenCalledOnce();
+    expect(ports.searchDirectory).toHaveBeenCalledWith({
+      rootPath: '/tmp/work',
+      query: 'alpha',
+      showHidden: true,
+      kind: 'file',
+    });
+    expect(ports.listDirectory).not.toHaveBeenCalled();
+    expect(ports.reportListing).toHaveBeenCalledWith({
+      browseId: 'b1',
+      navSeq: 3,
+      result: searchResult('/tmp/work'),
+    });
+  });
+
+  it('a newer navSeq supersedes a queued request of the other kind', async () => {
+    const gate = deferred<void>();
+    const ports = createPorts({
+      listDirectory: vi.fn(async (input) => {
+        await gate.promise;
+        return listing(input.path ?? '');
+      }),
+      searchDirectory: vi.fn(async (input) => {
+        await gate.promise;
+        return searchResult(input.rootPath);
+      }),
+    });
+    const service = createFolderBrowseService(ports, { concurrency: 1 });
+
+    service.onPending([row({ navSeq: 1, path: '/v1' })]);
+    service.onPending([searchRow({ navSeq: 2, path: '/v2' })]);
+    service.onPending([row({ navSeq: 3, path: '/v3' })]);
+    gate.resolve();
+    await settle();
+
+    expect(ports.listDirectory).toHaveBeenCalledTimes(2);
+    expect(ports.searchDirectory).not.toHaveBeenCalled();
+    const reported = vi.mocked(ports.reportListing).mock.calls.map(([args]) => args.navSeq);
+    expect(reported).toEqual([1, 3]);
+  });
+
+  it('retries a rejected search report once', async () => {
+    vi.useFakeTimers();
+    const ports = createPorts({
+      reportListing: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('network'))
+        .mockResolvedValueOnce({ outcome: 'applied' }),
+    });
+    const service = createFolderBrowseService(ports, { reportRetryDelayMs: 1_000 });
+
+    service.onPending([searchRow()]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ports.reportListing).toHaveBeenCalledOnce();
+    expect(vi.mocked(ports.reportListing).mock.calls[0]?.[0].result.kind).toBe('search');
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(ports.reportListing).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps serving when a search rejects', async () => {
+    const ports = createPorts({
+      searchDirectory: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValue(searchResult('/later')),
+    });
+    const service = createFolderBrowseService(ports);
+
+    service.onPending([searchRow({ browseId: 'b1' })]);
+    await settle();
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Folder browse search failed')
+    );
+
+    service.onPending([
+      searchRow({ browseId: 'b1' }),
+      searchRow({ browseId: 'b2', path: '/later' }),
+    ]);
+    await settle();
+
+    expect(vi.mocked(ports.reportListing).mock.calls.map(([args]) => args.browseId)).toEqual([
+      'b2',
+    ]);
   });
 
   it('a newer navSeq supersedes a queued one', async () => {

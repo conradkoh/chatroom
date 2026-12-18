@@ -23,15 +23,21 @@ import { posix } from 'node:path';
 
 import {
   FOLDER_BROWSE_MAX_ENTRIES,
-  FOLDER_BROWSE_MAX_ERROR_MESSAGE_LENGTH,
   FOLDER_BROWSE_MAX_NAME_BYTES,
-  FOLDER_BROWSE_MAX_NAME_LENGTH,
   folderBrowseNameBytes,
-  hasFolderBrowseControlCharacter,
   normalizeBrowsePath,
   type FolderBrowseEntry,
   type FolderBrowseErrorCode,
 } from '@workspace/shared/domain/folder-browse';
+
+import {
+  browseErrorCode,
+  compareBrowseNames,
+  isHiddenName,
+  isUnlistableName,
+  toBrowseErrorResult,
+  unrefTimer,
+} from './folder-browse-fs.js';
 
 export interface ListBrowseDirectoryInput {
   /** Absolute POSIX path, or null to start at the daemon user's home directory. */
@@ -65,32 +71,6 @@ export const LIST_LIMITS = {
 /** Deepest ancestor walk for a path that does not exist. */
 const MAX_ANCESTOR_STEPS = 64;
 
-interface ErrorLike {
-  code?: string | undefined;
-  message?: string | undefined;
-}
-
-function errorCode(error: unknown): string | undefined {
-  return (error as ErrorLike | null | undefined)?.code;
-}
-
-function errorMessage(error: unknown): string {
-  const message = (error as ErrorLike | null | undefined)?.message ?? String(error);
-  return message.slice(0, FOLDER_BROWSE_MAX_ERROR_MESSAGE_LENGTH);
-}
-
-/** EACCES/EPERM are permission errors; every other failure is a read failure. */
-function toErrorResult(error: unknown, path: string): ListBrowseDirectoryResult {
-  const code = errorCode(error);
-  const isPermission = code === 'EACCES' || code === 'EPERM';
-  return {
-    kind: 'error',
-    code: isPermission ? 'PERMISSION_DENIED' : 'READ_FAILED',
-    message: errorMessage(error),
-    path,
-  };
-}
-
 function timeoutResult(path: string): ListBrowseDirectoryResult {
   return {
     kind: 'error',
@@ -100,12 +80,8 @@ function timeoutResult(path: string): ListBrowseDirectoryResult {
   };
 }
 
-function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
-  (timer as { unref?: () => void }).unref?.();
-}
-
 function isMissing(error: unknown): boolean {
-  const code = errorCode(error);
+  const code = browseErrorCode(error);
   return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
@@ -119,8 +95,8 @@ async function resolveExistingDirectory(
     try {
       if ((await stat(current)).isDirectory()) return { ok: true, path: current };
     } catch (error) {
-      if (!isMissing(error)) return { ok: false, result: toErrorResult(error, current) };
-      if (current === '/') return { ok: false, result: toErrorResult(error, current) };
+      if (!isMissing(error)) return { ok: false, result: toBrowseErrorResult(error, current) };
+      if (current === '/') return { ok: false, result: toBrowseErrorResult(error, current) };
     }
     if (current === '/') break;
     current = posix.dirname(current);
@@ -136,19 +112,9 @@ async function resolveExistingDirectory(
   };
 }
 
-function isHiddenName(name: string): boolean {
-  return name.startsWith('.');
-}
-
 /** Natural, case-insensitive order; a codepoint tiebreak keeps the order deterministic. */
 function compareEntries(left: FolderBrowseEntry, right: FolderBrowseEntry): number {
-  // The options belong in the third argument; `localeCompare(other, { ... })` treats them as a locale.
-  const primary = left.name.localeCompare(right.name, undefined, {
-    numeric: true,
-    sensitivity: 'base',
-  });
-  if (primary !== 0) return primary;
-  return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
+  return compareBrowseNames(left.name, right.name);
 }
 
 interface ScanOutcome {
@@ -219,24 +185,17 @@ function matchingSorted(
   return matched.sort(compareEntries);
 }
 
-/**
- * Names that cannot be returned as a directory entry. They are excluded from `entries` and counted
- * with the files, so a report never violates the backend's entry-name rule.
- */
-function isUnlistableName(name: string): boolean {
-  return (
-    name.length > FOLDER_BROWSE_MAX_NAME_LENGTH ||
-    name.includes('/') ||
-    hasFolderBrowseControlCharacter(name)
-  );
-}
-
+/** Sorted candidates cut to the caps, plus the count of names dropped as unlistable. */
 interface CappedEntries {
   entries: FolderBrowseEntry[];
   unlistableCount: number;
 }
 
-/** Applies the entry-count and name-byte caps to sorted candidates. */
+/**
+ * Applies the entry-count and name-byte caps to sorted candidates. Names that cannot be returned as
+ * a directory entry are excluded from `entries` and counted, so a report never violates the
+ * backend's entry-name rule.
+ */
 // fallow-ignore-next-line complexity
 function capEntries(sorted: FolderBrowseEntry[]): CappedEntries {
   const entries: FolderBrowseEntry[] = [];
@@ -312,7 +271,7 @@ async function listOnce(
   try {
     start = normalizeBrowsePath(base);
   } catch (error) {
-    return toErrorResult(error, base);
+    return toBrowseErrorResult(error, base);
   }
 
   const resolved = await resolveExistingDirectory(start);
@@ -352,7 +311,7 @@ export async function listBrowseDirectory(
 
   try {
     return await Promise.race([
-      listOnce(input, () => aborted).catch((error: unknown) => toErrorResult(error, base)),
+      listOnce(input, () => aborted).catch((error: unknown) => toBrowseErrorResult(error, base)),
       timeout,
     ]);
   } finally {

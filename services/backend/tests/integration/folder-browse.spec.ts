@@ -1,9 +1,9 @@
 /**
  * Remote folder browse — Integration Tests
  *
- * Covers the `api.folderBrowse.*` session contract (open, navigate, close, get, getListing,
- * daemonPending, reportListing) and `internal.folderBrowse.cleanupExpiredFolderBrowseSessions`.
- * No machine command is ever enqueued.
+ * Covers the `api.folderBrowse.*` session contract (open, navigate, search, close, get, getListing,
+ * getSearchResult, daemonPending, reportListing) and
+ * `internal.folderBrowse.cleanupExpiredFolderBrowseSessions`. No machine command is ever enqueued.
  */
 
 import type { SessionId } from 'convex-helpers/server/sessions';
@@ -38,6 +38,44 @@ function listingReport(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function searchEntry(overrides: Record<string, unknown> = {}) {
+  return {
+    name: 'projects',
+    path: '/home/e2e/projects',
+    parentPath: '/home/e2e',
+    kind: 'folder' as const,
+    createdAt: START - 10_000,
+    modifiedAt: START - 5_000,
+    ...overrides,
+  };
+}
+
+function searchReport(overrides: Record<string, unknown> = {}) {
+  return {
+    kind: 'search' as const,
+    results: [searchEntry()],
+    complete: true,
+    truncated: false,
+    ...overrides,
+  };
+}
+
+async function searchSession(
+  sessionId: SessionId,
+  browseId: Id<'chatroom_folderBrowseSessions'>,
+  overrides: Record<string, unknown> = {}
+) {
+  return t.mutation(api.folderBrowse.search, {
+    sessionId,
+    browseId,
+    query: 'proj',
+    rootPath: '/home/e2e',
+    showHidden: false,
+    kind: 'folder' as const,
+    ...overrides,
+  });
+}
+
 async function openSession(
   sessionId: SessionId,
   machineId: string,
@@ -65,6 +103,18 @@ function countListingsFor(browseId: Id<'chatroom_folderBrowseSessions'>): Promis
       (
         await ctx.db
           .query('chatroom_folderBrowseListings')
+          .withIndex('by_browseId', (q) => q.eq('browseId', browseId))
+          .collect()
+      ).length
+  );
+}
+
+function countSearchesFor(browseId: Id<'chatroom_folderBrowseSessions'>): Promise<number> {
+  return t.run(
+    async (ctx) =>
+      (
+        await ctx.db
+          .query('chatroom_folderBrowseSearches')
           .withIndex('by_browseId', (q) => q.eq('browseId', browseId))
           .collect()
       ).length
@@ -165,6 +215,15 @@ describe('folder browse sessions', () => {
       navSeq: 1,
       result: listingReport(),
     });
+    await searchSession(sessionId, browseA);
+    await t.mutation(api.folderBrowse.reportListing, {
+      sessionId,
+      machineId,
+      browseId: browseA,
+      navSeq: 2,
+      result: searchReport(),
+    });
+    expect(await countSearchesFor(browseA)).toBe(1);
     vi.setSystemTime(START + 1_000);
     await openSession(sessionId, machineId);
     vi.setSystemTime(START + 2_000);
@@ -174,6 +233,7 @@ describe('folder browse sessions', () => {
 
     expect(await t.query(api.folderBrowse.get, { sessionId, browseId: browseA })).toBeNull();
     expect(await countListingsFor(browseA)).toBe(0);
+    expect(await countSearchesFor(browseA)).toBe(0);
     expect(await countSessionsFor(userId, machineId)).toBe(3);
     expect(await t.query(api.folderBrowse.get, { sessionId, browseId: browseD })).not.toBeNull();
   });
@@ -691,7 +751,16 @@ describe('folder browse sessions', () => {
     const browseId = await openSession(sessionId, machineId);
 
     expect(await t.query(api.folderBrowse.daemonPending, { sessionId, machineId })).toEqual([
-      { browseId, navSeq: 1, path: null, showHidden: false, filter: null },
+      {
+        browseId,
+        navSeq: 1,
+        request: 'listing',
+        path: null,
+        showHidden: false,
+        filter: null,
+        query: null,
+        kind: null,
+      },
     ]);
 
     const { sessionId: otherSessionId } = await createTestSession('fb-pending-other');
@@ -732,7 +801,16 @@ describe('folder browse sessions', () => {
     });
     const pending = await t.query(api.folderBrowse.daemonPending, { sessionId, machineId });
     expect(pending).toEqual([
-      { browseId, navSeq: 2, path: null, showHidden: false, filter: 'proj' },
+      {
+        browseId,
+        navSeq: 2,
+        request: 'listing',
+        path: null,
+        showHidden: false,
+        filter: 'proj',
+        query: null,
+        kind: null,
+      },
     ]);
   });
 
@@ -785,7 +863,18 @@ describe('folder browse sessions', () => {
 
     expect(
       await t.query(api.folderBrowse.daemonPending, { sessionId: ownerSession, machineId })
-    ).toEqual([{ browseId: liveId, navSeq: 1, path: '/live', showHidden: false, filter: null }]);
+    ).toEqual([
+      {
+        browseId: liveId,
+        navSeq: 1,
+        request: 'listing',
+        path: '/live',
+        showHidden: false,
+        filter: null,
+        query: null,
+        kind: null,
+      },
+    ]);
 
     // B may not apply a listing for A's row, and nothing is written.
     expect(
@@ -891,6 +980,19 @@ describe('folder browse sessions', () => {
         selectable: true,
         listedAt: START - 60_000,
       });
+      await ctx.db.insert('chatroom_folderBrowseSearches', {
+        browseId: id,
+        userId,
+        machineId,
+        seq: 1,
+        query: 'old',
+        rootPath: '/old',
+        kind: 'folder',
+        requestedAt: START - 60_000,
+        complete: true,
+        truncated: false,
+        results: [],
+      });
       return id;
     });
     const liveId = await openSession(sessionId, machineId);
@@ -948,6 +1050,19 @@ describe('folder browse sessions', () => {
             selectable: false,
             listedAt: START - 60_000,
           });
+          await ctx.db.insert('chatroom_folderBrowseSearches', {
+            browseId: id,
+            userId,
+            machineId,
+            seq: 1,
+            query: 'x',
+            rootPath: '/',
+            kind: 'folder',
+            requestedAt: START - 60_000,
+            complete: true,
+            truncated: false,
+            results: [],
+          });
         }
       }
       return ids.slice(0, 3);
@@ -960,6 +1075,646 @@ describe('folder browse sessions', () => {
     expect(await countSessionsFor(userId, machineId)).toBe(0);
     for (const browseId of withListing) {
       expect(await countListingsFor(browseId)).toBe(0);
+      expect(await countSearchesFor(browseId)).toBe(0);
     }
+  });
+});
+
+describe('folder browse search', () => {
+  // ── search ────────────────────────────────────────────────────────────────
+
+  test('search stores the pending request, bumps navSeq, and refreshes the TTL', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+    const { sessionId, machineId } = await setupMachine('fb-search-store', 'machine-fb-search');
+    const browseId = await openSession(sessionId, machineId, '/home/e2e');
+    await t.mutation(api.folderBrowse.navigate, {
+      sessionId,
+      browseId,
+      path: '/home/e2e',
+      showHidden: false,
+      filter: 'proj',
+    });
+
+    const later = START + 5_000;
+    vi.setSystemTime(later);
+    const result = await searchSession(sessionId, browseId, {
+      query: '  proj  ',
+      rootPath: '//home/e2e/',
+      showHidden: true,
+    });
+    const session = await t.query(api.folderBrowse.get, { sessionId, browseId });
+    const row = await t.run(async (ctx) => ctx.db.get('chatroom_folderBrowseSessions', browseId));
+
+    expect(result).toEqual({ navSeq: 3 });
+    expect(row?.search).toEqual({ query: 'proj', rootPath: '/home/e2e', kind: 'folder' });
+    expect(session).toMatchObject({
+      state: 'pending',
+      navSeq: 3,
+      request: 'search',
+      requestedPath: '/home/e2e',
+      filter: 'proj',
+      showHidden: true,
+      pendingSince: later,
+      error: null,
+      expiresAt: later + IDLE_TTL_MS,
+    });
+  });
+
+  test('an identical pending search is a no-op', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+    const { sessionId, machineId } = await setupMachine('fb-search-noop', 'machine-fb-search-noop');
+    const browseId = await openSession(sessionId, machineId);
+
+    const first = await searchSession(sessionId, browseId);
+    const before = await t.query(api.folderBrowse.get, { sessionId, browseId });
+    vi.setSystemTime(START + 5_000);
+    const second = await searchSession(sessionId, browseId, {
+      query: '  proj  ',
+      rootPath: '//home/e2e/',
+    });
+    const unchanged = await t.query(api.folderBrowse.get, { sessionId, browseId });
+    const third = await searchSession(sessionId, browseId, { showHidden: true });
+    const after = await t.query(api.folderBrowse.get, { sessionId, browseId });
+
+    expect(first).toEqual({ navSeq: 2 });
+    expect(second).toEqual({ navSeq: 2 });
+    expect(unchanged?.pendingSince).toBe(before?.pendingSince);
+    expect(unchanged?.expiresAt).toBe(before?.expiresAt);
+    expect(third).toEqual({ navSeq: 3 });
+    expect(after?.pendingSince).toBe(START + 5_000);
+  });
+
+  test('search rejects an expired session and another user', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-owner', 'machine-fb-search-own');
+    const browseId = await openSession(sessionId, machineId);
+    const { sessionId: otherSessionId } = await createTestSession('fb-search-other');
+
+    await expect(searchSession(otherSessionId, browseId)).rejects.toMatchObject({
+      data: { code: 'FOLDER_BROWSE_NOT_FOUND' },
+    });
+    await expect(
+      t.mutation(api.folderBrowse.search, {
+        sessionId: 'no-such-session' as never,
+        browseId,
+        query: 'proj',
+        rootPath: '/home/e2e',
+        showHidden: false,
+        kind: 'folder',
+      })
+    ).rejects.toMatchObject({ data: { code: 'NOT_AUTHENTICATED' } });
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch('chatroom_folderBrowseSessions', browseId, { expiresAt: Date.now() - 1 });
+    });
+    await expect(searchSession(sessionId, browseId)).rejects.toMatchObject({
+      data: { code: 'FOLDER_BROWSE_EXPIRED' },
+    });
+  });
+
+  test('search validates the query and the root path', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-valid', 'machine-fb-search-val');
+    const browseId = await openSession(sessionId, machineId);
+
+    for (const query of ['', '   ', 'x'.repeat(129)]) {
+      await expect(searchSession(sessionId, browseId, { query })).rejects.toMatchObject({
+        data: { code: 'FOLDER_BROWSE_INVALID_PATH' },
+      });
+    }
+    for (const rootPath of ['relative', '/a/../b', '/a\tb', `/${'x'.repeat(1024)}`]) {
+      await expect(searchSession(sessionId, browseId, { rootPath })).rejects.toMatchObject({
+        data: { code: 'FOLDER_BROWSE_INVALID_PATH' },
+      });
+    }
+
+    expect(await t.query(api.folderBrowse.get, { sessionId, browseId })).toMatchObject({
+      state: 'pending',
+      navSeq: 1,
+    });
+
+    // The query cap is inclusive: 128 characters is accepted.
+    expect(await searchSession(sessionId, browseId, { query: 'x'.repeat(128) })).toEqual({
+      navSeq: 2,
+    });
+  });
+
+  test('search requires a known kind', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-kind', 'machine-fb-search-kind');
+    const browseId = await openSession(sessionId, machineId);
+
+    await expect(searchSession(sessionId, browseId, { kind: 'thing' })).rejects.toThrow(
+      /Validator error/
+    );
+    await expect(
+      t.mutation(api.folderBrowse.search, {
+        sessionId,
+        browseId,
+        query: 'proj',
+        rootPath: '/home/e2e',
+        showHidden: false,
+      } as never)
+    ).rejects.toThrow(/Validator error/);
+  });
+
+  test('daemonPending carries the search request and get reports request search', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-pend', 'machine-fb-search-pend');
+    const browseId = await openSession(sessionId, machineId);
+
+    await searchSession(sessionId, browseId, { query: '  proj  ', showHidden: true });
+
+    expect(await t.query(api.folderBrowse.get, { sessionId, browseId })).toMatchObject({
+      request: 'search',
+      state: 'pending',
+      navSeq: 2,
+    });
+    expect(await t.query(api.folderBrowse.daemonPending, { sessionId, machineId })).toEqual([
+      {
+        browseId,
+        navSeq: 2,
+        request: 'search',
+        path: '/home/e2e',
+        showHidden: true,
+        filter: null,
+        query: 'proj',
+        kind: 'folder',
+      },
+    ]);
+  });
+
+  test('search and navigate supersede each other and the superseded report is stale', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-super', 'machine-fb-search-sup');
+    const browseId = await openSession(sessionId, machineId);
+
+    expect(await searchSession(sessionId, browseId)).toEqual({ navSeq: 2 });
+    expect(await searchSession(sessionId, browseId, { query: 'other' })).toEqual({ navSeq: 3 });
+    expect(
+      await t.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId,
+        navSeq: 2,
+        result: searchReport(),
+      })
+    ).toEqual({ outcome: 'stale' });
+
+    // navigate clears the pending search.
+    expect(
+      await t.mutation(api.folderBrowse.navigate, {
+        sessionId,
+        browseId,
+        path: '/home/e2e',
+        showHidden: false,
+      })
+    ).toEqual({ navSeq: 4 });
+    expect(await t.query(api.folderBrowse.get, { sessionId, browseId })).toMatchObject({
+      request: 'listing',
+      navSeq: 4,
+    });
+    expect(await t.query(api.folderBrowse.daemonPending, { sessionId, machineId })).toEqual([
+      {
+        browseId,
+        navSeq: 4,
+        request: 'listing',
+        path: '/home/e2e',
+        showHidden: false,
+        filter: null,
+        query: null,
+        kind: null,
+      },
+    ]);
+
+    // A late search report is stale, and the listing report applies.
+    expect(
+      await t.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId,
+        navSeq: 3,
+        result: searchReport(),
+      })
+    ).toEqual({ outcome: 'stale' });
+    expect(
+      await t.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId,
+        navSeq: 4,
+        result: listingReport(),
+      })
+    ).toEqual({ outcome: 'applied' });
+  });
+
+  test('a listing report for a pending search is rejected and the session stays pending', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-mis', 'machine-fb-search-mis');
+    const browseId = await openSession(sessionId, machineId);
+    await searchSession(sessionId, browseId);
+
+    await expect(
+      t.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId,
+        navSeq: 2,
+        result: listingReport(),
+      })
+    ).rejects.toMatchObject({ data: { code: 'FOLDER_BROWSE_INVALID_LISTING' } });
+
+    expect(await t.query(api.folderBrowse.get, { sessionId, browseId })).toMatchObject({
+      state: 'pending',
+      navSeq: 2,
+    });
+    expect(await countListingsFor(browseId)).toBe(0);
+
+    expect(
+      await t.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId,
+        navSeq: 2,
+        result: searchReport(),
+      })
+    ).toEqual({ outcome: 'applied' });
+  });
+
+  test('a search report for a pending listing is rejected and writes nothing', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-nolist', 'machine-fb-search-nl');
+    const browseId = await openSession(sessionId, machineId);
+
+    await expect(
+      t.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId,
+        navSeq: 1,
+        result: searchReport(),
+      })
+    ).rejects.toMatchObject({ data: { code: 'FOLDER_BROWSE_INVALID_LISTING' } });
+
+    expect(await t.query(api.folderBrowse.get, { sessionId, browseId })).toMatchObject({
+      state: 'pending',
+      navSeq: 1,
+    });
+    expect(await countSearchesFor(browseId)).toBe(0);
+  });
+
+  // ── reportListing / getSearchResult ───────────────────────────────────────
+
+  test('reportListing applies a search report with the pending request parameters', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+    const { sessionId, machineId } = await setupMachine('fb-search-apply', 'machine-fb-search-app');
+    const browseId = await openSession(sessionId, machineId);
+    await searchSession(sessionId, browseId, { query: '  proj  ', rootPath: '//home/e2e/' });
+
+    const later = START + 9_000;
+    vi.setSystemTime(later);
+    const results = [
+      searchEntry({ name: 'proj', path: '/home/e2e/proj', parentPath: '/home/e2e' }),
+      searchEntry({
+        name: 'proj-old',
+        path: '/home/e2e/sub/proj-old',
+        parentPath: '/home/e2e/sub',
+        createdAt: null,
+      }),
+    ];
+    const report = {
+      sessionId,
+      machineId,
+      browseId,
+      navSeq: 2,
+      result: searchReport({ results, complete: false, truncated: true }),
+    };
+    const outcome = await t.mutation(api.folderBrowse.reportListing, report);
+    const session = await t.query(api.folderBrowse.get, { sessionId, browseId });
+    const stored = await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId });
+
+    expect(outcome).toEqual({ outcome: 'applied' });
+    expect(session).toMatchObject({
+      state: 'ready',
+      request: 'search',
+      pendingSince: null,
+      error: null,
+    });
+    expect(stored).toEqual({
+      seq: 2,
+      query: 'proj',
+      rootPath: '/home/e2e',
+      kind: 'folder',
+      requestedAt: later,
+      complete: false,
+      truncated: true,
+      results,
+    });
+
+    // A duplicate report changes nothing.
+    expect(await t.mutation(api.folderBrowse.reportListing, report)).toEqual({
+      outcome: 'duplicate',
+    });
+    expect(await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId })).toEqual(
+      stored
+    );
+  });
+
+  test('a new search keeps the previous result until the next report replaces it', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-keep', 'machine-fb-search-keep');
+    const browseId = await openSession(sessionId, machineId);
+    await searchSession(sessionId, browseId);
+    await t.mutation(api.folderBrowse.reportListing, {
+      sessionId,
+      machineId,
+      browseId,
+      navSeq: 2,
+      result: searchReport(),
+    });
+    const before = await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId });
+
+    await searchSession(sessionId, browseId, { query: 'scratch' });
+    expect(await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId })).toEqual(
+      before
+    );
+
+    const next = [
+      searchEntry({ name: 'scratch', path: '/home/e2e/scratch', parentPath: '/home/e2e' }),
+    ];
+    await t.mutation(api.folderBrowse.reportListing, {
+      sessionId,
+      machineId,
+      browseId,
+      navSeq: 3,
+      result: searchReport({ results: next }),
+    });
+    const after = await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId });
+
+    expect(after?.seq).toBe(3);
+    expect(after?.query).toBe('scratch');
+    expect(after?.results).toEqual(next);
+    expect(await countSearchesFor(browseId)).toBe(1);
+  });
+
+  test('getSearchResult is null before a search, for another user, and after close', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-get', 'machine-fb-search-get');
+    const browseId = await openSession(sessionId, machineId);
+    const { sessionId: otherSessionId } = await createTestSession('fb-search-get-other');
+
+    expect(await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId })).toBeNull();
+
+    await searchSession(sessionId, browseId);
+    await t.mutation(api.folderBrowse.reportListing, {
+      sessionId,
+      machineId,
+      browseId,
+      navSeq: 2,
+      result: searchReport(),
+    });
+    expect(
+      await t.query(api.folderBrowse.getSearchResult, { sessionId: otherSessionId, browseId })
+    ).toBeNull();
+    expect(
+      await t.query(api.folderBrowse.getSearchResult, {
+        sessionId: 'no-such-session' as never,
+        browseId,
+      })
+    ).toBeNull();
+    expect(await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId })).not.toBeNull();
+
+    await t.mutation(api.folderBrowse.close, { sessionId, browseId });
+    expect(await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId })).toBeNull();
+    expect(await countSearchesFor(browseId)).toBe(0);
+  });
+
+  test('reportListing enforces the search contract', async () => {
+    const { sessionId, machineId } = await setupMachine(
+      'fb-search-contract',
+      'machine-fb-search-con'
+    );
+    const browseId = await openSession(sessionId, machineId);
+    await searchSession(sessionId, browseId);
+
+    const invalid: Record<string, unknown>[] = [
+      // More than 10 results.
+      {
+        results: Array.from({ length: 11 }, (_, i) =>
+          searchEntry({ name: `d${i}`, path: `/home/e2e/d${i}`, parentPath: '/home/e2e' })
+        ),
+      },
+      // Entry name empty, over-long, with a slash, or with a control character.
+      { results: [searchEntry({ name: '' })] },
+      { results: [searchEntry({ name: 'n'.repeat(256) })] },
+      { results: [searchEntry({ name: 'a/b' })] },
+      { results: [searchEntry({ name: 'a\tb' })] },
+      // Entry kind differs from the pending kind.
+      { results: [searchEntry({ kind: 'file' })] },
+      // Path not normalized.
+      { results: [searchEntry({ path: '/home/e2e//projects' })] },
+      // Path outside the search root, or equal to it.
+      {
+        results: [searchEntry({ path: '/home/e2e-other/projects', parentPath: '/home/e2e-other' })],
+      },
+      { results: [searchEntry({ path: '/home/e2e', parentPath: '/home' })] },
+      { results: [searchEntry({ path: '/projects', parentPath: '/' })] },
+      // parentPath differs from the path's dirname.
+      { results: [searchEntry({ parentPath: '/wrong' })] },
+      // Negative or non-integer modifiedAt.
+      { results: [searchEntry({ modifiedAt: -1 })] },
+      { results: [searchEntry({ modifiedAt: 1.5 })] },
+      // Non-null negative or non-integer createdAt.
+      { results: [searchEntry({ createdAt: -1 })] },
+      { results: [searchEntry({ createdAt: 1.5 })] },
+    ];
+
+    for (const overrides of invalid) {
+      await expect(
+        t.mutation(api.folderBrowse.reportListing, {
+          sessionId,
+          machineId,
+          browseId,
+          navSeq: 2,
+          result: searchReport(overrides),
+        })
+      ).rejects.toMatchObject({ data: { code: 'FOLDER_BROWSE_INVALID_LISTING' } });
+
+      expect(await t.query(api.folderBrowse.get, { sessionId, browseId })).toMatchObject({
+        state: 'pending',
+        navSeq: 2,
+      });
+      expect(await countSearchesFor(browseId)).toBe(0);
+    }
+
+    // Boundary values are accepted: 10 results, a null createdAt, and a top-level path.
+    const results = Array.from({ length: 10 }, (_, i) =>
+      searchEntry({ name: `d${i}`, path: `/home/e2e/d${i}`, parentPath: '/home/e2e' })
+    );
+    results[0] = searchEntry({ createdAt: null });
+    expect(
+      await t.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId,
+        navSeq: 2,
+        result: searchReport({ results }),
+      })
+    ).toEqual({ outcome: 'applied' });
+  });
+
+  test('a search under the filesystem root accepts a top-level entry', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-root', 'machine-fb-search-root');
+    const browseId = await openSession(sessionId, machineId);
+    await searchSession(sessionId, browseId, { rootPath: '/' });
+
+    const results = [searchEntry({ name: 'projects', path: '/projects', parentPath: '/' })];
+    expect(
+      await t.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId,
+        navSeq: 2,
+        result: searchReport({ results }),
+      })
+    ).toEqual({ outcome: 'applied' });
+    expect(
+      (await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId }))?.rootPath
+    ).toBe('/');
+  });
+
+  test('a file search accepts file entries and rejects folder entries', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-file', 'machine-fb-search-file');
+    const browseId = await openSession(sessionId, machineId);
+    await searchSession(sessionId, browseId, { kind: 'file' });
+
+    await expect(
+      t.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId,
+        navSeq: 2,
+        result: searchReport(),
+      })
+    ).rejects.toMatchObject({ data: { code: 'FOLDER_BROWSE_INVALID_LISTING' } });
+
+    const results = [
+      searchEntry({
+        name: 'notes.md',
+        path: '/home/e2e/notes.md',
+        parentPath: '/home/e2e',
+        kind: 'file',
+        createdAt: null,
+      }),
+    ];
+    expect(
+      await t.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId,
+        navSeq: 2,
+        result: searchReport({ results }),
+      })
+    ).toEqual({ outcome: 'applied' });
+    const stored = await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId });
+    expect(stored?.kind).toBe('file');
+    expect(stored?.results).toEqual(results);
+  });
+
+  test('an error report applies to a pending search and keeps the previous result', async () => {
+    const { sessionId, machineId } = await setupMachine('fb-search-err', 'machine-fb-search-err');
+    const browseId = await openSession(sessionId, machineId);
+    await searchSession(sessionId, browseId);
+    await t.mutation(api.folderBrowse.reportListing, {
+      sessionId,
+      machineId,
+      browseId,
+      navSeq: 2,
+      result: searchReport(),
+    });
+    const previous = await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId });
+
+    await searchSession(sessionId, browseId, { query: 'scratch' });
+    const outcome = await t.mutation(api.folderBrowse.reportListing, {
+      sessionId,
+      machineId,
+      browseId,
+      navSeq: 3,
+      result: { kind: 'error', code: 'TIMEOUT', message: 'm'.repeat(600), path: '/home/e2e' },
+    });
+    const session = await t.query(api.folderBrowse.get, { sessionId, browseId });
+    const stored = await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId });
+
+    expect(outcome).toEqual({ outcome: 'applied' });
+    expect(session).toMatchObject({
+      state: 'error',
+      request: 'search',
+      pendingSince: null,
+      error: { code: 'TIMEOUT', message: 'm'.repeat(500), path: '/home/e2e' },
+    });
+    expect(stored).toEqual(previous);
+  });
+
+  // ── end-to-end ────────────────────────────────────────────────────────────
+
+  test('end-to-end: search, daemonPending, search report, then get and getSearchResult', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+    const { sessionId, machineId } = await setupMachine('fb-search-e2e', 'machine-fb-search-e2e');
+    const browseId = await openSession(sessionId, machineId, '/home/e2e');
+    await t.mutation(api.folderBrowse.reportListing, {
+      sessionId,
+      machineId,
+      browseId,
+      navSeq: 1,
+      result: listingReport(),
+    });
+
+    expect(await searchSession(sessionId, browseId, { query: 'proj' })).toEqual({ navSeq: 2 });
+    expect(await getInboxCommandsForMachine(machineId)).toEqual([]);
+
+    expect(await t.query(api.folderBrowse.daemonPending, { sessionId, machineId })).toEqual([
+      {
+        browseId,
+        navSeq: 2,
+        request: 'search',
+        path: '/home/e2e',
+        showHidden: false,
+        filter: null,
+        query: 'proj',
+        kind: 'folder',
+      },
+    ]);
+
+    // Ranked results: exact name, then prefix, then substring.
+    const results = [
+      searchEntry({ name: 'proj', path: '/home/e2e/proj', parentPath: '/home/e2e' }),
+      searchEntry({
+        name: 'proj-archive',
+        path: '/home/e2e/proj-archive',
+        parentPath: '/home/e2e',
+      }),
+      searchEntry({ name: 'my-project', path: '/home/e2e/my-project', parentPath: '/home/e2e' }),
+    ];
+    expect(
+      await t.mutation(api.folderBrowse.reportListing, {
+        sessionId,
+        machineId,
+        browseId,
+        navSeq: 2,
+        result: searchReport({ results, truncated: true }),
+      })
+    ).toEqual({ outcome: 'applied' });
+
+    const header = await t.query(api.folderBrowse.get, { sessionId, browseId });
+    const stored = await t.query(api.folderBrowse.getSearchResult, { sessionId, browseId });
+
+    expect(header).toMatchObject({ state: 'ready', request: 'search', navSeq: 2 });
+    expect(stored?.seq).toBe(2);
+    expect(stored?.results.map((entry) => entry.name)).toEqual([
+      'proj',
+      'proj-archive',
+      'my-project',
+    ]);
+    expect(stored?.truncated).toBe(true);
+    expect(stored?.complete).toBe(true);
+    expect(await t.query(api.folderBrowse.getListing, { sessionId, browseId })).toMatchObject({
+      seq: 1,
+      path: '/home/e2e',
+    });
   });
 });

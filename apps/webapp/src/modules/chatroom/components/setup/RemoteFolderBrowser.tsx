@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertCircle, Info, Server, type LucideIcon } from 'lucide-react';
+import { AlertCircle, Info, Search, Server, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
 
 import {
@@ -9,18 +9,25 @@ import {
   liveRegionText,
   NO_RESPONSE_SECONDS,
   noticeCopy,
+  searchEmptyCopy,
+  searchErrorCopy,
+  searchNoResponseCopy,
+  searchScopeLabel,
   selectDisabledReason,
   type BrowserBodyKind,
+  type NoticeModel,
 } from './remoteFolderBrowserCopy';
 import { BODY_BUTTON_CLASS_NAME, RemoteFolderBrowserList } from './RemoteFolderBrowserList';
 import { RemoteFolderBrowserNav } from './RemoteFolderBrowserNav';
 import { RemoteFolderBrowserNotice } from './RemoteFolderBrowserNotice';
+import { RemoteFolderBrowserSearchResults } from './RemoteFolderBrowserSearchResults';
 import { RemoteFolderBrowserToolbar } from './RemoteFolderBrowserToolbar';
 import { setupPrimaryButtonClassName, setupSecondaryButtonClassName } from './SetupStepLayout';
 import { popOverlayDismiss, pushOverlayDismiss } from '../shared/overlayDismissStack';
 
 import { Skeleton } from '@/components/ui/skeleton';
 import type { RemoteFolderBrowserState } from '@/hooks/useRemoteFolderBrowser';
+import { chatroomLabelClassName } from '@/modules/chatroom/components/shared/industrialDialogStyles';
 
 export interface RemoteFolderBrowserProps {
   /** DOM id of the panel; the Browse button uses it for aria-controls. */
@@ -60,12 +67,14 @@ function BodyMessage({
   Icon,
   iconClassName,
   message,
+  detail,
   actionLabel,
   onAction,
 }: {
   Icon: LucideIcon;
   iconClassName: string;
   message: string;
+  detail?: string;
   actionLabel: string;
   onAction: () => void;
 }) {
@@ -73,6 +82,7 @@ function BodyMessage({
     <div className={CENTERED_CLASS_NAME}>
       <Icon size={16} aria-hidden className={iconClassName} />
       <p>{message}</p>
+      {detail && <p>{detail}</p>}
       <button type="button" className={BODY_BUTTON_CLASS_NAME} onClick={onAction}>
         {actionLabel}
       </button>
@@ -87,11 +97,13 @@ function BrowserBody({
   kind,
   machine,
   loadingCaption,
+  focusFirstRow,
 }: {
   browser: RemoteFolderBrowserState;
   kind: BrowserBodyKind;
   machine: string;
   loadingCaption: string;
+  focusFirstRow: boolean;
 }) {
   switch (kind) {
     case 'loading':
@@ -104,7 +116,7 @@ function BrowserBody({
         </div>
       );
     case 'list':
-      return <RemoteFolderBrowserList browser={browser} />;
+      return <RemoteFolderBrowserList browser={browser} focusFirstRow={focusFirstRow} />;
     case 'error':
       return (
         <BodyMessage
@@ -139,7 +151,73 @@ function BrowserBody({
           onAction={browser.retry}
         />
       );
+    case 'search-results':
+      return <RemoteFolderBrowserSearchResults browser={browser} />;
+    case 'search-empty': {
+      const copy = searchEmptyCopy(browser.search);
+      return (
+        <BodyMessage
+          Icon={Search}
+          iconClassName="text-chatroom-text-muted"
+          message={copy.title}
+          detail={copy.body}
+          actionLabel="Clear search"
+          onAction={browser.clearSearch}
+        />
+      );
+    }
+    case 'search-error':
+      return (
+        <BodyMessage
+          Icon={AlertCircle}
+          iconClassName="text-chatroom-status-error"
+          message={searchErrorCopy(browser.search.error, machine, browser.search.rootPath)}
+          actionLabel="Try again"
+          onAction={browser.retrySearch}
+        />
+      );
+    case 'search-no-response':
+      return (
+        <BodyMessage
+          Icon={AlertCircle}
+          iconClassName="text-chatroom-status-error"
+          message={searchNoResponseCopy(machine)}
+          actionLabel="Try again"
+          onAction={browser.retrySearch}
+        />
+      );
   }
+}
+
+/** The one action a notice renders, or undefined when it has none. */
+function noticeAction(browser: RemoteFolderBrowserState, notice: NoticeModel) {
+  if (notice.action === null) return undefined;
+  return {
+    label: notice.actionLabel === null ? 'Retry' : notice.actionLabel,
+    onClick: notice.action === 'retry' ? browser.retry : browser.retrySearch,
+  };
+}
+
+/** The fixed strip that names the query and the search root. It never scrolls. */
+function SearchScopeBar({ browser }: { browser: RemoteFolderBrowserState }) {
+  if (browser.search.phase === 'idle') return null;
+  return (
+    <div
+      data-slot="remote-folder-browser-search-scope"
+      className="flex items-center gap-2 border-b border-chatroom-border bg-chatroom-bg-tertiary px-2 py-1.5"
+    >
+      <p className="min-w-0 flex-1 truncate font-mono text-[11px] text-chatroom-text-secondary">
+        {searchScopeLabel(browser.search)}
+      </p>
+      <button
+        type="button"
+        onClick={browser.clearSearch}
+        className={`inline-flex h-8 shrink-0 items-center border border-chatroom-border px-2 ${chatroomLabelClassName} text-chatroom-text-primary hover:bg-chatroom-bg-hover sm:h-7`}
+      >
+        Clear search
+      </button>
+    </div>
+  );
 }
 
 /** Status line and the Cancel and Select buttons. Select is linked to the status when disabled. */
@@ -237,10 +315,18 @@ export function RemoteFolderBrowser({
       const current = latest.current;
       if (current.filter !== '') {
         current.setFilter('');
-      } else {
-        current.cancel();
-        onExit('cancel');
+        return;
       }
+      if (current.search.phase !== 'idle') {
+        current.clearSearch();
+        return;
+      }
+      if (current.search.draft !== '') {
+        current.setSearchDraft('');
+        return;
+      }
+      current.cancel();
+      onExit('cancel');
     };
     pushOverlayDismiss(dismiss);
     return () => popOverlayDismiss(dismiss);
@@ -248,6 +334,13 @@ export function RemoteFolderBrowser({
 
   const machine = browser.machineDisplayName ?? 'machine';
   const notices = noticeCopy(browser);
+  const kind = bodyKindOf(browser);
+  // Focus the first row of a folder that a search result opened.
+  const previousKindRef = useRef(kind);
+  const enterListFromSearch = previousKindRef.current.startsWith('search-') && kind === 'list';
+  useEffect(() => {
+    previousKindRef.current = kind;
+  }, [kind]);
 
   return (
     <section
@@ -255,7 +348,7 @@ export function RemoteFolderBrowser({
       id={id}
       role="region"
       aria-labelledby={headingId}
-      aria-busy={browser.isNavigating || undefined}
+      aria-busy={browser.isNavigating || browser.search.phase === 'searching' || undefined}
       data-slot="remote-folder-browser"
       data-phase={browser.phase}
       className={SECTION_CLASS_NAME[layout]}
@@ -273,6 +366,7 @@ export function RemoteFolderBrowser({
       </div>
       <RemoteFolderBrowserNav browser={browser} />
       <RemoteFolderBrowserToolbar browser={browser} />
+      <SearchScopeBar browser={browser} />
       <div aria-live="polite" className="sr-only">
         {liveRegionText(browser)}
       </div>
@@ -283,21 +377,23 @@ export function RemoteFolderBrowser({
               key={notice.message}
               tone={notice.tone}
               message={notice.message}
-              action={
-                notice.action === 'retry'
-                  ? { label: notice.actionLabel ?? 'Retry', onClick: browser.retry }
-                  : undefined
-              }
+              action={noticeAction(browser, notice)}
             />
           ))}
         </div>
       )}
-      <div data-slot="remote-folder-browser-body" className={BODY_CLASS_NAME[layout]}>
+      <div
+        data-slot="remote-folder-browser-body"
+        className={`${BODY_CLASS_NAME[layout]} ${
+          browser.search.phase === 'searching' ? 'opacity-60' : ''
+        }`}
+      >
         <BrowserBody
           browser={browser}
-          kind={bodyKindOf(browser)}
+          kind={kind}
           machine={machine}
           loadingCaption={loadingCaption}
+          focusFirstRow={enterListFromSearch}
         />
       </div>
       <BrowserFooter

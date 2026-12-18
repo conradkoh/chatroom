@@ -107,6 +107,16 @@ vi.mock('@/hooks/useRemoteFolderBrowser', async () => {
       showHidden: false,
       filter: '',
       error: null,
+      search: {
+        draft: '',
+        query: '',
+        phase: 'idle',
+        rootPath: null,
+        results: [],
+        complete: true,
+        truncated: false,
+        error: null,
+      },
       navigate: vi.fn(),
       goUp: vi.fn(),
       goHome: vi.fn(),
@@ -118,6 +128,11 @@ vi.mock('@/hooks/useRemoteFolderBrowser', async () => {
         params.close();
       },
       cancel: params.close,
+      setSearchDraft: vi.fn(),
+      submitSearch: vi.fn(),
+      clearSearch: vi.fn(),
+      retrySearch: vi.fn(),
+      activateResult: vi.fn(),
     };
   }
 

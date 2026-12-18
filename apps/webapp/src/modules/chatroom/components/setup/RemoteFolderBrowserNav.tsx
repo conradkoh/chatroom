@@ -112,6 +112,7 @@ function Breadcrumbs({ path, onNavigate }: { path: string; onNavigate: (path: st
 export function RemoteFolderBrowserNav({ browser }: { browser: RemoteFolderBrowserState }) {
   const listing = browser.listing;
   const disabled = browser.phase === 'ended' || listing === null;
+  const searchActive = browser.search.phase !== 'idle';
   return (
     <div className="flex items-center gap-1 border-b border-chatroom-border px-2 py-1.5">
       <NavButton
@@ -124,7 +125,11 @@ export function RemoteFolderBrowserNav({ browser }: { browser: RemoteFolderBrows
       <NavButton label="Home folder" disabled={disabled} onClick={browser.goHome}>
         <Home size={14} aria-hidden />
       </NavButton>
-      <NavButton label="Refresh folder" disabled={disabled} onClick={browser.retry}>
+      <NavButton
+        label={searchActive ? 'Refresh search' : 'Refresh folder'}
+        disabled={disabled}
+        onClick={searchActive ? browser.retrySearch : browser.retry}
+      >
         {browser.isNavigating ? (
           <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
         ) : (

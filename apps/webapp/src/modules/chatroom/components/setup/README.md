@@ -103,19 +103,47 @@ the only field-level status line: a browser error shows inside the browser panel
 ## Remote folder browser
 
 `RemoteFolderBrowser.tsx` and its parts (`RemoteFolderBrowserNav`, `RemoteFolderBrowserToolbar`,
-`RemoteFolderBrowserList`, `RemoteFolderBrowserNotice`) render the selected machine's directories
-under the field. That rendering goes inside `FolderPickerDialog` when the field is in dialog presentation. The pure
-copy and derivations live in `remoteFolderBrowserCopy.ts`.
+`RemoteFolderBrowserSearch`, `RemoteFolderBrowserSearchResults`, `RemoteFolderBrowserList`,
+`RemoteFolderBrowserNotice`) render the selected machine's directories under the field. That
+rendering goes inside `FolderPickerDialog` when the field is in dialog presentation. The pure copy
+and derivations live in `remoteFolderBrowserCopy.ts`.
 
 - `picker.browser` is `null` while closed and a `RemoteFolderBrowserState` while open. Only
   `useSetupWorkspaceFolderPicker` (through `useRemoteFolderBrowser`) owns it.
 - Browse toggles: closed → `picker.onBrowse(value)`; open → `picker.onCloseBrowser()`.
 - Select calls `browser.select()` (the hook reports `listing.path` and deletes the session) and
-  returns focus to the input. Cancel and Escape (with an empty filter) delete the session and return
-  focus to Browse.
-- While mounted the panel registers with `pushOverlayDismiss`, so Escape closes the panel before the
-  wizard or the switch dialog. Escape with a non-empty filter clears the filter instead. In dialog
-  presentation the same handler closes the dialog after clearing a non-empty filter.
+  returns focus to the input. Cancel deletes the session and returns focus to Browse.
+- The Escape ladder removes one layer per press: clear a non-empty `Filter folders` value; else
+  leave an active search mode; else clear a typed search draft; else cancel the session and close
+  the dialog. While mounted the panel registers with `pushOverlayDismiss`, so Escape closes the
+  panel before the wizard or the switch dialog. In dialog presentation the same handler closes the
+  dialog on the last step.
+- The toolbar block keeps the `Filter folders` input, the hidden toggle and the counts, and adds the
+  search row as its second row. The search input (`aria-label="Search folders"`) shows the
+  placeholder `Search in <path>` and renders no `<form>`: Enter and the `Search` button submit the
+  trimmed query. Typing sends no request. The button is disabled for an empty draft, while
+  searching, when the session ended, and when no listing exists.
+- A search asks the daemon to search the subtree of the folder shown in the picker. The picker
+  always passes `kind: 'folder'`. The hook adapter keeps only rows with `kind === 'folder'`, so a
+  file result never reaches the picker. At most 10 results render, in the backend order, with no
+  client-side sorting.
+- The scope bar (`[data-slot="remote-folder-browser-search-scope"]`) names the query and the root
+  while search mode is active. Its `Clear search` button leaves search mode and requests the
+  listing of the current folder again.
+- Search states: `searching` keeps the previous view (the result rows for a re-run of the same
+  query, else the directory listing) dimmed with the shared progress bar; `ready` shows the result
+  rows, or the no-matches body naming the query; `error` shows the error body with `Try again`, or
+  keeps the rows and adds an error notice with `Retry`; `no-response` after 15 seconds shows the
+  no-response body with `Try again`, or keeps the rows and adds an out-of-date notice. A ready
+  result with `complete: false` or `truncated: true` adds a warning notice.
+- A result row shows the folder name, the parent folder path, the created time and the last
+  modified time. A null created time shows `Created unavailable`. Arrow keys, Home and End move the
+  roving focus across the rows. Activating a result leaves search mode, opens that folder and
+  focuses its first row.
+- Toggling `Show hidden` while a search is active re-requests the same query and root with the new
+  value and keeps the rows. It does not navigate. The Refresh control reads `Refresh search` and
+  re-runs the query while a search is active, and `Refresh folder` otherwise. Up, Home and a
+  breadcrumb leave search mode.
 - Inline is the default. `browserPresentation="dialog"` puts the same session and parts in the
   chatroom `Dialog` (`apps/webapp/src/components/ui/dialog.tsx`). The new-chatroom wizard uses it so
   the folder list is not a second scroll region inside the step body. The setup checklist,

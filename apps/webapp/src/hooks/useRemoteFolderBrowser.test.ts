@@ -7,22 +7,28 @@ import { useRemoteFolderBrowser } from './useRemoteFolderBrowser';
 const queryState = vi.hoisted(() => ({
   header: undefined as unknown,
   listing: undefined as unknown,
+  search: undefined as unknown,
 }));
 
 const mutations = vi.hoisted(() => ({
   open: vi.fn(),
   navigate: vi.fn(),
   close: vi.fn(),
+  search: vi.fn(),
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionQuery: (fn: string, args: unknown) => {
     if (args === 'skip') return undefined;
-    return fn === 'folderBrowse:get' ? queryState.header : queryState.listing;
+    if (fn === 'folderBrowse:get') return queryState.header;
+    if (fn === 'folderBrowse:getListing') return queryState.listing;
+    if (fn === 'folderBrowse:getSearchResult') return queryState.search;
+    return undefined;
   },
   useSessionMutation: (fn: string) => {
     if (fn === 'folderBrowse:open') return mutations.open;
     if (fn === 'folderBrowse:navigate') return mutations.navigate;
+    if (fn === 'folderBrowse:search') return mutations.search;
     return mutations.close;
   },
 }));
@@ -33,8 +39,10 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       open: 'folderBrowse:open',
       navigate: 'folderBrowse:navigate',
       close: 'folderBrowse:close',
+      search: 'folderBrowse:search',
       get: 'folderBrowse:get',
       getListing: 'folderBrowse:getListing',
+      getSearchResult: 'folderBrowse:getSearchResult',
     },
   },
 }));
@@ -51,6 +59,7 @@ function makeHeader(overrides: Record<string, unknown> = {}) {
     machineId: MACHINE_ID,
     state: 'pending',
     navSeq: 1,
+    request: 'listing',
     requestedPath: '/srv/app',
     showHidden: false,
     filter: null,
@@ -75,6 +84,29 @@ function makeListing(overrides: Record<string, unknown> = {}) {
     complete: true,
     selectable: true,
     listedAt: Date.now(),
+    ...overrides,
+  };
+}
+
+function makeSearchRow(overrides: Record<string, unknown> = {}) {
+  return {
+    seq: 2,
+    query: 'alpha',
+    rootPath: '/srv/app',
+    kind: 'folder',
+    requestedAt: Date.now(),
+    complete: true,
+    truncated: false,
+    results: [
+      {
+        name: 'alpha',
+        path: '/srv/app/alpha',
+        parentPath: '/srv/app',
+        kind: 'folder',
+        createdAt: 1_000,
+        modifiedAt: 2_000,
+      },
+    ],
     ...overrides,
   };
 }
@@ -117,9 +149,11 @@ describe('useRemoteFolderBrowser', () => {
     vi.setSystemTime(new Date('2026-11-28T00:00:00.000Z'));
     queryState.header = undefined;
     queryState.listing = undefined;
+    queryState.search = undefined;
     mutations.open.mockReset().mockResolvedValue({ browseId: BROWSE_ID });
     mutations.navigate.mockReset().mockResolvedValue({ navSeq: 2 });
     mutations.close.mockReset().mockResolvedValue({ closed: true });
+    mutations.search.mockReset().mockResolvedValue({ navSeq: 2 });
   });
 
   afterEach(() => {
@@ -646,5 +680,451 @@ describe('useRemoteFolderBrowser', () => {
     expect(result.current.browser).toBeNull();
 
     expect(mutations.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  describe('search', () => {
+    async function openReadyBrowser() {
+      const view = renderBrowser();
+      await openBrowser(view.result);
+      showReadyListing(view.rerender);
+      return view;
+    }
+
+    async function readySearch() {
+      const view = await openReadyBrowser();
+      act(() => {
+        view.result.current.browser?.setSearchDraft('alpha');
+      });
+      await act(async () => {
+        view.result.current.browser?.submitSearch();
+      });
+      queryState.header = makeHeader({
+        state: 'ready',
+        request: 'search',
+        navSeq: 2,
+        pendingSince: null,
+      });
+      queryState.search = makeSearchRow();
+      view.rerender();
+      return view;
+    }
+
+    it('sends no request while typing and submits the trimmed query in the current folder', async () => {
+      const { result } = await openReadyBrowser();
+
+      act(() => {
+        result.current.browser?.setSearchDraft('  alpha  ');
+      });
+      expect(mutations.search).not.toHaveBeenCalled();
+      expect(result.current.browser?.search).toMatchObject({
+        draft: '  alpha  ',
+        query: '',
+        phase: 'idle',
+      });
+
+      await act(async () => {
+        result.current.browser?.submitSearch();
+      });
+      expect(mutations.search).toHaveBeenCalledWith({
+        browseId: BROWSE_ID,
+        query: 'alpha',
+        rootPath: '/srv/app',
+        showHidden: false,
+        kind: 'folder',
+      });
+      expect(result.current.browser?.search).toMatchObject({
+        query: 'alpha',
+        phase: 'searching',
+        rootPath: '/srv/app',
+        results: [],
+      });
+    });
+
+    it('ignores submitSearch for an empty or whitespace draft and while searching', async () => {
+      const { result } = await openReadyBrowser();
+
+      act(() => {
+        result.current.browser?.setSearchDraft('   ');
+      });
+      await act(async () => {
+        result.current.browser?.submitSearch();
+      });
+      expect(mutations.search).not.toHaveBeenCalled();
+
+      act(() => {
+        result.current.browser?.setSearchDraft('alpha');
+      });
+      await act(async () => {
+        result.current.browser?.submitSearch();
+      });
+      expect(mutations.search).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        result.current.browser?.submitSearch();
+      });
+      expect(mutations.search).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not submit without a listing', async () => {
+      const { result, rerender } = renderBrowser();
+      await openBrowser(result);
+      queryState.header = makeHeader({ state: 'ready', pendingSince: null });
+      queryState.listing = null;
+      rerender();
+
+      act(() => {
+        result.current.browser?.setSearchDraft('alpha');
+      });
+      await act(async () => {
+        result.current.browser?.submitSearch();
+      });
+      expect(mutations.search).not.toHaveBeenCalled();
+    });
+
+    it('derives searching while pending, then ready with folder rows only', async () => {
+      const { result, rerender } = await openReadyBrowser();
+      act(() => {
+        result.current.browser?.setSearchDraft('alpha');
+      });
+      await act(async () => {
+        result.current.browser?.submitSearch();
+      });
+
+      queryState.header = makeHeader({
+        state: 'pending',
+        request: 'search',
+        navSeq: 2,
+        pendingSince: Date.now(),
+      });
+      queryState.search = null;
+      rerender();
+      expect(result.current.browser?.search.phase).toBe('searching');
+      expect(result.current.browser?.isNavigating).toBe(false);
+
+      queryState.header = makeHeader({
+        state: 'ready',
+        request: 'search',
+        navSeq: 2,
+        pendingSince: null,
+      });
+      queryState.search = makeSearchRow({
+        results: [
+          {
+            name: 'alpha',
+            path: '/srv/app/alpha',
+            parentPath: '/srv/app',
+            kind: 'folder',
+            createdAt: 1_000,
+            modifiedAt: 2_000,
+          },
+          {
+            name: 'alpha-file',
+            path: '/srv/app/alpha-file',
+            parentPath: '/srv/app',
+            kind: 'file',
+            createdAt: null,
+            modifiedAt: 3_000,
+          },
+        ],
+      });
+      rerender();
+
+      expect(result.current.browser?.search.phase).toBe('ready');
+      expect(result.current.browser?.search.results).toEqual([
+        {
+          name: 'alpha',
+          path: '/srv/app/alpha',
+          parentPath: '/srv/app',
+          kind: 'folder',
+          createdAt: 1_000,
+          modifiedAt: 2_000,
+        },
+      ]);
+      expect(result.current.browser?.search.complete).toBe(true);
+      expect(result.current.browser?.search.truncated).toBe(false);
+      expect(result.current.browser?.isNavigating).toBe(false);
+    });
+
+    it('derives the search error from get when state is error and request is search', async () => {
+      const { result, rerender } = await openReadyBrowser();
+      act(() => {
+        result.current.browser?.setSearchDraft('alpha');
+      });
+      await act(async () => {
+        result.current.browser?.submitSearch();
+      });
+
+      queryState.search = null;
+      queryState.header = makeHeader({
+        state: 'error',
+        request: 'search',
+        navSeq: 2,
+        pendingSince: null,
+        error: { code: 'PERMISSION_DENIED', message: 'denied', path: '/srv/app' },
+      });
+      rerender();
+
+      expect(result.current.browser?.search).toMatchObject({
+        phase: 'error',
+        error: { code: 'PERMISSION_DENIED', message: 'denied', path: '/srv/app' },
+        results: [],
+      });
+    });
+
+    it('reports a search no-response after 15 seconds', async () => {
+      const { result, rerender } = await openReadyBrowser();
+      act(() => {
+        result.current.browser?.setSearchDraft('alpha');
+      });
+      await act(async () => {
+        result.current.browser?.submitSearch();
+      });
+      queryState.search = null;
+      queryState.header = makeHeader({
+        state: 'pending',
+        request: 'search',
+        navSeq: 2,
+        pendingSince: Date.now(),
+      });
+      rerender();
+      expect(result.current.browser?.search.phase).toBe('searching');
+
+      act(() => {
+        vi.advanceTimersByTime(NO_RESPONSE_MS);
+      });
+      expect(result.current.browser?.search.phase).toBe('no-response');
+    });
+
+    it('keeps the shown rows while a re-run is searching and when it fails', async () => {
+      const { result, rerender } = await readySearch();
+      expect(result.current.browser?.search.phase).toBe('ready');
+
+      mutations.search.mockResolvedValueOnce({ navSeq: 3 });
+      await act(async () => {
+        result.current.browser?.setShowHidden(true);
+      });
+      expect(result.current.browser?.search.phase).toBe('searching');
+      expect(result.current.browser?.search.results).toHaveLength(1);
+
+      queryState.header = makeHeader({
+        state: 'error',
+        request: 'search',
+        navSeq: 3,
+        pendingSince: null,
+        error: { code: 'READ_FAILED', message: 'failed', path: '/srv/app' },
+      });
+      rerender();
+      expect(result.current.browser?.search.phase).toBe('error');
+      expect(result.current.browser?.search.results).toHaveLength(1);
+    });
+
+    it('re-runs the active search on Show hidden without navigating and keeps the draft', async () => {
+      const { result } = await readySearch();
+      mutations.search.mockClear();
+      mutations.navigate.mockClear();
+      mutations.search.mockResolvedValueOnce({ navSeq: 3 });
+      act(() => {
+        result.current.browser?.setSearchDraft('beta');
+      });
+
+      await act(async () => {
+        result.current.browser?.setShowHidden(true);
+      });
+
+      expect(result.current.browser?.showHidden).toBe(true);
+      expect(mutations.search).toHaveBeenCalledWith({
+        browseId: BROWSE_ID,
+        query: 'alpha',
+        rootPath: '/srv/app',
+        showHidden: true,
+        kind: 'folder',
+      });
+      expect(mutations.navigate).not.toHaveBeenCalled();
+      expect(result.current.browser?.search.draft).toBe('beta');
+      expect(result.current.browser?.search.phase).toBe('searching');
+      expect(result.current.browser?.search.results).toHaveLength(1);
+    });
+
+    it('clears the shown rows for a new query while searching', async () => {
+      const { result } = await readySearch();
+      mutations.search.mockResolvedValueOnce({ navSeq: 3 });
+      act(() => {
+        result.current.browser?.setSearchDraft('beta');
+      });
+      await act(async () => {
+        result.current.browser?.submitSearch();
+      });
+
+      expect(mutations.search).toHaveBeenLastCalledWith(
+        expect.objectContaining({ query: 'beta', rootPath: '/srv/app' })
+      );
+      expect(result.current.browser?.search.phase).toBe('searching');
+      expect(result.current.browser?.search.results).toEqual([]);
+    });
+
+    it('clearSearch leaves search mode and reloads the current folder listing', async () => {
+      const { result } = await readySearch();
+      act(() => {
+        result.current.browser?.clearSearch();
+      });
+
+      expect(result.current.browser?.search).toMatchObject({
+        draft: '',
+        query: '',
+        phase: 'idle',
+        results: [],
+        error: null,
+      });
+      expect(mutations.navigate).toHaveBeenLastCalledWith({
+        browseId: BROWSE_ID,
+        path: '/srv/app',
+        showHidden: false,
+        filter: undefined,
+      });
+    });
+
+    it('activateResult leaves search mode and navigates to the chosen folder', async () => {
+      const { result } = await readySearch();
+      act(() => {
+        result.current.browser?.activateResult('/srv/app/alpha');
+      });
+
+      expect(result.current.browser?.search).toMatchObject({ query: '', phase: 'idle' });
+      expect(mutations.navigate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ browseId: BROWSE_ID, path: '/srv/app/alpha' })
+      );
+    });
+
+    it('navigate, goUp and goHome leave search mode', async () => {
+      const first = await readySearch();
+      act(() => {
+        first.result.current.browser?.navigate('/srv/app/alpha');
+      });
+      expect(first.result.current.browser?.search.phase).toBe('idle');
+
+      const second = await readySearch();
+      act(() => {
+        second.result.current.browser?.goUp();
+      });
+      expect(second.result.current.browser?.search.phase).toBe('idle');
+
+      const third = await readySearch();
+      act(() => {
+        third.result.current.browser?.goHome();
+      });
+      expect(third.result.current.browser?.search.phase).toBe('idle');
+      expect(mutations.navigate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ browseId: BROWSE_ID, path: null })
+      );
+    });
+
+    it('retrySearch re-submits the query after an error', async () => {
+      const { result, rerender } = await openReadyBrowser();
+      act(() => {
+        result.current.browser?.setSearchDraft('alpha');
+      });
+      await act(async () => {
+        result.current.browser?.submitSearch();
+      });
+      queryState.search = null;
+      queryState.header = makeHeader({
+        state: 'error',
+        request: 'search',
+        navSeq: 2,
+        pendingSince: null,
+        error: { code: 'TIMEOUT', message: 'slow', path: '/srv/app' },
+      });
+      rerender();
+      expect(result.current.browser?.search.phase).toBe('error');
+      mutations.search.mockClear();
+      mutations.navigate.mockClear();
+
+      await act(async () => {
+        result.current.browser?.retrySearch();
+      });
+      expect(mutations.search).toHaveBeenCalledWith({
+        browseId: BROWSE_ID,
+        query: 'alpha',
+        rootPath: '/srv/app',
+        showHidden: false,
+        kind: 'folder',
+      });
+      expect(mutations.navigate).not.toHaveBeenCalled();
+    });
+
+    it('retrySearch reopens the session at the search root when it is gone, then submits', async () => {
+      const { result, rerender } = await openReadyBrowser();
+      act(() => {
+        result.current.browser?.setSearchDraft('alpha');
+      });
+      await act(async () => {
+        result.current.browser?.submitSearch();
+      });
+      queryState.search = null;
+      queryState.header = makeHeader({
+        state: 'pending',
+        request: 'search',
+        navSeq: 2,
+        pendingSince: Date.now(),
+      });
+      rerender();
+      act(() => {
+        vi.advanceTimersByTime(NO_RESPONSE_MS);
+      });
+      expect(result.current.browser?.search.phase).toBe('no-response');
+      mutations.open.mockClear();
+      mutations.search.mockClear();
+
+      await act(async () => {
+        result.current.browser?.retrySearch();
+      });
+      await act(async () => {});
+      expect(mutations.open).toHaveBeenCalledWith({ machineId: MACHINE_ID, path: '/srv/app' });
+      expect(mutations.search).toHaveBeenCalledWith({
+        browseId: BROWSE_ID,
+        query: 'alpha',
+        rootPath: '/srv/app',
+        showHidden: false,
+        kind: 'folder',
+      });
+    });
+
+    it('open resets search mode', async () => {
+      const { result } = await readySearch();
+      expect(result.current.browser?.search.phase).toBe('ready');
+
+      await act(async () => {
+        await result.current.open('/srv/other');
+      });
+      expect(result.current.browser?.search).toMatchObject({
+        draft: '',
+        query: '',
+        phase: 'idle',
+        results: [],
+      });
+    });
+
+    it('the filter debounce leaves search mode and navigates with the filter', async () => {
+      const { result } = await readySearch();
+      expect(result.current.browser?.search.phase).toBe('ready');
+      mutations.navigate.mockClear();
+
+      act(() => {
+        result.current.browser?.setFilter('web');
+      });
+      expect(result.current.browser?.search.phase).toBe('ready');
+
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(result.current.browser?.search).toMatchObject({ query: '', phase: 'idle' });
+      expect(mutations.navigate).toHaveBeenCalledWith({
+        browseId: BROWSE_ID,
+        path: '/srv/app',
+        showHidden: false,
+        filter: 'web',
+      });
+    });
   });
 });

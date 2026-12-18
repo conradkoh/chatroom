@@ -3,23 +3,33 @@
  *
  * The daemon subscribes to `api.folderBrowse.daemonPending` and hands every snapshot to
  * `onPending`. This service owns the daemon-side policy:
- * - dedup: one (browseId, navSeq) pair is listed at most once;
- * - latest wins: only the newest navSeq per browse is listed, older queued work is replaced;
- * - cancellation: queued work and completed listings for a browse absent from the newest
+ * - dedup: one (browseId, navSeq) pair is listed or searched at most once;
+ * - latest wins: only the newest navSeq per browse runs, older queued work is replaced;
+ * - cancellation: queued work and completed results for a browse absent from the newest
  *   snapshot are dropped (never reported);
- * - bounded concurrency: at most `concurrency` (default 2) listings run at once, and at most one
+ * - bounded concurrency: at most `concurrency` (default 2) requests run at once, and at most one
  *   per browseId (a newer navSeq waits for the in-flight run, then starts);
  * - one report retry, then the report is logged and dropped (the UI shows no-response and the
  *   user can retry).
+ *
+ * One (browseId, navSeq) lists one directory or searches one subtree, chosen by `request`.
  */
+
+import type { FolderBrowseSearchKind } from '@workspace/shared/domain/folder-browse';
 
 import type {
   ListBrowseDirectoryInput,
   ListBrowseDirectoryResult,
 } from '../../../infrastructure/local-actions/list-browse-directory.js';
+import type {
+  SearchBrowseEntriesInput,
+  SearchBrowseEntriesResult,
+} from '../../../infrastructure/local-actions/search-browse-entries.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
 
-export interface PendingFolderBrowse {
+/** A pending listing request. `path` is the browse path, or null for the daemon's home directory. */
+export interface PendingListingRow {
+  request: 'listing';
   browseId: string;
   navSeq: number;
   path: string | null;
@@ -27,16 +37,33 @@ export interface PendingFolderBrowse {
   filter: string | null;
 }
 
+/** A pending search request. `path` is the search root. */
+export interface PendingSearchRow {
+  request: 'search';
+  browseId: string;
+  navSeq: number;
+  path: string;
+  showHidden: boolean;
+  query: string;
+  kind: FolderBrowseSearchKind;
+}
+
+/** One pending row. `request` selects the field set and the local action to run. */
+export type PendingFolderBrowse = PendingListingRow | PendingSearchRow;
+
+export type FolderBrowseReportResult = ListBrowseDirectoryResult | SearchBrowseEntriesResult;
+
 export interface FolderBrowseReportOutcome {
   outcome: string;
 }
 
 export interface FolderBrowseServicePorts {
   listDirectory: (input: ListBrowseDirectoryInput) => Promise<ListBrowseDirectoryResult>;
+  searchDirectory: (input: SearchBrowseEntriesInput) => Promise<SearchBrowseEntriesResult>;
   reportListing: (args: {
     browseId: string;
     navSeq: number;
-    result: ListBrowseDirectoryResult;
+    result: FolderBrowseReportResult;
   }) => Promise<FolderBrowseReportOutcome>;
 }
 
@@ -129,7 +156,7 @@ export function createFolderBrowseService(
   // fallow-ignore-next-line complexity
   async function reportWithRetry(
     row: PendingFolderBrowse,
-    result: ListBrowseDirectoryResult
+    result: FolderBrowseReportResult
   ): Promise<void> {
     let lastError: unknown = null;
     for (let attempt = 0; attempt < REPORT_ATTEMPTS; attempt += 1) {
@@ -158,18 +185,36 @@ export function createFolderBrowseService(
     );
   }
 
-  async function runRow(row: PendingFolderBrowse): Promise<void> {
-    try {
-      const result = await ports.listDirectory({
+  /** True while work for `browseId` may still be reported. */
+  function canReport(browseId: string): boolean {
+    return !stopped && present.has(browseId);
+  }
+
+  /** Run the local action for one row through its port. */
+  async function runRequest(row: PendingFolderBrowse): Promise<FolderBrowseReportResult> {
+    if (row.request === 'listing') {
+      return ports.listDirectory({
         path: row.path,
         showHidden: row.showHidden,
         filter: row.filter,
       });
-      if (stopped || !present.has(row.browseId)) return;
+    }
+    return ports.searchDirectory({
+      rootPath: row.path,
+      query: row.query,
+      showHidden: row.showHidden,
+      kind: row.kind,
+    });
+  }
+
+  async function runRow(row: PendingFolderBrowse): Promise<void> {
+    try {
+      const result = await runRequest(row);
+      if (!canReport(row.browseId)) return;
       await reportWithRetry(row, result);
     } catch (error) {
       warn(
-        `Folder browse listing failed for ${row.browseId} navSeq ${row.navSeq}: ${getErrorMessage(error)}`
+        `Folder browse ${row.request} failed for ${row.browseId} navSeq ${row.navSeq}: ${getErrorMessage(error)}`
       );
     }
   }

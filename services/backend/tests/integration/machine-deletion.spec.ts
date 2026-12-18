@@ -250,6 +250,19 @@ async function seedMachineGraph(
       selectable: true,
       listedAt: now,
     });
+    await ctx.db.insert('chatroom_folderBrowseSearches', {
+      browseId,
+      userId,
+      machineId,
+      seq: 2,
+      query: 'e2e',
+      rootPath: '/work',
+      kind: 'folder',
+      requestedAt: now,
+      complete: true,
+      truncated: false,
+      results: [],
+    });
     await ctx.db.insert('chatroom_gitCloneRequests', {
       userId,
       machineId,
@@ -509,6 +522,7 @@ describe('machines.deleteMachine happy path', () => {
       'chatroom_folderPickerRequests',
       'chatroom_folderBrowseSessions',
       'chatroom_folderBrowseListings',
+      'chatroom_folderBrowseSearches',
       'chatroom_gitCloneRequests',
       'chatroom_commandRunsV2',
       'chatroom_machineObservedWorkspaceViews',

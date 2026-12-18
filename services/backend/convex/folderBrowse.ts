@@ -2,18 +2,25 @@
  * Remote folder-browse sessions (`api.folderBrowse.*`).
  *
  * Lifecycle (server-enforced): `pending -> ready | error`, driven by a monotonic `navSeq`.
- * Every `navigate` increments `navSeq` and resets the session to `pending`; a daemon report applies
- * only when `navSeq` matches and the session is still `pending`. Stale, duplicate, late and expired
- * reports change nothing. The latest navigation always wins, so no work is queued.
+ * Every `navigate` or `search` increments `navSeq` and resets the session to `pending`; a daemon
+ * report applies only when `navSeq` matches, the session is still `pending`, and the result kind
+ * matches the pending request kind. Stale, duplicate, late and expired reports change nothing. The
+ * latest request always wins, so no work is queued.
  *
- * Read paths: the web subscribes to `get` (a header-only doc) and `getListing` (the listing doc,
- * ownership checked through its own `userId`), so `navigate` never resends the listing. The daemon
- * subscribes to `daemonPending` through `by_machine_state`. `by_browseId` is the only listing index
- * read at runtime; `by_machineId` exists for the machine purge.
+ * One pending request per session: `search` stores the search request on the session row and
+ * `navigate` clears it. Both share `navSeq`, `state`, `pendingSince`, `error`, and `expiresAt`.
  *
- * Ephemerality: `expiresAt` is refreshed only by `open` and `navigate`; reads never write. `close`
- * deletes both rows, a 10-minute idle expiry plus a 5-minute cron removes abandoned sessions, and
- * machine deletion purges both tables. The selected path is never stored server-side.
+ * Read paths: the web subscribes to `get` (a header-only doc), `getListing` (the listing doc,
+ * ownership checked through its own `userId`), and `getSearchResult` (the search doc, ownership
+ * checked through its own `userId`), so `navigate` never resends the listing and `search` never
+ * resends the search result. The daemon subscribes to `daemonPending` through `by_machine_state`.
+ * `by_browseId` is the only listing and search index read at runtime; `by_machineId` exists for the
+ * machine purge.
+ *
+ * Ephemerality: `expiresAt` is refreshed only by `open`, `navigate`, and `search`; reads never
+ * write. `close` deletes the session with its listing and search rows, a 10-minute idle expiry
+ * plus a 5-minute cron removes abandoned sessions, and machine deletion purges all three tables.
+ * The selected path is never stored server-side.
  */
 
 import {
@@ -24,12 +31,16 @@ import {
   FOLDER_BROWSE_MAX_NAME_BYTES,
   FOLDER_BROWSE_MAX_NAME_LENGTH,
   FOLDER_BROWSE_MAX_PATH_LENGTH,
+  FOLDER_BROWSE_MAX_SEARCH_RESULTS,
   FOLDER_BROWSE_PENDING_LIMIT,
   folderBrowseNameBytes,
   hasFolderBrowseControlCharacter,
   normalizeBrowsePath,
   type FolderBrowseEntry,
   type FolderBrowseErrorCode,
+  type FolderBrowseRequestKind,
+  type FolderBrowseSearchEntry,
+  type FolderBrowseSearchKind,
 } from '@workspace/shared/domain/folder-browse';
 import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
@@ -42,7 +53,10 @@ import { getSession } from './auth/session';
 import { normalizeWorkingDir } from './workspacePathSecurity';
 import { BACKEND_ERROR_CODES } from '../config/errorCodes';
 import { FOLDER_BROWSE_IDLE_TTL_MS } from '../config/reliability';
-import { folderBrowseReportResultValidator } from '../src/domain/entities/folder-browse';
+import {
+  folderBrowseReportResultValidator,
+  folderBrowseSearchKindValidator,
+} from '../src/domain/entities/folder-browse';
 
 /** Expired sessions removed per cron run. A full batch reschedules the run. */
 const CLEANUP_BATCH_ROWS = 100;
@@ -76,6 +90,13 @@ function invalidListing(): never {
   throw new ConvexError({
     code: BACKEND_ERROR_CODES.FOLDER_BROWSE_INVALID_LISTING,
     message: 'Invalid folder listing',
+  });
+}
+
+function invalidSearchResult(): never {
+  throw new ConvexError({
+    code: BACKEND_ERROR_CODES.FOLDER_BROWSE_INVALID_LISTING,
+    message: 'Invalid folder search result',
   });
 }
 
@@ -127,7 +148,80 @@ function normalizeFilter(raw: string | undefined): string | undefined {
   return trimmed;
 }
 
-/** Delete a session's listing (if any) and then the session. */
+/** Trim the query. Empty or over FOLDER_BROWSE_MAX_FILTER_LENGTH is an invalid request. */
+function normalizeSearchQuery(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > FOLDER_BROWSE_MAX_FILTER_LENGTH) throw invalidPath();
+  return trimmed;
+}
+
+/** True when `path` is a strict descendant of `root`. Both are normalized absolute paths. */
+function isDescendantPath(root: string, path: string): boolean {
+  if (root === '/') return path.length > 1 && path.startsWith('/');
+  return path.length > root.length + 1 && path.startsWith(`${root}/`);
+}
+
+/** The kind of the session's latest request. */
+function requestKindOf(row: Doc<'chatroom_folderBrowseSessions'>): FolderBrowseRequestKind {
+  return row.search === undefined ? 'listing' : 'search';
+}
+
+/** One pending-row projection. A search row carries the root path, the query, and no filter. */
+function toPendingRow(row: Doc<'chatroom_folderBrowseSessions'>) {
+  const search = row.search;
+  if (search === undefined) {
+    return {
+      browseId: row._id,
+      navSeq: row.navSeq,
+      request: 'listing' as const,
+      path: row.requestedPath,
+      showHidden: row.showHidden,
+      filter: row.filter ?? null,
+      query: null,
+      kind: null,
+    };
+  }
+  return {
+    browseId: row._id,
+    navSeq: row.navSeq,
+    request: 'search' as const,
+    // For a search row, `path` carries the root so an old daemon lists the root once; its
+    // listing report is rejected and the UI reaches the 15 s no-response state.
+    path: search.rootPath,
+    showHidden: row.showHidden,
+    filter: null,
+    query: search.query,
+    kind: search.kind,
+  };
+}
+
+/** Fields shared by the one result doc of a session (listing or search). */
+function resultDocHeader(report: {
+  browseId: Id<'chatroom_folderBrowseSessions'>;
+  row: Doc<'chatroom_folderBrowseSessions'>;
+  navSeq: number;
+}) {
+  return {
+    browseId: report.browseId,
+    userId: report.row.userId,
+    machineId: report.row.machineId,
+    seq: report.navSeq,
+  };
+}
+
+/** Mark the session ready with no pending request and no error. */
+async function markSessionReady(
+  ctx: MutationCtx,
+  browseId: Id<'chatroom_folderBrowseSessions'>
+): Promise<void> {
+  await ctx.db.patch('chatroom_folderBrowseSessions', browseId, {
+    state: 'ready',
+    pendingSince: undefined,
+    error: undefined,
+  });
+}
+
+/** Delete a session's listing and search rows (if any), then the session. */
 async function deleteSessionRows(
   ctx: MutationCtx,
   browseId: Id<'chatroom_folderBrowseSessions'>
@@ -137,6 +231,11 @@ async function deleteSessionRows(
     .withIndex('by_browseId', (q) => q.eq('browseId', browseId))
     .first();
   if (listing) await ctx.db.delete('chatroom_folderBrowseListings', listing._id);
+  const search = await ctx.db
+    .query('chatroom_folderBrowseSearches')
+    .withIndex('by_browseId', (q) => q.eq('browseId', browseId))
+    .first();
+  if (search) await ctx.db.delete('chatroom_folderBrowseSearches', search._id);
   await ctx.db.delete('chatroom_folderBrowseSessions', browseId);
 }
 
@@ -175,15 +274,22 @@ type ListingReport = {
   complete: boolean;
 };
 
+type SearchReport = {
+  kind: 'search';
+  results: FolderBrowseSearchEntry[];
+  complete: boolean;
+  truncated: boolean;
+};
+
 function isCount(value: number): boolean {
   return Number.isInteger(value) && value >= 0;
 }
 
 /** Entry names: non-empty, bounded, and never containing a path separator or control character. */
 // fallow-ignore-next-line complexity
-function validateEntryName(name: string): void {
-  if (name.length === 0 || name.length > FOLDER_BROWSE_MAX_NAME_LENGTH) invalidListing();
-  if (name.includes('/') || hasFolderBrowseControlCharacter(name)) invalidListing();
+function validateEntryName(name: string, fail: () => never = invalidListing): void {
+  if (name.length === 0 || name.length > FOLDER_BROWSE_MAX_NAME_LENGTH) fail();
+  if (name.includes('/') || hasFolderBrowseControlCharacter(name)) fail();
 }
 
 /** Entry count and byte budgets. */
@@ -223,6 +329,34 @@ function validateListing(result: ListingReport): ListingReport {
   validateCounts(result);
   validatePathShape(result);
   return result;
+}
+
+function isEpochMs(value: number): boolean {
+  return Number.isInteger(value) && value >= 0;
+}
+
+/** Enforce the search contract against the pending request. Throws on any violation. */
+// fallow-ignore-next-line complexity
+function validateSearchResult(
+  search: { query: string; rootPath: string; kind: FolderBrowseSearchKind },
+  report: SearchReport
+): void {
+  if (report.results.length > FOLDER_BROWSE_MAX_SEARCH_RESULTS) invalidSearchResult();
+  for (const entry of report.results) {
+    validateEntryName(entry.name, invalidSearchResult);
+    if (entry.kind !== search.kind) invalidSearchResult();
+    let normalizedPath: string | null = null;
+    try {
+      normalizedPath = normalizeBrowsePath(entry.path);
+    } catch {
+      normalizedPath = null;
+    }
+    if (normalizedPath !== entry.path) invalidSearchResult();
+    if (!isDescendantPath(search.rootPath, entry.path)) invalidSearchResult();
+    if (entry.parentPath !== dirnameOf(entry.path)) invalidSearchResult();
+    if (!isEpochMs(entry.modifiedAt)) invalidSearchResult();
+    if (entry.createdAt !== null && !isEpochMs(entry.createdAt)) invalidSearchResult();
+  }
 }
 
 /** Open a session on a machine owned by the caller, evicting the oldest beyond the cap. */
@@ -299,6 +433,7 @@ export const navigate = mutation({
 
     if (
       row.state === 'pending' &&
+      row.search === undefined &&
       row.requestedPath === requestedPath &&
       row.showHidden === args.showHidden &&
       (row.filter ?? undefined) === filter
@@ -312,6 +447,7 @@ export const navigate = mutation({
       requestedPath,
       showHidden: args.showHidden,
       filter,
+      search: undefined,
       state: 'pending',
       pendingSince: now,
       error: undefined,
@@ -321,7 +457,60 @@ export const navigate = mutation({
   },
 });
 
-/** Delete the session and its listing. Idempotent; another user's session reports `closed: false`. */
+/** Advance the session to a pending search request. Identical pending parameters are a no-op. */
+export const search = mutation({
+  args: {
+    ...SessionIdArg,
+    browseId: v.id('chatroom_folderBrowseSessions'),
+    query: v.string(),
+    rootPath: v.string(),
+    showHidden: v.boolean(),
+    kind: folderBrowseSearchKindValidator,
+  },
+  // fallow-ignore-next-line complexity
+  handler: async (ctx, args) => {
+    const auth = await getSession(ctx, args.sessionId);
+    if (!auth) throw new ConvexError(NOT_AUTHENTICATED);
+    const row = await ctx.db.get('chatroom_folderBrowseSessions', args.browseId);
+    if (!row || row.userId !== auth.userId) throw notFound();
+    const now = Date.now();
+    if (row.expiresAt <= now) {
+      throw new ConvexError({
+        code: BACKEND_ERROR_CODES.FOLDER_BROWSE_EXPIRED,
+        message: 'Folder browse session expired',
+      });
+    }
+
+    const query = normalizeSearchQuery(args.query);
+    const rootPath = normalizePathOrThrow(args.rootPath);
+
+    // Identical pending search: no write, no TTL refresh.
+    if (
+      row.state === 'pending' &&
+      row.showHidden === args.showHidden &&
+      row.search !== undefined &&
+      row.search.query === query &&
+      row.search.rootPath === rootPath &&
+      row.search.kind === args.kind
+    ) {
+      return { navSeq: row.navSeq };
+    }
+
+    const navSeq = row.navSeq + 1;
+    await ctx.db.patch('chatroom_folderBrowseSessions', args.browseId, {
+      navSeq,
+      showHidden: args.showHidden,
+      search: { query, rootPath, kind: args.kind },
+      state: 'pending',
+      pendingSince: now,
+      error: undefined,
+      expiresAt: now + FOLDER_BROWSE_IDLE_TTL_MS,
+    });
+    return { navSeq };
+  },
+});
+
+/** Delete the session with its listing and search rows. Idempotent; another user's session reports `closed: false`. */
 export const close = mutation({
   args: browseIdArgs,
   handler: async (ctx, args) => {
@@ -348,6 +537,7 @@ export const get = query({
       machineId: row.machineId,
       state: row.state,
       navSeq: row.navSeq,
+      request: requestKindOf(row),
       requestedPath: row.requestedPath,
       showHidden: row.showHidden,
       filter: row.filter ?? null,
@@ -390,6 +580,33 @@ export const getListing = query({
 });
 
 /**
+ * The current search result. Reads ONLY the search doc, so `search` never invalidates it.
+ * Null when absent, for another user, or with no session.
+ */
+export const getSearchResult = query({
+  args: browseIdArgs,
+  handler: async (ctx, args) => {
+    const auth = await getSession(ctx, args.sessionId);
+    if (!auth) return null;
+    const row = await ctx.db
+      .query('chatroom_folderBrowseSearches')
+      .withIndex('by_browseId', (q) => q.eq('browseId', args.browseId))
+      .first();
+    if (!row || row.userId !== auth.userId) return null;
+    return {
+      seq: row.seq,
+      query: row.query,
+      rootPath: row.rootPath,
+      kind: row.kind,
+      requestedAt: row.requestedAt,
+      complete: row.complete,
+      truncated: row.truncated,
+      results: row.results,
+    };
+  },
+});
+
+/**
  * Pending-row subscription for the daemon. Empty when unauthenticated, when the machine is not
  * owned by the caller, or when no pending row is both owned by the caller and unexpired.
  */
@@ -415,13 +632,7 @@ export const daemonPending = query({
     const now = Date.now();
     return rows
       .filter((row) => row.userId === auth.userId && row.expiresAt > now)
-      .map((row) => ({
-        browseId: row._id,
-        navSeq: row.navSeq,
-        path: row.requestedPath,
-        showHidden: row.showHidden,
-        filter: row.filter ?? null,
-      }));
+      .map(toPendingRow);
   },
 });
 
@@ -459,7 +670,16 @@ export const reportListing = mutation({
 
     if (args.result.kind === 'error') {
       await applyErrorReport(ctx, args.browseId, args.result);
+    } else if (args.result.kind === 'search') {
+      if (row.search === undefined) invalidSearchResult();
+      validateSearchResult(row.search, args.result);
+      await applySearchReport(
+        ctx,
+        { browseId: args.browseId, row, navSeq: args.navSeq, now },
+        args.result
+      );
     } else {
+      if (row.search !== undefined) invalidListing();
       await applyListingReport(
         ctx,
         { browseId: args.browseId, row, navSeq: args.navSeq, now },
@@ -504,10 +724,7 @@ async function applyListingReport(
     .first();
 
   const doc = {
-    browseId: report.browseId,
-    userId: report.row.userId,
-    machineId: report.row.machineId,
-    seq: report.navSeq,
+    ...resultDocHeader(report),
     requestedPath: report.row.requestedPath,
     path: listing.path,
     parentPath: listing.parentPath,
@@ -523,15 +740,44 @@ async function applyListingReport(
   if (existing) await ctx.db.replace('chatroom_folderBrowseListings', existing._id, doc);
   else await ctx.db.insert('chatroom_folderBrowseListings', doc);
 
-  await ctx.db.patch('chatroom_folderBrowseSessions', report.browseId, {
-    state: 'ready',
-    pendingSince: undefined,
-    error: undefined,
-  });
+  await markSessionReady(ctx, report.browseId);
+}
+
+/** Replace the session's one search row with the pending search's canonical parameters. */
+async function applySearchReport(
+  ctx: MutationCtx,
+  report: {
+    browseId: Id<'chatroom_folderBrowseSessions'>;
+    row: Doc<'chatroom_folderBrowseSessions'>;
+    navSeq: number;
+    now: number;
+  },
+  result: SearchReport
+): Promise<void> {
+  const search = report.row.search;
+  if (search === undefined) invalidSearchResult();
+  const existing = await ctx.db
+    .query('chatroom_folderBrowseSearches')
+    .withIndex('by_browseId', (q) => q.eq('browseId', report.browseId))
+    .first();
+  const doc = {
+    ...resultDocHeader(report),
+    query: search.query,
+    rootPath: search.rootPath,
+    kind: search.kind,
+    requestedAt: report.now,
+    complete: result.complete,
+    truncated: result.truncated,
+    results: result.results,
+  };
+  if (existing) await ctx.db.replace('chatroom_folderBrowseSearches', existing._id, doc);
+  else await ctx.db.insert('chatroom_folderBrowseSearches', doc);
+
+  await markSessionReady(ctx, report.browseId);
 }
 
 /**
- * Cron (every 5 min). Deletes sessions with `expiresAt < now` and their listings.
+ * Cron (every 5 min). Deletes sessions with `expiresAt < now` and their listings and search rows.
  * Reschedules itself when a full batch was taken, so an abandoned session is gone in about 15 min.
  */
 export const cleanupExpiredFolderBrowseSessions = internalMutation({
