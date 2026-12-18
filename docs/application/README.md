@@ -9,6 +9,10 @@ Application-specific (non-framework) documentation.
 - Backend: `services/backend/application/README.md`
 - Frontend: `apps/webapp/src/application/README.md`
 
+## Appearance
+
+- **Display Size (UI scale):** [Per-device display size preference](design/display-size.md)
+
 ## Image generation
 
 - **Guide:** [Set up and use `chatroom generate-image`](../features/image-generation.md)

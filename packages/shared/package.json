@@ -21,7 +21,8 @@
     "./domain/git-clone": "./src/domain/git-clone.ts",
     "./domain/file-attachment": "./src/domain/file-attachment.ts",
     "./domain/machine-backup": "./src/domain/machine-backup.ts",
-    "./domain/folder-browse": "./src/domain/folder-browse.ts"
+    "./domain/folder-browse": "./src/domain/folder-browse.ts",
+    "./domain/errors": "./src/domain/errors/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

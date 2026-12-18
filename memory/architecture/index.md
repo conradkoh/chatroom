@@ -26,3 +26,5 @@
 - [Codex SDK model discovery](codex-sdk-model-discovery.md) — Codex models come from the machine's own Codex CLI on refresh, so a newly released model needs no Chatroom release. A one-time daemon-first rollout happens before the server catalog retires
 - [Antigravity SDK harness](antigravity-sdk-harness.md) — one Python sidecar per agent session behind a private workspace binding bundled into the CLI. It ships an offline-pinned wheel and one bare model resolved at the first turn
 - [Writing standard in prompts](writing-standard-in-prompts.md) — shared writing guidance delivered through rendered agent prompts across projects
+- [Error-handling contract](error-handling-contract.md) — shared `{code,message,details}` registry, `appError()`, `describeError()`, and the Next.js boundary map
+- [Error-handling migration](error-handling-migration.md) — stage-2 items not yet on the error contract

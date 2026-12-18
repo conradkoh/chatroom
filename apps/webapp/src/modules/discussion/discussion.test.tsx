@@ -99,7 +99,8 @@ describe('Discussion inline failures', () => {
 
     const alert = await within(dialog).findByRole('alert');
     expect(dialog).toBeInTheDocument();
-    expect(alert).toHaveTextContent('Failed to add message: Network down');
+    expect(alert).toHaveTextContent('Failed to add message');
+    expect(alert).not.toHaveTextContent('Network down');
     expect(within(dialog).getByLabelText('Your Name')).toHaveValue('Ada');
     expect(within(dialog).getByLabelText('Your Thoughts')).toHaveValue('Hello');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -128,7 +129,8 @@ describe('Discussion inline failures', () => {
 
     rejectAdd(new Error('Message too long'));
     const alert = await within(dialog).findByRole('alert');
-    expect(alert).toHaveTextContent('Failed to add message: Message too long');
+    expect(alert).toHaveTextContent('Failed to add message');
+    expect(alert).not.toHaveTextContent('Message too long');
     expect(within(dialog).getByLabelText('Your Thoughts')).toHaveValue('Hello');
   });
 
@@ -159,7 +161,8 @@ describe('Discussion inline failures', () => {
     renderDiscussion();
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Failed to create discussion: Boom');
+    expect(alert).toHaveTextContent('Failed to create discussion');
+    expect(alert).not.toHaveTextContent('Boom');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -180,7 +183,8 @@ describe('Discussion inline failures', () => {
     await user.click(screen.getByRole('button', { name: 'Reopen Discussion' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Failed to reopen discussion: Nope');
+    expect(alert).toHaveTextContent('Failed to reopen discussion');
+    expect(alert).not.toHaveTextContent('Nope');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -199,7 +203,8 @@ describe('Discussion inline failures', () => {
 
     const alert = await within(dialog).findByRole('alert');
     expect(dialog).toBeInTheDocument();
-    expect(alert).toHaveTextContent('Failed to conclude discussion: Offline');
+    expect(alert).toHaveTextContent('Failed to conclude discussion');
+    expect(alert).not.toHaveTextContent('Offline');
     expect(within(dialog).getByPlaceholderText('Enter a conclusion')).toHaveValue('Ship it');
   });
 
@@ -227,7 +232,8 @@ describe('Discussion inline failures', () => {
 
     rejectConclude(new Error('Offline'));
     const alert = await within(dialog).findByRole('alert');
-    expect(alert).toHaveTextContent('Failed to conclude discussion: Offline');
+    expect(alert).toHaveTextContent('Failed to conclude discussion');
+    expect(alert).not.toHaveTextContent('Offline');
     expect(input).toHaveValue('Ship it');
   });
 
@@ -252,7 +258,7 @@ describe('Discussion inline failures', () => {
     expect(dialog).toBeInTheDocument();
   });
 
-  it('keeps the delete dialog open on failure and shows the error inside it', async () => {
+  it('keeps the delete dialog open when deletion fails', async () => {
     mocks.mutations.deleteDiscussionMessage.mockRejectedValueOnce(new Error('Denied'));
     const user = userEvent.setup();
     renderDiscussion();
@@ -262,7 +268,8 @@ describe('Discussion inline failures', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
     const alert = await within(dialog).findByRole('alert');
-    expect(alert).toHaveTextContent('Failed to delete message: Denied');
+    expect(alert).toHaveTextContent('Failed to delete message');
+    expect(alert).not.toHaveTextContent('Denied');
     expect(dialog).toBeInTheDocument();
     expect(screen.getByText('Hi')).toBeVisible();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -289,9 +296,9 @@ describe('Discussion inline failures', () => {
     expect(dialog).toBeInTheDocument();
 
     rejectDelete(new Error('Denied'));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'Failed to delete message: Denied'
-    );
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent('Failed to delete message');
+    expect(alert).not.toHaveTextContent('Denied');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 
@@ -328,6 +335,24 @@ describe('Discussion inline failures', () => {
     const reopened = await openDeleteDialog(user);
     expect(within(reopened).queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the backend message for a coded failure instead of a raw error', async () => {
+    mocks.mutations.addDiscussionMessage.mockRejectedValueOnce({
+      data: { code: 'CONFLICT', message: 'Discussion is no longer active' },
+    });
+    const user = userEvent.setup();
+    renderDiscussion();
+    await waitForCardLoaded();
+
+    await user.click(screen.getByRole('button', { name: 'Add Contribution' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Your Name'), 'Ada');
+    await user.type(within(dialog).getByLabelText('Your Thoughts'), 'Hello');
+    await user.click(within(dialog).getByRole('button', { name: 'Submit' }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent('Failed to add message: Discussion is no longer active');
   });
 
   it('closes the delete dialog after a successful deletion', async () => {

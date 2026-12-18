@@ -1,10 +1,11 @@
-import { ConvexError, v } from 'convex/values';
+import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
 import { omitUndefined } from './lib/omitUndefined';
 import { getAuthUser } from '../modules/auth/session';
+import { appError } from '../modules/errors/appError';
 
 /**
  * Attendance is a standalone test-page utility keyed by a caller-supplied `attendanceKey`. The
@@ -41,9 +42,8 @@ export const recordAttendance = mutation({
 
     // Name is required if not authenticated or not self
     if (!attendanceUserId && !name) {
-      throw new ConvexError({
-        code: 'NAME_REQUIRED',
-        message: 'Name is required for anonymous attendance',
+      throw appError('INVALID_INPUT', 'Name is required for anonymous attendance', {
+        field: 'name',
       });
     }
 
@@ -101,10 +101,7 @@ export const deleteAttendanceRecord = mutation({
     // Get the record to check permissions
     const record = await ctx.db.get('attendanceRecords', args.recordId);
     if (!record) {
-      throw new ConvexError({
-        code: 'ATTENDANCE_NOT_FOUND',
-        message: 'Attendance record not found',
-      });
+      throw appError('NOT_FOUND', 'Attendance record not found', { resource: 'attendance' });
     }
 
     // Check if the user is authorized to delete this record
@@ -114,10 +111,7 @@ export const deleteAttendanceRecord = mutation({
     // 1. The user is the owner of the record (their userId matches)
     // 2. The record doesn't have a userId (anonymous entry)
     if (record.userId && (!user || record.userId !== user._id)) {
-      throw new ConvexError({
-        code: 'ATTENDANCE_DELETE_UNAUTHORIZED',
-        message: 'Not authorized to delete this attendance record',
-      });
+      throw appError('FORBIDDEN', 'Not authorized to delete this attendance record');
     }
 
     // Delete the record
