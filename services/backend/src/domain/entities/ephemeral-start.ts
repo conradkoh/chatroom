@@ -315,9 +315,7 @@ export function activeEphemeralStartError(
   category: StoredEphemeralStartError | undefined
 ): EphemeralStartError | undefined {
   if (category === undefined) return undefined;
-  return (EPHEMERAL_START_ERRORS as readonly string[]).includes(category)
-    ? (category as EphemeralStartError)
-    : undefined;
+  return EPHEMERAL_START_ERRORS.find((active) => active === category);
 }
 
 /** A stored failed step the active UI copy can render, or undefined for a retired literal. */
@@ -325,9 +323,7 @@ export function activeEphemeralStartStepId(
   step: StoredEphemeralStartStepId | undefined
 ): EphemeralStartStepId | undefined {
   if (step === undefined) return undefined;
-  return (EPHEMERAL_START_STEPS as readonly string[]).includes(step)
-    ? (step as EphemeralStartStepId)
-    : undefined;
+  return EPHEMERAL_START_STEPS.find((active) => active === step);
 }
 
 /** Zero-based position of an active step. */

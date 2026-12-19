@@ -12,20 +12,15 @@ import { v, type Infer } from 'convex/values';
 import { getEphemeralStart } from './request';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
+import { ephemeralSetupPhaseValidator, normalizeChatroomType } from '../../entities/chatroom';
 import {
-  deriveEphemeralPhase,
-  ephemeralSetupPhaseValidator,
-  normalizeChatroomType,
-} from '../../entities/chatroom';
-import {
-  activeEphemeralStartError,
-  activeEphemeralStartStepId,
   ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
   ephemeralStartStepIdValidator,
   ephemeralStartStepValidator,
   initialSteps,
 } from '../../entities/ephemeral-start';
+import { deriveEphemeralChildStatus } from '../chatroom/ephemeral-child';
 import { getEphemeralSetup } from '../chatroom/ephemeral-eligibility';
 
 /** One ephemeral child's setup progress as the chatroom header reads it. */
@@ -63,24 +58,12 @@ export async function getEphemeralSetupProgress(
           requestId: setup.startRequestId,
         });
 
-  const errorCategory = activeEphemeralStartError(request?.errorCategory);
-  const failedStep = activeEphemeralStartStepId(request?.failedStep);
+  const status = deriveEphemeralChildStatus({ chatroom, setup, request });
+  const errorMessage = status.errorCategory === undefined ? undefined : request?.errorMessage;
 
   return {
-    phase: deriveEphemeralPhase({
-      requestStatus: request?.status,
-      copyCompletedAt: setup.copyCompletedAt,
-      deleteState: setup.deleteState,
-    }),
-    archived: chatroom.status === 'completed',
+    ...status,
     steps: request?.steps ?? initialSteps(),
-    ...(errorCategory === undefined ? {} : { errorCategory }),
-    ...(errorCategory === undefined || request?.errorMessage === undefined
-      ? {}
-      : { errorMessage: request.errorMessage }),
-    ...(failedStep === undefined ? {} : { failedStep }),
-    ...(setup.credentialWarning === undefined
-      ? {}
-      : { credentialWarning: setup.credentialWarning }),
+    ...(errorMessage === undefined ? {} : { errorMessage }),
   };
 }
