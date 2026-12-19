@@ -21,7 +21,6 @@ import {
   EPHEMERAL_START_STEPS,
   FLEET_HOST_PRESENCE_WINDOW_MS,
   FLEET_HOST_RETENTION_MS,
-  initialSteps,
 } from '../src/domain/entities/ephemeral-start';
 import type { EphemeralStartError } from '../src/domain/entities/ephemeral-start';
 import { createTestSession } from '../tests/helpers/machine-credentials';
@@ -287,6 +286,13 @@ describe('ephemeralStarts.request and get', () => {
 
 // ─── Chatroom-scoped setup progress ─────────────────────────────────────────
 
+/** The three active setup steps in their initial state, written out as a reader can check them. */
+const PENDING_STEPS = [
+  { id: 'claim-host', state: 'pending' },
+  { id: 'copy-workspace', state: 'pending' },
+  { id: 'register-workspace', state: 'pending' },
+];
+
 describe('getForChatroom', () => {
   async function progressRead(sessionId: SessionId, chatroomId: Id<'chatroom_rooms'>) {
     return await t.query(api.ephemeralStarts.getForChatroom, { sessionId, chatroomId });
@@ -373,7 +379,7 @@ describe('getForChatroom', () => {
     expect(await read()).toEqual({
       phase: 'preparing',
       archived: false,
-      steps: initialSteps(),
+      steps: PENDING_STEPS,
     });
 
     // A claimed host with the copy fact reads starting and exposes the claim step.
@@ -405,7 +411,11 @@ describe('getForChatroom', () => {
     });
     const ready = await read();
     expect(ready).toMatchObject({ phase: 'ready', archived: false });
-    expect(ready?.steps.every((step) => step.state === 'succeeded')).toBe(true);
+    expect(ready?.steps.map((step) => [step.id, step.state])).toEqual([
+      ['claim-host', 'succeeded'],
+      ['copy-workspace', 'succeeded'],
+      ['register-workspace', 'succeeded'],
+    ]);
 
     // Archiving flips the archived flag and keeps the derived phase.
     await t.run((ctx) => ctx.db.patch('chatroom_rooms', chatroomId, { status: 'completed' }));
@@ -427,7 +437,7 @@ describe('getForChatroom', () => {
     expect(await progressRead(sessionId, noRequest.chatroomId)).toEqual({
       phase: 'preparing',
       archived: false,
-      steps: initialSteps(),
+      steps: PENDING_STEPS,
     });
 
     // The named request belongs to another owner.
@@ -442,7 +452,7 @@ describe('getForChatroom', () => {
     expect(await progressRead(sessionId, foreign.chatroomId)).toEqual({
       phase: 'preparing',
       archived: false,
-      steps: initialSteps(),
+      steps: PENDING_STEPS,
     });
 
     // The named request was deleted.
@@ -454,7 +464,7 @@ describe('getForChatroom', () => {
     expect(await progressRead(sessionId, gone.chatroomId)).toEqual({
       phase: 'preparing',
       archived: false,
-      steps: initialSteps(),
+      steps: PENDING_STEPS,
     });
   });
 
@@ -473,7 +483,7 @@ describe('getForChatroom', () => {
     expect(await progressRead(sessionId, active.chatroomId)).toEqual({
       phase: 'failed',
       archived: false,
-      steps: initialSteps(),
+      steps: PENDING_STEPS,
       errorCategory: 'host-lost',
       failedStep: 'copy-workspace',
       errorMessage: EPHEMERAL_START_ERROR_MESSAGES['host-lost'],
@@ -493,7 +503,7 @@ describe('getForChatroom', () => {
     expect(await progressRead(sessionId, retired.chatroomId)).toEqual({
       phase: 'failed',
       archived: false,
-      steps: initialSteps(),
+      steps: PENDING_STEPS,
     });
 
     // A stored message with no active category is dropped too.
@@ -507,7 +517,7 @@ describe('getForChatroom', () => {
     expect(await progressRead(sessionId, messageOnly.chatroomId)).toEqual({
       phase: 'failed',
       archived: false,
-      steps: initialSteps(),
+      steps: PENDING_STEPS,
     });
   });
 
