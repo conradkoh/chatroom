@@ -8,6 +8,8 @@ status: archived
 
 # Task inbox machine-level migration
 
+> **P5 update (2026-12-18):** the placement-derived status feed replaces the one-shot task inbox events. See [Task delivery placement routing migration](task-placement-routing-migration.md). This record stays archived for history.
+
 ## Context
 
 The daemon is moving from the existing task monitor and local task snapshot flow to an inbox. That inbox receives task-status signals and hydrates full task records only when work changes. A machine-level inbox is preferred because subscribing to the full task list at machine scope would create too much bandwidth and update churn.

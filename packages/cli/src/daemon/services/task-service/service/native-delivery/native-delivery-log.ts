@@ -1,5 +1,5 @@
 export type NativeDeliveryPass =
-  | 'inbox-event'
+  | 'feed-changed'
   | 'periodic-reconcile'
   | 'bootstrap'
   | 'agent-started'

@@ -55,7 +55,7 @@ async function recordDeliveryFailure(
 }
 
 export type DeliveryPass =
-  | 'inbox-event'
+  | 'feed-changed'
   | 'periodic-reconcile'
   | 'bootstrap'
   | 'agent-started'
@@ -150,7 +150,7 @@ export class NativeTaskDeliveryCoordinator {
       const attemptId = `${Date.now()}-${firstTask.taskId}`;
       const decisionReason = 'reason' in decision ? decision.reason : undefined;
       logNativeDeliveryDecision(
-        params.pass ?? 'inbox-event',
+        params.pass ?? 'feed-changed',
         role,
         firstTask.chatroomId,
         decision.kind === 'failed' || decision.kind === 'waiting'

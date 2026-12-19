@@ -492,18 +492,9 @@ describe('role placements — dual-read fallback and routing', () => {
     const task = await pendingTask(chatroomId);
     expect(task?.assignedTo).toBe(role);
 
-    // Fan-out routes to the legacy machine.
-    const pendingEvents = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
-      sessionId,
-      machineId,
-    });
-    expect(pendingEvents).toHaveLength(1);
-    expect(pendingEvents[0]).toMatchObject({ machineId, role, taskId: task!._id });
+    // P5 writes no inbox event; the placement-derived feed serves the legacy machine.
     await expect(
-      t.query(api.chatroomWorkspaceTaskInbox.listPending, {
-        sessionId,
-        machineId: otherMachineId,
-      })
+      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
     ).resolves.toEqual([]);
 
     // The status feed and action lookup serve the legacy machine only.
@@ -570,13 +561,10 @@ describe('role placements — dual-read fallback and routing', () => {
     const task = await pendingTask(chatroomId);
     expect(task?.assignedTo).toBe(role);
 
-    // One fan-out target: the placement machine.
-    const pendingEvents = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
-      sessionId,
-      machineId,
-    });
-    expect(pendingEvents).toHaveLength(1);
-    expect(pendingEvents[0]).toMatchObject({ machineId, role, taskId: task!._id });
+    // One feed target: the placement machine. No inbox event is written.
+    await expect(
+      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
+    ).resolves.toEqual([]);
     await expect(
       t.query(api.chatroomWorkspaceTaskInbox.listPending, {
         sessionId,

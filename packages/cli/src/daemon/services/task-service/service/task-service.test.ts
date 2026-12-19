@@ -1,7 +1,3 @@
-import {
-  WorkspaceTaskInboxEventStatus,
-  WorkspaceTaskInboxEventType,
-} from '@workspace/backend/src/domain/entities/chatroom-workspace-task-inbox.js';
 import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -150,7 +146,7 @@ describe('TaskService.recoverInFlightTasks', () => {
     const { service, mutation } = recoveryService({
       statuses: [
         activeTask({ taskId: 'pending', status: 'pending' }),
-        activeTask({ taskId: 'completed', status: 'completed' }),
+        activeTask({ taskId: 'pending-again', status: 'pending' }),
         activeTask({
           taskId: 'other-machine',
           agentConfig: { role: 'builder', machineId: 'machine-2' },
@@ -248,12 +244,11 @@ describe('TaskService.recoverInFlightTasks', () => {
         .fn()
         .mockResolvedValueOnce([taskAtNewerTime])
         .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([activeTask({ updatedAt: 2_000 })]),
     });
     await service.startTaskInbox();
     await service.recoverInFlightTasks({ chatroomId: 'room-1', role: 'builder', mode: 'explicit' });
-    expect(query).toHaveBeenCalledTimes(4);
+    expect(query).toHaveBeenCalledTimes(3);
     expect(mutation).toHaveBeenCalledTimes(1);
     expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
       { taskId: 'task-1', status: 'pending', updatedAt: 4_000 },
@@ -418,7 +413,7 @@ describe('TaskService.loadAssignedTaskForAction', () => {
   });
 });
 
-describe('TaskService inbox consumption', () => {
+describe('TaskService feed consumption', () => {
   test('forgetStaleTask evicts local state and is idempotent', async () => {
     const task = backendRow();
     const service = createTaskService({
@@ -457,25 +452,6 @@ describe('TaskService inbox consumption', () => {
       activeTask({ taskId: 'task-acknowledged', status: 'acknowledged' }),
       activeTask({ taskId: 'task-in-progress', status: 'in_progress' }),
     ];
-    const pendingEvent = {
-      _id: 'event-after-recovery',
-      machineId: 'machine-1',
-      chatroomId: 'room-1',
-      taskId: 'task-acknowledged',
-      role: 'builder',
-      eventType: WorkspaceTaskInboxEventType.TaskAssigned,
-      status: WorkspaceTaskInboxEventStatus.Pending,
-      createdAt: 3_000,
-      task: {
-        taskId: 'task-acknowledged',
-        chatroomId: 'room-1',
-        status: 'pending',
-        assignedTo: 'builder',
-        updatedAt: 3_000,
-        createdAt: 1_000,
-        startInNewSession: false,
-      },
-    };
     const mutation = vi.fn().mockResolvedValue({
       released: true,
       status: 'pending',
@@ -495,20 +471,14 @@ describe('TaskService inbox consumption', () => {
       lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: {
         mutation,
-        // Startup's first snapshot is empty; automatic recovery must find the
-        // backend-only in-flight rows through its authoritative read.
+        // The startup snapshot and the automatic recovery read both see the
+        // in-flight rows from the placement-derived feed.
         query: vi
           .fn()
-          .mockResolvedValueOnce([])
           .mockResolvedValueOnce(tasks)
-          .mockResolvedValueOnce([pendingEvent]),
+          .mockResolvedValueOnce(tasks)
+          .mockResolvedValue([]),
       },
-    });
-    const deliveredTaskIds: string[] = [];
-    service.subscribe((notification) => {
-      if (notification.kind !== 'inbox-event') return;
-      deliveredTaskIds.push(notification.event.taskId);
-      return { handledEventIds: [notification.event.eventId] };
     });
 
     await service.startTaskInbox();
@@ -519,10 +489,11 @@ describe('TaskService inbox consumption', () => {
         .filter(([, args]) => typeof args === 'object' && args !== null && 'role' in args)
         .map(([, args]) => (args as { taskId: string }).taskId)
     ).toEqual(['task-acknowledged', 'task-in-progress']);
-    expect(deliveredTaskIds).toEqual(['task-acknowledged']);
-    expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
-      { taskId: 'task-acknowledged', status: 'pending' },
+    expect(service.listTasksForRole('room-1', 'builder').map((task) => task.status)).toEqual([
+      'pending',
+      'pending',
     ]);
+    service.stopTaskInbox();
   });
 
   test('bootstrap recovery leaves a handoff-covered in-progress task untouched', async () => {
@@ -645,7 +616,6 @@ describe('TaskService inbox consumption', () => {
         .fn()
         .mockRejectedValueOnce(new Error('initial status read failure'))
         .mockRejectedValueOnce(new Error('temporary recovery read failure'))
-        .mockResolvedValueOnce([]) // pending inbox events
         .mockResolvedValueOnce([task])
         .mockResolvedValue([]);
       const mutation = vi
@@ -654,14 +624,14 @@ describe('TaskService inbox consumption', () => {
       const { service } = recoveryService({ statuses: [], query, mutation });
 
       await service.startTaskInbox();
-      expect(query).toHaveBeenCalledTimes(3);
+      expect(query).toHaveBeenCalledTimes(2);
       expect(mutation).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(999);
-      expect(query).toHaveBeenCalledTimes(3);
+      expect(query).toHaveBeenCalledTimes(2);
       await vi.advanceTimersByTimeAsync(1);
 
-      expect(query).toHaveBeenCalledTimes(4);
+      expect(query).toHaveBeenCalledTimes(3);
       expect(mutation).toHaveBeenCalledWith(
         api.tasks.releaseTaskAfterTurnFailure,
         expect.objectContaining({ taskId: 'backend-only' })
@@ -689,11 +659,11 @@ describe('TaskService inbox consumption', () => {
 
       await service.startTaskInbox();
       expect(mutation).toHaveBeenCalledTimes(1);
-      expect(query).toHaveBeenCalledTimes(3);
+      expect(query).toHaveBeenCalledTimes(2);
       service.stopTaskInbox();
 
       await vi.advanceTimersByTimeAsync(30_000);
-      expect(query).toHaveBeenCalledTimes(3);
+      expect(query).toHaveBeenCalledTimes(2);
       expect(mutation).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
@@ -708,7 +678,6 @@ describe('TaskService inbox consumption', () => {
         .fn()
         .mockResolvedValueOnce([]) // initial status snapshot
         .mockRejectedValueOnce(new Error('temporary read failure'))
-        .mockResolvedValueOnce([]) // pending inbox events
         .mockImplementationOnce(
           () =>
             new Promise((resolve) => {
@@ -741,33 +710,13 @@ describe('TaskService inbox consumption', () => {
     }
   });
 
-  test('keeps a permanent assignment visible when no agent slot exists yet', async () => {
-    const event = {
-      _id: 'event-permanent-1',
-      machineId: 'machine-1',
-      chatroomId: 'room-1',
-      taskId: 'task-1',
-      role: 'builder',
+  test('adopts a permanent task from the feed and notifies the role', async () => {
+    const feedTask = {
+      ...activeTask({ taskId: 'task-1', status: 'pending', updatedAt: 2_000, createdAt: 2_000 }),
       assignee: { type: TaskAssigneeType.Permanent },
-      eventType: WorkspaceTaskInboxEventType.TaskAssigned,
-      status: WorkspaceTaskInboxEventStatus.Pending,
-      createdAt: 1_000,
-      task: {
-        taskId: 'task-1',
-        chatroomId: 'room-1',
-        status: 'pending',
-        assignedTo: 'builder',
-        updatedAt: 1_000,
-        createdAt: 900,
-        startInNewSession: false,
-      },
-    } as never;
-    const query = vi
-      .fn()
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([])
-      .mockResolvedValue([event]);
-    const mutation = vi.fn(async () => ({ processed: true }));
+    };
+    const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({ processed: true }));
+    const query = vi.fn().mockResolvedValueOnce([feedTask]).mockResolvedValue([]);
     const service = createTaskService({
       sessionId: 'session-1',
       machineId: 'machine-1',
@@ -775,7 +724,7 @@ describe('TaskService inbox consumption', () => {
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
       lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
-      backend: { mutation, query },
+      backend: { mutation, query } as never,
     });
     const notifications: unknown[] = [];
     service.subscribe((notification) => {
@@ -785,21 +734,20 @@ describe('TaskService inbox consumption', () => {
     await service.startTaskInbox();
 
     expect(service.listTasksForRole('room-1', 'builder')).toHaveLength(1);
-    expect(notifications).toHaveLength(1);
-    expect(mutation).not.toHaveBeenCalledWith(
-      api.chatroomWorkspaceTaskInbox.markProcessed,
-      expect.objectContaining({ eventId: 'event-permanent-1' })
-    );
+    await vi.waitFor(() => expect(notifications).toHaveLength(1));
+    expect(notifications[0]).toMatchObject({
+      kind: 'feed-changed',
+      chatroomId: 'room-1',
+      role: 'builder',
+      tasks: [expect.objectContaining({ taskId: 'task-1' })],
+    });
+    expect(mutation).not.toHaveBeenCalled();
     service.stopTaskInbox();
   });
 
-  test('hydrates task state from pending inbox events and acknowledges them', async () => {
-    const event = {
-      _id: 'event-1',
-      machineId: 'machine-1',
-      chatroomId: 'room-1',
-      taskId: 'task-1',
-      role: 'builder',
+  test('adopts an ephemeral task from the feed without acknowledgement writes', async () => {
+    const feedTask = {
+      ...activeTask({ taskId: 'task-1', status: 'pending', updatedAt: 1_000, createdAt: 900 }),
       assignee: {
         type: TaskAssigneeType.Ephemeral,
         ephemeral: {
@@ -808,24 +756,8 @@ describe('TaskService inbox consumption', () => {
           workingDir: '/tmp/ws',
         },
       },
-      eventType: WorkspaceTaskInboxEventType.TaskAssigned,
-      status: WorkspaceTaskInboxEventStatus.Pending,
-      createdAt: 1_000,
-      task: {
-        taskId: 'task-1',
-        chatroomId: 'room-1',
-        status: 'pending',
-        assignedTo: 'builder',
-        updatedAt: 1_000,
-        createdAt: 900,
-        startInNewSession: false,
-      },
-    } as never;
-    const query = vi
-      .fn()
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([])
-      .mockResolvedValue([event]);
+    };
+    const query = vi.fn().mockResolvedValueOnce([feedTask]).mockResolvedValue([]);
     const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({ processed: true }));
     const service = createTaskService({
       sessionId: 'session-1',
@@ -834,11 +766,6 @@ describe('TaskService inbox consumption', () => {
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
       backend: { mutation, query },
-      agentProcessService: {
-        getSlot: vi.fn(),
-        resumeTurnForSlot: vi.fn(),
-        runSerializedForAgent: vi.fn(),
-      } as never,
       lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
     } as never);
 
@@ -867,28 +794,15 @@ describe('TaskService inbox consumption', () => {
     service.stopTaskInbox();
   });
 
-  test('header-only pending event is acknowledged once and a later snapshot without it does not re-acknowledge', async () => {
-    const event = {
-      _id: 'event-header-1',
-      machineId: 'machine-1',
-      chatroomId: 'room-1',
+  test('wakes a changed role once and ignores a duplicate feed emit', async () => {
+    const task = activeTask({
       taskId: 'task-1',
-      role: 'builder',
-      eventType: WorkspaceTaskInboxEventType.TaskAssigned,
-      status: WorkspaceTaskInboxEventStatus.Pending,
-      createdAt: 1_000,
-      task: {
-        taskId: 'task-1',
-        chatroomId: 'room-1',
-        status: 'pending',
-        assignedTo: 'builder',
-        createdAt: 900,
-        updatedAt: 1_000,
-        startInNewSession: false,
-      },
-    } as never;
-    const query = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValue([]);
+      status: 'pending',
+      updatedAt: 1_000,
+      createdAt: 900,
+    });
     const mutation = vi.fn(async () => ({ processed: true }));
+    const query = vi.fn().mockResolvedValue([]);
     const service = createTaskService({
       sessionId: 'session-1',
       machineId: 'machine-1',
@@ -901,97 +815,133 @@ describe('TaskService inbox consumption', () => {
     const notifications: unknown[] = [];
     service.subscribe((notification) => {
       notifications.push(notification);
-      return {
-        handledEventIds: notification.kind === 'inbox-event' ? [notification.event.eventId] : [],
-      };
     });
-    let captured: ((rows: readonly unknown[]) => void) | undefined;
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
     const wsClient = {
       onUpdate: vi.fn((_queryRef, _args, callback) => {
-        // `startTaskInbox` subscribes to the pending inbox before the task-status
-        // stream, so the first captured callback is the inbox snapshot.
-        captured ??= callback as typeof captured;
+        onFeed = callback as typeof onFeed;
         return () => {};
       }),
     };
 
     await service.startTaskInbox(wsClient as never);
-    captured?.([event]);
-    await vi.waitFor(() => {
-      expect(mutation).toHaveBeenCalledWith(
-        api.chatroomWorkspaceTaskInbox.markProcessed,
-        expect.objectContaining({ eventId: 'event-header-1' })
-      );
+    onFeed?.([task]);
+    await vi.waitFor(() => expect(notifications).toHaveLength(1));
+    expect(notifications[0]).toMatchObject({
+      kind: 'feed-changed',
+      chatroomId: 'room-1',
+      role: 'builder',
+      tasks: [expect.objectContaining({ taskId: 'task-1' })],
     });
-
-    expect(notifications).toHaveLength(1);
     expect(service.listTasksForRole('room-1', 'builder')).toHaveLength(1);
-    expect(mutation).toHaveBeenCalledTimes(1);
 
-    captured?.([]);
+    onFeed?.([task]);
     await Promise.resolve();
-
-    expect(mutation).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
     expect(notifications).toHaveLength(1);
+
+    onFeed?.([{ ...task, updatedAt: 3_000 }]);
+    await vi.waitFor(() => expect(notifications).toHaveLength(2));
+    expect(mutation).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalled();
     service.stopTaskInbox();
   });
 
-  test('retries acknowledgement without redelivering the event', async () => {
-    vi.useFakeTimers();
-    try {
-      const event = {
-        _id: 'event-ack-retry',
-        machineId: 'machine-1',
+  test('wakes only the role whose feed entry changed', async () => {
+    const builderTask = activeTask({
+      taskId: 'task-builder',
+      status: 'pending',
+      updatedAt: 1_000,
+    });
+    const reviewerTask = activeTask({
+      taskId: 'task-reviewer',
+      status: 'pending',
+      assignedTo: 'reviewer',
+      updatedAt: 1_000,
+      agentConfig: { role: 'reviewer', machineId: 'machine-1' },
+    });
+    const query = vi.fn().mockResolvedValueOnce([builderTask, reviewerTask]).mockResolvedValue([]);
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
+      backend: { mutation: vi.fn(async () => ({ processed: true })), query },
+    });
+    const notifications: { kind: string; role?: string; tasks?: readonly unknown[] }[] = [];
+    service.subscribe((notification) => {
+      notifications.push(notification as never);
+    });
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn((_queryRef, _args, callback) => {
+        onFeed = callback as typeof onFeed;
+        return () => {};
+      }),
+    };
+
+    await service.startTaskInbox(wsClient as never);
+    await vi.waitFor(() => expect(notifications).toHaveLength(2));
+
+    const bumpedBuilder = { ...builderTask, updatedAt: 4_000 };
+    onFeed?.([bumpedBuilder, reviewerTask]);
+    await vi.waitFor(() => expect(notifications).toHaveLength(3));
+
+    expect(notifications.slice(2)).toEqual([
+      {
+        kind: 'feed-changed',
         chatroomId: 'room-1',
-        taskId: 'task-1',
         role: 'builder',
-        eventType: WorkspaceTaskInboxEventType.TaskAssigned,
-        status: WorkspaceTaskInboxEventStatus.Pending,
-        createdAt: 1_000,
-        task: {
-          taskId: 'task-1',
-          chatroomId: 'room-1',
-          status: 'pending',
-          assignedTo: 'builder',
-          updatedAt: 1_000,
-          createdAt: 900,
-          startInNewSession: false,
-        },
-      } as never;
-      const query = vi
-        .fn()
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([])
-        .mockResolvedValue([event]);
-      const mutation = vi
-        .fn()
-        .mockRejectedValueOnce(new Error('transient acknowledgement failure'))
-        .mockResolvedValue({ processed: true });
-      const service = createTaskService({
-        sessionId: 'session-1',
-        machineId: 'machine-1',
-        convexUrl: 'http://test:3210',
-        backend: { mutation, query },
-        configurationService: { get: () => undefined } as never,
-        handoffRepository: createInMemoryTaskHandoffRepository(),
-        lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
-      });
-      const notifications: unknown[] = [];
-      service.subscribe((notification) => {
-        notifications.push(notification);
-        return {
-          handledEventIds: notification.kind === 'inbox-event' ? [notification.event.eventId] : [],
-        };
-      });
+        tasks: [bumpedBuilder],
+      },
+    ]);
+    service.stopTaskInbox();
+  });
 
-      await service.startTaskInbox();
-      await vi.advanceTimersByTimeAsync(1_000);
+  test('rejects a malformed feed payload and keeps the prior read model', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const task = activeTask({ taskId: 'task-1', status: 'pending', updatedAt: 1_000 });
+    const query = vi.fn().mockResolvedValueOnce([task]).mockResolvedValue([]);
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
+      backend: { mutation: vi.fn(async () => ({ processed: true })), query },
+    });
+    const notifications: unknown[] = [];
+    service.subscribe((notification) => {
+      notifications.push(notification);
+    });
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn((_queryRef, _args, callback) => {
+        onFeed = callback as typeof onFeed;
+        return () => {};
+      }),
+    };
 
+    try {
+      await service.startTaskInbox(wsClient as never);
+      await vi.waitFor(() => expect(notifications).toHaveLength(1));
+
+      onFeed?.([{ ...task, status: 'completed' }]);
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('Invalid daemon.taskStatus.listActive payload')
+        )
+      );
       expect(notifications).toHaveLength(1);
-      expect(mutation).toHaveBeenCalledTimes(2);
-      service.stopTaskInbox();
+      expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+        { taskId: 'task-1', status: 'pending' },
+      ]);
     } finally {
-      vi.useRealTimers();
+      service.stopTaskInbox();
+      warn.mockRestore();
     }
   });
 });
@@ -1015,6 +965,146 @@ function trackerService(
     ...(options.now ? { now: options.now } : {}),
   } as never);
 }
+
+describe('TaskService feed departure check', () => {
+  function departureHarness(
+    options: { exists?: boolean; presenceError?: Error; deferPresence?: boolean } = {}
+  ) {
+    const task = activeTask({ taskId: 'task-1', status: 'in_progress', updatedAt: 2_000 });
+    const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
+    const getTaskPresenceName = getFunctionName(api.daemon.taskStatus.getTaskPresence);
+    const queries: { name: string; args: Record<string, unknown> }[] = [];
+    let feed: unknown[] = [task];
+    let resolvePresence: ((value: { exists: boolean }) => void) | undefined;
+    const query = vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+      const name = getFunctionName(fn as never);
+      queries.push({ name, args });
+      if (name === listActiveName) return feed;
+      if (name === getTaskPresenceName) {
+        if (options.presenceError) throw options.presenceError;
+        if (options.deferPresence) {
+          return new Promise((resolve) => {
+            resolvePresence = resolve;
+          });
+        }
+        return { exists: options.exists ?? false };
+      }
+      return [];
+    });
+    const service = trackerService(
+      vi.fn(async () => ({ cleared: true })),
+      query
+    );
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn(
+        (_fn: unknown, _args: unknown, callback: (rows: readonly unknown[]) => void) => {
+          onFeed = callback;
+          return () => {};
+        }
+      ),
+    };
+    return {
+      service,
+      queries,
+      getTaskPresenceName,
+      start: async () => {
+        await service.startTaskInbox(wsClient as never);
+      },
+      emitFeed: (next: unknown[]) => {
+        feed = next;
+        onFeed?.(next);
+      },
+      resolvePresence: (value: { exists: boolean }) => resolvePresence?.(value),
+    };
+  }
+
+  test('a departed task with no backend row notifies task-removed', async () => {
+    const harness = departureHarness({ exists: false });
+    const notifications: unknown[] = [];
+    harness.service.subscribe((notification) => {
+      notifications.push(notification);
+    });
+    await harness.start();
+    harness.emitFeed([]);
+
+    await vi.waitFor(() =>
+      expect(notifications).toContainEqual({
+        kind: 'task-removed',
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      })
+    );
+    expect(harness.queries).toContainEqual({
+      name: harness.getTaskPresenceName,
+      args: { sessionId: 'session-1', machineId: 'machine-1', taskId: 'task-1' },
+    });
+    harness.service.stopTaskInbox();
+  });
+
+  test('a departed task whose backend row exists does not notify task-removed', async () => {
+    const harness = departureHarness({ exists: true });
+    const notifications: { kind?: string }[] = [];
+    harness.service.subscribe((notification) => {
+      notifications.push(notification as never);
+    });
+    await harness.start();
+    harness.emitFeed([]);
+
+    await vi.waitFor(() =>
+      expect(harness.queries.some((entry) => entry.name === harness.getTaskPresenceName)).toBe(true)
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(notifications.filter((notification) => notification.kind === 'task-removed')).toEqual(
+      []
+    );
+    harness.service.stopTaskInbox();
+  });
+
+  test('a failed presence check logs a warning and does not notify task-removed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const harness = departureHarness({ presenceError: new Error('presence failed') });
+      const notifications: { kind?: string }[] = [];
+      harness.service.subscribe((notification) => {
+        notifications.push(notification as never);
+      });
+      await harness.start();
+      harness.emitFeed([]);
+
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('task presence check failed'))
+      );
+      expect(notifications.filter((notification) => notification.kind === 'task-removed')).toEqual(
+        []
+      );
+      harness.service.stopTaskInbox();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('a stopped inbox drops an in-flight presence result', async () => {
+    const harness = departureHarness({ deferPresence: true });
+    const notifications: { kind?: string }[] = [];
+    harness.service.subscribe((notification) => {
+      notifications.push(notification as never);
+    });
+    await harness.start();
+    harness.emitFeed([]);
+
+    await vi.waitFor(() =>
+      expect(harness.queries.some((entry) => entry.name === harness.getTaskPresenceName)).toBe(true)
+    );
+    harness.service.stopTaskInbox();
+    harness.resolvePresence({ exists: false });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(notifications.filter((notification) => notification.kind === 'task-removed')).toEqual(
+      []
+    );
+  });
+});
 
 describe('TaskService provider-failure retries (plan V2, amended 2026-11)', () => {
   test('provider failures never park: 20 consecutive recordTurnFailure calls return parked:false and write no redelivery_exhausted', async () => {
@@ -1065,27 +1155,23 @@ describe('TaskService provider-failure retries (plan V2, amended 2026-11)', () =
     expect(await service.recordTurnFailure(args)).toEqual({ attempts: 1, parked: false });
   });
 
-  test('a completed inbox event clears tracking for the task', async () => {
+  test('a task leaving the feed clears tracking for the task', async () => {
     const task = backendRow();
-    const completed = { ...task, status: 'completed', updatedAt: 2_000 };
-    const event = {
-      _id: 'event-1',
-      machineId: 'machine-1',
-      chatroomId: 'room-1',
-      taskId: 'task-1',
-      role: 'builder',
-      eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-      status: WorkspaceTaskInboxEventStatus.Pending,
-      createdAt: 2_000,
-      task: completed,
-    } as never;
-    const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({ processed: true }));
-    const query = vi
-      .fn()
-      .mockResolvedValueOnce([]) // bootstrap status feed
-      .mockResolvedValueOnce([]) // automatic recovery status feed
-      .mockResolvedValueOnce([event]); // bootstrap pending events
+    const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({
+      processed: true,
+      cleared: true,
+      marked: true,
+    }));
+    const query = vi.fn().mockResolvedValueOnce([task]).mockResolvedValue([]);
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn((_fn, _args, callback) => {
+        onFeed = callback as typeof onFeed;
+        return () => {};
+      }),
+    };
     const service = trackerService(mutation, query);
+    await service.startTaskInbox(wsClient as never);
     const args = { chatroomId: 'room-1', role: 'builder', taskId: 'task-1' };
     for (let attempt = 1; attempt <= 4; attempt += 1) {
       await service.recordTurnFailure(args);
@@ -1093,8 +1179,8 @@ describe('TaskService provider-failure retries (plan V2, amended 2026-11)', () =
     await parkUncoveredTurn(service, args);
     expect(service.isRedeliveryExhausted(args)).toBe(true);
 
-    await service.startTaskInbox();
-    expect(service.isRedeliveryExhausted(args)).toBe(false);
+    onFeed?.([]);
+    await vi.waitFor(() => expect(service.isRedeliveryExhausted(args)).toBe(false));
     // The warning this run wrote is cleared through the explicit reason.
     await vi.waitFor(() =>
       expect(
@@ -1104,6 +1190,12 @@ describe('TaskService provider-failure retries (plan V2, amended 2026-11)', () =
         ).length
       ).toBeGreaterThanOrEqual(1)
     );
+    expect(
+      mutation.mock.calls.filter(
+        ([, callArgs]) =>
+          (callArgs as { expectedReason?: string }).expectedReason === 'task_not_deliverable'
+      )
+    ).toHaveLength(1);
     service.stopTaskInbox();
   });
 
@@ -1227,31 +1319,30 @@ describe('TaskService provider-failure retries (plan V2, amended 2026-11)', () =
     });
   });
 
-  test('a daemon-authored pending TaskUpdated does not clear the ladder', async () => {
-    const task = backendRow();
-    const released = { ...task, status: 'pending', updatedAt: 2_000 };
-    const event = {
-      _id: 'event-1',
-      machineId: 'machine-1',
-      chatroomId: 'room-1',
-      taskId: 'task-1',
-      role: 'builder',
-      eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-      status: WorkspaceTaskInboxEventStatus.Pending,
-      createdAt: 2_000,
-      task: released,
-    } as never;
-    const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({ processed: true }));
-    const query = vi
-      .fn()
-      .mockResolvedValueOnce([]) // bootstrap status feed
-      .mockResolvedValueOnce([]) // automatic recovery status feed
-      .mockResolvedValueOnce([event]); // bootstrap pending events
+  test('a daemon-authored pending feed update does not clear the ladder', async () => {
+    const task = activeTask({ taskId: 'task-1', status: 'in_progress', updatedAt: 2_000 });
+    const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({
+      processed: true,
+      cleared: true,
+      marked: true,
+    }));
+    const query = vi.fn().mockResolvedValueOnce([task]).mockResolvedValue([]);
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn((_fn, _args, callback) => {
+        onFeed = callback as typeof onFeed;
+        return () => {};
+      }),
+    };
     const service = trackerService(mutation, query);
+    await service.startTaskInbox(wsClient as never);
     const args = { chatroomId: 'room-1', role: 'builder', taskId: 'task-1' };
     service.confirmNudgeSent({ ...args, sessionKey: '1:a' });
 
-    await service.startTaskInbox();
+    onFeed?.([{ ...task, status: 'pending', updatedAt: 3_000 }]);
+    await vi.waitFor(() =>
+      expect(service.listTasksForRole('room-1', 'builder')[0]?.status).toBe('pending')
+    );
     service.stopTaskInbox();
 
     expect(await service.decideUncoveredTurnEnd({ ...args, sessionKey: '1:a' })).toEqual({
@@ -1471,35 +1562,29 @@ describe('TaskService retry warning (delivery_retrying)', () => {
     await vi.waitFor(() => expect(clearCalls(mutation)).toHaveLength(1));
   });
 
-  test('a completed inbox event after the warning clears it', async () => {
+  test('a task leaving the feed after the warning clears it', async () => {
     const task = backendRow();
-    const completed = { ...task, status: 'completed', updatedAt: 2_000 };
-    const event = {
-      _id: 'event-1',
-      machineId: 'machine-1',
-      chatroomId: 'room-1',
-      taskId: 'task-1',
-      role: 'builder',
-      eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-      status: WorkspaceTaskInboxEventStatus.Pending,
-      createdAt: 2_000,
-      task: completed,
-    } as never;
-    const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({ processed: true }));
-    const query = vi
-      .fn()
-      .mockResolvedValueOnce([]) // bootstrap status feed
-      .mockResolvedValueOnce([]) // automatic recovery status feed
-      .mockResolvedValueOnce([event]); // bootstrap pending events
+    const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({
+      processed: true,
+      cleared: true,
+      marked: true,
+    }));
+    const query = vi.fn().mockResolvedValueOnce([task]).mockResolvedValue([]);
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn((_fn, _args, callback) => {
+        onFeed = callback as typeof onFeed;
+        return () => {};
+      }),
+    };
     const service = trackerService(mutation, query);
     for (let attempt = 1; attempt <= 4; attempt += 1) {
       await service.recordTurnFailure(args);
     }
+    await service.startTaskInbox(wsClient as never);
+    onFeed?.([]);
 
-    await service.startTaskInbox();
-    service.stopTaskInbox();
-
-    // The in-memory end-of-lifecycle hook and the unconditional inbox branch both
+    // The in-memory end-of-lifecycle hook and the feed removal branch both
     // clear; the backend is idempotent, so assert at least one explicit clear.
     await vi.waitFor(() =>
       expect(
@@ -1515,35 +1600,32 @@ describe('TaskService retry warning (delivery_retrying)', () => {
           (callArgs as { expectedReason?: string }).expectedReason === 'task_not_deliverable'
       )
     ).toHaveLength(1);
+    service.stopTaskInbox();
   });
 
-  test('a completed inbox event after a daemon restart clears a persisted warning even with no in-memory record', async () => {
+  test('a feed removal after a daemon restart clears a persisted warning even with no in-memory record', async () => {
     const task = backendRow();
-    const completed = { ...task, status: 'completed', updatedAt: 2_000 };
-    const event = {
-      _id: 'event-1',
-      machineId: 'machine-1',
-      chatroomId: 'room-1',
-      taskId: 'task-1',
-      role: 'builder',
-      eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-      status: WorkspaceTaskInboxEventStatus.Pending,
-      createdAt: 2_000,
-      task: completed,
-    } as never;
-    const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({ processed: true }));
-    const query = vi
-      .fn()
-      .mockResolvedValueOnce([]) // bootstrap status feed
-      .mockResolvedValueOnce([]) // automatic recovery status feed
-      .mockResolvedValueOnce([event]); // bootstrap pending events
+    const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({
+      processed: true,
+      cleared: true,
+      marked: true,
+    }));
+    const query = vi.fn().mockResolvedValueOnce([task]).mockResolvedValue([]);
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn((_fn, _args, callback) => {
+        onFeed = callback as typeof onFeed;
+        return () => {};
+      }),
+    };
     // Fresh service: no failure was recorded in this daemon run.
     const service = trackerService(mutation, query);
 
-    await service.startTaskInbox();
-    service.stopTaskInbox();
+    await service.startTaskInbox(wsClient as never);
+    onFeed?.([]);
 
     await vi.waitFor(() => expect(clearCalls(mutation)).toHaveLength(1));
+    service.stopTaskInbox();
   });
 
   test('a user restart clears the warning and the next failure restarts at attempts=1', async () => {
@@ -1711,11 +1793,10 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
         return vi.fn();
       }),
     };
-    // `startTaskInbox` subscribes to the pending inbox first, then task status.
+    // `startTaskInbox` subscribes only to the placement-derived status feed.
     return {
       wsClient,
-      pushStatuses: (rows: unknown) => callbacks[1]?.(rows),
-      pushInboxEvents: (rows: unknown) => callbacks[0]?.(rows),
+      pushStatuses: (rows: unknown) => callbacks[0]?.(rows),
     };
   }
 
@@ -1954,13 +2035,13 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
     }
   });
 
-  test('ignores a stale inbox event and keeps the newer backend revision token', async () => {
+  test('ignores a stale feed snapshot and keeps the newer backend revision token', async () => {
     vi.useFakeTimers();
     try {
       let clock = 5_000;
       const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
       const query = vi.fn().mockResolvedValueOnce([acknowledged]).mockResolvedValueOnce([]);
-      const { wsClient, pushInboxEvents } = createStatusWatcher();
+      const { wsClient, pushStatuses } = createStatusWatcher();
       const service = trackerService(
         vi.fn(async () => ({ processed: true })),
         query,
@@ -1984,28 +2065,8 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
         reason: 'discrepancy',
       });
 
-      pushInboxEvents([
-        {
-          _id: 'event-stale',
-          machineId: 'machine-1',
-          chatroomId: 'room-1',
-          taskId: 'task-1',
-          role: 'builder',
-          eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-          status: WorkspaceTaskInboxEventStatus.Pending,
-          createdAt: 1_500,
-          task: {
-            taskId: 'task-1',
-            chatroomId: 'room-1',
-            status: 'pending',
-            assignedTo: 'builder',
-            createdAt: 1_000,
-            updatedAt: 1_000,
-          },
-        },
-      ]);
+      pushStatuses([activeTask({ status: 'pending', updatedAt: 1_000 })]);
       await vi.advanceTimersByTimeAsync(0);
-      await Promise.resolve();
       await Promise.resolve();
       clock = 45_000;
       await vi.advanceTimersByTimeAsync(10_000);
@@ -2017,41 +2078,21 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
     }
   });
 
-  test('ignores an older listActive snapshot after a newer inbox revision', async () => {
+  test('ignores an older listActive snapshot after a newer feed revision', async () => {
     vi.useFakeTimers();
     try {
       let clock = 5_000;
       const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
       const query = vi.fn().mockResolvedValueOnce([acknowledged]).mockResolvedValueOnce([]);
-      const { wsClient, pushStatuses, pushInboxEvents } = createStatusWatcher();
+      const { wsClient, pushStatuses } = createStatusWatcher();
       const service = trackerService(
         vi.fn(async () => ({ processed: true })),
         query,
         { lifecycleOutbox: { enqueue }, now: () => clock }
       );
       await service.startTaskInbox(wsClient as never);
-      pushInboxEvents([
-        {
-          _id: 'event-newer',
-          machineId: 'machine-1',
-          chatroomId: 'room-1',
-          taskId: 'task-1',
-          role: 'builder',
-          eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-          status: WorkspaceTaskInboxEventStatus.Pending,
-          createdAt: 4_000,
-          task: {
-            taskId: 'task-1',
-            chatroomId: 'room-1',
-            status: 'acknowledged',
-            assignedTo: 'builder',
-            createdAt: 1_000,
-            updatedAt: 4_000,
-          },
-        },
-      ]);
+      pushStatuses([activeTask({ status: 'acknowledged', updatedAt: 4_000 })]);
       await vi.advanceTimersByTimeAsync(0);
-      await Promise.resolve();
       await Promise.resolve();
 
       await service.handleAgentTurnProgress({
@@ -2081,7 +2122,7 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
     }
   });
 
-  test('reassignment clears evidence and allows a new fact on the next first progress', async () => {
+  test('re-adopting a task from the feed clears evidence and allows a new fact on the next first progress', async () => {
     vi.useFakeTimers();
     try {
       let clock = 5_000;
@@ -2092,16 +2133,11 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
         marked: true,
       }));
       const query = vi.fn().mockResolvedValueOnce([acknowledged]).mockResolvedValueOnce([]);
-      const { wsClient, pushInboxEvents } = createStatusWatcher();
+      const { wsClient, pushStatuses } = createStatusWatcher();
       const service = trackerService(mutation, query, {
         lifecycleOutbox: { enqueue },
         now: () => clock,
       });
-      service.subscribe((notification) =>
-        notification.kind === 'inbox-event'
-          ? { handledEventIds: [notification.event.eventId] }
-          : undefined
-      );
       await service.startTaskInbox(wsClient as never);
       await service.handleAgentTurnProgress({
         chatroomId: 'room-1',
@@ -2114,28 +2150,12 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
       await Promise.resolve();
       expect(enqueue).toHaveBeenCalledTimes(1);
 
-      pushInboxEvents([
-        {
-          _id: 'event-reassigned',
-          machineId: 'machine-1',
-          chatroomId: 'room-1',
-          taskId: 'task-1',
-          role: 'builder',
-          eventType: WorkspaceTaskInboxEventType.TaskAssigned,
-          status: WorkspaceTaskInboxEventStatus.Pending,
-          createdAt: 4_000,
-          task: {
-            taskId: 'task-1',
-            chatroomId: 'room-1',
-            status: 'acknowledged',
-            assignedTo: 'builder',
-            createdAt: 1_000,
-            updatedAt: 4_000,
-          },
-        },
-      ]);
+      // The task leaves the feed, then returns with a new revision as a fresh adoption.
+      pushStatuses([]);
       await vi.advanceTimersByTimeAsync(0);
       await Promise.resolve();
+      pushStatuses([activeTask({ status: 'acknowledged', updatedAt: 4_000 })]);
+      await vi.advanceTimersByTimeAsync(0);
       await Promise.resolve();
       clock = 45_000;
       await vi.advanceTimersByTimeAsync(10_000);
@@ -2250,14 +2270,14 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
     }
   });
 
-  test('a completed inbox event removes backend status and work evidence', async () => {
+  test('a task leaving the feed removes backend status and work evidence', async () => {
     vi.useFakeTimers();
     try {
       let clock = 5_000;
       const enqueue = vi.fn(async () => ({ success: true }));
       const mutation = vi.fn(async () => ({ processed: true, cleared: true, marked: true }));
       const query = vi.fn().mockResolvedValueOnce([acknowledged]).mockResolvedValueOnce([]);
-      const { wsClient, pushInboxEvents } = createStatusWatcher();
+      const { wsClient, pushStatuses } = createStatusWatcher();
       const service = trackerService(mutation, query, {
         lifecycleOutbox: { enqueue },
         now: () => clock,
@@ -2270,28 +2290,8 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
         isFirstForTurn: false,
       });
 
-      pushInboxEvents([
-        {
-          _id: 'event-completed',
-          machineId: 'machine-1',
-          chatroomId: 'room-1',
-          taskId: 'task-1',
-          role: 'builder',
-          eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-          status: WorkspaceTaskInboxEventStatus.Pending,
-          createdAt: 3_000,
-          task: {
-            taskId: 'task-1',
-            chatroomId: 'room-1',
-            status: 'completed',
-            assignedTo: 'builder',
-            createdAt: 1_000,
-            updatedAt: 3_000,
-          },
-        },
-      ]);
+      pushStatuses([]);
       await vi.advanceTimersByTimeAsync(0);
-      await Promise.resolve();
       await Promise.resolve();
 
       clock = 35_000;
@@ -2576,51 +2576,41 @@ describe('TaskService delivery snapshot eviction', () => {
     service.stopTaskInbox();
   });
 
-  test('a terminal TaskDeleted inbox event evicts the task snapshot', async () => {
+  test('a task leaving the feed evicts the task snapshot', async () => {
     const snapshots = createInMemoryTaskDeliverySnapshotStore();
+    const feedTask = activeTask({
+      taskId: 'task-deleted',
+      status: 'pending',
+      updatedAt: 1_000,
+      createdAt: 1_000,
+    });
     const key = { chatroomId: 'room-1', role: 'builder', taskId: 'task-deleted' };
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn((_fn, _args, callback) => {
+        onFeed = callback as typeof onFeed;
+        return () => {};
+      }),
+    };
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      snapshots,
+      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
+      backend: {
+        mutation: vi.fn().mockResolvedValue({ processed: true, cleared: true }),
+        query: vi.fn().mockResolvedValueOnce([feedTask]).mockResolvedValue([]),
+      },
+    } as never);
+    await service.startTaskInbox(wsClient as never);
     snapshots.put({ ...key, snapshot: snapshotFor('task-deleted') });
-    const service = createTaskService({
-      sessionId: 'session-1',
-      machineId: 'machine-1',
-      convexUrl: 'http://test:3210',
-      configurationService: { get: () => undefined } as never,
-      handoffRepository: createInMemoryTaskHandoffRepository(),
-      snapshots,
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
-      backend: {
-        mutation: vi.fn().mockResolvedValue({ processed: true, cleared: true }),
-        query: vi
-          .fn()
-          .mockResolvedValueOnce([])
-          .mockResolvedValueOnce([])
-          .mockResolvedValueOnce([
-            {
-              _id: 'event-deleted',
-              machineId: 'machine-1',
-              chatroomId: 'room-1',
-              taskId: 'task-deleted',
-              role: 'builder',
-              assignee: { type: 'permanent' },
-              eventType: WorkspaceTaskInboxEventType.TaskDeleted,
-              status: WorkspaceTaskInboxEventStatus.Pending,
-              createdAt: 1_000,
-              task: {
-                taskId: 'task-deleted',
-                chatroomId: 'room-1',
-                status: 'pending',
-                assignedTo: 'builder',
-                createdAt: 1_000,
-                updatedAt: 1_000,
-              },
-            },
-          ]),
-      },
-    } as never);
 
-    await service.startTaskInbox();
+    onFeed?.([]);
 
-    expect(snapshots.get(key)).toBeUndefined();
+    await vi.waitFor(() => expect(snapshots.peek(key)).toBeUndefined());
     expect(service.debugState('room-1').deliverySnapshots).toMatchObject({
       evictions: 1,
       size: 0,
@@ -2628,10 +2618,22 @@ describe('TaskService delivery snapshot eviction', () => {
     service.stopTaskInbox();
   });
 
-  test('a pending inbox update with a newer revision evicts the task snapshot', async () => {
+  test('a feed update with a newer revision evicts the task snapshot', async () => {
     const snapshots = createInMemoryTaskDeliverySnapshotStore();
+    const feedTask = activeTask({
+      taskId: 'task-revised',
+      status: 'pending',
+      updatedAt: 1_000,
+      createdAt: 1_000,
+    });
     const key = { chatroomId: 'room-1', role: 'builder', taskId: 'task-revised' };
-    snapshots.put({ ...key, snapshot: snapshotFor('task-revised') });
+    let onFeed: ((rows: readonly unknown[]) => void) | undefined;
+    const wsClient = {
+      onUpdate: vi.fn((_fn, _args, callback) => {
+        onFeed = callback as typeof onFeed;
+        return () => {};
+      }),
+    };
     const service = createTaskService({
       sessionId: 'session-1',
       machineId: 'machine-1',
@@ -2642,93 +2644,22 @@ describe('TaskService delivery snapshot eviction', () => {
       lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: {
         mutation: vi.fn().mockResolvedValue({ processed: true, cleared: true }),
-        query: vi
-          .fn()
-          .mockResolvedValueOnce([])
-          .mockResolvedValueOnce([])
-          .mockResolvedValueOnce([
-            {
-              _id: 'event-revised',
-              machineId: 'machine-1',
-              chatroomId: 'room-1',
-              taskId: 'task-revised',
-              role: 'builder',
-              assignee: { type: 'permanent' },
-              eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-              status: WorkspaceTaskInboxEventStatus.Pending,
-              createdAt: 1_000,
-              task: {
-                taskId: 'task-revised',
-                chatroomId: 'room-1',
-                status: 'pending',
-                assignedTo: 'builder',
-                createdAt: 1,
-                updatedAt: 5_000,
-              },
-            },
-          ]),
+        query: vi.fn().mockResolvedValueOnce([feedTask]).mockResolvedValue([]),
       },
     } as never);
+    await service.startTaskInbox(wsClient as never);
+    snapshots.put({ ...key, snapshot: snapshotFor('task-revised') });
 
-    await service.startTaskInbox();
+    onFeed?.([{ ...feedTask, updatedAt: 5_000 }]);
 
-    expect(snapshots.peek(key)).toBeUndefined();
+    await vi.waitFor(() => expect(snapshots.peek(key)).toBeUndefined());
     expect(service.debugState('room-1').deliverySnapshots).toMatchObject({
       evictions: 1,
       size: 0,
     });
-    service.stopTaskInbox();
-  });
-
-  test('a completed task inbox update evicts the task snapshot', async () => {
-    const snapshots = createInMemoryTaskDeliverySnapshotStore();
-    const key = { chatroomId: 'room-1', role: 'builder', taskId: 'task-completed' };
-    snapshots.put({ ...key, snapshot: snapshotFor('task-completed') });
-    const service = createTaskService({
-      sessionId: 'session-1',
-      machineId: 'machine-1',
-      convexUrl: 'http://test:3210',
-      configurationService: { get: () => undefined } as never,
-      handoffRepository: createInMemoryTaskHandoffRepository(),
-      snapshots,
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
-      backend: {
-        mutation: vi.fn().mockResolvedValue({ processed: true, cleared: true }),
-        query: vi
-          .fn()
-          .mockResolvedValueOnce([])
-          .mockResolvedValueOnce([])
-          .mockResolvedValueOnce([
-            {
-              _id: 'event-completed',
-              machineId: 'machine-1',
-              chatroomId: 'room-1',
-              taskId: 'task-completed',
-              role: 'builder',
-              assignee: { type: 'permanent' },
-              eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-              status: WorkspaceTaskInboxEventStatus.Pending,
-              createdAt: 1_000,
-              task: {
-                taskId: 'task-completed',
-                chatroomId: 'room-1',
-                status: 'completed',
-                assignedTo: 'builder',
-                createdAt: 1_000,
-                updatedAt: 1_000,
-              },
-            },
-          ]),
-      },
-    } as never);
-
-    await service.startTaskInbox();
-
-    expect(snapshots.get(key)).toBeUndefined();
     service.stopTaskInbox();
   });
 });
-
 describe('TaskService.notifyHandoffCommitted', () => {
   test('emits a handoff-committed notification with the staged task and no backend calls', async () => {
     const query = vi.fn(async () => []);
@@ -2834,10 +2765,7 @@ describe('TaskService.clearRoleDeliveryState', () => {
     backendTaskStatuses: 0,
     workEvidence: 0,
     taskReadIntentTokens: 0,
-    pendingEvents: 0,
-    scheduledEventIds: 0,
-    deliveredEventIds: 0,
-    taskChains: 0,
+    feedRoleSignatures: 0,
     pendingTaskReconciliationTimers: 0,
     stagedSnapshots: 0,
   };
@@ -2934,10 +2862,7 @@ describe('TaskService.clearRoleDeliveryState', () => {
       backendTaskStatuses: 1,
       workEvidence: 1,
       taskReadIntentTokens: 1,
-      pendingEvents: 0,
-      scheduledEventIds: 0,
-      deliveredEventIds: 0,
-      taskChains: 0,
+      feedRoleSignatures: 1,
       pendingTaskReconciliationTimers: 1,
       stagedSnapshots: 1,
     });

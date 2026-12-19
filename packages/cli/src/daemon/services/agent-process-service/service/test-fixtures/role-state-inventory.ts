@@ -24,8 +24,6 @@ export const OWNED_STATE_FILES = {
   taskService: 'packages/cli/src/daemon/services/task-service/service/task-service.ts',
   pendingTaskReconciliationWatcher:
     'packages/cli/src/daemon/services/task-service/service/watchers/pending-task-reconciliation-watcher.ts',
-  retryTimerWatcher:
-    'packages/cli/src/daemon/services/task-service/service/watchers/retry-timer-watcher.ts',
   taskReadDiscrepancyWatcher:
     'packages/cli/src/daemon/services/task-service/service/watchers/task-read-discrepancy-watcher.ts',
   nativeTaskDeliveryQueue:
@@ -108,7 +106,6 @@ export function findUnclassifiedStateDeclarations(
 
 const TASK_SERVICE = OWNED_STATE_FILES.taskService;
 const RECONCILIATION_WATCHER = OWNED_STATE_FILES.pendingTaskReconciliationWatcher;
-const RETRY_TIMER_WATCHER = OWNED_STATE_FILES.retryTimerWatcher;
 const READ_DISCREPANCY_WATCHER = OWNED_STATE_FILES.taskReadDiscrepancyWatcher;
 const DELIVERY_QUEUE = OWNED_STATE_FILES.nativeTaskDeliveryQueue;
 const ROLE_DELIVERY_STATE = OWNED_STATE_FILES.roleDeliveryState;
@@ -126,30 +123,6 @@ const LOCAL_TIMER_HANDLE = 'local timer handle owned by its enclosing holder';
 
 export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   // ─── TaskService ──────────────────────────────────────────────────────────
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'pendingEvents',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'scheduledEventIds',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'deliveredEventIds',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'taskChains',
-    reset: 'clearRoleDeliveryState',
-  },
   {
     service: 'TaskService',
     file: TASK_SERVICE,
@@ -207,23 +180,16 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'TaskService',
     file: TASK_SERVICE,
+    holder: 'feedGroups',
+    reset: 'clearRoleDeliveryState',
+    reason: 'clearRole deletes the role feed group snapshot marker',
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
     holder: 'pendingTaskReconciliationWatcher',
     reset: 'clearRoleDeliveryState',
     reason: 'clearRole stops every role timer',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'deliveryRetryWatcher',
-    reset: 'clearRoleDeliveryState',
-    reason: 'role events are cleared from the watcher',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'acknowledgementRetryWatcher',
-    reset: 'clearRoleDeliveryState',
-    reason: 'role events are cleared from the watcher',
   },
   {
     service: 'TaskService',
@@ -284,7 +250,21 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'TaskService',
     file: TASK_SERVICE,
-    holder: 'nextIds',
+    holder: 'previousTasks',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'groups',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'changedGroups',
     reset: 'survives',
     reason: LOCAL_TEMPORARY,
   },
@@ -312,27 +292,6 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'TaskService',
     file: RECONCILIATION_WATCHER,
-    holder: 'timer',
-    reset: 'survives',
-    reason: LOCAL_TIMER_HANDLE,
-  },
-  {
-    service: 'TaskService',
-    file: RETRY_TIMER_WATCHER,
-    holder: 'timers',
-    reset: 'clearRoleDeliveryState',
-    reason: 'role events are cleared from the watcher',
-  },
-  {
-    service: 'TaskService',
-    file: RETRY_TIMER_WATCHER,
-    holder: 'attempts',
-    reset: 'clearRoleDeliveryState',
-    reason: 'role events are cleared from the watcher',
-  },
-  {
-    service: 'TaskService',
-    file: RETRY_TIMER_WATCHER,
     holder: 'timer',
     reset: 'survives',
     reason: LOCAL_TIMER_HANDLE,

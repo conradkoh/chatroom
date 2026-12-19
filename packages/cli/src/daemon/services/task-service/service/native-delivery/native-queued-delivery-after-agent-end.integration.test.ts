@@ -8,7 +8,6 @@
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel.js';
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
-import { WorkspaceTaskInboxEventType } from '@workspace/backend/src/domain/entities/chatroom-workspace-task-inbox.js';
 import { NATIVE_TASK_INJECTED_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
 import { resolveSessionAugmentationForTask } from '@workspace/backend/src/domain/handoff/parse-session-augmentation.js';
 import { getFunctionName } from 'convex/server';
@@ -138,8 +137,10 @@ describe('native queued delivery after agent_end', () => {
     let startedListener: ((event: never) => Promise<unknown>) | undefined;
     let taskListener:
       | ((notification: {
-          kind: 'inbox-event' | 'periodic-reconcile';
-          event?: never;
+          kind: 'feed-changed' | 'periodic-reconcile';
+          chatroomId?: never;
+          role?: never;
+          tasks?: never;
           task?: never;
         }) => Promise<unknown>)
       | undefined;
@@ -273,19 +274,11 @@ describe('native queued delivery after agent_end', () => {
         resetProcessScope: async () => undefined,
         taskService,
       });
-    const inboxEvent = (taskId: string, role: string, eventId: string) => ({
-      kind: 'inbox-event' as const,
-      event: {
-        eventId,
-        machineId: MACHINE_ID,
-        chatroomId,
-        taskId,
-        role,
-        eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-        status: 'pending',
-        createdAt: Date.now(),
-        task: {},
-      },
+    const feedChanged = (role: string, tasks: readonly unknown[]) => ({
+      kind: 'feed-changed' as const,
+      chatroomId,
+      role,
+      tasks,
     });
     const periodic = (task: typeof builderTask) => ({ kind: 'periodic-reconcile' as const, task });
     const builderPending = () => inbox.getForRole(chatroomId, 'builder', builderTask.taskId);
@@ -296,12 +289,9 @@ describe('native queued delivery after agent_end', () => {
     expect(backendStatuses.get(builderTask.taskId)).toBe('pending');
     expect(builderPending()?.status).toBe('pending');
 
-    const firstAck = await taskListener!(
-      inboxEvent(builderTask.taskId, 'builder', 'stop-event-1') as never
-    );
-    await taskListener!(inboxEvent(builderTask.taskId, 'builder', 'stop-event-2') as never);
+    await taskListener!(feedChanged('builder', [builderPending()!]) as never);
+    await taskListener!(feedChanged('builder', [builderPending()!]) as never);
     await taskListener!(periodic(builderPending()!) as never);
-    expect(firstAck).toEqual({ handledEventIds: ['stop-event-1'] });
     expect(acquireCalls).toBe(0);
     expect(startCalls).toBe(0);
     expect(claims).not.toHaveBeenCalled();
@@ -313,7 +303,11 @@ describe('native queued delivery after agent_end', () => {
     bootInbox.replace(inbox.listAll());
     const bootProcessManager = createProcessManager();
     const bootManager = createWorkManager(bootInbox, bootProcessManager);
-    await taskListener!(inboxEvent(builderTask.taskId, 'builder', 'boot-event') as never);
+    await taskListener!(
+      feedChanged('builder', [
+        bootInbox.getForRole(chatroomId, 'builder', builderTask.taskId)!,
+      ]) as never
+    );
     await taskListener!(
       periodic(bootInbox.getForRole(chatroomId, 'builder', builderTask.taskId)!) as never
     );
@@ -321,11 +315,8 @@ describe('native queued delivery after agent_end', () => {
     expect(acquireCalls).toBe(0);
     expect(startCalls).toBe(0);
 
-    const reviewerAck = await taskListener!(
-      inboxEvent(reviewerTask.taskId, 'reviewer', 'reviewer-event') as never
-    );
+    await taskListener!(feedChanged('reviewer', [reviewerTask]) as never);
     await vi.waitFor(() => expect(resumeTurnForSlot).toHaveBeenCalledTimes(1));
-    expect(reviewerAck).toEqual({ deliveredTaskIds: [reviewerTask.taskId] });
     expect(resumeTurnForSlot.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({ role: 'reviewer' })
     );
@@ -596,8 +587,10 @@ describe('native queued delivery after agent_end', () => {
     let acquiredSlots = 0;
     let taskListener:
       | ((notification: {
-          kind: 'inbox-event' | 'periodic-reconcile';
-          event?: never;
+          kind: 'feed-changed' | 'periodic-reconcile';
+          chatroomId?: never;
+          role?: never;
+          tasks?: never;
           task?: never;
         }) => Promise<unknown>)
       | undefined;
@@ -717,19 +710,11 @@ describe('native queued delivery after agent_end', () => {
       resetProcessScope: async () => undefined,
       taskService: taskService,
     });
-    const inboxEvent = {
-      kind: 'inbox-event' as const,
-      event: {
-        eventId: 'restart-pending-inbox',
-        machineId: MACHINE_ID,
-        chatroomId,
-        taskId: task.taskId,
-        role,
-        eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-        status: 'pending',
-        createdAt: Date.now(),
-        task: {},
-      },
+    const feedChanged = {
+      kind: 'feed-changed' as const,
+      chatroomId,
+      role,
+      tasks: [task],
     };
     const session = {
       sessionId: SESSION_ID,
@@ -741,9 +726,8 @@ describe('native queued delivery after agent_end', () => {
       },
     };
 
-    const confirmation = await taskListener!(inboxEvent as never);
+    await taskListener!(feedChanged as never);
     await taskListener!({ kind: 'periodic-reconcile', task } as never);
-    expect(confirmation).toEqual({ handledEventIds: ['restart-pending-inbox'] });
     expect(inbox.getForRole(chatroomId, role, task.taskId)?.status).toBe('pending');
     expect(backendStatuses.get(task.taskId)).toBe('pending');
     expect(acquiredSlots).toBe(0);
@@ -806,9 +790,8 @@ describe('native queued delivery after agent_end', () => {
     const restartCompleted = logEvents.find((event) => event.type === 'agent.restartCompleted');
     expect(restartCompleted).toEqual(expect.objectContaining({ deliveredTaskIds: [task.taskId] }));
 
-    const laterConfirmation = await taskListener!(inboxEvent as never);
+    await taskListener!(feedChanged as never);
     await taskListener!({ kind: 'periodic-reconcile', task } as never);
-    expect(laterConfirmation).toEqual({ handledEventIds: ['restart-pending-inbox'] });
     expect(acquiredSlots).toBe(1);
     expect(claims).toHaveBeenCalledTimes(1);
     expect(resumeTurnForSlot).toHaveBeenCalledTimes(1);

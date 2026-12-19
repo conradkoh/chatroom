@@ -575,14 +575,13 @@ describe('startAgent use case — saved configuration starts', () => {
       taskId: task!._id,
     });
     expect(redelivered.skipped).toBe(false);
-    expect(redelivered.eventIds).toHaveLength(1);
+    expect(redelivered.eventIds).toEqual([]);
 
     const pendingEvents = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
       sessionId,
       machineId,
     });
-    expect(pendingEvents).toHaveLength(1);
-    expect(pendingEvents[0]).toMatchObject({ taskId: task!._id, role: 'planner' });
+    expect(pendingEvents).toEqual([]);
     const active = await t.query(api.daemon.taskStatus.listActive, { sessionId, machineId });
     expect(active.map((row) => row.taskId)).toEqual([task!._id]);
   });

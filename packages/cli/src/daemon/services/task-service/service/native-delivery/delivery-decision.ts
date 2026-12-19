@@ -44,6 +44,17 @@ function taskSort(a: AssignedTask, b: AssignedTask): number {
   return pendingOrder || a.createdAt - b.createdAt;
 }
 
+/** The next deliverable task for a role: pending first, then oldest first. */
+export function selectNextDeliverableTask(
+  tasks: readonly AssignedTask[],
+  role: string
+): AssignedTask | undefined {
+  return [...tasks]
+    .filter((candidate) => candidate.agentConfig.role.toLowerCase() === role.toLowerCase())
+    .sort(taskSort)
+    .find((candidate) => isDeliverableTaskStatus(candidate.status));
+}
+
 /**
  * Evaluates task-domain delivery policy. Agent-process slot state is owned by
  * acquireNativeDeliverySlot and is intentionally absent from this context.
@@ -53,10 +64,7 @@ export function decideNextDelivery(
   tasks: readonly AssignedTask[],
   context: DeliveryDecisionContext
 ): DeliveryDecision {
-  const assignedTasks = [...tasks]
-    .filter((candidate) => candidate.agentConfig.role.toLowerCase() === context.role.toLowerCase())
-    .sort(taskSort);
-  const task = assignedTasks.find((candidate) => isDeliverableTaskStatus(candidate.status));
+  const task = selectNextDeliverableTask(tasks, context.role);
 
   if (!task) {
     return { kind: 'idle', reason: tasks.length > 0 ? 'not_assigned' : 'no_deliverable_task' };

@@ -13,10 +13,11 @@
  *
  * It proves both phases with real `messages.handoff` and real daemon delivery:
  * - flag on: the local wake delivers the target task once
- *   (`local-wake delivered=<taskId>` and `source=handoff`), the later inbox
- *   events are processed, and there is still exactly one delivery receipt;
- * - flag off: no local wake runs, the existing inbox path delivers the target
- *   task once (`source=inbox-event`), and there is exactly one delivery receipt.
+ *   (`local-wake delivered=<taskId>` and `source=handoff`), a later status-feed
+ *   emit is deduplicated, and there is still exactly one delivery receipt;
+ * - flag off: no local wake runs, the placement-derived status feed delivers
+ *   the target task once (`source=feed-changed`), and there is exactly one
+ *   delivery receipt.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -495,7 +496,7 @@ async function runPhase(
       );
     });
 
-    // Give the delayed inbox events time to process before checking for duplicates.
+    // Give delayed status-feed updates time to process before checking for duplicates.
     await delay(5_000);
     const snapshot = (await client.query(api.daemon.chatroom.debug, {
       sessionId: sid,
@@ -540,8 +541,8 @@ async function runPhase(
       `expected exactly one builder receipt, got ${builderReceipts.length}`
     );
     assert(
-      builderInboxEvents.some((row) => row.status === 'processed'),
-      'expected the later builder inbox events to be processed'
+      builderInboxEvents.length === 0,
+      `expected no legacy task inbox events, got ${builderInboxEvents.length}`
     );
     if (flagOn) {
       assert(
@@ -555,8 +556,8 @@ async function runPhase(
     } else {
       assert(wakeLines.length === 0, `unexpected local-wake log: ${JSON.stringify(wakeLines)}`);
       assert(
-        triggerLines.some((line) => line.includes('source=inbox-event')),
-        `missing source=inbox-event trigger: ${JSON.stringify(triggerLines)}`
+        triggerLines.some((line) => line.includes('source=feed-changed')),
+        `missing source=feed-changed trigger: ${JSON.stringify(triggerLines)}`
       );
     }
     console.log(

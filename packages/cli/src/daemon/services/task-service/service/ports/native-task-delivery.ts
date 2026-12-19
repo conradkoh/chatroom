@@ -7,7 +7,6 @@ import type {
 } from '../../../../domain/entities/assigned-task.js';
 import type { AcceptedDeliveryObservation } from '../../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentProcessSlotView } from '../../../agent-process-contracts.js';
-import type { WorkspaceTaskInboxEvent } from '../task-service.js';
 
 /**
  * Additive backend hint describing the concrete source row this delivery may be confirmed
@@ -37,6 +36,11 @@ export type TaskDeliveryFailureReason =
  */
 export type ClearableDeliveryFailureReason = 'task_not_deliverable' | 'delivery_retrying';
 
+/** Backend row existence for one task. A missing row means deletion. */
+export interface TaskPresence {
+  readonly exists: boolean;
+}
+
 export interface NativeTaskDeliveryGateway {
   recordDeliveryFailure(args: {
     sessionId: string;
@@ -56,15 +60,16 @@ export interface NativeTaskDeliveryGateway {
     chatroomId?: string | undefined;
     role?: string | undefined;
   }): Promise<readonly AssignedTask[]>;
-  listPendingTaskInboxEvents(args: {
+  /**
+   * Reports whether the task row still exists. The daemon checks a departed
+   * feed task: a missing row means deletion; an existing row means the task
+   * completed or moved.
+   */
+  getTaskPresence(args: {
     sessionId: string;
     machineId: string;
-  }): Promise<readonly WorkspaceTaskInboxEvent[]>;
-  markTaskInboxEventProcessed(args: {
-    sessionId: string;
-    machineId: string;
-    eventId: string;
-  }): Promise<boolean>;
+    taskId: string;
+  }): Promise<TaskPresence>;
   claimPendingTask(args: {
     sessionId: string;
     chatroomId: string;

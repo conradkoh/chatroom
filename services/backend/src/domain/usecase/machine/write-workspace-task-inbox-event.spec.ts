@@ -1,7 +1,7 @@
 /**
- * Tests for writeWorkspaceTaskInboxEvent — the inbox writer must persist only the
- * slim task header (heavy content stays on chatroom_tasks) and must keep the
- * TaskDeleted fan-out targeting machines derived from existing events.
+ * Tests for writeWorkspaceTaskInboxEvent — P5 retires the legacy task-inbox
+ * writer, so it must only sync the active-task header projection and must
+ * never insert a `chatroomWorkspaceTaskInbox` row.
  */
 
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
@@ -15,10 +15,7 @@ import {
 import { api } from '../../../../convex/_generated/api';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import { t } from '../../../../test.setup';
-import {
-  WorkspaceTaskInboxEventStatus,
-  WorkspaceTaskInboxEventType,
-} from '../../entities/chatroom-workspace-task-inbox';
+import { WorkspaceTaskInboxEventType } from '../../entities/chatroom-workspace-task-inbox';
 
 async function createTestSession(id: string) {
   const login = await t.mutation(api.auth.loginAnon, { sessionId: id as SessionId });
@@ -201,7 +198,7 @@ describe('toWorkspaceTaskInboxTaskHeader', () => {
 });
 
 describe('writeWorkspaceTaskInboxEvent', () => {
-  test('persists only the slim task header', async () => {
+  test('writes no inbox event and syncs the active-task header', async () => {
     const { sessionId } = await createTestSession('inbox-slim-header');
     const chatroomId = await createChatroom(sessionId);
     const machineId = 'inbox-slim-machine-1';
@@ -212,29 +209,20 @@ describe('writeWorkspaceTaskInboxEvent', () => {
       writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskAssigned, task)
     );
 
-    const events = await listInboxEvents(chatroomId, task._id);
-    expect(events).toHaveLength(1);
-    const row = events[0];
-
-    expect(row.machineId).toBe(machineId);
-    expect(row.status).toBe(WorkspaceTaskInboxEventStatus.Pending);
-    expect(row.assignee).toEqual({ type: 'permanent' });
-    expect(row.task).toEqual({
+    expect(await listInboxEvents(chatroomId, task._id)).toEqual([]);
+    const header = await readHeader(task._id);
+    expect(header).toMatchObject({
       taskId: task._id,
       chatroomId: task.chatroomId,
-      status: task.status,
+      status: 'pending',
       assignedTo: 'builder',
-      createdAt: task.createdAt,
-      updatedAt: task.updatedAt,
+      updatedAt: 100,
       startInNewSession: true,
     });
-    expect(row.task).not.toHaveProperty('content');
-    expect(row.task).not.toHaveProperty('taskEnvelope');
-    expect(row.task).not.toHaveProperty('createdBy');
-    expect(row.task).not.toHaveProperty('queuePosition');
+    expect(header).not.toHaveProperty('content');
   });
 
-  test('TaskDeleted fans out to machines from existing events', async () => {
+  test('TaskDeleted removes the header and writes no inbox event', async () => {
     const { sessionId } = await createTestSession('inbox-task-deleted');
     const chatroomId = await createChatroom(sessionId);
     const machineId = 'inbox-slim-machine-deleted';
@@ -248,17 +236,8 @@ describe('writeWorkspaceTaskInboxEvent', () => {
       writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskDeleted, task)
     );
 
-    const events = await listInboxEvents(chatroomId, task._id);
-    expect(events).toHaveLength(2);
-    expect(events).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          machineId,
-          role: 'builder',
-          eventType: WorkspaceTaskInboxEventType.TaskDeleted,
-        }),
-      ])
-    );
+    expect(await listInboxEvents(chatroomId, task._id)).toEqual([]);
+    expect(await readHeader(task._id)).toBeNull();
   });
 });
 

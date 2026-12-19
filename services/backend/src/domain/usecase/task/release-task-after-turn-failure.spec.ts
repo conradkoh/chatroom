@@ -9,10 +9,6 @@ import { releaseTaskAfterTurnFailure } from './release-task-after-turn-failure';
 import { api } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import { t } from '../../../../test.setup';
-import {
-  WorkspaceTaskInboxEventStatus,
-  WorkspaceTaskInboxEventType,
-} from '../../entities/chatroom-workspace-task-inbox';
 
 async function createTestSession(id: string) {
   const login = await t.mutation(api.auth.loginAnon, { sessionId: id as SessionId });
@@ -133,15 +129,7 @@ describe('releaseTaskAfterTurnFailure', () => {
     });
 
     const inboxEvents = await listInboxEvents(chatroomId, taskId);
-    expect(inboxEvents).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          eventType: WorkspaceTaskInboxEventType.TaskUpdated,
-          status: WorkspaceTaskInboxEventStatus.Pending,
-          task: expect.objectContaining({ status: 'pending' }),
-        }),
-      ])
-    );
+    expect(inboxEvents).toEqual([]);
   });
 
   test('acknowledged task follows the same transition', async () => {
