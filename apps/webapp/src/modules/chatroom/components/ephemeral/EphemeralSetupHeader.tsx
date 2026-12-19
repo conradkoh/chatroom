@@ -12,7 +12,11 @@ import {
   EPHEMERAL_CHILD_FEEDBACK,
   EPHEMERAL_CREDENTIAL_WARNING_LABELS,
 } from './ephemeralCopy';
-import { useEphemeralSetupHeaderRead } from './useEphemeralSetupHeaderRead';
+import {
+  useEphemeralSetupHeaderRead,
+  type EphemeralSetupHeaderPhase,
+  type EphemeralSetupHeaderRead,
+} from './useEphemeralSetupHeaderRead';
 import {
   EphemeralSetupFailedStep,
   EphemeralSetupFailure,
@@ -40,7 +44,7 @@ const SUBLINE_CLASS =
 const BODY_CLASS = 'flex min-w-0 flex-1 flex-col gap-1 @lg:gap-2';
 const BUTTON_HEIGHT = 'min-h-9 justify-center @lg:min-h-8';
 
-type HeaderPhase = 'loading' | 'error' | 'preparing' | 'starting' | 'failed';
+type HeaderPhase = 'loading' | 'error' | EphemeralSetupHeaderPhase;
 
 function HeaderShell({
   phase,
@@ -108,9 +112,23 @@ function HeaderReadError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-// fallow-ignore-next-line complexity
-function EphemeralSetupHeaderBody({ chatroomId }: { chatroomId: Id<'chatroom_rooms'> }) {
-  const read = useEphemeralSetupHeaderRead(chatroomId);
+function CredentialWarning({
+  warning,
+}: {
+  warning: EphemeralSetupHeaderRead['credentialWarning'];
+}) {
+  if (warning === undefined) return null;
+  return (
+    <p
+      data-testid="setup-header-credential-warning"
+      className="text-[10px] leading-3 text-chatroom-text-muted @lg:text-[11px] @lg:leading-4"
+    >
+      {EPHEMERAL_CREDENTIAL_WARNING_LABELS[warning]}
+    </p>
+  );
+}
+
+function useSetupRetry(chatroomId: Id<'chatroom_rooms'>) {
   const retrySetup = useSessionMutation(api.chatrooms.retryEphemeralChatroom);
   const { feedback, error, clear } = useFeedback();
   const [retrying, setRetrying] = useState(false);
@@ -124,6 +142,63 @@ function EphemeralSetupHeaderBody({ chatroomId }: { chatroomId: Id<'chatroom_roo
       .finally(() => setRetrying(false));
   }, [chatroomId, clear, error, retrying, retrySetup]);
 
+  return { retrying, feedback, handleRetry };
+}
+
+function RetrySetupButton({ retrying, onClick }: { retrying: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-testid="setup-header-retry"
+      onClick={onClick}
+      disabled={retrying}
+      aria-busy={retrying || undefined}
+      className={`${RUN_PRIMARY_BUTTON} ${BUTTON_HEIGHT}`}
+    >
+      {retrying && <Loader2 size={12} className="animate-spin" aria-hidden />}
+      {CHILD_ACTIONS.retrySetup}
+    </button>
+  );
+}
+
+function FailedHeaderBody({
+  chatroomId,
+  read,
+}: {
+  chatroomId: Id<'chatroom_rooms'>;
+  read: EphemeralSetupHeaderRead;
+}) {
+  const { retrying, feedback, handleRetry } = useSetupRetry(chatroomId);
+
+  return (
+    <>
+      {read.errorCategory && (
+        <EphemeralSetupFailure
+          variant="header"
+          errorCategory={read.errorCategory}
+          errorMessage={read.errorMessage}
+        />
+      )}
+      <div className="flex flex-col gap-1 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-2">
+        <div className="flex min-w-0 flex-col gap-1">
+          {read.failedStep && (
+            <EphemeralSetupFailedStep failedStep={read.failedStep} variant="header" />
+          )}
+          <InlineFeedback
+            feedback={feedback}
+            variant="text"
+            data-testid="setup-header-retry-error"
+            className="text-[10px] leading-3"
+          />
+        </div>
+        <RetrySetupButton retrying={retrying} onClick={handleRetry} />
+      </div>
+    </>
+  );
+}
+
+function EphemeralSetupHeaderBody({ chatroomId }: { chatroomId: Id<'chatroom_rooms'> }) {
+  const read = useEphemeralSetupHeaderRead(chatroomId);
   if (read === undefined) {
     return (
       <HeaderShell phase="loading" busy>
@@ -135,53 +210,13 @@ function EphemeralSetupHeaderBody({ chatroomId }: { chatroomId: Id<'chatroom_roo
   }
   if (read === null) return null;
 
-  const failed = read.phase === 'failed';
   return (
     <HeaderShell phase={read.phase}>
       <EphemeralSetupStepList steps={read.steps} variant="header" />
-      {failed ? (
-        <>
-          {read.errorCategory && (
-            <EphemeralSetupFailure
-              variant="header"
-              errorCategory={read.errorCategory}
-              errorMessage={read.errorMessage}
-            />
-          )}
-          <div className="flex flex-col gap-1 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-2">
-            <div className="flex min-w-0 flex-col gap-1">
-              {read.failedStep && (
-                <EphemeralSetupFailedStep failedStep={read.failedStep} variant="header" />
-              )}
-              <InlineFeedback
-                feedback={feedback}
-                variant="text"
-                data-testid="setup-header-retry-error"
-                className="text-[10px] leading-3"
-              />
-            </div>
-            <button
-              type="button"
-              data-testid="setup-header-retry"
-              onClick={handleRetry}
-              disabled={retrying}
-              aria-busy={retrying || undefined}
-              className={`${RUN_PRIMARY_BUTTON} ${BUTTON_HEIGHT}`}
-            >
-              {retrying && <Loader2 size={12} className="animate-spin" aria-hidden />}
-              {CHILD_ACTIONS.retrySetup}
-            </button>
-          </div>
-        </>
+      {read.phase === 'failed' ? (
+        <FailedHeaderBody chatroomId={chatroomId} read={read} />
       ) : (
-        read.credentialWarning && (
-          <p
-            data-testid="setup-header-credential-warning"
-            className="text-[10px] leading-3 text-chatroom-text-muted @lg:text-[11px] @lg:leading-4"
-          >
-            {EPHEMERAL_CREDENTIAL_WARNING_LABELS[read.credentialWarning]}
-          </p>
-        )
+        <CredentialWarning warning={read.credentialWarning} />
       )}
     </HeaderShell>
   );
