@@ -18,15 +18,11 @@ import {
   ephemeralSetupPhaseValidator,
 } from '../../entities/chatroom';
 import {
-  EPHEMERAL_START_ERRORS,
-  EPHEMERAL_START_STEPS,
+  activeEphemeralStartError,
+  activeEphemeralStartStepId,
   ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
   ephemeralStartStepIdValidator,
-  type EphemeralStartError,
-  type EphemeralStartStepId,
-  type StoredEphemeralStartError,
-  type StoredEphemeralStartStepId,
 } from '../../entities/ephemeral-start';
 
 /** One child as the sidebar reads it. */
@@ -61,26 +57,6 @@ export type ListedEphemeralChild = Infer<typeof listedEphemeralChildValidator>;
 /** The one child view. The validator above is its runtime schema. */
 export type EphemeralChild = Infer<typeof ephemeralChildValidator>;
 
-/** A stored error category the active UI copy can render, or undefined for a retired literal. */
-function activeErrorCategory(
-  category: StoredEphemeralStartError | undefined
-): EphemeralStartError | undefined {
-  if (category === undefined) return undefined;
-  return (EPHEMERAL_START_ERRORS as readonly string[]).includes(category)
-    ? (category as EphemeralStartError)
-    : undefined;
-}
-
-/** A stored failed step the active UI copy can render, or undefined for a retired literal. */
-function activeFailedStep(
-  step: StoredEphemeralStartStepId | undefined
-): EphemeralStartStepId | undefined {
-  if (step === undefined) return undefined;
-  return (EPHEMERAL_START_STEPS as readonly string[]).includes(step)
-    ? (step as EphemeralStartStepId)
-    : undefined;
-}
-
 /** The one child view, derived from its stored facts. */
 // fallow-ignore-next-line complexity
 function buildEphemeralChild(input: {
@@ -92,8 +68,8 @@ function buildEphemeralChild(input: {
 }): EphemeralChild {
   const { chatroom, setup, request } = input;
   const cleanupState = deriveEphemeralCleanupState(setup?.deleteState);
-  const errorCategory = activeErrorCategory(request?.errorCategory);
-  const failedStep = activeFailedStep(request?.failedStep);
+  const errorCategory = activeEphemeralStartError(request?.errorCategory);
+  const failedStep = activeEphemeralStartStepId(request?.failedStep);
   return {
     chatroomId: chatroom._id,
     type: 'ephemeral' as const,

@@ -158,6 +158,7 @@ const ephemeralStartErrorSchema = z.enum([
 export type EphemeralStartError = z.infer<typeof ephemeralStartErrorSchema>;
 
 /** Readonly tuple of every active terminal error category. */
+// fallow-ignore-next-line unused-export
 export const EPHEMERAL_START_ERRORS = ephemeralStartErrorSchema.options;
 
 /** Convex validator for an active terminal error category. */
@@ -307,6 +308,26 @@ export const MAX_FLEET_HOST_LENGTH = 255;
 /** The three steps in their initial `pending` state. */
 export function initialSteps(): EphemeralStartStep[] {
   return EPHEMERAL_START_STEPS.map((id) => ({ id, state: 'pending' }));
+}
+
+/** A stored error category the active UI copy can render, or undefined for a retired literal. */
+export function activeEphemeralStartError(
+  category: StoredEphemeralStartError | undefined
+): EphemeralStartError | undefined {
+  if (category === undefined) return undefined;
+  return (EPHEMERAL_START_ERRORS as readonly string[]).includes(category)
+    ? (category as EphemeralStartError)
+    : undefined;
+}
+
+/** A stored failed step the active UI copy can render, or undefined for a retired literal. */
+export function activeEphemeralStartStepId(
+  step: StoredEphemeralStartStepId | undefined
+): EphemeralStartStepId | undefined {
+  if (step === undefined) return undefined;
+  return (EPHEMERAL_START_STEPS as readonly string[]).includes(step)
+    ? (step as EphemeralStartStepId)
+    : undefined;
 }
 
 /** Zero-based position of an active step. */
