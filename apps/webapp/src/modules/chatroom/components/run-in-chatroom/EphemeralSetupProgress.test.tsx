@@ -175,4 +175,11 @@ describe('EphemeralSetupProgress', () => {
     expect(screen.getByTestId('run-retry')).toHaveTextContent('Try again');
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });
+
+  it('keeps the dialog Close and Try again copy after the shared extraction', () => {
+    renderProgress({ record: record({ status: 'failed', errorCategory: 'host-lost' }) });
+
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveTextContent('Close');
+    expect(screen.getByTestId('run-retry')).toHaveTextContent('Try again');
+  });
 });
