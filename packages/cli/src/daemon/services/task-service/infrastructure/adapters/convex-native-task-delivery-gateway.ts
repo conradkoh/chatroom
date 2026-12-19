@@ -50,10 +50,12 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
       });
       return Boolean((result as { cleared?: boolean }).cleared);
     },
-    listActiveTaskStatuses: async ({ sessionId, machineId }) => {
+    listActiveTaskStatuses: async ({ sessionId, machineId, chatroomId, role }) => {
       const rows = await backend.query(api.daemon.taskStatus.listActive, {
         sessionId,
         machineId,
+        ...(chatroomId === undefined ? {} : { chatroomId }),
+        ...(role === undefined ? {} : { role }),
       });
       return mapAssignedTaskList(rows as Parameters<typeof mapAssignedTaskList>[0]);
     },

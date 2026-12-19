@@ -1819,22 +1819,6 @@ export class AgentProcessManager {
     }
   }
 
-  public async syncSlotsAfterScopedStop(result: {
-    targets: {
-      target: { chatroomId: string; role: string; pid: number; workingDir?: string | undefined };
-    }[];
-  }): Promise<void> {
-    for (const { target } of result.targets) {
-      const slot = this.slots.get(agentKey(target.chatroomId, target.role, target.workingDir));
-      // A stop result may arrive after the old slot was already removed. If a
-      // slot is present, it must still identify the stopped PID.
-      if (slot && slot.pid !== target.pid) continue;
-      if (!slot) continue;
-      this.resetSlotAfterStop(slot);
-      await this.clearAgentPidQuietly(target.chatroomId, target.role, target.workingDir);
-    }
-  }
-
   private notifyAgentSessionLost(event: AgentSessionLostEvent): void {
     for (const handler of this.agentSessionLostHandlers) {
       try {

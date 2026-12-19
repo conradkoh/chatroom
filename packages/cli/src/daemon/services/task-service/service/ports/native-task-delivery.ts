@@ -53,6 +53,8 @@ export interface NativeTaskDeliveryGateway {
   listActiveTaskStatuses(args: {
     sessionId: string;
     machineId: string;
+    chatroomId?: string | undefined;
+    role?: string | undefined;
   }): Promise<readonly AssignedTask[]>;
   listPendingTaskInboxEvents(args: {
     sessionId: string;

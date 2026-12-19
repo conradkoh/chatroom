@@ -1,10 +1,10 @@
 // fallow-ignore-file complexity
 import { normalizeWorkingDirForLookup } from '../../infrastructure/services/workspace/normalize-working-dir.js';
+import type { AgentStopTargetDescriptor } from '../domain/entities/agent-stop.js';
 import type { ClaimedStopCommand } from '../infrastructure/convex/subscribers/machine-command-inbox.js';
 import {
   createChatroomScopeBarrier,
   isProcessAliveStrict,
-  runExactTargetsStop,
 } from '../services/agent-process-service/index.js';
 import type {
   AgentProcessManager,
@@ -14,7 +14,7 @@ import type {
 
 type StopCommandDeps = {
   apm: AgentProcessManager;
-  nativeDelivery: Pick<AgentWorkManager, 'prepareRoleRecovery' | 'recoverStoppedRole' | 'stopRole'>;
+  nativeDelivery: Pick<AgentWorkManager, 'stopRole'>;
   taskService: Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
   /** Backend role-scoped stop, called after the daemon stop succeeds. */
   agentStop: {
@@ -83,9 +83,10 @@ export async function executeClaimedChatroomStopCommand({
  * Executes one daemon stop command.
  *
  * A marked team switch proves the stop: it holds the local room fence, drains
- * already-admitted local work, reads the persisted manifest strictly, stops the
- * exact captured targets, recovers every affected role, verifies strictly and
- * only then enqueues the durable shutdown completion with `stopProof`.
+ * already-admitted local work, reads the persisted manifest strictly, stops and
+ * recovers every affected role through the one role-scoped stop contract without
+ * reconciling, verifies every captured target strictly and only then enqueues
+ * the durable shutdown completion with `stopProof`.
  * The ordinary branch keeps its per-role discovery and recovery semantics.
  */
 // Tests drive the ordinary executor directly; the daemon entry uses the claimed adapter.
@@ -189,17 +190,18 @@ export async function executeChatroomStopCommand({
  * stop, not a best-effort acknowledgement.
  *
  * Order (Decision 1):
- *   fence → drain admitted work → strict capture → prepare recovery per role →
- *   exact stop of captured targets → recover each role once → sync slots →
- *   strict discovery + strict liveness → durable completion with `stopProof`.
+ *   fence → drain admitted work → strict capture → stop and recover each
+ *   affected role through `stopRole` without reconciling → strict discovery +
+ *   strict liveness → durable completion with `stopProof`.
  */
 async function executeMarkedTeamSwitchStop(args: {
   apm: AgentProcessManager;
   chatroomId: string;
   commandId: string;
   finalizeChatroom?: boolean | undefined;
-  nativeDelivery: Pick<AgentWorkManager, 'prepareRoleRecovery' | 'recoverStoppedRole'>;
+  nativeDelivery: Pick<AgentWorkManager, 'stopRole'>;
   taskService: Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
+  agentStop: StopCommandDeps['agentStop'];
 }): Promise<void> {
   const barrier = createChatroomScopeBarrier();
   const release = await barrier.acquire(args.chatroomId);
@@ -232,65 +234,47 @@ async function executeMarkedTeamSwitchStop(args: {
     for (const role of await args.taskService.listMachineTaskRolesForChatroom(args.chatroomId))
       affectedRoles.add(role.toLowerCase());
 
-    // 4. Prepare recovery once per affected role before stopping anything.
-    for (const role of affectedRoles)
-      await args.nativeDelivery.prepareRoleRecovery({ chatroomId: args.chatroomId, role });
+    // 4. Stop, reset and recover each affected role through the one stop
+    //    contract. The switch must not kick native task delivery itself.
+    const stopResults = await Promise.allSettled(
+      [...affectedRoles].map(async (role) => {
+        await args.nativeDelivery.stopRole({
+          chatroomId: args.chatroomId,
+          role,
+          reason: 'user.stop',
+          mode: 'explicit',
+          reconcile: false,
+        });
+        await args.agentStop.stopRole({ chatroomId: args.chatroomId, role });
+      })
+    );
+    const stopFailures = stopResults.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason] : []
+    );
+    if (stopFailures.length > 0)
+      throw new AggregateError(stopFailures, `marked agent stop failed room=${args.chatroomId}`);
 
     const confirmedDeps = args.apm.getConfirmedStopAdapterDeps();
 
-    // 5. Execute exactly the captured set with strict liveness.
-    const stopResult =
-      captured.length > 0
-        ? await runExactTargetsStop({
-            apm: args.apm,
-            confirmedDeps,
-            stopCommandId: args.commandId,
-            chatroomId: args.chatroomId,
-            targets: captured,
-            reason: 'user.stop',
-          })
-        : { targets: [], failures: [] };
-    if (stopResult.failures.length > 0)
-      throw new AggregateError(
-        stopResult.failures.map((failure) => failure.error),
-        `marked agent stop failed room=${args.chatroomId}`
-      );
-
-    // 6. Recover each role once, after all of its directories are stopped. The
-    //    switch must not kick native task delivery itself.
-    for (const role of affectedRoles)
-      await args.nativeDelivery.recoverStoppedRole({
-        chatroomId: args.chatroomId,
-        role,
-        mode: 'explicit',
-        reconcile: false,
-      });
-
-    // 7. Invalidate local PID state for physically confirmed targets.
-    await args.apm.syncSlotsAfterScopedStop(stopResult);
-
-    // 8. Strict final verification under the same fence. A captured process
+    // 5. Strict final verification under the same fence. A captured process
     //    still alive, a newly discovered live target, or an uncertain read/probe
     //    fails the proof. Dead stale entries may remain.
-    const remaining = await args.apm.discoverStopTargets(args.chatroomId, {
-      failureMode: 'strict',
-    });
-    const kill = confirmedDeps.processes.kill;
-    for (const target of remaining) {
-      if (target.chatroomId !== args.chatroomId) continue;
-      if (isProcessAliveStrict(kill, target.pid))
-        throw new Error(
-          `residual live agent after marked stop room=${args.chatroomId} role=${target.role} pid=${target.pid}`
-        );
-    }
-    for (const target of captured) {
-      if (isProcessAliveStrict(kill, target.pid))
-        throw new Error(
-          `captured agent still alive after marked stop room=${args.chatroomId} role=${target.role} pid=${target.pid}`
-        );
+    try {
+      const remaining = await args.apm.discoverStopTargets(args.chatroomId, {
+        failureMode: 'strict',
+      });
+      const kill = confirmedDeps.processes.kill;
+      verifyNoResidualTargets({
+        chatroomId: args.chatroomId,
+        captured,
+        remaining,
+        isAlive: (pid) => isProcessAliveStrict(kill, pid),
+      });
+    } catch (error) {
+      throw markStopFailed(args.chatroomId, error);
     }
 
-    // 9. Durable completion, carrying the protocol proof.
+    // 6. Durable completion, carrying the protocol proof.
     await confirmedDeps.lifecycleOutbox.enqueue({
       kind: 'chatroom_shutdown_complete',
       chatroomId: args.chatroomId,
@@ -303,4 +287,31 @@ async function executeMarkedTeamSwitchStop(args: {
   } finally {
     release();
   }
+}
+
+/** Fails the proof when a captured or newly discovered target is still live. */
+function verifyNoResidualTargets(args: {
+  chatroomId: string;
+  captured: readonly AgentStopTargetDescriptor[];
+  remaining: readonly AgentStopTargetDescriptor[];
+  isAlive: (pid: number) => boolean;
+}): void {
+  for (const target of args.remaining) {
+    if (target.chatroomId !== args.chatroomId) continue;
+    if (args.isAlive(target.pid))
+      throw new Error(
+        `residual live agent after marked stop room=${args.chatroomId} role=${target.role} pid=${target.pid}`
+      );
+  }
+  for (const target of args.captured) {
+    if (args.isAlive(target.pid))
+      throw new Error(
+        `captured agent still alive after marked stop room=${args.chatroomId} role=${target.role} pid=${target.pid}`
+      );
+  }
+}
+
+function markStopFailed(chatroomId: string, error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  return new Error(`marked agent stop failed room=${chatroomId}: ${message}`, { cause: error });
 }

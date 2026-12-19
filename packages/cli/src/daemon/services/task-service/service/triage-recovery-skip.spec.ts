@@ -1,8 +1,8 @@
 /**
  * Triage evidence: what `mode=explicit chatroom=<id> role=<role> released=0
- * skipped=2` counts. `recoverInFlightTasks` reads the machine-wide status feed,
- * so two skipped rows can belong to other chatrooms or roles, or to the
- * affected pending task itself.
+ * skipped=2` counts. `recoverInFlightTasks` scopes the placement-derived
+ * machine status feed to the recovered chatroom and role, and any remaining
+ * skipped rows are counted with their skip predicate.
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -28,6 +28,7 @@ function serviceWithStatuses(
   statuses: readonly ReturnType<typeof statusRow>[],
   mutation = vi.fn(async () => ({ released: true, status: 'pending', updatedAt: 3_000 }))
 ) {
+  const query = vi.fn(async () => statuses);
   const service = createTaskService({
     sessionId: 'session-1',
     machineId: 'machine-1',
@@ -36,11 +37,11 @@ function serviceWithStatuses(
     handoffRepository: createInMemoryTaskHandoffRepository() as never,
     backend: {
       mutation: mutation as never,
-      query: vi.fn(async () => statuses) as never,
+      query: query as never,
     },
     lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
-  return { service, mutation };
+  return { service, mutation, query };
 }
 
 function captureLogs(): string[] {
@@ -83,6 +84,30 @@ describe('triage: explicit recovery skip accounting', () => {
       expect(line).toContain('predicate=chatroom_mismatch');
     }
     expect(summaryLine(logs)).toContain('statuses=2 released=0 skipped=2');
+    service.stopTaskInbox();
+  });
+
+  test('a placement-routed in-flight task for the affected room and role is released', async () => {
+    const logs = captureLogs();
+    const { service, mutation, query } = serviceWithStatuses([
+      statusRow({ taskId: 'task-routed', chatroomId: 'room-1' }),
+    ]);
+
+    await expect(
+      service.recoverInFlightTasks({ chatroomId: 'room-1', role: 'coordinator', mode: 'explicit' })
+    ).resolves.toEqual({ released: 1, skipped: 0 });
+    expect(query).toHaveBeenCalledWith(api.daemon.taskStatus.listActive, {
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      chatroomId: 'room-1',
+      role: 'coordinator',
+    });
+    expect(mutation).toHaveBeenCalledWith(
+      api.tasks.releaseTaskAfterTurnFailure,
+      expect.objectContaining({ chatroomId: 'room-1', role: 'coordinator', taskId: 'task-routed' })
+    );
+    expect(skippedLines(logs)).toEqual([]);
+    expect(summaryLine(logs)).toContain('statuses=1 released=1 skipped=0');
     service.stopTaskInbox();
   });
 

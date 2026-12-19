@@ -22,9 +22,3 @@ export function buildAgentStopTargetKey(args: {
 }): string {
   return `${args.machineId}:${normalizeAgentStopRole(args.role)}:${args.pid}`;
 }
-export function buildAgentStopRevisionKey(args: {
-  stopCommandId: string;
-  targetKey: string;
-}): string {
-  return `${args.stopCommandId}:${args.targetKey}`;
-}

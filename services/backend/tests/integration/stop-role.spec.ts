@@ -1,9 +1,10 @@
 /**
  * Backend stop contract: `daemon.agentStop.stopRole`.
  *
- * The mutation cancels queued start/restart commands for the role on the
- * machine, releases in-flight tasks to `pending`, and clears the delivery
- * failure record. The launch request and pending tasks survive.
+ * The mutation is placement-aware: it cancels queued start/restart commands on
+ * the machine that routes the role, releases in-flight tasks to `pending`, and
+ * clears the delivery failure record. A stop from a machine the role is not
+ * routed to is a no-op. The placement and pending tasks survive.
  */
 import { describe, expect, test } from 'vitest';
 
@@ -214,6 +215,110 @@ describe('daemon.agentStop.stopRole', () => {
         .first()
     );
     expect(launchRequest).toMatchObject({ chatroomId, role: 'planner', agentType: 'remote' });
+
+    // The placement is the routing record and survives unchanged.
+    const placement = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', 'planner'))
+        .first()
+    );
+    expect(placement).toMatchObject({
+      chatroomId,
+      role: 'planner',
+      machineId,
+      workingDir: '/test/workspace',
+    });
+  });
+
+  test('a stop from a machine the role is not routed to changes nothing', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('other-machine');
+    const otherMachineId = `stop-role-machine-other-${chatroomId}`;
+    await registerMachineWithDaemon(sessionId, otherMachineId);
+    await t.mutation(api.agents.requestStart, {
+      sessionId,
+      chatroomId,
+      machineId,
+      role: 'planner',
+      model: TEST_MODEL_OPENCODE,
+      agentHarness: 'opencode-sdk',
+      workingDir: '/test/workspace',
+    });
+    await insertRoleCommand({
+      machineId,
+      chatroomId,
+      role: 'planner',
+      type: 'agent.restart',
+    });
+    await insertRoleCommand({
+      machineId: otherMachineId,
+      chatroomId,
+      role: 'planner',
+      type: 'agent.restart',
+    });
+    const inProgress = await seedTask(chatroomId, 'planner', 'in_progress');
+
+    const result = await t.mutation(api.daemon.agentStop.stopRole, {
+      sessionId,
+      machineId: otherMachineId,
+      chatroomId,
+      role: 'planner',
+    });
+    expect(result).toEqual({ released: 0, cancelledCommands: 0 });
+
+    const machineCommands = await queuedCommands(machineId);
+    const otherCommands = await queuedCommands(otherMachineId);
+    // The routing machine keeps its queued start and restart commands.
+    expect(machineCommands.pending).toHaveLength(2);
+    expect(otherCommands.pending).toHaveLength(1);
+    const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', inProgress));
+    expect(task).toMatchObject({ status: 'in_progress', assignedTo: 'planner' });
+    const placement = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', 'planner'))
+        .first()
+    );
+    expect(placement).toMatchObject({ machineId });
+  });
+
+  test('a legacy-only role still stops on its launch-request machine', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('legacy-only');
+    await t.mutation(api.agents.requestStart, {
+      sessionId,
+      chatroomId,
+      machineId,
+      role: 'planner',
+      model: TEST_MODEL_OPENCODE,
+      agentHarness: 'opencode-sdk',
+      workingDir: '/test/workspace',
+    });
+    // Simulate an unconverted chatroom: the launch request remains, no placement.
+    await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', 'planner'))
+        .collect();
+      for (const row of rows) await ctx.db.delete('chatroom_agentRolePlacements', row._id);
+    });
+    const inProgress = await seedTask(chatroomId, 'planner', 'in_progress');
+
+    const result = await t.mutation(api.daemon.agentStop.stopRole, {
+      sessionId,
+      machineId,
+      chatroomId,
+      role: 'planner',
+    });
+    expect(result).toEqual({ released: 1, cancelledCommands: 1 });
+    const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', inProgress));
+    expect(task).toMatchObject({ status: 'pending', assignedTo: 'planner' });
+    const placements = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', 'planner'))
+        .collect()
+    );
+    expect(placements).toEqual([]);
   });
 
   test('rejects a session that does not own the machine', async () => {

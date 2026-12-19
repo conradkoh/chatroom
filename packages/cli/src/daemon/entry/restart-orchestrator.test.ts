@@ -9,6 +9,11 @@ import type {
 
 vi.mock('../../api.js', () => ({
   api: {
+    daemon: {
+      agentStop: {
+        stopRole: 'daemon.agentStop.stopRole',
+      },
+    },
     machines: {
       getAssignedTaskForAction: 'getAssignedTaskForAction',
     },
@@ -123,7 +128,7 @@ function createMockDeps(overrides?: {
 
 describe('runRestartOrchestrator', () => {
   test('success path emits ordered phases and completes once', async () => {
-    const { deps, auditLog, calls, serializedStartAgent } = createMockDeps();
+    const { deps, auditLog, calls, serializedStartAgent, backendMock } = createMockDeps();
 
     await runRestartOrchestrator(deps as any, {
       chatroomId: 'test-chatroom',
@@ -152,6 +157,22 @@ describe('runRestartOrchestrator', () => {
     });
     expect(calls).toEqual(['admit', 'prepare', 'stop', 'recover', 'start', 'reconcile']);
     expect(serializedStartAgent.mock.calls[0]).toHaveLength(2);
+    expect(backendMock.mutation).toHaveBeenCalledWith(
+      'daemon.agentStop.stopRole',
+      expect.objectContaining({
+        sessionId: 'test-session',
+        machineId: 'test-machine',
+        chatroomId: 'test-chatroom',
+        role: 'builder',
+      })
+    );
+    // The backend stop runs after the local role stop and before the spawn, so
+    // the released task is pending when the new agent reconciles.
+    const backendStopOrder = backendMock.mutation.mock.invocationCallOrder[0];
+    expect(backendStopOrder).toBeGreaterThan(
+      deps.nativeDelivery.stopRole.mock.invocationCallOrder[0]
+    );
+    expect(backendStopOrder).toBeLessThan(serializedStartAgent.mock.invocationCallOrder[0]);
 
     const phaseEvents = auditLog.filter((event) => event.type === 'agent.restartPhase');
     expect(phaseEvents.map((event) => event.phase)).toEqual([
@@ -209,7 +230,7 @@ describe('runRestartOrchestrator', () => {
     expect(reclaimStopOrder).toBeLessThan(failedPhaseOrder);
 
     // No native-waiting join, no delivery, no completion.
-    expect(backendMock.mutation).not.toHaveBeenCalled();
+    expect(backendMock.mutation).not.toHaveBeenCalledWith('participants.join', expect.anything());
     expect(deps.nativeDelivery.reconcileAfterAgentRestart).not.toHaveBeenCalled();
     expect(auditLog.some((event) => event.type === 'agent.restartCompleted')).toBe(false);
   });

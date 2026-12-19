@@ -22,6 +22,7 @@ import {
   type AgentWorkManager,
   isChatroomStopScopeActive,
   resetChatroomScopeBarrierForTests,
+  runRoleScopedStop,
 } from '../services/agent-process-service/index.js';
 import type { TaskService } from '../services/service-interfaces.js';
 
@@ -149,10 +150,35 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
   const apm = new AgentProcessManager(deps);
 
   const nativeDelivery = {
-    stopRole: vi.fn(async () => ({ released: 0 })),
-    prepareRoleRecovery: vi.fn(async () => {}),
-    recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
-  } satisfies Pick<AgentWorkManager, 'stopRole' | 'prepareRoleRecovery' | 'recoverStoppedRole'>;
+    stopRole: vi.fn(
+      async ({
+        chatroomId,
+        role,
+        reason,
+      }: {
+        chatroomId: string;
+        role: string;
+        reason: 'user.stop';
+        mode: 'explicit';
+        reconcile?: boolean | undefined;
+      }) => {
+        const result = await runRoleScopedStop({
+          apm,
+          confirmedDeps: apm.getConfirmedStopAdapterDeps(),
+          chatroomId,
+          role,
+          reason,
+        });
+        if (result.failures.length > 0) {
+          throw new AggregateError(
+            result.failures.map((failure) => failure.error),
+            `agent stop failed room=${chatroomId} role=${role}`
+          );
+        }
+        return { released: 0 };
+      }
+    ),
+  } satisfies Pick<AgentWorkManager, 'stopRole'>;
 
   const taskService = {
     listMachineTaskRolesForChatroom: vi.fn(async () => []),
@@ -170,6 +196,7 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
     harnessService,
     lifecycleEnqueue,
     nativeDelivery,
+    agentStop,
     processes,
     setAuthorizeStart: (allowed: boolean) => {
       authorizeStart = allowed;
@@ -302,9 +329,9 @@ describe('executeChatroomStopCommand marked team-switch verification', () => {
       expect(state.apm.getSlot(ROOM, ROLE)).toMatchObject({ state: 'running', pid: PID });
       state.harnessService.stop.mockClear();
       state.lifecycleEnqueue.mockClear();
-      state.nativeDelivery.recoverStoppedRole.mockClear();
+      state.nativeDelivery.stopRole.mockClear();
       state.processes.kill.mockClear();
-      state.nativeDelivery.prepareRoleRecovery.mockClear();
+      state.agentStop.stopRole.mockClear();
 
       const rejected = state.run(markedClaim(mutation));
       // Validation precedes the fence: acquisition never starts for a malformed claim.
@@ -313,10 +340,10 @@ describe('executeChatroomStopCommand marked team-switch verification', () => {
         'teamSwitchChatroomId is only valid on a room-wide agent.stop for the same room'
       );
       expect(state.harnessService.stop).not.toHaveBeenCalled();
-      expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
+      expect(state.nativeDelivery.stopRole).not.toHaveBeenCalled();
+      expect(state.agentStop.stopRole).not.toHaveBeenCalled();
       expect(state.lifecycleEnqueue).not.toHaveBeenCalled();
       expect(state.processes.kill).not.toHaveBeenCalled();
-      expect(state.nativeDelivery.prepareRoleRecovery).not.toHaveBeenCalled();
       expect(state.alive.has(PID)).toBe(true);
     }
   );

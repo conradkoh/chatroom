@@ -65,6 +65,7 @@ function createService(
     readonly recordDeliveryFailure?: ReturnType<typeof vi.fn>;
     readonly stopAgent?: ReturnType<typeof vi.fn>;
     readonly recoverInFlightTasks?: ReturnType<typeof vi.fn>;
+    readonly clearRoleDeliveryState?: ReturnType<typeof vi.fn>;
     readonly configState?: () => 'ready' | 'syncing' | 'absent';
   } = {}
 ): AgentWorkManager {
@@ -134,6 +135,7 @@ function createService(
       getLatestHandoff: options.getLatestHandoff ?? (async () => null),
       recoverInFlightTasks:
         options.recoverInFlightTasks ?? (async () => ({ released: 0, skipped: 0 })),
+      clearRoleDeliveryState: options.clearRoleDeliveryState ?? vi.fn(),
       releaseTaskAfterTurnFailure: (options.releaseTaskAfterTurnFailure ??
         (async () => ({ released: true, status: 'pending', updatedAt: Date.now() }))) as never,
       recordTurnFailure:
@@ -2487,17 +2489,27 @@ describe('AgentWorkManager', () => {
   test('unexpected exit installs a gate synchronously and recovers once', async () => {
     let onSessionLost: ((event: never) => void) | undefined;
     const recoverInFlightTasks = vi.fn(async () => ({ released: 1, skipped: 0 }));
+    const clearRoleDeliveryState = vi.fn();
+    const clearRedeliveryTracking = vi.fn();
     const service = createService({
       onSessionLost: (handler) => {
         onSessionLost = handler;
       },
       getSlot: () => ({ state: 'running', pid: 41 }),
       recoverInFlightTasks,
+      clearRoleDeliveryState,
+      clearRedeliveryTracking,
     });
     onSessionLost?.({ chatroomId: 'room-1', role: 'Builder', pid: 41 } as never);
     onSessionLost?.({ chatroomId: 'room-1', role: 'builder', pid: 41 } as never);
     expect((service as any).recoveryGates.has('room-1:builder')).toBe(true);
     await vi.waitFor(() => expect(recoverInFlightTasks).toHaveBeenCalledOnce());
+    expect(clearRoleDeliveryState).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'Builder',
+      mode: 'automatic',
+    });
+    expect(clearRedeliveryTracking).not.toHaveBeenCalled();
     expect(recoverInFlightTasks).toHaveBeenCalledWith({
       chatroomId: 'room-1',
       role: 'Builder',

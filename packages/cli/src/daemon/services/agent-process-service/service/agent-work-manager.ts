@@ -429,12 +429,21 @@ export class AgentWorkManager {
           context.signal
         )
     );
-    this.deps.taskService.clearRoleDeliveryState(args);
-    this.resetRole(args);
+    this.deps.taskService.clearRoleDeliveryState({
+      chatroomId: args.chatroomId,
+      role: args.role,
+      mode: args.mode,
+    });
+    this.resetRole({ chatroomId: args.chatroomId, role: args.role, mode: args.mode });
     await this.deps.resetProcessScope({ chatroomId: args.chatroomId, role: args.role });
     // resetRole closed the prior gate: open the fresh gate this recovery owns.
     await this.prepareRoleRecovery(args);
-    return this.recoverStoppedRole(args);
+    return this.recoverStoppedRole({
+      chatroomId: args.chatroomId,
+      role: args.role,
+      mode: args.mode,
+      ...(args.reconcile === undefined ? {} : { reconcile: args.reconcile }),
+    });
   }
 
   /**
@@ -535,20 +544,20 @@ export class AgentWorkManager {
       return;
     const key = recoveryKey(event.chatroomId, event.role);
     if (this.recoveryGates.has(key)) return;
-    void this.prepareRoleRecovery({ chatroomId: event.chatroomId, role: event.role })
-      .then(() =>
-        this.recoverStoppedRole({
-          chatroomId: event.chatroomId,
-          role: event.role,
-          mode: 'automatic',
-        })
-      )
-      .catch((error: unknown) => {
-        console.warn(
-          `[AgentWorkManager] recovery failed room=${event.chatroomId} role=${event.role} phase=automatic error=${error instanceof Error ? error.message : String(error)}`
-        );
-        this.scheduleRecoveryRetry(event.chatroomId, event.role);
-      });
+    // Automatic session-loss recovery uses the same role-scoped stop contract in
+    // automatic mode, so transient state and the dead slot reset while the
+    // redelivery ladder and pending turn-failure releases survive.
+    void this.stopRole({
+      chatroomId: event.chatroomId,
+      role: event.role,
+      reason: AgentStopReasonEnum['daemon.respawn'],
+      mode: 'automatic',
+    }).catch((error: unknown) => {
+      console.warn(
+        `[AgentWorkManager] recovery failed room=${event.chatroomId} role=${event.role} phase=automatic error=${error instanceof Error ? error.message : String(error)}`
+      );
+      this.scheduleRecoveryRetry(event.chatroomId, event.role);
+    });
   }
 
   async prepareRoleRecovery(args: { chatroomId: string; role: string }): Promise<void> {
@@ -610,7 +619,11 @@ export class AgentWorkManager {
       // supersedes it while recovery is in flight must not let the late
       // callback start reconciling (and delivering) for the next generation.
       const generation = getRoleDeliveryState().getGeneration(args.chatroomId, args.role);
-      const result = await this.deps.taskService.recoverInFlightTasks(args);
+      const result = await this.deps.taskService.recoverInFlightTasks({
+        chatroomId: args.chatroomId,
+        role: args.role,
+        mode: args.mode,
+      });
       // Only after an explicit recovery actually succeeded may its waiting
       // releases be cancelled. A throw above leaves them armed.
       if (args.mode === 'explicit') {

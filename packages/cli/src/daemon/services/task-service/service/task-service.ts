@@ -1255,9 +1255,13 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
       let statuses: readonly AssignedTask[];
       try {
+        // The placement-derived feed is scoped to the role when the caller
+        // names it; an unscoped call still reads the machine-wide feed.
         statuses = await gateway.listActiveTaskStatuses({
           sessionId: deps.sessionId,
           machineId: deps.machineId,
+          ...(chatroomId === undefined ? {} : { chatroomId }),
+          ...(role === undefined ? {} : { role }),
         });
       } catch (error) {
         console.warn(
