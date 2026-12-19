@@ -5,6 +5,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { initialSteps } from '@workspace/backend/src/domain/entities/ephemeral-start';
+import type { EphemeralSetupProgress } from '@workspace/backend/src/domain/usecase/ephemeral-start/setup-progress';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EphemeralSetupHeader } from './EphemeralSetupHeader';
@@ -12,7 +13,7 @@ import { EphemeralSetupHeader } from './EphemeralSetupHeader';
 const { mockRetrySetup, mockQueryState } = vi.hoisted(() => ({
   mockRetrySetup: vi.fn(async (): Promise<void> => undefined),
   mockQueryState: {
-    value: undefined as unknown,
+    value: undefined as EphemeralSetupProgress | null | undefined,
     error: null as Error | null,
   },
 }));
@@ -36,7 +37,7 @@ vi.mock('convex-helpers/react/sessions', () => ({
 
 const CHILD_ID = 'child-1' as Id<'chatroom_rooms'>;
 
-function progress(overrides: Record<string, unknown> = {}) {
+function progress(overrides: Partial<EphemeralSetupProgress> = {}): EphemeralSetupProgress {
   return {
     phase: 'preparing',
     archived: false,
@@ -53,7 +54,7 @@ function header() {
   return screen.getByTestId('ephemeral-setup-header');
 }
 
-function failedProgress(overrides: Record<string, unknown> = {}) {
+function failedProgress(overrides: Partial<EphemeralSetupProgress> = {}): EphemeralSetupProgress {
   return progress({
     phase: 'failed',
     steps: [
@@ -291,6 +292,20 @@ describe('EphemeralSetupHeader', () => {
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 
+  it('keeps a retired stored step id behind the fallback label', () => {
+    mockQueryState.value = progress({
+      phase: 'starting',
+      steps: [
+        { id: 'claim-host', state: 'succeeded' },
+        { id: 'prepare-image', state: 'failed' },
+      ],
+    });
+    renderHeader();
+
+    expect(screen.getByTestId('run-step-prepare-image')).toHaveTextContent('Unknown setup step');
+    expect(screen.queryByText(/prepare-image/)).toBeNull();
+  });
+
   it('renders the credential warning while starting and never the raw code', () => {
     mockQueryState.value = progress({ phase: 'starting', credentialWarning: 'gh-missing' });
     renderHeader();
@@ -404,7 +419,7 @@ describe('EphemeralSetupHeader', () => {
       })
     );
     mockQueryState.value = failedProgress();
-    renderHeader();
+    const { rerender } = renderHeader();
 
     const retry = screen.getByRole('button', { name: 'Retry setup' });
     fireEvent.click(retry);
@@ -422,6 +437,8 @@ describe('EphemeralSetupHeader', () => {
         { id: 'register-workspace', state: 'pending' },
       ],
     });
+    // The real query re-renders the reader; the mock needs the same push.
+    rerender(<EphemeralSetupHeader chatroomId={CHILD_ID} />);
     await act(async () => {
       resolveRetry();
     });

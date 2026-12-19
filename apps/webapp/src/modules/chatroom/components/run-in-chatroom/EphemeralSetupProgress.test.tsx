@@ -3,6 +3,7 @@
  */
 
 import { render, screen } from '@testing-library/react';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import type { EphemeralStartRecord } from '@workspace/backend/src/domain/usecase/ephemeral-start/request';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -18,9 +19,9 @@ function step(id: Step['id'], state: Step['state']): Step {
 
 function record(overrides: Partial<EphemeralStartRecord> = {}): EphemeralStartRecord {
   return {
-    _id: 'request-1',
+    _id: 'request-1' as Id<'chatroom_ephemeralStartRequests'>,
     _creationTime: 1,
-    userId: 'user-1',
+    userId: 'user-1' as Id<'users'>,
     idempotencyKey: 'key-1',
     status: 'running',
     steps: [
@@ -33,7 +34,7 @@ function record(overrides: Partial<EphemeralStartRecord> = {}): EphemeralStartRe
     createdAt: 1,
     updatedAt: 1,
     ...overrides,
-  } as EphemeralStartRecord;
+  };
 }
 
 function renderProgress(input: Partial<ComponentProps<typeof EphemeralSetupProgress>> = {}) {
@@ -141,12 +142,9 @@ describe('EphemeralSetupProgress', () => {
     renderProgress({
       record: record({
         status: 'failed',
-        steps: [
-          { id: 'prepare-image' as never, state: 'failed' },
-          { id: 'register-daemon' as never, state: 'skipped' },
-        ],
-        errorCategory: 'docker-unavailable' as never,
-        failedStep: 'prepare-image' as never,
+        steps: [step('prepare-image', 'failed'), step('register-daemon', 'skipped')],
+        errorCategory: 'docker-unavailable',
+        failedStep: 'prepare-image',
         errorMessage: 'Legacy setup failed.',
       }),
     });

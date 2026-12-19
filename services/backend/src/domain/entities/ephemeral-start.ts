@@ -158,7 +158,6 @@ const ephemeralStartErrorSchema = z.enum([
 export type EphemeralStartError = z.infer<typeof ephemeralStartErrorSchema>;
 
 /** Readonly tuple of every active terminal error category. */
-// fallow-ignore-next-line unused-export
 export const EPHEMERAL_START_ERRORS = ephemeralStartErrorSchema.options;
 
 /** Convex validator for an active terminal error category. */

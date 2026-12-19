@@ -1,9 +1,12 @@
 'use client';
 
-import type {
-  EphemeralStartError,
-  EphemeralStartStepId,
-  EphemeralStartStepState,
+import {
+  EPHEMERAL_START_ERRORS,
+  EPHEMERAL_START_STEPS,
+  type EphemeralStartStep,
+  type EphemeralStartStepState,
+  type StoredEphemeralStartError,
+  type StoredEphemeralStartStepId,
 } from '@workspace/backend/src/domain/entities/ephemeral-start';
 import { Check, Loader2, Minus, Square, X } from 'lucide-react';
 
@@ -18,8 +21,8 @@ import {
 
 import { InlineFeedback } from '@/components/inline-feedback';
 
-export type EphemeralSetupStep = { id: string; state: EphemeralStartStepState };
-export type EphemeralSetupVariant = 'dialog' | 'header';
+type EphemeralSetupStep = Pick<EphemeralStartStep, 'id' | 'state'>;
+type EphemeralSetupVariant = 'dialog' | 'header';
 
 const STEP_ICON = {
   pending: { Icon: Square, className: 'text-chatroom-text-muted' },
@@ -27,7 +30,7 @@ const STEP_ICON = {
   succeeded: { Icon: Check, className: 'text-chatroom-status-success' },
   failed: { Icon: X, className: 'text-chatroom-status-error' },
   skipped: { Icon: Minus, className: 'text-chatroom-text-muted' },
-} as const;
+} as const satisfies Record<EphemeralStartStepState, { Icon: typeof Square; className: string }>;
 
 const STEP_WORD = {
   pending: 'text-chatroom-text-muted',
@@ -35,7 +38,7 @@ const STEP_WORD = {
   succeeded: 'text-chatroom-text-secondary',
   failed: 'text-chatroom-status-error',
   skipped: 'text-chatroom-text-muted',
-} as const;
+} as const satisfies Record<EphemeralStartStepState, string>;
 
 const STEP_LABEL = {
   pending: 'text-chatroom-text-muted',
@@ -43,7 +46,7 @@ const STEP_LABEL = {
   succeeded: 'text-chatroom-text-primary',
   failed: 'text-chatroom-status-error',
   skipped: 'text-chatroom-text-muted',
-} as const;
+} as const satisfies Record<EphemeralStartStepState, string>;
 
 const ICON_SIZE: Record<EphemeralSetupVariant, number> = { dialog: 14, header: 12 };
 
@@ -68,12 +71,29 @@ const WORD_CLASS: Record<EphemeralSetupVariant, string> = {
   header: 'shrink-0 text-[9px] leading-3 uppercase tracking-wide',
 };
 
-function setupStepLabel(id: string): string {
-  return (STEP_LABELS as Record<string, string>)[id] ?? STEP_FALLBACK;
+const FAILED_STEP_CLASS: Record<EphemeralSetupVariant, string> = {
+  dialog: 'mt-2 text-[10px] uppercase tracking-wide text-chatroom-text-muted',
+  header: 'text-[10px] leading-3 uppercase tracking-wide text-chatroom-text-muted',
+};
+
+const FAILURE_CLASS: Record<EphemeralSetupVariant, string | undefined> = {
+  dialog: 'mt-3',
+  header: undefined,
+};
+
+const FAILURE_FEEDBACK_CLASS: Record<EphemeralSetupVariant, string | undefined> = {
+  dialog: undefined,
+  header: 'p-2 @lg:p-3',
+};
+
+function setupStepLabel(id: StoredEphemeralStartStepId): string {
+  const active = EPHEMERAL_START_STEPS.find((step) => step === id);
+  return active === undefined ? STEP_FALLBACK : STEP_LABELS[active];
 }
 
-function setupErrorLabel(category: string): string {
-  return (ERROR_CATEGORY_LABELS as Record<string, string>)[category] ?? ERROR_CATEGORY_FALLBACK;
+function setupErrorLabel(category: StoredEphemeralStartError): string {
+  const active = EPHEMERAL_START_ERRORS.find((error) => error === category);
+  return active === undefined ? ERROR_CATEGORY_FALLBACK : ERROR_CATEGORY_LABELS[active];
 }
 
 export function EphemeralSetupStepList({
@@ -112,40 +132,32 @@ export function EphemeralSetupFailedStep({
   failedStep,
   variant,
 }: {
-  failedStep: string;
+  failedStep: StoredEphemeralStartStepId;
   variant: EphemeralSetupVariant;
 }) {
   return (
-    <p
-      data-testid="run-failed-step"
-      className={
-        variant === 'dialog'
-          ? 'mt-2 text-[10px] uppercase tracking-wide text-chatroom-text-muted'
-          : 'text-[10px] leading-3 uppercase tracking-wide text-chatroom-text-muted'
-      }
-    >
+    <p data-testid="run-failed-step" className={FAILED_STEP_CLASS[variant]}>
       {WAITING_COPY.failedStepPrefix} {setupStepLabel(failedStep)}
     </p>
   );
 }
 
-// fallow-ignore-next-line complexity
 export function EphemeralSetupFailure({
   errorCategory,
   errorMessage,
   failedStep,
   variant,
 }: {
-  errorCategory: EphemeralStartError | string;
-  errorMessage: string | undefined;
-  failedStep?: EphemeralStartStepId | string | undefined;
+  errorCategory: StoredEphemeralStartError;
+  errorMessage?: string;
+  failedStep?: StoredEphemeralStartStepId;
   variant: EphemeralSetupVariant;
 }) {
   return (
     <div
       data-testid="run-setup-failure"
       data-category={errorCategory}
-      className={variant === 'dialog' ? 'mt-3' : undefined}
+      className={FAILURE_CLASS[variant]}
     >
       <InlineFeedback
         feedback={{
@@ -154,7 +166,7 @@ export function EphemeralSetupFailure({
           title: setupErrorLabel(errorCategory),
           message: errorMessage,
         }}
-        className={variant === 'header' ? 'p-2 @lg:p-3' : undefined}
+        className={FAILURE_FEEDBACK_CLASS[variant]}
       />
       {variant === 'dialog' && failedStep && (
         <EphemeralSetupFailedStep failedStep={failedStep} variant="dialog" />

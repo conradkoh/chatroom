@@ -2,29 +2,37 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import type {
-  EphemeralCredentialWarning,
-  EphemeralStartError,
-  EphemeralStartStepId,
-} from '@workspace/backend/src/domain/entities/ephemeral-start';
-import { initialSteps } from '@workspace/backend/src/domain/entities/ephemeral-start';
-import type { EphemeralStartRecord } from '@workspace/backend/src/domain/usecase/ephemeral-start/request';
+import type { EphemeralSetupProgress } from '@workspace/backend/src/domain/usecase/ephemeral-start/setup-progress';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
 
-/** The one header data shape. */
-export interface EphemeralSetupHeaderRead {
-  phase: 'preparing' | 'starting' | 'failed';
-  steps: EphemeralStartRecord['steps'];
-  errorCategory?: EphemeralStartError;
-  errorMessage?: string;
-  failedStep?: EphemeralStartStepId;
-  credentialWarning?: EphemeralCredentialWarning;
-}
+/** The phases that show the setup header. */
+export type EphemeralSetupHeaderPhase = 'preparing' | 'starting' | 'failed';
+
+/** The one header data shape, derived from the chatroom-scoped read validator. */
+export type EphemeralSetupHeaderRead = Omit<EphemeralSetupProgress, 'archived' | 'phase'> & {
+  phase: EphemeralSetupHeaderPhase;
+};
 
 /** undefined: loading. null: header hidden. Shape: header visible. Throws: read error. */
 export type EphemeralSetupHeaderReadResult = EphemeralSetupHeaderRead | null | undefined;
 
-// fallow-ignore-next-line complexity
+function isHeaderPhase(phase: EphemeralSetupProgress['phase']): phase is EphemeralSetupHeaderPhase {
+  return phase === 'preparing' || phase === 'starting' || phase === 'failed';
+}
+
+/** Null when the header hides this read; otherwise the header's one data shape. */
+function toHeaderRead(read: EphemeralSetupProgress): EphemeralSetupHeaderRead | null {
+  if (read.archived || !isHeaderPhase(read.phase)) return null;
+  return {
+    phase: read.phase,
+    steps: read.steps,
+    errorCategory: read.errorCategory,
+    errorMessage: read.errorMessage,
+    failedStep: read.failedStep,
+    credentialWarning: read.credentialWarning,
+  };
+}
+
 export function useEphemeralSetupHeaderRead(
   chatroomId: Id<'chatroom_rooms'>
 ): EphemeralSetupHeaderReadResult {
@@ -32,16 +40,5 @@ export function useEphemeralSetupHeaderRead(
   const read = useSessionQuery(api.ephemeralStarts.getForChatroom, { chatroomId });
   if (read === undefined) return undefined;
   if (read === null) return null;
-  if (read.archived) return null;
-  if (read.phase === 'ready' || read.phase === 'deleting' || read.phase === 'delete-failed') {
-    return null;
-  }
-  return {
-    phase: read.phase,
-    steps: read.steps ?? initialSteps(),
-    ...(read.errorCategory === undefined ? {} : { errorCategory: read.errorCategory }),
-    ...(read.errorMessage === undefined ? {} : { errorMessage: read.errorMessage }),
-    ...(read.failedStep === undefined ? {} : { failedStep: read.failedStep }),
-    ...(read.credentialWarning === undefined ? {} : { credentialWarning: read.credentialWarning }),
-  };
+  return toHeaderRead(read);
 }
