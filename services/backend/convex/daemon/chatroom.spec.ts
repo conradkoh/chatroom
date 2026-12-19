@@ -5,6 +5,7 @@ import {
   WorkspaceTaskInboxEventStatus,
   WorkspaceTaskInboxEventType,
 } from '../../src/domain/entities/chatroom-workspace-task-inbox';
+import { recordRolePlacement } from '../../src/domain/usecase/agent/record-role-placement';
 import { t } from '../../test.setup';
 import { api } from '../_generated/api';
 
@@ -117,6 +118,10 @@ describe('daemon.chatroom.debug', () => {
     });
     expect(models.chatroom_agentLastSentLaunchRequests).toBeDefined();
     expect('chatroom_agentDesiredConfigs' in models).toBe(false);
+    // No placement or legacy launch request exists for the role: the task is unrouted.
+    expect(snapshot.activeTaskPlacements).toEqual([
+      { taskId, assignedTo: 'planner', source: null, machineId: null, role: null },
+    ]);
   });
 
   test('keeps every active task even when completions exceed the limit', async () => {
@@ -220,10 +225,64 @@ describe('daemon.chatroom.debug', () => {
     });
     expect(withTarget.resolvedTargets).toMatchObject({
       count: 1,
-      rows: [
-        expect.objectContaining({ machineId, role: 'planner', teamStructureId: 'duo@1' }),
-      ],
+      rows: [expect.objectContaining({ machineId, role: 'planner', teamStructureId: 'duo@1' })],
     });
+  });
+
+  test('reports placements and resolves each active task placement', async () => {
+    const { sessionId, machineId, chatroomId } = await setup();
+    const taskId = await insertTask(chatroomId);
+    const user = await t.run((ctx) => ctx.db.query('users').first());
+    await t.run(async (ctx) => {
+      await recordRolePlacement(ctx, {
+        chatroomId,
+        role: 'planner',
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: 'test-model',
+        workingDir: '/test/workspace',
+        now: 500,
+      });
+      await ctx.db.insert('chatroom_agentLastSentLaunchRequests', {
+        requestKey: `${chatroomId}:duo@1:planner`,
+        requestId: 'req-legacy',
+        commandId: 'cmd-legacy',
+        chatroomId,
+        teamStructureId: 'duo@1',
+        role: 'planner',
+        agentType: 'remote',
+        machineId: 'legacy-machine',
+        agentHarness: 'opencode-sdk',
+        model: 'legacy-model',
+        workingDir: '/legacy/workspace',
+        reason: 'user.start',
+        wantResume: false,
+        requestedBy: user!._id,
+        requestedAt: 400,
+      });
+    });
+
+    const snapshot = await t.query(api.daemon.chatroom.debug, {
+      sessionId,
+      machineId,
+      chatroomId,
+    });
+
+    expect(snapshot.models.chatroom_agentRolePlacements.count).toBe(1);
+    expect(snapshot.models.chatroom_agentRolePlacements.rows[0]).toMatchObject({
+      chatroomId,
+      role: 'planner',
+      machineId,
+      updatedAt: 500,
+    });
+    // The placement wins over the legacy launch request for the same role.
+    expect(snapshot.resolvedTargets).toMatchObject({
+      count: 1,
+      rows: [expect.objectContaining({ machineId, role: 'planner', source: 'placement' })],
+    });
+    expect(snapshot.activeTaskPlacements).toEqual([
+      { taskId, assignedTo: 'planner', source: 'placement', machineId, role: 'planner' },
+    ]);
   });
 
   test('rejects a machine that does not own the session', async () => {

@@ -22,8 +22,13 @@
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
-import type { Doc } from '../_generated/dataModel';
-import { query } from '../_generated/server';
+import {
+  getRolePlacementOrLegacy,
+  listRolePlacementsForChatroom,
+  type RolePlacementView,
+} from '../../src/domain/usecase/agent/get-role-placement';
+import type { Doc, Id } from '../_generated/dataModel';
+import { query, type QueryCtx } from '../_generated/server';
 import { requireChatroomAccess } from '../auth/chatroomAccess';
 import { requireMachineOwner } from '../auth/cli/machineAccess';
 
@@ -58,51 +63,148 @@ function toTaskRow(task: Doc<'chatroom_tasks'>) {
   };
 }
 
-interface TaskInboxTarget {
+interface PlacementInboxTarget {
   machineId: string;
   role: string;
+  source: 'placement';
+  updatedAt: number;
+}
+
+interface LegacyInboxTarget {
+  machineId: string;
+  role: string;
+  source: 'legacy';
   teamStructureId: string;
   requestedAt: number;
 }
 
-/** One launch request's fan-out target, or `undefined` when it is not remote-active. */
-function taskInboxTarget(
+type TaskInboxTarget = PlacementInboxTarget | LegacyInboxTarget;
+
+interface RoutedTaskPlacement {
+  taskId: Id<'chatroom_tasks'>;
+  assignedTo: string | undefined;
+  source: RolePlacementView['source'];
+  machineId: string;
+  role: string;
+}
+
+interface UnroutedTaskPlacement {
+  taskId: Id<'chatroom_tasks'>;
+  assignedTo: string | undefined;
+  source: null;
+  machineId: null;
+  role: null;
+}
+
+type ActiveTaskPlacement = RoutedTaskPlacement | UnroutedTaskPlacement;
+
+function isActiveRemoteRequest(
   activeStructureIds: ReadonlySet<string>,
   request: Doc<'chatroom_agentLastSentLaunchRequests'>
-): TaskInboxTarget | undefined {
-  if (request.agentType !== 'remote' || !activeStructureIds.has(request.teamStructureId)) {
-    return undefined;
-  }
+): boolean {
+  return request.agentType === 'remote' && activeStructureIds.has(request.teamStructureId);
+}
+
+function legacyInboxTarget(
+  activeStructureIds: ReadonlySet<string>,
+  placedRoles: ReadonlySet<string>,
+  request: Doc<'chatroom_agentLastSentLaunchRequests'>
+): LegacyInboxTarget | undefined {
+  if (!isActiveRemoteRequest(activeStructureIds, request)) return undefined;
+  const role = request.role.trim().toLowerCase();
+  if (placedRoles.has(role)) return undefined;
   return {
     machineId: request.machineId,
-    role: request.role.trim().toLowerCase(),
+    role,
+    source: 'legacy',
     teamStructureId: request.teamStructureId,
     requestedAt: request.requestedAt,
   };
 }
 
-function keepNewestTarget(targets: Map<string, TaskInboxTarget>, target: TaskInboxTarget): void {
+function keepNewestLegacyTarget(
+  targets: Map<string, LegacyInboxTarget>,
+  target: LegacyInboxTarget
+): void {
   const key = `${target.machineId}:${target.role}`;
   const current = targets.get(key);
-  if (!current || target.requestedAt > current.requestedAt) targets.set(key, target);
+  if (current && current.requestedAt >= target.requestedAt) return;
+  targets.set(key, target);
 }
 
 /**
- * One inbox fan-out target per (machineId, role), from the same source as
- * `writeWorkspaceTaskInboxEvent`: remote launch requests for the chatroom's
- * active team structure, newest request per target.
+ * One inbox fan-out target per (machineId, role). Placements win; legacy
+ * remote launch requests for the active team structure fill unconverted roles.
  */
 function resolveTaskInboxTargets(
   activeTeamStructures: readonly Doc<'chatroom_activeTeamStructures'>[],
-  launchRequests: readonly Doc<'chatroom_agentLastSentLaunchRequests'>[]
+  launchRequests: readonly Doc<'chatroom_agentLastSentLaunchRequests'>[],
+  placements: readonly Doc<'chatroom_agentRolePlacements'>[]
 ): TaskInboxTarget[] {
   const activeStructureIds = new Set(activeTeamStructures.map((row) => row.teamStructureId));
+  const placedRoles = new Set(placements.map((placement) => placement.role));
   const targets = new Map<string, TaskInboxTarget>();
-  for (const request of launchRequests) {
-    const target = taskInboxTarget(activeStructureIds, request);
-    if (target) keepNewestTarget(targets, target);
+
+  for (const placement of placements) {
+    targets.set(`${placement.machineId}:${placement.role}`, {
+      machineId: placement.machineId,
+      role: placement.role,
+      source: 'placement',
+      updatedAt: placement.updatedAt,
+    });
   }
+  const legacyTargets = new Map<string, LegacyInboxTarget>();
+  for (const request of launchRequests) {
+    const target = legacyInboxTarget(activeStructureIds, placedRoles, request);
+    if (target) keepNewestLegacyTarget(legacyTargets, target);
+  }
+  for (const [key, target] of legacyTargets) {
+    if (!targets.has(key)) targets.set(key, target);
+  }
+
   return [...targets.values()].sort((a, b) => a.role.localeCompare(b.role));
+}
+
+function taskPlacementFromView(
+  task: Doc<'chatroom_tasks'>,
+  placement: RolePlacementView | null
+): ActiveTaskPlacement {
+  if (!placement) {
+    return {
+      taskId: task._id,
+      assignedTo: task.assignedTo,
+      source: null,
+      machineId: null,
+      role: null,
+    };
+  }
+  return {
+    taskId: task._id,
+    assignedTo: task.assignedTo,
+    source: placement.source,
+    machineId: placement.machineId,
+    role: placement.role,
+  };
+}
+
+async function resolveTaskPlacement(
+  ctx: QueryCtx,
+  task: Doc<'chatroom_tasks'>
+): Promise<ActiveTaskPlacement> {
+  if (!task.assignedTo) return taskPlacementFromView(task, null);
+  const placement = await getRolePlacementOrLegacy(ctx, {
+    chatroomId: task.chatroomId,
+    role: task.assignedTo,
+  });
+  return taskPlacementFromView(task, placement);
+}
+
+/** Resolves the routing source for each active task's role. */
+async function resolveActiveTaskPlacements(
+  ctx: QueryCtx,
+  activeTasks: readonly Doc<'chatroom_tasks'>[]
+): Promise<ActiveTaskPlacement[]> {
+  return Promise.all(activeTasks.map((task) => resolveTaskPlacement(ctx, task)));
 }
 
 export const debug = query({
@@ -118,34 +220,40 @@ export const debug = query({
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const limit = Math.min(args.limit ?? DEFAULT_ROW_LIMIT, MAX_ROW_LIMIT);
 
-    const [activeTasksByStatus, recentCompletedTasks, launchRequests, activeTeamStructures] =
-      await Promise.all([
-        Promise.all(
-          ACTIVE_TASK_STATUSES.map((status) =>
-            ctx.db
-              .query('chatroom_tasks')
-              .withIndex('by_chatroom_status', (q) =>
-                q.eq('chatroomId', args.chatroomId).eq('status', status)
-              )
-              .collect()
-          )
-        ),
-        ctx.db
-          .query('chatroom_tasks')
-          .withIndex('by_chatroom_status', (q) =>
-            q.eq('chatroomId', args.chatroomId).eq('status', 'completed')
-          )
-          .order('desc')
-          .take(limit),
-        ctx.db
-          .query('chatroom_agentLastSentLaunchRequests')
-          .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-          .collect(),
-        ctx.db
-          .query('chatroom_activeTeamStructures')
-          .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-          .collect(),
-      ]);
+    const [
+      activeTasksByStatus,
+      recentCompletedTasks,
+      launchRequests,
+      activeTeamStructures,
+      placements,
+    ] = await Promise.all([
+      Promise.all(
+        ACTIVE_TASK_STATUSES.map((status) =>
+          ctx.db
+            .query('chatroom_tasks')
+            .withIndex('by_chatroom_status', (q) =>
+              q.eq('chatroomId', args.chatroomId).eq('status', status)
+            )
+            .collect()
+        )
+      ),
+      ctx.db
+        .query('chatroom_tasks')
+        .withIndex('by_chatroom_status', (q) =>
+          q.eq('chatroomId', args.chatroomId).eq('status', 'completed')
+        )
+        .order('desc')
+        .take(limit),
+      ctx.db
+        .query('chatroom_agentLastSentLaunchRequests')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
+        .collect(),
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
+        .collect(),
+      listRolePlacementsForChatroom(ctx, { chatroomId: args.chatroomId }),
+    ]);
 
     const activeTasks = activeTasksByStatus
       .flat()
@@ -201,9 +309,15 @@ export const debug = query({
       .sort((a, b) => a.createdAt - b.createdAt);
 
     // Fan-out targets the task-inbox writer resolves for this chatroom: one
-    // target per (machineId, role) from the active team structure's remote
-    // launch requests. Zero targets is the stuck-pending precondition.
-    const resolvedTargets = resolveTaskInboxTargets(activeTeamStructures, launchRequests);
+    // target per (machineId, role) from placements, with legacy launch
+    // requests filling unconverted roles. Zero targets is the stuck-pending
+    // precondition.
+    const resolvedTargets = resolveTaskInboxTargets(
+      activeTeamStructures,
+      launchRequests,
+      placements
+    );
+    const activeTaskPlacements = await resolveActiveTaskPlacements(ctx, activeTasks);
 
     const taskRows = [...activeTasks, ...recentCompletedTasks].map(toTaskRow);
 
@@ -215,6 +329,7 @@ export const debug = query({
         count: resolvedTargets.length,
         rows: resolvedTargets.slice(0, limit),
       },
+      activeTaskPlacements,
       models: {
         chatroom_tasks: {
           count: taskRows.length,
@@ -229,6 +344,7 @@ export const debug = query({
           [...launchRequests].sort((a, b) => b.requestedAt - a.requestedAt),
           limit
         ),
+        chatroom_agentRolePlacements: bounded(placements.length, placements, limit),
         chatroom_activeTeamStructures: bounded(
           activeTeamStructures.length,
           activeTeamStructures,

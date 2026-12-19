@@ -95,7 +95,7 @@ describe('triage: pending task fan-out and redelivery', () => {
     const { sessionId, chatroomId, machineId } = await seed('with-launch-request');
     const role = 'planner';
 
-    // A manual start writes the launch request the fan-out reads.
+    // A manual start writes the launch request and dual-writes the placement.
     await t.mutation(api.agents.requestStart, {
       sessionId,
       chatroomId,
@@ -103,6 +103,22 @@ describe('triage: pending task fan-out and redelivery', () => {
       role,
       model: TEST_MODEL_OPENCODE,
       agentHarness: 'opencode-sdk',
+      workingDir: '/test/workspace',
+    });
+
+    const placements = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', role))
+        .collect()
+    );
+    expect(placements).toHaveLength(1);
+    expect(placements[0]).toMatchObject({
+      chatroomId,
+      role,
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
       workingDir: '/test/workspace',
     });
 
@@ -166,15 +182,16 @@ describe('triage: pending task fan-out and redelivery', () => {
       type: 'message',
     });
 
-    // Simulate a stale launch request: the machine identity changed, so the
-    // event already written belongs to the previous machineId.
+    // Simulate a stale placement: the routing target moved, so the machine
+    // identity of the already-written event no longer matches. The placement
+    // wins over the legacy launch request.
     await t.run(async (ctx) => {
       const row = await ctx.db
-        .query('chatroom_agentLastSentLaunchRequests')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', role))
         .first();
       if (row)
-        await ctx.db.patch('chatroom_agentLastSentLaunchRequests', row._id, {
+        await ctx.db.patch('chatroom_agentRolePlacements', row._id, {
           machineId: 'retired-machine-id',
         });
     });
@@ -187,8 +204,8 @@ describe('triage: pending task fan-out and redelivery', () => {
     expect(pendingEvents[0]?.machineId).toBe(machineId);
 
     // The event is addressed to the live machine here (it was written before
-    // the launch request went stale). Rewriting the launch request then makes
-    // the authoritative task lookup reject the delivery.
+    // the placement went stale). Rewriting the placement then makes the
+    // authoritative task lookup reject the delivery.
     const result = await t.query(api.machines.getAssignedTaskForAction, {
       sessionId,
       machineId,
@@ -196,5 +213,110 @@ describe('triage: pending task fan-out and redelivery', () => {
       role,
     });
     expect(result).toBeNull();
+  });
+
+  test('a saved-config start writes the missing placement without republishing config', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('saved-config-placement');
+    const role = 'planner';
+    const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId,
+      chatroomId,
+      machineId,
+      workingDir: '/test/workspace',
+      hostname: 'test-host',
+      registeredBy: 'user',
+    });
+    await t.mutation(api.workspaces.setPrimaryWorkspaceForChatroom, {
+      sessionId,
+      chatroomId,
+      workspaceId,
+    });
+    await t.mutation(api.agents.saveConfig, {
+      sessionId,
+      chatroomId,
+      workspaceId,
+      role,
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/workspace',
+    });
+    const configEventCount = async () =>
+      t.run(
+        async (ctx) =>
+          (
+            await ctx.db
+              .query('chatroomWorkspaceAgentConfigInbox')
+              .withIndex('by_machine_chatroom_role', (q) =>
+                q.eq('machineId', machineId).eq('chatroomId', chatroomId).eq('role', role)
+              )
+              .collect()
+          ).length
+      );
+    expect(await configEventCount()).toBe(1);
+
+    // Drop the placement to simulate an unconverted chatroom with a saved config.
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect())
+        await ctx.db.delete('chatroom_agentRolePlacements', row._id);
+    });
+
+    await t.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId,
+      senderRole: 'user',
+      content: 'start working',
+      type: 'message',
+    });
+    const task = await pendingTask(chatroomId);
+    expect(task?.assignedTo).toBe(role);
+
+    // The legacy fallback routes the pending task and writes no placement.
+    await expect(
+      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
+    ).resolves.toHaveLength(1);
+    await expect(
+      t.query(api.daemon.taskStatus.listActive, { sessionId, machineId })
+    ).resolves.toHaveLength(1);
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query('chatroom_agentRolePlacements')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+          .collect()
+      )
+    ).toEqual([]);
+
+    const started = await t.mutation(api.agents.startFromCurrentConfig, {
+      sessionId,
+      chatroomId,
+      role,
+    });
+    expect(started.status).toBe('started');
+
+    const placements = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', role))
+        .collect()
+    );
+    expect(placements).toHaveLength(1);
+    expect(placements[0]).toMatchObject({
+      chatroomId,
+      role,
+      machineId,
+      workspaceId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/workspace',
+    });
+    // The unchanged saved configuration publishes no second config event.
+    expect(await configEventCount()).toBe(1);
+
+    const active = await t.query(api.daemon.taskStatus.listActive, { sessionId, machineId });
+    expect(active.map((row) => row.taskId)).toEqual([task!._id]);
   });
 });

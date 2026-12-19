@@ -216,6 +216,7 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   byMachine('chatroomWorkspaceTaskInbox', 'by_machine_status_createdAt'),
   byMachine('chatroomWorkspaceAgentConfigInbox', 'by_machine_status_createdAt'),
   byMachine('chatroom_agentLastSentLaunchRequests', 'by_machineId'),
+  byMachine('chatroom_agentRolePlacements', 'by_machineId'),
   byMachine('chatroom_agentDesiredConfigs', 'by_machineId'),
   byMachine('chatroom_agentRuntimeStates', 'by_machineId'),
   byMachine('chatroom_agentRoleStatusReadModel', 'by_machineId'),

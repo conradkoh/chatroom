@@ -7,41 +7,42 @@
  * reprocessing on the next daemon boot.
  *
  * The backend still stores task status, so the release runs as a backend
- * mutation scoped to the machine's launch requests — broader than the daemon's
- * local read model, which may have lost track of roles.
+ * mutation scoped to the machine's routing targets (placements, with the
+ * legacy launch-request fallback for unconverted chatrooms) — broader than the
+ * daemon's local read model, which may have lost track of roles.
  */
 
 import { transitionInFlightTasksToPending } from './release-tasks-on-agent-exit';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { authorizeRoomOwnerMachine } from '../agent/room-owner-machine';
-import { listCurrentRemoteRequests } from '../machine/list-assigned-task-status-for-machine';
+import { listMachineRoleTargets } from '../machine/list-assigned-task-status-for-machine';
 
 export async function releaseTasksOnDaemonShutdown(
   ctx: MutationCtx,
   args: { machineId: string; actorUserId: Id<'users'> }
 ): Promise<number> {
-  const requests = await listCurrentRemoteRequests(ctx, args.machineId);
+  const targets = await listMachineRoleTargets(ctx, { machineId: args.machineId });
   // Verify each distinct room once; only the owner's authorized rooms release
   // tasks. An unauthorized/absent room is skipped entirely.
   const authorized = new Map<Id<'chatroom_rooms'>, boolean>();
   let released = 0;
-  for (const request of requests) {
-    if (!authorized.has(request.chatroomId)) {
+  for (const target of targets) {
+    if (!authorized.has(target.chatroomId)) {
       authorized.set(
-        request.chatroomId,
+        target.chatroomId,
         (await authorizeRoomOwnerMachine(ctx, {
           actorUserId: args.actorUserId,
           machineId: args.machineId,
-          chatroomId: request.chatroomId,
+          chatroomId: target.chatroomId,
         })) !== null
       );
     }
-    if (!authorized.get(request.chatroomId)) continue;
+    if (!authorized.get(target.chatroomId)) continue;
     released += await transitionInFlightTasksToPending(ctx, {
-      chatroomId: request.chatroomId,
+      chatroomId: target.chatroomId,
       trigger: 'releaseTasksOnDaemonShutdown',
-      assignedTo: request.role,
+      assignedTo: target.role,
     });
   }
   return released;

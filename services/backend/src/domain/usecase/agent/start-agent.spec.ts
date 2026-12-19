@@ -464,14 +464,21 @@ describe('startAgent use case — saved configuration starts', () => {
       model: TEST_MODEL_OPENCODE,
       workingDir: '/tmp/test',
     });
-    // Simulate the missing launch request: the saved config is intact, but the
-    // routing snapshot that the fan-out and status feed read is gone.
+    // Simulate the missing routing rows: the saved config is intact, but both
+    // the launch request and the placement that the fan-out and status feed
+    // read are gone.
     await t.run(async (ctx) => {
       for (const row of await ctx.db
         .query('chatroom_agentLastSentLaunchRequests')
         .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
         .collect()) {
         await ctx.db.delete('chatroom_agentLastSentLaunchRequests', row._id);
+      }
+      for (const row of await ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()) {
+        await ctx.db.delete('chatroom_agentRolePlacements', row._id);
       }
     });
 
@@ -547,6 +554,22 @@ describe('startAgent use case — saved configuration starts', () => {
       wantResume: false,
     });
 
+    const placement = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', 'planner'))
+        .first()
+    );
+    expect(placement).toMatchObject({
+      chatroomId,
+      role: 'planner',
+      machineId,
+      workspaceId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/tmp/test',
+    });
+
     const redelivered = await t.mutation(api.tasks.redeliverTask, {
       sessionId,
       taskId: task!._id,
@@ -562,6 +585,98 @@ describe('startAgent use case — saved configuration starts', () => {
     expect(pendingEvents[0]).toMatchObject({ taskId: task!._id, role: 'planner' });
     const active = await t.query(api.daemon.taskStatus.listActive, { sessionId, machineId });
     expect(active.map((row) => row.taskId)).toEqual([task!._id]);
+  });
+
+  test('a saved-config start writes the missing placement and leaves the unchanged config event', async () => {
+    const seeded = await seedSavedConfig('missing-placement');
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', seeded.chatroomId))
+        .collect())
+        await ctx.db.delete('chatroom_agentRolePlacements', row._id);
+    });
+    expect(await configEvents(seeded.machineId, seeded.chatroomId, 'builder')).toHaveLength(1);
+
+    const result = await t.run((ctx) =>
+      startAgentUseCase(
+        ctx,
+        {
+          machineId: seeded.machineId,
+          chatroomId: seeded.chatroomId,
+          workspaceId: seeded.workspaceId,
+          role: 'builder',
+          userId: seeded.userId,
+          model: TEST_MODEL_OPENCODE,
+          agentHarness: 'opencode-sdk',
+          workingDir: '/tmp/test',
+          reason: AgentStartReasonCode.USER_START,
+          wantResume: false,
+          configurationSource: 'saved',
+        },
+        seeded.machine
+      )
+    );
+    expect(result.deduplicated).toBe(false);
+
+    const placements = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', seeded.chatroomId))
+        .collect()
+    );
+    expect(placements).toHaveLength(1);
+    expect(placements[0]).toMatchObject({
+      chatroomId: seeded.chatroomId,
+      role: 'builder',
+      machineId: seeded.machineId,
+      workspaceId: seeded.workspaceId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/tmp/test',
+    });
+    // The unchanged saved configuration publishes no extra config event.
+    expect(await configEvents(seeded.machineId, seeded.chatroomId, 'builder')).toHaveLength(1);
+  });
+
+  test('an unchanged saved-config start writes no placement row', async () => {
+    const seeded = await seedSavedConfig('unchanged-placement');
+    const before = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', seeded.chatroomId))
+        .first()
+    );
+    expect(before).not.toBeNull();
+
+    const result = await t.run((ctx) =>
+      startAgentUseCase(
+        ctx,
+        {
+          machineId: seeded.machineId,
+          chatroomId: seeded.chatroomId,
+          workspaceId: seeded.workspaceId,
+          role: 'builder',
+          userId: seeded.userId,
+          model: TEST_MODEL_OPENCODE,
+          agentHarness: 'opencode-sdk',
+          workingDir: '/tmp/test',
+          reason: AgentStartReasonCode.USER_START,
+          wantResume: false,
+          configurationSource: 'saved',
+        },
+        seeded.machine
+      )
+    );
+    expect(result.deduplicated).toBe(false);
+
+    const after = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentRolePlacements')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', seeded.chatroomId))
+        .first()
+    );
+    expect(after).toEqual(before);
   });
 
   test('refreshes the config event when the last published configuration differs', async () => {

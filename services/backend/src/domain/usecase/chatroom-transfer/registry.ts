@@ -271,6 +271,13 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       requestedAt: dropDeprecated('Server clock; recreated on import.'),
     },
   },
+  chatroom_agentRolePlacements: {
+    classification: 'rebuilt',
+    keyedBy: 'chatroomId',
+    reason: 'One routing placement per (chatroom, role), derived from the imported launch configs.',
+    rebuiltBy: 'saveAgentConfig on import (dual-writes the placement)',
+    rollback: byChatroom('chatroom_agentRolePlacements', 'by_chatroom').rollback(1),
+  },
   chatroom_messages: {
     classification: 'exported',
     category: 'messages',
@@ -890,6 +897,7 @@ export const ROLLBACK_ORDER: string[] = [
   'chatroom_savedCommands',
   'chatroom_skillCustomizations',
   'chatroom_agentLastSentLaunchRequests',
+  'chatroom_agentRolePlacements',
   'chatroomWorkspaceAgentConfigInbox',
   'chatroom_primaryWorkspaces',
   'chatroom_workspaces',

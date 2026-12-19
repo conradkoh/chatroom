@@ -49,6 +49,7 @@ import {
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { getAgentConfig } from '../src/domain/usecase/agent/get-agent-config';
 import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
+import { getRolePlacementOrLegacy } from '../src/domain/usecase/agent/get-role-placement';
 import { validateAttachedBacklogItems } from '../src/domain/usecase/backlog/attached-backlog-items';
 import {
   requireAvailableBacklogChatroom,
@@ -625,22 +626,22 @@ async function buildHandoffTargetDelivery(
     convexUrl: string | undefined;
   }
 ): Promise<HandoffTargetDelivery | undefined> {
-  const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
+  const placement = await getRolePlacementOrLegacy(ctx, {
     chatroomId: input.chatroomId,
     role: input.targetRole,
   });
-  if (!launchRequest || launchRequest.agentType !== 'remote') return undefined;
+  if (!placement) return undefined;
   const task = await ctx.db.get('chatroom_tasks', input.taskId);
   if (!task) return undefined;
-  const taskView = buildAssignedTaskViewForAction({ task, launchRequest });
+  const taskView = buildAssignedTaskViewForAction({ task, placement });
   if (!taskView) return undefined;
   return {
     task: taskView,
     prompt: await buildTaskDeliveryPrompt(ctx, {
       sessionId: input.sessionId,
       chatroomId: input.chatroomId,
-      // Use the stored launch-request role so the staged prompt matches the
-      // fallback getTaskDeliveryPrompt query for mixed-case or padded roles.
+      // Use the resolved placement role so the staged prompt matches the
+      // fallback getTaskDeliveryPrompt query for mixed-case legacy rows.
       role: taskView.agentConfig.role,
       taskId: input.taskId,
       convexUrl: input.convexUrl,
