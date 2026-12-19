@@ -507,6 +507,12 @@ export default defineSchema({
     firstMessageSkippedAt: v.optional(v.number()),
     firstMessageSkipReason: v.optional(ephemeralFirstMessageSkipReasonValidator),
     /**
+     * Pending message-wake marker. Set when a user message is stored while
+     * the child is preparing, starting, or failed. Cleared by the one
+     * dispatch or the sweep. Independent of the first-message and run markers.
+     */
+    messageWakeRequestedAt: v.optional(v.number()),
+    /**
      * The one non-blocking host warning about a credential prerequisite for
      * this setup. An absent value means the host reported no warning.
      */
@@ -542,6 +548,8 @@ export default defineSchema({
     .index('by_runRequestedAt', ['runRequestedAt'])
     // Sparse: every settled first message clears the marker, so only pending rows are indexed.
     .index('by_firstMessageRequestedAt', ['firstMessageRequestedAt'])
+    // Sparse: every settled message wake clears the marker, so only pending rows are indexed.
+    .index('by_messageWakeRequestedAt', ['messageWakeRequestedAt'])
     .index('by_userId_deleteState_deleteRequestedAt', [
       'userId',
       'deleteState',
