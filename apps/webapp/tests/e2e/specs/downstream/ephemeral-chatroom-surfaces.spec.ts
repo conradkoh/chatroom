@@ -120,6 +120,17 @@ function paletteModifier(): string {
   return process.platform === 'darwin' ? 'Meta' : 'Control';
 }
 
+/**
+ * The Cmd+K switcher attaches its keydown listener during hydration. Wait for the
+ * /app listing heading, which renders only once the client has taken over, before
+ * pressing the shortcut: a press before then is lost and the dialog never opens.
+ */
+async function waitForAppListingReady(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Chatrooms', exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
+}
+
 async function openPalette(page: Page): Promise<void> {
   await page.keyboard.press(`${paletteModifier()}+Shift+P`);
   await expect(page.getByPlaceholder('Type a command...')).toBeVisible({ timeout: 15_000 });
@@ -624,6 +635,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     const room = await createParent(page);
     await seedRecoveryScenario(room);
     await page.goto('/app');
+    await waitForAppListingReady(page);
 
     await page.keyboard.press(`${paletteModifier()}+K`);
     const dialog = page.getByRole('dialog');
@@ -659,6 +671,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
 
     // At 1440px the /app listing shows no child group.
     await page.goto('/app');
+    await waitForAppListingReady(page);
     for (const name of Object.values(CHILD_NAMES)) {
       await expect(page.getByText(name, { exact: true })).toHaveCount(0);
     }
