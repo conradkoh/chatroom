@@ -208,7 +208,7 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
     expect(rows.map((row) => row.id)).toEqual(['c2', 'child-strong', 'c1', 'child-weak']);
   });
 
-  it('omits preparing, starting, failed, deleting, delete-failed and archived children', () => {
+  it('lists preparing, starting, failed and ready children in query order and omits deleting, delete-failed and archived children', () => {
     const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
     const rows = rowsByParent(
       chatrooms,
@@ -229,7 +229,58 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
       ])
     );
 
-    expect(rows.map((row) => row.id)).toEqual(['chatrooms', 'c1', 'child-ready']);
+    expect(rows.map((row) => row.id)).toEqual([
+      'chatrooms',
+      'c1',
+      'child-preparing',
+      'child-starting',
+      'child-failed',
+      'child-ready',
+    ]);
+  });
+
+  it('matches a query on a preparing child and keeps the parent row as the anchor', () => {
+    const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
+    const rows = rowsByParent(
+      chatrooms,
+      'preparing-only',
+      new Map([
+        [
+          'c1',
+          [
+            makeChild('child-ready', 'c1', { name: 'other' }),
+            makeChild('child-preparing', 'c1', { name: 'preparing-only', phase: 'preparing' }),
+          ],
+        ],
+      ])
+    );
+
+    expect(rows.map((row) => row.id)).toEqual(['c1', 'child-preparing']);
+    expect(rows[0]?.type).toBe('item');
+    expect(rows[1]?.type).toBe('child');
+  });
+
+  it('keeps deleting and delete-failed children out of search results when the parent matches', () => {
+    const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
+    const rows = rowsByParent(
+      chatrooms,
+      'alpha',
+      new Map([
+        [
+          'c1',
+          [
+            makeChild('child-starting', 'c1', { name: 'alpha starting', phase: 'starting' }),
+            makeChild('child-deleting', 'c1', { name: 'alpha deleting', phase: 'deleting' }),
+            makeChild('child-delete-failed', 'c1', {
+              name: 'alpha delete failed',
+              phase: 'delete-failed',
+            }),
+          ],
+        ],
+      ])
+    );
+
+    expect(rows.map((row) => row.id)).toEqual(['c1', 'child-starting']);
   });
 
   it('omits archived children in browse mode and for failed cleanup', () => {

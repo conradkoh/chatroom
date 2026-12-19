@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomSwitcher } from './ChatroomSwitcher';
@@ -386,5 +386,87 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     fireEvent.keyDown(commandInput(), { key: 'Enter' });
 
     expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=chr-alpha-2');
+  });
+
+  it('lists preparing, starting and failed child rows at 32px with the glyph and word', () => {
+    mocks.listing.childrenByParentId = new Map([
+      [
+        'chr-parent',
+        [
+          child('chr-preparing', 'chr-parent', { name: 'Preparing child', phase: 'preparing' }),
+          child('chr-starting', 'chr-parent', { name: 'Starting child', phase: 'starting' }),
+          child('chr-failed', 'chr-parent', { name: 'Failed child', phase: 'failed' }),
+        ],
+      ],
+    ]);
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    expect(optionValues()).toEqual([
+      'chr-parent',
+      'chr-preparing',
+      'chr-starting',
+      'chr-failed',
+      'chr-beta',
+    ]);
+    const options = screen.getAllByRole('option').slice(1, 4);
+    for (const option of options) {
+      expect(option.style.height).toBe('32px');
+      expect(option.querySelector('.ml-4')).not.toBeNull();
+      expect(option.querySelector('svg.lucide-corner-down-right')).not.toBeNull();
+    }
+    expect(within(options[0]!).getByText('Preparing child')).toBeInTheDocument();
+    expect(within(options[0]!).getByText('Preparing')).toHaveClass('text-chatroom-text-muted');
+    expect(within(options[1]!).getByText('Starting')).toHaveClass('text-chatroom-text-muted');
+    expect(within(options[2]!).getByText('Failed')).toHaveClass('text-chatroom-status-error');
+  });
+
+  it.each(['preparing', 'starting', 'failed'] as const)(
+    'selects a %s child row with ArrowDown and opens it on Enter',
+    (phase) => {
+      mocks.listing.childrenByParentId = new Map([
+        ['chr-parent', [child(`chr-${phase}`, 'chr-parent', { phase })]],
+      ]);
+      ({ unmount } = renderSwitcher());
+      cmdK();
+
+      expect(selectedValues()).toEqual(['chr-parent']);
+      fireEvent.keyDown(commandInput(), { key: 'ArrowDown' });
+      expect(selectedValues()).toEqual([`chr-${phase}`]);
+
+      fireEvent.keyDown(commandInput(), { key: 'Enter' });
+
+      expect(mocks.push).toHaveBeenCalledWith(`/app/chatroom?id=chr-${phase}`);
+      expect(getChatroomSwitcherOpen()).toBe(false);
+      expect(takePendingComposerFocus()).toBe(true);
+    }
+  );
+
+  it('hides deleting, delete-failed and archived child rows', () => {
+    mocks.listing.childrenByParentId = new Map([
+      [
+        'chr-parent',
+        [
+          child('chr-preparing', 'chr-parent', { name: 'Preparing child', phase: 'preparing' }),
+          child('chr-deleting', 'chr-parent', { name: 'Deleting child', phase: 'deleting' }),
+          child('chr-delete-failed', 'chr-parent', {
+            name: 'Delete failed child',
+            phase: 'delete-failed',
+          }),
+          child('chr-archived', 'chr-parent', {
+            name: 'Archived child',
+            archived: true,
+            cleanupState: 'failed',
+          }),
+        ],
+      ],
+    ]);
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    expect(optionValues()).toEqual(['chr-parent', 'chr-preparing', 'chr-beta']);
+    expect(screen.queryByText('Deleting child')).toBeNull();
+    expect(screen.queryByText('Delete failed child')).toBeNull();
+    expect(screen.queryByText('Archived child')).toBeNull();
   });
 });

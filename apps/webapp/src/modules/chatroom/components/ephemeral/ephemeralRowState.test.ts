@@ -38,8 +38,20 @@ describe('getEphemeralChildRowModel', () => {
       expect(model.indicatorClassName).toContain('bg-chatroom-status-warning');
       expect(model.indicatorClassName).toContain('animate-chatroom-status-pulse');
       expect(model.showAgentControls).toBe(false);
-      expect(model.navigable).toBe(false);
+      expect(model.navigable).toBe(true);
     }
+  });
+
+  it('opens preparing, starting, failed, ready and archived rows and keeps deleting and delete-failed closed', () => {
+    for (const phase of ['preparing', 'starting', 'failed', 'ready'] as const) {
+      expect(getEphemeralChildRowModel(child({ phase }), undefined).navigable).toBe(true);
+    }
+    for (const phase of ['deleting', 'delete-failed'] as const) {
+      expect(getEphemeralChildRowModel(child({ phase }), undefined).navigable).toBe(false);
+    }
+    expect(
+      getEphemeralChildRowModel(child({ archived: true, phase: 'deleting' }), undefined).navigable
+    ).toBe(true);
   });
 
   it('shows credential warnings below starting and ready rows but keeps failures first', () => {
