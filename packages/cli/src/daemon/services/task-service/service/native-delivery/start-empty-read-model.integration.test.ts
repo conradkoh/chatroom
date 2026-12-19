@@ -1,0 +1,287 @@
+/**
+ * P4 start contract — end-to-end over the real AgentWorkManager and the real TaskService.
+ *
+ * A start must rehydrate the role's tasks from the backend feed before reconcile,
+ * even when the local read model is empty and no inbox event was written, and it
+ * must clear the role's delivery state.
+ */
+
+import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
+import { getFunctionName } from 'convex/server';
+import { Effect } from 'effect';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+
+import { api } from '../../../../../api.js';
+import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
+import {
+  AgentWorkManager,
+  createAgentTaskStateService,
+  type AgentStartedEvent,
+} from '../../../agent-process-service/index.js';
+import { createInMemoryTaskHandoffRepository } from '../../infrastructure/repository/task-handoff-repository.js';
+import { createTaskService } from '../task-service.js';
+
+const CHATROOM = 'room-1';
+const ROLE = 'builder';
+const MACHINE = 'machine-1';
+const TASK_ID = 'task-1';
+const CONFIG = { agentHarness: 'cursor-sdk', model: 'test-model', workingDir: '/test/workspace' };
+const TASK_TIME = 1_700_000_000_000;
+const WARN_TASK_ID = 'task-warn';
+
+function activeTask(overrides: Record<string, unknown> = {}): AssignedTask {
+  return {
+    taskId: TASK_ID,
+    chatroomId: CHATROOM,
+    status: 'pending',
+    assignedTo: ROLE,
+    updatedAt: TASK_TIME,
+    createdAt: TASK_TIME,
+    agentConfig: { role: ROLE, machineId: MACHINE },
+    ...overrides,
+  } as AssignedTask;
+}
+
+function createHarness(options: { feed?: readonly AssignedTask[] } = {}) {
+  const feed = options.feed ?? [activeTask()];
+  const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
+  const assignedTaskName = getFunctionName(api.machines.getAssignedTaskForAction);
+  const deliveryPromptName = getFunctionName(api.messages.getTaskDeliveryPrompt);
+  const mutations: { name: string; args: Record<string, unknown> }[] = [];
+  const queries: { name: string; args: Record<string, unknown> }[] = [];
+  const backend = {
+    mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+      mutations.push({ name: getFunctionName(fn as never), args });
+      return {
+        cleared: true,
+        recorded: true,
+        processed: true,
+        marked: true,
+        released: true,
+        status: 'pending',
+        updatedAt: Date.now(),
+      };
+    }),
+    query: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+      const name = getFunctionName(fn as never);
+      queries.push({ name, args });
+      if (name === listActiveName) return feed;
+      if (name === assignedTaskName) {
+        return feed[0] ? { ...feed[0], taskContent: '## Goal\nDeliver the thing' } : null;
+      }
+      if (name === deliveryPromptName) return { fullCliOutput: 'DELIVERY OUTPUT' };
+      return [];
+    }),
+  };
+
+  const prompts: string[] = [];
+  let slot: { state: 'running'; pid: number; harnessSessionId: string } | undefined = {
+    state: 'running',
+    pid: 101,
+    harnessSessionId: 'sess-1',
+  };
+  const agentMgr = {
+    getSlot: () => slot,
+    isStopRequested: () => false,
+    resumeTurnForSlot: (args: { prompt: string }) =>
+      Effect.promise(async () => {
+        prompts.push(args.prompt);
+      }),
+    subscribeAgentStarted: () => () => undefined,
+    subscribeAgentTurnEnded: () => () => undefined,
+    subscribeAgentSessionLost: () => () => undefined,
+    subscribeAgentTurnProgress: () => () => undefined,
+  };
+
+  const taskService = createTaskService({
+    sessionId: 'session-1',
+    machineId: MACHINE,
+    convexUrl: 'http://test:3210',
+    configurationService: { get: () => CONFIG } as never,
+    handoffRepository: createInMemoryTaskHandoffRepository(),
+    backend: backend as never,
+    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
+  });
+
+  const manager = new AgentWorkManager({
+    configurationService: { get: () => CONFIG } as never,
+    agentMgr: agentMgr as never,
+    runSerializedForAgent: vi.fn() as never,
+    acquireNativeDeliverySlot: async () => slot ?? null,
+    sessionDeps: {
+      sessionId: 'session-1',
+      convexUrl: 'http://test:3210',
+      machineId: MACHINE,
+      backend,
+    } as never,
+    machineId: MACHINE,
+    taskInboxState: taskService.taskInboxState,
+    agentTaskState: createAgentTaskStateService(),
+    lifecycleOutbox: { enqueue: async () => undefined },
+    resetProcessScope: async () => undefined,
+    taskService,
+  });
+
+  return {
+    manager,
+    taskService,
+    prompts,
+    mutations,
+    queries,
+    listActiveQueries: () => queries.filter((query) => query.name === listActiveName),
+    dispose: () => {
+      manager.dispose();
+      taskService.stopTaskInbox();
+      slot = undefined;
+    },
+  };
+}
+
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('agent start rehydrates the role before reconciling', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('a start with a pending task and an empty read model delivers the task without an inbox event', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const harness = createHarness();
+    try {
+      expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toEqual([]);
+
+      await harness.manager.handleAgentStarted({
+        chatroomId: CHATROOM,
+        role: ROLE,
+        reason: AgentStartReasonCode.PLATFORM_PENDING_TASK_WAKE,
+      } as AgentStartedEvent);
+      await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
+
+      expect(harness.listActiveQueries()).toEqual([
+        {
+          name: getFunctionName(api.daemon.taskStatus.listActive),
+          args: {
+            sessionId: 'session-1',
+            machineId: MACHINE,
+            chatroomId: CHATROOM,
+            role: ROLE,
+          },
+        },
+      ]);
+      expect(
+        harness.queries.some(
+          (query) => query.name === getFunctionName(api.chatroomWorkspaceTaskInbox.listPending)
+        )
+      ).toBe(false);
+      expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
+        { taskId: TASK_ID, status: 'pending' },
+      ]);
+      expect(harness.prompts[0]).toContain('DELIVERY OUTPUT');
+    } finally {
+      harness.dispose();
+      log.mockRestore();
+    }
+  });
+
+  test('a start clears redelivery exhaustion and retry warnings for the role', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const harness = createHarness();
+    try {
+      const taskService = harness.taskService;
+      // Provider failures past the warning threshold record the retry warning.
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        await taskService.recordTurnFailure({
+          chatroomId: CHATROOM,
+          role: ROLE,
+          taskId: WARN_TASK_ID,
+        });
+      }
+      // Walk the uncovered-turn ladder: nudge in session 1:a, restart-session,
+      // nudge in session 2:b, then park.
+      await taskService.decideUncoveredTurnEnd({
+        chatroomId: CHATROOM,
+        role: ROLE,
+        taskId: TASK_ID,
+        sessionKey: '1:a',
+      });
+      taskService.confirmNudgeSent({
+        chatroomId: CHATROOM,
+        role: ROLE,
+        taskId: TASK_ID,
+        sessionKey: '1:a',
+      });
+      await taskService.decideUncoveredTurnEnd({
+        chatroomId: CHATROOM,
+        role: ROLE,
+        taskId: TASK_ID,
+        sessionKey: '1:a',
+      });
+      await taskService.decideUncoveredTurnEnd({
+        chatroomId: CHATROOM,
+        role: ROLE,
+        taskId: TASK_ID,
+        sessionKey: '2:b',
+      });
+      taskService.confirmNudgeSent({
+        chatroomId: CHATROOM,
+        role: ROLE,
+        taskId: TASK_ID,
+        sessionKey: '2:b',
+      });
+      await taskService.decideUncoveredTurnEnd({
+        chatroomId: CHATROOM,
+        role: ROLE,
+        taskId: TASK_ID,
+        sessionKey: '2:b',
+      });
+      await flush();
+
+      const before = taskService.debugState(CHATROOM).roleScopedCounts[ROLE];
+      expect(
+        taskService.isRedeliveryExhausted({
+          chatroomId: CHATROOM,
+          role: ROLE,
+          taskId: TASK_ID,
+        })
+      ).toBe(true);
+      expect(before).toMatchObject({
+        turnFailureCounts: 1,
+        uncoveredLadder: 1,
+        redeliveryExhaustedKeys: 1,
+        retryWarnings: 1,
+      });
+
+      await harness.manager.handleAgentStarted({
+        chatroomId: CHATROOM,
+        role: ROLE,
+        reason: AgentStartReasonCode.PLATFORM_PENDING_TASK_WAKE,
+      } as AgentStartedEvent);
+      await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
+
+      expect(
+        taskService.isRedeliveryExhausted({
+          chatroomId: CHATROOM,
+          role: ROLE,
+          taskId: TASK_ID,
+        })
+      ).toBe(false);
+      const after = taskService.debugState(CHATROOM).roleScopedCounts[ROLE];
+      expect(after).toMatchObject({
+        turnFailureCounts: 0,
+        uncoveredLadder: 0,
+        redeliveryExhaustedKeys: 0,
+        retryWarnings: 0,
+        warningProbed: 0,
+        pendingTurnFailureReleases: 0,
+      });
+      await vi.waitFor(() =>
+        expect(
+          harness.mutations.some((mutation) => mutation.args.expectedReason === 'delivery_retrying')
+        ).toBe(true)
+      );
+    } finally {
+      harness.dispose();
+      log.mockRestore();
+    }
+  });
+});

@@ -3000,3 +3000,120 @@ describe('TaskService.clearRoleDeliveryState', () => {
     service.stopTaskInbox();
   });
 });
+
+describe('TaskService.rehydrateRoleTasks', () => {
+  function rehydrateService(
+    query: (fn: unknown, args: Record<string, unknown>) => Promise<unknown>
+  ) {
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
+      backend: { mutation: vi.fn(async () => ({ processed: true })), query },
+    });
+    return service;
+  }
+
+  function setLocalTasks(
+    service: ReturnType<typeof createTaskService>,
+    tasks: readonly unknown[]
+  ): void {
+    (service.taskInboxState as unknown as { replace(tasks: readonly unknown[]): void }).replace(
+      tasks
+    );
+  }
+
+  test('replaces the role entries from the scoped backend feed and keeps other roles', async () => {
+    const query = vi.fn(async () => [
+      activeTask({ taskId: 'task-pending', status: 'pending', updatedAt: 3_000 }),
+      activeTask({ taskId: 'task-ack', status: 'acknowledged', updatedAt: 3_100 }),
+      activeTask({
+        taskId: 'task-other-role',
+        assignedTo: 'planner',
+        agentConfig: { role: 'planner', machineId: 'machine-1' },
+      }),
+    ]);
+    const service = rehydrateService(query);
+    setLocalTasks(service, [
+      activeTask({ taskId: 'task-stale', status: 'pending', updatedAt: 2_000 }),
+      activeTask({
+        taskId: 'task-planner',
+        assignedTo: 'planner',
+        agentConfig: { role: 'planner', machineId: 'machine-1' },
+      }),
+    ]);
+
+    const statuses = await service.rehydrateRoleTasks({ chatroomId: 'room-1', role: 'Builder' });
+
+    expect(query).toHaveBeenCalledWith(api.daemon.taskStatus.listActive, {
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      chatroomId: 'room-1',
+      role: 'Builder',
+    });
+    // The return value is the role's snapshot, not the unscoped feed.
+    expect(statuses.map((task) => task.taskId)).toEqual(['task-pending', 'task-ack']);
+    expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+      { taskId: 'task-pending', status: 'pending', updatedAt: 3_000 },
+      { taskId: 'task-ack', status: 'acknowledged', updatedAt: 3_100 },
+    ]);
+    expect(service.listTasksForRole('room-1', 'planner')).toMatchObject([
+      { taskId: 'task-planner' },
+    ]);
+    expect(
+      (
+        service.taskInboxState as unknown as {
+          upsert(tasks: readonly unknown[]): string;
+        }
+      ).upsert([activeTask({ taskId: 'task-stale', status: 'pending', updatedAt: 2_000 })])
+    ).toBe('tombstoned');
+    expect(
+      service.debugState('room-1').roleScopedCounts.builder?.pendingTaskReconciliationTimers
+    ).toBe(2);
+    service.stopTaskInbox();
+  });
+
+  test('an empty feed clears the role entries and leaves other roles intact', async () => {
+    const service = rehydrateService(vi.fn(async () => []));
+    setLocalTasks(service, [
+      activeTask({ taskId: 'task-builder', status: 'pending', updatedAt: 2_000 }),
+      activeTask({
+        taskId: 'task-planner',
+        assignedTo: 'planner',
+        agentConfig: { role: 'planner', machineId: 'machine-1' },
+      }),
+    ]);
+
+    await expect(
+      service.rehydrateRoleTasks({ chatroomId: 'room-1', role: 'builder' })
+    ).resolves.toEqual([]);
+
+    expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
+    expect(service.listTasksForRole('room-1', 'planner')).toMatchObject([
+      { taskId: 'task-planner' },
+    ]);
+    service.stopTaskInbox();
+  });
+
+  test('propagates a feed failure without clearing the role entries', async () => {
+    const query = vi.fn(async () => {
+      throw new Error('backend unavailable');
+    });
+    const service = rehydrateService(query);
+    setLocalTasks(service, [
+      activeTask({ taskId: 'task-builder', status: 'pending', updatedAt: 2_000 }),
+    ]);
+
+    await expect(
+      service.rehydrateRoleTasks({ chatroomId: 'room-1', role: 'builder' })
+    ).rejects.toThrow('backend unavailable');
+
+    expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+      { taskId: 'task-builder', status: 'pending' },
+    ]);
+    service.stopTaskInbox();
+  });
+});

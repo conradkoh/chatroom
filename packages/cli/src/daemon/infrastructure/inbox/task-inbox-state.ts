@@ -119,6 +119,33 @@ export class TaskInboxState {
     }
   }
 
+  /**
+   * Removes every entry for one (chatroom, role) and tombstones it at its last
+   * known revision so a stale status patch cannot resurrect it.
+   */
+  clearRole(chatroomId: string, role: ChatroomRole): void {
+    for (const task of this.listForRole(chatroomId, role)) {
+      this.remove(chatroomId, role, task.taskId, task.updatedAt);
+    }
+  }
+
+  /**
+   * Replaces one (chatroom, role)'s entries with an authoritative backend
+   * snapshot. Entries absent from the feed are removed and tombstoned.
+   */
+  replaceRole(chatroomId: string, role: ChatroomRole, tasks: readonly AssignedTask[]): void {
+    const roleLower = role.toLowerCase();
+    const scoped = tasks.filter(
+      (task) => task.chatroomId === chatroomId && task.agentConfig.role.toLowerCase() === roleLower
+    );
+    const keepKeys = scoped.map((task) => taskKey(task.taskId, task.agentConfig.role));
+    for (const current of this.listForRole(chatroomId, role)) {
+      if (keepKeys.includes(taskKey(current.taskId, current.agentConfig.role))) continue;
+      this.remove(chatroomId, role, current.taskId, current.updatedAt);
+    }
+    this.upsert(scoped);
+  }
+
   // fallow-ignore-next-line complexity
   remove(chatroomId: string, role: string, taskId: string, updatedAt?: number): boolean {
     const key = taskKey(taskId, role);

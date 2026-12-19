@@ -1,4 +1,10 @@
-import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import {
+  AgentStartReasonCode,
+  DaemonStartReasonCode,
+} from '@workspace/backend/src/domain/entities/agent.js';
 import { Effect } from 'effect';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -66,6 +72,7 @@ function createService(
     readonly stopAgent?: ReturnType<typeof vi.fn>;
     readonly recoverInFlightTasks?: ReturnType<typeof vi.fn>;
     readonly clearRoleDeliveryState?: ReturnType<typeof vi.fn>;
+    readonly rehydrateRoleTasks?: ReturnType<typeof vi.fn>;
     readonly configState?: () => 'ready' | 'syncing' | 'absent';
   } = {}
 ): AgentWorkManager {
@@ -136,6 +143,7 @@ function createService(
       recoverInFlightTasks:
         options.recoverInFlightTasks ?? (async () => ({ released: 0, skipped: 0 })),
       clearRoleDeliveryState: options.clearRoleDeliveryState ?? vi.fn(),
+      rehydrateRoleTasks: options.rehydrateRoleTasks ?? vi.fn(async () => []),
       releaseTaskAfterTurnFailure: (options.releaseTaskAfterTurnFailure ??
         (async () => ({ released: true, status: 'pending', updatedAt: Date.now() }))) as never,
       recordTurnFailure:
@@ -1855,25 +1863,159 @@ describe('AgentWorkManager', () => {
     });
   });
 
-  test('a user.start agent restart clears redelivery tracking', async () => {
+  test('a user.start agent start clears role delivery state, rehydrates, then reconciles', async () => {
     let startedHandler: ((event: never) => Promise<void>) | undefined;
-    const clearRedeliveryTracking = vi.fn();
+    const order: string[] = [];
+    const clearRoleDeliveryState = vi.fn(() => order.push('clearRoleDeliveryState'));
+    const rehydrateRoleTasks = vi.fn(async () => {
+      order.push('rehydrateRoleTasks');
+      return [];
+    });
     const service = createService({
       onAgentStarted: (handler) => {
         startedHandler = handler as never;
       },
-      clearRedeliveryTracking,
+      clearRoleDeliveryState,
+      rehydrateRoleTasks,
     });
+    vi.spyOn(service, 'requestReconcile').mockImplementation(async () => {
+      order.push('requestReconcile');
+      return [];
+    });
+
     await startedHandler?.({
       chatroomId: 'room-1',
       role: 'builder',
       reason: AgentStartReasonCode.USER_START,
     } as never);
-    expect(clearRedeliveryTracking).toHaveBeenCalledWith({
+
+    expect(clearRoleDeliveryState).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      mode: 'explicit',
+    });
+    expect(rehydrateRoleTasks).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+    });
+    expect(order).toEqual(['clearRoleDeliveryState', 'rehydrateRoleTasks', 'requestReconcile']);
+    service.dispose();
+  });
+
+  test('every start clears role delivery state and rehydrates, not only user.start', async () => {
+    let startedHandler: ((event: never) => Promise<void>) | undefined;
+    const clearRoleDeliveryState = vi.fn();
+    const rehydrateRoleTasks = vi.fn(async () => []);
+    const service = createService({
+      onAgentStarted: (handler) => {
+        startedHandler = handler as never;
+      },
+      clearRoleDeliveryState,
+      rehydrateRoleTasks,
+    });
+    vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+
+    await startedHandler?.({
+      chatroomId: 'room-1',
+      role: 'builder',
+      reason: AgentStartReasonCode.PLATFORM_PENDING_TASK_WAKE,
+    } as never);
+
+    expect(clearRoleDeliveryState).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      mode: 'explicit',
+    });
+    expect(rehydrateRoleTasks).toHaveBeenCalledWith({
       chatroomId: 'room-1',
       role: 'builder',
     });
     service.dispose();
+  });
+
+  test('the daemon uncovered-turn respawn keeps the redelivery ladder', async () => {
+    await withFakeTimersAndNeutralJitter(async () => {
+      let startedHandler: ((event: never) => Promise<void>) | undefined;
+      const clearRoleDeliveryState = vi.fn();
+      const releaseTaskAfterTurnFailure = vi.fn(async () => ({
+        released: true,
+        status: 'pending' as const,
+        updatedAt: 1_700_000_000_000,
+      }));
+      const service = createService({
+        onAgentStarted: (handler) => {
+          startedHandler = handler as never;
+        },
+        clearRoleDeliveryState,
+        releaseTaskAfterTurnFailure,
+        taskInboxState: (() => {
+          const inbox = new TaskInboxState();
+          inbox.upsert([inProgressTask('task-1')]);
+          return inbox;
+        })(),
+      });
+      vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+      service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+      await service.handleAgentTurnEnded(failedTurnEvent() as never);
+
+      await startedHandler?.({
+        chatroomId: 'room-1',
+        role: 'builder',
+        reason: DaemonStartReasonCode.RESPAWN,
+      } as never);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(clearRoleDeliveryState).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+        mode: 'automatic',
+      });
+      expect(releaseTaskAfterTurnFailure).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      });
+      service.dispose();
+    });
+  });
+
+  test('reads role tasks only through TaskService, never the machine task feed', () => {
+    const source = readFileSync(
+      fileURLToPath(new URL('./agent-work-manager.ts', import.meta.url)),
+      'utf8'
+    );
+    expect(source).not.toContain('daemon.taskStatus.listActive');
+    expect(source).not.toContain('listActiveTaskStatuses');
+  });
+
+  test('a failed start rehydration still reconciles the local read model', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      let startedHandler: ((event: never) => Promise<void>) | undefined;
+      const rehydrateRoleTasks = vi.fn(async () => {
+        throw new Error('backend unavailable');
+      });
+      const service = createService({
+        onAgentStarted: (handler) => {
+          startedHandler = handler as never;
+        },
+        rehydrateRoleTasks,
+      });
+      const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+
+      await startedHandler?.({ chatroomId: 'room-1', role: 'builder' } as never);
+
+      expect(rehydrateRoleTasks).toHaveBeenCalled();
+      expect(requestReconcile).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+        source: 'agent-started',
+      });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('start rehydration failed'));
+      service.dispose();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test('does not release an active task covered by the latest handoff', async () => {

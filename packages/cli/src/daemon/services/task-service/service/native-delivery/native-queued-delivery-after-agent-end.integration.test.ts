@@ -225,6 +225,7 @@ describe('native queued delivery after agent_end', () => {
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
       clearRoleDeliveryState: vi.fn(),
+      rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
     } satisfies AgentWorkManagerTaskService;
     const configurationService = {
@@ -490,6 +491,7 @@ describe('native queued delivery after agent_end', () => {
         clearRedeliveryTracking: vi.fn(),
         forgetStaleTask: vi.fn(),
         clearRoleDeliveryState: vi.fn(),
+        rehydrateRoleTasks: vi.fn(async () => []),
         handleAgentTurnProgress: vi.fn(),
       } satisfies AgentWorkManagerTaskService;
       const acquireNativeDeliverySlot = vi.fn(managerService.acquireNativeDeliverySlot);
@@ -600,6 +602,9 @@ describe('native queued delivery after agent_end', () => {
         }) => Promise<unknown>)
       | undefined;
     const logEvents: Record<string, unknown>[] = [];
+    // Records the lifecycle calls in order: the restart stop goes through
+    // workManager.stopRole (execution.stop), then the orchestrator spawns.
+    const lifecycleCalls: string[] = [];
     const backend = {
       mutation: vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
         if (typeof args.taskId === 'string' && backendStatuses.get(args.taskId) === 'pending') {
@@ -621,7 +626,10 @@ describe('native queued delivery after agent_end', () => {
       ensureRunning: async () => {
         throw new Error('delivery acquisition must not autonomously start a process');
       },
-      stop: async () => ({ success: true }),
+      stop: async () => {
+        lifecycleCalls.push('stop');
+        return { success: true };
+      },
       handleExit: async () => undefined,
       reset: async () => undefined,
       getSlot: () => slot.current,
@@ -671,6 +679,7 @@ describe('native queued delivery after agent_end', () => {
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
       clearRoleDeliveryState: vi.fn(),
+      rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({
@@ -741,7 +750,6 @@ describe('native queued delivery after agent_end', () => {
     expect(claims).not.toHaveBeenCalled();
     expect(resumeTurnForSlot).not.toHaveBeenCalled();
 
-    const lifecycleCalls: string[] = [];
     await runRestartOrchestrator(
       {
         session,
@@ -923,6 +931,7 @@ describe('native queued delivery after agent_end', () => {
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
       clearRoleDeliveryState: vi.fn(),
+      rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({
