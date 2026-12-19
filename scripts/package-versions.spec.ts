@@ -1,4 +1,12 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,5 +86,24 @@ describe('tracked workspace manifests', () => {
     );
 
     expect(versionsByManifest).toEqual(expectedVersions);
+  });
+
+  it('lists every manifest on disk', () => {
+    // A new workspace package must join the version sync. Discover the manifests from disk
+    // so a forgotten entry fails here instead of drifting silently.
+    const discovered = ['apps', 'packages', 'services']
+      .flatMap((group) =>
+        readdirSync(join(REPO_ROOT, group), { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => join(group, entry.name, 'package.json'))
+      )
+      .filter((rel) => existsSync(join(REPO_ROOT, rel)));
+
+    const listed: string[] = WORKSPACE_PACKAGE_JSON_RELATIVE_PATHS.filter(
+      (rel) => rel !== 'package.json'
+    );
+
+    expect(listed.sort()).toEqual(discovered.sort());
+    expect(WORKSPACE_PACKAGE_JSON_RELATIVE_PATHS).toContain('package.json');
   });
 });
