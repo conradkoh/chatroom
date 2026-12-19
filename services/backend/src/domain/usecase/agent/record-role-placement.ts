@@ -8,7 +8,7 @@
  * event and only when the effective config differs.
  */
 
-import { getRolePlacement } from './get-role-placement';
+import { getRolePlacement, normalizePlacementRole } from './get-role-placement';
 import { ensureWorkspaceAgentConfigInboxEvent } from './write-workspace-agent-config-inbox-event';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -50,7 +50,7 @@ export async function recordRolePlacement(
   ctx: MutationCtx,
   input: RolePlacementInput
 ): Promise<Doc<'chatroom_agentRolePlacements'>> {
-  const role = input.role.trim().toLowerCase();
+  const role = normalizePlacementRole(input.role);
   const existing = await getRolePlacement(ctx, { chatroomId: input.chatroomId, role });
   const fields = rolePlacementFields(role, input);
 

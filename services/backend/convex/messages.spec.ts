@@ -14,6 +14,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { recordRolePlacement } from '../src/domain/usecase/agent/record-role-placement';
 import { registerWorkspace as registerWorkspaceUseCase } from '../src/domain/usecase/workspace/register-workspace';
 import { getInboxCommandsForMachine } from '../tests/helpers/machine-command-inbox';
 import { TEST_MODEL_OPENCODE } from '../tests/helpers/test-models';
@@ -3456,36 +3457,22 @@ describe('messages.handoff — staged target delivery snapshot', () => {
     });
   }
 
-  async function seedRemoteLaunchRequest(
+  async function seedRolePlacement(
     chatroomId: Id<'chatroom_rooms'>,
     role: string,
     machineId = MACHINE_ID
   ) {
-    await t.run(async (ctx) => {
-      const active = await ctx.db
-        .query('chatroom_activeTeamStructures')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-        .first();
-      const room = await ctx.db.get('chatroom_rooms', chatroomId);
-      const teamStructureId = active?.teamStructureId ?? 'duo@1';
-      await ctx.db.insert('chatroom_agentLastSentLaunchRequests', {
-        requestKey: `${chatroomId}:${teamStructureId}:${role.trim().toLowerCase()}`,
-        requestId: `request-${role}`,
-        commandId: `command-${role}`,
+    await t.run((ctx) =>
+      recordRolePlacement(ctx, {
         chatroomId,
-        teamStructureId,
         role,
-        agentType: 'remote',
         machineId,
         agentHarness: 'opencode-sdk',
         model: TEST_MODEL_OPENCODE,
         workingDir: '/workspace/test',
-        reason: 'user.start',
-        wantResume: false,
-        requestedBy: room!.ownerId,
-        requestedAt: Date.now(),
-      });
-    });
+        now: 100,
+      })
+    );
   }
 
   test('returns targetDelivery prompt equal to getTaskDeliveryPrompt and the target task view', async () => {
@@ -3495,7 +3482,7 @@ describe('messages.handoff — staged target delivery snapshot', () => {
     const chatroomId = await createChatroom(sessionId);
     await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
     await seedSenderTask(chatroomId);
-    await seedRemoteLaunchRequest(chatroomId, 'planner');
+    await seedRolePlacement(chatroomId, 'planner');
 
     const result = await t.mutation(api.messages.handoff, {
       sessionId,
@@ -3532,13 +3519,13 @@ describe('messages.handoff — staged target delivery snapshot', () => {
     );
   });
 
-  test('staged prompt matches getTaskDeliveryPrompt for a mixed-case launch-request role', async () => {
+  test('stages the normalized placement role for a mixed-case role request', async () => {
     const DEV_CONVEX_URL = 'http://127.0.0.1:3210';
     const { sessionId } = await createTestSession('handoff-target-delivery-mixed-role');
     const chatroomId = await createChatroom(sessionId);
     await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
     await seedSenderTask(chatroomId);
-    await seedRemoteLaunchRequest(chatroomId, ' Planner ');
+    await seedRolePlacement(chatroomId, ' Planner ');
 
     const result = await t.mutation(api.messages.handoff, {
       sessionId,
@@ -3552,17 +3539,16 @@ describe('messages.handoff — staged target delivery snapshot', () => {
 
     expect(result.success).toBe(true);
     expect(result.newTaskId).toBeTruthy();
-    expect(result.targetDelivery?.task.agentConfig.role).toBe(' Planner ');
+    expect(result.targetDelivery?.task.agentConfig.role).toBe('planner');
 
     const expectedPrompt = await t.query(api.messages.getTaskDeliveryPrompt, {
       sessionId,
       chatroomId,
-      role: ' Planner ',
+      role: 'planner',
       taskId: result.newTaskId!,
       convexUrl: DEV_CONVEX_URL,
     });
     expect(result.targetDelivery?.prompt).toEqual(expectedPrompt);
-    expect(result.targetDelivery?.prompt.fullCliOutput).toContain(' Planner ');
   });
 
   test('omits targetDelivery when the request flag is absent', async () => {
@@ -3570,7 +3556,7 @@ describe('messages.handoff — staged target delivery snapshot', () => {
     const chatroomId = await createChatroom(sessionId);
     await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
     await seedSenderTask(chatroomId);
-    await seedRemoteLaunchRequest(chatroomId, 'planner');
+    await seedRolePlacement(chatroomId, 'planner');
 
     const result = await t.mutation(api.messages.handoff, {
       sessionId,
@@ -3585,7 +3571,7 @@ describe('messages.handoff — staged target delivery snapshot', () => {
     expect(result).not.toHaveProperty('targetDelivery');
   });
 
-  test('omits targetDelivery when the target role has no remote launch request', async () => {
+  test('omits targetDelivery when the target role has no placement', async () => {
     const { sessionId } = await createTestSession('handoff-target-delivery-no-launch');
     const chatroomId = await createChatroom(sessionId);
     await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
@@ -3630,7 +3616,7 @@ describe('messages.handoff — staged target delivery snapshot', () => {
     const chatroomId = await createChatroom(sessionId);
     await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
     await seedSenderTask(chatroomId);
-    await seedRemoteLaunchRequest(chatroomId, 'planner');
+    await seedRolePlacement(chatroomId, 'planner');
 
     const result = await t.mutation(api.messages.handoff, {
       sessionId,

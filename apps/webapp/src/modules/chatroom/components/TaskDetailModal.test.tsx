@@ -245,33 +245,13 @@ describe('TaskDetailModal — redeliver feedback', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Redeliver task' }));
     });
 
-  it('explains an already-pending redelivery as status text on the modal', async () => {
-    mocks.redeliverTask.mockResolvedValue({ skipped: true });
+  it('stays silent when the redelivery succeeds', async () => {
+    mocks.redeliverTask.mockResolvedValue({ taskId: PLAIN_TASK._id, updatedAt: 4000 });
     render(<TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} />);
 
     await clickRedeliver();
 
     expect(mocks.redeliverTask).toHaveBeenCalledWith({ taskId: PLAIN_TASK._id });
-    expect(screen.getByRole('status')).toHaveTextContent('Task delivery is already pending');
-  });
-
-  it('explains a redelivery with no target for the role', async () => {
-    mocks.redeliverTask.mockResolvedValue({ skipped: true, reason: 'no_target' });
-    render(<TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} />);
-
-    await clickRedeliver();
-
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Task delivery has no target for this role'
-    );
-  });
-
-  it('stays silent when the redelivery is queued', async () => {
-    mocks.redeliverTask.mockResolvedValue({ skipped: false });
-    render(<TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} />);
-
-    await clickRedeliver();
-
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -283,15 +263,5 @@ describe('TaskDetailModal — redeliver feedback', () => {
     await clickRedeliver();
 
     expect(screen.getByRole('alert')).toHaveTextContent('Redelivery is unavailable');
-  });
-
-  it('dismisses the info notice with its Dismiss button', async () => {
-    mocks.redeliverTask.mockResolvedValue({ skipped: true });
-    render(<TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} />);
-
-    await clickRedeliver();
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

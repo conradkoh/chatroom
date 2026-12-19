@@ -23,7 +23,7 @@ import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import {
-  getRolePlacementOrLegacy,
+  resolveRolePlacement,
   listRolePlacementsForChatroom,
   type RolePlacementView,
 } from '../../src/domain/usecase/agent/get-role-placement';
@@ -66,24 +66,14 @@ function toTaskRow(task: Doc<'chatroom_tasks'>) {
 interface PlacementInboxTarget {
   machineId: string;
   role: string;
-  source: 'placement';
+  placementSource: 'placement';
   updatedAt: number;
 }
-
-interface LegacyInboxTarget {
-  machineId: string;
-  role: string;
-  source: 'legacy';
-  teamStructureId: string;
-  requestedAt: number;
-}
-
-type TaskInboxTarget = PlacementInboxTarget | LegacyInboxTarget;
 
 interface RoutedTaskPlacement {
   taskId: Id<'chatroom_tasks'>;
   assignedTo: string | undefined;
-  source: RolePlacementView['source'];
+  placementSource: RolePlacementView['source'];
   machineId: string;
   role: string;
 }
@@ -91,78 +81,28 @@ interface RoutedTaskPlacement {
 interface UnroutedTaskPlacement {
   taskId: Id<'chatroom_tasks'>;
   assignedTo: string | undefined;
-  source: null;
+  placementSource: null;
   machineId: null;
   role: null;
 }
 
 type ActiveTaskPlacement = RoutedTaskPlacement | UnroutedTaskPlacement;
 
-function isActiveRemoteRequest(
-  activeStructureIds: ReadonlySet<string>,
-  request: Doc<'chatroom_agentLastSentLaunchRequests'>
-): boolean {
-  return request.agentType === 'remote' && activeStructureIds.has(request.teamStructureId);
-}
-
-function legacyInboxTarget(
-  activeStructureIds: ReadonlySet<string>,
-  placedRoles: ReadonlySet<string>,
-  request: Doc<'chatroom_agentLastSentLaunchRequests'>
-): LegacyInboxTarget | undefined {
-  if (!isActiveRemoteRequest(activeStructureIds, request)) return undefined;
-  const role = request.role.trim().toLowerCase();
-  if (placedRoles.has(role)) return undefined;
-  return {
-    machineId: request.machineId,
-    role,
-    source: 'legacy',
-    teamStructureId: request.teamStructureId,
-    requestedAt: request.requestedAt,
-  };
-}
-
-function keepNewestLegacyTarget(
-  targets: Map<string, LegacyInboxTarget>,
-  target: LegacyInboxTarget
-): void {
-  const key = `${target.machineId}:${target.role}`;
-  const current = targets.get(key);
-  if (current && current.requestedAt >= target.requestedAt) return;
-  targets.set(key, target);
-}
-
 /**
- * One inbox fan-out target per (machineId, role). Placements win; legacy
- * remote launch requests for the active team structure fill unconverted roles.
+ * One routing target per (machineId, role), derived from the chatroom's
+ * placements only. Zero targets is the stuck-pending precondition.
  */
 function resolveTaskInboxTargets(
-  activeTeamStructures: readonly Doc<'chatroom_activeTeamStructures'>[],
-  launchRequests: readonly Doc<'chatroom_agentLastSentLaunchRequests'>[],
   placements: readonly Doc<'chatroom_agentRolePlacements'>[]
-): TaskInboxTarget[] {
-  const activeStructureIds = new Set(activeTeamStructures.map((row) => row.teamStructureId));
-  const placedRoles = new Set(placements.map((placement) => placement.role));
-  const targets = new Map<string, TaskInboxTarget>();
-
-  for (const placement of placements) {
-    targets.set(`${placement.machineId}:${placement.role}`, {
+): PlacementInboxTarget[] {
+  return placements
+    .map((placement): PlacementInboxTarget => ({
       machineId: placement.machineId,
       role: placement.role,
-      source: 'placement',
+      placementSource: 'placement',
       updatedAt: placement.updatedAt,
-    });
-  }
-  const legacyTargets = new Map<string, LegacyInboxTarget>();
-  for (const request of launchRequests) {
-    const target = legacyInboxTarget(activeStructureIds, placedRoles, request);
-    if (target) keepNewestLegacyTarget(legacyTargets, target);
-  }
-  for (const [key, target] of legacyTargets) {
-    if (!targets.has(key)) targets.set(key, target);
-  }
-
-  return [...targets.values()].sort((a, b) => a.role.localeCompare(b.role));
+    }))
+    .sort((a, b) => a.role.localeCompare(b.role));
 }
 
 function taskPlacementFromView(
@@ -173,7 +113,7 @@ function taskPlacementFromView(
     return {
       taskId: task._id,
       assignedTo: task.assignedTo,
-      source: null,
+      placementSource: null,
       machineId: null,
       role: null,
     };
@@ -181,7 +121,7 @@ function taskPlacementFromView(
   return {
     taskId: task._id,
     assignedTo: task.assignedTo,
-    source: placement.source,
+    placementSource: placement.source,
     machineId: placement.machineId,
     role: placement.role,
   };
@@ -192,7 +132,7 @@ async function resolveTaskPlacement(
   task: Doc<'chatroom_tasks'>
 ): Promise<ActiveTaskPlacement> {
   if (!task.assignedTo) return taskPlacementFromView(task, null);
-  const placement = await getRolePlacementOrLegacy(ctx, {
+  const placement = await resolveRolePlacement(ctx, {
     chatroomId: task.chatroomId,
     role: task.assignedTo,
   });
@@ -309,14 +249,9 @@ export const debug = query({
       .sort((a, b) => a.createdAt - b.createdAt);
 
     // Fan-out targets the task-inbox writer resolves for this chatroom: one
-    // target per (machineId, role) from placements, with legacy launch
-    // requests filling unconverted roles. Zero targets is the stuck-pending
-    // precondition.
-    const resolvedTargets = resolveTaskInboxTargets(
-      activeTeamStructures,
-      launchRequests,
-      placements
-    );
+    // target per (machineId, role) from the chatroom's placements. Zero targets
+    // is the stuck-pending precondition.
+    const resolvedTargets = resolveTaskInboxTargets(placements);
     const activeTaskPlacements = await resolveActiveTaskPlacements(ctx, activeTasks);
 
     const taskRows = [...activeTasks, ...recentCompletedTasks].map(toTaskRow);

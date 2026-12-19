@@ -2,6 +2,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { recordLastSentLaunchRequest } from './record-last-sent-launch-request';
+import { recordRolePlacement } from './record-role-placement';
 import { api } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import { t } from '../../../../test.setup';
@@ -51,6 +52,21 @@ async function recordLaunchRequestFor(s: Setup, role: string, machineId = s.mach
       wantResume: false,
       requestedBy: user!._id,
       requestedAt: Date.now(),
+    });
+  });
+}
+
+// Seeds only the routing placement, with no launch-request snapshot.
+async function recordPlacementFor(s: Setup, role: string, machineId = s.machineId) {
+  await t.run(async (ctx) => {
+    await recordRolePlacement(ctx, {
+      chatroomId: s.chatroomId,
+      role,
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: 'test',
+      workingDir: '/tmp',
+      now: 100,
     });
   });
 }
@@ -861,38 +877,57 @@ describe('projectAgentLifecycleFact task_read branch', () => {
     expect((await taskById(taskId))?.status).toBe('acknowledged');
   });
 
-  test('skips an assigned task whose role launch machine is a different machine', async () => {
+  test('skips an assigned task whose role placement is on a different machine', async () => {
+    const s = await setup();
+    await recordPlacementFor(s, 'builder', 'other-machine');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'not_configured',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('skips an assigned task when the role has no placement', async () => {
+    const s = await setup();
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'not_configured',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('applies an assigned task from a placement with no launch request', async () => {
+    const s = await setup();
+    await recordPlacementFor(s, 'builder');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
+
+    expect(result).toEqual({ success: true });
+    expect((await taskById(taskId))?.status).toBe('in_progress');
+    const launchRequests = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentLastSentLaunchRequests')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', s.chatroomId))
+        .collect()
+    );
+    expect(launchRequests).toEqual([]);
+  });
+
+  test('applies an assigned task when the placement overrides a launch request on another machine', async () => {
     const s = await setup();
     await recordLaunchRequestFor(s, 'builder', 'other-machine');
-    const taskId = await seedTask(s);
-
-    const result = await project(s, taskReadFact(s, taskId));
-
-    expect(result).toMatchObject({
-      success: true,
-      skipped: true,
-      rejectionReason: 'not_configured',
-    });
-    expect((await taskById(taskId))?.status).toBe('acknowledged');
-  });
-
-  test('skips an assigned task when the role has no launch request', async () => {
-    const s = await setup();
-    const taskId = await seedTask(s);
-
-    const result = await project(s, taskReadFact(s, taskId));
-
-    expect(result).toMatchObject({
-      success: true,
-      skipped: true,
-      rejectionReason: 'not_configured',
-    });
-    expect((await taskById(taskId))?.status).toBe('acknowledged');
-  });
-
-  test('applies an assigned task when the role launch request belongs to the reporting machine', async () => {
-    const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
+    await recordPlacementFor(s, 'builder');
     const taskId = await seedTask(s);
 
     const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));

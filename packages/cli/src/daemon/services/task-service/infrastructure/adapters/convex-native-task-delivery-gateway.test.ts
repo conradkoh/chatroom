@@ -123,6 +123,23 @@ describe('createConvexNativeTaskDeliveryGateway.loadAssignedTaskForAction', () =
     expect(result).toBeNull();
     expect(query).toHaveBeenCalledTimes(1);
   });
+
+  test('rejects a malformed wire row instead of mapping it', async () => {
+    const query = vi.fn(async () => ({ taskId: 'task_1' }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => undefined),
+      query,
+    });
+
+    await expect(
+      gateway.loadAssignedTaskForAction({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        taskId: 'task_1',
+        role: 'builder',
+      })
+    ).rejects.toThrow('Invalid machines.getAssignedTaskForAction payload');
+  });
 });
 
 function promptWrites(mutation: ReturnType<typeof vi.fn>) {

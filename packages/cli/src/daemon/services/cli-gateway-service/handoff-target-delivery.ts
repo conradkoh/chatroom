@@ -1,63 +1,11 @@
-import { convexIdSchema } from '@workspace/backend/src/domain/entities/_shared/convex-id.js';
-import {
-  activeTaskStatusSchema,
-  assignedTaskAgentConfigSchema,
-  assignedTaskAssigneeSchema,
-  assignedTaskParticipantSchema,
-} from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
-import type { AssignedTaskView as BackendAssignedTaskView } from '@workspace/backend/src/domain/usecase/machine/assigned-tasks-types.js';
-import { CONVERSATION_MODES } from '@workspace/shared/domain/conversation-mode';
-import {
-  HANDOFF_WORKFLOW_PHASES,
-  HANDOFF_WORKFLOW_PRESETS,
-  TASK_ENVELOPE_VERSION,
-  TASK_SESSION_POLICIES,
-} from '@workspace/shared/domain/task-envelope';
+import { assignedTaskViewSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
 import { z } from 'zod';
 
 import { mapAssignedTaskView } from '../../../infrastructure/mappers/map-assigned-task-view.js';
 import type { TaskDeliverySnapshot } from '../service-interfaces.js';
 
-/**
- * Task envelope derived from the shared contract constants, so a new mode,
- * preset, phase or session policy cannot drift from the wire check.
- */
-const taskEnvelopeSchema = z.object({
-  version: z.literal(TASK_ENVELOPE_VERSION),
-  conversationMode: z.enum(CONVERSATION_MODES),
-  sessionPolicy: z.enum(TASK_SESSION_POLICIES),
-  handoffWorkflow: z.object({
-    preset: z.enum(HANDOFF_WORKFLOW_PRESETS),
-    phase: z.enum(HANDOFF_WORKFLOW_PHASES),
-  }),
-});
-
-/**
- * Backend view of one staged task. Typed against `AssignedTaskView`, so a field
- * change on the wire contract breaks this parse at compile time instead of
- * silently staging an incomplete task.
- */
-const targetDeliveryTaskSchema: z.ZodType<BackendAssignedTaskView> = z
-  .object({
-    taskId: convexIdSchema('chatroom_tasks'),
-    chatroomId: convexIdSchema('chatroom_rooms'),
-    status: activeTaskStatusSchema,
-    assignedTo: z.string().optional(),
-    updatedAt: z.number(),
-    createdAt: z.number(),
-    agentConfig: assignedTaskAgentConfigSchema,
-    assignee: assignedTaskAssigneeSchema.optional(),
-    participant: assignedTaskParticipantSchema.optional(),
-    requestsNativeColdSession: z.boolean().optional(),
-    taskContent: z.string(),
-    taskEnvelope: taskEnvelopeSchema.optional(),
-    startInNewSession: z.boolean().optional(),
-  })
-  // The wire type declares `assignedTo` as a present-but-possibly-undefined key.
-  .transform((row) => ({ ...row, assignedTo: row.assignedTo }));
-
 const targetDeliverySchema = z.object({
-  task: targetDeliveryTaskSchema,
+  task: assignedTaskViewSchema,
   prompt: z.object({
     fullCliOutput: z.string(),
     promptRecord: z.object({ messageId: z.string().min(1) }).optional(),

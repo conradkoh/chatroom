@@ -76,10 +76,10 @@ describe('triage: pending task feed and redelivery', () => {
       sessionId,
       taskId: task!._id,
     });
+    const refreshed = await pendingTask(chatroomId);
     expect(redelivered).toEqual({
-      eventIds: [],
       taskId: task!._id,
-      skipped: false,
+      updatedAt: refreshed!.updatedAt,
     });
 
     await expect(
@@ -144,10 +144,10 @@ describe('triage: pending task feed and redelivery', () => {
       sessionId,
       taskId: task!._id,
     });
-    expect(redelivered).toEqual({ eventIds: [], taskId: task!._id, skipped: false });
 
     const refreshed = await pendingTask(chatroomId);
     expect(refreshed?.updatedAt).toBeGreaterThanOrEqual(task!.updatedAt);
+    expect(redelivered).toEqual({ taskId: task!._id, updatedAt: refreshed!.updatedAt });
     const after = await t.query(api.daemon.taskStatus.listActive, {
       sessionId,
       machineId,
@@ -185,8 +185,7 @@ describe('triage: pending task feed and redelivery', () => {
     const before = await t.query(api.daemon.taskStatus.listActive, { sessionId, machineId });
     expect(before.map((row) => row.taskId)).toEqual([task!._id]);
 
-    // Simulate a stale placement: the routing target moved. The placement
-    // wins over the legacy launch request on every read path.
+    // Simulate a stale placement: the routing target moved.
     await t.run(async (ctx) => {
       const row = await ctx.db
         .query('chatroom_agentRolePlacements')
@@ -272,13 +271,13 @@ describe('triage: pending task feed and redelivery', () => {
     const task = await pendingTask(chatroomId);
     expect(task?.assignedTo).toBe(role);
 
-    // The legacy fallback routes the pending task and writes no placement.
+    // With no placement the legacy launch request routes no task and writes no placement.
     await expect(
       t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
     ).resolves.toEqual([]);
     await expect(
       t.query(api.daemon.taskStatus.listActive, { sessionId, machineId })
-    ).resolves.toHaveLength(1);
+    ).resolves.toEqual([]);
     expect(
       await t.run((ctx) =>
         ctx.db

@@ -282,7 +282,7 @@ describe('daemon.agentStop.stopRole', () => {
     expect(placement).toMatchObject({ machineId });
   });
 
-  test('a legacy-only role still stops on its launch-request machine', async () => {
+  test('a role with no placement stops on the machine that calls', async () => {
     const { sessionId, chatroomId, machineId } = await seed('legacy-only');
     await t.mutation(api.agents.requestStart, {
       sessionId,
@@ -293,7 +293,7 @@ describe('daemon.agentStop.stopRole', () => {
       agentHarness: 'opencode-sdk',
       workingDir: '/test/workspace',
     });
-    // Simulate an unconverted chatroom: the launch request remains, no placement.
+    // The role has no placement; the legacy launch request does not route it.
     await t.run(async (ctx) => {
       const rows = await ctx.db
         .query('chatroom_agentRolePlacements')

@@ -28,6 +28,9 @@ import { startsPage } from '../src/domain/entities/conversation-page';
 import { migrateFavoriteModelForHarness } from '../src/domain/entities/harness/model-provider';
 import { getTeamStructure } from '../src/domain/entities/team-presets';
 import { isActiveWorkspace } from '../src/domain/entities/workspace';
+import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
+import { getRolePlacement } from '../src/domain/usecase/agent/get-role-placement';
+import { recordRolePlacement } from '../src/domain/usecase/agent/record-role-placement';
 import { requeueEphemeralCleanup } from '../src/domain/usecase/chatroom/delete-ephemeral-chatroom';
 import { syncDocumentHeader } from '../src/domain/usecase/document/document-header';
 import { startMachineDeletion } from '../src/domain/usecase/machine/delete-machine';
@@ -1261,6 +1264,67 @@ export const requeueTimeFailedEphemeralCleanups = migrations.define({
 });
 
 /**
+ * Migration: Convert remaining legacy launch requests to role placements.
+ *
+ * P7 contract migration. For every remote launch request of an active team
+ * structure whose (chatroomId, role) has no placement, creates the placement
+ * from the request the removed legacy reader would have resolved. Idempotent:
+ * a row whose (chatroomId, role) already has a placement writes nothing.
+ */
+async function findLegacyConversionTarget(
+  ctx: MutationCtx,
+  row: Doc<'chatroom_agentLastSentLaunchRequests'>
+): Promise<Doc<'chatroom_agentLastSentLaunchRequests'> | null> {
+  if (row.agentType !== 'remote') return null;
+  // getLastSentLaunchRequestForRole resolves the active team structure, so a
+  // stale-structure row resolves only an active request or nothing.
+  const target = await getLastSentLaunchRequestForRole(ctx, {
+    chatroomId: row.chatroomId,
+    role: row.role,
+  });
+  if (!target || target.agentType !== 'remote') return null;
+  return target;
+}
+
+export const convertRemainingLaunchRequests = migrations.define({
+  table: 'chatroom_agentLastSentLaunchRequests',
+  batchSize: 25,
+  migrateOne: async (ctx, row) => {
+    const target = await findLegacyConversionTarget(ctx, row);
+    if (!target) return;
+    const existing = await getRolePlacement(ctx, {
+      chatroomId: target.chatroomId,
+      role: target.role,
+    });
+    if (existing) return;
+    await recordRolePlacement(ctx, {
+      chatroomId: target.chatroomId,
+      role: target.role,
+      machineId: target.machineId,
+      workspaceId: target.workspaceId,
+      agentHarness: target.agentHarness,
+      model: target.model,
+      workingDir: target.workingDir,
+      now: target.requestedAt,
+    });
+  },
+});
+
+/**
+ * Migration: Purge all rows from chatroomWorkspaceTaskInbox.
+ *
+ * P7 contract migration. The table stays in the schema for this release so
+ * this paginated read works; the next change drops the table and removes this
+ * migration and its `allMigrationReferences` entry together.
+ */
+export const purgeTaskInboxEvents = migrations.define({
+  table: 'chatroomWorkspaceTaskInbox',
+  migrateOne: async (ctx, row) => {
+    await ctx.db.delete('chatroomWorkspaceTaskInbox', row._id);
+  },
+});
+
+/**
  * Run all migrations in order.
  * Usage: pnpm migrate  (from repo root; CI uses the same command with CONVEX_DEPLOY_KEY set)
  *
@@ -1342,6 +1406,9 @@ const allMigrationReferences = [
   internal.migrations.unsetMachineDockerAvailability,
   // Ephemeral cleanup requeue after the delete deadline fix
   internal.migrations.requeueTimeFailedEphemeralCleanups,
+  // Task delivery placement contract (run before dropping the legacy task inbox)
+  internal.migrations.convertRemainingLaunchRequests,
+  internal.migrations.purgeTaskInboxEvents,
   // Active task header projection backfill (reads full task docs — run last)
   internal.migrations.backfillActiveTaskHeaders,
   // Document list header projection backfill (reads full artifact docs — run last)

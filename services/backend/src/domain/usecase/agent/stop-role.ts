@@ -3,13 +3,12 @@
  *
  * An explicit stop cancels queued start/restart commands for the role on the
  * machine that routes the role, releases in-flight tasks to `pending`, and
- * clears the delivery failure record. The placement (or legacy launch request)
- * survives: a stop is not a placement change, so the next start can deliver
- * the pending tasks.
+ * clears the delivery failure record. The placement survives: a stop is not a
+ * placement change, so the next start can deliver the pending tasks.
  */
 
 import { AGENT_OPERATION_BUDGET } from './agent-operation-limits';
-import { getRolePlacementOrLegacy } from './get-role-placement';
+import { resolveRolePlacement } from './get-role-placement';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { releaseTaskAfterTurnFailure } from '../task/release-task-after-turn-failure';
@@ -131,7 +130,7 @@ export async function stopRole(
   const normalizedRole = args.role.trim().toLowerCase();
   // A role routed to another machine is not this machine's to stop: its
   // queued commands and in-flight tasks belong to the placement's machine.
-  const target = await getRolePlacementOrLegacy(ctx, {
+  const target = await resolveRolePlacement(ctx, {
     chatroomId: args.chatroomId,
     role: normalizedRole,
   });

@@ -574,8 +574,11 @@ describe('startAgent use case — saved configuration starts', () => {
       sessionId,
       taskId: task!._id,
     });
-    expect(redelivered.skipped).toBe(false);
-    expect(redelivered.eventIds).toEqual([]);
+    const refreshedTask = await t.run((ctx) => ctx.db.get('chatroom_tasks', task!._id));
+    expect(redelivered).toEqual({
+      taskId: task!._id,
+      updatedAt: refreshedTask!.updatedAt,
+    });
 
     const pendingEvents = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
       sessionId,

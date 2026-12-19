@@ -14,6 +14,7 @@ import {
   mapAssignedTaskList,
   mapAssignedTaskView,
   parseActiveTaskFeed,
+  parseAssignedTaskView,
 } from './map-assigned-task-view.js';
 import { TaskAssigneeType } from '../../daemon/domain/entities/assigned-task.js';
 
@@ -89,6 +90,25 @@ describe('map-assigned-task', () => {
     expect(mapped).toHaveLength(2);
     expect(mapped[0]?.taskId).toBe('task_1');
     expect(mapped[1]?.taskId).toBe('task_1');
+  });
+
+  test('parseAssignedTaskView validates and maps one action view', () => {
+    const mapped = parseAssignedTaskView({
+      taskId: 'task_1',
+      chatroomId: 'room_1',
+      status: 'pending',
+      assignedTo: 'builder',
+      updatedAt: 1000,
+      createdAt: 900,
+      agentConfig: { role: 'builder', machineId: 'machine_1' },
+      taskContent: 'Do the thing',
+    });
+
+    expect(mapped.taskContent).toBe('Do the thing');
+    expect(mapped.agentConfig).toEqual({ role: 'builder', machineId: 'machine_1' });
+    expect(() => parseAssignedTaskView({ taskId: 'task_1' })).toThrow(
+      'Invalid machines.getAssignedTaskForAction payload'
+    );
   });
 });
 
