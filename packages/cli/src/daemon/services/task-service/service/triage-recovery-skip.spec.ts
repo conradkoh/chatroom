@@ -5,7 +5,7 @@
  * affected pending task itself.
  */
 
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createTaskService } from './task-service.js';
 import { api } from '../../../../api.js';
@@ -43,8 +43,29 @@ function serviceWithStatuses(
   return { service, mutation };
 }
 
+function captureLogs(): string[] {
+  const lines: string[] = [];
+  vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+    lines.push(args.map(String).join(' '));
+  });
+  return lines;
+}
+
+function skippedLines(lines: readonly string[]): string[] {
+  return lines.filter((line) => line.includes('in-flight recovery skipped'));
+}
+
+function summaryLine(lines: readonly string[]): string {
+  return lines.find((line) => line.includes('in-flight recovery complete')) ?? '';
+}
+
 describe('triage: explicit recovery skip accounting', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   test('two rows for another chatroom give released=0 skipped=2 with no row for the affected room', async () => {
+    const logs = captureLogs();
     const { service, mutation } = serviceWithStatuses([
       statusRow({ taskId: 'other-a', chatroomId: 'room-2' }),
       statusRow({ taskId: 'other-b', chatroomId: 'room-3' }),
@@ -54,10 +75,19 @@ describe('triage: explicit recovery skip accounting', () => {
       service.recoverInFlightTasks({ chatroomId: 'room-1', role: 'coordinator', mode: 'explicit' })
     ).resolves.toEqual({ released: 0, skipped: 2 });
     expect(mutation).not.toHaveBeenCalled();
+    expect(skippedLines(logs)).toEqual([
+      expect.stringContaining('task=other-a taskChatroom=room-2'),
+      expect.stringContaining('task=other-b taskChatroom=room-3'),
+    ]);
+    for (const line of skippedLines(logs)) {
+      expect(line).toContain('predicate=chatroom_mismatch');
+    }
+    expect(summaryLine(logs)).toContain('statuses=2 released=0 skipped=2');
     service.stopTaskInbox();
   });
 
   test('a pending task in the affected room is also counted as skipped', async () => {
+    const logs = captureLogs();
     const { service, mutation } = serviceWithStatuses([
       statusRow({ taskId: 'stuck-pending', chatroomId: 'room-1', status: 'pending' }),
       statusRow({ taskId: 'other-role', chatroomId: 'room-1', assignedTo: 'builder' }),
@@ -67,10 +97,18 @@ describe('triage: explicit recovery skip accounting', () => {
       service.recoverInFlightTasks({ chatroomId: 'room-1', role: 'coordinator', mode: 'explicit' })
     ).resolves.toEqual({ released: 0, skipped: 2 });
     expect(mutation).not.toHaveBeenCalled();
+    expect(skippedLines(logs)).toEqual([
+      expect.stringContaining('task=stuck-pending taskChatroom=room-1'),
+      expect.stringContaining('task=other-role taskChatroom=room-1'),
+    ]);
+    expect(skippedLines(logs)[0]).toContain('predicate=status=pending');
+    expect(skippedLines(logs)[1]).toContain('predicate=assignee_mismatch');
+    expect(summaryLine(logs)).toContain('statuses=2 released=0 skipped=2');
     service.stopTaskInbox();
   });
 
   test('a release refusal counts as skipped and still reports complete', async () => {
+    const logs = captureLogs();
     const mutation = vi.fn(async () => ({
       released: false,
       status: 'pending',
@@ -92,6 +130,13 @@ describe('triage: explicit recovery skip accounting', () => {
       api.tasks.releaseTaskAfterTurnFailure,
       expect.objectContaining({ taskId: 'stale-header' })
     );
+    expect(skippedLines(logs)).toEqual([
+      expect.stringContaining('task=other-room taskChatroom=room-2'),
+      expect.stringContaining('task=stale-header taskChatroom=room-1'),
+    ]);
+    expect(skippedLines(logs)[0]).toContain('predicate=chatroom_mismatch');
+    expect(skippedLines(logs)[1]).toContain('predicate=release_refused');
+    expect(summaryLine(logs)).toContain('statuses=2 released=0 skipped=2');
     service.stopTaskInbox();
   });
 });

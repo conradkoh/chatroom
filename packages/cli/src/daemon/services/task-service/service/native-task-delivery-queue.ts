@@ -72,9 +72,21 @@ export class NativeTaskDeliveryQueue {
   /** Invalidates queued work immediately, then drains the previous role tail. */
   invalidateRole(chatroomId: string, role: string): Promise<void> {
     const key = roleKey(chatroomId, role);
-    this.epochs.set(key, (this.epochs.get(key) ?? 0) + 1);
+    const invalidatedEpoch = (this.epochs.get(key) ?? 0) + 1;
+    this.epochs.set(key, invalidatedEpoch);
     const previous = this.tails.get(key);
-    return previous?.catch(() => undefined) ?? Promise.resolve();
+    return (previous?.catch(() => undefined) ?? Promise.resolve()).then(() => {
+      // Return an idle role queue to the clean baseline. A newer enqueue during
+      // the drain keeps its tail and epoch entry, so only an untouched queue clears.
+      if (this.tails.get(key) === undefined && this.epochs.get(key) === invalidatedEpoch) {
+        this.epochs.delete(key);
+      }
+    });
+  }
+
+  /** Read-only keys of active role tails and epochs for diagnostics. */
+  debugState(): { tails: readonly string[]; epochs: readonly string[] } {
+    return { tails: [...this.tails.keys()], epochs: [...this.epochs.keys()] };
   }
 
   stop(): void {

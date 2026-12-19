@@ -229,6 +229,7 @@ function createHarness(options: {
     taskInboxState: taskService.taskInboxState,
     agentTaskState: createAgentTaskStateService(),
     lifecycleOutbox: { enqueue: async () => undefined },
+    resetProcessScope: async () => undefined,
     taskService: taskServiceForWorkManager,
     snapshots,
   });

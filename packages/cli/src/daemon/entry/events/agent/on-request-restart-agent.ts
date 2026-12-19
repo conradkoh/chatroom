@@ -30,10 +30,7 @@ export interface AgentRestartEventPayload {
 
 export const onRequestRestartAgentEffect = (
   event: AgentRestartEventPayload,
-  nativeDelivery: Pick<
-    AgentWorkManager,
-    'prepareRoleRecovery' | 'recoverStoppedRole' | 'reconcileAfterAgentRestart'
-  >
+  nativeDelivery: Pick<AgentWorkManager, 'stopRole' | 'reconcileAfterAgentRestart'>
 ): Effect.Effect<
   void,
   never,

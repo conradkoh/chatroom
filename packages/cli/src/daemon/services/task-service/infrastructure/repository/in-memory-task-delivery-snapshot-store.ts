@@ -11,8 +11,13 @@ function normalizeRole(role: string): string {
   return role.trim().toLowerCase();
 }
 
+/** Key prefix shared by every snapshot of one role. */
+function rolePrefix(chatroomId: string, role: string): string {
+  return `${chatroomId}\u0000${normalizeRole(role)}\u0000`;
+}
+
 function snapshotKey(args: { chatroomId: string; role: string; taskId: string }): string {
-  return `${args.chatroomId}\u0000${normalizeRole(args.role)}\u0000${args.taskId}`;
+  return `${rolePrefix(args.chatroomId, args.role)}${args.taskId}`;
 }
 
 export interface InMemoryTaskDeliverySnapshotStoreOptions {
@@ -82,6 +87,18 @@ export function createInMemoryTaskDeliverySnapshotStore(
     },
     evict(args) {
       removeEntry(snapshotKey(args));
+    },
+    evictRole({ chatroomId, role }) {
+      const prefix = rolePrefix(chatroomId, role);
+      for (const key of [...entries.keys()]) {
+        if (key.startsWith(prefix)) removeEntry(key);
+      }
+    },
+    countForRole({ chatroomId, role }) {
+      const prefix = rolePrefix(chatroomId, role);
+      let count = 0;
+      for (const key of entries.keys()) if (key.startsWith(prefix)) count += 1;
+      return count;
     },
     stats(): TaskDeliverySnapshotStats {
       return { hits, misses, evictions, size: entries.size };

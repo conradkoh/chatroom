@@ -49,25 +49,48 @@ export async function recordLastSentLaunchRequest(
   return saved;
 }
 
-async function upsertLastSentLaunchRequest(
+export interface UpsertLastSentLaunchRequestOptions {
+  /**
+   * Keep an existing snapshot untouched. A saved-config start reuses the saved
+   * request and writes the row only when it is missing, so the snapshot's
+   * original request metadata stays intact.
+   */
+  readonly preserveExisting?: boolean | undefined;
+}
+
+/**
+ * Inserts or updates the launch-request snapshot for the role's request key.
+ * It publishes no config inbox event: callers that need one call
+ * `ensureWorkspaceAgentConfigInboxEvent` or `recordLastSentLaunchRequest`.
+ */
+export async function upsertLastSentLaunchRequest(
   ctx: MutationCtx,
-  input: LastSentLaunchRequestInput
+  input: LastSentLaunchRequestInput,
+  options: UpsertLastSentLaunchRequestOptions = {}
 ): Promise<Doc<'chatroom_agentLastSentLaunchRequests'>> {
   const existing = await ctx.db
     .query('chatroom_agentLastSentLaunchRequests')
     .withIndex('by_requestKey', (q) => q.eq('requestKey', launchRequestKey(input)))
     .first();
 
-  const fields = launchRequestFields(input);
+  if (existing && options.preserveExisting) return existing;
 
-  const id = existing
-    ? (await ctx.db.patch('chatroom_agentLastSentLaunchRequests', existing._id, fields),
-      existing._id)
-    : await ctx.db.insert('chatroom_agentLastSentLaunchRequests', fields);
+  const id = await upsertLaunchRequestRow(ctx, existing, launchRequestFields(input));
 
   const updated = await ctx.db.get('chatroom_agentLastSentLaunchRequests', id);
   if (!updated) throw new Error('Failed to persist last-sent launch request');
   return updated;
+}
+
+/** Writes the snapshot row: inserts when absent, patches the existing row otherwise. */
+async function upsertLaunchRequestRow(
+  ctx: MutationCtx,
+  existing: Doc<'chatroom_agentLastSentLaunchRequests'> | null,
+  fields: ReturnType<typeof launchRequestFields>
+): Promise<Id<'chatroom_agentLastSentLaunchRequests'>> {
+  if (!existing) return ctx.db.insert('chatroom_agentLastSentLaunchRequests', fields);
+  await ctx.db.patch('chatroom_agentLastSentLaunchRequests', existing._id, fields);
+  return existing._id;
 }
 
 function launchRequestKey(input: LastSentLaunchRequestInput): string {

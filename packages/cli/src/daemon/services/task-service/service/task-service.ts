@@ -11,6 +11,7 @@ import type { TaskDeliverySnapshotStore } from './ports/task-delivery-snapshot.j
 import {
   buildTaskServiceDebugState,
   type TaskServiceDebugState,
+  type TaskServiceRoleStateCounts,
 } from './task-service-debug-state.js';
 import { createPendingTaskReconciliationWatcher } from './watchers/pending-task-reconciliation-watcher.js';
 import { createTaskInboxAcknowledgementRetryWatcher } from './watchers/task-inbox-acknowledgement-retry-watcher.js';
@@ -30,6 +31,7 @@ import type {
 } from '../../../domain/entities/agent-lifecycle-fact.js';
 import { buildTaskReadLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { TaskAssigneeType, AssignedTask } from '../../../domain/entities/assigned-task.js';
+import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
 import {
   computeBackoffDelay,
   type BackoffOptions,
@@ -198,6 +200,16 @@ export interface TaskService extends TaskDeliveryOperations {
     mode: 'automatic' | 'explicit';
   }): Promise<{ released: number; skipped: number }>;
   /**
+   * Clears every role-scoped delivery state entry: redelivery ladder state
+   * (explicit only), event/chain tracking, backend status and work evidence,
+   * role watchers and staged snapshots. Pending tasks stay in the read model.
+   */
+  clearRoleDeliveryState(args: {
+    chatroomId: string;
+    role: string;
+    mode: 'explicit' | 'automatic';
+  }): void;
+  /**
    * Notifies the task service that a delivered task's agent turn is producing
    * output (agent process service reports first and throttled ongoing turn
    * progress). The task service records work evidence and enqueues a durable
@@ -293,6 +305,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   // Provider-failure backoff releases still waiting in the agent work manager.
   // Automatic recovery must not release these early; explicit recovery still may.
   const pendingTurnFailureReleases = new Set<string>();
+  const roleKeyPrefix = (chatroomId: string, role: string): string =>
+    `${chatroomId}:${role.toLowerCase()}:`;
   const redeliveryKey = (chatroomId: string, role: string, taskId: string): string =>
     `${chatroomId}:${role.toLowerCase()}:${taskId}`;
   const now = deps.now ?? (() => Date.now());
@@ -313,6 +327,15 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
     backendTaskStatuses.delete(key);
     clearWorkEvidenceAndToken(key);
+  };
+
+  const clearRoleProgressState = (chatroomId: string, role: string): void => {
+    const prefix = roleKeyPrefix(chatroomId, role);
+    for (const map of [backendTaskStatuses, workEvidence, taskReadIntentTokens]) {
+      for (const key of [...map.keys()]) {
+        if (key.startsWith(prefix)) map.delete(key);
+      }
+    }
   };
 
   const pruneTaskReadTokenIfRevisionChanged = (
@@ -639,7 +662,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
   /** Releases a single task back to `pending` via the backend, then patches
    *  the local read model from the authoritative result. */
-  const releaseTask = async (args: { chatroomId: string; role: string; taskId: string }) => {
+  const releaseTask = async (
+    args: { chatroomId: string; role: string; taskId: string },
+    options: { trackBackendStatus?: boolean; watchPending?: boolean } = {}
+  ) => {
     const result = await gateway.releaseTaskAfterTurnFailure({
       sessionId: deps.sessionId,
       chatroomId: args.chatroomId,
@@ -654,10 +680,16 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       result.updatedAt
     );
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    setBackendTaskStatus(key, result.status, result.updatedAt);
+    // Explicit stop recovery leaves the role at the clean baseline: the next
+    // start rehydrates the pending task and re-arms its transient tracking.
+    if (options.trackBackendStatus !== false) {
+      setBackendTaskStatus(key, result.status, result.updatedAt);
+    }
     clearWorkEvidenceAndToken(key);
     const currentTask = taskInboxState.getForRole(args.chatroomId, args.role, args.taskId);
-    if (currentTask?.status === 'pending') {
+    if (options.watchPending === false) {
+      pendingTaskReconciliationWatcher.clear(args.chatroomId, args.role, args.taskId);
+    } else if (currentTask?.status === 'pending') {
       pendingTaskReconciliationWatcher.watch(currentTask);
     } else {
       pendingTaskReconciliationWatcher.clear(args.chatroomId, args.role, args.taskId);
@@ -667,7 +699,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
   /** Clears exhausted/redelivery tracking for a whole role (user-initiated agent restart). */
   const clearRoleRedeliveryTracking = (chatroomId: string, role: string): void => {
-    const prefix = `${chatroomId}:${role.toLowerCase()}:`;
+    const prefix = roleKeyPrefix(chatroomId, role);
     for (const key of [...turnFailureCounts.keys()]) {
       if (key.startsWith(prefix)) turnFailureCounts.delete(key);
     }
@@ -679,6 +711,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     }
     for (const key of [...retryWarnings.keys()]) {
       if (key.startsWith(prefix)) clearRetryWarning(key);
+    }
+    for (const key of [...warningProbed]) {
+      if (key.startsWith(prefix)) warningProbed.delete(key);
+    }
+    for (const key of [...pendingTurnFailureReleases]) {
+      if (key.startsWith(prefix)) pendingTurnFailureReleases.delete(key);
     }
   };
 
@@ -973,6 +1011,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const taskReadDiscrepancyWatcher = createTaskReadDiscrepancyWatcher({
     evaluate: evaluateTaskReadDiscrepancies,
     isStopped: () => inboxStopped,
+    clearRoleEvidence: clearRoleProgressState,
   });
 
   /** Reconcile a reactive snapshot and schedule only newly observed events. */
@@ -992,6 +1031,58 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         return scheduleEvent(event);
       })
     ).then(() => undefined);
+  };
+
+  const roleScopedCountsFor = (chatroomId: string): Record<string, TaskServiceRoleStateCounts> => {
+    const roles = rolesInRoleKeys(chatroomId, [
+      ...turnFailureCounts.keys(),
+      ...uncoveredLadder.keys(),
+      ...redeliveryExhaustedKeys,
+      ...retryWarnings.keys(),
+      ...warningProbed,
+      ...pendingTurnFailureReleases,
+      ...backendTaskStatuses.keys(),
+      ...workEvidence.keys(),
+      ...taskReadIntentTokens.keys(),
+      ...taskChains.keys(),
+    ]);
+    for (const event of pendingEvents.values()) {
+      if (event.chatroomId === chatroomId) roles.add(event.role.toLowerCase());
+    }
+    for (const task of taskInboxState.listAll()) {
+      if (task.chatroomId === chatroomId) roles.add(task.agentConfig.role.toLowerCase());
+    }
+
+    const countsByRole: Record<string, TaskServiceRoleStateCounts> = {};
+    for (const role of [...roles].sort()) {
+      const countKeys = (keys: Iterable<string>): number => countRoleKeys(chatroomId, role, keys);
+      const roleEvents = [...pendingEvents.values()].filter((event) =>
+        taskKey(event).startsWith(roleKeyPrefix(chatroomId, role))
+      );
+      countsByRole[role] = {
+        turnFailureCounts: countKeys(turnFailureCounts.keys()),
+        uncoveredLadder: countKeys(uncoveredLadder.keys()),
+        redeliveryExhaustedKeys: countKeys(redeliveryExhaustedKeys),
+        retryWarnings: countKeys(retryWarnings.keys()),
+        warningProbed: countKeys(warningProbed),
+        pendingTurnFailureReleases: countKeys(pendingTurnFailureReleases),
+        backendTaskStatuses: countKeys(backendTaskStatuses.keys()),
+        workEvidence: countKeys(workEvidence.keys()),
+        taskReadIntentTokens: countKeys(taskReadIntentTokens.keys()),
+        pendingEvents: roleEvents.length,
+        scheduledEventIds: roleEvents.filter((event) => scheduledEventIds.has(event.eventId))
+          .length,
+        deliveredEventIds: roleEvents.filter((event) => deliveredEventIds.has(event.eventId))
+          .length,
+        taskChains: countKeys(taskChains.keys()),
+        pendingTaskReconciliationTimers: pendingTaskReconciliationWatcher.countForRole(
+          chatroomId,
+          role
+        ),
+        stagedSnapshots: snapshots.countForRole({ chatroomId, role }),
+      };
+    }
+    return countsByRole;
   };
 
   const service: TaskService = {
@@ -1086,6 +1177,11 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         taskInboxState,
         chatroomId,
         snapshotStats: snapshots.stats(),
+        roleScopedCounts: roleScopedCountsFor(chatroomId),
+        retryWatchers: {
+          delivery: deliveryRetryWatcher.debugCounts(),
+          acknowledgement: acknowledgementRetryWatcher.debugCounts(),
+        },
       }),
     taskInboxState,
     recordHandoffOutcome: async ({
@@ -1127,6 +1223,23 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       return { status: 'skipped', reason: confirmation.skipReason ?? 'not_delivered' };
     },
     getLatestHandoff: (chatroomId, role) => handoffRepository.getLatest(chatroomId, role),
+    clearRoleDeliveryState: ({ chatroomId, role, mode }) => {
+      if (mode === 'explicit') clearRoleRedeliveryTracking(chatroomId, role);
+      clearRoleProgressState(chatroomId, role);
+      const prefix = roleKeyPrefix(chatroomId, role);
+      for (const [eventId, event] of [...pendingEvents.entries()]) {
+        if (!taskKey(event).startsWith(prefix)) continue;
+        pendingEvents.delete(eventId);
+        scheduledEventIds.delete(eventId);
+        deliveredEventIds.delete(eventId);
+        deliveryRetryWatcher.clear(eventId);
+        acknowledgementRetryWatcher.clear(eventId);
+        taskChains.delete(taskKey(event));
+      }
+      pendingTaskReconciliationWatcher.clearRole(chatroomId, role);
+      taskReadDiscrepancyWatcher.clearRole(chatroomId, role);
+      snapshots.evictRole({ chatroomId, role });
+    },
     recoverInFlightTasks: async ({ chatroomId, role, mode }) => {
       if ((chatroomId === undefined) !== (role === undefined)) {
         throw new Error('chatroomId and role must be provided together');
@@ -1155,6 +1268,24 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
       let released = 0;
       let skipped = 0;
+      const logSkipped = (task: AssignedTask, predicate: string): void => {
+        console.log(
+          `[TaskService] in-flight recovery skipped mode=${mode} chatroom=${chatroomId ?? '*'} role=${role ?? '*'} task=${task.taskId} taskChatroom=${task.chatroomId} taskRole=${task.agentConfig.role} taskStatus=${task.status} predicate=${predicate}`
+        );
+      };
+      const selectSkipPredicate = (task: AssignedTask): string | undefined => {
+        const normalizedTaskRole = task.agentConfig.role.toLowerCase();
+        if (task.agentConfig.machineId !== deps.machineId) return 'machine_mismatch';
+        if (task.status !== 'acknowledged' && task.status !== 'in_progress') {
+          return `status=${task.status}`;
+        }
+        if (chatroomId !== undefined && task.chatroomId !== chatroomId) return 'chatroom_mismatch';
+        if (selectedRole !== undefined && normalizedTaskRole !== selectedRole) {
+          return 'role_mismatch';
+        }
+        if (task.assignedTo?.toLowerCase() !== normalizedTaskRole) return 'assignee_mismatch';
+        return undefined;
+      };
       const latestHandoffs = new Map<string, Promise<TaskHandoffRecord | null>>();
       const candidates: AssignedTask[] = [];
       let selectingTask: AssignedTask | undefined;
@@ -1163,14 +1294,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           selectingTask = task;
           const taskRole = task.agentConfig.role;
           const normalizedTaskRole = taskRole.toLowerCase();
-          const matches =
-            task.agentConfig.machineId === deps.machineId &&
-            (task.status === 'acknowledged' || task.status === 'in_progress') &&
-            (chatroomId === undefined || task.chatroomId === chatroomId) &&
-            (selectedRole === undefined || normalizedTaskRole === selectedRole) &&
-            task.assignedTo?.toLowerCase() === normalizedTaskRole;
-          if (!matches) {
+          const skipPredicate = selectSkipPredicate(task);
+          if (skipPredicate !== undefined) {
             skipped += 1;
+            logSkipped(task, skipPredicate);
             continue;
           }
           if (mode === 'automatic') {
@@ -1181,6 +1308,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
             // (explicit) recovery bypasses both.
             if (isRedeliveryExhausted(tracking) || pendingTurnFailureReleases.has(key)) {
               skipped += 1;
+              logSkipped(
+                task,
+                isRedeliveryExhausted(tracking)
+                  ? 'redelivery_exhausted'
+                  : 'turn_failure_release_pending'
+              );
               continue;
             }
             const handoffKey = `${task.chatroomId}:${normalizedTaskRole}`;
@@ -1191,6 +1324,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
             }
             if ((await latest)?.taskIds.includes(task.taskId)) {
               skipped += 1;
+              logSkipped(task, 'handoff_covered');
               continue;
             }
           }
@@ -1207,13 +1341,20 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       try {
         for (const task of candidates) {
           currentTask = task;
-          const result = await releaseTask({
-            chatroomId: task.chatroomId,
-            role: task.agentConfig.role,
-            taskId: task.taskId,
-          });
-          if (result.released) released += 1;
-          else skipped += 1;
+          const result = await releaseTask(
+            {
+              chatroomId: task.chatroomId,
+              role: task.agentConfig.role,
+              taskId: task.taskId,
+            },
+            { trackBackendStatus: mode !== 'explicit', watchPending: mode !== 'explicit' }
+          );
+          if (result.released) {
+            released += 1;
+          } else {
+            skipped += 1;
+            logSkipped(task, 'release_refused');
+          }
         }
       } catch (error) {
         console.warn(
@@ -1222,7 +1363,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         throw error;
       }
       console.log(
-        `[TaskService] in-flight recovery complete mode=${mode} chatroom=${chatroomId ?? '*'} role=${role ?? '*'} released=${released} skipped=${skipped}`
+        `[TaskService] in-flight recovery complete mode=${mode} chatroom=${chatroomId ?? '*'} role=${role ?? '*'} statuses=${statuses.length} released=${released} skipped=${skipped}`
       );
       return { released, skipped };
     },

@@ -2800,3 +2800,181 @@ describe('TaskService.notifyHandoffCommitted', () => {
     expect(outcome).toEqual({ status: 'skipped', reason: 'inbox_stopped' });
   });
 });
+
+describe('TaskService.clearRoleDeliveryState', () => {
+  const ZERO_COUNTS = {
+    turnFailureCounts: 0,
+    uncoveredLadder: 0,
+    redeliveryExhaustedKeys: 0,
+    retryWarnings: 0,
+    warningProbed: 0,
+    pendingTurnFailureReleases: 0,
+    backendTaskStatuses: 0,
+    workEvidence: 0,
+    taskReadIntentTokens: 0,
+    pendingEvents: 0,
+    scheduledEventIds: 0,
+    deliveredEventIds: 0,
+    taskChains: 0,
+    pendingTaskReconciliationTimers: 0,
+    stagedSnapshots: 0,
+  };
+
+  function seededService() {
+    const snapshots = createInMemoryTaskDeliverySnapshotStore();
+    const mutation = vi.fn(async () => ({
+      cleared: true,
+      recorded: true,
+      marked: true,
+      processed: true,
+      released: true,
+      status: 'pending',
+      updatedAt: 3000,
+    }));
+    const query = vi.fn(async () => [
+      activeTask({
+        taskId: 'task-planner',
+        assignedTo: 'planner',
+        agentConfig: { role: 'planner', machineId: 'machine-1' },
+        status: 'pending',
+      }),
+      activeTask({
+        taskId: 'task-builder',
+        assignedTo: 'builder',
+        agentConfig: { role: 'builder', machineId: 'machine-1' },
+        status: 'pending',
+      }),
+    ]);
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      snapshots,
+      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
+      backend: { mutation, query } as never,
+    });
+    return { service, snapshots };
+  }
+
+  async function seedRole(
+    service: ReturnType<typeof createTaskService>,
+    snapshots: ReturnType<typeof createInMemoryTaskDeliverySnapshotStore>,
+    role: string,
+    taskId: string
+  ) {
+    await parkUncoveredTurn(service, { chatroomId: 'room-1', role, taskId: `${taskId}-ladder` });
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await service.recordTurnFailure({ chatroomId: 'room-1', role, taskId });
+    }
+    service.markTurnFailureReleasePending({ chatroomId: 'room-1', role, taskId });
+    await service.handleAgentTurnProgress({
+      chatroomId: 'room-1',
+      role,
+      taskId,
+      isFirstForTurn: true,
+    });
+    snapshots.put({
+      chatroomId: 'room-1',
+      role,
+      taskId,
+      snapshot: {
+        task: {
+          ...activeTask({
+            taskId,
+            status: 'pending',
+            assignedTo: role,
+            agentConfig: { role, machineId: 'machine-1' },
+          }),
+          taskContent: 'x',
+        },
+        prompt: { fullCliOutput: 'prompt' },
+        stagedAt: 1,
+      } as never,
+    });
+  }
+
+  test('explicit clear resets every role-scoped holder for the role and leaves the other role intact', async () => {
+    const { service, snapshots } = seededService();
+    await service.startTaskInbox();
+    await seedRole(service, snapshots, 'planner', 'task-planner');
+    await seedRole(service, snapshots, 'builder', 'task-builder');
+
+    const before = service.debugState('room-1').roleScopedCounts;
+    expect(before.planner).toEqual({
+      turnFailureCounts: 1,
+      uncoveredLadder: 1,
+      redeliveryExhaustedKeys: 1,
+      retryWarnings: 1,
+      warningProbed: 1,
+      pendingTurnFailureReleases: 1,
+      backendTaskStatuses: 1,
+      workEvidence: 1,
+      taskReadIntentTokens: 1,
+      pendingEvents: 0,
+      scheduledEventIds: 0,
+      deliveredEventIds: 0,
+      taskChains: 0,
+      pendingTaskReconciliationTimers: 1,
+      stagedSnapshots: 1,
+    });
+    expect(before.builder).toEqual(before.planner);
+    expect(snapshots.countForRole({ chatroomId: 'room-1', role: 'planner' })).toBe(1);
+
+    service.clearRoleDeliveryState({ chatroomId: 'room-1', role: 'planner', mode: 'explicit' });
+
+    const after = service.debugState('room-1').roleScopedCounts;
+    expect(after.planner).toEqual(ZERO_COUNTS);
+    expect(after.builder).toEqual(before.builder);
+    expect(snapshots.countForRole({ chatroomId: 'room-1', role: 'planner' })).toBe(0);
+    expect(snapshots.countForRole({ chatroomId: 'room-1', role: 'builder' })).toBe(1);
+    expect(
+      service.isRedeliveryExhausted({
+        chatroomId: 'room-1',
+        role: 'planner',
+        taskId: 'task-planner-ladder',
+      })
+    ).toBe(false);
+    expect(
+      service.isRedeliveryExhausted({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-builder-ladder',
+      })
+    ).toBe(true);
+    service.stopTaskInbox();
+  });
+
+  test('automatic clear keeps the redelivery ladder and clears transient state', async () => {
+    const { service, snapshots } = seededService();
+    await service.startTaskInbox();
+    await seedRole(service, snapshots, 'planner', 'task-planner');
+
+    service.clearRoleDeliveryState({ chatroomId: 'room-1', role: 'planner', mode: 'automatic' });
+
+    const after = service.debugState('room-1').roleScopedCounts.planner;
+    expect(after).toMatchObject({
+      turnFailureCounts: 1,
+      uncoveredLadder: 1,
+      redeliveryExhaustedKeys: 1,
+      retryWarnings: 1,
+      warningProbed: 1,
+      pendingTurnFailureReleases: 1,
+      backendTaskStatuses: 0,
+      workEvidence: 0,
+      taskReadIntentTokens: 0,
+      pendingTaskReconciliationTimers: 0,
+      stagedSnapshots: 0,
+    });
+    expect(
+      service.isRedeliveryExhausted({
+        chatroomId: 'room-1',
+        role: 'planner',
+        taskId: 'task-planner-ladder',
+      })
+    ).toBe(true);
+    expect(snapshots.countForRole({ chatroomId: 'room-1', role: 'planner' })).toBe(0);
+    service.stopTaskInbox();
+  });
+});

@@ -56,6 +56,7 @@ import type * as crons from "../crons.js";
 import type * as crypto from "../crypto.js";
 import type * as daemon_agentConfigInbox from "../daemon/agentConfigInbox.js";
 import type * as daemon_agentEvents from "../daemon/agentEvents.js";
+import type * as daemon_agentStop from "../daemon/agentStop.js";
 import type * as daemon_agenticQuery_index from "../daemon/agenticQuery/index.js";
 import type * as daemon_agenticQuery_insertUserTurn from "../daemon/agenticQuery/insertUserTurn.js";
 import type * as daemon_agenticQuery_messages from "../daemon/agenticQuery/messages.js";
@@ -224,6 +225,7 @@ declare const fullApi: ApiFromModules<{
   crypto: typeof crypto;
   "daemon/agentConfigInbox": typeof daemon_agentConfigInbox;
   "daemon/agentEvents": typeof daemon_agentEvents;
+  "daemon/agentStop": typeof daemon_agentStop;
   "daemon/agenticQuery/index": typeof daemon_agenticQuery_index;
   "daemon/agenticQuery/insertUserTurn": typeof daemon_agenticQuery_insertUserTurn;
   "daemon/agenticQuery/messages": typeof daemon_agenticQuery_messages;

@@ -428,6 +428,8 @@ export default [
       // task work: it coordinates TaskService snapshots with agent lifecycle.
       'packages/cli/src/daemon/services/agent-process-service/service/agent-work-manager.ts',
       'packages/cli/src/daemon/services/agent-process-service/service/agent-work-manager.test.ts',
+      // Reset-completeness boundary test: drives TaskService and AgentWorkManager together.
+      'packages/cli/src/daemon/services/agent-process-service/service/stop-role-reset.spec.ts',
     ],
     rules: {
       'no-restricted-imports': [

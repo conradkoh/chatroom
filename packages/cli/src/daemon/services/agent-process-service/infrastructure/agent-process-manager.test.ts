@@ -2960,8 +2960,11 @@ describe('restart orchestration with the real manager', () => {
         )
       ),
       nativeDelivery: {
-        prepareRoleRecovery: vi.fn(async () => undefined),
-        recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
+        stopRole: vi.fn(async ({ chatroomId, role }: { chatroomId: string; role: string }) => {
+          const result = await manager.stop({ chatroomId, role, reason: 'user.restart' });
+          if (!result.success) throw new Error('stop failed');
+          return { released: 0 };
+        }),
         reconcileAfterAgentRestart: vi.fn(async () => []),
       },
     };

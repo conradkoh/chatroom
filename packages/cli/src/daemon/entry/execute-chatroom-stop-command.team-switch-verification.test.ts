@@ -19,7 +19,6 @@ import type { RemoteAgentService } from '../infrastructure/local/harness/service
 import {
   AgentProcessManager,
   type AgentProcessManagerDeps,
-  type AgentProcessManagerService,
   type AgentWorkManager,
   isChatroomStopScopeActive,
   resetChatroomScopeBarrierForTests,
@@ -150,17 +149,17 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
   const apm = new AgentProcessManager(deps);
 
   const nativeDelivery = {
+    stopRole: vi.fn(async () => ({ released: 0 })),
     prepareRoleRecovery: vi.fn(async () => {}),
     recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
-  } satisfies Pick<AgentWorkManager, 'prepareRoleRecovery' | 'recoverStoppedRole'>;
+  } satisfies Pick<AgentWorkManager, 'stopRole' | 'prepareRoleRecovery' | 'recoverStoppedRole'>;
 
   const taskService = {
     listMachineTaskRolesForChatroom: vi.fn(async () => []),
   } satisfies Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
 
-  // Marked team-switch stops use the room fence and exact-target stop pipeline.
-  const runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'] = async () => {
-    throw new Error('Marked team-switch stop unexpectedly used the per-agent serializer');
+  const agentStop = {
+    stopRole: vi.fn(async () => ({ released: 0, cancelledCommands: 0 })),
   };
 
   return {
@@ -179,9 +178,9 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
       executeClaimedChatroomStopCommand({
         apm,
         claim,
-        runSerializedForAgent,
         nativeDelivery,
         taskService,
+        agentStop,
       }),
   };
 }

@@ -116,6 +116,7 @@ function createService(
     taskInboxState,
     agentTaskState: createAgentTaskStateService(),
     lifecycleOutbox: { enqueue: (options.enqueueFact ?? (async () => undefined)) as never },
+    resetProcessScope: async () => undefined,
     taskService: {
       subscribe: () => () => undefined,
       startTaskInbox: async () => undefined,

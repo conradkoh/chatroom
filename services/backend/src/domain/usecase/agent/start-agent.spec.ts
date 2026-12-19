@@ -441,6 +441,129 @@ describe('startAgent use case — saved configuration starts', () => {
     expect(await configEvents(seeded.machineId, seeded.chatroomId, 'builder')).toHaveLength(1);
   });
 
+  test('a saved-config start writes the missing launch request and restores the fan-out target', async () => {
+    const { sessionId, userId } = await createTestSession('start-saved-missing-request');
+    const chatroomId = await createChatroom(sessionId);
+    const machineId = 'start-saved-missing-machine';
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId,
+      chatroomId,
+      machineId,
+      workingDir: '/tmp/test',
+      hostname: 'test-host',
+      registeredBy: 'planner',
+    });
+    await t.mutation(api.agents.saveConfig, {
+      sessionId,
+      chatroomId,
+      workspaceId,
+      role: 'planner',
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/tmp/test',
+    });
+    // Simulate the missing launch request: the saved config is intact, but the
+    // routing snapshot that the fan-out and status feed read is gone.
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db
+        .query('chatroom_agentLastSentLaunchRequests')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()) {
+        await ctx.db.delete('chatroom_agentLastSentLaunchRequests', row._id);
+      }
+    });
+
+    await t.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId,
+      senderRole: 'user',
+      content: 'start working',
+      type: 'message',
+    });
+    const task = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_tasks')
+        .withIndex('by_chatroom_status', (q) =>
+          q.eq('chatroomId', chatroomId).eq('status', 'pending')
+        )
+        .first()
+    );
+    expect(task?.assignedTo).toBe('planner');
+    await expect(
+      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
+    ).resolves.toEqual([]);
+    await expect(
+      t.query(api.daemon.taskStatus.listActive, { sessionId, machineId })
+    ).resolves.toEqual([]);
+
+    const machine = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machines')
+        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+        .first()
+    );
+    if (!machine) throw new Error('machine not seeded');
+    const started = await t.run((ctx) =>
+      startAgentUseCase(
+        ctx,
+        {
+          machineId,
+          chatroomId,
+          workspaceId,
+          role: 'planner',
+          userId,
+          model: TEST_MODEL_OPENCODE,
+          agentHarness: 'opencode-sdk',
+          workingDir: '/tmp/test',
+          reason: AgentStartReasonCode.USER_START,
+          wantResume: false,
+          configurationSource: 'saved',
+        },
+        machine
+      )
+    );
+    expect(started.deduplicated).toBe(false);
+
+    const request = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentLastSentLaunchRequests')
+        .withIndex('by_requestKey', (q) =>
+          q.eq('requestKey', `${chatroomId}:duo@1:${workspaceId}:planner`)
+        )
+        .first()
+    );
+    expect(request).toMatchObject({
+      chatroomId,
+      teamStructureId: 'duo@1',
+      workspaceId,
+      role: 'planner',
+      agentType: 'remote',
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/tmp/test',
+      wantResume: false,
+    });
+
+    const redelivered = await t.mutation(api.tasks.redeliverTask, {
+      sessionId,
+      taskId: task!._id,
+    });
+    expect(redelivered.skipped).toBe(false);
+    expect(redelivered.eventIds).toHaveLength(1);
+
+    const pendingEvents = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
+      sessionId,
+      machineId,
+    });
+    expect(pendingEvents).toHaveLength(1);
+    expect(pendingEvents[0]).toMatchObject({ taskId: task!._id, role: 'planner' });
+    const active = await t.query(api.daemon.taskStatus.listActive, { sessionId, machineId });
+    expect(active.map((row) => row.taskId)).toEqual([task!._id]);
+  });
+
   test('refreshes the config event when the last published configuration differs', async () => {
     const seeded = await seedSavedConfig('changed-event');
     const [event] = await configEvents(seeded.machineId, seeded.chatroomId, 'builder');

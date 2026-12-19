@@ -1,0 +1,232 @@
+/**
+ * Backend stop contract: `daemon.agentStop.stopRole`.
+ *
+ * The mutation cancels queued start/restart commands for the role on the
+ * machine, releases in-flight tasks to `pending`, and clears the delivery
+ * failure record. The launch request and pending tasks survive.
+ */
+import { describe, expect, test } from 'vitest';
+
+import { api } from '../../convex/_generated/api';
+import type { Id } from '../../convex/_generated/dataModel';
+import { t } from '../../test.setup';
+import { createTestSession, registerMachineWithDaemon } from '../helpers/integration';
+import { TEST_MODEL_OPENCODE } from '../helpers/test-models';
+
+async function seed(id: string) {
+  const { sessionId } = await createTestSession(`stop-role-${id}`);
+  const chatroomId = await t.mutation(api.chatrooms.create, {
+    sessionId,
+    teamId: 'duo',
+    teamName: 'Duo Team',
+    teamRoles: ['planner', 'builder'],
+    teamEntryPoint: 'planner',
+  });
+  const machineId = `stop-role-machine-${id}`;
+  await registerMachineWithDaemon(sessionId, machineId);
+  return { sessionId, chatroomId, machineId };
+}
+
+async function seedTask(
+  chatroomId: Id<'chatroom_rooms'>,
+  role: string,
+  status: 'pending' | 'acknowledged' | 'in_progress'
+) {
+  return t.run((ctx) =>
+    ctx.db.insert('chatroom_tasks', {
+      chatroomId,
+      createdBy: 'user',
+      content: `Task for ${role}`,
+      status,
+      assignedTo: role,
+      createdAt: 100,
+      updatedAt: 100,
+      queuePosition: 0,
+      ...(status === 'acknowledged' ? { acknowledgedAt: 150 } : {}),
+      ...(status === 'in_progress' ? { acknowledgedAt: 150, startedAt: 160 } : {}),
+    })
+  );
+}
+
+async function insertRoleCommand(args: {
+  machineId: string;
+  chatroomId: Id<'chatroom_rooms'>;
+  role: string;
+  type: 'agent.requestStart' | 'agent.restart';
+  status?: 'pending' | 'processing';
+}) {
+  const status = args.status ?? 'pending';
+  const base = {
+    type: args.type,
+    requestId: crypto.randomUUID(),
+    chatroomId: args.chatroomId,
+    role: args.role,
+    agentHarness: 'opencode-sdk' as const,
+    model: TEST_MODEL_OPENCODE,
+    workingDir: '/test/workspace',
+  };
+  await t.run((ctx) =>
+    ctx.db.insert('chatroom_machineCommandInbox', {
+      machineId: args.machineId,
+      command:
+        args.type === 'agent.requestStart'
+          ? { ...base, type: 'agent.requestStart', reason: 'user.start', wantResume: false }
+          : {
+              ...base,
+              type: 'agent.restart',
+              correlationId: crypto.randomUUID(),
+              wantResume: false,
+            },
+      createdAt: 100,
+      deadline: Date.now() + 60_000,
+      attemptCount: 0,
+      status,
+      ...(status === 'processing'
+        ? { claimedBySessionId: 'daemon-session', leaseExpiresAt: Date.now() + 60_000 }
+        : {}),
+    })
+  );
+}
+
+async function queuedCommands(machineId: string) {
+  return t.run(async (ctx) => ({
+    pending: await ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_machine_status_deadline', (q) =>
+        q.eq('machineId', machineId).eq('status', 'pending')
+      )
+      .collect(),
+    processing: await ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_machine_status_deadline', (q) =>
+        q.eq('machineId', machineId).eq('status', 'processing')
+      )
+      .collect(),
+  }));
+}
+
+describe('daemon.agentStop.stopRole', () => {
+  test('cancels queued start and restart commands for the role on the machine', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('cancel-commands');
+    await insertRoleCommand({
+      machineId,
+      chatroomId,
+      role: 'planner',
+      type: 'agent.requestStart',
+    });
+    await insertRoleCommand({
+      machineId,
+      chatroomId,
+      role: 'planner',
+      type: 'agent.restart',
+      status: 'processing',
+    });
+    await insertRoleCommand({
+      machineId,
+      chatroomId,
+      role: 'builder',
+      type: 'agent.requestStart',
+    });
+
+    const result = await t.mutation(api.daemon.agentStop.stopRole, {
+      sessionId,
+      machineId,
+      chatroomId,
+      role: 'Planner',
+    });
+    expect(result).toEqual({ released: 0, cancelledCommands: 2 });
+
+    const commands = await queuedCommands(machineId);
+    expect(commands.processing).toEqual([]);
+    expect(commands.pending.map((row) => row.command.type)).toEqual(['agent.requestStart']);
+    const remaining = commands.pending[0]?.command;
+    expect(remaining && 'role' in remaining ? remaining.role : undefined).toBe('builder');
+  });
+
+  test('releases in-flight tasks, clears delivery failures and keeps pending tasks and the launch request', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('release-tasks');
+    await t.mutation(api.agents.requestStart, {
+      sessionId,
+      chatroomId,
+      machineId,
+      role: 'planner',
+      model: TEST_MODEL_OPENCODE,
+      agentHarness: 'opencode-sdk',
+      workingDir: '/test/workspace',
+    });
+    await insertRoleCommand({
+      machineId,
+      chatroomId,
+      role: 'planner',
+      type: 'agent.restart',
+    });
+    const acknowledged = await seedTask(chatroomId, 'planner', 'acknowledged');
+    const inProgress = await seedTask(chatroomId, 'planner', 'in_progress');
+    const pending = await seedTask(chatroomId, 'planner', 'pending');
+    const otherRole = await seedTask(chatroomId, 'builder', 'in_progress');
+
+    await t.run(async (ctx) => {
+      for (const taskId of [acknowledged, inProgress, pending, otherRole]) {
+        await ctx.db.patch('chatroom_tasks', taskId, {
+          deliveryFailure: { reason: 'redelivery_exhausted', occurredAt: 200 },
+        });
+        await ctx.db.insert('chatroom_taskDeliveryFailures', {
+          taskId,
+          reason: 'redelivery_exhausted',
+        });
+      }
+    });
+
+    const result = await t.mutation(api.daemon.agentStop.stopRole, {
+      sessionId,
+      machineId,
+      chatroomId,
+      role: 'planner',
+    });
+    expect(result).toEqual({ released: 2, cancelledCommands: 2 });
+
+    const tasks = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_tasks')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()
+    );
+    const byId = new Map(tasks.map((task) => [task._id, task]));
+    expect(byId.get(acknowledged)).toMatchObject({ status: 'pending', assignedTo: 'planner' });
+    expect(byId.get(inProgress)).toMatchObject({ status: 'pending', assignedTo: 'planner' });
+    expect(byId.get(pending)).toMatchObject({ status: 'pending', assignedTo: 'planner' });
+    expect(byId.get(otherRole)).toMatchObject({ status: 'in_progress', assignedTo: 'builder' });
+
+    // Active planner tasks have no delivery failure left; the builder task keeps its own.
+    expect(byId.get(acknowledged)?.deliveryFailure).toBeUndefined();
+    expect(byId.get(inProgress)?.deliveryFailure).toBeUndefined();
+    expect(byId.get(pending)?.deliveryFailure).toBeUndefined();
+    expect(byId.get(otherRole)?.deliveryFailure).toMatchObject({ reason: 'redelivery_exhausted' });
+
+    const failures = await t.run((ctx) => ctx.db.query('chatroom_taskDeliveryFailures').collect());
+    expect(failures.map((row) => row.taskId)).toEqual([otherRole]);
+
+    // The launch request survives; the next start can still deliver the task.
+    const launchRequest = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentLastSentLaunchRequests')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    expect(launchRequest).toMatchObject({ chatroomId, role: 'planner', agentType: 'remote' });
+  });
+
+  test('rejects a session that does not own the machine', async () => {
+    const { chatroomId, machineId } = await seed('foreign-session');
+    const { sessionId: foreignSession } = await createTestSession('stop-role-foreign');
+
+    await expect(
+      t.mutation(api.daemon.agentStop.stopRole, {
+        sessionId: foreignSession,
+        machineId,
+        chatroomId,
+        role: 'planner',
+      })
+    ).rejects.toThrow();
+  });
+});

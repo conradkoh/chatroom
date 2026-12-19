@@ -204,6 +204,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
           agentProcessService: init.agentProcessManagerService.debugState?.() ?? null,
           /** In-memory task read model that native delivery reads. */
           taskInboxReadModel: init.taskService.debugState(chatroomId),
+          /** Role-scoped work-manager counts (reconcile, recovery, retry state). */
+          agentWorkManager: nativeDelivery?.debugState(chatroomId) ?? null,
           /** PIDs the daemon last persisted, restored across restarts. */
           persistedAgents: {
             version: persisted?.version ?? null,
@@ -260,9 +262,17 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
             return executeClaimedChatroomStopCommand({
               apm: init.agentProcessManager,
               claim,
-              runSerializedForAgent: init.agentProcessManagerService.runSerializedForAgent,
               nativeDelivery,
               taskService: init.taskService,
+              agentStop: {
+                stopRole: (input) =>
+                  init.backend.mutation(api.daemon.agentStop.stopRole, {
+                    sessionId: asConvexSessionId(init.sessionId),
+                    machineId: init.machineId,
+                    chatroomId: input.chatroomId as Id<'chatroom_rooms'>,
+                    role: input.role,
+                  }),
+              },
             });
           },
         })

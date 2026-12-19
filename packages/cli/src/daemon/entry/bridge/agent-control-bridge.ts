@@ -88,10 +88,7 @@ export function createRestartAgentDeps(
   agentMgr: DaemonAgentProcessManagerServiceShape,
   session: DaemonSessionServiceShape,
   processManagerService: AgentProcessManagerService,
-  nativeDelivery: Pick<
-    AgentWorkManager,
-    'prepareRoleRecovery' | 'recoverStoppedRole' | 'reconcileAfterAgentRestart'
-  >
+  nativeDelivery: Pick<AgentWorkManager, 'stopRole' | 'reconcileAfterAgentRestart'>
 ): RestartAgentDeps {
   return {
     restartOrchestrator: {
