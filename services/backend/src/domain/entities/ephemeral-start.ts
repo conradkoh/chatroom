@@ -309,6 +309,22 @@ export function initialSteps(): EphemeralStartStep[] {
   return EPHEMERAL_START_STEPS.map((id) => ({ id, state: 'pending' }));
 }
 
+/** A stored error category the active UI copy can render, or undefined for a retired literal. */
+export function activeEphemeralStartError(
+  category: StoredEphemeralStartError | undefined
+): EphemeralStartError | undefined {
+  if (category === undefined) return undefined;
+  return EPHEMERAL_START_ERRORS.find((active) => active === category);
+}
+
+/** A stored failed step the active UI copy can render, or undefined for a retired literal. */
+export function activeEphemeralStartStepId(
+  step: StoredEphemeralStartStepId | undefined
+): EphemeralStartStepId | undefined {
+  if (step === undefined) return undefined;
+  return EPHEMERAL_START_STEPS.find((active) => active === step);
+}
+
 /** Zero-based position of an active step. */
 export function stepIndex(step: EphemeralStartStepId): number {
   return EPHEMERAL_START_STEPS.indexOf(step);

@@ -169,7 +169,7 @@ describe('EphemeralChildRow', () => {
             data-testid="ephemeral-child-dot"
           />
           <div
-            aria-label="Alpha copy"
+            aria-label="Alpha copy, Archived"
             class="flex min-w-0 flex-1 items-center gap-2 cursor-pointer"
             role="button"
             tabindex="0"
@@ -225,7 +225,7 @@ describe('EphemeralChildRow', () => {
             data-testid="ephemeral-child-dot"
           />
           <div
-            aria-label="Alpha copy"
+            aria-label="Alpha copy, Archived"
             class="flex min-w-0 flex-1 items-center gap-2 cursor-pointer"
             role="button"
             tabindex="0"
@@ -569,7 +569,7 @@ describe('EphemeralChildRow', () => {
   it('keeps an archived row navigable and without agent controls', () => {
     const { onOpen } = renderRow({ archived: true }, { status: status() });
 
-    const region = screen.getByRole('button', { name: 'Alpha copy' });
+    const region = screen.getByRole('button', { name: 'Alpha copy, Archived' });
     expect(region).toHaveAttribute('tabindex', '0');
     expect(region).not.toHaveAttribute('aria-haspopup');
     fireEvent.keyDown(region, { key: 'Enter' });
@@ -717,11 +717,17 @@ describe('EphemeralChildRow', () => {
     expect(screen.getByRole('button', { name: 'Alpha copy' })).toContainElement(marker);
   });
 
-  it('offers the listing row menu and keeps non-navigable rows non-focusable', () => {
+  it('offers the listing row menu and keeps deleting rows non-focusable', () => {
     renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' }, { density: 'listing' });
 
-    expect(nameRegion()).toBeNull();
+    expect(nameRegion()).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Chatroom actions' })).toBeInTheDocument();
+
+    cleanup();
+    renderRow({ phase: 'deleting' }, { density: 'listing' });
+
+    expect(nameRegion()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Chatroom actions' })).toBeNull();
   });
 
   it('keeps the listing row unhighlighted when its child is open', () => {
@@ -734,24 +740,46 @@ describe('EphemeralChildRow', () => {
     expect(row().firstElementChild).not.toHaveClass('border-l-2');
   });
 
-  it('makes a non-navigable row with a menu focusable and announces it as a menu button', () => {
-    renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' });
+  it('labels preparing and starting rows with their phase word and no aria-haspopup', () => {
+    for (const [phase, word] of [
+      ['preparing', 'Preparing'],
+      ['starting', 'Starting'],
+    ] as const) {
+      renderRow({ phase });
 
-    const region = screen.getByRole('button', { name: 'Alpha copy, Failed' });
-    expect(region).toHaveAttribute('tabindex', '0');
-    expect(region).toHaveAttribute('aria-haspopup', 'menu');
+      const region = screen.getByRole('button', { name: `Alpha copy, ${word}` });
+      expect(region).toHaveAttribute('tabindex', '0');
+      expect(region).not.toHaveAttribute('aria-haspopup');
+      cleanup();
+    }
   });
 
-  it('opens the menu with Enter and Space on a non-navigable row', () => {
-    const { onOpen } = renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' });
-    const region = screen.getByRole('button', { name: 'Alpha copy, Failed' });
+  it('describes the warning on a starting row whose identity is navigable', () => {
+    renderRow({ phase: 'starting', credentialWarning: 'gh-missing' });
 
-    fireEvent.keyDown(region, { key: 'Enter' });
-    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
-    fireEvent.keyDown(region, { key: ' ' });
-    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
-    expect(onOpen).not.toHaveBeenCalled();
+    const region = screen.getByRole('button', { name: 'Alpha copy, Starting' });
+    expect(region).not.toHaveAttribute('aria-haspopup');
+    expect(region).toHaveAccessibleDescription('GitHub CLI is not installed on the host');
   });
+
+  it.each(['preparing', 'starting', 'failed'] as const)(
+    'opens the room with Enter and Space on a %s row and opens no menu',
+    (phase) => {
+      const { onOpen } = renderRow({
+        phase,
+        ...(phase === 'failed' ? { errorCategory: 'workspace-copy-failed' as const } : {}),
+      });
+      const word =
+        phase === 'preparing' ? 'Preparing' : phase === 'starting' ? 'Starting' : 'Failed';
+      const region = screen.getByRole('button', { name: `Alpha copy, ${word}` });
+
+      fireEvent.keyDown(region, { key: 'Enter' });
+      fireEvent.keyDown(region, { key: ' ' });
+
+      expect(onOpen).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('menuitem')).toBeNull();
+    }
+  );
 
   it('opens the menu with Shift+F10 and the context-menu key', () => {
     renderRow({ phase: 'ready' }, { status: status() });
@@ -777,9 +805,6 @@ describe('EphemeralChildRow', () => {
   });
 
   it.each([
-    ['a left click', (region: HTMLElement) => fireEvent.click(region)],
-    ['Enter', (region: HTMLElement) => fireEvent.keyDown(region, { key: 'Enter' })],
-    ['Space', (region: HTMLElement) => fireEvent.keyDown(region, { key: ' ' })],
     [
       'Shift+F10',
       (region: HTMLElement) => fireEvent.keyDown(region, { key: 'F10', shiftKey: true }),
@@ -819,7 +844,10 @@ describe('EphemeralChildRow', () => {
     renderRow({ phase: 'starting', credentialWarning: 'gh-missing' });
     stubRowRect();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Alpha copy, Starting' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Alpha copy, Starting' }), {
+      key: 'F10',
+      shiftKey: true,
+    });
     await waitFor(() => expect(contextMenuPositionerStyle()).toContain('--anchor-width: 200px'));
 
     fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Archive Chat' }), { key: 'Escape' });
@@ -836,15 +864,17 @@ describe('EphemeralChildRow', () => {
     ]) {
       const { unmount } = render(<EphemeralChildRow child={child(overrides)} onOpen={vi.fn()} />);
       expect(nameRegion()).toBeNull();
+      expect(row().querySelector('[aria-haspopup]')).toBeNull();
+      expect(row().querySelector('[tabindex]')).toBeNull();
       unmount();
     }
   });
 
   it('does not make the panel row focusable when it is not navigable', () => {
-    renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' }, { density: 'panel' });
+    renderRow({ phase: 'deleting' }, { density: 'panel' });
 
     expect(nameRegion()).toBeNull();
-    expect(screen.getByRole('button', { name: 'Chatroom actions' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Chatroom actions' })).toBeNull();
   });
 
   it.each([
@@ -858,18 +888,18 @@ describe('EphemeralChildRow', () => {
     expect(screen.getByTestId('ephemeral-child-credential-warning')).toHaveTextContent(label);
   });
 
-  it('renders the warning while starting and keeps its row menu without navigation', () => {
+  it('renders the warning while starting on an openable row', () => {
     const { onOpen } = renderRow({ phase: 'starting', credentialWarning: 'gh-missing' });
 
     expect(screen.getByTestId('ephemeral-child-credential-warning')).toHaveTextContent(
       'GitHub CLI is not installed on the host'
     );
-    expect(screen.getByRole('button', { name: 'Alpha copy, Starting' })).toHaveAttribute(
-      'aria-haspopup',
-      'menu'
-    );
-    expect(onOpen).not.toHaveBeenCalled();
+    const region = screen.getByRole('button', { name: 'Alpha copy, Starting' });
+    expect(region).not.toHaveAttribute('aria-haspopup');
+    expect(region).toHaveAccessibleDescription('GitHub CLI is not installed on the host');
     expect(screen.queryByTestId('ephemeral-child-failure')).toBeNull();
+    fireEvent.click(region);
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   it('hides the warning for preparing, deleting and delete-failed', () => {

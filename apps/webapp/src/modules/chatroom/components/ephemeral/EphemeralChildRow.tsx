@@ -329,7 +329,7 @@ function focusableNavigationProps(
 }
 
 function rowAccessibleName(name: string, model: EphemeralChildRowModel): string {
-  return model.navigable ? name : `${name}, ${model.word}`;
+  return model.word ? `${name}, ${model.word}` : name;
 }
 
 function rowMenuRole(model: EphemeralChildRowModel): 'menu' | undefined {

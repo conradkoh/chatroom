@@ -237,6 +237,56 @@ describe('ListingEphemeralChildren', () => {
     expect(onOpen).toHaveBeenCalledWith('chr_child_a');
   });
 
+  it.each([
+    ['card', 'preparing', 'Preparing'],
+    ['card', 'starting', 'Starting'],
+    ['card', 'failed', 'Failed'],
+    ['table', 'preparing', 'Preparing'],
+    ['table', 'starting', 'Starting'],
+    ['table', 'failed', 'Failed'],
+  ] as const)(
+    'opens a %s %s listing row through the injected callback',
+    async (surface, phase, word) => {
+      const id = `chr_child_${phase}`;
+      sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+        listedChild(id, {
+          name: `${phase} copy`,
+          phase,
+          ...(phase === 'failed' ? { errorCategory: 'workspace-copy-failed' as const } : {}),
+        }),
+      ];
+      const { onOpen } = renderChildren(vi.fn(), PARENT_ID, surface);
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('button', { name: `${phase} copy, ${word}` }));
+
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(onOpen).toHaveBeenCalledWith(id);
+    }
+  );
+
+  it.each(['deleting', 'delete-failed'] as const)(
+    'keeps a %s listing row non-openable',
+    (phase) => {
+      const id = `chr_child_${phase}`;
+      sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+        listedChild(id, {
+          name: `${phase} copy`,
+          phase,
+          ...(phase === 'delete-failed' ? { deleteError: 'host-offline' } : {}),
+        }),
+      ];
+      const { onOpen } = renderChildren();
+
+      const row = screen.getByTestId('ephemeral-child-row');
+      expect(row.querySelector('[role="button"]')).toBeNull();
+      expect(row.querySelector('[aria-haspopup]')).toBeNull();
+      expect(row.querySelector('[tabindex]')).toBeNull();
+      fireEvent.click(row);
+      expect(onOpen).not.toHaveBeenCalled();
+    }
+  );
+
   it('hides archived children without agent controls even when their status is known', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_child_archived', { archived: true }),

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EphemeralChildren } from './EphemeralChildren';
@@ -163,6 +163,51 @@ describe('EphemeralChildren', () => {
 
     expect(screen.queryByTestId('ephemeral-children')).toBeNull();
     expect(screen.queryByTestId('ephemeral-cleanup-recovery')).toBeNull();
+  });
+
+  it.each([
+    ['preparing', 'Preparing'],
+    ['starting', 'Starting'],
+    ['failed', 'Failed'],
+  ] as const)('opens a %s child on click, Enter and Space', (phase, word) => {
+    mockQueryState.value = [
+      {
+        ...child(`child-${phase}`, `${phase} copy`, 1),
+        phase,
+        ...(phase === 'failed' ? { errorCategory: 'workspace-copy-failed' as const } : {}),
+      },
+    ];
+
+    render(<EphemeralChildren parentChatroomId={PARENT_ID} />);
+    const region = screen.getByRole('button', { name: `${phase} copy, ${word}` });
+
+    fireEvent.click(region);
+    fireEvent.keyDown(region, { key: 'Enter' });
+    fireEvent.keyDown(region, { key: ' ' });
+
+    expect(mockPush).toHaveBeenCalledTimes(3);
+    for (let call = 0; call < 3; call += 1) {
+      expect(mockPush.mock.calls[call]).toEqual([`/app/chatroom?id=child-${phase}`]);
+    }
+  });
+
+  it.each(['deleting', 'delete-failed'] as const)('keeps a %s child non-openable', (phase) => {
+    mockQueryState.value = [
+      {
+        ...child(`child-${phase}`, `${phase} copy`, 1),
+        phase,
+        ...(phase === 'delete-failed' ? { deleteError: 'host-offline' } : {}),
+      },
+    ];
+
+    render(<EphemeralChildren parentChatroomId={PARENT_ID} />);
+
+    const row = screen.getByTestId('ephemeral-child-row');
+    expect(row.querySelector('[role="button"]')).toBeNull();
+    expect(row.querySelector('[aria-haspopup]')).toBeNull();
+    expect(row.querySelector('[tabindex]')).toBeNull();
+    fireEvent.click(row);
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it('renders only the recovery block when every archived child failed cleanup', () => {

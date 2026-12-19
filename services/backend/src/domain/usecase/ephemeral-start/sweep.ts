@@ -363,6 +363,54 @@ async function rescuePendingFirstMessages(ctx: MutationCtx, now: number): Promis
   return worked;
 }
 
+/**
+ * Schedule a dispatch for a pending message wake whose phase is ready. One on
+ * an inactive or deleting child, or one abandoned past its TTL, clears the
+ * marker and keeps the stored message.
+ */
+// fallow-ignore-next-line complexity
+async function rescuePendingMessageWakes(ctx: MutationCtx, now: number): Promise<boolean> {
+  const rows = await ctx.db
+    .query('chatroom_ephemeralSetups')
+    .withIndex('by_messageWakeRequestedAt', (q) =>
+      // Pending markers are epoch milliseconds. The lower bound keeps the scan
+      // to rows that carry a marker: an absent field compares below a number.
+      q
+        .gte('messageWakeRequestedAt', 0)
+        .lte('messageWakeRequestedAt', now - EPHEMERAL_RUN_DISPATCH_GRACE_MS)
+    )
+    .take(EPHEMERAL_RUN_SWEEP_BATCH);
+  let worked = false;
+  for (const row of rows) {
+    // The rescue rule mirrors `rescuePendingRuns`. The two markers stay separate.
+    // fallow-ignore-next-line code-duplication
+    const requestedAt = row.messageWakeRequestedAt;
+    if (requestedAt === undefined) continue;
+    const chatroom = await ctx.db.get('chatroom_rooms', row.chatroomId);
+    const expired = now - requestedAt > EPHEMERAL_RUN_PENDING_TTL_MS;
+    if (
+      chatroom === null ||
+      chatroom.status !== 'active' ||
+      row.deleteState !== undefined ||
+      expired
+    ) {
+      await ctx.db.patch('chatroom_ephemeralSetups', row._id, {
+        messageWakeRequestedAt: undefined,
+        updatedAt: now,
+      });
+      worked = true;
+      continue;
+    }
+    const phase = await resolveEphemeralPhase(ctx, row);
+    if (phase !== 'ready') continue;
+    await ctx.scheduler.runAfter(0, internal.ephemeralRuns.dispatch, {
+      chatroomId: row.chatroomId,
+    });
+    worked = true;
+  }
+  return worked;
+}
+
 /** Delete presence rows of hosts that stopped reporting a day ago. */
 async function deleteStaleHosts(ctx: MutationCtx, now: number): Promise<boolean> {
   const rows = await ctx.db
@@ -397,6 +445,7 @@ export async function sweepEphemeralStarts(
   const presence = await deleteStaleHosts(ctx, now);
   const pendingRuns = await rescuePendingRuns(ctx, now);
   const pendingFirstMessages = await rescuePendingFirstMessages(ctx, now);
+  const pendingMessageWakes = await rescuePendingMessageWakes(ctx, now);
   return {
     didWork:
       queued ||
@@ -407,6 +456,7 @@ export async function sweepEphemeralStarts(
       retention ||
       presence ||
       pendingRuns ||
-      pendingFirstMessages,
+      pendingFirstMessages ||
+      pendingMessageWakes,
   };
 }
