@@ -10,7 +10,6 @@ import {
   ephemeralDeleteStateValidator,
 } from '../src/domain/entities/chatroom';
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
-import { workspaceTaskInboxEventValidator } from '../src/domain/entities/chatroom-workspace-task-inbox';
 import { documentKindValidator } from '../src/domain/entities/document';
 import { ephemeralFirstMessageSkipReasonValidator } from '../src/domain/entities/ephemeral-first-message';
 import { ephemeralRunSkipReasonValidator } from '../src/domain/entities/ephemeral-run';
@@ -2224,22 +2223,9 @@ export default defineSchema({
     .index('by_machine_status_team_switch', ['machineId', 'status', 'teamSwitchChatroomId']),
 
   /**
-   * One-shot task assignment events for workspace daemons. Events are not
-   * leased or retried: the daemon marks an event processed after receiving it.
-   *
-   * `task` is a slim header on rows written after the slim-header change. Its legacy
-   * snapshot fields are @deprecated: they are not written any more and appear only on
-   * older rows. Read task content from `chatroom_tasks`. `processedAt` is live: it is
-   * written by `markProcessed`.
-   */
-  chatroomWorkspaceTaskInbox: defineTable(workspaceTaskInboxEventValidator)
-    .index('by_machine_status_createdAt', ['machineId', 'status', 'createdAt'])
-    .index('by_chatroom_taskId', ['chatroomId', 'taskId']),
-
-  /**
    * Agent configuration events for workspace daemons — the durable sync of
    * "who runs where and how" (harness, model, workingDir). Written in the same
-   * mutation as task inbox events for the same `(machineId, role)`. Events are
+   * mutation as the role placement for the same `(chatroomId, role)`. Events are
    * not leased or retried: the daemon marks an event processed after applying
    * it to its local agent registry.
    */

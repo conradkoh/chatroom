@@ -499,9 +499,6 @@ describe('startAgent use case — saved configuration starts', () => {
     );
     expect(task?.assignedTo).toBe('planner');
     await expect(
-      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
-    ).resolves.toEqual([]);
-    await expect(
       t.query(api.daemon.taskStatus.listActive, { sessionId, machineId })
     ).resolves.toEqual([]);
 
@@ -580,11 +577,6 @@ describe('startAgent use case — saved configuration starts', () => {
       updatedAt: refreshedTask!.updatedAt,
     });
 
-    const pendingEvents = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
-      sessionId,
-      machineId,
-    });
-    expect(pendingEvents).toEqual([]);
     const active = await t.query(api.daemon.taskStatus.listActive, { sessionId, machineId });
     expect(active.map((row) => row.taskId)).toEqual([task!._id]);
   });

@@ -692,11 +692,6 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     keyedBy: 'chatroomId',
     reason: 'Runtime capability-refresh bookkeeping; not portable.',
   },
-  chatroomWorkspaceTaskInbox: {
-    classification: 'excluded',
-    keyedBy: 'chatroomId',
-    reason: 'Machine inbox events are runtime delivery state.',
-  },
   chatroomWorkspaceAgentConfigInbox: {
     classification: 'excluded',
     keyedBy: 'chatroomId',

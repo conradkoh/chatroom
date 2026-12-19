@@ -91,7 +91,6 @@
     "services/backend/convex/agents.ts:369-378|services/backend/convex/agents.ts:429-453",
     "services/backend/convex/backlog.ts:113-124|services/backend/convex/backlog.ts:130-141|services/backend/convex/backlog.ts:160-171|services/backend/convex/backlog.ts:177-188|services/backend/convex/backlog.ts:194-205",
     "services/backend/convex/chatroomSkillCustomizations.ts:161-168|services/backend/convex/chatroomSkillCustomizations.ts:178-185",
-    "services/backend/convex/chatroomWorkspaceTaskInbox.ts:8-13|services/backend/convex/daemon/agentConfigInbox.ts:8-13",
     "services/backend/convex/chatrooms.ts:815-822|services/backend/convex/chatrooms.ts:846-852",
     "services/backend/convex/chatrooms.ts:975-987|services/backend/convex/workspaces.ts:288-301",
     "services/backend/convex/checklists.ts:29-69|services/backend/convex/discussions.ts:15-52",

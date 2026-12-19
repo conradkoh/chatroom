@@ -1311,20 +1311,6 @@ export const convertRemainingLaunchRequests = migrations.define({
 });
 
 /**
- * Migration: Purge all rows from chatroomWorkspaceTaskInbox.
- *
- * P7 contract migration. The table stays in the schema for this release so
- * this paginated read works; the next change drops the table and removes this
- * migration and its `allMigrationReferences` entry together.
- */
-export const purgeTaskInboxEvents = migrations.define({
-  table: 'chatroomWorkspaceTaskInbox',
-  migrateOne: async (ctx, row) => {
-    await ctx.db.delete('chatroomWorkspaceTaskInbox', row._id);
-  },
-});
-
-/**
  * Run all migrations in order.
  * Usage: pnpm migrate  (from repo root; CI uses the same command with CONVEX_DEPLOY_KEY set)
  *
@@ -1408,7 +1394,6 @@ const allMigrationReferences = [
   internal.migrations.requeueTimeFailedEphemeralCleanups,
   // Task delivery placement contract (run before dropping the legacy task inbox)
   internal.migrations.convertRemainingLaunchRequests,
-  internal.migrations.purgeTaskInboxEvents,
   // Active task header projection backfill (reads full task docs — run last)
   internal.migrations.backfillActiveTaskHeaders,
   // Document list header projection backfill (reads full artifact docs — run last)

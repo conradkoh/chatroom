@@ -1,10 +1,6 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
-import {
-  WorkspaceTaskInboxEventStatus,
-  WorkspaceTaskInboxEventType,
-} from '../../src/domain/entities/chatroom-workspace-task-inbox';
 import { recordRolePlacement } from '../../src/domain/usecase/agent/record-role-placement';
 import { t } from '../../test.setup';
 import { api } from '../_generated/api';
@@ -55,32 +51,11 @@ function insertTask(
 }
 
 describe('daemon.chatroom.debug', () => {
-  test('reports task status, notification state and receipts per model', async () => {
+  test('reports task status and receipts per model', async () => {
     const { sessionId, machineId, chatroomId } = await setup();
     const taskId = await insertTask(chatroomId);
 
     await t.run(async (ctx) => {
-      await ctx.db.insert('chatroomWorkspaceTaskInbox', {
-        machineId,
-        chatroomId,
-        taskId,
-        role: 'planner',
-        eventType: WorkspaceTaskInboxEventType.TaskAssigned,
-        status: WorkspaceTaskInboxEventStatus.Processed,
-        processedAt: 900,
-        task: {
-          taskId,
-          chatroomId,
-          createdBy: 'user',
-          content: 'Assign this task',
-          status: 'pending',
-          assignedTo: 'planner',
-          createdAt: 100,
-          updatedAt: 100,
-          queuePosition: 0,
-        },
-        createdAt: 500,
-      });
       await ctx.db.insert('chatroom_taskDeliveryReceipts', {
         chatroomId,
         taskId,
@@ -105,12 +80,6 @@ describe('daemon.chatroom.debug', () => {
     });
     expect(models.chatroom_tasks.rows[0]?.contentLength).toBe('Assign this task'.length);
 
-    expect(models.chatroomWorkspaceTaskInbox.rows[0]).toMatchObject({
-      machineId,
-      taskId,
-      status: WorkspaceTaskInboxEventStatus.Processed,
-      processedAt: 900,
-    });
     expect(models.chatroom_taskDeliveryReceipts.rows[0]).toMatchObject({
       taskId,
       deliveredAt: 700,
@@ -142,45 +111,6 @@ describe('daemon.chatroom.debug', () => {
     expect(snapshot.models.chatroom_tasks.rows).toHaveLength(2);
     expect(snapshot.models.chatroom_tasks.rows[0]?._id).toBe(activeTaskId);
     expect(snapshot.models.chatroom_tasks.rows[1]?.status).toBe('completed');
-  });
-
-  test('reports inbox events from other machines so routing is visible', async () => {
-    const { sessionId, machineId, chatroomId } = await setup();
-    const taskId = await insertTask(chatroomId);
-
-    await t.run(async (ctx) => {
-      await ctx.db.insert('chatroomWorkspaceTaskInbox', {
-        machineId: `${machineId}-other`,
-        chatroomId,
-        taskId,
-        role: 'planner',
-        eventType: WorkspaceTaskInboxEventType.TaskAssigned,
-        status: WorkspaceTaskInboxEventStatus.Pending,
-        task: {
-          taskId,
-          chatroomId,
-          createdBy: 'user',
-          content: 'Assign this task',
-          status: 'pending',
-          assignedTo: 'planner',
-          createdAt: 100,
-          updatedAt: 100,
-          queuePosition: 0,
-        },
-        createdAt: 500,
-      });
-    });
-
-    const snapshot = await t.query(api.daemon.chatroom.debug, {
-      sessionId,
-      machineId,
-      chatroomId,
-    });
-
-    expect(snapshot.models.chatroomWorkspaceTaskInbox.rows).toHaveLength(1);
-    expect(snapshot.models.chatroomWorkspaceTaskInbox.rows[0]?.machineId).toBe(
-      `${machineId}-other`
-    );
   });
 
   test('reports the active team structure and resolves fan-out targets from placements only', async () => {

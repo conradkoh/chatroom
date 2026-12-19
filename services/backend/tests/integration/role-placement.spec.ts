@@ -485,10 +485,6 @@ describe('role placements — routing', () => {
     const task = await pendingTask(chatroomId);
     expect(task?.assignedTo).toBe(role);
 
-    await expect(
-      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
-    ).resolves.toEqual([]);
-
     // The status feed and action lookup have no target without a placement.
     await expect(
       t.query(api.daemon.taskStatus.listActive, { sessionId, machineId })
@@ -561,17 +557,6 @@ describe('role placements — routing', () => {
     });
     const task = await pendingTask(chatroomId);
     expect(task?.assignedTo).toBe(role);
-
-    // One feed target: the placement machine. No inbox event is written.
-    await expect(
-      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
-    ).resolves.toEqual([]);
-    await expect(
-      t.query(api.chatroomWorkspaceTaskInbox.listPending, {
-        sessionId,
-        machineId: otherMachineId,
-      })
-    ).resolves.toEqual([]);
 
     // listActive returns the task for the placement machine and nothing elsewhere.
     const active = await t.query(api.daemon.taskStatus.listActive, { sessionId, machineId });

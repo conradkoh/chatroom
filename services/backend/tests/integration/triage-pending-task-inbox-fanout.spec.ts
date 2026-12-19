@@ -1,9 +1,9 @@
 /**
  * Triage evidence: "task stays pending and is never injected".
  *
- * P5 evidence: message-send creates the task and syncs the active-task header;
- * the placement-derived status feed is the only delivery source. No code writes
- * `chatroomWorkspaceTaskInbox`, and `redeliverTask` re-emits through the feed.
+ * Message-send creates the task and syncs the active-task header; the
+ * placement-derived status feed is the only delivery source, and
+ * `redeliverTask` re-emits through the feed.
  */
 
 import type { SessionId } from 'convex-helpers/server/sessions';
@@ -43,7 +43,7 @@ async function pendingTask(chatroomId: Id<'chatroom_rooms'>) {
 }
 
 describe('triage: pending task feed and redelivery', () => {
-  test('a user message with no placement writes no inbox event and the feed stays empty', async () => {
+  test('a user message with no placement leaves the feed empty', async () => {
     const { sessionId, chatroomId, machineId } = await seed('no-launch-request');
 
     await t.mutation(api.messages.sendMessage, {
@@ -57,12 +57,6 @@ describe('triage: pending task feed and redelivery', () => {
     const task = await pendingTask(chatroomId);
     expect(task?.status).toBe('pending');
     expect(task?.assignedTo).toBeTruthy();
-
-    const pendingEvents = await t.query(api.chatroomWorkspaceTaskInbox.listPending, {
-      sessionId,
-      machineId,
-    });
-    expect(pendingEvents).toEqual([]);
 
     // The placement-derived feed has no row without a placement.
     const activeStatuses = await t.query(api.daemon.taskStatus.listActive, {
@@ -81,10 +75,6 @@ describe('triage: pending task feed and redelivery', () => {
       taskId: task!._id,
       updatedAt: refreshed!.updatedAt,
     });
-
-    await expect(
-      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
-    ).resolves.toEqual([]);
   });
 
   test('with a placement the feed serves the task and redeliverTask bumps the header revision', async () => {
@@ -129,11 +119,7 @@ describe('triage: pending task feed and redelivery', () => {
     const task = await pendingTask(chatroomId);
     expect(task?.assignedTo).toBe(role);
 
-    // P5 writes no inbox event; the placement-derived feed is the only source.
-    await expect(
-      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
-    ).resolves.toEqual([]);
-
+    // The placement-derived feed is the only source.
     const activeStatuses = await t.query(api.daemon.taskStatus.listActive, {
       sessionId,
       machineId,
@@ -154,9 +140,6 @@ describe('triage: pending task feed and redelivery', () => {
     });
     expect(after.map((row) => row.taskId)).toEqual([task!._id]);
     expect(after[0]?.updatedAt).toBe(refreshed?.updatedAt);
-    await expect(
-      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
-    ).resolves.toEqual([]);
   });
 
   test('a stale placement makes the task invisible on the former machine feed', async () => {
@@ -207,9 +190,6 @@ describe('triage: pending task feed and redelivery', () => {
       role,
     });
     expect(result).toBeNull();
-    await expect(
-      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
-    ).resolves.toEqual([]);
   });
 
   test('a saved-config start writes the missing placement without republishing config', async () => {
@@ -272,9 +252,6 @@ describe('triage: pending task feed and redelivery', () => {
     expect(task?.assignedTo).toBe(role);
 
     // With no placement the legacy launch request routes no task and writes no placement.
-    await expect(
-      t.query(api.chatroomWorkspaceTaskInbox.listPending, { sessionId, machineId })
-    ).resolves.toEqual([]);
     await expect(
       t.query(api.daemon.taskStatus.listActive, { sessionId, machineId })
     ).resolves.toEqual([]);

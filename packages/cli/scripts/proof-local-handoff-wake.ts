@@ -203,7 +203,6 @@ interface PhaseSummary {
   readonly chatroomId: string;
   readonly builderTaskId: string;
   readonly builderReceiptCount: number;
-  readonly builderInboxEvents: { eventType: string; status: string; taskStatus?: string }[];
   readonly wakeLines: string[];
   readonly triggerLines: string[];
   readonly llmCalls: number;
@@ -270,14 +269,6 @@ interface DebugSnapshot {
         _creationTime: number;
         assignedTo?: string;
         status: string;
-      }[];
-    };
-    readonly chatroomWorkspaceTaskInbox: {
-      readonly rows: {
-        taskId: string;
-        eventType: string;
-        status: string;
-        task?: { status?: string };
       }[];
     };
     readonly chatroom_taskDeliveryReceipts: {
@@ -507,9 +498,6 @@ async function runPhase(
     const builderReceipts = snapshot.models.chatroom_taskDeliveryReceipts.rows.filter(
       (row) => row.taskId === target._id
     );
-    const builderInboxEvents = snapshot.models.chatroomWorkspaceTaskInbox.rows.filter(
-      (row) => row.taskId === target._id
-    );
     const log: DaemonLogSnapshot = { text: await readLog(daemonLogPath) };
     const wakeLines = log.text.split('\n').filter((line) => line.includes('local-wake'));
     const triggerLines = log.text
@@ -524,11 +512,6 @@ async function runPhase(
       chatroomId,
       builderTaskId: target._id,
       builderReceiptCount: builderReceipts.length,
-      builderInboxEvents: builderInboxEvents.map((row) => ({
-        eventType: row.eventType,
-        status: row.status,
-        ...(row.task?.status !== undefined ? { taskStatus: row.task.status } : {}),
-      })),
       wakeLines,
       triggerLines,
       llmCalls: llm.calls(),
@@ -539,10 +522,6 @@ async function runPhase(
     assert(
       builderReceipts.length === 1,
       `expected exactly one builder receipt, got ${builderReceipts.length}`
-    );
-    assert(
-      builderInboxEvents.length === 0,
-      `expected no legacy task inbox events, got ${builderInboxEvents.length}`
     );
     if (flagOn) {
       assert(

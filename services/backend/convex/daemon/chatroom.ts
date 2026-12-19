@@ -6,17 +6,10 @@
  * tell which side of the boundary a value came from. Every entry under `models`
  * is keyed by table name, so the dump states which model was queried.
  *
- * The statuses here are independent and are deliberately not collapsed:
- *
- * - `chatroom_tasks.status` — `pending → acknowledged → in_progress → completed`,
- *   advanced by the **agent** via `claimTask` / `startTask` / `completeTask`.
- * - `chatroomWorkspaceTaskInbox.status` — `pending → processed`, advanced by the
- *   **daemon** when it takes a notification off its own queue.
- *
- * A processed notification next to a pending task is therefore the "notified but
- * silently dropped" signature, not a contradiction. `chatroom_taskDeliveryReceipts`
- * is what distinguishes "never delivered" from "delivered but never started"
- * (`deliveredAt` set, `startedAt` unset).
+ * `chatroom_tasks.status` is `pending → acknowledged → in_progress → completed`,
+ * advanced by the **agent** via `claimTask` / `startTask` / `completeTask`.
+ * `chatroom_taskDeliveryReceipts` distinguishes "never delivered" from
+ * "delivered but never started" (`deliveredAt` set, `startedAt` unset).
  */
 
 import { v } from 'convex/values';
@@ -199,35 +192,18 @@ export const debug = query({
       .flat()
       .sort((a, b) => a.queuePosition - b.queuePosition);
 
-    // Notification events and delivery receipts are looked up per task rather
-    // than per chatroom, so the snapshot stays bounded by the tasks above and
-    // every row here correlates with a task row above.
+    // Delivery receipts are looked up per task rather than per chatroom, so the
+    // snapshot stays bounded by the tasks above and every row here correlates
+    // with a task row above.
     const taskIds = [...activeTasks, ...recentCompletedTasks].map((task) => task._id);
-    const [inboxEventsByTask, receiptsByTask] = await Promise.all([
-      Promise.all(
-        taskIds.map((taskId) =>
-          ctx.db
-            .query('chatroomWorkspaceTaskInbox')
-            .withIndex('by_chatroom_taskId', (q) =>
-              q.eq('chatroomId', args.chatroomId).eq('taskId', taskId)
-            )
-            .collect()
-        )
-      ),
-      Promise.all(
-        taskIds.map((taskId) =>
-          ctx.db
-            .query('chatroom_taskDeliveryReceipts')
-            .withIndex('by_taskId', (q) => q.eq('taskId', taskId))
-            .collect()
-        )
-      ),
-    ]);
-
-    // Inbox events are reported for every machine, not just the calling one:
-    // "no event for my machine" is itself the answer when a task was routed
-    // elsewhere, and each row carries its own machineId.
-    const inboxEvents = inboxEventsByTask.flat().sort((a, b) => b.createdAt - a.createdAt);
+    const receiptsByTask = await Promise.all(
+      taskIds.map((taskId) =>
+        ctx.db
+          .query('chatroom_taskDeliveryReceipts')
+          .withIndex('by_taskId', (q) => q.eq('taskId', taskId))
+          .collect()
+      )
+    );
     const receipts = receiptsByTask.flat().sort((a, b) => b.deliveredAt - a.deliveredAt);
 
     const [pendingCommands, processingCommands] = await Promise.all([
@@ -272,7 +248,6 @@ export const debug = query({
           activeCount: activeTasks.length,
           rows: taskRows,
         },
-        chatroomWorkspaceTaskInbox: bounded(inboxEvents.length, inboxEvents, limit),
         chatroom_taskDeliveryReceipts: bounded(receipts.length, receipts, limit),
         chatroom_agentLastSentLaunchRequests: bounded(
           launchRequests.length,

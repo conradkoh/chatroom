@@ -92,17 +92,8 @@ async function listSignals(chatroomId: Id<'chatroom_rooms'>) {
   return { timeline };
 }
 
-async function listInboxEvents(chatroomId: Id<'chatroom_rooms'>, taskId: Id<'chatroom_tasks'>) {
-  return await t.run(async (ctx) => {
-    return await ctx.db
-      .query('chatroomWorkspaceTaskInbox')
-      .withIndex('by_chatroom_taskId', (q) => q.eq('chatroomId', chatroomId).eq('taskId', taskId))
-      .collect();
-  });
-}
-
 describe('releaseTaskAfterTurnFailure', () => {
-  test('in_progress task transitions to pending with task_service source signals and inbox update', async () => {
+  test('in_progress task transitions to pending with task_service source signals', async () => {
     const { sessionId } = await createTestSession('turn-failure-inprogress');
     const chatroomId = await createChatroom(sessionId);
     const machineId = 'turn-failure-machine-1';
@@ -127,9 +118,6 @@ describe('releaseTaskAfterTurnFailure', () => {
       taskStatus: 'pending',
       source: 'task_service',
     });
-
-    const inboxEvents = await listInboxEvents(chatroomId, taskId);
-    expect(inboxEvents).toEqual([]);
   });
 
   test('acknowledged task follows the same transition', async () => {

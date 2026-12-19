@@ -192,11 +192,6 @@ describe('agent start rehydrates the role before reconciling', () => {
           },
         },
       ]);
-      expect(
-        harness.queries.some(
-          (query) => query.name === getFunctionName(api.chatroomWorkspaceTaskInbox.listPending)
-        )
-      ).toBe(false);
       expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
         { taskId: TASK_ID, status: 'pending' },
       ]);
@@ -218,11 +213,6 @@ describe('agent start rehydrates the role before reconciling', () => {
       await harness.taskService.startTaskInbox();
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
 
-      expect(
-        harness.queries.some(
-          (query) => query.name === getFunctionName(api.chatroomWorkspaceTaskInbox.listPending)
-        )
-      ).toBe(false);
       expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
         { taskId: TASK_ID, status: 'pending' },
       ]);
