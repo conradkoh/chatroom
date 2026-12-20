@@ -18,8 +18,17 @@ describe('isMainSetupMode', () => {
       isMainSetupMode({ chatroomType: 'main', allMembersJoined: false, hasHistory: false })
     ).toBe(true);
     expect(
-      isMainSetupMode({ chatroomType: undefined, allMembersJoined: false, hasHistory: undefined })
+      isMainSetupMode({ chatroomType: undefined, allMembersJoined: false, hasHistory: false })
     ).toBe(true);
+  });
+
+  it('does not treat unknown history as a new main chatroom', () => {
+    expect(
+      isMainSetupMode({ chatroomType: 'main', allMembersJoined: false, hasHistory: undefined })
+    ).toBe(false);
+    expect(
+      isMainSetupMode({ chatroomType: undefined, allMembersJoined: false, hasHistory: undefined })
+    ).toBe(false);
   });
 
   it('turns the checklist off once every member joined or the room has history', () => {

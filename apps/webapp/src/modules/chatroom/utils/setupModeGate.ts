@@ -3,7 +3,10 @@ import {
   type ChatroomType,
 } from '@workspace/backend/src/domain/entities/chatroom';
 
-/** The manual setup checklist applies to main chatrooms only. */
+/**
+ * The manual setup checklist applies to main chatrooms only.
+ * Unknown history means the status read has not settled, so the room is not in setup.
+ */
 export function isMainSetupMode(input: {
   chatroomType: ChatroomType | undefined;
   allMembersJoined: boolean;
@@ -12,6 +15,6 @@ export function isMainSetupMode(input: {
   return (
     normalizeChatroomType(input.chatroomType) === 'main' &&
     !input.allMembersJoined &&
-    !input.hasHistory
+    input.hasHistory === false
   );
 }
