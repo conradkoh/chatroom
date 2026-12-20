@@ -30,6 +30,7 @@ import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harne
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
 import { DeepseekSdkAgentService } from '../../../infrastructure/local/harness/services/deepseek-sdk/index.js';
 import type {
+  RemoteAgentService,
   SpawnOptions,
   SpawnResult,
 } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
@@ -1549,7 +1550,7 @@ describe('AgentProcessManager', () => {
     test('deepseek-sdk main-room start refuses before any child process and leaves the manager usable', async () => {
       const deepseekService = new DeepseekSdkAgentService();
       const opencodeService = createMockService();
-      deps.agentServices = new Map([
+      deps.agentServices = new Map<string, RemoteAgentService>([
         ['deepseek-sdk', deepseekService],
         ['opencode-sdk', opencodeService],
       ]);

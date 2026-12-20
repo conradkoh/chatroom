@@ -116,11 +116,11 @@ describe('detectDeepseekInstallation', () => {
   it('accepts the exact pinned version', async () => {
     const dir = await tempDir();
     const { realPath, fakeExecSync } = await createFakeJsLauncher(dir);
-    const execFileSync = vi.fn(() => Buffer.from('0.3.0-rc.4\n'));
+    const execFileSyncMock = vi.fn(() => Buffer.from('0.3.0-rc.4\n'));
 
     const detection = await detectDeepseekInstallation({
       execSync: fakeExecSync,
-      execFileSync: execFileSync as unknown as typeof execFileSync,
+      execFileSync: execFileSyncMock as unknown as typeof execFileSync,
     });
 
     expect(detection.result).toEqual({ _tag: 'Installed' });
@@ -131,7 +131,7 @@ describe('detectDeepseekInstallation', () => {
       command: process.execPath,
       argsPrefix: [realPath],
     });
-    expect(execFileSync).toHaveBeenCalledWith(
+    expect(execFileSyncMock).toHaveBeenCalledWith(
       process.execPath,
       [realPath, '--version'],
       expect.objectContaining({ timeout: 5000 })
