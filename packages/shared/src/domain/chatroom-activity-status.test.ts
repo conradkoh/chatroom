@@ -6,6 +6,7 @@ import {
   deriveChatroomActivityStatus,
   deriveChatroomState,
   hasStuckAssignedWork,
+  isChatroomActiveState,
   isChatroomStopAvailable,
   type ChatroomAssignedActiveTask,
   type ChatroomRoleActivityStatus,
@@ -48,6 +49,16 @@ describe('chatroom activity status', () => {
       ChatroomStateEnum.attention
     );
     expect(deriveChatroomState(ChatroomActivityStatusEnum.idle)).toBe(ChatroomStateEnum.offline);
+  });
+});
+
+describe('isChatroomActiveState', () => {
+  it('is true only for the active and attention states', () => {
+    expect(isChatroomActiveState('active')).toBe(true);
+    expect(isChatroomActiveState('attention')).toBe(true);
+    expect(isChatroomActiveState('offline')).toBe(false);
+    expect(isChatroomActiveState('completed')).toBe(false);
+    expect(isChatroomActiveState(undefined)).toBe(false);
   });
 });
 

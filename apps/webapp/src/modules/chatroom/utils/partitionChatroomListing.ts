@@ -1,3 +1,5 @@
+import { isChatroomActiveState } from '@workspace/shared/domain/chatroom-activity-status';
+
 import { groupChatroomsByRecency, type RecencyBucket } from './groupChatroomsByRecency';
 import type { ChatroomStatus } from '../../../domain/entities/chatroom-status';
 import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
@@ -17,11 +19,6 @@ export interface PartitionedChatroomListing {
 }
 
 const EMPTY_PARENT_IDS: ReadonlySet<string> = new Set();
-
-/** The Active predicate for a projected chatroom state. Ephemeral children use it too. */
-export function isChatroomActiveState(state: ChatroomStatus['state'] | undefined): boolean {
-  return state === 'active' || state === 'attention';
-}
 
 /**
  * Splits the main listing into Active, recency, and Completed sections.

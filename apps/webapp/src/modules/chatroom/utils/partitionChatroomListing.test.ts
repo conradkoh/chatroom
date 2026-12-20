@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   flattenPartitionedCurrent,
-  isChatroomActiveState,
   partitionChatroomListing,
   RECENCY_SECTIONS,
 } from './partitionChatroomListing';
@@ -213,16 +212,6 @@ describe('partitionChatroomListing', () => {
     expect(partitioned.active.map((c) => c._id)).toEqual(['active']);
     expect(partitioned.completed.map((c) => c._id)).toEqual(['done']);
     expect(partitioned.recentByRecency.lastDay.map((c) => c._id)).toEqual(['idle']);
-  });
-});
-
-describe('isChatroomActiveState', () => {
-  it('is true only for the active and attention states', () => {
-    expect(isChatroomActiveState('active')).toBe(true);
-    expect(isChatroomActiveState('attention')).toBe(true);
-    expect(isChatroomActiveState('offline')).toBe(false);
-    expect(isChatroomActiveState('completed')).toBe(false);
-    expect(isChatroomActiveState(undefined)).toBe(false);
   });
 });
 

@@ -3,16 +3,36 @@
 import { useMemo } from 'react';
 
 import { useChatroomStatusMap } from './useChatroomStatus';
-import { useChatroomListing } from '../context/ChatroomListingContext';
-import { isChatroomActiveState } from '../utils/partitionChatroomListing';
+import {
+  useChatroomListing,
+  type ChatroomWithStatus,
+  type ListedEphemeralChild,
+} from '../context/ChatroomListingContext';
+import { deriveActiveEphemeralParentIds } from '../utils/deriveActiveEphemeralParentIds';
+
+import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
+
+export interface UseChatroomListingStatusesResult {
+  /** Main chatrooms only. */
+  chatrooms: ChatroomWithStatus[] | undefined;
+  isLoading: boolean;
+  /** Statuses for the main chatrooms and for every non-archived ephemeral child. */
+  statuses: ReadonlyMap<string, ChatroomStatus>;
+  /** Owned ephemeral children grouped by parent id. */
+  ephemeralChildrenByParentId: ReadonlyMap<string, ListedEphemeralChild[]>;
+  /**
+   * Main chatroom ids with a non-archived ephemeral child in state `active` or
+   * `attention`. Both listing surfaces pass it to `partitionChatroomListing`.
+   */
+  activeEphemeralParentIds: ReadonlySet<string>;
+}
 
 /**
  * The chatroom listing from context, joined with each chatroom's live status.
- * `statuses` is keyed by chatroom id. `activeEphemeralParentIds` holds the main
- * chatroom ids with a non-archived ephemeral child in state `active` or
- * `attention`, so both listing surfaces place the same parents in Active.
+ * Callers that need both the list and its statuses use this instead of wiring
+ * the two subscriptions themselves.
  */
-export function useChatroomListingStatuses() {
+export function useChatroomListingStatuses(): UseChatroomListingStatusesResult {
   const { chatrooms, isLoading, ephemeralChildrenByParentId } = useChatroomListing();
 
   // Subscribe the main rooms and every non-archived child in one status map.
@@ -28,16 +48,10 @@ export function useChatroomListingStatuses() {
 
   const { statuses } = useChatroomStatusMap(statusChatroomIds);
 
-  const activeEphemeralParentIds = useMemo(() => {
-    const parentIds = new Set<string>();
-    for (const [parentChatroomId, children] of ephemeralChildrenByParentId) {
-      const hasActiveChild = children.some(
-        (child) => !child.archived && isChatroomActiveState(statuses.get(child.chatroomId)?.state)
-      );
-      if (hasActiveChild) parentIds.add(parentChatroomId);
-    }
-    return parentIds;
-  }, [ephemeralChildrenByParentId, statuses]);
+  const activeEphemeralParentIds = useMemo(
+    () => deriveActiveEphemeralParentIds(ephemeralChildrenByParentId, statuses),
+    [ephemeralChildrenByParentId, statuses]
+  );
 
   return {
     chatrooms,
