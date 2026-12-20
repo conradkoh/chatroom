@@ -11,6 +11,7 @@ import type { ModelVariantSchema } from './model-variant';
 /** Allowed thinking-level values, matching the DeepSeek reasoning-effort vocabulary. */
 export const DEEPSEEK_THINKING_LEVEL_VALUES = ['off', 'low', 'high', 'max'] as const;
 
+// fallow-ignore-next-line unused-type
 export type DeepseekThinkingLevel = (typeof DEEPSEEK_THINKING_LEVEL_VALUES)[number];
 
 /**

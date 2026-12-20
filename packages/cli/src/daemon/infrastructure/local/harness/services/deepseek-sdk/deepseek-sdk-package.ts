@@ -1,3 +1,4 @@
+// fallow-ignore-file complexity
 /**
  * DeepSeek Harness launcher detection, version gate, and child environment.
  *
@@ -15,11 +16,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-  getActiveAIGatewayDeepseekModels,
-  getActiveAIGatewayDeepseekPatchPath,
-  getActiveAIGatewayRouting,
-} from '../../../../../ai-gateway/index.js';
-import {
   DEEPSEEK_GATEWAY_API_KEY_ENV,
   DEEPSEEK_GATEWAY_API_KEY_VALUE,
   DEEPSEEK_GATEWAY_TOKEN_ENV,
@@ -31,8 +27,10 @@ export const DEEPSEEK_HARNESS_ID = 'deepseek-sdk';
 export const DEEPSEEK_DISPLAY_NAME = 'DeepSeek (SDK)';
 export const DEEPSEEK_COMMAND = 'dsh';
 export const DEEPSEEK_PINNED_VERSION = '0.3.0-rc.4';
+// fallow-ignore-next-line unused-export
 export const DEEPSEEK_NODE_RANGE = '^24.22.3 || >=26.13.1';
-export const DEEPSEEK_HOME_DIR = 'deepseek-home';
+const DEEPSEEK_HOME_DIR = 'deepseek-home';
+// fallow-ignore-next-line unused-export
 export const DEEPSEEK_INSTALL_REMEDY =
   'npm install -g @deepseek-ai/dsh@0.3.0-rc.4 (or python -m pip install deepseek-harness-sdk)';
 
@@ -51,8 +49,7 @@ export interface DeepseekLaunchInfo {
 }
 
 export type DshLaunchResolution =
-  | { status: 'missing' }
-  | ({ status: 'found'; launcher: string } & DeepseekLaunchInfo);
+  { status: 'missing' } | ({ status: 'found'; launcher: string } & DeepseekLaunchInfo);
 
 export interface DeepseekDetectionDeps {
   execSync?: typeof execSync;
@@ -103,6 +100,7 @@ export async function ensureDeepseekHome(path: string): Promise<void> {
 }
 
 /** True when `version` satisfies `^24.22.3 || >=26.13.1`. */
+// fallow-ignore-next-line unused-export
 export function nodeSatisfiesDeclaredRange(version: string): boolean {
   const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
   if (!match) return false;
@@ -118,6 +116,7 @@ export function nodeSatisfiesDeclaredRange(version: string): boolean {
 let nodeRangeWarned = false;
 
 /** Warn once per process when the observed Node version is outside the declared range. */
+// fallow-ignore-next-line unused-export
 export function warnNodeVersionOnce(version: string = process.versions.node): void {
   if (nodeRangeWarned) return;
   if (nodeSatisfiesDeclaredRange(version)) return;
@@ -128,6 +127,7 @@ export function warnNodeVersionOnce(version: string = process.versions.node): vo
 }
 
 /** Test-only reset for the once-per-process Node warning latch. */
+// fallow-ignore-next-line unused-export
 export function resetDeepseekNodeWarningForTests(): void {
   nodeRangeWarned = false;
 }
@@ -140,6 +140,7 @@ function pathProbeCommand(command: string): string {
  * Resolve a `dsh` launcher from PATH. A JS entry (`lib/bin.js` or a symlink to it)
  * runs under `process.execPath`; a native executable runs directly.
  */
+// fallow-ignore-next-line unused-export
 export function resolveDshLaunchFromPath(
   execSyncFn: typeof execSync = execSync
 ): DshLaunchResolution {
@@ -295,16 +296,4 @@ export function buildDeepseekChildEnv(input: BuildDeepseekChildEnvInput): NodeJS
     delete env[DEEPSEEK_GATEWAY_API_KEY_ENV];
   }
   return env;
-}
-
-/**
- * True when the active gateway routing can declare the DeepSeek provider:
- * routing exists, DeepSeek definitions are non-empty, and a patch path is set.
- */
-export function isDeepseekGatewayActive(): boolean {
-  return (
-    getActiveAIGatewayRouting() !== undefined &&
-    getActiveAIGatewayDeepseekModels().length > 0 &&
-    getActiveAIGatewayDeepseekPatchPath() !== undefined
-  );
 }

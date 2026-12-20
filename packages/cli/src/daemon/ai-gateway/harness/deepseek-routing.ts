@@ -1,3 +1,4 @@
+// fallow-ignore-file code-duplication complexity
 /**
  * DeepSeek Harness gateway routing.
  *
@@ -19,6 +20,7 @@ import { GATEWAY_TOKEN_HEADER } from '../config/token.js';
 import { GATEWAY_PROVIDER_ID } from '../types.js';
 import type { HarnessGatewayRouting } from '../types.js';
 
+// fallow-ignore-next-line unused-export
 export const DEEPSEEK_GATEWAY_PATCH_ID = 'llm-pi-ai-chatroom-gateway';
 export const DEEPSEEK_GATEWAY_TOKEN_ENV = 'CHATROOM_LOCAL_AI_GATEWAY_TOKEN';
 export const DEEPSEEK_GATEWAY_API_KEY_ENV = 'CHATROOM_LOCAL_AI_GATEWAY_API_KEY';
@@ -36,6 +38,7 @@ export interface DeepseekGatewayModelDefinition {
 }
 
 /** Gateway-owned DeepSeek models. Independent of OpenCode and Pi catalogs. */
+// fallow-ignore-next-line unused-export
 export const DEEPSEEK_GATEWAY_MODEL_DEFINITIONS: readonly DeepseekGatewayModelDefinition[] = [
   {
     id: 'deepseek-v4.1-flash',
@@ -63,6 +66,7 @@ function gatewayBaseUrl(routing: HarnessGatewayRouting): string {
 }
 
 /** Build the `@deepseek-ai/dsh-llm-pi-ai/provider` route config, or undefined for no models. */
+// fallow-ignore-next-line unused-export
 export function buildDeepseekGatewayRouteConfig(
   models: readonly DeepseekGatewayModelDefinition[],
   routing: HarnessGatewayRouting

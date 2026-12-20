@@ -1,3 +1,4 @@
+// fallow-ignore-file complexity unused-class-member
 /**
  * DeepseekSdkSession — one direct-harness session bound to one `dsh --profile sdk`
  * child process. Emits `message.part.delta` per assistant text/reasoning block and

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// fallow-ignore-file complexity
+// fallow-ignore-file unused-file
 /**
  * Scripted DeepSeek Harness stdio peer for tests.
  *

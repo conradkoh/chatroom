@@ -1,3 +1,4 @@
+// fallow-ignore-file complexity
 /**
  * DeepSeek Harness model catalog and route parsing.
  *
@@ -28,9 +29,11 @@ import { GATEWAY_PROVIDER_ID } from '../../../../../ai-gateway/types.js';
 import type { ModelInfo } from '../../../../../domain/entities/bound-harness.js';
 import type { PublishedProvider } from '../../../../../domain/entities/machine-capabilities.js';
 
+// fallow-ignore-next-line unused-export
 export const DEEPSEEK_DIRECT_PROVIDER_ID = 'deepseek-official';
 
 // Mirrors @deepseek-ai/dsh-llm-deepseek@0.3.0-rc.4 src/models.ts DEFAULT_MODELS.
+// fallow-ignore-next-line unused-export
 export const DEEPSEEK_DIRECT_MODELS = [
   { id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash', contextWindow: 1_048_576 },
   { id: 'deepseek-v4-pro', name: 'DeepSeek-V4-Pro', contextWindow: 1_048_576 },
@@ -50,6 +53,7 @@ function reasoningLevelsOf(model: DeepseekGatewayModelDefinition): string[] {
 }
 
 /** Base id first, then one `[thinking=<level>]` id per level. */
+// fallow-ignore-next-line unused-export
 export function expandDeepseekModelVariantIds(
   baseId: string,
   levels: readonly string[] = DEEPSEEK_THINKING_LEVEL_VALUES

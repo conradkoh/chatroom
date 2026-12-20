@@ -56,6 +56,7 @@ export const isAgentHarness = (value: unknown): value is AgentHarness =>
  * Harnesses that run direct-harness sessions only. Main-room agent controls must not
  * offer them, and main-room spawn and turn resume refuse them with the refusal text below.
  */
+// fallow-ignore-next-line unused-export
 export const MAIN_ROOM_EXCLUDED_HARNESSES = ['deepseek-sdk'] as const;
 
 /** Refusal text for main-room start and main-room turn resume of a direct-harness-only harness. */

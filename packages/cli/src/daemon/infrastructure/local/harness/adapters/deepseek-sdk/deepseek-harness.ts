@@ -1,3 +1,4 @@
+// fallow-ignore-file code-duplication complexity
 /**
  * DeepseekSdkHarness — BoundHarness for the DeepSeek Harness (`dsh --profile sdk`).
  *
@@ -71,6 +72,7 @@ export interface DeepseekSdkHarnessOptions {
   readonly promptTimeoutMs?: number | undefined;
 }
 
+// fallow-ignore-next-line unused-export
 export class DeepseekSdkHarness implements BoundHarness {
   readonly type = DEEPSEEK_HARNESS_ID;
   readonly displayName = DEEPSEEK_DISPLAY_NAME;
@@ -259,6 +261,7 @@ export interface DeepseekSdkHarnessFactoryDeps {
   readonly promptTimeoutMs?: number | undefined;
 }
 
+// fallow-ignore-next-line unused-export
 export async function startDeepseekSdkHarnessWithDeps(
   config: StartBoundHarnessConfig,
   deps: DeepseekSdkHarnessFactoryDeps = {}

@@ -23,7 +23,6 @@ export function aiGatewayPiModelsPath(machineId: string, homeDir: string = homed
 }
 
 /** `~/.chatroom/daemon/<machineId>/ai-gateway/deepseek-gateway.patch.yml`. */
-// fallow-ignore-next-line unused-export
 export function aiGatewayDeepseekPatchPath(machineId: string, homeDir: string = homedir()): string {
   return join(aiGatewayDir(machineId, homeDir), 'deepseek-gateway.patch.yml');
 }

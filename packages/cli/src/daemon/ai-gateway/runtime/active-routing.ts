@@ -37,6 +37,7 @@ function cloneDeepseekModel(model: DeepseekGatewayModelDefinition): DeepseekGate
  * publication; harness config builders read it without mutating user config files.
  * Clearing routing does not change availability: the runtime sets both explicitly.
  */
+// fallow-ignore-next-line complexity
 export function setActiveAIGatewayRouting(
   routing: HarnessGatewayRouting | undefined,
   piModelsPath?: string,

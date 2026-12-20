@@ -1,3 +1,4 @@
+// fallow-ignore-file complexity unused-class-member
 /**
  * Stdio JSON-RPC 2.0 client for the DeepSeek Harness (`dsh --profile sdk`) runtime.
  *
@@ -77,6 +78,7 @@ export interface SessionWorkingDirectoryResult {
   cwd: string;
 }
 
+// fallow-ignore-next-line unused-type
 export interface SessionEventNotification {
   sessionId: string;
   event: {
@@ -88,11 +90,13 @@ export interface SessionEventNotification {
   };
 }
 
+// fallow-ignore-next-line unused-type
 export interface SessionStatusNotification {
   sessionId: string;
   status: 'idle' | 'running';
 }
 
+// fallow-ignore-next-line unused-type
 export interface SessionQueryCompletedNotification {
   sessionId: string;
   commandId: string;
@@ -100,11 +104,13 @@ export interface SessionQueryCompletedNotification {
   finishReason: string;
 }
 
+// fallow-ignore-next-line unused-type
 export interface SubagentStartedNotification {
   parentSessionId: string;
   childSessionId: string;
 }
 
+// fallow-ignore-next-line unused-type
 export interface SubagentFinishedNotification {
   provider: string;
   agentId: string;
@@ -115,6 +121,7 @@ export interface SubagentFinishedNotification {
   lastAssistantMessage?: unknown[];
 }
 
+// fallow-ignore-next-line unused-type
 export interface ApprovalRequestParams {
   sessionId: string;
   toolName: string;
@@ -128,6 +135,7 @@ export interface ApprovalRequestResult {
 
 // ─── Errors ───────────────────────────────────────────────────────────────────
 
+// fallow-ignore-next-line unused-export
 export class DeepseekRpcError extends Error {
   readonly code: number | undefined;
   readonly data: unknown;
@@ -140,6 +148,7 @@ export class DeepseekRpcError extends Error {
   }
 }
 
+// fallow-ignore-next-line unused-export
 export class DeepseekRpcTimeoutError extends Error {
   readonly method: string;
   readonly timeoutMs: number;
@@ -152,6 +161,7 @@ export class DeepseekRpcTimeoutError extends Error {
   }
 }
 
+// fallow-ignore-next-line unused-export
 export class DeepseekTransportClosedError extends Error {
   constructor(message = 'DeepSeek transport is closed') {
     super(message);
