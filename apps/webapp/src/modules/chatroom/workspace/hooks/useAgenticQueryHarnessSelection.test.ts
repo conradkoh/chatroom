@@ -371,6 +371,44 @@ describe('useAgenticQueryHarnessSelection', () => {
     ]);
   });
 
+  it('preserves a saved DeepSeek gateway selection that is absent from the provider list', async () => {
+    mockCapabilities = {
+      machineId: 'machine-1',
+      harnesses: [
+        {
+          name: 'deepseek-sdk',
+          providers: [
+            {
+              providerID: 'deepseek-official',
+              name: 'DeepSeek',
+              models: [{ modelID: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash' }],
+            },
+          ],
+        },
+      ],
+    };
+    localStorage.setItem(
+      'agentic-query-harness:machine-1',
+      JSON.stringify({
+        harnessName: 'deepseek-sdk',
+        modelKey: 'chatroom-local-ai-gateway::deepseek-v4.1-flash[thinking=high]',
+      })
+    );
+    const { result } = renderHook(() => useAgenticQueryHarnessSelection('ws-1'));
+    await waitFor(() => expect(result.current.selectionReady).toBe(true));
+
+    expect(result.current.selectedModel).toBe(
+      'chatroom-local-ai-gateway::deepseek-v4.1-flash[thinking=high]'
+    );
+    expect(result.current.toSubmitSelection()).toEqual({
+      harnessName: 'deepseek-sdk',
+      model: {
+        providerID: 'chatroom-local-ai-gateway',
+        modelID: 'deepseek-v4.1-flash[thinking=high]',
+      },
+    });
+  });
+
   it('omits deepseek-sdk when the resolved capabilities do not report it', async () => {
     const { result } = renderHook(() => useAgenticQueryHarnessSelection('ws-1'));
     await waitFor(() => expect(result.current.selectionReady).toBe(true));
