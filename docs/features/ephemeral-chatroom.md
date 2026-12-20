@@ -103,6 +103,14 @@ archived children renders no group in the sidebar or `/app` listing, the
 existing empty panel in the mobile sheet, and its parent row only in the Cmd K
 dialog.
 
+The chatroom listing sidebar and the `/app` listing use one rule for the
+`Active` section. A main chatroom belongs in `Active` when its own status state
+is `active` or `attention`. It also belongs in `Active` when at least one
+non-archived ephemeral child has status state `active` or `attention`. An
+archived child never places its parent in `Active`. The child group stays
+nested under its parent. An offline parent with an online child moves into
+`Active` with its group.
+
 A pending or failed owned-child read draws no group and no error text. The read
 retries on the next navigation.
 

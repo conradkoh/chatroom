@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TabType } from './chatroomSelectorModel';
@@ -11,11 +12,15 @@ import type {
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
-const { state, childrenByParentId, mockRetryCleanup } = vi.hoisted(() => ({
-  state: { isDesktop: true },
-  childrenByParentId: new Map<string, ListedEphemeralChild[]>(),
-  mockRetryCleanup: vi.fn(async () => undefined),
-}));
+const { state, childrenByParentId, mockRetryCleanup, mockArchive, mockMutation } = vi.hoisted(
+  () => ({
+    state: { isDesktop: true },
+    childrenByParentId: new Map<string, ListedEphemeralChild[]>(),
+    mockRetryCleanup: vi.fn(async () => undefined),
+    mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
+    mockMutation: vi.fn(async () => undefined),
+  })
+);
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => state.isDesktop }));
 
@@ -25,7 +30,12 @@ vi.mock('../../context/ChatroomListingContext', () => ({
 
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
-  useSessionMutation: () => mockRetryCleanup,
+  useSessionQuery: () => undefined,
+  useSessionMutation: (ref: { name?: string }) => {
+    if (ref?.name === 'archive') return mockArchive;
+    if (ref?.name === 'retryEphemeralArchiveCleanup') return mockRetryCleanup;
+    return mockMutation;
+  },
 }));
 
 vi.mock('../../hooks/useChatroomStatus', () => ({
@@ -35,12 +45,24 @@ vi.mock('../../hooks/useChatroomStatus', () => ({
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
-    chatrooms: { toggleFavorite: { name: 'toggleFavorite' } },
+    chatrooms: {
+      archive: { name: 'archive' },
+      deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
+      getLifecycleImpacts: { name: 'getLifecycleImpacts' },
+      markAsRead: { name: 'markAsRead' },
+      markAsUnread: { name: 'markAsUnread' },
+      retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
+      retryEphemeralChatroom: { name: 'retryEphemeralChatroom' },
+      toggleFavorite: { name: 'toggleFavorite' },
+    },
+    agents: {
+      applyTopAgentFavorites: { name: 'applyTopAgentFavorites' },
+      getAgentFavoritePlan: { name: 'getAgentFavoritePlan' },
+      getChatroomStatus: { name: 'getChatroomStatus' },
+      requestChatroomAgentOperation: { name: 'requestChatroomAgentOperation' },
+    },
+    commands: { stopAllCommandRunsForChatroom: { name: 'stopAllCommandRunsForChatroom' } },
   },
-}));
-
-vi.mock('../LifecycleConfirmDialog', () => ({
-  LifecycleConfirmDialog: () => null,
 }));
 
 function makeChatroom(overrides: Partial<ChatroomWithStatus> = {}): ChatroomWithStatus {
@@ -118,6 +140,8 @@ beforeEach(() => {
   childrenByParentId.clear();
   mockRetryCleanup.mockReset();
   mockRetryCleanup.mockResolvedValue(undefined);
+  mockArchive.mockReset();
+  mockArchive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
 });
 
 describe('ChatroomTable actions', () => {
@@ -277,5 +301,44 @@ describe('ChatroomTable ephemeral children', () => {
       expect(screen.getByText('Alpha').closest('[role="button"]')).toHaveFocus();
     });
     expect(mockRetryCleanup).toHaveBeenCalledWith({ chatroomId: 'chr_child_failed' });
+  });
+
+  it('returns focus to the parent table row when the archive dialog closes in a table re-render', async () => {
+    state.isDesktop = false;
+    childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
+    const chatroom = makeChatroom();
+    let bumpTable = () => {};
+
+    function FocusHarness() {
+      const [, setVersion] = useState(0);
+      bumpTable = () => setVersion((current) => current + 1);
+      return (
+        <ChatroomTable
+          chatrooms={[chatroom]}
+          statuses={new Map([[chatroom._id, makeStatus(chatroom._id, 'active')]])}
+          onSelect={vi.fn()}
+          activeTab="current"
+        />
+      );
+    }
+
+    render(<FocusHarness />);
+    const parentRow = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
+    const group = screen.getByTestId('listing-ephemeral-children');
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Chatroom actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+
+    // One commit removes the archived child row (unmounting its open dialog)
+    // while the table re-renders with fresh props.
+    act(() => {
+      childrenByParentId.clear();
+      bumpTable();
+    });
+
+    await waitFor(() => expect(parentRow).toHaveFocus());
+    expect(screen.queryByText('Archive this ephemeral chatroom?')).toBeNull();
+    expect(parentRow).toBeInTheDocument();
   });
 });

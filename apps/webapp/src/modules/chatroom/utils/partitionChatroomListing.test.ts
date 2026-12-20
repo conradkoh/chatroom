@@ -132,6 +132,66 @@ describe('partitionChatroomListing', () => {
     expect(partitioned.active.map((c) => c._id)).toEqual(['stuck-1']);
   });
 
+  it('places a parent with an online ephemeral child in active while its own state is offline', () => {
+    const chatrooms = [
+      makeStatusAwareChatroom({
+        _id: 'parent',
+        activityStatus: 'idle',
+        lastActivityAt: NOW - 1_000,
+      }),
+      makeStatusAwareChatroom({
+        _id: 'other',
+        activityStatus: 'idle',
+        lastActivityAt: NOW - 1_000,
+      }),
+    ];
+
+    const partitioned = partitionChatroomListing(chatrooms, statuses, new Set(['parent']));
+
+    expect(partitioned.active.map((c) => c._id)).toEqual(['parent']);
+    expect(partitioned.recentByRecency.lastDay.map((c) => c._id)).toEqual(['other']);
+  });
+
+  it('keeps an offline parent in its recency bucket when the active parent set does not name it', () => {
+    const chatrooms = [
+      makeStatusAwareChatroom({
+        _id: 'parent',
+        activityStatus: 'idle',
+        lastActivityAt: NOW - 1_000,
+      }),
+    ];
+
+    const partitioned = partitionChatroomListing(
+      chatrooms,
+      statuses,
+      new Set(['some-other-parent'])
+    );
+
+    expect(partitioned.active).toEqual([]);
+    expect(partitioned.recentByRecency.lastDay.map((c) => c._id)).toEqual(['parent']);
+  });
+
+  it('keeps a completed parent in completed when the active parent set names it', () => {
+    const chatrooms = [
+      makeStatusAwareChatroom({ _id: 'parent', activityStatus: 'completed' }),
+      makeStatusAwareChatroom({
+        _id: 'archived-by-status',
+        activityStatus: 'idle',
+        status: 'completed',
+        lastActivityAt: NOW - 1_000,
+      }),
+    ];
+
+    const partitioned = partitionChatroomListing(
+      chatrooms,
+      statuses,
+      new Set(['parent', 'archived-by-status'])
+    );
+
+    expect(partitioned.active).toEqual([]);
+    expect(partitioned.completed.map((c) => c._id)).toEqual(['parent', 'archived-by-status']);
+  });
+
   it('excludes active and completed chatrooms from recency buckets', () => {
     const chatrooms = [
       makeStatusAwareChatroom({

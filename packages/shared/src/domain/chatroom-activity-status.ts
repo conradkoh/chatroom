@@ -56,10 +56,14 @@ export function deriveChatroomState(status: ChatroomActivityStatus): ChatroomSta
   }
 }
 
+/** The Active section predicate for a projected chatroom state. An unprojected state is not active. */
+export function isChatroomActiveState(state: ChatroomState | undefined): boolean {
+  return state === ChatroomStateEnum.active || state === ChatroomStateEnum.attention;
+}
+
 /** A projected high-level state that can be stopped/reset; `stuck` is available through attention. */
 export function isChatroomStopAvailable(status: ChatroomActivityStatus): boolean {
-  const state = deriveChatroomState(status);
-  return state === ChatroomStateEnum.active || state === ChatroomStateEnum.attention;
+  return isChatroomActiveState(deriveChatroomState(status));
 }
 
 /** Role-scoped agent status (one projected read-model row). */
