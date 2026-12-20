@@ -34,6 +34,7 @@ export const AGENT_HARNESSES = [
   'claude-sdk',
   'codex-sdk',
   'antigravity-sdk',
+  'deepseek-sdk',
 ] as const;
 
 /** The type of agent harness used to run an agent process. */
@@ -50,6 +51,26 @@ export const agentHarnessValidator = v.union(...toLiteralValidators(AGENT_HARNES
 /** Runtime type guard. */
 export const isAgentHarness = (value: unknown): value is AgentHarness =>
   (AGENT_HARNESSES as readonly string[]).includes(value as string);
+
+/**
+ * Harnesses that run direct-harness sessions only. Main-room agent controls must not
+ * offer them, and main-room spawn and turn resume refuse them with the refusal text below.
+ */
+export const MAIN_ROOM_EXCLUDED_HARNESSES = ['deepseek-sdk'] as const;
+
+/** Refusal text for main-room start and main-room turn resume of a direct-harness-only harness. */
+export const DIRECT_HARNESS_ONLY_REFUSAL =
+  'DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.';
+
+/** True when `harness` can configure a main-room agent. */
+export function isMainRoomHarness(harness: AgentHarness): boolean {
+  return !(MAIN_ROOM_EXCLUDED_HARNESSES as readonly string[]).includes(harness);
+}
+
+/** Keep the harnesses that can configure a main-room agent, in input order. */
+export function filterMainRoomHarnesses<T extends AgentHarness>(harnesses: readonly T[]): T[] {
+  return harnesses.filter(isMainRoomHarness);
+}
 
 /**
  * Detected harness version info from a machine's installed toolchain.
