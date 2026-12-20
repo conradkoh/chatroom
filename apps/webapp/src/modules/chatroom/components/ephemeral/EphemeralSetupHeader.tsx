@@ -56,6 +56,7 @@ function HeaderShell({
   children: ReactNode;
 }) {
   const failed = phase === 'error' || phase === 'failed';
+  const showCopy = phase !== 'loading';
   return (
     <section
       data-testid="ephemeral-setup-header"
@@ -74,10 +75,12 @@ function HeaderShell({
               className="shrink-0 animate-spin text-chatroom-status-info"
             />
           )}
-          <div className="min-w-0">
-            <h2 className={HEADING_CLASS}>{WAITING_COPY.heading}</h2>
-            <p className={SUBLINE_CLASS}>{WAITING_COPY.subline}</p>
-          </div>
+          {showCopy && (
+            <div className="min-w-0">
+              <h2 className={HEADING_CLASS}>{WAITING_COPY.heading}</h2>
+              <p className={SUBLINE_CLASS}>{WAITING_COPY.subline}</p>
+            </div>
+          )}
         </div>
         <div className={BODY_CLASS}>{children}</div>
       </div>
