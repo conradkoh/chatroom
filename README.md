@@ -179,7 +179,7 @@ Direct-harness sessions let you run an opencode AI process on a registered machi
 
 Available in all environments — no setup required.
 
-For harness installation instructions, see [Agent harnesses](packages/cli/README.md#agent-harnesses) in the CLI README, including [DeepSeek (SDK)](packages/cli/README.md#deepseek-sdk) and [Antigravity (SDK)](packages/cli/README.md#antigravity-sdk).
+For DeepSeek (SDK) installation steps, see [DeepSeek (SDK)](packages/cli/README.md#deepseek-sdk) in the CLI README.
 
 ### CLI commands
 
