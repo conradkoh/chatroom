@@ -5,7 +5,10 @@ import {
 } from '@workspace/shared/domain/chatroom-activity-status';
 import { describe, expect, it } from 'vitest';
 
-import { deriveActiveEphemeralParentIds } from './deriveActiveEphemeralParentIds';
+import {
+  deriveActiveEphemeralParentIds,
+  sameChatroomIdSet,
+} from './deriveActiveEphemeralParentIds';
 import type { ListedEphemeralChild } from '../context/ChatroomListingContext';
 
 import type { ChatroomRemoteAgentStatus, ChatroomStatus } from '@/domain/entities/chatroom-status';
@@ -130,5 +133,24 @@ describe('deriveActiveEphemeralParentIds', () => {
 
   it('returns an empty set when there are no children', () => {
     expect([...deriveActiveEphemeralParentIds(new Map(), new Map())]).toEqual([]);
+  });
+});
+
+describe('sameChatroomIdSet', () => {
+  it('is true for an identical set reference', () => {
+    const set = new Set(['parent']);
+
+    expect(sameChatroomIdSet(set, set)).toBe(true);
+  });
+
+  it('is true for different set objects that hold the same ids', () => {
+    expect(
+      sameChatroomIdSet(new Set(['parent-a', 'parent-b']), new Set(['parent-b', 'parent-a']))
+    ).toBe(true);
+  });
+
+  it('is false when the sizes or the members differ', () => {
+    expect(sameChatroomIdSet(new Set(['parent']), new Set(['parent', 'other']))).toBe(false);
+    expect(sameChatroomIdSet(new Set(['parent']), new Set(['other']))).toBe(false);
   });
 });

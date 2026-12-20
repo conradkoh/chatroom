@@ -23,3 +23,13 @@ export function deriveActiveEphemeralParentIds(
   }
   return parentIds;
 }
+
+/** True when both sets hold the same chatroom ids. */
+export function sameChatroomIdSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  if (left === right) return true;
+  if (left.size !== right.size) return false;
+  for (const id of left) {
+    if (!right.has(id)) return false;
+  }
+  return true;
+}

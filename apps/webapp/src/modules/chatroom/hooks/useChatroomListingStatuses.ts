@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 
 import { useChatroomStatusMap } from './useChatroomStatus';
 import {
@@ -8,7 +8,10 @@ import {
   type ChatroomWithStatus,
   type ListedEphemeralChild,
 } from '../context/ChatroomListingContext';
-import { deriveActiveEphemeralParentIds } from '../utils/deriveActiveEphemeralParentIds';
+import {
+  deriveActiveEphemeralParentIds,
+  sameChatroomIdSet,
+} from '../utils/deriveActiveEphemeralParentIds';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
@@ -16,16 +19,18 @@ export interface UseChatroomListingStatusesResult {
   /** Main chatrooms only. */
   chatrooms: ChatroomWithStatus[] | undefined;
   isLoading: boolean;
-  /** Statuses for the main chatrooms and for every non-archived ephemeral child. */
+  /** Statuses for the main chatrooms only. A child status change leaves this map untouched. */
   statuses: ReadonlyMap<string, ChatroomStatus>;
   /** Owned ephemeral children grouped by parent id. */
   ephemeralChildrenByParentId: ReadonlyMap<string, ListedEphemeralChild[]>;
   /**
    * Main chatroom ids with a non-archived ephemeral child in state `active` or
-   * `attention`. Both listing surfaces pass it to `partitionChatroomListing`.
+   * `attention`. The reference stays stable while the membership is unchanged.
    */
   activeEphemeralParentIds: ReadonlySet<string>;
 }
+
+const EMPTY_PARENT_IDS: ReadonlySet<string> = new Set();
 
 /**
  * The chatroom listing from context, joined with each chatroom's live status.
@@ -35,23 +40,37 @@ export interface UseChatroomListingStatusesResult {
 export function useChatroomListingStatuses(): UseChatroomListingStatusesResult {
   const { chatrooms, isLoading, ephemeralChildrenByParentId } = useChatroomListing();
 
-  // Subscribe the main rooms and every non-archived child in one status map.
-  const statusChatroomIds = useMemo(() => {
-    const ids = chatrooms?.map((chatroom) => chatroom._id) ?? [];
+  // Subscribe the main rooms only. Child statuses feed the Active-membership
+  // derivation below, so they stay out of the listing's status map.
+  const mainChatroomIds = useMemo(
+    () => chatrooms?.map((chatroom) => chatroom._id) ?? [],
+    [chatrooms]
+  );
+  const { statuses } = useChatroomStatusMap(mainChatroomIds);
+
+  const activeChildIds = useMemo(() => {
+    const ids: string[] = [];
     for (const children of ephemeralChildrenByParentId.values()) {
       for (const child of children) {
         if (!child.archived) ids.push(child.chatroomId);
       }
     }
     return ids;
-  }, [chatrooms, ephemeralChildrenByParentId]);
+  }, [ephemeralChildrenByParentId]);
+  const { statuses: childStatuses } = useChatroomStatusMap(activeChildIds);
 
-  const { statuses } = useChatroomStatusMap(statusChatroomIds);
-
-  const activeEphemeralParentIds = useMemo(
-    () => deriveActiveEphemeralParentIds(ephemeralChildrenByParentId, statuses),
-    [ephemeralChildrenByParentId, statuses]
-  );
+  const previousActiveParentIdsRef = useRef<ReadonlySet<string>>(EMPTY_PARENT_IDS);
+  const activeEphemeralParentIds = useMemo(() => {
+    const next = deriveActiveEphemeralParentIds(ephemeralChildrenByParentId, childStatuses);
+    const previous = previousActiveParentIdsRef.current;
+    // Keep the previous Set reference while the membership is unchanged, so an
+    // unrelated child status update cannot rebuild the main listing partition.
+    // Like the conversation timeline's stable row map, this ref write during
+    // render is idempotent per input.
+    if (sameChatroomIdSet(previous, next)) return previous;
+    previousActiveParentIdsRef.current = next;
+    return next;
+  }, [ephemeralChildrenByParentId, childStatuses]);
 
   return {
     chatrooms,
