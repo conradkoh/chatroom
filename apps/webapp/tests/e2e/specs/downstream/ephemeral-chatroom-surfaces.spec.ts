@@ -95,6 +95,10 @@ async function seedWarning(room: SeededRoom): Promise<void> {
 
 const CHILD_PHASES = Object.keys(CHILD_NAMES) as (keyof typeof CHILD_NAMES)[];
 
+/** Phases where the setup progress header is visible. The header is hidden for
+ * `ready`, `deleting`, `delete-failed`, and archived children. */
+const HEADER_PHASES = new Set<keyof typeof CHILD_NAMES>(['preparing', 'starting', 'failed']);
+
 /**
  * Seed one child per phase and return each child id by phase. The starting child
  * carries a credential warning, the failed child names a failed step, and the
@@ -932,10 +936,10 @@ for (const viewport of VIEWPORTS) {
           });
           await expect(page.getByRole('dialog')).toHaveCount(0);
           await expect(page.getByRole('button', { name: 'Open setup' })).toHaveCount(0);
-          if (phase === 'ready') {
-            await expect(page.getByTestId('ephemeral-setup-header')).toHaveCount(0);
-          } else {
+          if (HEADER_PHASES.has(phase)) {
             await expect(page.getByTestId('ephemeral-setup-header')).toBeVisible();
+          } else {
+            await expect(page.getByTestId('ephemeral-setup-header')).toHaveCount(0);
           }
         }
         await expectNoHorizontalScroll(page);

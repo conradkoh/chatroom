@@ -259,117 +259,83 @@ interface ChatroomSidebarContentProps {
   activeChatrooms: SidebarSections['active'];
   recentByRecency: SidebarSections['recentByRecency'];
   completed: SidebarSections['completed'];
-  hasRecentChatrooms: boolean;
   completedExpanded: boolean;
   activeChatroomId?: string;
   onSelect: (chatroomId: string) => void;
   onToggleCompleted: () => void;
 }
 
-function ActiveChatroomSection({
-  chatrooms,
-  activeChatroomId,
-  onSelect,
-}: Pick<ChatroomSidebarContentProps, 'activeChatroomId' | 'onSelect'> & {
-  chatrooms: SidebarSections['active'];
-}) {
-  if (chatrooms.length === 0) return null;
-
-  return (
-    <>
-      <SidebarSectionHeader label="Active" indicatorClassName="bg-chatroom-status-success" />
-      {chatrooms.map((chatroom) => (
-        <ChatroomSidebarItem
-          key={chatroom._id}
-          chatroom={chatroom}
-          activeChatroomId={activeChatroomId}
-          onSelect={onSelect}
-        />
-      ))}
-    </>
-  );
-}
-
-function RecentChatroomSections({
-  recentByRecency,
-  hasRecentChatrooms,
-  activeChatroomsCount,
-  activeChatroomId,
-  onSelect,
-}: Pick<ChatroomSidebarContentProps, 'activeChatroomId' | 'hasRecentChatrooms' | 'onSelect'> & {
-  recentByRecency: SidebarSections['recentByRecency'];
-  activeChatroomsCount: number;
-}) {
-  if (!hasRecentChatrooms) return null;
-
-  return RECENCY_SECTIONS.map(({ key, label }, index) => {
-    const chatrooms = recentByRecency[key];
-    if (chatrooms.length === 0) return null;
-    return (
-      <React.Fragment key={key}>
-        <SidebarSectionHeader label={label} withTopBorder={activeChatroomsCount > 0 || index > 0} />
-        {chatrooms.map((chatroom) => (
-          <ChatroomSidebarItem
-            key={chatroom._id}
-            chatroom={chatroom}
-            activeChatroomId={activeChatroomId}
-            onSelect={onSelect}
-          />
-        ))}
-      </React.Fragment>
-    );
-  });
-}
-
-function CompletedChatroomSection({
-  chatrooms,
-  expanded,
-  activeChatroomId,
-  onSelect,
-  onToggle,
-}: Pick<ChatroomSidebarContentProps, 'activeChatroomId' | 'onSelect'> & {
-  chatrooms: SidebarSections['completed'];
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  if (chatrooms.length === 0) return null;
-
-  return (
-    <>
-      <button
-        className="w-full px-3 py-2 bg-chatroom-bg-tertiary border-t border-chatroom-border flex items-center justify-between hover:bg-chatroom-bg-hover"
-        onClick={onToggle}
-      >
-        <span className="text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted">
-          Completed ({chatrooms.length})
-        </span>
-        <ChevronDown
-          className={`w-3 h-3 text-chatroom-text-muted transition-transform ${expanded ? 'rotate-180' : ''}`}
-        />
-      </button>
-      {expanded &&
-        chatrooms.map((chatroom) => (
-          <ChatroomSidebarItem
-            key={chatroom._id}
-            chatroom={chatroom}
-            activeChatroomId={activeChatroomId}
-            onSelect={onSelect}
-          />
-        ))}
-    </>
-  );
-}
-
-function ChatroomSidebarContent({
+/**
+ * Section headers and rows share one flat keyed list, so a chatroom that moves
+ * between sections keeps its DOM node. A section move then preserves focus on
+ * the row instead of unmounting the old node and mounting a new one.
+ */
+function sidebarRows({
   activeChatrooms,
   recentByRecency,
   completed,
-  hasRecentChatrooms,
   completedExpanded,
   activeChatroomId,
   onSelect,
   onToggleCompleted,
-}: ChatroomSidebarContentProps) {
+}: ChatroomSidebarContentProps): React.ReactNode[] {
+  const rows: React.ReactNode[] = [];
+  const itemRows = (chatrooms: ChatroomWithStatus[]) =>
+    chatrooms.map((chatroom) => (
+      <ChatroomSidebarItem
+        key={chatroom._id}
+        chatroom={chatroom}
+        activeChatroomId={activeChatroomId}
+        onSelect={onSelect}
+      />
+    ));
+
+  if (activeChatrooms.length > 0) {
+    rows.push(
+      <SidebarSectionHeader
+        key="sidebar-section-active"
+        label="Active"
+        indicatorClassName="bg-chatroom-status-success"
+      />
+    );
+    rows.push(...itemRows(activeChatrooms));
+  }
+
+  RECENCY_SECTIONS.forEach(({ key, label }, index) => {
+    const chatrooms = recentByRecency[key];
+    if (chatrooms.length === 0) return;
+    rows.push(
+      <SidebarSectionHeader
+        key={`sidebar-section-${key}`}
+        label={label}
+        withTopBorder={activeChatrooms.length > 0 || index > 0}
+      />
+    );
+    rows.push(...itemRows(chatrooms));
+  });
+
+  if (completed.length > 0) {
+    rows.push(
+      <button
+        key="sidebar-section-completed"
+        className="w-full px-3 py-2 bg-chatroom-bg-tertiary border-t border-chatroom-border flex items-center justify-between hover:bg-chatroom-bg-hover"
+        onClick={onToggleCompleted}
+      >
+        <span className="text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted">
+          Completed ({completed.length})
+        </span>
+        <ChevronDown
+          className={`w-3 h-3 text-chatroom-text-muted transition-transform ${completedExpanded ? 'rotate-180' : ''}`}
+        />
+      </button>
+    );
+    if (completedExpanded) rows.push(...itemRows(completed));
+  }
+
+  return rows;
+}
+
+function ChatroomSidebarContent(props: ChatroomSidebarContentProps) {
   return (
     <div className="chatroom-root flex flex-col w-full h-full overflow-hidden bg-chatroom-bg-surface">
       <div className="flex items-center justify-between h-14 px-4 border-b-2 border-chatroom-border">
@@ -378,27 +344,7 @@ function ChatroomSidebarContent({
         </div>
       </div>
       <InterruptedImportNotice />
-      <div className="flex-1 overflow-y-auto">
-        <ActiveChatroomSection
-          chatrooms={activeChatrooms}
-          activeChatroomId={activeChatroomId}
-          onSelect={onSelect}
-        />
-        <RecentChatroomSections
-          recentByRecency={recentByRecency}
-          hasRecentChatrooms={hasRecentChatrooms}
-          activeChatroomsCount={activeChatrooms.length}
-          activeChatroomId={activeChatroomId}
-          onSelect={onSelect}
-        />
-        <CompletedChatroomSection
-          chatrooms={completed}
-          expanded={completedExpanded}
-          activeChatroomId={activeChatroomId}
-          onSelect={onSelect}
-          onToggle={onToggleCompleted}
-        />
-      </div>
+      <div className="flex-1 overflow-y-auto">{sidebarRows(props)}</div>
     </div>
   );
 }
@@ -462,8 +408,6 @@ export const ChatroomSidebar = memo(function ChatroomSidebar({
     };
   }, [chatrooms, statuses, activeEphemeralParentIds]);
 
-  const hasRecentChatrooms = RECENCY_SECTIONS.some(({ key }) => recentByRecency[key].length > 0);
-
   const handleSelect = useCallback(
     (chatroomId: string) => {
       if (chatroomId === activeChatroomId) return;
@@ -490,7 +434,6 @@ export const ChatroomSidebar = memo(function ChatroomSidebar({
       activeChatrooms={activeChatrooms}
       recentByRecency={recentByRecency}
       completed={completed}
-      hasRecentChatrooms={hasRecentChatrooms}
       completedExpanded={completedExpanded}
       activeChatroomId={activeChatroomId}
       onSelect={handleSelect}
