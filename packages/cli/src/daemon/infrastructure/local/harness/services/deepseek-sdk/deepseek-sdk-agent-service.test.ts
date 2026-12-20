@@ -129,9 +129,4 @@ describe('DeepseekSdkAgentService main-room refusals', () => {
     await expect(service.resumeTurn(42, 'hello')).rejects.toThrow(DIRECT_HARNESS_ONLY_REFUSAL);
     expect(service.getTrackedProcesses()).toEqual([]);
   });
-
-  it('defines resumeTurn so the refusal text replaces the generic missing-method error', () => {
-    const service = new DeepseekSdkAgentService();
-    expect(typeof service.resumeTurn).toBe('function');
-  });
 });

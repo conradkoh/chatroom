@@ -196,7 +196,9 @@ describe('requireDeepseekLaunch', () => {
         execSync: fakeExecSync,
         execFileSync: vi.fn() as unknown as typeof execFileSync,
       })
-    ).rejects.toThrow(`deepseek-sdk unavailable: no dsh launcher was found on PATH.`);
+    ).rejects.toThrow(
+      `deepseek-sdk unavailable: no dsh launcher was found on PATH. Install DeepSeek Harness 0.3.0-rc.4 with: ${DEEPSEEK_INSTALL_REMEDY}.`
+    );
   });
 
   it('throws the install guard with the wrong-version remedy', async () => {
