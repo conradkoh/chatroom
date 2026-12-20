@@ -16,8 +16,6 @@ function renderQuickPick(
   const props = {
     favorites: [],
     recommended: [],
-    currentHarness: null,
-    currentModel: null,
     onApply: vi.fn(),
     onToggleFavorite: vi.fn(),
     onRemoveFavorite: vi.fn(),

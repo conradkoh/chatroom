@@ -6,15 +6,12 @@ import { memo } from 'react';
 
 import type { MachineConfigEntry } from '../../features/machine-config/types/machineConfig';
 import { getModelDisplayLabel, getHarnessDisplayName } from '../../types/machine';
-import type { AgentHarness } from '../../types/machine';
 import { ConfigFavoriteRowActions } from '../ConfigFavoriteRowActions';
 import { HarnessModelConfigRow } from '../HarnessModelConfigRow';
 
 interface MachineConfigQuickPickProps {
   favorites: MachineConfigEntry[];
   recommended: MachineConfigEntry[];
-  currentHarness: AgentHarness | null;
-  currentModel: string | null;
   disabled?: boolean;
   onApply: (entry: MachineConfigEntry) => void;
   onToggleFavorite: (entry: MachineConfigEntry) => void;
