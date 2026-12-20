@@ -4,6 +4,8 @@
  * > team binding > workspaces for the machine.
  */
 
+import { filterMainRoomHarnesses } from '@workspace/backend/src/domain/entities/agent';
+
 import type { AgentConfig, AgentHarness, MachineInfo } from '../../types/machine';
 import type { Workspace } from '../../types/workspace';
 import { pickSetupWorkspace } from '../../utils/pickSetupWorkspace';
@@ -101,9 +103,11 @@ export function deriveInitialMachineId(
 
 // ─── Harness ────────────────────────────────────────────────────────
 
-/** The harnesses the machine reports as installed. */
+/** The main-room harnesses the machine reports as installed. */
 function availableHarnessesOf(connectedMachines: MachineInfo[], machineId: string): AgentHarness[] {
-  return connectedMachines.find((m) => m.machineId === machineId)?.availableHarnesses ?? [];
+  return filterMainRoomHarnesses(
+    connectedMachines.find((m) => m.machineId === machineId)?.availableHarnesses ?? []
+  );
 }
 
 /** The harness saved in the persisted launch snapshot, when it is installed on the machine. */

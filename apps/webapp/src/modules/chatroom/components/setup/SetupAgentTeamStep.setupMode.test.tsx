@@ -390,6 +390,30 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
     expect(sendCommand).not.toHaveBeenCalled();
   });
 
+  it('treats deepseek-sdk as absent and shows the no-harness block when it is the only installed harness', async () => {
+    favoriteRoles.current = [];
+    machineCapabilities.current = { availableHarnesses: ['deepseek-sdk'], isLoading: false };
+    machineModels.current = {
+      availableModels: { 'deepseek-sdk': ['deepseek-official/deepseek-flash'] },
+      isLoading: false,
+    };
+    const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder'] });
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'No harnesses available' })).toHaveLength(2)
+    );
+    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
+
+    await clickStartAgents();
+
+    const block = await screen.findByTestId('setup-start-block');
+    expect(block).toHaveAttribute('data-kind', 'no-harness');
+    expect(block).toHaveTextContent(
+      "No agent harness is installed on dev-mac. Install one, then refresh the machine's capabilities."
+    );
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
   it('explains an empty model catalog instead of naming roles', async () => {
     favoriteRoles.current = [];
     machineCapabilities.current = { availableHarnesses: ['cursor-sdk'], isLoading: false };

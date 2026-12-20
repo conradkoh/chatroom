@@ -254,6 +254,28 @@ describe('deriveRecommendedConfigs', () => {
     ]);
     expect(deriveRecommendedConfigs({ ...args, usage })).toHaveLength(3);
   });
+
+  it('drops deepseek-sdk from favourites, usage, and the displayed config', () => {
+    const available = ['deepseek-sdk', 'cursor-sdk', 'claude-sdk'] as AgentHarness[];
+    const favorites = [
+      { agentHarness: 'deepseek-sdk' as AgentHarness, model: 'deepseek-official/deepseek-flash' },
+    ];
+    const usage = new Map<string, number[]>([
+      ['deepseek-sdk|deepseek-official/deepseek-flash', [now]],
+      ['deepseek-sdk|deepseek-official/deepseek-v4-pro', [now]],
+      ['cursor-sdk|m2', [now]],
+    ]);
+    const result = deriveRecommendedConfigs({
+      ...args,
+      availableHarnesses: available,
+      favorites,
+      usage,
+      displayHarness: 'deepseek-sdk' as AgentHarness,
+      displayModel: 'deepseek-official/deepseek-v4-pro',
+    });
+    expect(result.some((entry) => entry.agentHarness === 'deepseek-sdk')).toBe(false);
+    expect(result).toContainEqual({ agentHarness: 'cursor-sdk', model: 'm2' });
+  });
 });
 
 describe('isDaemonConnected', () => {

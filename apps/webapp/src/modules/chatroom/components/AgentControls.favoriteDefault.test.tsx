@@ -296,4 +296,27 @@ describe('favourite-based default harness and model', () => {
     expect(screen.getByTestId('harness').textContent).toBe('opencode-sdk');
     expect(screen.getByTestId('model').textContent).toBe('m2');
   });
+
+  it('skips a deepseek-sdk favourite and selects the next installed main-room favourite', () => {
+    favoritesState = {
+      favorites: [
+        entry('deepseek-sdk', 'deepseek-official/deepseek-flash'),
+        entry('opencode-sdk', 'm1'),
+      ],
+    };
+    render(<Harness machines={[mkMachine('machine-a', ['deepseek-sdk', 'opencode-sdk'])]} />);
+
+    expect(screen.getByTestId('harness').textContent).toBe('opencode-sdk');
+    expect(screen.getByTestId('harness').textContent).not.toBe('deepseek-sdk');
+    expect(screen.getByTestId('model').textContent).toBe('m1');
+  });
+
+  it('selects no harness when the machine reports only deepseek-sdk', () => {
+    favoritesState = {
+      favorites: [entry('deepseek-sdk', 'deepseek-official/deepseek-flash')],
+    };
+    render(<Harness machines={[mkMachine('machine-a', ['deepseek-sdk'])]} />);
+
+    expect(screen.getByTestId('harness').textContent).toBe('none');
+  });
 });

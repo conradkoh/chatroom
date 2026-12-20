@@ -1,5 +1,6 @@
 'use client';
 
+import { filterMainRoomHarnesses } from '@workspace/backend/src/domain/entities/agent';
 import { useMemo } from 'react';
 
 import { deriveRunningAgentConfig } from './derivations';
@@ -17,7 +18,7 @@ function deriveHarnessesOf(
 ): AgentHarness[] {
   if (!selectedMachineId) return [];
   const machine = connectedMachines.find((m) => m.machineId === selectedMachineId);
-  return machine?.availableHarnesses || [];
+  return filterMainRoomHarnesses(machine?.availableHarnesses ?? []);
 }
 
 function deriveHarnessVersionsOf(

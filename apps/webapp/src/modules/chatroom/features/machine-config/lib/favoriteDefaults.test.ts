@@ -11,6 +11,7 @@ import type { MachineConfigEntry } from '../types/machineConfig';
 const OPENCODE = 'opencode-sdk' as AgentHarness;
 const PI = 'pi-sdk' as AgentHarness;
 const CURSOR = 'cursor-sdk' as AgentHarness;
+const DEEPSEEK = 'deepseek-sdk' as AgentHarness;
 
 function entry(agentHarness: AgentHarness, model: string): MachineConfigEntry {
   return { agentHarness, model };
@@ -46,6 +47,27 @@ describe('favoriteHarnessDefault', () => {
   test('returns null for an empty favourites list', () => {
     expect(
       favoriteHarnessDefault({ favorites: [], availableHarnesses: installed, blocked: false })
+    ).toBeNull();
+  });
+
+  test('skips a top-ranked deepseek-sdk favourite and returns the next installed main-room favourite', () => {
+    const ordered = [entry(DEEPSEEK, 'deepseek-official/deepseek-flash'), entry(PI, 'p1')];
+    expect(
+      favoriteHarnessDefault({
+        favorites: ordered,
+        availableHarnesses: [DEEPSEEK, PI],
+        blocked: false,
+      })
+    ).toBe(PI);
+  });
+
+  test('returns null when only a deepseek-sdk favourite is installed', () => {
+    expect(
+      favoriteHarnessDefault({
+        favorites: [entry(DEEPSEEK, 'deepseek-official/deepseek-flash')],
+        availableHarnesses: [DEEPSEEK],
+        blocked: false,
+      })
     ).toBeNull();
   });
 
