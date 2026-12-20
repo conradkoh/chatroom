@@ -339,18 +339,53 @@ describe('EphemeralChatroomsSheet', () => {
     );
   });
 
-  it.each(['preparing', 'starting', 'deleting'] as const)(
-    'does not navigate for a %s child',
+  it.each([
+    ['preparing', 'Preparing'],
+    ['starting', 'Starting'],
+    ['failed', 'Failed'],
+  ] as const)('opens a %s panel row and closes the sheet before navigating', (phase, word) => {
+    mockQueryState.value = [child(`${phase}-id`, phase)];
+    renderSheet();
+
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: `${phase} copy, ${word}` }));
+
+    expect(mockOpenChange).toHaveBeenCalledWith(false);
+    expect(mockPush).toHaveBeenCalledWith(`/app/chatroom?id=${phase}-id`);
+    expect(mockOpenChange.mock.invocationCallOrder[0]).toBeLessThan(
+      mockPush.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
+    );
+  });
+
+  it.each(['preparing', 'starting', 'failed'] as const)(
+    'opens a %s panel row with Enter and Space',
     (phase) => {
       mockQueryState.value = [child(`${phase}-id`, phase)];
       renderSheet();
 
-      expect(screen.queryByRole('button', { name: new RegExp(`^${phase} copy$`) })).toBeNull();
-      expect(screen.queryByRole('button', { name: /delete ephemeral chatroom/i })).toBeNull();
-      expect(mockPush).not.toHaveBeenCalled();
-      expect(mockOpenChange).not.toHaveBeenCalled();
+      const row = screen.getByTestId('ephemeral-child-row');
+      const region = row.querySelector('[role="button"]') as HTMLElement;
+      fireEvent.keyDown(region, { key: 'Enter' });
+      fireEvent.keyDown(region, { key: ' ' });
+
+      expect(mockPush).toHaveBeenCalledTimes(2);
+      expect(mockPush).toHaveBeenCalledWith(`/app/chatroom?id=${phase}-id`);
+      expect(mockOpenChange).toHaveBeenCalledWith(false);
     }
   );
+
+  it.each(['deleting', 'delete-failed'] as const)('does not navigate for a %s child', (phase) => {
+    mockQueryState.value = [child(`${phase}-id`, phase)];
+    renderSheet();
+
+    const row = screen.getByTestId('ephemeral-child-row');
+    expect(row.querySelector('[role="button"]')).toBeNull();
+    expect(row.querySelector('[aria-haspopup]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /delete ephemeral chatroom/i })).toBeNull();
+    fireEvent.click(row);
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockOpenChange).not.toHaveBeenCalled();
+  });
 
   it('offers the menu through the three-dot trigger and hides it for deleting children', () => {
     mockQueryState.value = [child('ready-id', 'ready', 'Ready copy')];

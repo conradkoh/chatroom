@@ -11,20 +11,24 @@ import { v, type Infer } from 'convex/values';
 import { getEphemeralSetup } from './ephemeral-eligibility';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
+import { omitUndefined } from '../../../../convex/lib/omitUndefined';
 import {
   deriveEphemeralCleanupState,
   deriveEphemeralPhase,
   ephemeralCleanupStateValidator,
   ephemeralSetupPhaseValidator,
+  type EphemeralSetupPhase,
 } from '../../entities/chatroom';
 import {
-  EPHEMERAL_START_ERRORS,
-  EPHEMERAL_START_STEPS,
+  activeEphemeralStartError,
+  activeEphemeralStartStepId,
   ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
   ephemeralStartStepIdValidator,
+  type EphemeralCredentialWarning,
   type EphemeralStartError,
   type EphemeralStartStepId,
+  type EphemeralStartStatus,
   type StoredEphemeralStartError,
   type StoredEphemeralStartStepId,
 } from '../../entities/ephemeral-start';
@@ -61,24 +65,56 @@ export type ListedEphemeralChild = Infer<typeof listedEphemeralChildValidator>;
 /** The one child view. The validator above is its runtime schema. */
 export type EphemeralChild = Infer<typeof ephemeralChildValidator>;
 
-/** A stored error category the active UI copy can render, or undefined for a retired literal. */
-function activeErrorCategory(
-  category: StoredEphemeralStartError | undefined
-): EphemeralStartError | undefined {
-  if (category === undefined) return undefined;
-  return (EPHEMERAL_START_ERRORS as readonly string[]).includes(category)
-    ? (category as EphemeralStartError)
-    : undefined;
+/**
+ * The status fields the child view and the setup progress read both derive
+ * from the stored facts. One place maps retired literals and gates the
+ * credential warning.
+ */
+export interface EphemeralChildStatus {
+  phase: EphemeralSetupPhase;
+  archived: boolean;
+  errorCategory?: EphemeralStartError;
+  failedStep?: EphemeralStartStepId;
+  credentialWarning?: EphemeralCredentialWarning;
 }
 
-/** A stored failed step the active UI copy can render, or undefined for a retired literal. */
-function activeFailedStep(
-  step: StoredEphemeralStartStepId | undefined
-): EphemeralStartStepId | undefined {
-  if (step === undefined) return undefined;
-  return (EPHEMERAL_START_STEPS as readonly string[]).includes(step)
-    ? (step as EphemeralStartStepId)
-    : undefined;
+/** The stored request facts the derived status reads. A full row and the public record both fit. */
+export interface EphemeralChildStatusRequest {
+  status: EphemeralStartStatus | undefined;
+  errorCategory?: StoredEphemeralStartError;
+  failedStep?: StoredEphemeralStartStepId;
+}
+
+/** The stored setup facts the derived status reads. */
+type EphemeralChildStatusSetup = Pick<
+  Doc<'chatroom_ephemeralSetups'>,
+  'copyCompletedAt' | 'deleteState' | 'credentialWarning'
+>;
+
+const NO_REQUEST: EphemeralChildStatusRequest = { status: undefined };
+const NO_SETUP: EphemeralChildStatusSetup = {};
+
+/** Derive the status fields from one child's stored room, setup and request. */
+export function deriveEphemeralChildStatus(input: {
+  chatroom: Doc<'chatroom_rooms'>;
+  setup: EphemeralChildStatusSetup | null;
+  request: EphemeralChildStatusRequest | null;
+}): EphemeralChildStatus {
+  const setup = input.setup ?? NO_SETUP;
+  const request = input.request ?? NO_REQUEST;
+  return {
+    phase: deriveEphemeralPhase({
+      requestStatus: request.status,
+      copyCompletedAt: setup.copyCompletedAt,
+      deleteState: setup.deleteState,
+    }),
+    archived: input.chatroom.status === 'completed',
+    ...omitUndefined({
+      errorCategory: activeEphemeralStartError(request.errorCategory),
+      failedStep: activeEphemeralStartStepId(request.failedStep),
+      credentialWarning: setup.credentialWarning,
+    }),
+  };
 }
 
 /** The one child view, derived from its stored facts. */
@@ -92,29 +128,17 @@ function buildEphemeralChild(input: {
 }): EphemeralChild {
   const { chatroom, setup, request } = input;
   const cleanupState = deriveEphemeralCleanupState(setup?.deleteState);
-  const errorCategory = activeErrorCategory(request?.errorCategory);
-  const failedStep = activeFailedStep(request?.failedStep);
   return {
     chatroomId: chatroom._id,
     type: 'ephemeral' as const,
-    phase: deriveEphemeralPhase({
-      requestStatus: request?.status,
-      copyCompletedAt: setup?.copyCompletedAt,
-      deleteState: setup?.deleteState,
-    }),
+    ...deriveEphemeralChildStatus({ chatroom, setup, request }),
     missingParent: input.missingParent,
-    archived: chatroom.status === 'completed',
     hasUnread: input.hasUnread,
     createdAt: chatroom._creationTime,
     ...(chatroom.name === undefined ? {} : { name: chatroom.name }),
     ...(setup?.machineId === undefined ? {} : { machineId: setup.machineId }),
-    ...(errorCategory === undefined ? {} : { errorCategory }),
-    ...(failedStep === undefined ? {} : { failedStep }),
     ...(setup?.deleteError === undefined ? {} : { deleteError: setup.deleteError }),
     ...(cleanupState === undefined ? {} : { cleanupState }),
-    ...(setup?.credentialWarning === undefined
-      ? {}
-      : { credentialWarning: setup.credentialWarning }),
   };
 }
 

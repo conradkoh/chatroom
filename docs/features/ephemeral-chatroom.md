@@ -92,7 +92,8 @@ and wider the listing shows no group; the desktop sidebar carries the same rows
 and recovery block.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
-Only a `ready` child has a row. An archived child never has a row and never
+A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,
+`delete-failed`, and archived children never have a row. An archived child never
 matches the dialog search, including a search that matches only that child. A
 child row opens the same `/app/chatroom?id=` route as its parent.
 
@@ -144,12 +145,17 @@ No child row has a trash control.
 Starting and ready rows show one muted host credential warning when the host reports one.
 A failure or delete failure keeps its own reason and hides the credential warning.
 
-Right-click a child to open its menu in the sidebar.
-Focus its name and press Shift+F10 or the context-menu key for the same menu.
-Enter and Space open a ready room.
-On a non-navigable row with a menu, Enter and Space open that menu.
+A click on a child row opens `/app/chatroom?id=<childId>` for the phases
+`preparing`, `starting`, `failed`, `ready`, and archived.
+Enter and Space open an openable child (`preparing`, `starting`, `failed`, `ready`, archived).
+A navigable non-ready row keeps its phase word in the accessible name (`<name>, <word>`).
+A navigable row has no `aria-haspopup`.
+The nested sidebar row menu opens from right-click, Shift+F10, or the context-menu key.
+The listing and sheet rows use the `Chatroom actions` control.
 The mobile sheet has a visible Chatroom actions control with 44-pixel targets.
 The `/app` listing rows below 1024px use 28px triggers with a 44px minimum row height.
+`deleting` and `delete-failed` children are non-openable. They have no role, no tab stop,
+and no menu.
 
 Preparing, Starting, Ready, and Failed offer Mark as Read or Mark as Unread, plus Archive Chat.
 Deleting and Delete failed have no menu.
@@ -177,6 +183,68 @@ groups below 1024px. Each item names the archived chatroom, shows the mapped
 host failure, and offers Retry workspace cleanup. A failed retry shows the inline
 error under that item only. An accepted retry returns cleanup to pending and
 removes the item.
+
+## Setup progress header on the ephemeral child page
+
+The chatroom-scoped read `ephemeralStarts.getForChatroom({ chatroomId })` returns
+`null` for an unauthenticated caller, another owner, a main chatroom, and a
+room with no setup row. For an owned ephemeral child it returns `phase`,
+`archived`, `steps`, and the optional `errorCategory`, `errorMessage`,
+`failedStep`, and `credentialWarning`. `steps` defaults to the initial three
+pending steps. Retired stored error categories and failed steps map to
+`undefined`. The read updates as the host reports a step or the phase changes.
+
+The header shows in the main content column in normal flow for a non-archived
+ephemeral child in `preparing`, `starting`, or `failed`. It is hidden for
+`ready`, archived, `deleting`, and `delete-failed`.
+
+- It shows the waiting heading and subline, the three steps in host order, the
+  failure block, the failed step line, the credential warning while active with
+  no failure, and `Retry setup` when failed.
+- It never shows `WAITING_COPY.note` or raw host text, raw error codes, raw step
+  ids, or raw credential warning codes.
+- It has a loading state and a read-error state with `Try again`. It has no
+  close, dismiss, or collapse control, no dialog role, no backdrop, and no focus
+  trap.
+- `Retry setup` disables and shows a busy state while in flight. A rejected retry
+  shows `Could not retry the setup. Try again.` inline. A successful retry returns
+  the child to `preparing` and keeps the header visible.
+- `SetupChecklistModal` and the `Open setup` header button never render for an
+  ephemeral child in any phase. Main chatrooms are unchanged.
+- The composer and available chatroom functions stay enabled. The header adds no
+  `disabled` or `inert` to a sibling region. Workspace-dependent controls keep
+  their existing unavailable state until a workspace exists.
+- The header caps at 50% of the main content column with internal vertical
+  scroll.
+
+## Setup-period messages
+
+A user message sent while the child is `preparing`, `starting`, or `failed`
+stores through the normal send path. With no active task the message appears in
+the timeline at once. With a pending or in-progress task the message stages in
+`chatroom_messageQueue`, shows the queued indicator, and promotes after ready.
+The one-active-task rule stays intact.
+
+`sendAutomatedUserMessage` sets `messageWakeRequestedAt` on the setup row once,
+in the same transaction as the message store, when the phase is `preparing`,
+`starting`, or `failed`. A `ready`, `deleting`, or `delete-failed` child sets no
+marker. `retryEphemeralChatroom` keeps the marker, so a message sent while
+`failed` survives the retry and wakes on the next ready transition.
+
+On the ready transition, `internal.ephemeralRuns.dispatch` settles the pending
+first message, then the pending run, then the message wake. The message-wake
+dispatch starts the inherited agents from the parent's saved launch
+configuration, clears the marker, and schedules
+`internal.agents.startNonRunningAgentsForChatroom`. A repeated dispatch, a
+repeated ready report, and a retry observe the cleared marker and start no extra
+agents.
+
+The sweep selects pending wakes through `by_messageWakeRequestedAt` with the
+same grace window and batch bound as the first message and run. It rescues a
+ready child whose scheduled dispatch never ran. It clears the marker on an
+archived, deleting, or expired child without deleting the stored message. A wake
+abandoned past the seven-day window settles while the message and task stay in
+the timeline.
 
 ## Eligibility
 

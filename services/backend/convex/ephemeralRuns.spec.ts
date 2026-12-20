@@ -299,6 +299,21 @@ async function readyChild(
   return child.chatroomId;
 }
 
+/** Send one user message from the composer path, through the real session. */
+async function sendUserMessage(
+  session: Owner,
+  chatroomId: ChatroomId,
+  content: string
+): Promise<void> {
+  await t.mutation(api.messages.sendMessage, {
+    sessionId: session.sessionId,
+    chatroomId,
+    senderRole: 'user',
+    content,
+    type: 'message',
+  });
+}
+
 async function messagesFor(chatroomId: ChatroomId): Promise<Doc<'chatroom_messages'>[]> {
   return await t.run((ctx) =>
     ctx.db
@@ -392,6 +407,7 @@ describe('ephemeral run dispatch', () => {
     expect(result).toEqual({
       firstMessage: { status: 'no-pending-first-message' },
       run: { status: 'no-pending-run' },
+      messageWake: { status: 'no-pending-message-wake' },
     });
     expect(await messagesFor(childId)).toHaveLength(1);
   });
@@ -827,6 +843,7 @@ describe('ephemeral first message dispatch', () => {
     expect(result).toEqual({
       firstMessage: { status: 'no-pending-first-message' },
       run: { status: 'no-pending-run' },
+      messageWake: { status: 'no-pending-message-wake' },
     });
     expect(await messagesFor(child.chatroomId)).toHaveLength(1);
   });
@@ -981,6 +998,7 @@ describe('ephemeral first message dispatch', () => {
     expect(result).toEqual({
       firstMessage: { status: 'skipped', reason: 'chatroom-not-active' },
       run: { status: 'skipped', reason: 'chatroom-not-active' },
+      messageWake: { status: 'no-pending-message-wake' },
     });
     expect(await messagesFor(child.chatroomId)).toHaveLength(0);
     expect(await queuedMessagesFor(child.chatroomId)).toHaveLength(0);
@@ -1080,5 +1098,347 @@ describe('ephemeral first message dispatch', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]?.content).toBe(FIRST_MESSAGE);
     expect((await setupFor(child.chatroomId)).firstMessageDispatchedAt).not.toBeUndefined();
+  });
+});
+
+describe('ephemeral message wake', () => {
+  test('a message sent while preparing stores in the timeline and wakes inherited agents on ready', async () => {
+    const session = await owner('wake-preparing');
+    const parent = await seedEligibleParent(session, 'wake-preparing');
+    await seedParentSnapshots(
+      session,
+      parent.parentId,
+      parent.workspaceId,
+      parent.machineId,
+      TEAM_ROLES
+    );
+    const child = await createChild(session, parent.parentId, 'wake-preparing');
+    await claim(session, parent.hostId);
+
+    await sendUserMessage(session, child.chatroomId, 'Start without me');
+    expect((await setupFor(child.chatroomId)).messageWakeRequestedAt).toBe(T0);
+
+    // A later send while preparing follows the busy-chatroom queue rule and
+    // keeps the one marker already set.
+    at(1_000);
+    await sendUserMessage(session, child.chatroomId, 'Also check the tests');
+    expect((await setupFor(child.chatroomId)).messageWakeRequestedAt).toBe(T0);
+
+    const timeline = await messagesFor(child.chatroomId);
+    expect(timeline).toHaveLength(1);
+    expect(timeline[0]).toMatchObject({ senderRole: 'user', content: 'Start without me' });
+    const queued = await queuedMessagesFor(child.chatroomId);
+    expect(queued.map((row) => row.content)).toEqual(['Also check the tests']);
+    expect(await startCommandsFor(child.chatroomId)).toHaveLength(0);
+
+    await copyChildWorkspace(session, child.chatroomId);
+    await completeReady(session, child.startRequestId);
+    await finishScheduled();
+
+    expect(await startCommandsFor(child.chatroomId)).toHaveLength(TEAM_ROLES.length);
+    expect((await setupFor(child.chatroomId)).messageWakeRequestedAt).toBeUndefined();
+    expect(await messagesFor(child.chatroomId)).toHaveLength(1);
+    expect((await queuedMessagesFor(child.chatroomId)).map((row) => row.content)).toEqual([
+      'Also check the tests',
+    ]);
+  });
+
+  test('a message sent while starting stores and wakes on ready', async () => {
+    const session = await owner('wake-starting');
+    const parent = await seedEligibleParent(session, 'wake-starting');
+    await seedParentSnapshots(
+      session,
+      parent.parentId,
+      parent.workspaceId,
+      parent.machineId,
+      TEAM_ROLES
+    );
+    const child = await createChild(session, parent.parentId, 'wake-starting');
+    await copyChildWorkspace(session, child.chatroomId);
+    await claim(session, parent.hostId);
+
+    await sendUserMessage(session, child.chatroomId, 'Check the diff');
+
+    expect((await setupFor(child.chatroomId)).messageWakeRequestedAt).toBe(T0);
+    expect(await startCommandsFor(child.chatroomId)).toHaveLength(0);
+
+    await completeReady(session, child.startRequestId);
+    await finishScheduled();
+
+    expect(await startCommandsFor(child.chatroomId)).toHaveLength(TEAM_ROLES.length);
+    expect((await setupFor(child.chatroomId)).messageWakeRequestedAt).toBeUndefined();
+  });
+
+  test('a message sent while failed survives retry and wakes on the next ready', async () => {
+    const session = await owner('wake-failed-retry');
+    const parent = await seedEligibleParent(session, 'wake-failed-retry');
+    await seedParentSnapshots(
+      session,
+      parent.parentId,
+      parent.workspaceId,
+      parent.machineId,
+      TEAM_ROLES
+    );
+    const child = await createChild(session, parent.parentId, 'wake-failed-retry');
+    await copyChildWorkspace(session, child.chatroomId);
+    const claimed = await claim(session, parent.hostId);
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: session.sessionId,
+      requestId: claimed!.requestId,
+      status: 'failed',
+      errorCategory: 'workspace-missing',
+    });
+
+    await sendUserMessage(session, child.chatroomId, 'Try again please');
+    expect((await setupFor(child.chatroomId)).messageWakeRequestedAt).toBe(T0);
+    expect(await messagesFor(child.chatroomId)).toHaveLength(1);
+
+    at(100);
+    await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect((await setupFor(child.chatroomId)).messageWakeRequestedAt).toBe(T0);
+    expect(await startCommandsFor(child.chatroomId)).toHaveLength(0);
+
+    const secondClaim = await claim(session, parent.hostId);
+    expect(secondClaim?.requestId).not.toBe(child.startRequestId);
+    await copyChildWorkspace(session, child.chatroomId);
+    await completeReady(session, secondClaim!.requestId);
+    await finishScheduled();
+
+    expect((await setupFor(child.chatroomId)).messageWakeRequestedAt).toBeUndefined();
+    expect(await startCommandsFor(child.chatroomId)).toHaveLength(TEAM_ROLES.length);
+  });
+
+  test('a setup-period message settles before the create-time first message and the pending run with one start command per role', async () => {
+    const session = await owner('wake-order');
+    const parent = await seedEligibleParent(session, 'wake-order');
+    await seedParentSnapshots(
+      session,
+      parent.parentId,
+      parent.workspaceId,
+      parent.machineId,
+      TEAM_ROLES
+    );
+    const itemId = await seedItem(session, parent.parentId);
+    const child = await createChild(
+      session,
+      parent.parentId,
+      'wake-order',
+      itemId,
+      'First message'
+    );
+    await claim(session, parent.hostId);
+
+    await sendUserMessage(session, child.chatroomId, 'Setup period message');
+    expect(await messagesFor(child.chatroomId)).toHaveLength(1);
+
+    await copyChildWorkspace(session, child.chatroomId);
+    await completeReady(session, child.startRequestId);
+    await finishScheduled();
+
+    const timeline = await messagesFor(child.chatroomId);
+    expect(timeline).toHaveLength(1);
+    expect(timeline[0]?.content).toBe('Setup period message');
+
+    // One active pending task stays: the setup-period message holds it.
+    const activeTasks = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_tasks')
+        .withIndex('by_chatroom_status', (q) =>
+          q.eq('chatroomId', child.chatroomId).eq('status', 'pending')
+        )
+        .collect()
+    );
+    expect(activeTasks).toHaveLength(1);
+    expect(activeTasks[0]?.content).toBe('Setup period message');
+
+    const queued = (await queuedMessagesFor(child.chatroomId)).sort(
+      (first, second) => first.queuePosition - second.queuePosition
+    );
+    expect(queued.map((row) => row.content)).toEqual(['First message', EPHEMERAL_RUN_MESSAGE]);
+
+    const commands = await startCommandsFor(child.chatroomId);
+    expect(commands).toHaveLength(TEAM_ROLES.length);
+    expect(commands.map((row) => row.command.role).sort()).toEqual([...TEAM_ROLES].sort());
+
+    const setup = await setupFor(child.chatroomId);
+    expect(setup.messageWakeRequestedAt).toBeUndefined();
+    expect(setup.firstMessageDispatchedAt).not.toBeUndefined();
+    expect(setup.runDispatchedAt).not.toBeUndefined();
+  });
+
+  test('a repeated dispatch after a message wake starts nothing more and clears no other marker', async () => {
+    const session = await owner('wake-repeat-dispatch');
+    const parent = await seedEligibleParent(session, 'wake-repeat-dispatch');
+    await seedParentSnapshots(
+      session,
+      parent.parentId,
+      parent.workspaceId,
+      parent.machineId,
+      TEAM_ROLES
+    );
+    const child = await createChild(session, parent.parentId, 'wake-repeat-dispatch');
+    await claim(session, parent.hostId);
+    await sendUserMessage(session, child.chatroomId, 'Hello there');
+    await copyChildWorkspace(session, child.chatroomId);
+    await completeReady(session, child.startRequestId);
+    await finishScheduled();
+
+    expect(await startCommandsFor(child.chatroomId)).toHaveLength(TEAM_ROLES.length);
+    const settled = await setupFor(child.chatroomId);
+    expect(settled.messageWakeRequestedAt).toBeUndefined();
+    expect(settled.updatedAt).toBe(T0);
+
+    at(60_000);
+    const result = await t.mutation(internal.ephemeralRuns.dispatch, {
+      chatroomId: child.chatroomId,
+    });
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: session.sessionId,
+      requestId: child.startRequestId,
+      status: 'ready',
+    });
+    await finishScheduled();
+
+    expect(result).toEqual({
+      firstMessage: { status: 'no-pending-first-message' },
+      run: { status: 'no-pending-run' },
+      messageWake: { status: 'no-pending-message-wake' },
+    });
+    expect(await setupFor(child.chatroomId)).toEqual(settled);
+    expect(await startCommandsFor(child.chatroomId)).toHaveLength(TEAM_ROLES.length);
+  });
+
+  test('the sweep rescues a ready message wake whose scheduled dispatch never ran', async () => {
+    const session = await owner('wake-sweep-rescue');
+    const parent = await seedEligibleParent(session, 'wake-sweep-rescue');
+    await seedParentSnapshots(
+      session,
+      parent.parentId,
+      parent.workspaceId,
+      parent.machineId,
+      TEAM_ROLES
+    );
+    const child = await createChild(session, parent.parentId, 'wake-sweep-rescue');
+    await claim(session, parent.hostId);
+    await sendUserMessage(session, child.chatroomId, 'Queued while preparing');
+    await copyChildWorkspace(session, child.chatroomId);
+
+    // Simulate a ready write whose scheduled dispatch was lost: no `complete`
+    // call, so nothing is queued. The stored facts already read as ready.
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_ephemeralStartRequests', child.startRequestId, {
+        status: 'ready',
+        completedAt: T0,
+        updatedAt: T0,
+      })
+    );
+
+    at(EPHEMERAL_RUN_DISPATCH_GRACE_MS + 1);
+    await t.mutation(internal.ephemeralStarts.sweep, {});
+    await finishScheduled();
+
+    expect((await setupFor(child.chatroomId)).messageWakeRequestedAt).toBeUndefined();
+    expect(await startCommandsFor(child.chatroomId)).toHaveLength(TEAM_ROLES.length);
+  });
+
+  test('the sweep clears a message wake on an archived child and on a deleting child without starting agents', async () => {
+    const session = await owner('wake-sweep-settle');
+    const parent = await seedEligibleParent(session, 'wake-sweep-settle');
+    await seedParentSnapshots(
+      session,
+      parent.parentId,
+      parent.workspaceId,
+      parent.machineId,
+      TEAM_ROLES
+    );
+
+    const archived = await createChild(session, parent.parentId, 'wake-archived');
+    await claim(session, parent.hostId);
+    await sendUserMessage(session, archived.chatroomId, 'Message before archive');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_rooms', archived.chatroomId, { status: 'completed' })
+    );
+
+    const deleting = await createChild(session, parent.parentId, 'wake-deleting');
+    await claim(session, parent.hostId);
+    await sendUserMessage(session, deleting.chatroomId, 'Message before delete');
+    await t.mutation(api.chatrooms.deleteEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: deleting.chatroomId,
+    });
+
+    expect((await setupFor(archived.chatroomId)).messageWakeRequestedAt).toBe(T0);
+    expect((await setupFor(deleting.chatroomId)).messageWakeRequestedAt).toBe(T0);
+
+    at(EPHEMERAL_RUN_DISPATCH_GRACE_MS + 1);
+    await t.mutation(internal.ephemeralStarts.sweep, {});
+    await finishScheduled();
+
+    expect((await setupFor(archived.chatroomId)).messageWakeRequestedAt).toBeUndefined();
+    expect((await setupFor(deleting.chatroomId)).messageWakeRequestedAt).toBeUndefined();
+    expect(await startCommandsFor(archived.chatroomId)).toHaveLength(0);
+    expect(await startCommandsFor(deleting.chatroomId)).toHaveLength(0);
+    expect(await messagesFor(archived.chatroomId)).toHaveLength(1);
+    expect(await messagesFor(deleting.chatroomId)).toHaveLength(1);
+  });
+
+  test('a message wake past the pending window clears without deleting the stored message', async () => {
+    const session = await owner('wake-expired');
+    const parent = await seedEligibleParent(session, 'wake-expired');
+    const child = await createChild(session, parent.parentId, 'wake-expired');
+    await claim(session, parent.hostId);
+    await sendUserMessage(session, child.chatroomId, 'Still here after seven days');
+    expect((await setupFor(child.chatroomId)).messageWakeRequestedAt).toBe(T0);
+
+    at(EPHEMERAL_RUN_PENDING_TTL_MS + 1);
+    await t.mutation(internal.ephemeralStarts.sweep, {});
+    await finishScheduled();
+
+    expect((await setupFor(child.chatroomId)).messageWakeRequestedAt).toBeUndefined();
+    const timeline = await messagesFor(child.chatroomId);
+    expect(timeline).toHaveLength(1);
+    expect(timeline[0]?.content).toBe('Still here after seven days');
+  });
+
+  test('a message sent on a ready child sets no pending marker', async () => {
+    const session = await owner('wake-ready');
+    const parent = await seedEligibleParent(session, 'wake-ready');
+    const childId = await readyChild(session, parent.parentId, parent.hostId, 'wake-ready');
+    await finishScheduled();
+
+    await sendUserMessage(session, childId, 'Sent after ready');
+    await finishScheduled();
+
+    expect((await setupFor(childId)).messageWakeRequestedAt).toBeUndefined();
+    const timeline = await messagesFor(childId);
+    expect(timeline.map((row) => row.content)).toEqual(['Sent after ready']);
+  });
+
+  test('a message sent while deleting or delete-failed sets no pending marker', async () => {
+    const session = await owner('wake-non-ready');
+    const parent = await seedEligibleParent(session, 'wake-non-ready');
+
+    const deleting = await createChild(session, parent.parentId, 'wake-deleting-message');
+    await claim(session, parent.hostId);
+    await t.mutation(api.chatrooms.deleteEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: deleting.chatroomId,
+    });
+    await sendUserMessage(session, deleting.chatroomId, 'Too late');
+    expect((await setupFor(deleting.chatroomId)).messageWakeRequestedAt).toBeUndefined();
+    expect(await messagesFor(deleting.chatroomId)).toHaveLength(1);
+
+    const deleteFailed = await createChild(session, parent.parentId, 'wake-delete-failed-message');
+    await claim(session, parent.hostId);
+    const deleteFailedSetup = await setupFor(deleteFailed.chatroomId);
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_ephemeralSetups', deleteFailedSetup._id, { deleteState: 'failed' })
+    );
+    await sendUserMessage(session, deleteFailed.chatroomId, 'Never mind');
+    expect((await setupFor(deleteFailed.chatroomId)).messageWakeRequestedAt).toBeUndefined();
+    expect(await messagesFor(deleteFailed.chatroomId)).toHaveLength(1);
   });
 });

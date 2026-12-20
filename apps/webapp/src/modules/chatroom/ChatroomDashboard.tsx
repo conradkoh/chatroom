@@ -3,7 +3,10 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import type { ChatroomType } from '@workspace/backend/src/domain/entities/chatroom';
+import {
+  normalizeChatroomType,
+  type ChatroomType,
+} from '@workspace/backend/src/domain/entities/chatroom';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import {
   ArrowLeft,
@@ -48,6 +51,7 @@ import {
 } from './components/CommandPalette';
 import { EphemeralChatroomsSheet } from './components/ephemeral/EphemeralChatroomsSheet';
 import { showEphemeralListingEntry } from './components/ephemeral/ephemeralListingEntry';
+import { EphemeralSetupHeader } from './components/ephemeral/EphemeralSetupHeader';
 import { NewEphemeralChatroomDialog } from './components/ephemeral/NewEphemeralChatroomDialog';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
@@ -103,6 +107,7 @@ import {
   getSelectionPrefillNotice,
   isMessagesComposerVisible,
 } from './utils/selectionPrefillNotice';
+import { isMainSetupMode } from './utils/setupModeGate';
 import { AgenticQueryPanel } from './workspace/components/AgenticQueryPanel';
 import { CsvTablePane } from './workspace/components/CsvTablePane';
 import { EditorSplitDropOverlay } from './workspace/components/EditorSplitDropOverlay';
@@ -1798,7 +1803,14 @@ function ChatroomDashboardContent({
   // - No chat history (no user messages)
   // - Not all team members have joined yet
   // Once the chatroom has been used (hasHistory), never show setup again
-  const isSetupMode = !allMembersJoined && !lifecycle?.hasHistory;
+  // The manual setup checklist applies to main chatrooms only.
+  const isEphemeralChatroom =
+    chatroom != null && normalizeChatroomType(chatroom.type) === 'ephemeral';
+  const isSetupMode = isMainSetupMode({
+    chatroomType: chatroom?.type,
+    allMembersJoined,
+    hasHistory: lifecycle?.hasHistory,
+  });
 
   // Derive display name
   const displayName = chatroom?.name || teamName || 'Chatroom';
@@ -1965,6 +1977,9 @@ function ChatroomDashboardContent({
 
                     {/* Main Content Area */}
                     <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                      {isEphemeralChatroom && chatroom.status !== 'completed' && (
+                        <EphemeralSetupHeader chatroomId={chatroomId as Id<'chatroom_rooms'>} />
+                      )}
                       <InlineFeedback
                         feedback={dashboardFeedback}
                         onDismiss={clearDashboardFeedback}

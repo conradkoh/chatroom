@@ -11,6 +11,7 @@ import type { MutationCtx } from '../../../../convex/_generated/server';
 import { withActiveTeamStructure } from '../../../../convex/lib/chatroomTeam';
 import { getAndIncrementQueuePosition } from '../../../../convex/lib/chatroomUtils';
 import { getTeamEntryPoint } from '../../entities/team';
+import { markEphemeralMessageWake } from '../ephemeral-run/mark-ephemeral-message-wake';
 import { insertChatroomMessage, linkMessageToTask } from '../message/message-read-model';
 import { createTask as createTaskUsecase, shouldEnqueueMessage } from '../task/create-task';
 import { adjustTaskCount } from '../task/task-counts';
@@ -97,6 +98,7 @@ export async function sendAutomatedUserMessage(
     });
     await adjustTaskCount(ctx, args.chatroomId, 'queueSize', 1);
     await ctx.db.patch('chatroom_rooms', args.chatroomId, { lastActivityAt: Date.now() });
+    await markEphemeralMessageWake(ctx, { chatroom: rawChatroom, now: Date.now() });
     return { ok: true, messageId: queuedMessageId };
   }
 
@@ -136,5 +138,6 @@ export async function sendAutomatedUserMessage(
     taskEnvelope: envelope,
   });
   await linkMessageToTask(ctx, messageId, taskId);
+  await markEphemeralMessageWake(ctx, { chatroom: rawChatroom, now: Date.now() });
   return { ok: true, messageId };
 }

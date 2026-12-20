@@ -147,6 +147,11 @@ function cleanupNote(child: EphemeralChild): EphemeralChildNote | null {
   return null;
 }
 
+/** Openable phases: preparing, starting, failed and ready. */
+function isOpenablePhase(child: EphemeralChild): boolean {
+  return child.phase !== 'deleting' && child.phase !== 'delete-failed';
+}
+
 function wordClassName(child: EphemeralChild, archived: boolean): string {
   const classes = {
     preparing: 'text-chatroom-text-muted',
@@ -178,7 +183,7 @@ export function getEphemeralChildRowModel(
   return {
     archived,
     // An archived child keeps its history readable, so it stays openable.
-    navigable: archived || child.phase === 'ready',
+    navigable: archived || isOpenablePhase(child),
     indicatorClassName: archived ? MUTED : phaseIndicator(child, activityStatus),
     word,
     wordClassName: wordClassName(child, archived),

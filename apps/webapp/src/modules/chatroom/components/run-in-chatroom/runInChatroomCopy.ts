@@ -66,6 +66,13 @@ export function runTargetPhaseWord(phase: EphemeralRunTargetPhase): string {
   return phase === 'ready' ? PICKER_COPY.childReadyLabel : EPHEMERAL_STATE_LABELS[phase];
 }
 
+/** Copy for a failed setup-progress read. Shared by the dialog fallback and the header. */
+export const PROGRESS_FALLBACK_COPY = {
+  title: 'Could not load setup progress',
+  body: 'Check your connection and try again.',
+  retry: 'Try again',
+} as const;
+
 export const WAITING_COPY = {
   heading: 'Setting up a new chatroom',
   subline: 'This takes a few minutes.',
