@@ -146,7 +146,9 @@ export function useAgenticQueryHarnessSelection(workspaceId: string) {
     recordUsage({ harnessName: resolvedHarnessName, modelKey: resolvedModel });
   }, [initialized, machineId, recordUsage, resolvedHarnessName, resolvedModel]);
 
-  const selectionReady = !!resolvedHarnessName && (modelOptions.length === 0 || !!resolvedModel);
+  const selectionReady =
+    harnesses.some((h) => h.name === resolvedHarnessName) &&
+    (modelOptions.length === 0 || !!resolvedModel);
 
   const toSubmitSelection = (): AgenticQueryHarnessSelection => ({
     harnessName: resolvedHarnessName,

@@ -125,6 +125,7 @@ export const HARNESS_DISPLAY_NAMES: Record<string, string> = {
   'claude-sdk': 'Claude (SDK)',
   'codex-sdk': 'Codex (SDK)',
   'antigravity-sdk': 'Antigravity (SDK)',
+  'deepseek-sdk': 'DeepSeek (SDK)',
 };
 
 /** Get display name for a harness. Returns a title-cased fallback for unknown harnesses. */
