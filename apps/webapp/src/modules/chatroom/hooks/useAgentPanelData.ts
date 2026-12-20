@@ -24,6 +24,8 @@ export interface AgentPanelData {
   machines: MachineInfo[];
   machineConfigs: AgentConfig[];
   isLoading: boolean;
+  /** True while `agents.getViewStatus`, `agents.listStatus`, or the team structure query is pending. */
+  isStatusLoading: boolean;
   teamStructure: TeamStructure | null | undefined;
   team: ReturnType<typeof useChatroomTeam>;
   sendCommand: SendCommandFn;
@@ -37,7 +39,7 @@ export interface AgentPanelData {
       lastSeenAt: number | null;
       lastSeenAction: string | null;
     }[];
-    hasHistory: boolean;
+    hasHistory: boolean | undefined;
   } | null;
   statusReadModel: AgentRoleStatusReadModel[] | undefined;
 }
@@ -98,8 +100,9 @@ export function useAgentPanelDataSubscriptions(
     [machineResult?.machines]
   );
 
-  const isLoading =
-    statusResult === undefined || machineResult === undefined || configsLoading || team.isLoading;
+  const isStatusLoading =
+    statusResult === undefined || statusReadModelResult === undefined || team.isLoading;
+  const isLoading = isStatusLoading || machineResult === undefined || configsLoading;
 
   const lifecycle = team.structure
     ? {
@@ -114,7 +117,7 @@ export function useAgentPanelDataSubscriptions(
             );
             return { role, lastSeenAt: row?.lastSeenAt ?? null, lastSeenAction: null };
           }),
-        hasHistory: statusResult?.hasHistory ?? false,
+        hasHistory: statusResult?.hasHistory,
       }
     : null;
 
@@ -124,6 +127,7 @@ export function useAgentPanelDataSubscriptions(
     machines: allMachines,
     machineConfigs,
     isLoading,
+    isStatusLoading,
     teamStructure: team.structure,
     team,
     sendCommand,
