@@ -25,6 +25,6 @@ export interface TeamLifecycle {
   teamName: string;
   expectedRoles: string[];
   participants: ParticipantInfo[];
-  /** Whether the chatroom has been used (has user messages) */
-  hasHistory: boolean;
+  /** Whether the chatroom has been used (has user messages). Undefined while the status read is pending. */
+  hasHistory: boolean | undefined;
 }

@@ -198,12 +198,17 @@ The header shows in the main content column in normal flow for a non-archived
 ephemeral child in `preparing`, `starting`, or `failed`. It is hidden for
 `ready`, archived, `deleting`, and `delete-failed`.
 
-- It shows the waiting heading and subline, the three steps in host order, the
-  failure block, the failed step line, the credential warning while active with
-  no failure, and `Retry setup` when failed.
+- It shows the waiting heading and subline for `preparing`, `starting`, and
+  `failed`, the three steps in host order, the failure block, the failed step
+  line, the credential warning while active with no failure, and `Retry setup`
+  when failed.
 - It never shows `WAITING_COPY.note` or raw host text, raw error codes, raw step
   ids, or raw credential warning codes.
-- It has a loading state and a read-error state with `Try again`. It has no
+- While `ephemeralStarts.getForChatroom` is pending, it shows a loading band
+  with the loading spinner and one skeleton. The loading band shows no waiting
+  heading, no waiting subline, and no controls. Loading and setup are separate
+  states, so a ready child never flashes setup copy.
+- A read error shows the fallback error and `Try again`. The header has no
   close, dismiss, or collapse control, no dialog role, no backdrop, and no focus
   trap.
 - `Retry setup` disables and shows a busy state while in flight. A rejected retry

@@ -1803,14 +1803,19 @@ function ChatroomDashboardContent({
   // - No chat history (no user messages)
   // - Not all team members have joined yet
   // Once the chatroom has been used (hasHistory), never show setup again
-  // The manual setup checklist applies to main chatrooms only.
+  // The manual setup checklist applies to main chatrooms only, and waits while
+  // the status reads that feed the gate are pending.
   const isEphemeralChatroom =
     chatroom != null && normalizeChatroomType(chatroom.type) === 'ephemeral';
-  const isSetupMode = isMainSetupMode({
-    chatroomType: chatroom?.type,
-    allMembersJoined,
-    hasHistory: lifecycle?.hasHistory,
-  });
+  const isMainChatroom = chatroom != null && normalizeChatroomType(chatroom.type) === 'main';
+  const isMainStatusLoading = isMainChatroom && agentPanelData.isStatusLoading;
+  const isSetupMode =
+    !isMainStatusLoading &&
+    isMainSetupMode({
+      chatroomType: chatroom?.type,
+      allMembersJoined,
+      hasHistory: lifecycle?.hasHistory,
+    });
 
   // Derive display name
   const displayName = chatroom?.name || teamName || 'Chatroom';
@@ -1902,10 +1907,11 @@ function ChatroomDashboardContent({
     activeWorkspace,
   ]);
 
-  // Wait for all required data and hydration before rendering to prevent flickering
+  // Wait for all required data and hydration before rendering to prevent flickering.
+  // A main chatroom also waits for its status reads so the setup gate settles first.
   if (
     chatroom === undefined ||
-    lifecycle === undefined ||
+    isMainStatusLoading ||
     isSmallScreen === undefined ||
     workspaceLoading
   ) {

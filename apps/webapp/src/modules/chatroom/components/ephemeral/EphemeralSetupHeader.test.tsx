@@ -279,7 +279,7 @@ describe('EphemeralSetupHeader', () => {
     expect(screen.queryByText(/You can close this dialog/)).toBeNull();
   });
 
-  it('renders the loading band with one skeleton and no controls while the read resolves', () => {
+  it('renders a neutral loading band with one skeleton and no setup copy while the read resolves', () => {
     mockQueryState.value = undefined;
     renderHeader();
 
@@ -287,9 +287,72 @@ describe('EphemeralSetupHeader', () => {
     expect(header()).toHaveAttribute('aria-busy', 'true');
     const loading = screen.getByTestId('setup-header-loading');
     expect(loading.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(1);
-    expect(screen.getByRole('heading', { name: 'Setting up a new chatroom' })).toBeInTheDocument();
-    expect(screen.getByText('This takes a few minutes.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Setting up a new chatroom' })).toBeNull();
+    expect(screen.queryByText('This takes a few minutes.')).toBeNull();
     expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(header()).toMatchInlineSnapshot(`
+      <section
+        aria-busy="true"
+        class="shrink-0 max-h-[50%] overflow-y-auto overscroll-contain border-b-2 border-chatroom-border bg-chatroom-bg-surface @container"
+        data-phase="loading"
+        data-testid="ephemeral-setup-header"
+      >
+        <div
+          class="flex flex-col gap-1 px-3 py-2 @lg:flex-row @lg:items-start @lg:gap-4 @lg:px-4 @lg:py-3"
+        >
+          <div
+            class="flex min-w-0 items-center gap-1.5 @lg:w-56 @lg:shrink-0"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-loader-circle shrink-0 animate-spin text-chatroom-status-info"
+              fill="none"
+              height="12"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+              width="12"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M21 12a9 9 0 1 1-6.219-8.56"
+              />
+            </svg>
+          </div>
+          <div
+            class="flex min-w-0 flex-1 flex-col gap-1 @lg:gap-2"
+          >
+            <div
+              aria-hidden="true"
+              class="w-full @lg:max-w-md"
+              data-testid="setup-header-loading"
+            >
+              <div
+                class="animate-pulse rounded-none bg-chatroom-text-muted/30 h-5 w-full"
+                data-slot="skeleton"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+    `);
+  });
+
+  it('never shows setup copy while pending and unmounts once a ready child resolves', () => {
+    mockQueryState.value = undefined;
+    const { rerender } = renderHeader();
+
+    expect(header()).toHaveAttribute('data-phase', 'loading');
+    expect(screen.queryByText('Setting up a new chatroom')).toBeNull();
+    expect(screen.queryByText('This takes a few minutes.')).toBeNull();
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+
+    mockQueryState.value = progress({ phase: 'ready' });
+    rerender(<EphemeralSetupHeader chatroomId={CHILD_ID} />);
+
+    expect(screen.queryByTestId('ephemeral-setup-header')).toBeNull();
   });
 
   it('keeps a retired stored step id behind the fallback label', () => {
