@@ -832,8 +832,10 @@ describe('jump to top button', () => {
     expect(top?.className).toContain('right-3');
   });
 
-  it('renders neither control for an empty feed', () => {
+  it('exposes the message list surface and neither control for an empty feed', () => {
     renderList(<ConversationMessageList events={[]} pageId="a1" chatroomId="room-1" />);
+    const list = screen.getByTestId('conversation-message-list');
+    expect(list).toHaveTextContent('No messages yet');
     expect(screen.getByText('No messages yet')).toBeInTheDocument();
     expect(document.querySelector('[data-testid="conversation-jump-to-top"]')).toBeNull();
     expect(document.querySelector('[data-testid="conversation-jump-to-new-messages"]')).toBeNull();

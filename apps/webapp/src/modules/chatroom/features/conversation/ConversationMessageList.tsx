@@ -231,6 +231,7 @@ export function ConversationMessageList({
         ref={containerRef}
         className={`flex-1 ${TIMELINE_SCROLL_CONTAINER} flex items-center justify-center text-chatroom-text-muted text-sm`}
         style={TIMELINE_SCROLL_CONTAINER_STYLE}
+        data-testid="conversation-message-list"
       >
         No messages yet
       </div>
