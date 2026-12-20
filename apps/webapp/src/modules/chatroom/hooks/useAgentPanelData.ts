@@ -7,6 +7,7 @@ import { useCallback, useMemo } from 'react';
 import { useAgentConfigs } from './useAgentConfigs';
 import { useChatroomTeam } from './useChatroomTeam';
 import type { MachineInfo, AgentConfig, SendCommandFn } from '../types/machine';
+import type { TeamLifecycle } from '../types/readiness';
 import { dispatchAgentCommand } from '../utils/agentCommand';
 
 export interface AgentRoleView {
@@ -30,17 +31,7 @@ export interface AgentPanelData {
   team: ReturnType<typeof useChatroomTeam>;
   sendCommand: SendCommandFn;
   teamId?: string;
-  lifecycle: {
-    teamId: string;
-    teamName: string;
-    expectedRoles: string[];
-    participants: {
-      role: string;
-      lastSeenAt: number | null;
-      lastSeenAction: string | null;
-    }[];
-    hasHistory: boolean | undefined;
-  } | null;
+  lifecycle: TeamLifecycle | null;
   statusReadModel: AgentRoleStatusReadModel[] | undefined;
 }
 
