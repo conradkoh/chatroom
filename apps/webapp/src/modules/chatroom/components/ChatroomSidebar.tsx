@@ -280,7 +280,7 @@ function sidebarRows({
   onToggleCompleted,
 }: ChatroomSidebarContentProps): React.ReactNode[] {
   const rows: React.ReactNode[] = [];
-  const itemRows = (chatrooms: SidebarSections['active']) =>
+  const itemRows = (chatrooms: ChatroomWithStatus[]) =>
     chatrooms.map((chatroom) => (
       <ChatroomSidebarItem
         key={chatroom._id}
