@@ -59,11 +59,13 @@ function ChatroomEmptyState({ onCreate }: { onCreate: () => void }) {
 function ChatroomListOrEmpty({
   chatrooms,
   statuses,
+  activeEphemeralParentIds,
   onSelect,
   onCreate,
 }: {
   chatrooms: ChatroomWithStatus[] | undefined;
   statuses: ReadonlyMap<string, ChatroomStatus>;
+  activeEphemeralParentIds: ReadonlySet<string>;
   onSelect: (chatroomId: string) => void;
   onCreate: () => void;
 }) {
@@ -74,6 +76,7 @@ function ChatroomListOrEmpty({
     <ChatroomBrowser
       chatrooms={chatrooms}
       statuses={statuses}
+      activeEphemeralParentIds={activeEphemeralParentIds}
       onSelect={onSelect}
       onCreate={onCreate}
     />
@@ -84,7 +87,7 @@ export function ChatroomSelector({ onSelect }: ChatroomSelectorProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const showCreateForm = searchParams.get('create') === 'true';
-  const { chatrooms, statuses, isLoading } = useChatroomListingStatuses();
+  const { chatrooms, statuses, isLoading, activeEphemeralParentIds } = useChatroomListingStatuses();
 
   // Warm the chatroom route while the user reads the listing. The first tap then
   // renders the chatroom shell instead of waiting for the route chunk.
@@ -116,6 +119,7 @@ export function ChatroomSelector({ onSelect }: ChatroomSelectorProps) {
     <ChatroomListOrEmpty
       chatrooms={chatrooms}
       statuses={statuses}
+      activeEphemeralParentIds={activeEphemeralParentIds}
       onSelect={onSelect}
       onCreate={handleOpenCreateForm}
     />

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     chatrooms: undefined as ChatroomWithStatus[] | undefined,
     statuses: new Map(),
     isLoading: false,
+    activeEphemeralParentIds: new Set<string>(),
   },
 }));
 
@@ -97,7 +98,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.pathname = '/app';
   mocks.searchParams.create = null;
-  mocks.listing = { chatrooms: undefined, statuses: new Map(), isLoading: false };
+  mocks.listing = {
+    chatrooms: undefined,
+    statuses: new Map(),
+    isLoading: false,
+    activeEphemeralParentIds: new Set<string>(),
+  };
 });
 
 describe('ChatroomSelector browser', () => {
@@ -175,7 +181,12 @@ describe('ChatroomSelector section tabs', () => {
   });
 
   it('hides the strip while the listing loads', () => {
-    mocks.listing = { chatrooms: [], statuses: new Map(), isLoading: true };
+    mocks.listing = {
+      chatrooms: [],
+      statuses: new Map(),
+      isLoading: true,
+      activeEphemeralParentIds: new Set<string>(),
+    };
     render(<ChatroomSelector onSelect={vi.fn()} />);
 
     expect(screen.getByText('Loading chatrooms...')).toBeTruthy();

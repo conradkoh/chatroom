@@ -11,7 +11,12 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('../../hooks/useChatroomListingStatuses', () => ({
-  useChatroomListingStatuses: () => ({ chatrooms: [], statuses: new Map(), isLoading: false }),
+  useChatroomListingStatuses: () => ({
+    chatrooms: [],
+    statuses: new Map(),
+    isLoading: false,
+    activeEphemeralParentIds: new Set(),
+  }),
 }));
 
 vi.mock('../../features/new-chatroom/NewChatroomWizard', () => ({

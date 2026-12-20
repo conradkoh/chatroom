@@ -22,6 +22,7 @@ import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 interface ChatroomBrowserProps {
   chatrooms: ChatroomWithStatus[];
   statuses: ReadonlyMap<string, ChatroomStatus>;
+  activeEphemeralParentIds: ReadonlySet<string>;
   onSelect: (chatroomId: string) => void;
   onCreate: () => void;
 }
@@ -30,7 +31,13 @@ interface ChatroomBrowserProps {
  * The chatroom list once at least one chatroom exists: search, favourites, the Current and
  * Complete tabs, and grid or table views.
  */
-export function ChatroomBrowser({ chatrooms, statuses, onSelect, onCreate }: ChatroomBrowserProps) {
+export function ChatroomBrowser({
+  chatrooms,
+  statuses,
+  activeEphemeralParentIds,
+  onSelect,
+  onCreate,
+}: ChatroomBrowserProps) {
   const [activeTab, setActiveTab] = useState<TabType>('current');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [searchQuery, setSearchQuery] = useState('');
@@ -44,8 +51,8 @@ export function ChatroomBrowser({ chatrooms, statuses, onSelect, onCreate }: Cha
   // Filter by the search query, then group into priority sections.
   const filtered = useMemo(() => filterChatrooms(chatrooms, searchQuery), [chatrooms, searchQuery]);
   const partitioned = useMemo(
-    () => partitionChatroomListing(filtered, statuses),
-    [filtered, statuses]
+    () => partitionChatroomListing(filtered, statuses, activeEphemeralParentIds),
+    [filtered, statuses, activeEphemeralParentIds]
   );
   const orderedCurrent = useMemo(() => flattenPartitionedCurrent(partitioned), [partitioned]);
   const favorites = useMemo(() => filtered.filter((c) => c.isFavorite), [filtered]);

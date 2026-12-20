@@ -152,7 +152,9 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
 }));
 
 vi.mock('../context/ChatroomListingContext', () => ({
-  useChatroomListing: vi.fn().mockReturnValue({ chatrooms: [], isLoading: false }),
+  useChatroomListing: vi
+    .fn()
+    .mockReturnValue({ chatrooms: [], isLoading: false, ephemeralChildrenByParentId: new Map() }),
 }));
 
 const mockStatuses = new Map<string, ChatroomStatus>();
@@ -218,6 +220,7 @@ const renderSidebar = (chatrooms: ChatroomWithStatus[], activeChatroomId = chatr
   (useChatroomListing as ReturnType<typeof vi.fn>).mockReturnValue({
     chatrooms,
     isLoading: false,
+    ephemeralChildrenByParentId: new Map(),
   });
   return render(<ChatroomSidebar activeChatroomId={activeChatroomId} />);
 };
@@ -316,6 +319,7 @@ describe('ChatroomSidebar', () => {
     vi.mocked(useChatroomListing).mockReturnValue({
       chatrooms: [makeChatroom()],
       isLoading: false,
+      ephemeralChildrenByParentId: new Map(),
     } as any);
     render(<ChatroomSidebar />);
     const child = screen.getByTestId('ephemeral-child-row');
@@ -468,6 +472,7 @@ describe('ChatroomSidebar', () => {
     (useChatroomListing as ReturnType<typeof vi.fn>).mockReturnValue({
       chatrooms: undefined,
       isLoading: true,
+      ephemeralChildrenByParentId: new Map(),
     });
     render(<ChatroomSidebar activeChatroomId="chr-1" />);
 
@@ -1044,6 +1049,7 @@ describe('ChatroomSidebar import entry point', () => {
     vi.mocked(useChatroomListing).mockReturnValue({
       chatrooms: [makeChatroom()],
       isLoading: false,
+      ephemeralChildrenByParentId: new Map(),
     } as any);
     render(<ChatroomSidebar />);
     expect(screen.queryByTestId('import-open-sidebar')).toBeNull();
@@ -1055,6 +1061,7 @@ describe('ChatroomSidebar import entry point', () => {
     vi.mocked(useChatroomListing).mockReturnValue({
       chatrooms: [makeChatroom()],
       isLoading: false,
+      ephemeralChildrenByParentId: new Map(),
     } as any);
     render(<ChatroomSidebar />);
 

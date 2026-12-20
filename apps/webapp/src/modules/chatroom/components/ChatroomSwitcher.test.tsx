@@ -30,6 +30,7 @@ vi.mock('@/modules/chatroom/hooks/useChatroomListingStatuses', () => ({
     isLoading: false,
     statuses: mocks.listing.statuses,
     ephemeralChildrenByParentId: mocks.listing.childrenByParentId,
+    activeEphemeralParentIds: new Set<string>(),
   }),
 }));
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => false }));

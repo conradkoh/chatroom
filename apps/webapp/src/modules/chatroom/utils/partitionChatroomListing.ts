@@ -16,23 +16,37 @@ export interface PartitionedChatroomListing {
   completed: ChatroomWithStatus[];
 }
 
+const EMPTY_PARENT_IDS: ReadonlySet<string> = new Set();
+
+/** The Active predicate for a projected chatroom state. Ephemeral children use it too. */
+export function isChatroomActiveState(state: ChatroomStatus['state'] | undefined): boolean {
+  return state === 'active' || state === 'attention';
+}
+
+/**
+ * Splits the main listing into Active, recency, and Completed sections.
+ * `activeEphemeralParentIds` holds main chatroom ids that have a non-archived
+ * ephemeral child in a state that matches `isChatroomActiveState`. Such a
+ * parent joins Active even when its own state is offline.
+ */
 export function partitionChatroomListing(
   chatrooms: ChatroomWithStatus[],
-  statuses: ReadonlyMap<string, ChatroomStatus>
+  statuses: ReadonlyMap<string, ChatroomStatus>,
+  activeEphemeralParentIds: ReadonlySet<string> = EMPTY_PARENT_IDS
 ): PartitionedChatroomListing {
   const completed = chatrooms.filter((c) => isChatroomCompleted(c, statuses.get(c._id)?.state));
+  const completedIds = new Set(completed.map((c) => c._id));
 
   const active = chatrooms
-    .filter((c) => {
-      const state = statuses.get(c._id)?.state;
-      return state === 'active' || state === 'attention';
-    })
+    .filter(
+      (c) =>
+        !completedIds.has(c._id) &&
+        (isChatroomActiveState(statuses.get(c._id)?.state) || activeEphemeralParentIds.has(c._id))
+    )
     .sort((a, b) => a._creationTime - b._creationTime);
 
   const activeIds = new Set(active.map((c) => c._id));
-  const remaining = chatrooms.filter(
-    (c) => !activeIds.has(c._id) && !isChatroomCompleted(c, statuses.get(c._id)?.state)
-  );
+  const remaining = chatrooms.filter((c) => !activeIds.has(c._id) && !completedIds.has(c._id));
 
   return {
     active,

@@ -431,7 +431,8 @@ function SidebarSectionHeader({
  * Designed for desktop use within the chatroom view to allow quick switching.
  *
  * Sections:
- * - Active: Chatrooms with state 'active' or 'attention' (projected activity)
+ * - Active: Chatrooms with state 'active' or 'attention', or with a non-archived
+ *   ephemeral child in one of those states
  * - Last Day / Last Week / Last Month / Older: Non-active chatrooms grouped by last activity
  * - Completed: Collapsible section for completed chatrooms
  *
@@ -441,7 +442,7 @@ export const ChatroomSidebar = memo(function ChatroomSidebar({
   activeChatroomId,
 }: ChatroomSidebarProps) {
   const router = useRouter();
-  const { chatrooms, isLoading, statuses } = useChatroomListingStatuses();
+  const { chatrooms, isLoading, statuses, activeEphemeralParentIds } = useChatroomListingStatuses();
   const [completedExpanded, setCompletedExpanded] = useState(false);
 
   // Compute sections
@@ -453,13 +454,13 @@ export const ChatroomSidebar = memo(function ChatroomSidebar({
         completed: [],
       };
     }
-    const partitioned = partitionChatroomListing(chatrooms, statuses);
+    const partitioned = partitionChatroomListing(chatrooms, statuses, activeEphemeralParentIds);
     return {
       activeChatrooms: partitioned.active,
       recentByRecency: partitioned.recentByRecency,
       completed: partitioned.completed,
     };
-  }, [chatrooms, statuses]);
+  }, [chatrooms, statuses, activeEphemeralParentIds]);
 
   const hasRecentChatrooms = RECENCY_SECTIONS.some(({ key }) => recentByRecency[key].length > 0);
 
