@@ -8,10 +8,15 @@ import {
   startCursorSdkHarness,
   createCursorSdkChunkExtractor,
 } from './adapters/cursor-sdk/index.js';
+import {
+  startDeepseekSdkHarness,
+  createDeepseekSdkChunkExtractor,
+} from './adapters/deepseek-sdk/index.js';
 import { createOpencodeSdkChunkExtractor } from './adapters/opencode-sdk/event-extractor.js';
 import { startOpencodeSdkHarness } from './adapters/opencode-sdk/opencode-harness.js';
 import { startPiSdkHarness, createPiSdkChunkExtractor } from './adapters/pi-sdk/index.js';
 import { createStandardSdkChunkExtractor } from './adapters/shared-chunk-extractor.js';
+import { detectDeepseekInstallation } from './services/deepseek-sdk/deepseek-sdk-package.js';
 import { getActivePiModelRuntimeOptions } from '../../../ai-gateway/index.js';
 import type {
   BoundHarness,
@@ -28,6 +33,7 @@ export const NATIVE_DIRECT_HARNESS_NAMES = [
   'cursor-sdk',
   'pi-sdk',
   'claude-sdk',
+  'deepseek-sdk',
 ] as const satisfies readonly NativeDirectHarnessName[];
 
 export function isNativeDirectHarnessName(name: string): name is NativeDirectHarnessName {
@@ -47,6 +53,8 @@ export async function startBoundHarness(config: StartBoundHarnessConfig): Promis
       return startPiSdkHarness(config);
     case 'claude-sdk':
       return startClaudeSdkHarness(config);
+    case 'deepseek-sdk':
+      return startDeepseekSdkHarness(config);
     default: {
       const _exhaustive: never = config.harnessName;
       throw new Error(`Unsupported direct harness: ${String(_exhaustive)}`);
@@ -65,6 +73,8 @@ export function createChunkExtractor(harnessName: string): ChunkExtractor {
       return createPiSdkChunkExtractor();
     case 'claude-sdk':
       return createClaudeSdkChunkExtractor();
+    case 'deepseek-sdk':
+      return createDeepseekSdkChunkExtractor();
     default:
       return createStandardSdkChunkExtractor();
   }
@@ -121,5 +131,7 @@ export async function listInstalledNativeDirectHarnesses(): Promise<NativeDirect
   if (await isCursorSdkInstalled()) installed.push('cursor-sdk');
   if (await isPiSdkInstalled()) installed.push('pi-sdk');
   if (await isClaudeSdkInstalled()) installed.push('claude-sdk');
+  if ((await detectDeepseekInstallation()).result._tag === 'Installed')
+    installed.push('deepseek-sdk');
   return installed;
 }
