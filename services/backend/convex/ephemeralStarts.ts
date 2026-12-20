@@ -32,6 +32,10 @@ import {
   getEphemeralStart,
   requestEphemeralStart,
 } from '../src/domain/usecase/ephemeral-start/request';
+import {
+  ephemeralSetupProgressValidator,
+  getEphemeralSetupProgress,
+} from '../src/domain/usecase/ephemeral-start/setup-progress';
 import { sweepEphemeralStarts } from '../src/domain/usecase/ephemeral-start/sweep';
 
 function validationError(
@@ -70,6 +74,27 @@ export const get = query({
     const auth = await getSession(ctx, args.sessionId);
     if (auth === null) return null;
     return await getEphemeralStart(ctx, { userId: auth.userId, requestId: args.requestId });
+  },
+});
+
+/**
+ * The chatroom-scoped setup progress read for the chatroom header.
+ * Null for an unauthenticated caller, another owner, a main chatroom, or a
+ * chatroom with no setup row.
+ */
+export const getForChatroom = query({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+  },
+  returns: v.union(v.null(), ephemeralSetupProgressValidator),
+  handler: async (ctx, args) => {
+    const auth = await getSession(ctx, args.sessionId);
+    if (auth === null) return null;
+    return await getEphemeralSetupProgress(ctx, {
+      userId: auth.userId,
+      chatroomId: args.chatroomId,
+    });
   },
 });
 

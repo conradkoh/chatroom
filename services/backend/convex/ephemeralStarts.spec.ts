@@ -284,6 +284,276 @@ describe('ephemeralStarts.request and get', () => {
   });
 });
 
+// ─── Chatroom-scoped setup progress ─────────────────────────────────────────
+
+/** The three active setup steps in their initial state, written out as a reader can check them. */
+const PENDING_STEPS = [
+  { id: 'claim-host', state: 'pending' },
+  { id: 'copy-workspace', state: 'pending' },
+  { id: 'register-workspace', state: 'pending' },
+];
+
+describe('getForChatroom', () => {
+  async function progressRead(sessionId: SessionId, chatroomId: Id<'chatroom_rooms'>) {
+    return await t.query(api.ephemeralStarts.getForChatroom, { sessionId, chatroomId });
+  }
+
+  async function seedProgressChild(
+    sessionId: SessionId,
+    userId: Id<'users'>,
+    key: string
+  ): Promise<{
+    chatroomId: Id<'chatroom_rooms'>;
+    requestId: RequestId;
+    setupId: Id<'chatroom_ephemeralSetups'>;
+  }> {
+    const requestId = await requestIdFor(sessionId, key);
+    const { chatroomId, setupId } = await seedCopiedSetup(userId, requestId);
+    return { chatroomId, requestId, setupId };
+  }
+
+  test('returns null to an unauthenticated caller, another owner, a main chatroom, an unknown id, and a chatroom with no setup', async () => {
+    const { sessionId, userId } = await owner('progress-null');
+    const other = await owner('progress-null-other');
+    const { chatroomId } = await seedProgressChild(sessionId, userId, 'key-1');
+
+    // Control: the owner reads the child's setup progress.
+    expect(await progressRead(sessionId, chatroomId)).toMatchObject({ phase: 'preparing' });
+
+    expect(await progressRead('missing-session' as SessionId, chatroomId)).toBeNull();
+    expect(await progressRead(other.sessionId, chatroomId)).toBeNull();
+
+    // A main chatroom stays null even when a setup row exists for it.
+    const mainChatroomId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_rooms', {
+        status: 'active',
+        ownerId: userId,
+        name: 'main',
+        type: 'main',
+      })
+    );
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_ephemeralSetups', {
+        chatroomId: mainChatroomId,
+        parentChatroomId: mainChatroomId,
+        userId,
+        idempotencyKey: 'main-setup',
+        sourceMachineId: 'machine-source',
+        sourceWorkingDir: '/tmp/source',
+        createdAt: T0,
+        updatedAt: T0,
+      })
+    );
+    expect(await progressRead(sessionId, mainChatroomId)).toBeNull();
+
+    // A room row that no longer exists.
+    const goneChatroomId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_rooms', {
+        status: 'active',
+        ownerId: userId,
+        name: 'gone',
+        type: 'ephemeral',
+      })
+    );
+    await t.run((ctx) => ctx.db.delete('chatroom_rooms', goneChatroomId));
+    expect(await progressRead(sessionId, goneChatroomId)).toBeNull();
+
+    // An ephemeral room with no setup row.
+    const noSetupChatroomId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_rooms', {
+        status: 'active',
+        ownerId: userId,
+        name: 'no-setup',
+        type: 'ephemeral',
+      })
+    );
+    expect(await progressRead(sessionId, noSetupChatroomId)).toBeNull();
+  });
+
+  test('returns the derived phase and current steps for preparing, starting, ready, and archived children', async () => {
+    const { sessionId, userId, hostSessionId } = await owner('progress-phases');
+    const { chatroomId, requestId } = await seedProgressChild(sessionId, userId, 'key-1');
+    const read = () => progressRead(sessionId, chatroomId);
+
+    // Queued: three pending steps.
+    expect(await read()).toEqual({
+      phase: 'preparing',
+      archived: false,
+      steps: PENDING_STEPS,
+    });
+
+    // A claimed host with the copy fact reads starting and exposes the claim step.
+    await claim(hostSessionId);
+    const claimed = await read();
+    expect(claimed).toMatchObject({ phase: 'starting', archived: false });
+    expect(claimed?.steps.map((step) => [step.id, step.state])).toEqual([
+      ['claim-host', 'succeeded'],
+      ['copy-workspace', 'pending'],
+      ['register-workspace', 'pending'],
+    ]);
+
+    // A host step report shows on the next read.
+    await t.mutation(api.ephemeralStarts.reportStep, {
+      sessionId: hostSessionId,
+      requestId,
+      step: 'copy-workspace',
+      state: 'succeeded',
+    });
+    const progressed = await read();
+    expect(progressed).toMatchObject({ phase: 'starting' });
+    expect(progressed?.steps[1]).toMatchObject({ id: 'copy-workspace', state: 'succeeded' });
+
+    await allStepsSucceeded(requestId, hostSessionId);
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: hostSessionId,
+      requestId,
+      status: 'ready',
+    });
+    const ready = await read();
+    expect(ready).toMatchObject({ phase: 'ready', archived: false });
+    expect(ready?.steps.map((step) => [step.id, step.state])).toEqual([
+      ['claim-host', 'succeeded'],
+      ['copy-workspace', 'succeeded'],
+      ['register-workspace', 'succeeded'],
+    ]);
+
+    // Archiving flips the archived flag and keeps the derived phase.
+    await t.run((ctx) => ctx.db.patch('chatroom_rooms', chatroomId, { status: 'completed' }));
+    expect(await read()).toMatchObject({ phase: 'ready', archived: true });
+  });
+
+  test('defaults steps to the initial three pending steps when the current request is absent', async () => {
+    const { sessionId, userId } = await owner('progress-no-request');
+    const other = await owner('progress-no-request-other');
+
+    // The setup names no request.
+    const noRequest = await seedProgressChild(sessionId, userId, 'key-1');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_ephemeralSetups', noRequest.setupId, {
+        startRequestId: undefined,
+        copyCompletedAt: undefined,
+      })
+    );
+    expect(await progressRead(sessionId, noRequest.chatroomId)).toEqual({
+      phase: 'preparing',
+      archived: false,
+      steps: PENDING_STEPS,
+    });
+
+    // The named request belongs to another owner.
+    const foreignRequestId = await requestIdFor(other.sessionId, 'foreign-key');
+    const foreign = await seedProgressChild(sessionId, userId, 'key-2');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_ephemeralSetups', foreign.setupId, {
+        startRequestId: foreignRequestId,
+        copyCompletedAt: undefined,
+      })
+    );
+    expect(await progressRead(sessionId, foreign.chatroomId)).toEqual({
+      phase: 'preparing',
+      archived: false,
+      steps: PENDING_STEPS,
+    });
+
+    // The named request was deleted.
+    const gone = await seedProgressChild(sessionId, userId, 'key-3');
+    await t.run(async (ctx) => {
+      await ctx.db.patch('chatroom_ephemeralSetups', gone.setupId, { copyCompletedAt: undefined });
+      await ctx.db.delete('chatroom_ephemeralStartRequests', gone.requestId);
+    });
+    expect(await progressRead(sessionId, gone.chatroomId)).toEqual({
+      phase: 'preparing',
+      archived: false,
+      steps: PENDING_STEPS,
+    });
+  });
+
+  test('returns an active error category, error message, and failed step, and maps retired stored literals to undefined', async () => {
+    const { sessionId, userId } = await owner('progress-error');
+
+    const active = await seedProgressChild(sessionId, userId, 'key-active');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_ephemeralStartRequests', active.requestId, {
+        status: 'failed',
+        errorCategory: 'host-lost',
+        failedStep: 'copy-workspace',
+        errorMessage: EPHEMERAL_START_ERROR_MESSAGES['host-lost'],
+      })
+    );
+    expect(await progressRead(sessionId, active.chatroomId)).toEqual({
+      phase: 'failed',
+      archived: false,
+      steps: PENDING_STEPS,
+      errorCategory: 'host-lost',
+      failedStep: 'copy-workspace',
+      errorMessage: EPHEMERAL_START_ERROR_MESSAGES['host-lost'],
+    });
+
+    // A retired Docker-era category and step map to undefined, and the stored
+    // message is dropped with them.
+    const retired = await seedProgressChild(sessionId, userId, 'key-retired');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_ephemeralStartRequests', retired.requestId, {
+        status: 'failed',
+        errorCategory: 'credential-failed',
+        failedStep: 'prepare-image',
+        errorMessage: 'Legacy host text',
+      })
+    );
+    expect(await progressRead(sessionId, retired.chatroomId)).toEqual({
+      phase: 'failed',
+      archived: false,
+      steps: PENDING_STEPS,
+    });
+
+    // A stored message with no active category is dropped too.
+    const messageOnly = await seedProgressChild(sessionId, userId, 'key-message-only');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_ephemeralStartRequests', messageOnly.requestId, {
+        status: 'failed',
+        errorMessage: 'Stored text with no category',
+      })
+    );
+    expect(await progressRead(sessionId, messageOnly.chatroomId)).toEqual({
+      phase: 'failed',
+      archived: false,
+      steps: PENDING_STEPS,
+    });
+  });
+
+  test('returns the credential warning and derives deleting and delete-failed from the delete state', async () => {
+    const { sessionId, userId } = await owner('progress-warning');
+
+    const warned = await seedProgressChild(sessionId, userId, 'key-warn');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_ephemeralSetups', warned.setupId, { credentialWarning: 'git-missing' })
+    );
+    expect(await progressRead(sessionId, warned.chatroomId)).toMatchObject({
+      phase: 'preparing',
+      archived: false,
+      credentialWarning: 'git-missing',
+    });
+
+    const deleting = await seedProgressChild(sessionId, userId, 'key-deleting');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_ephemeralSetups', deleting.setupId, { deleteState: 'requested' })
+    );
+    expect(await progressRead(sessionId, deleting.chatroomId)).toMatchObject({
+      phase: 'deleting',
+      archived: false,
+    });
+
+    const deleteFailed = await seedProgressChild(sessionId, userId, 'key-delete-failed');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_ephemeralSetups', deleteFailed.setupId, { deleteState: 'failed' })
+    );
+    expect(await progressRead(sessionId, deleteFailed.chatroomId)).toMatchObject({
+      phase: 'delete-failed',
+      archived: false,
+    });
+  });
+});
+
 // ─── Claim, lease, steps ────────────────────────────────────────────────────
 
 describe('claimNext', () => {
