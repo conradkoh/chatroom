@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -25,7 +26,12 @@ import {
   moveConnectionToBottomInDraft,
   removeConnectionFromDraft,
 } from '../config/file-store.js';
-import { aiGatewayConfigPath, aiGatewayPiModelsPath, aiGatewayTokenPath } from '../config/paths.js';
+import {
+  aiGatewayConfigPath,
+  aiGatewayDeepseekPatchPath,
+  aiGatewayPiModelsPath,
+  aiGatewayTokenPath,
+} from '../config/paths.js';
 import { resolveAIGatewayPort } from '../config/port.js';
 import {
   assertValidApiKey,
@@ -45,6 +51,11 @@ import type {
 } from '../config/schema.js';
 import { rotateAIGatewayToken } from '../config/token.js';
 import { AIGatewayError } from '../errors.js';
+import {
+  loadDeepseekGatewayModelDefinitions,
+  writeDeepseekGatewayPatch,
+} from '../harness/deepseek-routing.js';
+import type { DeepseekGatewayModelDefinition } from '../harness/deepseek-routing.js';
 import { loadPiGatewayModelDefinitions, writePiGatewayModels } from '../harness/pi-routing.js';
 import type { PiGatewayModelDefinition } from '../harness/pi-routing.js';
 import type {
@@ -73,6 +84,8 @@ export interface CreateAIGatewayOptions {
   fetchRawModelCatalog?: () => Promise<OpencodeProviderModel[]>;
   /** Test seam for the bundled Pi gateway model definitions. */
   loadPiGatewayModelDefinitions?: () => Promise<PiGatewayModelDefinition[]>;
+  /** Test seam for the gateway-owned DeepSeek model definitions. */
+  loadDeepseekGatewayModelDefinitions?: () => Promise<DeepseekGatewayModelDefinition[]>;
 }
 
 export interface AIGatewayRuntime {
@@ -262,6 +275,8 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   let stopPromise: Promise<void> | undefined;
   let catalogPromise: Promise<CatalogResult> | undefined;
   let opencodeModels: OpencodeProviderModel[] = [];
+  let deepseekModels: DeepseekGatewayModelDefinition[] = [];
+  let deepseekPatchPath: string | undefined;
 
   function emit(event: AIGatewayPushEvent): void {
     for (const listener of [...listeners]) {
@@ -452,7 +467,10 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       token,
     };
     activeRouting = routing;
-    setActiveAIGatewayRouting(routing, piModelsPath, opencodeModels);
+    setActiveAIGatewayRouting(routing, piModelsPath, opencodeModels, {
+      ...(deepseekPatchPath ? { patchPath: deepseekPatchPath } : {}),
+      models: deepseekModels,
+    });
     setActiveAIGatewayAvailability({ ready: true, enabled: true });
   }
 
@@ -499,6 +517,33 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
           routing,
           gatewayModels,
         });
+        const loadDeepseekModels =
+          options.loadDeepseekGatewayModelDefinitions ?? loadDeepseekGatewayModelDefinitions;
+        try {
+          deepseekModels = await loadDeepseekModels();
+        } catch (error) {
+          log(`[ai-gateway] DeepSeek gateway model definitions failed: ${errorMessageOf(error)}`);
+          deepseekModels = [];
+        }
+        const deepseekPatchTarget = aiGatewayDeepseekPatchPath(options.machineId, homeDir);
+        if (deepseekModels.length > 0) {
+          try {
+            await writeDeepseekGatewayPatch({
+              targetPath: deepseekPatchTarget,
+              routing,
+              models: deepseekModels,
+            });
+            deepseekPatchPath = deepseekPatchTarget;
+          } catch (error) {
+            log(`[ai-gateway] DeepSeek gateway patch write failed: ${errorMessageOf(error)}`);
+            deepseekModels = [];
+            deepseekPatchPath = undefined;
+            await fs.rm(deepseekPatchTarget, { force: true }).catch(() => undefined);
+          }
+        } else {
+          deepseekPatchPath = undefined;
+          await fs.rm(deepseekPatchTarget, { force: true }).catch(() => undefined);
+        }
         token = rotatedToken;
         proxyHandle = pendingProxy;
         setStatus({ state: 'ready', port: pendingProxy.port });
