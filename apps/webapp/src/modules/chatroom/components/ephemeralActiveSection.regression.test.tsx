@@ -133,6 +133,9 @@ vi.mock('../features/new-chatroom/NewChatroomWizard', () => ({
 
 const PARENT_ID = 'chr_parent';
 const CHILD_ID = 'chr_child';
+const ARCHIVED_CHILD_ID = 'chr_child_archived';
+/** An idle second room, so every fixture renders a recency section below Active. */
+const OTHER_ID = 'chr_other';
 
 function makeStatus(
   chatroomId: string,
@@ -148,7 +151,7 @@ function makeStatus(
   };
 }
 
-function parentRow(id: string, name: string) {
+function mainRow(id: string, name: string) {
   return {
     _id: id,
     _creationTime: 1_000,
@@ -176,6 +179,13 @@ function childRow(chatroomId: string, parentChatroomId: string, name: string) {
   };
 }
 
+/** Two main rooms: the offline parent and an idle room that fills the Last Day section. */
+function seedOfflineParentAndIdleRoom() {
+  state.mainChatrooms = [mainRow(PARENT_ID, 'Parent room'), mainRow(OTHER_ID, 'Other room')];
+  state.statuses.set(PARENT_ID, makeStatus(PARENT_ID, 'idle', 'none'));
+  state.statuses.set(OTHER_ID, makeStatus(OTHER_ID, 'idle', 'none'));
+}
+
 /** True when `first` comes before `second` in document order. */
 function precedes(first: Node, second: Node): boolean {
   return Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -196,10 +206,9 @@ function seedOfflineParentWithOnlineChild(
     ...childRow(CHILD_ID, PARENT_ID, 'Child room'),
     archived: overrides.archived ?? false,
   };
-  state.mainChatrooms = [parentRow(PARENT_ID, 'Parent room')];
+  seedOfflineParentAndIdleRoom();
   state.ownedChildren = [child];
   state.childrenByParent.set(PARENT_ID, [child]);
-  state.statuses.set(PARENT_ID, makeStatus(PARENT_ID, 'idle', 'none'));
   state.statuses.set(
     CHILD_ID,
     makeStatus(
@@ -208,6 +217,24 @@ function seedOfflineParentWithOnlineChild(
       overrides.remoteAgentStatus ?? 'running'
     )
   );
+}
+
+/**
+ * An offline parent with an archived online child and a live offline child. The
+ * group renders its live child row, but the archived child must not place the
+ * parent in Active.
+ */
+function seedOfflineParentWithArchivedOnlineAndLiveChild() {
+  const archivedChild = {
+    ...childRow(ARCHIVED_CHILD_ID, PARENT_ID, 'Archived child'),
+    archived: true,
+  };
+  const liveChild = childRow(CHILD_ID, PARENT_ID, 'Child room');
+  seedOfflineParentAndIdleRoom();
+  state.ownedChildren = [liveChild, archivedChild];
+  state.childrenByParent.set(PARENT_ID, [liveChild, archivedChild]);
+  state.statuses.set(CHILD_ID, makeStatus(CHILD_ID, 'idle', 'none'));
+  state.statuses.set(ARCHIVED_CHILD_ID, makeStatus(ARCHIVED_CHILD_ID, 'working', 'running'));
 }
 
 beforeEach(() => {
@@ -232,10 +259,9 @@ describe('ephemeral child activity places the group in the Active section', () =
     const activeHeader = screen.getByText('Active');
     const group = screen.getByRole('group', { name: 'Ephemeral chatrooms' });
     expect(screen.getByText('Child room')).toBeInTheDocument();
-    // The group sits after the Active header and before every recency header.
+    // The group sits after the Active header and before the recency section.
     expect(precedes(activeHeader, group)).toBe(true);
-    const lastDayHeader = screen.queryByText('Last Day');
-    if (lastDayHeader) expect(precedes(group, lastDayHeader)).toBe(true);
+    expect(precedes(group, screen.getByText('Last Day'))).toBe(true);
   });
 
   it('shows the child group in the Active section of the /app chatroom listing', () => {
@@ -250,10 +276,9 @@ describe('ephemeral child activity places the group in the Active section', () =
     const activeHeader = screen.getByRole('heading', { name: 'Active' });
     const group = screen.getByTestId('listing-ephemeral-children');
     expect(screen.getByText('Child room')).toBeInTheDocument();
-    // The group sits after the Active heading and before every recency heading.
+    // The group sits after the Active heading and before the recency heading.
     expect(precedes(activeHeader, group)).toBe(true);
-    const lastDayHeader = screen.queryByRole('heading', { name: 'Last Day' });
-    if (lastDayHeader) expect(precedes(group, lastDayHeader)).toBe(true);
+    expect(precedes(group, screen.getByRole('heading', { name: 'Last Day' }))).toBe(true);
   });
 });
 
@@ -338,8 +363,7 @@ describe('control: an online parent already places the group in the Active secti
     const activeHeader = screen.getByText('Active');
     const group = screen.getByRole('group', { name: 'Ephemeral chatrooms' });
     expect(precedes(activeHeader, group)).toBe(true);
-    const lastDayHeader = screen.queryByText('Last Day');
-    if (lastDayHeader) expect(precedes(group, lastDayHeader)).toBe(true);
+    expect(precedes(group, screen.getByText('Last Day'))).toBe(true);
   });
 
   it('/app listing', () => {
@@ -352,7 +376,38 @@ describe('control: an online parent already places the group in the Active secti
     const activeHeader = screen.getByRole('heading', { name: 'Active' });
     const group = screen.getByTestId('listing-ephemeral-children');
     expect(precedes(activeHeader, group)).toBe(true);
-    const lastDayHeader = screen.queryByRole('heading', { name: 'Last Day' });
-    if (lastDayHeader) expect(precedes(group, lastDayHeader)).toBe(true);
+    expect(precedes(group, screen.getByRole('heading', { name: 'Last Day' }))).toBe(true);
+  });
+});
+
+describe('an archived online child does not place the parent in Active', () => {
+  beforeEach(() => {
+    seedOfflineParentWithArchivedOnlineAndLiveChild();
+  });
+
+  it('keeps the group in the recency section of the sidebar', () => {
+    render(
+      <ChatroomListingProvider>
+        <ChatroomSidebar activeChatroomId={PARENT_ID} />
+      </ChatroomListingProvider>
+    );
+
+    const group = screen.getByRole('group', { name: 'Ephemeral chatrooms' });
+    expect(screen.getByText('Child room')).toBeInTheDocument();
+    expect(screen.queryByText('Active')).toBeNull();
+    expect(precedes(screen.getByText('Last Day'), group)).toBe(true);
+  });
+
+  it('keeps the group in the recency section of the /app listing', () => {
+    render(
+      <ChatroomListingProvider>
+        <ChatroomSelector onSelect={vi.fn()} />
+      </ChatroomListingProvider>
+    );
+
+    const group = screen.getByTestId('listing-ephemeral-children');
+    expect(screen.getByText('Child room')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Active' })).toBeNull();
+    expect(precedes(screen.getByRole('heading', { name: 'Last Day' }), group)).toBe(true);
   });
 });
