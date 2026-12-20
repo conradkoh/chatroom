@@ -19,6 +19,7 @@ import {
   encodeModelVariant,
   validateModelVariantParams,
 } from '@workspace/backend/src/domain/entities/harness/model-variant.js';
+import type { DecodedModelVariant } from '@workspace/backend/src/domain/entities/harness/model-variant.js';
 
 import type { DeepseekGatewayModelDefinition } from '../../../../../ai-gateway/harness/deepseek-routing.js';
 import {
@@ -50,15 +51,6 @@ function reasoningLevelsOf(model: DeepseekGatewayModelDefinition): string[] {
   return Object.entries(model.reasoningEfforts)
     .filter(([, value]) => value !== undefined)
     .map(([level]) => level);
-}
-
-/** Base id first, then one `[thinking=<level>]` id per level. */
-// fallow-ignore-next-line unused-export
-export function expandDeepseekModelVariantIds(
-  baseId: string,
-  levels: readonly string[] = DEEPSEEK_THINKING_LEVEL_VALUES
-): string[] {
-  return [baseId, ...levels.map((level) => encodeModelVariant(baseId, { thinking: level }))];
 }
 
 /** Gateway definitions that are visible right now; empty while routing is absent. */
@@ -144,7 +136,7 @@ export function parseDeepseekModel(model: string): DeepseekRoute {
   const trimmed = model.trim();
   if (trimmed.length === 0) throw new Error('DeepSeek model is required');
 
-  let decoded;
+  let decoded: DecodedModelVariant;
   try {
     decoded = decodeModelVariant(trimmed);
   } catch (error) {

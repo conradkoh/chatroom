@@ -3,13 +3,14 @@ import { PassThrough, type Readable, type Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DeepseekSdkSession } from './deepseek-session.js';
+import type { OpenCodeSessionId } from '../../../../../domain/entities/harness-session.js';
 import type { DeepseekRoute } from '../../services/deepseek-sdk/deepseek-model-catalog.js';
 import {
   DeepseekRpcClient,
   type DeepseekChildLike,
 } from '../../services/deepseek-sdk/deepseek-rpc-client.js';
 
-const SESSION_ID = 'session-1';
+const SESSION_ID = 'session-1' as OpenCodeSessionId;
 const DIRECT_ROUTE: DeepseekRoute = { provider: 'deepseek-official', model: 'deepseek-flash' };
 
 class SessionPeer implements DeepseekChildLike {
@@ -163,7 +164,7 @@ function createSession(options?: { route?: DeepseekRoute; promptTimeoutMs?: numb
   client.start();
   const onClose = vi.fn();
   const session = new DeepseekSdkSession({
-    sessionId: SESSION_ID,
+    opencodeSessionId: SESSION_ID,
     sessionTitle: 'Initial title',
     route: options?.route ?? DIRECT_ROUTE,
     client,
@@ -324,7 +325,7 @@ describe('DeepseekSdkSession prompt and events', () => {
     expect(events).toEqual([{ type: 'session.idle', payload: {} }]);
   });
 
-  it('rejects a matching route check and throws before any wire call for a different route', async () => {
+  it('accepts a matching route override and refuses a different route before any wire call', async () => {
     const { peer, session } = createSession({ route: DIRECT_ROUTE });
 
     const matching = session.prompt({
@@ -338,6 +339,15 @@ describe('DeepseekSdkSession prompt and events', () => {
     peer.emitStatus(SESSION_ID, 'idle');
     await matching;
 
+    await expect(
+      session.prompt({
+        agent: 'builder',
+        model: { providerID: 'deepseek-official', modelID: 'deepseek-flash[thinking=bogus]' },
+        parts: [{ type: 'text', text: 'malformed' }],
+      })
+    ).rejects.toThrow(
+      'unsupported variant params for model "deepseek-official/deepseek-flash": thinking=bogus'
+    );
     await expect(
       session.prompt({
         agent: 'builder',

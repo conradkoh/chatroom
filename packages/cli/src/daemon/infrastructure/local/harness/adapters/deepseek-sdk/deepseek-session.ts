@@ -32,7 +32,7 @@ interface ActivePrompt {
 }
 
 export interface DeepseekSdkSessionOptions {
-  readonly sessionId: string;
+  readonly opencodeSessionId: OpenCodeSessionId;
   readonly sessionTitle: string;
   readonly route: DeepseekRoute;
   readonly client: DeepseekRpcClient;
@@ -65,7 +65,7 @@ export class DeepseekSdkSession implements DirectHarnessSession {
   private awaitIdleReset = false;
 
   constructor(options: DeepseekSdkSessionOptions) {
-    this.opencodeSessionId = options.sessionId as OpenCodeSessionId;
+    this.opencodeSessionId = options.opencodeSessionId;
     this._sessionTitle = options.sessionTitle;
     this.route = options.route;
     this.client = options.client;
@@ -162,12 +162,7 @@ export class DeepseekSdkSession implements DirectHarnessSession {
 
   private assertRouteMatches(input: PromptInput): void {
     if (!input.model) return;
-    let requested: DeepseekRoute;
-    try {
-      requested = parseDeepseekModel(`${input.model.providerID}/${input.model.modelID}`);
-    } catch {
-      throw new Error(FIXED_MODEL_ERROR);
-    }
+    const requested = parseDeepseekModel(`${input.model.providerID}/${input.model.modelID}`);
     if (!deepseekRoutesEqual(requested, this.route)) {
       throw new Error(FIXED_MODEL_ERROR);
     }

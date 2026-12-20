@@ -4,7 +4,6 @@ import {
   DEEPSEEK_DIRECT_MODELS,
   DEEPSEEK_DIRECT_PROVIDER_ID,
   deepseekRoutesEqual,
-  expandDeepseekModelVariantIds,
   listDeepseekModelIds,
   listDeepseekModelInfos,
   listDeepseekProviders,
@@ -61,8 +60,6 @@ describe('DeepSeek direct catalog', () => {
       (model) => model.modelID === 'deepseek-flash[thinking=high]'
     );
     expect(flashHigh?.name).toBe('DeepSeek-V4.1-Flash [thinking=high]');
-    expect(flashHigh?.name.split('[thinking=high]').length).toBe(2);
-    expect(flashHigh?.name).not.toBe(direct.models[0]?.name);
     expect(direct.models.find((model) => model.modelID === 'deepseek-v4-pro')?.name).toBe(
       'DeepSeek-V4-Pro'
     );
@@ -146,16 +143,6 @@ describe('DeepSeek gateway catalog', () => {
 });
 
 describe('DeepSeek route parsing and validation', () => {
-  it('expands base id and thinking variants in order', () => {
-    expect(expandDeepseekModelVariantIds('deepseek-flash')).toEqual([
-      'deepseek-flash',
-      'deepseek-flash[thinking=off]',
-      'deepseek-flash[thinking=low]',
-      'deepseek-flash[thinking=high]',
-      'deepseek-flash[thinking=max]',
-    ]);
-  });
-
   it('parses a direct route with and without a thinking variant', () => {
     expect(parseDeepseekModel('deepseek-official/deepseek-flash')).toEqual({
       provider: 'deepseek-official',

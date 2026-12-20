@@ -103,10 +103,11 @@ export class DeepseekSdkHarness implements BoundHarness {
     if (this.closed) throw new Error('Harness is closed');
     assertGatewayModelSelection(config.model, 'deepseek-sdk');
     const route = resolveDeepseekRoute(config.model);
-    const sessionId = (config.harnessSessionId as string | undefined) ?? randomUUID();
+    // A persisted harness session id also names the runtime session, so resume reuses it.
+    const opencodeSessionId = (config.harnessSessionId ?? randomUUID()) as OpenCodeSessionId;
     const client = await this.spawnRouteProcess(route);
     const session = new DeepseekSdkSession({
-      sessionId,
+      opencodeSessionId,
       sessionTitle: config.title ?? '',
       route,
       client,
@@ -115,7 +116,7 @@ export class DeepseekSdkHarness implements BoundHarness {
       },
       promptTimeoutMs: this.options.promptTimeoutMs,
     });
-    this.sessions.set(sessionId, session);
+    this.sessions.set(opencodeSessionId, session);
     return session;
   }
 
@@ -142,7 +143,7 @@ export class DeepseekSdkHarness implements BoundHarness {
       throw new Error(`DeepSeek session ${sessionId} could not be resumed: ${message}`);
     }
     const session = new DeepseekSdkSession({
-      sessionId,
+      opencodeSessionId: sessionId,
       sessionTitle: '',
       route,
       client,
@@ -219,6 +220,7 @@ export class DeepseekSdkHarness implements BoundHarness {
       (this.options.log
         ? (line: string) => this.options.log?.(`[deepseek-sdk] ${line}`)
         : undefined);
+    // The stdio pipe check above proves stdin/stdout/stderr are non-null; the port narrows them.
     const client = new DeepseekRpcClient(child as unknown as DeepseekChildLike, {
       ...this.options.clientOptions,
       ...(onStderr ? { onStderr } : {}),
