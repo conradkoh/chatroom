@@ -58,7 +58,8 @@ interface ChatroomTableRowProps {
   onSelect: (chatroomId: string) => void;
   onToggleFavorite: (e: React.MouseEvent, chatroomId: string) => void;
   onArchive: (e: React.MouseEvent, chatroomId: string) => void;
-  setRowRef: (node: HTMLDivElement | null) => void;
+  /** Stable ref object, so a table re-render never detaches the row node. */
+  rowRef: RefObject<HTMLDivElement | null>;
 }
 
 // fallow-ignore-next-line complexity
@@ -68,14 +69,14 @@ function ChatroomTableRow({
   onSelect,
   onToggleFavorite,
   onArchive,
-  setRowRef,
+  rowRef,
 }: ChatroomTableRowProps) {
   const canArchive = !isChatroomCompleted(chatroom, status?.state);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
 
   return (
     <div
-      ref={setRowRef}
+      ref={rowRef}
       role="button"
       tabIndex={0}
       aria-busy={opening}
@@ -221,9 +222,7 @@ export const ChatroomTable = memo(function ChatroomTable({
                 onSelect={onSelect}
                 onToggleFavorite={handleToggleFavorite}
                 onArchive={handleArchive}
-                setRowRef={(node) => {
-                  rowFocusRef.current = node;
-                }}
+                rowRef={rowFocusRef}
               />
               {showEphemeralChildren && (
                 <ListingEphemeralChildren
