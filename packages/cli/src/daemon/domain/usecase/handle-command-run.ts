@@ -87,7 +87,6 @@ export interface CommandRunProcessPort {
   unregister(runId: string, commandKey: string): void;
   clear(): void;
   markPendingStop(runId: string): void;
-  hasPendingStop(runId: string): boolean;
   consumePendingStop(runId: string): boolean;
   evictStalePendingStops(): void;
   /**
@@ -302,7 +301,9 @@ export async function runOnCommandStop(
  * Used by the force-exit path (second Ctrl+C) where the caller cannot await the graceful
  * SIGTERM→grace→SIGKILL sequence. Best-effort and never throws.
  */
-export function forceKillAllCommands(process: CommandRunProcessPort): void {
+export function forceKillAllCommands(
+  process: Pick<CommandRunProcessPort, 'getAll' | 'signalRun'>
+): void {
   for (const [runId] of process.getAll()) {
     process.signalRun(runId, 'SIGKILL');
   }

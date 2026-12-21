@@ -13,6 +13,7 @@ import {
   type RunObservationPort,
   type SpawnDeps,
 } from './spawner.js';
+import type { RunningProcess } from './state.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import type { SessionId } from '../../../../utils/session-id.js';
 
@@ -35,6 +36,15 @@ export interface CommandRunProcessHostDeps {
     convexUrl: string;
     backend: BackendOps;
   };
+}
+
+/** Clears the flush interval and the soft-timeout timer of one tracked run. */
+function clearRunTimers(tracked: RunningProcess): void {
+  clearInterval(tracked.flushTimer);
+  if (tracked.softTimeoutTimer) {
+    clearTimeout(tracked.softTimeoutTimer);
+    tracked.softTimeoutTimer = null;
+  }
 }
 
 /** Builds the process host over one manager instance. */
@@ -65,21 +75,13 @@ export function createCommandRunProcessHost(deps: CommandRunProcessHostDeps) {
       const tracked = manager.get(runId);
       if (!tracked) return;
       tracked.terminationIntent = intent;
-      clearInterval(tracked.flushTimer);
-      if (tracked.softTimeoutTimer) {
-        clearTimeout(tracked.softTimeoutTimer);
-        tracked.softTimeoutTimer = null;
-      }
+      clearRunTimers(tracked);
       await killTrackedProcess(manager, tracked);
     },
     signalRun: (runId: string, signal: 'SIGTERM' | 'SIGKILL'): void => {
       const tracked = manager.get(runId);
       if (!tracked) return;
-      clearInterval(tracked.flushTimer);
-      if (tracked.softTimeoutTimer) {
-        clearTimeout(tracked.softTimeoutTimer);
-        tracked.softTimeoutTimer = null;
-      }
+      clearRunTimers(tracked);
       killProcess(tracked.process, signal);
     },
     startRun: async (
