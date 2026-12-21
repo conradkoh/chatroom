@@ -8,6 +8,9 @@ export type ActiveTaskStatus = (typeof ACTIVE_TASK_STATUSES)[number];
 /** Active statuses that can wait for a native delivery. */
 export type DeliverableTaskStatus = 'pending' | 'acknowledged';
 
+/** How the daemon augments a native task injection. */
+export type SessionAugmentationMode = 'none' | 'new_session';
+
 export interface EphemeralAgentConfig {
   agentHarness: string;
   model: string;

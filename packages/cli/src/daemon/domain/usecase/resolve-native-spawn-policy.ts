@@ -1,6 +1,5 @@
-import type { AgentHarness } from '@workspace/backend/src/domain/entities/agent.js';
-
 import { isNativeHarness } from './native-task-injector-logic.js';
+import type { AgentHarness } from '../entities/harness-shared-types.js';
 import { createSpawnPrompt, type SpawnPrompt } from '../entities/spawn-prompt.js';
 
 export interface NativeSpawnPolicy {

@@ -3,7 +3,7 @@ import type { AgentStopScope } from '@workspace/shared/domain/agent-stop-command
 
 import type { AgentHarness } from './harness-shared-types.js';
 
-export type { AgentStopReason } from '@workspace/backend/src/domain/entities/agent.js';
+export type { AgentStopReason } from './agent-stop-reason.js';
 
 export type AgentStopTermination = 'graceful' | 'forced' | 'absent';
 export type AgentStopOutcome =
