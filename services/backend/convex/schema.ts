@@ -5,6 +5,13 @@ import { storedFileTreeDeltaOperationValidator } from './lib/fileTreeDeltaOps';
 import { taskEnvelopeV1Validator } from './lib/taskEnvelope';
 import { agentHarnessValidator, agentTypeValidator } from '../src/domain/entities/agent';
 import {
+  applyToMachineAssignmentTokenValidator,
+  applyToMachineFailedRoleValidator,
+  applyToMachineJobStatusValidator,
+  applyToMachineRunStatusValidator,
+  applyToMachineTargetOutcomeValidator,
+} from '../src/domain/entities/apply-to-machine';
+import {
   chatroomTypeValidator,
   ephemeralCleanupKindValidator,
   ephemeralDeleteStateValidator,
@@ -3812,4 +3819,58 @@ export default defineSchema({
     models: v.array(v.string()),
     updatedAt: v.number(),
   }).index('by_machine_harness', ['machineId', 'agentHarness']),
+
+  /**
+   * One apply-to-machine run. `start` inserts it in `discovering`; `runStep` pages
+   * workspace rows into one job per eligible target chatroom, then executes one
+   * job per scheduled mutation. Never holds a target list on the document.
+   */
+  chatroom_applyToMachineRuns: defineTable({
+    userId: v.id('users'),
+    sourceChatroomId: v.id('chatroom_rooms'),
+    sourceWorkspaceId: v.id('chatroom_workspaces'),
+    machineId: v.string(),
+    sourceTeamStructureId: v.string(),
+    sourceTeamName: v.string(),
+    sourceWorkspaceLabel: v.string(),
+    sourceHasSavedSettings: v.boolean(),
+    sourceDigest: v.string(),
+    status: applyToMachineRunStatusValidator,
+    discoveryCursor: v.optional(v.string()),
+    totalTargets: v.number(),
+    pendingTargets: v.number(),
+    changedTargets: v.number(),
+    unchangedTargets: v.number(),
+    skippedTargets: v.number(),
+    failedTargets: v.number(),
+    restartCount: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    completedAt: v.optional(v.number()),
+    expiresAt: v.optional(v.number()),
+    dismissedAt: v.optional(v.number()),
+  })
+    .index('by_machineId_completedAt', ['machineId', 'completedAt'])
+    .index('by_sourceChatroom_createdAt', ['sourceChatroomId', 'createdAt'])
+    .index('by_status_updatedAt', ['status', 'updatedAt'])
+    .index('by_expiresAt', ['expiresAt']),
+
+  /** One pending or settled chatroom job inside an apply-to-machine run. */
+  chatroom_applyToMachineJobs: defineTable({
+    runId: v.id('chatroom_applyToMachineRuns'),
+    chatroomId: v.id('chatroom_rooms'),
+    workspaceId: v.id('chatroom_workspaces'),
+    team: v.union(applyToMachineAssignmentTokenValidator, v.null()),
+    displayName: v.string(),
+    status: applyToMachineJobStatusValidator,
+    outcome: v.optional(applyToMachineTargetOutcomeValidator),
+    reason: v.optional(v.string()),
+    failedRoles: v.optional(v.array(applyToMachineFailedRoleValidator)),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    completedAt: v.optional(v.number()),
+  })
+    .index('by_run_createdAt', ['runId', 'createdAt'])
+    .index('by_run_status_createdAt', ['runId', 'status', 'createdAt'])
+    .index('by_run_chatroom', ['runId', 'chatroomId']),
 });

@@ -1,33 +1,34 @@
 /**
- * Public-function proof for the apply-to-machine plan and apply.
+ * Public-function proof for the apply-to-machine run API, worker, sweep, and reads.
  *
- * Drives `applyToMachine.getApplyToMachinePlan` and `applyToMachine.applyToMachine`
- * only. Chatrooms, workspaces and snapshots are seeded through public mutations
- * where the production flow can produce them; `t.run` seeds the rows production
- * cannot create directly (custom-agent snapshots, incomplete snapshots, status
- * rows, pending team-switch stops, tasks, and other-machine/other-user rows).
+ * Drives `applyToMachine.start`, `cancel`, `dismiss`, `getCurrentRun`, `listTargets`
+ * and the internal `runStep` and `sweep` only. Chatrooms, workspaces and snapshots
+ * are seeded through public mutations where the production flow can produce them;
+ * `t.run` seeds the rows production cannot create directly (custom-agent snapshots,
+ * incomplete snapshots, status rows, pending team-switch stops, tasks, and
+ * other-machine/other-user rows).
  */
 
 import { ConvexError } from 'convex/values';
 import type { SessionId } from 'convex-helpers/server/sessions';
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { t } from '../test.setup';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { AgentHarness } from '../src/domain/entities/agent';
+import {
+  APPLY_TO_MACHINE_MAX_RESTARTS,
+  APPLY_TO_MACHINE_RUN_STALE_AFTER_MS,
+  APPLY_TO_MACHINE_TARGET_DELETE_BATCH,
+} from '../src/domain/entities/apply-to-machine';
 import { getTeamStructure } from '../src/domain/entities/team-presets';
-import { APPLY_TO_MACHINE_BUDGET } from '../src/domain/usecase/agent/agent-operation-limits';
 import { TEAM_STOP_PENDING_MESSAGE } from '../src/domain/usecase/agent/apply-agent-config';
 import { APPLY_TO_MACHINE_MESSAGES } from '../src/domain/usecase/agent/apply-to-machine';
-import {
-  applyToMachineSourceDigest,
-  decodeApplyToMachineToken,
-  encodeApplyToMachineToken,
-} from '../src/domain/usecase/agent/apply-to-machine-token';
 
 type ChatroomId = Id<'chatroom_rooms'>;
 type WorkspaceId = Id<'chatroom_workspaces'>;
+type RunId = Id<'chatroom_applyToMachineRuns'>;
 type StatusValue = 'offline' | 'starting' | 'waiting' | 'working' | 'stopping' | 'error';
 
 interface Actor {
@@ -40,7 +41,10 @@ interface RoomSeed {
   chatroomId: ChatroomId;
   workspaceId: WorkspaceId;
   workingDir: string;
+  machineId: string;
 }
+
+const T0 = 1_800_000_000_000;
 
 const HARNESS_MODELS = {
   'opencode-sdk': ['openai/gpt-4', 'anthropic/claude'],
@@ -52,6 +56,15 @@ const ROLE_DEFAULT_MODEL = 'openai/gpt-4';
 const TRIO_ROLES = getTeamStructure({ teamId: 'trio@1' }).roles.map(({ role }) => role);
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function expectConvexErrorCode(promise: Promise<unknown>, code: string): Promise<void> {
   const error = await promise.then(
@@ -105,10 +118,11 @@ async function seedRoom(
     });
   }
   const workingDir = args.workingDir ?? `/repo/${args.tag}`;
+  const machineId = args.machineId ?? actor.machineId;
   const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
     sessionId: actor.sessionId,
     chatroomId,
-    machineId: args.machineId ?? actor.machineId,
+    machineId,
     workingDir,
     hostname: 'test-host',
     registeredBy: 'coordinator',
@@ -118,7 +132,7 @@ async function seedRoom(
     chatroomId,
     workspaceId,
   });
-  return { chatroomId, workspaceId, workingDir };
+  return { chatroomId, workspaceId, workingDir, machineId };
 }
 
 async function saveRole(
@@ -132,7 +146,7 @@ async function saveRole(
     chatroomId: room.chatroomId,
     workspaceId: room.workspaceId,
     role,
-    machineId: actor.machineId,
+    machineId: room.machineId,
     agentHarness: 'opencode-sdk',
     model,
     workingDir: room.workingDir,
@@ -163,7 +177,7 @@ async function insertSnapshot(
       teamStructureId,
       role: args.role,
       agentType: args.agentType ?? 'remote',
-      machineId: actor.machineId,
+      machineId: room.machineId,
       workspaceId: room.workspaceId,
       agentHarness: args.agentHarness ?? 'opencode-sdk',
       model: args.model ?? ROLE_DEFAULT_MODEL,
@@ -171,7 +185,7 @@ async function insertSnapshot(
       reason: 'user.config',
       wantResume: false,
       requestedBy: actor.userId,
-      requestedAt: Date.now(),
+      requestedAt: T0,
     })
   );
 }
@@ -190,9 +204,9 @@ async function seedStatus(
       role,
       roleKind: 'persistent',
       status,
-      machineId: actor.machineId,
+      machineId: room.machineId,
       workingDir: room.workingDir,
-      projectedAt: Date.now(),
+      projectedAt: T0,
       ...(status === 'offline' ? {} : { observedPid: options.observedPid ?? 4242 }),
     })
   );
@@ -203,8 +217,8 @@ async function seedPendingTeamSwitchStop(actor: Actor, chatroomId: ChatroomId): 
     ctx.db.insert('chatroom_machineCommandInbox', {
       machineId: actor.machineId,
       command: { type: 'agent.stop', chatroomId },
-      createdAt: Date.now(),
-      deadline: Date.now() + 60_000,
+      createdAt: T0,
+      deadline: T0 + 60_000,
       attemptCount: 0,
       status: 'pending',
       teamSwitchChatroomId: chatroomId,
@@ -218,7 +232,6 @@ async function seedPresetSelection(
   teamId = 'trio'
 ): Promise<void> {
   await t.run(async (ctx) => {
-    const now = Date.now();
     const presetId = await ctx.db.insert('chatroom_agentModelPresets', {
       userId: actor.userId,
       machineId: actor.machineId,
@@ -226,33 +239,93 @@ async function seedPresetSelection(
       name: 'Existing preset',
       nameKey: 'existing preset',
       entries: [{ role: 'coordinator', agentHarness: 'opencode-sdk', model: ROLE_DEFAULT_MODEL }],
-      createdAt: now,
-      updatedAt: now,
+      createdAt: T0,
+      updatedAt: T0,
     });
     await ctx.db.insert('chatroom_agentModelPresetSelections', {
       chatroomId,
       userId: actor.userId,
       presetId,
-      updatedAt: now,
+      updatedAt: T0,
     });
   });
 }
 
-async function planFor(actor: Actor, source: RoomSeed) {
-  return t.query(api.applyToMachine.getApplyToMachinePlan, {
+async function startFor(actor: Actor, source: RoomSeed) {
+  return t.mutation(api.applyToMachine.start, {
     sessionId: actor.sessionId,
     chatroomId: source.chatroomId,
     workspaceId: source.workspaceId,
   });
 }
 
-async function applyFor(actor: Actor, source: RoomSeed, token: string) {
-  return t.mutation(api.applyToMachine.applyToMachine, {
+async function startedRunId(actor: Actor, source: RoomSeed): Promise<RunId> {
+  const result = await startFor(actor, source);
+  if (result.outcome !== 'started') throw new Error(`expected started, got ${result.outcome}`);
+  return result.runId;
+}
+
+async function cancelFor(actor: Actor, runId: RunId) {
+  return t.mutation(api.applyToMachine.cancel, { sessionId: actor.sessionId, runId });
+}
+
+async function dismissFor(actor: Actor, runId: RunId) {
+  return t.mutation(api.applyToMachine.dismiss, { sessionId: actor.sessionId, runId });
+}
+
+async function currentRunFor(actor: Actor, chatroomId: ChatroomId) {
+  return t.query(api.applyToMachine.getCurrentRun, {
     sessionId: actor.sessionId,
-    chatroomId: source.chatroomId,
-    workspaceId: source.workspaceId,
-    token,
+    chatroomId,
   });
+}
+
+const DEFAULT_PAGE = { numItems: 100, cursor: null };
+
+async function targetsFor(
+  actor: Actor,
+  runId: RunId,
+  paginationOpts: { numItems: number; cursor: string | null } = DEFAULT_PAGE
+) {
+  return t.query(api.applyToMachine.listTargets, {
+    sessionId: actor.sessionId,
+    runId,
+    paginationOpts,
+  });
+}
+
+/** Runs every queued scheduled function, including the chain each step schedules. */
+async function drain(): Promise<void> {
+  await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+}
+
+/** Calls the scheduled worker directly to advance one step without draining the chain. */
+async function stepRun(runId: RunId): Promise<void> {
+  await t.mutation(internal.applyToMachine.runStep, { runId });
+}
+
+async function sweepOnce() {
+  return t.mutation(internal.applyToMachine.sweep, {});
+}
+
+async function runRow(runId: RunId) {
+  return t.run((ctx) => ctx.db.get('chatroom_applyToMachineRuns', runId));
+}
+
+async function jobRows(runId: RunId) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_applyToMachineJobs')
+      .withIndex('by_run_createdAt', (q) => q.eq('runId', runId))
+      .collect()
+  );
+}
+
+async function setRunActivity(
+  runId: RunId,
+  args: { updatedAt: number; restartCount?: number }
+): Promise<void> {
+  await t.run((ctx) => ctx.db.patch('chatroom_applyToMachineRuns', runId, args));
 }
 
 async function readSnapshot(room: RoomSeed, role: string, teamStructureId = 'trio@1') {
@@ -266,15 +339,6 @@ async function readSnapshot(room: RoomSeed, role: string, teamStructureId = 'tri
         )
       )
       .first()
-  );
-}
-
-async function readChatroomSnapshots(chatroomId: ChatroomId) {
-  return t.run((ctx) =>
-    ctx.db
-      .query('chatroom_agentLastSentLaunchRequests')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-      .collect()
   );
 }
 
@@ -320,17 +384,6 @@ function targetById<T extends { chatroomId: string }>(targets: readonly T[], id:
   return found;
 }
 
-function emptyPlanCounts() {
-  return {
-    teamSwitched: 0,
-    agentSettingsUpdated: 0,
-    alreadyMatching: 0,
-    skipped: 0,
-    runningAgentsToStop: 0,
-    runningAgentsToRestart: 0,
-  };
-}
-
 async function setLastActivity(entries: readonly [ChatroomId, number][]): Promise<void> {
   await t.run(async (ctx) => {
     for (const [chatroomId, lastActivityAt] of entries) {
@@ -349,10 +402,9 @@ async function readLaunchCommands(machineId: string, chatroomId: ChatroomId) {
   );
 }
 
-/** Inserts eligible rooms and their active workspaces directly, for budget tests. */
+/** Inserts eligible rooms and their active workspaces directly, for large-machine tests. */
 async function seedRoomsBulk(actor: Actor, tagPrefix: string, count: number): Promise<RoomSeed[]> {
   const rooms: RoomSeed[] = [];
-  const now = Date.now();
   for (let index = 0; index < count; index += 1) {
     const workingDir = `/repo/${tagPrefix}-${index}`;
     const ids = await t.run(async (ctx) => {
@@ -366,30 +418,215 @@ async function seedRoomsBulk(actor: Actor, tagPrefix: string, count: number): Pr
         machineId: actor.machineId,
         workingDir,
         hostname: 'test-host',
-        registeredAt: now,
+        registeredAt: T0,
         registeredBy: 'coordinator',
       });
       return { chatroomId, workspaceId };
     });
-    rooms.push({ chatroomId: ids.chatroomId, workspaceId: ids.workspaceId, workingDir });
+    rooms.push({
+      chatroomId: ids.chatroomId,
+      workspaceId: ids.workspaceId,
+      workingDir,
+      machineId: actor.machineId,
+    });
   }
   return rooms;
 }
 
-// ─── Plan: enumeration and source ───────────────────────────────────────────
+/** Removes the run's active team assignment, to exercise the unavailable outcome. */
+async function removeActiveTeam(chatroomId: ChatroomId): Promise<void> {
+  await t.run(async (ctx) => {
+    const active = await ctx.db
+      .query('chatroom_activeTeamStructures')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .first();
+    if (active) await ctx.db.delete('chatroom_activeTeamStructures', active._id);
+  });
+}
 
-describe('apply to machine plan: enumeration and source', () => {
-  test('includes only owned active main chatrooms on the source machine, in last-activity order', async () => {
+async function runsForUser(userId: Id<'users'>) {
+  const runs = await t.run((ctx) => ctx.db.query('chatroom_applyToMachineRuns').collect());
+  return runs.filter((run) => run.userId === userId);
+}
+
+// ─── 1. Start results and auth ───────────────────────────────────────────────
+
+describe('apply to machine: start results and auth', () => {
+  test('returns unavailable results for no team, no active workspace, and an unowned machine with no run row', async () => {
+    const actor = await seedActor('start-unavailable');
+    const source = await seedRoom(actor, { tag: 'start-unavailable-source' });
+    const otherRoom = await seedRoom(actor, { tag: 'start-unavailable-foreign-workspace' });
+
+    await removeActiveTeam(source.chatroomId);
+    expect(await startFor(actor, source)).toEqual({
+      outcome: 'unavailable',
+      unavailable: { code: 'no_team', message: APPLY_TO_MACHINE_MESSAGES.noTeam },
+    });
+    await t.mutation(api.chatrooms.updateTeam, {
+      sessionId: actor.sessionId,
+      chatroomId: source.chatroomId,
+      teamStructureId: 'trio@1',
+    });
+
+    expect(
+      await t.mutation(api.applyToMachine.start, {
+        sessionId: actor.sessionId,
+        chatroomId: source.chatroomId,
+        workspaceId: otherRoom.workspaceId,
+      })
+    ).toEqual({
+      outcome: 'unavailable',
+      unavailable: { code: 'no_workspace', message: APPLY_TO_MACHINE_MESSAGES.noWorkspace },
+    });
+
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_workspaces', source.workspaceId, { removedAt: T0 })
+    );
+    expect(await startFor(actor, source)).toEqual({
+      outcome: 'unavailable',
+      unavailable: { code: 'no_workspace', message: APPLY_TO_MACHINE_MESSAGES.noWorkspace },
+    });
+
+    const other = await seedActor('start-unavailable-other');
+    const foreignWorkspaceId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_workspaces', {
+        chatroomId: source.chatroomId,
+        machineId: other.machineId,
+        workingDir: '/repo/start-unavailable-foreign-machine',
+        hostname: 'foreign-host',
+        registeredAt: T0,
+        registeredBy: 'coordinator',
+      })
+    );
+    expect(
+      await t.mutation(api.applyToMachine.start, {
+        sessionId: actor.sessionId,
+        chatroomId: source.chatroomId,
+        workspaceId: foreignWorkspaceId,
+      })
+    ).toEqual({
+      outcome: 'unavailable',
+      unavailable: {
+        code: 'machine_not_owned',
+        message: APPLY_TO_MACHINE_MESSAGES.machineNotOwned,
+      },
+    });
+
+    await drain();
+    expect(await runsForUser(actor.userId)).toEqual([]);
+  });
+
+  test('a session that does not own the source chatroom gets ACCESS_DENIED', async () => {
+    const owner = await seedActor('start-access-owner');
+    const source = await seedRoom(owner, { tag: 'start-access-owner-source' });
+    const intruder = await seedActor('start-access-intruder');
+
+    await expectConvexErrorCode(startFor(intruder, source), 'ACCESS_DENIED');
+    expect(await runsForUser(intruder.userId)).toEqual([]);
+    await drain();
+  });
+
+  test('first start inserts a discovering run and schedules the step; repeated start returns existing', async () => {
+    const actor = await seedActor('start-existing');
+    const source = await seedRoom(actor, { tag: 'start-existing-source' });
+    await saveRole(actor, source, 'coordinator');
+
+    const first = await startFor(actor, source);
+    expect(first.outcome).toBe('started');
+    if (first.outcome !== 'started') throw new Error('expected started');
+
+    const row = await runRow(first.runId);
+    expect(row?.status).toBe('discovering');
+    expect(row?.sourceTeamStructureId).toBe('trio@1');
+    expect(row?.sourceTeamName).toBe('Trio');
+    expect(row?.sourceWorkspaceLabel).toBe(`${actor.machineId}-host`);
+    expect(row?.sourceHasSavedSettings).toBe(true);
+    expect(row?.totalTargets).toBe(0);
+    expect(row?.pendingTargets).toBe(0);
+    expect(row?.restartCount).toBe(0);
+
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view).toMatchObject({
+      runId: first.runId,
+      status: 'discovering',
+      canCancel: true,
+      counts: { total: 0, pending: 0, changed: 0, unchanged: 0, skipped: 0, failed: 0 },
+      source: {
+        teamStructureId: 'trio@1',
+        teamName: 'Trio',
+        workspaceLabel: `${actor.machineId}-host`,
+        hasSavedSettings: true,
+      },
+    });
+
+    expect(await startFor(actor, source)).toEqual({ outcome: 'existing', runId: first.runId });
+
+    await drain();
+    expect((await runRow(first.runId))?.status).toBe('complete');
+    expect((await currentRunFor(actor, source.chatroomId))?.canCancel).toBe(false);
+  });
+
+  test('a concurrent start from another source chatroom on the same machine returns in_progress', async () => {
+    const actor = await seedActor('start-in-progress');
+    const source = await seedRoom(actor, { tag: 'start-in-progress-source' });
+    const secondSource = await seedRoom(actor, { tag: 'start-in-progress-second' });
+    await saveRole(actor, source, 'coordinator');
+
+    const runId = await startedRunId(actor, source);
+    expect(await startFor(actor, secondSource)).toEqual({ outcome: 'in_progress' });
+
+    await drain();
+    expect((await runRow(runId))?.status).toBe('complete');
+
+    // After the first run is terminal, the second source can start its own run.
+    const second = await startFor(actor, secondSource);
+    expect(second.outcome).toBe('started');
+    if (second.outcome !== 'started') throw new Error('expected started');
+    expect(second.runId).not.toBe(runId);
+    await drain();
+    expect((await runRow(second.runId))?.status).toBe('complete');
+  });
+
+  test('a source on another machine can run while the first machine is active', async () => {
+    const actor = await seedActor('start-two-machines');
+    const sourceA = await seedRoom(actor, { tag: 'start-two-machines-a' });
+    await saveRole(actor, sourceA, 'coordinator');
+    const otherMachineId = 'apply-machine-start-two-machines-other';
+    await registerMachine(actor, otherMachineId);
+    const sourceB = await seedRoom(actor, {
+      tag: 'start-two-machines-b',
+      machineId: otherMachineId,
+    });
+    await saveRole(actor, sourceB, 'coordinator');
+
+    const runA = await startedRunId(actor, sourceA);
+    const runB = await startedRunId(actor, sourceB);
+    expect(runB).not.toBe(runA);
+
+    await drain();
+    expect((await runRow(runA))?.status).toBe('complete');
+    expect((await runRow(runB))?.status).toBe('complete');
+  });
+});
+
+// ─── 2. Discovery ────────────────────────────────────────────────────────────
+
+describe('apply to machine: discovery', () => {
+  test('includes only owned active main chatrooms on the source machine and switches the eligible ones', async () => {
     const actor = await seedActor('enum');
     const source = await seedRoom(actor, { tag: 'enum-source' });
     await saveRole(actor, source, 'coordinator');
 
-    const older = await seedRoom(actor, { tag: 'enum-older', name: 'Older room' });
-    const newer = await seedRoom(actor, { tag: 'enum-newer' });
-    await t.run(async (ctx) => {
-      await ctx.db.patch('chatroom_rooms', older.chatroomId, { lastActivityAt: 1_000 });
-      await ctx.db.patch('chatroom_rooms', newer.chatroomId, { lastActivityAt: 2_000 });
+    const older = await seedRoom(actor, {
+      tag: 'enum-older',
+      teamStructureId: 'duo@1',
+      name: 'Older room',
     });
+    const newer = await seedRoom(actor, { tag: 'enum-newer', teamStructureId: 'duo@1' });
+    await setLastActivity([
+      [older.chatroomId, 1_000],
+      [newer.chatroomId, 2_000],
+    ]);
 
     const completed = await seedRoom(actor, { tag: 'enum-completed', teamStructureId: 'duo@1' });
     await t.run((ctx) =>
@@ -411,6 +648,25 @@ describe('apply to machine plan: enumeration and source', () => {
       teamStructureId: 'duo@1',
       machineId: otherMachineId,
     });
+    const machineMismatchedPrimary = await seedRoom(actor, {
+      tag: 'enum-mismatched-primary',
+      teamStructureId: 'duo@1',
+    });
+    const foreignPrimaryWorkspace = await t.run((ctx) =>
+      ctx.db.insert('chatroom_workspaces', {
+        chatroomId: machineMismatchedPrimary.chatroomId,
+        machineId: otherMachineId,
+        workingDir: '/repo/enum-mismatched-primary-other',
+        hostname: 'other-host',
+        registeredAt: T0 + 10,
+        registeredBy: 'coordinator',
+      })
+    );
+    await t.mutation(api.workspaces.setPrimaryWorkspaceForChatroom, {
+      sessionId: actor.sessionId,
+      chatroomId: machineMismatchedPrimary.chatroomId,
+      workspaceId: foreignPrimaryWorkspace,
+    });
 
     const other = await seedActor('enum-other-user');
     const otherUserChatroom = await t.mutation(api.chatrooms.create, {
@@ -423,29 +679,35 @@ describe('apply to machine plan: enumeration and source', () => {
         machineId: actor.machineId,
         workingDir: '/repo/other-user',
         hostname: 'test-host',
-        registeredAt: Date.now(),
+        registeredAt: T0,
         registeredBy: 'coordinator',
       })
     );
 
-    const plan = await planFor(actor, source);
-    expect(plan.unavailable).toBeNull();
-    expect(plan.targets.map((target) => target.chatroomId)).toEqual([
-      newer.chatroomId,
-      older.chatroomId,
-    ]);
-    expect(plan.targets.map((target) => target.displayName)).toEqual(['Trio', 'Older room']);
+    const runId = await startedRunId(actor, source);
+    await drain();
 
-    const applied = await applyFor(actor, source, plan.token);
-    expect(applied.outcome).toBe('complete');
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
-    expect(applied.targets.map((target) => target.chatroomId)).toEqual([
-      newer.chatroomId,
-      older.chatroomId,
-    ]);
+    const page = await targetsFor(actor, runId);
+    expect(page.page.map((job) => job.chatroomId).sort()).toEqual(
+      [newer.chatroomId, older.chatroomId].sort()
+    );
+    expect(targetById(page.page, older.chatroomId).displayName).toBe('Older room');
+    expect(targetById(page.page, newer.chatroomId).displayName).toBe('Duo');
+    expect(page.page.every((job) => job.status === 'done')).toBe(true);
+    expect(page.page.every((job) => job.outcome === 'team_switched')).toBe(true);
+
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.counts).toEqual({
+      total: 2,
+      pending: 0,
+      changed: 2,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
 
     // Excluded chatrooms never change: team stays duo@1 and no trio snapshot is written.
-    for (const excluded of [completed, ephemeral, otherMachine]) {
+    for (const excluded of [completed, ephemeral, otherMachine, machineMismatchedPrimary]) {
       expect((await readActiveTeam(excluded.chatroomId))?.teamStructureId).toBe('duo@1');
       expect(await readSnapshot(excluded, 'coordinator')).toBeNull();
     }
@@ -453,295 +715,150 @@ describe('apply to machine plan: enumeration and source', () => {
     expect((await readActiveTeam(otherUserChatroom))?.teamStructureId).toBe('duo@1');
   });
 
-  test('source carries team, workspace label, and saved-settings flag, and excludes user and unconfigured roles', async () => {
-    const actor = await seedActor('source');
-    const source = await seedRoom(actor, { tag: 'source-room' });
+  test('inserts one job per chatroom even with multiple active workspaces on the machine', async () => {
+    const actor = await seedActor('enum-multi-workspace');
+    const source = await seedRoom(actor, { tag: 'enum-multi-workspace-source' });
     await saveRole(actor, source, 'coordinator');
-    await insertSnapshot(actor, source, { role: 'user', model: 'openai/gpt-4' });
-
-    const target = await seedRoom(actor, { tag: 'source-target', teamStructureId: 'duo@1' });
-
-    const plan = await planFor(actor, source);
-    expect(plan.source).toEqual({
-      teamStructureId: 'trio@1',
-      teamName: 'Trio',
-      workspaceLabel: `${actor.machineId}-host`,
-      hasSavedSettings: true,
-    });
-    expect(plan.targets).toHaveLength(1);
-    expect(plan.targets[0]?.kind).toBe('team_switch');
-
-    const applied = await applyFor(actor, source, plan.token);
-    expect(applied).toMatchObject({ outcome: 'complete' });
-
-    // Only the configured remote role is copied in the source team's snapshot.
-    expect((await readSnapshot(target, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
-    expect(await readSnapshot(target, 'user')).toBeNull();
-    expect(await readSnapshot(target, 'specifier')).toBeNull();
-    expect(await readSnapshot(target, 'builder')).toBeNull();
-  });
-
-  test('a source with no saved settings reports hasSavedSettings false and still copies the team', async () => {
-    const actor = await seedActor('nosettings');
-    const source = await seedRoom(actor, { tag: 'nosettings-source' });
-    const sameTeam = await seedRoom(actor, { tag: 'nosettings-same' });
-    const otherTeam = await seedRoom(actor, {
-      tag: 'nosettings-switch',
+    const target = await seedRoom(actor, {
+      tag: 'enum-multi-workspace-target',
       teamStructureId: 'duo@1',
     });
-
-    const plan = await planFor(actor, source);
-    expect(plan.source.hasSavedSettings).toBe(false);
-    expect(targetById(plan.targets, sameTeam.chatroomId).kind).toBe('unchanged');
-    expect(targetById(plan.targets, otherTeam.chatroomId).kind).toBe('team_switch');
-    expect(plan.counts).toEqual({
-      teamSwitched: 1,
-      agentSettingsUpdated: 0,
-      alreadyMatching: 1,
-      skipped: 0,
-      runningAgentsToStop: 0,
-      runningAgentsToRestart: 0,
-    });
-
-    const applied = await applyFor(actor, source, plan.token);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
-    expect(targetById(applied.targets, otherTeam.chatroomId).outcome).toBe('team_switched');
-    expect((await readActiveTeam(otherTeam.chatroomId))?.teamStructureId).toBe('trio@1');
-    expect(await readSnapshot(otherTeam, 'coordinator')).toBeNull();
-    expect(targetById(applied.targets, sameTeam.chatroomId).outcome).toBe('unchanged');
-  });
-
-  test('returns unavailable results for no team, no active workspace, and an unowned machine', async () => {
-    const actor = await seedActor('unavailable');
-    const source = await seedRoom(actor, { tag: 'unavailable-room' });
-    const otherRoom = await seedRoom(actor, { tag: 'unavailable-foreign-workspace' });
-
-    // no_team: remove the active team assignment
-    await t.run(async (ctx) => {
-      const active = await ctx.db
-        .query('chatroom_activeTeamStructures')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', source.chatroomId))
-        .first();
-      if (active) await ctx.db.delete('chatroom_activeTeamStructures', active._id);
-    });
-    expect(await planFor(actor, source)).toEqual({
-      source: { teamStructureId: '', teamName: '', workspaceLabel: '', hasSavedSettings: false },
-      targets: [],
-      counts: emptyPlanCounts(),
-      token: '',
-      unavailable: { code: 'no_team', message: APPLY_TO_MACHINE_MESSAGES.noTeam },
-    });
-    await t.mutation(api.chatrooms.updateTeam, {
-      sessionId: actor.sessionId,
-      chatroomId: source.chatroomId,
-      teamStructureId: 'trio@1',
-    });
-
-    // no_workspace: workspace belongs to another chatroom
-    expect(
-      await t.query(api.applyToMachine.getApplyToMachinePlan, {
-        sessionId: actor.sessionId,
-        chatroomId: source.chatroomId,
-        workspaceId: otherRoom.workspaceId,
-      })
-    ).toEqual({
-      source: { teamStructureId: '', teamName: '', workspaceLabel: '', hasSavedSettings: false },
-      targets: [],
-      counts: emptyPlanCounts(),
-      token: '',
-      unavailable: { code: 'no_workspace', message: APPLY_TO_MACHINE_MESSAGES.noWorkspace },
-    });
-
-    // no_workspace: workspace is no longer active
     await t.run((ctx) =>
-      ctx.db.patch('chatroom_workspaces', source.workspaceId, { removedAt: Date.now() })
-    );
-    expect(await planFor(actor, source)).toEqual({
-      source: { teamStructureId: '', teamName: '', workspaceLabel: '', hasSavedSettings: false },
-      targets: [],
-      counts: emptyPlanCounts(),
-      token: '',
-      unavailable: { code: 'no_workspace', message: APPLY_TO_MACHINE_MESSAGES.noWorkspace },
-    });
-
-    // machine_not_owned: the source workspace's machine belongs to another user
-    const other = await seedActor('unavailable-other');
-    const foreignWorkspaceId = await t.run((ctx) =>
       ctx.db.insert('chatroom_workspaces', {
-        chatroomId: source.chatroomId,
-        machineId: other.machineId,
-        workingDir: '/repo/foreign-machine',
-        hostname: 'foreign-host',
-        registeredAt: Date.now(),
+        chatroomId: target.chatroomId,
+        machineId: actor.machineId,
+        workingDir: '/repo/enum-multi-workspace-target-second',
+        hostname: 'test-host',
+        registeredAt: T0 + 5,
         registeredBy: 'coordinator',
       })
     );
-    expect(
-      await t.query(api.applyToMachine.getApplyToMachinePlan, {
-        sessionId: actor.sessionId,
-        chatroomId: source.chatroomId,
-        workspaceId: foreignWorkspaceId,
-      })
-    ).toEqual({
-      source: { teamStructureId: '', teamName: '', workspaceLabel: '', hasSavedSettings: false },
-      targets: [],
-      counts: emptyPlanCounts(),
-      token: '',
-      unavailable: {
-        code: 'machine_not_owned',
-        message: APPLY_TO_MACHINE_MESSAGES.machineNotOwned,
-      },
-    });
+
+    const runId = await startedRunId(actor, source);
+    await drain();
+
+    const jobs = await jobRows(runId);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.chatroomId).toBe(target.chatroomId);
+    expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('trio@1');
   });
 
-  test('a source with no other targets returns an empty plan with a valid empty-target token', async () => {
-    const actor = await seedActor('empty');
-    const source = await seedRoom(actor, { tag: 'empty-source' });
-
-    const plan = await planFor(actor, source);
-    expect(plan.unavailable).toBeNull();
-    expect(plan.targets).toEqual([]);
-    expect(plan.counts).toEqual(emptyPlanCounts());
-    const decoded = decodeApplyToMachineToken(plan.token);
-    expect(decoded?.targets).toEqual([]);
-    expect(await applyFor(actor, source, plan.token)).toEqual({
-      outcome: 'complete',
-      targets: [],
-    });
-  });
-});
-
-// ─── Plan: kinds and counts ─────────────────────────────────────────────────
-
-describe('apply to machine plan: kinds and counts', () => {
-  test('classifies team_switch, update, unchanged, and skipped targets and counts them', async () => {
-    const actor = await seedActor('kinds');
-    const source = await seedRoom(actor, { tag: 'kinds-source' });
+  test('completes discovery with counters and makes no target writes before jobs run', async () => {
+    const actor = await seedActor('discovery-counters');
+    const source = await seedRoom(actor, { tag: 'discovery-counters-source' });
     await saveRole(actor, source, 'coordinator');
-    await saveRole(actor, source, 'builder');
-
-    const switchTarget = await seedRoom(actor, {
-      tag: 'kinds-switch',
+    const target = await seedRoom(actor, {
+      tag: 'discovery-counters-target',
       teamStructureId: 'duo@1',
     });
-    const updateTarget = await seedRoom(actor, { tag: 'kinds-update' });
-    await saveRole(actor, updateTarget, 'coordinator', 'anthropic/claude');
-    await saveRole(actor, updateTarget, 'builder');
 
-    const unchangedTarget = await seedRoom(actor, { tag: 'kinds-unchanged' });
-    await saveRole(actor, unchangedTarget, 'coordinator');
-    await saveRole(actor, unchangedTarget, 'builder');
+    const runId = await startedRunId(actor, source);
+    await stepRun(runId);
 
-    const skippedTarget = await seedRoom(actor, {
-      tag: 'kinds-skipped',
-      teamStructureId: 'duo@1',
+    const mid = await runRow(runId);
+    expect(mid?.status).toBe('running');
+    expect(mid?.totalTargets).toBe(1);
+    expect(mid?.pendingTargets).toBe(1);
+    const jobs = await jobRows(runId);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.status).toBe('pending');
+    // No target writes until the job mutation runs.
+    expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
+    expect(await readSnapshot(target, 'coordinator')).toBeNull();
+
+    await drain();
+    const after = await currentRunFor(actor, source.chatroomId);
+    expect(after?.status).toBe('complete');
+    expect(after?.counts).toEqual({
+      total: 1,
+      pending: 0,
+      changed: 1,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
     });
-    await seedPendingTeamSwitchStop(actor, skippedTarget.chatroomId);
+    expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('trio@1');
+  });
 
-    await setLastActivity([
-      [switchTarget.chatroomId, 4_000],
-      [updateTarget.chatroomId, 3_000],
-      [unchangedTarget.chatroomId, 2_000],
-      [skippedTarget.chatroomId, 1_000],
-    ]);
+  test('more than 32 eligible targets complete without AGENT_OPERATION_LIMIT', async () => {
+    const actor = await seedActor('discovery-40');
+    const source = await seedRoom(actor, { tag: 'discovery-40-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targets = await seedRoomsBulk(actor, 'discovery-40-target', 40);
 
-    const plan = await planFor(actor, source);
-    expect(plan.unavailable).toBeNull();
-    expect(plan.targets.map((target) => [target.chatroomId, target.kind])).toEqual([
-      [switchTarget.chatroomId, 'team_switch'],
-      [updateTarget.chatroomId, 'update'],
-      [unchangedTarget.chatroomId, 'unchanged'],
-      [skippedTarget.chatroomId, 'skipped'],
-    ]);
-    expect(targetById(plan.targets, skippedTarget.chatroomId).reason).toBe(
-      TEAM_STOP_PENDING_MESSAGE
+    const runId = await startedRunId(actor, source);
+    await drain();
+
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('complete');
+    expect(view?.counts).toEqual({
+      total: 40,
+      pending: 0,
+      changed: 40,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    const jobs = await jobRows(runId);
+    expect(jobs).toHaveLength(40);
+    expect(jobs.every((job) => job.status === 'done' && job.outcome === 'team_switched')).toBe(
+      true
     );
-    expect(targetById(plan.targets, unchangedTarget.chatroomId).reason).toBeUndefined();
-    expect(plan.counts).toEqual({
-      teamSwitched: 1,
-      agentSettingsUpdated: 1,
-      alreadyMatching: 1,
-      skipped: 1,
-      runningAgentsToStop: 0,
-      runningAgentsToRestart: 0,
-    });
+    for (const target of targets) {
+      expect((await readSnapshot(target, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
+    }
   });
 
-  test('same-team target with a custom or unusable copied snapshot is an update', async () => {
-    const actor = await seedActor('kinds-update');
-    const source = await seedRoom(actor, { tag: 'kinds-update-source' });
+  test('more than 1000 active workspace rows on the machine page to completion without AGENT_OPERATION_LIMIT', async () => {
+    const actor = await seedActor('discovery-1001');
+    const source = await seedRoom(actor, { tag: 'discovery-1001-source' });
     await saveRole(actor, source, 'coordinator');
-
-    const customTarget = await seedRoom(actor, { tag: 'kinds-update-custom' });
-    await insertSnapshot(actor, customTarget, { role: 'coordinator', agentType: 'custom' });
-
-    const unusableTarget = await seedRoom(actor, { tag: 'kinds-update-unusable' });
-    await insertSnapshot(actor, unusableTarget, {
-      role: 'coordinator',
-      agentHarness: 'claude-sdk',
-      model: 'claude-3',
+    const targets = await seedRoomsBulk(actor, 'discovery-1001-target', 2);
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 1001; index += 1) {
+        await ctx.db.insert('chatroom_workspaces', {
+          chatroomId: source.chatroomId,
+          machineId: actor.machineId,
+          workingDir: `/repo/discovery-1001-extra-${index}`,
+          hostname: 'test-host',
+          registeredAt: T0,
+          registeredBy: 'coordinator',
+        });
+      }
     });
 
-    const plan = await planFor(actor, source);
-    expect(targetById(plan.targets, customTarget.chatroomId).kind).toBe('update');
-    expect(targetById(plan.targets, unusableTarget.chatroomId).kind).toBe('update');
-    expect(plan.counts.agentSettingsUpdated).toBe(2);
+    const runId = await startedRunId(actor, source);
+    await drain();
+
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('complete');
+    expect(view?.counts).toEqual({
+      total: 2,
+      pending: 0,
+      changed: 2,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    const jobs = await jobRows(runId);
+    expect(jobs).toHaveLength(2);
+    for (const target of targets) {
+      expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('trio@1');
+    }
   });
 });
 
-// ─── Plan: running counts ───────────────────────────────────────────────────
+// ─── 3. Target outcomes ──────────────────────────────────────────────────────
 
-describe('apply to machine plan: running counts', () => {
-  test('counts live switch slots for team_switch targets and restartable running roles for update targets', async () => {
-    const actor = await seedActor('running');
-    const source = await seedRoom(actor, { tag: 'running-source' });
-    await saveRole(actor, source, 'coordinator');
-    await saveRole(actor, source, 'builder');
-    await saveRole(actor, source, 'specifier');
-
-    const switchTarget = await seedRoom(actor, {
-      tag: 'running-switch',
-      teamStructureId: 'duo@1',
-    });
-    await seedStatus(actor, switchTarget, 'coordinator', 'waiting');
-    await seedStatus(actor, switchTarget, 'coordinator', 'working');
-    await seedStatus(actor, switchTarget, 'reviewer', 'working');
-    await seedStatus(actor, switchTarget, 'builder', 'offline');
-
-    const runningUpdate = await seedRoom(actor, { tag: 'running-update' });
-    await saveRole(actor, runningUpdate, 'coordinator', 'anthropic/claude');
-    await seedStatus(actor, runningUpdate, 'coordinator', 'waiting');
-    await saveRole(actor, runningUpdate, 'builder', 'anthropic/claude');
-    await saveRole(actor, runningUpdate, 'specifier');
-
-    const blockedUpdate = await seedRoom(actor, { tag: 'running-blocked' });
-    await insertSnapshot(actor, blockedUpdate, { role: 'coordinator', model: '' });
-    await seedStatus(actor, blockedUpdate, 'coordinator', 'working');
-
-    const plan = await planFor(actor, source);
-    expect(targetById(plan.targets, switchTarget.chatroomId).kind).toBe('team_switch');
-    expect(targetById(plan.targets, runningUpdate.chatroomId).kind).toBe('update');
-    expect(targetById(plan.targets, blockedUpdate.chatroomId).kind).toBe('update');
-    expect(plan.counts.runningAgentsToStop).toBe(2);
-    expect(plan.counts.runningAgentsToRestart).toBe(1);
-  });
-});
-
-// ─── Apply: team-switch target ──────────────────────────────────────────────
-
-describe('apply to machine: team-switch target', () => {
-  test('switches the team, clears the preset selection, reroutes tasks, saves snapshots, and starts nothing', async () => {
+describe('apply to machine: target outcomes', () => {
+  test('team-switch target switches the team, clears the preset selection, reroutes tasks, saves snapshots, and starts nothing', async () => {
     const actor = await seedActor('switch');
     const source = await seedRoom(actor, { tag: 'switch-source' });
     await saveRole(actor, source, 'coordinator');
     await saveRole(actor, source, 'builder');
 
-    const target = await seedRoom(actor, {
-      tag: 'switch-target',
-      teamStructureId: 'duo@1',
-    });
+    const target = await seedRoom(actor, { tag: 'switch-target', teamStructureId: 'duo@1' });
     await seedPresetSelection(actor, target.chatroomId);
-    const now = Date.now();
     const taskId = await t.run((ctx) =>
       ctx.db.insert('chatroom_tasks', {
         chatroomId: target.chatroomId,
@@ -750,16 +867,15 @@ describe('apply to machine: team-switch target', () => {
         status: 'in_progress',
         assignedTo: 'planner',
         queuePosition: 0,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: T0,
+        updatedAt: T0,
       })
     );
 
-    const plan = await planFor(actor, source);
-    const applied = await applyFor(actor, source, plan.token);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
+    const runId = await startedRunId(actor, source);
+    await drain();
 
-    const result = targetById(applied.targets, target.chatroomId);
+    const result = targetById((await targetsFor(actor, runId)).page, target.chatroomId);
     expect(result.outcome).toBe('team_switched');
     expect(result.failedRoles).toBeUndefined();
 
@@ -786,6 +902,11 @@ describe('apply to machine: team-switch target', () => {
     }
 
     expect(await readLaunchCommands(actor.machineId, target.chatroomId)).toEqual([]);
+    expect((await currentRunFor(actor, source.chatroomId))?.counts).toMatchObject({
+      total: 1,
+      changed: 1,
+      pending: 0,
+    });
   });
 
   test('a team-switch target still switches and reports failed roles', async () => {
@@ -798,17 +919,13 @@ describe('apply to machine: team-switch target', () => {
       model: 'claude-3',
     });
 
-    const target = await seedRoom(actor, {
-      tag: 'switch-failed-target',
-      teamStructureId: 'duo@1',
-    });
+    const target = await seedRoom(actor, { tag: 'switch-failed-target', teamStructureId: 'duo@1' });
     await insertSnapshot(actor, target, { role: 'coordinator', agentType: 'custom' });
 
-    const plan = await planFor(actor, source);
-    const applied = await applyFor(actor, source, plan.token);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
+    const runId = await startedRunId(actor, source);
+    await drain();
 
-    const result = targetById(applied.targets, target.chatroomId);
+    const result = targetById((await targetsFor(actor, runId)).page, target.chatroomId);
     expect(result.outcome).toBe('team_switched');
     expect(result.failedRoles).toEqual([
       { role: 'coordinator', reason: 'This role runs a custom agent and cannot be reconfigured' },
@@ -818,11 +935,7 @@ describe('apply to machine: team-switch target', () => {
     expect((await readSnapshot(target, 'coordinator'))?.agentType).toBe('custom');
     expect(await readSnapshot(target, 'specifier')).toBeNull();
   });
-});
 
-// ─── Apply: same-team targets ───────────────────────────────────────────────
-
-describe('apply to machine: same-team targets', () => {
   test('saves a changed stopped role, leaves a matching target unchanged, and restarts nothing', async () => {
     const actor = await seedActor('sameteam-save');
     const source = await seedRoom(actor, { tag: 'sameteam-save-source' });
@@ -838,29 +951,29 @@ describe('apply to machine: same-team targets', () => {
     await saveRole(actor, matchingTarget, 'builder');
     const matchingSnapshotBefore = await readSnapshot(matchingTarget, 'builder');
 
-    const plan = await planFor(actor, source);
-    expect(targetById(plan.targets, stoppedTarget.chatroomId).kind).toBe('update');
-    expect(targetById(plan.targets, matchingTarget.chatroomId).kind).toBe('unchanged');
-    expect(plan.counts).toMatchObject({
-      agentSettingsUpdated: 1,
-      alreadyMatching: 1,
-      runningAgentsToRestart: 0,
-    });
+    const runId = await startedRunId(actor, source);
+    await drain();
 
-    const applied = await applyFor(actor, source, plan.token);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
-
-    expect(targetById(applied.targets, stoppedTarget.chatroomId).outcome).toBe('updated');
+    const page = await targetsFor(actor, runId);
+    expect(targetById(page.page, stoppedTarget.chatroomId).outcome).toBe('updated');
     expect((await readSnapshot(stoppedTarget, 'builder'))?.model).toBe(ROLE_DEFAULT_MODEL);
     expect((await readSnapshot(stoppedTarget, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
 
-    expect(targetById(applied.targets, matchingTarget.chatroomId).outcome).toBe('unchanged');
+    expect(targetById(page.page, matchingTarget.chatroomId).outcome).toBe('unchanged');
     expect((await readSnapshot(matchingTarget, 'builder'))?.requestId).toBe(
       matchingSnapshotBefore?.requestId
     );
 
     expect(await readLaunchCommands(actor.machineId, stoppedTarget.chatroomId)).toEqual([]);
     expect(await readLaunchCommands(actor.machineId, matchingTarget.chatroomId)).toEqual([]);
+    expect((await currentRunFor(actor, source.chatroomId))?.counts).toEqual({
+      total: 2,
+      pending: 0,
+      changed: 1,
+      unchanged: 1,
+      skipped: 0,
+      failed: 0,
+    });
   });
 
   test('restarts a changed running role exactly once', async () => {
@@ -872,14 +985,12 @@ describe('apply to machine: same-team targets', () => {
     await saveRole(actor, target, 'coordinator', 'anthropic/claude');
     await seedStatus(actor, target, 'coordinator', 'waiting');
 
-    const plan = await planFor(actor, source);
-    expect(targetById(plan.targets, target.chatroomId).kind).toBe('update');
-    expect(plan.counts.runningAgentsToRestart).toBe(1);
+    const runId = await startedRunId(actor, source);
+    await drain();
 
-    const applied = await applyFor(actor, source, plan.token);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
-    expect(targetById(applied.targets, target.chatroomId).outcome).toBe('restarted');
-
+    expect(targetById((await targetsFor(actor, runId)).page, target.chatroomId).outcome).toBe(
+      'restarted'
+    );
     const commands = await readLaunchCommands(actor.machineId, target.chatroomId);
     expect(commands).toHaveLength(1);
     expect(commands[0]?.command).toMatchObject({
@@ -889,6 +1000,7 @@ describe('apply to machine: same-team targets', () => {
       model: ROLE_DEFAULT_MODEL,
     });
     expect((await readSnapshot(target, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
+    expect((await currentRunFor(actor, source.chatroomId))?.counts.changed).toBe(1);
   });
 
   test('reports failed with failedRoles when every copied role fails', async () => {
@@ -903,22 +1015,17 @@ describe('apply to machine: same-team targets', () => {
       requestId: 'custom-request-id',
     });
 
-    const plan = await planFor(actor, source);
-    expect(targetById(plan.targets, target.chatroomId).kind).toBe('update');
+    const runId = await startedRunId(actor, source);
+    await drain();
 
-    const applied = await applyFor(actor, source, plan.token);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
-
-    const result = targetById(applied.targets, target.chatroomId);
+    const result = targetById((await targetsFor(actor, runId)).page, target.chatroomId);
     expect(result.outcome).toBe('failed');
     expect(result.failedRoles).toEqual([
-      {
-        role: 'coordinator',
-        reason: 'This role runs a custom agent and cannot be reconfigured',
-      },
+      { role: 'coordinator', reason: 'This role runs a custom agent and cannot be reconfigured' },
     ]);
     expect((await readSnapshot(target, 'coordinator'))?.requestId).toBe('custom-request-id');
     expect(await readLaunchCommands(actor.machineId, target.chatroomId)).toEqual([]);
+    expect((await currentRunFor(actor, source.chatroomId))?.counts.failed).toBe(1);
   });
 
   test('blocks a running restart on an incomplete saved snapshot while a stopped role still saves', async () => {
@@ -932,14 +1039,10 @@ describe('apply to machine: same-team targets', () => {
     await seedStatus(actor, target, 'coordinator', 'working');
     await saveRole(actor, target, 'builder');
 
-    const plan = await planFor(actor, source);
-    expect(targetById(plan.targets, target.chatroomId).kind).toBe('update');
-    expect(plan.counts.runningAgentsToRestart).toBe(0);
+    const runId = await startedRunId(actor, source);
+    await drain();
 
-    const applied = await applyFor(actor, source, plan.token);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
-
-    const result = targetById(applied.targets, target.chatroomId);
+    const result = targetById((await targetsFor(actor, runId)).page, target.chatroomId);
     expect(result.outcome).toBe('updated');
     expect(result.failedRoles).toEqual([
       { role: 'coordinator', reason: 'Saved launch configuration is incomplete' },
@@ -948,12 +1051,8 @@ describe('apply to machine: same-team targets', () => {
     expect((await readSnapshot(target, 'builder'))?.model).toBe('anthropic/claude');
     expect(await readLaunchCommands(actor.machineId, target.chatroomId)).toEqual([]);
   });
-});
 
-// ─── Apply: per-role failures ───────────────────────────────────────────────
-
-describe('apply to machine: per-role failures', () => {
-  test('custom agent, unavailable harness, and unavailable model fail per role without aborting other roles or chatrooms', async () => {
+  test('custom agent, unavailable harness, and unavailable model fail per role without aborting other targets', async () => {
     const actor = await seedActor('failures');
     const source = await seedRoom(actor, { tag: 'failures-source' });
     await insertSnapshot(actor, source, { role: 'coordinator' });
@@ -970,11 +1069,11 @@ describe('apply to machine: per-role failures', () => {
 
     const plainTarget = await seedRoom(actor, { tag: 'failures-plain' });
 
-    const plan = await planFor(actor, source);
-    const applied = await applyFor(actor, source, plan.token);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
+    const runId = await startedRunId(actor, source);
+    await drain();
 
-    const customResult = targetById(applied.targets, customTarget.chatroomId);
+    const page = await targetsFor(actor, runId);
+    const customResult = targetById(page.page, customTarget.chatroomId);
     expect(customResult.outcome).toBe('updated');
     expect(customResult.failedRoles).toEqual([
       { role: 'coordinator', reason: 'This role runs a custom agent and cannot be reconfigured' },
@@ -988,7 +1087,7 @@ describe('apply to machine: per-role failures', () => {
     expect(await readSnapshot(customTarget, 'specifier')).toBeNull();
     expect(await readSnapshot(customTarget, 'builder')).toBeNull();
 
-    const plainResult = targetById(applied.targets, plainTarget.chatroomId);
+    const plainResult = targetById(page.page, plainTarget.chatroomId);
     expect(plainResult.outcome).toBe('updated');
     expect(plainResult.failedRoles).toEqual([
       { role: 'specifier', reason: "Agent harness 'claude-sdk' is not available on this machine" },
@@ -999,207 +1098,563 @@ describe('apply to machine: per-role failures', () => {
     ]);
     expect((await readSnapshot(plainTarget, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
     expect((await readSnapshot(plainTarget, 'reviewer'))?.model).toBe(ROLE_DEFAULT_MODEL);
+
+    expect((await currentRunFor(actor, source.chatroomId))?.counts).toEqual({
+      total: 2,
+      pending: 0,
+      changed: 2,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+  });
+
+  test('a target with a pending team-switch stop is skipped with the stop message', async () => {
+    const actor = await seedActor('switch-stop');
+    const source = await seedRoom(actor, { tag: 'switch-stop-source' });
+    await saveRole(actor, source, 'coordinator');
+    const stopped = await seedRoom(actor, { tag: 'switch-stop-target', teamStructureId: 'duo@1' });
+    await seedPendingTeamSwitchStop(actor, stopped.chatroomId);
+
+    const runId = await startedRunId(actor, source);
+    await drain();
+
+    const result = targetById((await targetsFor(actor, runId)).page, stopped.chatroomId);
+    expect(result.outcome).toBe('skipped');
+    expect(result.reason).toBe(TEAM_STOP_PENDING_MESSAGE);
+    expect((await readActiveTeam(stopped.chatroomId))?.teamStructureId).toBe('duo@1');
+    expect((await currentRunFor(actor, source.chatroomId))?.counts).toEqual({
+      total: 1,
+      pending: 0,
+      changed: 0,
+      unchanged: 0,
+      skipped: 1,
+      failed: 0,
+    });
   });
 });
 
-// ─── Apply: stale source and stale target ───────────────────────────────────
+// ─── 4. Staleness ────────────────────────────────────────────────────────────
 
 describe('apply to machine: staleness', () => {
-  test('a changed source team returns stale_source and writes nothing', async () => {
-    const actor = await seedActor('stale-team');
-    const source = await seedRoom(actor, { tag: 'stale-team-source' });
+  async function twoDuoTargetsWithOneJobProcessed(tag: string) {
+    const actor = await seedActor(tag);
+    const source = await seedRoom(actor, { tag: `${tag}-source` });
     await saveRole(actor, source, 'coordinator');
-    const target = await seedRoom(actor, { tag: 'stale-team-target', teamStructureId: 'duo@1' });
+    const targetA = await seedRoom(actor, { tag: `${tag}-target-a`, teamStructureId: 'duo@1' });
+    const targetB = await seedRoom(actor, { tag: `${tag}-target-b`, teamStructureId: 'duo@1' });
+    const runId = await startedRunId(actor, source);
+    await stepRun(runId); // discovery completes
+    await stepRun(runId); // one target job commits
+    return { actor, source, targetA, targetB, runId };
+  }
 
-    const plan = await planFor(actor, source);
+  async function expectStaleSourceAfterOneJob(args: {
+    actor: Actor;
+    source: RoomSeed;
+    targetA: RoomSeed;
+    targetB: RoomSeed;
+    runId: RunId;
+  }): Promise<void> {
+    const { actor, runId } = args;
+    await drain();
+    const view = await currentRunFor(actor, args.source.chatroomId);
+    expect(view?.status).toBe('stale_source');
+    expect(view?.counts).toMatchObject({ total: 2, pending: 1, changed: 1 });
+    const jobs = await jobRows(runId);
+    const done = jobs.filter((job) => job.status === 'done');
+    const pending = jobs.filter((job) => job.status === 'pending');
+    expect(done).toHaveLength(1);
+    expect(pending).toHaveLength(1);
+    const staleJob = pending[0]!;
+    const committedJob = done[0]!;
+    const committedRoom =
+      committedJob.chatroomId === args.targetA.chatroomId ? args.targetA : args.targetB;
+    const staleRoom = staleJob.chatroomId === args.targetA.chatroomId ? args.targetA : args.targetB;
+    expect((await readActiveTeam(committedRoom.chatroomId))?.teamStructureId).toBe('trio@1');
+    expect((await readActiveTeam(staleRoom.chatroomId))?.teamStructureId).toBe('duo@1');
+    expect(await readSnapshot(staleRoom, 'coordinator')).toBeNull();
+  }
+
+  test('a changed source team mid-run marks stale_source and leaves the remaining job pending', async () => {
+    const ctx = await twoDuoTargetsWithOneJobProcessed('stale-team');
     await t.mutation(api.chatrooms.updateTeam, {
-      sessionId: actor.sessionId,
-      chatroomId: source.chatroomId,
+      sessionId: ctx.actor.sessionId,
+      chatroomId: ctx.source.chatroomId,
       teamStructureId: 'duo@1',
     });
-
-    expect(await applyFor(actor, source, plan.token)).toEqual({ outcome: 'stale_source' });
-    expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
-    expect(await readSnapshot(target, 'coordinator')).toBeNull();
+    await expectStaleSourceAfterOneJob(ctx);
   });
 
-  test('a removed source workspace returns stale_source and writes nothing', async () => {
-    const actor = await seedActor('stale-workspace');
-    const source = await seedRoom(actor, { tag: 'stale-workspace-source' });
-    await saveRole(actor, source, 'coordinator');
-    const target = await seedRoom(actor, {
-      tag: 'stale-workspace-target',
-      teamStructureId: 'duo@1',
-    });
-
-    const plan = await planFor(actor, source);
-    await t.run((ctx) =>
-      ctx.db.patch('chatroom_workspaces', source.workspaceId, { removedAt: Date.now() })
+  test('a removed source workspace mid-run marks stale_source and leaves the remaining job pending', async () => {
+    const ctx = await twoDuoTargetsWithOneJobProcessed('stale-workspace');
+    await t.run((ctxRun) =>
+      ctxRun.db.patch('chatroom_workspaces', ctx.source.workspaceId, { removedAt: T0 })
     );
-
-    expect(await applyFor(actor, source, plan.token)).toEqual({ outcome: 'stale_source' });
-    expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
-    expect(await readSnapshot(target, 'coordinator')).toBeNull();
+    await expectStaleSourceAfterOneJob(ctx);
   });
 
-  test('a changed source snapshot returns stale_source and writes nothing', async () => {
-    const actor = await seedActor('stale-snapshot');
-    const source = await seedRoom(actor, { tag: 'stale-snapshot-source' });
+  test('a changed source snapshot mid-run marks stale_source and leaves the remaining job pending', async () => {
+    const ctx = await twoDuoTargetsWithOneJobProcessed('stale-snapshot');
+    await saveRole(ctx.actor, ctx.source, 'coordinator', 'anthropic/claude');
+    await expectStaleSourceAfterOneJob(ctx);
+  });
+
+  test('a target whose team or active workspace changed after discovery is skipped while other jobs apply', async () => {
+    const actor = await seedActor('stale-target');
+    const source = await seedRoom(actor, { tag: 'stale-target-source' });
     await saveRole(actor, source, 'coordinator');
-    const target = await seedRoom(actor, {
-      tag: 'stale-snapshot-target',
+
+    const staleTeamTarget = await seedRoom(actor, {
+      tag: 'stale-target-team',
+      teamStructureId: 'duo@1',
+    });
+    const staleWorkspaceTarget = await seedRoom(actor, {
+      tag: 'stale-target-workspace',
+      teamStructureId: 'duo@1',
+    });
+    const freshTarget = await seedRoom(actor, {
+      tag: 'stale-target-fresh',
       teamStructureId: 'duo@1',
     });
 
-    const plan = await planFor(actor, source);
-    await saveRole(actor, source, 'coordinator', 'anthropic/claude');
-
-    expect(await applyFor(actor, source, plan.token)).toEqual({ outcome: 'stale_source' });
-    expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
-    expect(await readSnapshot(target, 'coordinator')).toBeNull();
-  });
-
-  test('a target whose team changed is skipped while the other reviewed target applies', async () => {
-    const actor = await seedActor('stale-target-team');
-    const source = await seedRoom(actor, { tag: 'stale-target-team-source' });
-    await saveRole(actor, source, 'coordinator');
-
-    const staleTarget = await seedRoom(actor, {
-      tag: 'stale-target-team-a',
-      teamStructureId: 'duo@1',
-    });
-    const freshTarget = await seedRoom(actor, { tag: 'stale-target-team-b' });
-    await saveRole(actor, freshTarget, 'coordinator', 'anthropic/claude');
-    await setLastActivity([
-      [staleTarget.chatroomId, 2_000],
-      [freshTarget.chatroomId, 1_000],
-    ]);
-
-    const plan = await planFor(actor, source);
-    expect(plan.targets.map((target) => target.chatroomId)).toEqual([
-      staleTarget.chatroomId,
-      freshTarget.chatroomId,
-    ]);
+    const runId = await startedRunId(actor, source);
+    await stepRun(runId); // discovery captures every target's workspace and team
 
     await t.mutation(api.chatrooms.updateTeam, {
       sessionId: actor.sessionId,
-      chatroomId: staleTarget.chatroomId,
+      chatroomId: staleTeamTarget.chatroomId,
       teamStructureId: 'solo@1',
     });
-
-    const applied = await applyFor(actor, source, plan.token);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
-
-    const staleResult = targetById(applied.targets, staleTarget.chatroomId);
-    expect(staleResult.outcome).toBe('skipped');
-    expect(staleResult.reason).toBe(APPLY_TO_MACHINE_MESSAGES.staleTargetReason);
-    expect((await readActiveTeam(staleTarget.chatroomId))?.teamStructureId).toBe('solo@1');
-    expect(await readSnapshot(staleTarget, 'coordinator')).toBeNull();
-
-    expect(targetById(applied.targets, freshTarget.chatroomId).outcome).toBe('updated');
-    expect((await readSnapshot(freshTarget, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
-  });
-
-  test('a target whose active workspace changed is skipped while the other reviewed target applies', async () => {
-    const actor = await seedActor('stale-target-workspace');
-    const source = await seedRoom(actor, { tag: 'stale-target-workspace-source' });
-    await saveRole(actor, source, 'coordinator');
-
-    const staleTarget = await seedRoom(actor, { tag: 'stale-target-workspace-a' });
-    await saveRole(actor, staleTarget, 'coordinator', 'anthropic/claude');
-    const freshTarget = await seedRoom(actor, { tag: 'stale-target-workspace-b' });
-    await saveRole(actor, freshTarget, 'coordinator', 'anthropic/claude');
-    await setLastActivity([
-      [staleTarget.chatroomId, 2_000],
-      [freshTarget.chatroomId, 1_000],
-    ]);
-
-    const plan = await planFor(actor, source);
     await t.run((ctx) =>
-      ctx.db.patch('chatroom_workspaces', staleTarget.workspaceId, { removedAt: Date.now() })
+      ctx.db.patch('chatroom_workspaces', staleWorkspaceTarget.workspaceId, { removedAt: T0 })
     );
 
-    const applied = await applyFor(actor, source, plan.token);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
+    await drain();
 
-    const staleResult = targetById(applied.targets, staleTarget.chatroomId);
-    expect(staleResult.outcome).toBe('skipped');
-    expect(staleResult.reason).toBe(APPLY_TO_MACHINE_MESSAGES.staleTargetReason);
-    expect((await readSnapshot(staleTarget, 'coordinator'))?.model).toBe('anthropic/claude');
+    const page = await targetsFor(actor, runId);
+    const staleTeam = targetById(page.page, staleTeamTarget.chatroomId);
+    expect(staleTeam.outcome).toBe('skipped');
+    expect(staleTeam.reason).toBe(APPLY_TO_MACHINE_MESSAGES.staleTargetReason);
+    expect((await readActiveTeam(staleTeamTarget.chatroomId))?.teamStructureId).toBe('solo@1');
+    expect(await readSnapshot(staleTeamTarget, 'coordinator')).toBeNull();
 
-    expect(targetById(applied.targets, freshTarget.chatroomId).outcome).toBe('updated');
+    const staleWorkspace = targetById(page.page, staleWorkspaceTarget.chatroomId);
+    expect(staleWorkspace.outcome).toBe('skipped');
+    expect(staleWorkspace.reason).toBe(APPLY_TO_MACHINE_MESSAGES.staleTargetReason);
+    expect((await readActiveTeam(staleWorkspaceTarget.chatroomId))?.teamStructureId).toBe('duo@1');
+    expect(await readSnapshot(staleWorkspaceTarget, 'coordinator')).toBeNull();
+
+    expect(targetById(page.page, freshTarget.chatroomId).outcome).toBe('team_switched');
+    expect((await readActiveTeam(freshTarget.chatroomId))?.teamStructureId).toBe('trio@1');
     expect((await readSnapshot(freshTarget, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
+    expect((await currentRunFor(actor, source.chatroomId))?.counts).toEqual({
+      total: 3,
+      pending: 0,
+      changed: 1,
+      unchanged: 0,
+      skipped: 2,
+      failed: 0,
+    });
   });
 });
 
-// ─── Apply: limits, token errors, and access ────────────────────────────────
+// ─── 5. Cancellation ─────────────────────────────────────────────────────────
 
-describe('apply to machine: limits, token errors, and access', () => {
-  test('more than 1000 scanned active workspaces throws AGENT_OPERATION_LIMIT from the plan', async () => {
-    const actor = await seedActor('limit-scan');
-    const source = await seedRoom(actor, { tag: 'limit-scan-source' });
-    await t.run(async (ctx) => {
-      const now = Date.now();
-      for (let index = 0; index < APPLY_TO_MACHINE_BUDGET.workspaceScan; index += 1) {
-        await ctx.db.insert('chatroom_workspaces', {
-          chatroomId: source.chatroomId,
-          machineId: actor.machineId,
-          workingDir: `/repo/limit-scan-${index}`,
-          hostname: 'test-host',
-          registeredAt: now,
-          registeredBy: 'coordinator',
-        });
-      }
-    });
+describe('apply to machine: cancellation', () => {
+  test('cancel before the first step marks the run cancelled and the drain writes nothing', async () => {
+    const actor = await seedActor('cancel-early');
+    const source = await seedRoom(actor, { tag: 'cancel-early-source' });
+    await saveRole(actor, source, 'coordinator');
+    const target = await seedRoom(actor, { tag: 'cancel-early-target', teamStructureId: 'duo@1' });
 
-    await expectConvexErrorCode(planFor(actor, source), 'AGENT_OPERATION_LIMIT');
+    const runId = await startedRunId(actor, source);
+    expect(await cancelFor(actor, runId)).toEqual({ outcome: 'cancelled' });
+
+    const row = await runRow(runId);
+    expect(row?.status).toBe('cancelled');
+    expect(row?.completedAt).toBe(T0);
+    expect(row?.expiresAt).toBeGreaterThan(T0);
+
+    await drain();
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('cancelled');
+    expect(view?.canCancel).toBe(false);
+    expect(view?.completedAt).toBe(T0);
+    // No job was discovered or executed after the cancel.
+    expect(await jobRows(runId)).toEqual([]);
+    expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
+    expect(await readSnapshot(target, 'coordinator')).toBeNull();
+
+    expect(await cancelFor(actor, runId)).toEqual({ outcome: 'already_terminal' });
   });
 
-  test('more than 512 status rows across targets throws AGENT_OPERATION_LIMIT from the plan', async () => {
-    const actor = await seedActor('limit-status');
-    const source = await seedRoom(actor, { tag: 'limit-status-source' });
-    const target = await seedRoom(actor, {
-      tag: 'limit-status-target',
+  test('cancel after one committed job stops the remaining job and keeps processed counts', async () => {
+    const actor = await seedActor('cancel-mid');
+    const source = await seedRoom(actor, { tag: 'cancel-mid-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targetA = await seedRoom(actor, { tag: 'cancel-mid-target-a', teamStructureId: 'duo@1' });
+    const targetB = await seedRoom(actor, { tag: 'cancel-mid-target-b', teamStructureId: 'duo@1' });
+
+    const runId = await startedRunId(actor, source);
+    await stepRun(runId); // discovery completes
+    await stepRun(runId); // one job commits
+
+    expect(await cancelFor(actor, runId)).toEqual({ outcome: 'cancelled' });
+    await drain();
+
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('cancelled');
+    expect(view?.counts).toEqual({
+      total: 2,
+      pending: 1,
+      changed: 1,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    const jobs = await jobRows(runId);
+    expect(jobs.filter((job) => job.status === 'done')).toHaveLength(1);
+    expect(jobs.filter((job) => job.status === 'pending')).toHaveLength(1);
+    const pendingJob = jobs.find((job) => job.status === 'pending')!;
+    const pendingRoom = pendingJob.chatroomId === targetA.chatroomId ? targetA : targetB;
+    expect((await readActiveTeam(pendingRoom.chatroomId))?.teamStructureId).toBe('duo@1');
+    expect(await readSnapshot(pendingRoom, 'coordinator')).toBeNull();
+  });
+
+  test('cancel returns not_found for a foreign or missing run', async () => {
+    const actor = await seedActor('cancel-not-found');
+    const source = await seedRoom(actor, { tag: 'cancel-not-found-source' });
+    const intruder = await seedActor('cancel-not-found-intruder');
+    const runId = await startedRunId(actor, source);
+    await drain();
+
+    expect(await cancelFor(intruder, runId)).toEqual({ outcome: 'not_found' });
+
+    const deletedRunId = await startedRunId(actor, source);
+    await t.run((ctx) => ctx.db.delete('chatroom_applyToMachineRuns', deletedRunId));
+    expect(await cancelFor(actor, deletedRunId)).toEqual({ outcome: 'not_found' });
+    await drain();
+  });
+});
+
+// ─── 6. Recovery sweep ───────────────────────────────────────────────────────
+
+describe('apply to machine: recovery sweep', () => {
+  test('restarts a stale active run below max restarts and it completes after the drain', async () => {
+    const actor = await seedActor('sweep-restart');
+    const source = await seedRoom(actor, { tag: 'sweep-restart-source' });
+    await saveRole(actor, source, 'coordinator');
+    const target = await seedRoom(actor, { tag: 'sweep-restart-target', teamStructureId: 'duo@1' });
+
+    const runId = await startedRunId(actor, source);
+    await setRunActivity(runId, {
+      updatedAt: T0 - APPLY_TO_MACHINE_RUN_STALE_AFTER_MS - 1,
+      restartCount: 0,
+    });
+
+    await sweepOnce();
+    const restarted = await runRow(runId);
+    expect(restarted?.status).toBe('discovering');
+    expect(restarted?.restartCount).toBe(1);
+    expect(restarted?.updatedAt).toBe(T0);
+
+    await drain();
+    expect((await runRow(runId))?.status).toBe('complete');
+    expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('trio@1');
+  });
+
+  test('a running run at max restarts fails the head pending job and continues the remaining targets', async () => {
+    const actor = await seedActor('sweep-fail-job');
+    const source = await seedRoom(actor, { tag: 'sweep-fail-job-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targetA = await seedRoom(actor, {
+      tag: 'sweep-fail-job-target-a',
       teamStructureId: 'duo@1',
     });
-    await t.run(async (ctx) => {
-      for (let index = 0; index < APPLY_TO_MACHINE_BUDGET.statusRows + 1; index += 1) {
-        await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
-          chatroomId: target.chatroomId,
-          workspaceId: target.workspaceId,
-          role: 'coordinator',
-          roleKind: 'persistent',
-          status: 'offline',
-          machineId: actor.machineId,
-          workingDir: target.workingDir,
-          projectedAt: Date.now(),
+    const targetB = await seedRoom(actor, {
+      tag: 'sweep-fail-job-target-b',
+      teamStructureId: 'duo@1',
+    });
+
+    const runId = await startedRunId(actor, source);
+    await stepRun(runId); // discovery leaves two pending jobs
+    const headJob = (await jobRows(runId))[0]!;
+    await setRunActivity(runId, {
+      updatedAt: T0 - APPLY_TO_MACHINE_RUN_STALE_AFTER_MS - 1,
+      restartCount: APPLY_TO_MACHINE_MAX_RESTARTS,
+    });
+
+    await sweepOnce();
+    const failedJob = await t.run((ctx) => ctx.db.get('chatroom_applyToMachineJobs', headJob._id));
+    expect(failedJob?.status).toBe('done');
+    expect(failedJob?.outcome).toBe('failed');
+    expect(failedJob?.reason).toBe(APPLY_TO_MACHINE_MESSAGES.targetFailedReason);
+
+    const mid = await runRow(runId);
+    expect(mid?.status).toBe('running');
+    expect(mid?.restartCount).toBe(0);
+    expect(mid?.pendingTargets).toBe(1);
+    expect(mid?.failedTargets).toBe(1);
+
+    await drain();
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('complete');
+    expect(view?.counts).toEqual({
+      total: 2,
+      pending: 0,
+      changed: 1,
+      unchanged: 0,
+      skipped: 0,
+      failed: 1,
+    });
+    // The failed head job left its target unchanged; the remaining job applied.
+    const failedTarget = headJob.chatroomId === targetA.chatroomId ? targetA : targetB;
+    const appliedTarget = headJob.chatroomId === targetA.chatroomId ? targetB : targetA;
+    expect((await readActiveTeam(failedTarget.chatroomId))?.teamStructureId).toBe('duo@1');
+    expect((await readActiveTeam(appliedTarget.chatroomId))?.teamStructureId).toBe('trio@1');
+  });
+
+  test('a discovering run at max restarts becomes failed', async () => {
+    const actor = await seedActor('sweep-fail-discovering');
+    const source = await seedRoom(actor, { tag: 'sweep-fail-discovering-source' });
+    const target = await seedRoom(actor, {
+      tag: 'sweep-fail-discovering-target',
+      teamStructureId: 'duo@1',
+    });
+
+    const runId = await startedRunId(actor, source);
+    await setRunActivity(runId, {
+      updatedAt: T0 - APPLY_TO_MACHINE_RUN_STALE_AFTER_MS - 1,
+      restartCount: APPLY_TO_MACHINE_MAX_RESTARTS,
+    });
+
+    await sweepOnce();
+    const failed = await runRow(runId);
+    expect(failed?.status).toBe('failed');
+    expect(failed?.completedAt).toBe(T0);
+    expect(failed?.expiresAt).toBeGreaterThan(T0);
+
+    await drain();
+    expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
+  });
+});
+
+// ─── 7. Retention cleanup ────────────────────────────────────────────────────
+
+describe('apply to machine: retention cleanup', () => {
+  test('deletes expired terminal runs and their jobs in bounded batches, leaving non-expired runs', async () => {
+    const actor = await seedActor('retention');
+    const source = await seedRoom(actor, { tag: 'retention-source' });
+    const machineId = actor.machineId;
+    const jobCount = APPLY_TO_MACHINE_TARGET_DELETE_BATCH + 1;
+
+    const { expiredRunId, keptRunId } = await t.run(async (ctx) => {
+      const expiredRunId = await ctx.db.insert('chatroom_applyToMachineRuns', {
+        userId: actor.userId,
+        sourceChatroomId: source.chatroomId,
+        sourceWorkspaceId: source.workspaceId,
+        machineId,
+        sourceTeamStructureId: 'trio@1',
+        sourceTeamName: 'Trio',
+        sourceWorkspaceLabel: 'host',
+        sourceHasSavedSettings: false,
+        sourceDigest: 'a'.repeat(64),
+        status: 'complete',
+        totalTargets: jobCount,
+        pendingTargets: 0,
+        changedTargets: jobCount,
+        unchangedTargets: 0,
+        skippedTargets: 0,
+        failedTargets: 0,
+        restartCount: 0,
+        createdAt: T0 - 10_000,
+        updatedAt: T0 - 10_000,
+        completedAt: T0 - 10_000,
+        expiresAt: T0 - 1,
+      });
+      for (let index = 0; index < jobCount; index += 1) {
+        await ctx.db.insert('chatroom_applyToMachineJobs', {
+          runId: expiredRunId,
+          chatroomId: source.chatroomId,
+          workspaceId: source.workspaceId,
+          team: null,
+          displayName: `room-${index}`,
+          status: 'done',
+          outcome: 'team_switched',
+          createdAt: T0 - 10_000 + index,
+          updatedAt: T0 - 10_000,
+          completedAt: T0 - 10_000,
         });
       }
+      const keptRunId = await ctx.db.insert('chatroom_applyToMachineRuns', {
+        userId: actor.userId,
+        sourceChatroomId: source.chatroomId,
+        sourceWorkspaceId: source.workspaceId,
+        machineId,
+        sourceTeamStructureId: 'trio@1',
+        sourceTeamName: 'Trio',
+        sourceWorkspaceLabel: 'host',
+        sourceHasSavedSettings: false,
+        sourceDigest: 'b'.repeat(64),
+        status: 'complete',
+        totalTargets: 0,
+        pendingTargets: 0,
+        changedTargets: 0,
+        unchangedTargets: 0,
+        skippedTargets: 0,
+        failedTargets: 0,
+        restartCount: 0,
+        createdAt: T0 - 10_000,
+        updatedAt: T0 - 10_000,
+        completedAt: T0 - 10_000,
+        expiresAt: T0 + 100_000,
+      });
+      return { expiredRunId, keptRunId };
     });
 
-    await expectConvexErrorCode(planFor(actor, source), 'AGENT_OPERATION_LIMIT');
+    const first = await sweepOnce();
+    expect(first.deletedJobs).toBe(APPLY_TO_MACHINE_TARGET_DELETE_BATCH);
+    expect(first.deletedRuns).toBe(0);
+    expect(first.hasMore).toBe(true);
+    expect(await runRow(expiredRunId)).not.toBeNull();
+    expect((await jobRows(expiredRunId)).length).toBe(1);
+
+    // The sweep handler reschedules itself when more work remains.
+    await drain();
+    expect(await runRow(expiredRunId)).toBeNull();
+    expect(await jobRows(expiredRunId)).toEqual([]);
+    expect(await runRow(keptRunId)).not.toBeNull();
+  });
+});
+
+// ─── 8. Dismiss and reads ────────────────────────────────────────────────────
+
+describe('apply to machine: dismiss and reads', () => {
+  test('dismiss hides a terminal run, is idempotent, and a new run becomes current', async () => {
+    const actor = await seedActor('dismiss');
+    const source = await seedRoom(actor, { tag: 'dismiss-source' });
+    await saveRole(actor, source, 'coordinator');
+    await seedRoom(actor, { tag: 'dismiss-target', teamStructureId: 'duo@1' });
+
+    const firstRunId = await startedRunId(actor, source);
+    expect(await dismissFor(actor, firstRunId)).toEqual({ outcome: 'still_running' });
+
+    await drain();
+    expect((await currentRunFor(actor, source.chatroomId))?.runId).toBe(firstRunId);
+    expect(await dismissFor(actor, firstRunId)).toEqual({ outcome: 'dismissed' });
+    expect(await currentRunFor(actor, source.chatroomId)).toBeNull();
+    expect(await dismissFor(actor, firstRunId)).toEqual({ outcome: 'dismissed' });
+
+    const secondRunId = await startedRunId(actor, source);
+    expect(secondRunId).not.toBe(firstRunId);
+    await drain();
+    expect((await currentRunFor(actor, source.chatroomId))?.runId).toBe(secondRunId);
   });
 
-  test('more than 32 eligible targets throws AGENT_OPERATION_LIMIT from the plan and the apply', async () => {
-    const actor = await seedActor('limit-targets');
-    const source = await seedRoom(actor, { tag: 'limit-targets-source' });
-    await seedRoomsBulk(actor, 'limit-targets-bulk', APPLY_TO_MACHINE_BUDGET.targets + 1);
+  test('getCurrentRun returns null for foreign chatrooms, absent runs, and unauthenticated sessions', async () => {
+    const actor = await seedActor('reads-null');
+    const source = await seedRoom(actor, { tag: 'reads-null-source' });
+    await saveRole(actor, source, 'coordinator');
+    const idleRoom = await seedRoom(actor, { tag: 'reads-null-idle' });
+    const other = await seedActor('reads-null-other');
+    const otherRoom = await seedRoom(other, { tag: 'reads-null-other-room' });
 
-    await expectConvexErrorCode(planFor(actor, source), 'AGENT_OPERATION_LIMIT');
+    await startedRunId(actor, source);
+    await drain();
 
-    const token = encodeApplyToMachineToken({
-      v: 1,
-      source: 'a'.repeat(64),
-      targets: Array.from({ length: APPLY_TO_MACHINE_BUDGET.targets + 1 }, (_, index) => ({
-        chatroomId: `chatroom-${index}`,
-        workspaceId: `workspace-${index}`,
-        team: null,
-      })),
+    expect((await currentRunFor(actor, source.chatroomId))?.status).toBe('complete');
+    expect(await currentRunFor(actor, idleRoom.chatroomId)).toBeNull();
+    expect(await currentRunFor(actor, otherRoom.chatroomId)).toBeNull();
+    expect(await currentRunFor(other, source.chatroomId)).toBeNull();
+    expect(
+      await t.query(api.applyToMachine.getCurrentRun, {
+        sessionId: 'reads-null-unauthenticated' as SessionId,
+        chatroomId: source.chatroomId,
+      })
+    ).toBeNull();
+  });
+
+  test('listTargets paginates in creation order and returns an empty page for foreign, missing, or unauthenticated callers', async () => {
+    const actor = await seedActor('list-targets');
+    const source = await seedRoom(actor, { tag: 'list-targets-source' });
+    await saveRole(actor, source, 'coordinator');
+    await seedRoom(actor, { tag: 'list-targets-a', teamStructureId: 'duo@1', name: 'Alpha room' });
+    await seedRoom(actor, { tag: 'list-targets-b', teamStructureId: 'duo@1', name: 'Beta room' });
+    await seedRoom(actor, { tag: 'list-targets-c', teamStructureId: 'duo@1', name: 'Gamma room' });
+    const other = await seedActor('list-targets-other');
+
+    const runId = await startedRunId(actor, source);
+    await drain();
+
+    const jobOrder = (await jobRows(runId)).map((job) => job.chatroomId);
+    const firstPage = await targetsFor(actor, runId, { numItems: 2, cursor: null });
+    expect(firstPage.page).toHaveLength(2);
+    expect(firstPage.isDone).toBe(false);
+    expect(firstPage.page.map((job) => job.chatroomId)).toEqual(jobOrder.slice(0, 2));
+    expect(firstPage.page[0]).toMatchObject({
+      status: 'done',
+      outcome: 'team_switched',
     });
-    await expectConvexErrorCode(applyFor(actor, source, token), 'AGENT_OPERATION_LIMIT');
+    expect(firstPage.page.map((job) => job.displayName).sort()).toEqual(
+      ['Alpha room', 'Beta room'].sort()
+    );
+
+    const secondPage = await targetsFor(actor, runId, {
+      numItems: 2,
+      cursor: firstPage.continueCursor,
+    });
+    expect(secondPage.page).toHaveLength(1);
+    expect(secondPage.isDone).toBe(true);
+    expect(secondPage.page.map((job) => job.chatroomId)).toEqual(jobOrder.slice(2));
+    expect(secondPage.page[0]?.displayName).toBe('Gamma room');
+
+    expect(await targetsFor(other, runId)).toEqual({
+      page: [],
+      isDone: true,
+      continueCursor: '',
+    });
+
+    const deletedRunId = await startedRunId(actor, source);
+    await t.run((ctx) => ctx.db.delete('chatroom_applyToMachineRuns', deletedRunId));
+    expect(await targetsFor(actor, deletedRunId)).toEqual({
+      page: [],
+      isDone: true,
+      continueCursor: '',
+    });
+
+    expect(
+      await t.query(api.applyToMachine.listTargets, {
+        sessionId: 'list-targets-unauthenticated' as SessionId,
+        runId,
+        paginationOpts: DEFAULT_PAGE,
+      })
+    ).toEqual({ page: [], isDone: true, continueCursor: '' });
+
+    await drain();
   });
 
-  test('the reported 25-target × 10-role shape returns a plan and applies every target', async () => {
+  test('dismiss returns not_found for a foreign or missing run', async () => {
+    const actor = await seedActor('dismiss-not-found');
+    const source = await seedRoom(actor, { tag: 'dismiss-not-found-source' });
+    const intruder = await seedActor('dismiss-not-found-intruder');
+    const runId = await startedRunId(actor, source);
+    await drain();
+    await cancelFor(actor, runId);
+
+    expect(await dismissFor(intruder, runId)).toEqual({ outcome: 'not_found' });
+
+    const deletedRunId = await startedRunId(actor, source);
+    await t.run((ctx) => ctx.db.delete('chatroom_applyToMachineRuns', deletedRunId));
+    expect(await dismissFor(actor, deletedRunId)).toEqual({ outcome: 'not_found' });
+    await drain();
+  });
+});
+
+// ─── 9. Reported machine shape ───────────────────────────────────────────────
+
+describe('apply to machine: reported shape', () => {
+  test('the 25-target × 10-role shape completes with every target job processed', async () => {
     const actor = await seedActor('reported-shape');
     const source = await seedRoom(actor, { tag: 'reported-shape-source' });
     expect(TRIO_ROLES).toHaveLength(10);
@@ -1210,162 +1665,26 @@ describe('apply to machine: limits, token errors, and access', () => {
       targets.push(await seedRoom(actor, { tag: `reported-shape-target-${index}` }));
     }
 
-    const plan = await planFor(actor, source);
-    expect(plan.unavailable).toBeNull();
-    expect(plan.targets).toHaveLength(25);
-    expect(plan.targets.every((target) => target.kind === 'update')).toBe(true);
-    expect(plan.counts.agentSettingsUpdated).toBe(25);
+    const runId = await startedRunId(actor, source);
+    await drain();
 
-    const applied = await applyFor(actor, source, plan.token);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
-    expect(applied.targets).toHaveLength(25);
-    expect(applied.targets.every((target) => target.outcome === 'updated')).toBe(true);
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('complete');
+    expect(view?.counts).toEqual({
+      total: 25,
+      pending: 0,
+      changed: 25,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    const page = await targetsFor(actor, runId);
+    expect(page.page).toHaveLength(25);
+    expect(page.page.every((job) => job.outcome === 'updated')).toBe(true);
     for (const target of targets) {
       for (const role of TRIO_ROLES) {
         expect((await readSnapshot(target, role))?.model).toBe(ROLE_DEFAULT_MODEL);
       }
     }
-  });
-
-  test('a target-entry product over the pair budget throws AGENT_OPERATION_LIMIT from the plan and the apply', async () => {
-    const actor = await seedActor('limit-pairs');
-    const source = await seedRoom(actor, { tag: 'limit-pairs-source' });
-    const importedRoles = Array.from({ length: 11 }, (_, index) => `role-${index + 1}`);
-    await t.run(async (ctx) => {
-      const active = await ctx.db
-        .query('chatroom_activeTeamStructures')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', source.chatroomId))
-        .first();
-      if (!active) throw new Error('missing active team structure');
-      await ctx.db.patch('chatroom_activeTeamStructures', active._id, {
-        teamStructureId: 'imported@1',
-      });
-      await ctx.db.patch('chatroom_rooms', source.chatroomId, {
-        teamRoles: importedRoles,
-        teamEntryPoint: importedRoles[0],
-      });
-    });
-    for (const role of importedRoles) await saveRole(actor, source, role);
-
-    const rooms = await seedRoomsBulk(actor, 'limit-pairs-bulk', APPLY_TO_MACHINE_BUDGET.targets);
-
-    await expectConvexErrorCode(planFor(actor, source), 'AGENT_OPERATION_LIMIT');
-
-    const token = encodeApplyToMachineToken({
-      v: 1,
-      source: 'a'.repeat(64),
-      targets: rooms.map((room) => ({
-        chatroomId: room.chatroomId,
-        workspaceId: room.workspaceId,
-        team: null,
-      })),
-    });
-    await expectConvexErrorCode(applyFor(actor, source, token), 'AGENT_OPERATION_LIMIT');
-    expect(await readLaunchCommands(actor.machineId, rooms[0]!.chatroomId)).toEqual([]);
-    for (const room of rooms) {
-      expect(await readChatroomSnapshots(room.chatroomId)).toEqual([]);
-      expect(await readActiveTeam(room.chatroomId)).toBeNull();
-    }
-  });
-
-  test('a malformed token or an invalid id inside a valid token throws VALIDATION_ERROR', async () => {
-    const actor = await seedActor('token-errors');
-    const source = await seedRoom(actor, { tag: 'token-errors-source' });
-    await saveRole(actor, source, 'coordinator');
-
-    await expectConvexErrorCode(applyFor(actor, source, '!!!not-base64!!!'), 'VALIDATION_ERROR');
-
-    const digest = await applyToMachineSourceDigest({
-      chatroomId: source.chatroomId,
-      workspaceId: source.workspaceId,
-      machineId: actor.machineId,
-      team: { teamStructureId: 'trio@1', updatedAt: 1 },
-      entries: [],
-    });
-    const invalidIdToken = encodeApplyToMachineToken({
-      v: 1,
-      source: digest,
-      targets: [
-        {
-          chatroomId: 'not-a-chatroom-id',
-          workspaceId: 'not-a-workspace-id',
-          team: null,
-        },
-      ],
-    });
-    await expectConvexErrorCode(applyFor(actor, source, invalidIdToken), 'VALIDATION_ERROR');
-  });
-
-  test("a token that names another user's chatroom skips it without revealing its name", async () => {
-    const actor = await seedActor('foreign-target');
-    const source = await seedRoom(actor, { tag: 'foreign-target-source' });
-    await saveRole(actor, source, 'coordinator');
-
-    const other = await seedActor('foreign-target-other');
-    const otherUserChatroom = await t.mutation(api.chatrooms.create, {
-      sessionId: other.sessionId,
-      teamStructureId: 'duo@1',
-    });
-    await t.mutation(api.chatrooms.rename, {
-      sessionId: other.sessionId,
-      chatroomId: otherUserChatroom,
-      name: 'Other user secret room',
-    });
-    const otherUserWorkspace = await t.run((ctx) =>
-      ctx.db.insert('chatroom_workspaces', {
-        chatroomId: otherUserChatroom,
-        machineId: actor.machineId,
-        workingDir: '/repo/foreign-target-other',
-        hostname: 'test-host',
-        registeredAt: Date.now(),
-        registeredBy: 'coordinator',
-      })
-    );
-
-    const plan = await planFor(actor, source);
-    expect(plan.targets).toEqual([]);
-    const decoded = decodeApplyToMachineToken(plan.token);
-    if (!decoded) throw new Error('expected a decodable plan token');
-
-    const forgedToken = encodeApplyToMachineToken({
-      v: 1,
-      source: decoded.source,
-      targets: [{ chatroomId: otherUserChatroom, workspaceId: otherUserWorkspace, team: null }],
-    });
-
-    const applied = await applyFor(actor, source, forgedToken);
-    if (applied.outcome !== 'complete') throw new Error('expected complete');
-
-    const foreignResult = targetById(applied.targets, otherUserChatroom);
-    expect(foreignResult.outcome).toBe('skipped');
-    expect(foreignResult.reason).toBe(APPLY_TO_MACHINE_MESSAGES.staleTargetReason);
-    expect(foreignResult.displayName).toBe(otherUserChatroom);
-    expect(foreignResult.displayName).not.toBe('Other user secret room');
-
-    // The foreign chatroom is unchanged: team stays duo@1 and no trio snapshot is written.
-    expect((await readActiveTeam(otherUserChatroom))?.teamStructureId).toBe('duo@1');
-    const foreignRoom = {
-      chatroomId: otherUserChatroom,
-      workspaceId: otherUserWorkspace,
-      workingDir: '/repo/foreign-target-other',
-    };
-    expect(await readSnapshot(foreignRoom, 'coordinator')).toBeNull();
-  });
-
-  test('a session that does not own the source chatroom gets ACCESS_DENIED', async () => {
-    const actor = await seedActor('access-owner');
-    const source = await seedRoom(actor, { tag: 'access-owner-source' });
-    const intruder = await seedActor('access-intruder');
-
-    await expectConvexErrorCode(planFor(intruder, source), 'ACCESS_DENIED');
-    await expectConvexErrorCode(
-      t.mutation(api.applyToMachine.applyToMachine, {
-        sessionId: intruder.sessionId,
-        chatroomId: source.chatroomId,
-        workspaceId: source.workspaceId,
-        token: 'any-token',
-      }),
-      'ACCESS_DENIED'
-    );
   });
 });

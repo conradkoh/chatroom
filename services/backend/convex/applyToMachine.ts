@@ -1,22 +1,32 @@
 /**
- * Apply to machine public API.
+ * Apply to machine public API and internal workers.
  *
- * Two thin handlers over `services/backend/src/domain/usecase/agent/apply-to-machine.ts`.
- * Every handler authenticates the session and requires ownership of the source chatroom.
+ * Thin handlers over `services/backend/src/domain/usecase/agent/apply-to-machine-run.ts`.
+ * `start` authenticates the session and requires ownership of the source chatroom.
+ * `cancel` and `dismiss` require a session and scope by run owner. `getCurrentRun`
+ * and `listTargets` fail open so a sidebar never paints an error line for a
+ * foreign, absent, or unauthenticated read.
  */
 
+import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
-import { mutation, query } from './_generated/server';
+import { internal } from './_generated/api';
+import { internalMutation, mutation, query } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
+import { getSession, requireSession } from './auth/session';
 import {
-  applyToMachine as applyToMachineUseCase,
-  getApplyToMachinePlan as getApplyToMachinePlanUseCase,
-} from '../src/domain/usecase/agent/apply-to-machine';
+  cancelApplyToMachineRun,
+  dismissApplyToMachineRun,
+  getCurrentApplyToMachineRun,
+  listApplyToMachineTargets,
+  runApplyToMachineStep,
+  startApplyToMachine,
+  sweepApplyToMachineRuns,
+} from '../src/domain/usecase/agent/apply-to-machine-run';
 
-// fallow-ignore-next-line code-duplication
-export const getApplyToMachinePlan = query({
+export const start = mutation({
   args: {
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
@@ -24,7 +34,7 @@ export const getApplyToMachinePlan = query({
   },
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    return getApplyToMachinePlanUseCase(ctx, {
+    return startApplyToMachine(ctx, {
       chatroomId: args.chatroomId,
       workspaceId: args.workspaceId,
       requestedBy: session.userId,
@@ -32,20 +42,74 @@ export const getApplyToMachinePlan = query({
   },
 });
 
-export const applyToMachine = mutation({
+export const cancel = mutation({
+  args: {
+    ...SessionIdArg,
+    runId: v.id('chatroom_applyToMachineRuns'),
+  },
+  handler: async (ctx, args) => {
+    const session = await requireSession(ctx, args.sessionId);
+    return cancelApplyToMachineRun(ctx, { runId: args.runId, userId: session.userId });
+  },
+});
+
+export const dismiss = mutation({
+  args: {
+    ...SessionIdArg,
+    runId: v.id('chatroom_applyToMachineRuns'),
+  },
+  handler: async (ctx, args) => {
+    const session = await requireSession(ctx, args.sessionId);
+    return dismissApplyToMachineRun(ctx, { runId: args.runId, userId: session.userId });
+  },
+});
+
+export const getCurrentRun = query({
   args: {
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
-    workspaceId: v.id('chatroom_workspaces'),
-    token: v.string(),
   },
   handler: async (ctx, args) => {
-    const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    return applyToMachineUseCase(ctx, {
+    const session = await getSession(ctx, args.sessionId);
+    if (session === null) return null;
+    return getCurrentApplyToMachineRun(ctx, {
+      userId: session.userId,
       chatroomId: args.chatroomId,
-      workspaceId: args.workspaceId,
-      token: args.token,
-      requestedBy: session.userId,
     });
+  },
+});
+
+export const listTargets = query({
+  args: {
+    ...SessionIdArg,
+    runId: v.id('chatroom_applyToMachineRuns'),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, args) => {
+    const session = await getSession(ctx, args.sessionId);
+    if (session === null) return { page: [], isDone: true, continueCursor: '' };
+    return listApplyToMachineTargets(ctx, {
+      userId: session.userId,
+      runId: args.runId,
+      paginationOpts: args.paginationOpts,
+    });
+  },
+});
+
+/** Scheduled worker: one discovery page or one target job per call. */
+export const runStep = internalMutation({
+  args: { runId: v.id('chatroom_applyToMachineRuns') },
+  handler: (ctx, args) => runApplyToMachineStep(ctx, args),
+});
+
+/** Cron worker: restart dead chains, fail stuck work, delete expired runs and jobs. */
+export const sweep = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const result = await sweepApplyToMachineRuns(ctx, Date.now());
+    if (result.hasMore) {
+      await ctx.scheduler.runAfter(0, internal.applyToMachine.sweep, {});
+    }
+    return result;
   },
 });
