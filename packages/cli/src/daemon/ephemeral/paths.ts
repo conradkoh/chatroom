@@ -58,7 +58,7 @@ export function logPath(homeDir: string = homedir(), convexUrl?: string): string
   return join(fleetDir(homeDir, convexUrl), 'fleet.log');
 }
 
-/** `~/.chatroom/fleets/<urlHash>/workspaces` — one copied workspace per chatroom. */
+/** `~/.chatroom/fleets/<urlHash>/workspaces` — the copied workspace roots. */
 export function workspacesDir(homeDir: string = homedir(), convexUrl?: string): string {
   return join(fleetDir(homeDir, convexUrl), 'workspaces');
 }
@@ -70,7 +70,11 @@ export function assertWorkspaceKey(key: string): void {
   }
 }
 
-/** True when a `workspaces/` entry name is a copy root for `chatroomId`. */
+/**
+ * True when a `workspaces/` entry name is a copy root for `chatroomId`.
+ * A Convex chatroom id has a fixed length, so a suffix match cannot name a
+ * different chatroom.
+ */
 export function isWorkspaceKeyForChatroom(name: string, chatroomId: string): boolean {
   return name === chatroomId || name.endsWith(`-${chatroomId}`);
 }
@@ -94,7 +98,10 @@ function workspaceKeyForChatroom(chatroomId: string, sourceWorkingDir: string | 
   return key;
 }
 
-/** `~/.chatroom/fleets/<urlHash>/workspaces/<project>-<chatroomId>` — the copied root. */
+/**
+ * `~/.chatroom/fleets/<urlHash>/workspaces/<project>-<chatroomId>` — the copied
+ * root. The key is `<chatroomId>` alone when no project prefix is usable.
+ */
 export function workspaceDirForChatroom(
   chatroomId: string,
   sourceWorkingDir: string | undefined,

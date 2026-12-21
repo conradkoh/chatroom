@@ -71,6 +71,7 @@ describe('workspace host paths', () => {
     const root = join(home, '.chatroom', 'fleets', convexUrlScopeHash(SCOPE), 'workspaces');
     const cases: [string | undefined, string][] = [
       ['/Users/me/My Project (v2)', 'My-Project-v2-abc'],
+      ['/Users/me/my_app2', 'my_app2-abc'],
       ['/Users/me/my-app/', 'my-app-abc'],
       ['/Users/me/プロジェクト', 'abc'],
       ['/', 'abc'],

@@ -562,7 +562,7 @@ export async function removeWorkspaceDir(
   try {
     entries = await fs.readdir(root);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    if ((error as { code?: unknown }).code === 'ENOENT') return;
     throw error;
   }
   const matches = entries.filter((name) => isWorkspaceKeyForChatroom(name, chatroomId));
