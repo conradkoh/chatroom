@@ -19,6 +19,7 @@ const V2_SUBSCRIBED_QUERIES = [
   'api.workspaces.listRecentlyObservedWorkspacesForMachine',
   'api.daemon.commands.listActionableCommandRuns',
   'api.daemon.machineCommandInbox.watchNext',
+  'api.daemon.taskStatus.listActive',
 ] as const;
 
 const LEGACY_INIT_FILES_TO_GUARD = [
@@ -84,6 +85,14 @@ describe('subscriber-registry duplicate guard (G4)', () => {
         expect(source, `${relPath} should not call ${name}`).not.toContain(`${name}(`);
       }
     }
+  });
+
+  it('task-service does not WS-subscribe the migrated task-status feed', () => {
+    const serviceSource = readRepoFile('src/daemon/services/task-service/service/task-service.ts');
+    expect(serviceSource).not.toMatch(/\.onUpdate\(/);
+    expect(serviceSource).not.toContain('api.daemon.taskStatus.listActive');
+    const feedSource = readRepoFile('src/daemon/inbound/state-feed/task-status-feed.ts');
+    expect(feedSource).toContain('api.daemon.taskStatus.listActive');
   });
 
   it('allows log observer WS (no v2 subscriber)', () => {

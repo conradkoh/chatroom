@@ -1,8 +1,5 @@
 // fallow-ignore-file complexity
 
-import type { ConvexClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
-
 import type { NativeDeliverySessionHandles } from './native-task-injector.js';
 import type { TaskDeliveryOperations } from './ports/task-delivery-operations.js';
 import type { TaskDeliverySnapshotStore } from './ports/task-delivery-snapshot.js';
@@ -22,8 +19,6 @@ import {
   type BackendTaskStatusView,
   type TaskWorkEvidence,
 } from './watchers/task-read-discrepancy-watcher.js';
-import { api } from '../../../../api.js';
-import { parseActiveTaskFeed } from '../../../../infrastructure/mappers/map-assigned-task-view.js';
 import type {
   AgentLifecycleFact,
   TaskReadReason,
@@ -35,6 +30,10 @@ import {
   computeBackoffDelay,
   type BackoffOptions,
 } from '../../../domain/usecase/compute-backoff-delay.js';
+import type {
+  TaskStatusFeed,
+  TaskStatusFeedNotification,
+} from '../../../inbound/state-feed/task-status-feed.js';
 import {
   TaskInboxState,
   type TaskInboxStateReader,
@@ -125,8 +124,10 @@ export type TaskServiceListener = (
 ) => Promise<TaskServiceDeliveryConfirmation | void> | TaskServiceDeliveryConfirmation | void;
 
 export interface TaskService extends TaskDeliveryOperations {
-  /** Loads the initial task state from the placement-derived status feed. */
-  startTaskInbox(wsClient?: ConvexClient): Promise<void>;
+  /** Loads the initial task state and starts the injected status feed watch when given. */
+  startTaskInbox(taskStatusFeed?: TaskStatusFeed): Promise<void>;
+  /** Applies one accepted status snapshot from the inbound feed. */
+  applyTaskStatusNotification(notification: TaskStatusFeedNotification): void;
   /** Subscribes to feed change and delivery wake notifications. */
   subscribe(listener: TaskServiceListener): () => void;
   stopTaskInbox(): void;
@@ -246,7 +247,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
   const taskInboxState = new TaskInboxState();
   const listeners = new Set<TaskServiceListener>();
-  let stopTaskStatusWatch: (() => void) | undefined;
+  let unsubscribeTaskStatusFeed: (() => void) | undefined;
   let inboxStopped = false;
   // Last observed placement-derived feed group per (chatroom, role). A role
   // is woken for reconciliation only when its feed entry changes. A restart
@@ -755,23 +756,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   };
 
   /**
-   * Parses one subscription payload at the wire boundary. A rejected payload
-   * keeps the prior local read model instead of reconciling against bad rows.
-   */
-  const applyFeedPayload = (raw: unknown): void => {
-    let tasks: AssignedTask[];
-    try {
-      tasks = parseActiveTaskFeed(raw);
-    } catch (error) {
-      console.warn(
-        `[TaskService] task-status feed rejected: ${error instanceof Error ? error.message : String(error)}`
-      );
-      return;
-    }
-    reconcileTaskStatuses(tasks);
-  };
-
-  /**
    * Applies one authoritative status-feed emission and wakes the agent work
    * manager only for roles whose task set or revision changed. A new task id
    * for a role is adopted here from the feed.
@@ -921,6 +905,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     }
   };
 
+  const applyTaskStatusNotification = (notification: TaskStatusFeedNotification): void => {
+    reconcileTaskStatuses(notification.tasks);
+  };
+
   const pendingTaskReconciliationWatcher = createPendingTaskReconciliationWatcher({
     taskState: taskInboxState,
     notify,
@@ -986,7 +974,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   };
 
   const service: TaskService = {
-    startTaskInbox: async (wsClient) => {
+    startTaskInbox: async (taskStatusFeed) => {
       inboxStopped = false;
       taskReadDiscrepancyWatcher.start();
       try {
@@ -1001,15 +989,11 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         bootstrapRecoveryPending = true;
         await runBootstrapRecovery();
       }
-      if (wsClient && !stopTaskStatusWatch) {
-        stopTaskStatusWatch = wsClient.onUpdate(
-          api.daemon.taskStatus.listActive,
-          { sessionId: deps.sessionId as SessionId, machineId: deps.machineId },
-          (rows) => applyFeedPayload(rows),
-          (error) => console.warn(`[daemon] task-status watch error: ${String(error)}`)
-        );
+      if (taskStatusFeed && !unsubscribeTaskStatusFeed) {
+        unsubscribeTaskStatusFeed = taskStatusFeed.subscribe(applyTaskStatusNotification);
       }
     },
+    applyTaskStatusNotification,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -1019,8 +1003,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       pendingTurnFailureReleases.clear();
       if (bootstrapRecoveryTimer) clearTimeout(bootstrapRecoveryTimer);
       bootstrapRecoveryTimer = undefined;
-      stopTaskStatusWatch?.();
-      stopTaskStatusWatch = undefined;
+      unsubscribeTaskStatusFeed?.();
+      unsubscribeTaskStatusFeed = undefined;
       pendingTaskReconciliationWatcher.stop();
       inProgressTaskReconciliationWatcher.stop();
       taskReadDiscrepancyWatcher.stop();
