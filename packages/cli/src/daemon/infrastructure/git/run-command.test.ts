@@ -57,6 +57,35 @@ describe('runGit', () => {
     );
   });
 
+  it('kills the git child at the timeout and returns an error result', async () => {
+    vi.useFakeTimers();
+    try {
+      const child = new EventEmitter() as EventEmitter & {
+        stdout: EventEmitter;
+        stderr: EventEmitter;
+        kill: ReturnType<typeof vi.fn>;
+      };
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.kill = vi.fn();
+      mockSpawn.mockImplementationOnce(() => child);
+
+      const resultPromise = runGit(['pull'], '/timed-repo', { timeout: 60_000 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockSpawn).toHaveBeenCalledTimes(1);
+      expect(child.kill).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+
+      child.emit('close', null);
+      const result = await resultPromise;
+      expect('error' in result).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('serializes concurrent commands for the same repository', async () => {
     const closes: (() => void)[] = [];
     mockSpawn.mockImplementation((..._args: unknown[]) => {
