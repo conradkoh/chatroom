@@ -162,7 +162,7 @@ type FocusZone = { zone: 'inside' | 'guard' | 'escaped'; stop: string };
  */
 async function readDialogFocusZone(dialog: Locator): Promise<FocusZone> {
   return dialog.evaluate((dialogElement): FocusZone => {
-    const active = document.activeElement as HTMLElement | null;
+    const active = document.activeElement;
     if (!active) return { zone: 'escaped', stop: 'no focused element' };
     if (dialogElement.contains(active)) {
       const stop = [
