@@ -18,7 +18,7 @@ import Markdown from 'react-markdown';
 
 import { chatroomRemarkPlugins } from './chatroomRemarkPlugins';
 import { DetailModalMarkdownSurface, detailModalMarkdownProseClassNames } from './detail-modal';
-import { RichTextEditor, isInteractiveClickTarget } from './detail-modal-shared';
+import { RichTextEditor, createDetailModalEditSurfaceProps } from './detail-modal-shared';
 import { HandoffStructuredContent } from './HandoffStructuredContent';
 import { modalMarkdownComponents, taskDetailProseClassNames } from './markdown-utils';
 import { useAttachments } from '../attachments';
@@ -261,30 +261,15 @@ function TaskDetailForm({
             ) : (
               <DetailModalMarkdownSurface
                 data-testid="task-detail-view-body"
-                onClick={
-                  !isProtected
-                    ? (e) => {
-                        if (isInteractiveClickTarget(e.target)) return;
-                        setInitialClickCoords({ left: e.clientX, top: e.clientY });
-                        setIsEditing(true);
-                      }
-                    : undefined
-                }
-                onKeyDown={
-                  !isProtected
-                    ? (e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setInitialClickCoords(null);
-                          setIsEditing(true);
-                        }
-                      }
-                    : undefined
-                }
-                role={!isProtected ? 'button' : undefined}
-                tabIndex={!isProtected ? 0 : undefined}
-                interactive={!isProtected}
+                bodyLabel="Task content"
+                editLabel="Edit task content"
                 proseClassName={taskModalProseClassNames}
+                {...(!isProtected
+                  ? createDetailModalEditSurfaceProps((coords) => {
+                      setInitialClickCoords(coords ?? null);
+                      setIsEditing(true);
+                    })
+                  : {})}
               >
                 <HandoffStructuredContent
                   content={task.content}

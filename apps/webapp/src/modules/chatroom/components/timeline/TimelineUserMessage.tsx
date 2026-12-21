@@ -22,6 +22,9 @@ import { PromptRecordDialog } from '../../features/prompt-record/components/Prom
 import { ScheduledMessageBadge } from '../../features/scheduled-prompts/components/ScheduledMessageBadge';
 import { ScheduledPromptDetailDialog } from '../../features/scheduled-prompts/components/ScheduledPromptDetailDialog';
 import type { Message } from '../../types/message';
+import { getMessageBodyLabel } from '../../utils/messageBodyLabel';
+
+import { RichTextBodyRegion } from '@/components/markdown-editor/components/RichTextBodyRegion';
 
 interface UserMessageHeaderProps {
   queuedBadge: ReactNode;
@@ -132,7 +135,17 @@ export const TimelineUserMessage = memo(function TimelineUserMessage({
       </div>
 
       <div className={`px-4 py-3 ${TIMELINE_MESSAGE_BODY}`}>
-        <TimelineMarkdownBody content={message.content} />
+        {message.content.trim() ? (
+          <RichTextBodyRegion
+            label={getMessageBodyLabel(message)}
+            inset={false}
+            className="min-w-0"
+          >
+            <TimelineMarkdownBody content={message.content} />
+          </RichTextBodyRegion>
+        ) : (
+          <TimelineMarkdownBody content={message.content} />
+        )}
         <div className="mt-2 empty:hidden">
           <MessageAttachmentChips message={message} />
         </div>

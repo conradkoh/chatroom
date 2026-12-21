@@ -15,6 +15,7 @@ import {
 import { DocumentTemplateBody } from './DocumentTemplateBody';
 
 import { InlineFeedback } from '@/components/inline-feedback';
+import { handleRichTextRegionKeyDown } from '@/components/markdown-editor/richTextInteraction';
 
 export interface DocumentTemplatePanelProps {
   /** The kind `documents.get` resolved — never the entry-point hint (R3). */
@@ -61,6 +62,7 @@ export function DocumentTemplatePanel({
       role="region"
       aria-label="Document template"
       tabIndex={0}
+      onKeyDown={handleRichTextRegionKeyDown}
       data-testid="document-template-panel"
       className={DOCUMENT_BODY_REGION}
     >

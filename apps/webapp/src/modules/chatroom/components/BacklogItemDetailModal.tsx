@@ -26,7 +26,7 @@ import {
   DetailModalMarkdownSurface,
   detailModalRichTextEditorProseClassNames,
 } from './detail-modal';
-import { RichTextEditor, isInteractiveClickTarget } from './detail-modal-shared';
+import { RichTextEditor, createDetailModalEditSurfaceProps } from './detail-modal-shared';
 import { ErrorBoundary } from './ErrorBoundary';
 import { modalMarkdownComponents } from './markdown-utils';
 import { useAttachments } from '../attachments';
@@ -455,29 +455,12 @@ function BacklogItemDetailForm({
                   // View mode — read-only markdown; click to edit for backlog status
                   <DetailModalMarkdownSurface
                     data-testid="backlog-detail-view-body"
-                    interactive={item.status === 'backlog'}
-                    onClick={
-                      item.status === 'backlog'
-                        ? (e) => {
-                            if (isInteractiveClickTarget(e.target)) return;
-                            enterEdit({ left: e.clientX, top: e.clientY });
-                          }
-                        : undefined
-                    }
-                    onKeyDown={
-                      item.status === 'backlog'
-                        ? (e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setInitialClickCoords(null);
-                              enterEdit(null);
-                            }
-                          }
-                        : undefined
-                    }
-                    role={item.status === 'backlog' ? 'button' : undefined}
-                    tabIndex={item.status === 'backlog' ? 0 : undefined}
+                    bodyLabel="Backlog item content"
+                    editLabel="Edit backlog item content"
                     proseClassName={detailModalRichTextEditorProseClassNames}
+                    {...(item.status === 'backlog'
+                      ? createDetailModalEditSurfaceProps(enterEdit)
+                      : {})}
                   >
                     <Markdown
                       remarkPlugins={chatroomRemarkPlugins}

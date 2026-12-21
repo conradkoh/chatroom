@@ -9,6 +9,7 @@ import { CopyButton } from './CopyButton';
 import { fullMarkdownComponents, proseClassNames } from './markdown-utils';
 import { Z_MODAL, Z_PANEL } from './shared/overlayLayers';
 
+import { RichTextBodyRegion } from '@/components/markdown-editor/components/RichTextBodyRegion';
 import { usePrompts } from '@/contexts/PromptsContext';
 
 interface PromptModalProps {
@@ -124,11 +125,15 @@ export const PromptModal = memo(function PromptModal({ isOpen, onClose, role }: 
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
           {viewMode === 'preview' ? (
-            <div className={proseClassNames}>
-              <Markdown remarkPlugins={chatroomRemarkPlugins} components={fullMarkdownComponents}>
-                {prompt}
-              </Markdown>
-            </div>
+            prompt.trim() ? (
+              <RichTextBodyRegion label="Content" inset={false} className={proseClassNames}>
+                <Markdown remarkPlugins={chatroomRemarkPlugins} components={fullMarkdownComponents}>
+                  {prompt}
+                </Markdown>
+              </RichTextBodyRegion>
+            ) : (
+              <div className={proseClassNames} />
+            )
           ) : (
             <pre className="text-chatroom-text-secondary text-xs font-mono whitespace-pre-wrap break-words leading-relaxed bg-chatroom-bg-tertiary p-4 border-2 border-chatroom-border">
               {prompt}

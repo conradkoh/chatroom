@@ -23,6 +23,7 @@ import { backlogReviewMarkdownComponents, backlogProseClassNames } from '../mark
 import { ResponsivePickerShell, PickerScrollBody, PickerOptionRow } from '../picker';
 import { formatRelativeTime } from '../WorkQueue/utils';
 
+import { RichTextBodyRegion } from '@/components/markdown-editor/components/RichTextBodyRegion';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -182,14 +183,17 @@ const ReviewDetail = memo(function ReviewDetail({
       </div>
 
       {/* Markdown content — scrollable */}
-      <div className={`flex-1 overflow-y-auto p-6 min-h-0 ${backlogProseClassNames}`}>
+      <RichTextBodyRegion
+        label="Review item content"
+        className={`flex-1 overflow-y-auto p-6 min-h-0 ${backlogProseClassNames}`}
+      >
         <Markdown
           remarkPlugins={chatroomRemarkPlugins}
           components={backlogReviewMarkdownComponents}
         >
           {item.content}
         </Markdown>
-      </div>
+      </RichTextBodyRegion>
 
       {/* Action buttons */}
       <div className="border-t-2 border-chatroom-border-strong bg-chatroom-bg-surface flex items-center gap-2 px-6 py-3 flex-shrink-0">

@@ -16,8 +16,11 @@ import { formatHandoffDurationTitle } from '../../timeline/handoffTiming';
 import { getSenderAgentLabel } from '../../timeline/senderAgentLabel';
 import type { Message } from '../../types/message';
 import { formatTimestampFull } from '../../utils/chatroomTimestamp';
+import { getMessageBodyLabel } from '../../utils/messageBodyLabel';
 import { HandoffDocumentChips } from '../documents/HandoffDocumentChips';
 
+import { RichTextBodyFocusScope } from '@/components/markdown-editor/components/RichTextBodyRegion';
+import { handleRichTextRegionKeyDown } from '@/components/markdown-editor/richTextInteraction';
 import {
   Dialog,
   DialogClose,
@@ -43,13 +46,6 @@ export interface TimelineHandoffDetailsDialogProps {
 function getDialogName(message: Message): string {
   const target = message.targetRole ? ` to ${message.targetRole}` : '';
   return `Full ${message.type} from ${message.senderRole}${target}`;
-}
-
-/** Accessible name of the scrolling body region, per message type. */
-function getBodyAriaLabel(message: Message): string {
-  if (message.type === 'plan') return 'Plan content';
-  if (message.type === 'grounding') return 'Grounding content';
-  return 'Handoff content';
 }
 
 /**
@@ -159,8 +155,9 @@ export const TimelineHandoffDetailsDialog = memo(function TimelineHandoffDetails
           ref={bodyRef}
           tabIndex={0}
           role="region"
-          aria-label={getBodyAriaLabel(message)}
+          aria-label={getMessageBodyLabel(message)}
           data-testid="timeline-handoff-dialog-body"
+          onKeyDown={handleRichTextRegionKeyDown}
           className="px-4 py-3 overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent"
         >
           {!isPlan && message.content.trim() === '' ? (
@@ -172,7 +169,9 @@ export const TimelineHandoffDetailsDialog = memo(function TimelineHandoffDetails
             </p>
           ) : (
             <div className="min-w-0">
-              <TimelineTeamMessageBody message={message} />
+              <RichTextBodyFocusScope>
+                <TimelineTeamMessageBody message={message} />
+              </RichTextBodyFocusScope>
             </div>
           )}
           {message.type === 'handoff' ? (

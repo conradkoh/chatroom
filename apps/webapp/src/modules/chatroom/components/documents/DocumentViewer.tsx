@@ -34,6 +34,7 @@ import { DocumentViewTabs } from './DocumentViewTabs';
 import { getSenderClasses } from '../timeline/timelineRowStyles';
 
 import { InlineFeedback } from '@/components/inline-feedback';
+import { handleRichTextRegionKeyDown } from '@/components/markdown-editor/richTextInteraction';
 import {
   FixedModal,
   FixedModalBody,
@@ -260,6 +261,7 @@ function DocumentViewerData({
           role="region"
           aria-label="Document content"
           tabIndex={0}
+          onKeyDown={handleRichTextRegionKeyDown}
           className={DOCUMENT_BODY_REGION}
         >
           <DocumentBody content={resolved.content} mimeType={resolved.mimeType} />

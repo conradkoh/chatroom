@@ -6,6 +6,7 @@ import { WorkspaceFileLinkProvider } from '../../context/WorkspaceFileLinkContex
 import { MarkdownRenderer } from '../file-renderers';
 import { useRequestWorkspaceFileContent } from '../hooks/useRequestWorkspaceFileContent';
 
+import { RichTextBodyRegion } from '@/components/markdown-editor/components/RichTextBodyRegion';
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -22,11 +23,14 @@ function MarkdownPreviewBody({ filePath, markdown }: { filePath: string; markdow
   const deferredMarkdown = useDeferredValue(markdown);
 
   return (
-    <div className="flex-1 overflow-auto p-4 [contain:layout_paint_style] isolate">
+    <RichTextBodyRegion
+      label="Markdown preview content"
+      className="flex-1 overflow-auto p-4 [contain:layout_paint_style] isolate"
+    >
       <WorkspaceFileLinkProvider baseFilePath={filePath}>
         <MarkdownRenderer content={deferredMarkdown} />
       </WorkspaceFileLinkProvider>
-    </div>
+    </RichTextBodyRegion>
   );
 }
 
