@@ -1,6 +1,8 @@
 import {
   MACHINE_COMMAND_CLAIM_BATCH_SIZE,
   MACHINE_COMMAND_DRAIN_RETRY_MS,
+  MACHINE_COMMAND_HANDLER_RECOVERY_WINDOW_MS,
+  MACHINE_COMMAND_HANDLER_TIMEOUT_MS,
 } from '@workspace/backend/config/reliability.js';
 import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
@@ -57,8 +59,16 @@ const callsTo = (mutation: unknown, ref: unknown) =>
 const CLAIM_NEXT = api.daemon.machineCommandInbox.claimNext;
 const CLAIM_NEXT_BATCH = api.daemon.machineCommandInbox.claimNextBatch;
 const ACKNOWLEDGE = api.daemon.machineCommandInbox.acknowledge;
+const RENEW_CLAIM = api.daemon.machineCommandInbox.renewClaim;
 const claimCalls = (mutation: unknown) =>
   callsTo(mutation, CLAIM_NEXT_BATCH) + callsTo(mutation, CLAIM_NEXT);
+/** Counts acknowledge calls for one command id. */
+const acknowledgeCallsFor = (mutation: unknown, commandId: string) =>
+  (mutation as { mock: { calls: unknown[][] } }).mock.calls.filter(
+    ([called, args]) =>
+      getFunctionName(called as never) === getFunctionName(ACKNOWLEDGE as never) &&
+      (args as { commandId?: string } | undefined)?.commandId === commandId
+  ).length;
 function createInboxMockWsClient(
   options: { missingClaimBatch?: boolean; claimBatchFailures?: number } = {}
 ) {
@@ -413,6 +423,63 @@ describe('machine command inbox subscriber', () => {
       expect(callsTo(mock.mutation, CLAIM_NEXT_BATCH)).toBe(1);
       expect(onClaimed).not.toHaveBeenCalled();
       expect(callsTo(mock.mutation, ACKNOWLEDGE)).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('releases the tail after the handler timeout, skips acknowledgement and retries until the recovery window ends', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createInboxMockWsClient();
+      mock.queueClaims({ ...CLAIMED, commandId: 'hung' }, { ...CLAIMED, commandId: 'next' });
+      let settleHung!: () => void;
+      const hungHandler = new Promise<void>((resolve) => {
+        settleHung = resolve;
+      });
+      const seen: string[] = [];
+      const handle = startMachineCommandInboxSubscriber(
+        { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+        alwaysReady,
+        async (c) => {
+          seen.push(c.commandId);
+          if (c.commandId === 'hung') await hungHandler;
+        }
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(seen).toEqual(['hung']);
+
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_HANDLER_TIMEOUT_MS - 1);
+      expect(seen).toEqual(['hung']);
+
+      await vi.advanceTimersByTimeAsync(1);
+      // The timed-out handler released the machine tail, so the next queued command runs.
+      expect(seen).toEqual(['hung', 'next']);
+      expect(acknowledgeCallsFor(mock.mutation, 'hung')).toBe(0);
+      expect(acknowledgeCallsFor(mock.mutation, 'next')).toBe(1);
+
+      // Lease renewal for the timed-out row stopped at the timeout.
+      expect(callsTo(mock.mutation, RENEW_CLAIM)).toBeGreaterThan(0);
+      const renewCallsAtTimeout = callsTo(mock.mutation, RENEW_CLAIM);
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_DRAIN_RETRY_MS * 2);
+      expect(callsTo(mock.mutation, RENEW_CLAIM)).toBe(renewCallsAtTimeout);
+
+      // A late handler completion after the timeout must not acknowledge.
+      settleHung();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(acknowledgeCallsFor(mock.mutation, 'hung')).toBe(0);
+      expect(callsTo(mock.mutation, ACKNOWLEDGE)).toBe(1);
+
+      // Drain retries run at the retry delay until the recovery window ends, then stop.
+      await vi.advanceTimersByTimeAsync(
+        MACHINE_COMMAND_HANDLER_RECOVERY_WINDOW_MS + MACHINE_COMMAND_DRAIN_RETRY_MS * 3
+      );
+      const claimsAtWindowEnd = claimCalls(mock.mutation);
+      expect(claimsAtWindowEnd).toBeGreaterThan(1);
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_DRAIN_RETRY_MS * 5);
+      expect(claimCalls(mock.mutation)).toBe(claimsAtWindowEnd);
+
+      await handle.stop();
     } finally {
       vi.useRealTimers();
     }
