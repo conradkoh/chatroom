@@ -634,7 +634,6 @@ describe('process-group kill (real process tree)', () => {
       backend: { query, mutation },
       fs: {},
       agentServices: new Map(),
-      events: {},
       workspaceService: createFakeWorkspaceService(),
       lastPushedModels: null,
       lastPushedHarnessFingerprint: null,

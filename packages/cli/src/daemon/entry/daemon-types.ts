@@ -10,7 +10,6 @@ import type { ConvexHttpClient } from 'convex/browser';
 import type { SessionId as ConvexSessionId } from 'convex-helpers/server/sessions';
 
 import type { MachineStateOps, SpawningOps } from './daemon-deps.js';
-import type { DaemonEventBus } from './events/event-bus.js';
 import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
 import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
@@ -146,7 +145,6 @@ export interface DaemonSessionInit {
   workspaceStateOutbox: WorkspaceStateOutboxRegistry;
 
   // ─── Shared data ──────────────────────────────────────────────────
-  events: DaemonEventBus;
   agentServices: Map<string, RemoteAgentService>;
   logger?: Pick<Console, 'log' | 'warn'> | undefined;
 

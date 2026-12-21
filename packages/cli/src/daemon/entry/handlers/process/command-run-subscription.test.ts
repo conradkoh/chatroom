@@ -64,7 +64,6 @@ function makeSession(): DaemonSessionServiceShape {
     } as DaemonSessionServiceShape['backend'],
     fs: {} as DaemonSessionServiceShape['fs'],
     agentServices: new Map(),
-    events: {} as DaemonSessionServiceShape['events'],
     workspaceService: createFakeWorkspaceService(),
     lastPushedModels: null,
     lastPushedHarnessFingerprint: null,
