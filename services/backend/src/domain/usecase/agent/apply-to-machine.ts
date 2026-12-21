@@ -28,6 +28,7 @@ import {
   APPLY_TO_MACHINE_BUDGET,
   assertPairBudget,
   operationLimitError,
+  takeWithinLimit,
 } from './agent-operation-limits';
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
 import {
@@ -226,11 +227,13 @@ async function readTargetStatusRows(
   chatroomId: Id<'chatroom_rooms'>,
   budget: StatusRowBudget
 ): Promise<StatusRow[]> {
-  const rows = await ctx.db
-    .query('chatroom_agentRoleStatusReadModel')
-    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-    .take(budget.remaining + 1);
-  if (rows.length > budget.remaining) throw operationLimitError('status row');
+  const rows = await takeWithinLimit(
+    ctx.db
+      .query('chatroom_agentRoleStatusReadModel')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId)),
+    budget.remaining,
+    'status row'
+  );
   budget.remaining -= rows.length;
   return rows;
 }
@@ -334,7 +337,8 @@ interface CandidateTarget {
   team: AssignmentToken | null;
 }
 
-function isCandidateRoom(room: Doc<'chatroom_rooms'>, requestedBy: Id<'users'>): boolean {
+/** A chatroom the caller may target: owned, active, and a main chatroom. */
+function isOwnedActiveMainRoom(room: Doc<'chatroom_rooms'>, requestedBy: Id<'users'>): boolean {
   return room.ownerId === requestedBy && room.status === 'active' && isMainChatroom(room);
 }
 
@@ -347,15 +351,15 @@ async function loadCandidateRooms(
     requestedBy: Id<'users'>;
   }
 ): Promise<Doc<'chatroom_rooms'>[]> {
-  const workspaceRows = await ctx.db
-    .query('chatroom_workspaces')
-    .withIndex('by_machine_removedAt', (q) =>
-      q.eq('machineId', args.sourceMachineId).eq('removedAt', undefined)
-    )
-    .take(APPLY_TO_MACHINE_BUDGET.workspaceScan + 1);
-  if (workspaceRows.length > APPLY_TO_MACHINE_BUDGET.workspaceScan) {
-    throw operationLimitError('machine workspace');
-  }
+  const workspaceRows = await takeWithinLimit(
+    ctx.db
+      .query('chatroom_workspaces')
+      .withIndex('by_machine_removedAt', (q) =>
+        q.eq('machineId', args.sourceMachineId).eq('removedAt', undefined)
+      ),
+    APPLY_TO_MACHINE_BUDGET.workspaceScan,
+    'machine workspace'
+  );
 
   const rooms: Doc<'chatroom_rooms'>[] = [];
   const seen = new Set<Id<'chatroom_rooms'>>();
@@ -364,7 +368,7 @@ async function loadCandidateRooms(
     seen.add(workspace.chatroomId);
     if (workspace.chatroomId === args.sourceChatroomId) continue;
     const room = await ctx.db.get('chatroom_rooms', workspace.chatroomId);
-    if (room && isCandidateRoom(room, args.requestedBy)) rooms.push(room);
+    if (room && isOwnedActiveMainRoom(room, args.requestedBy)) rooms.push(room);
   }
   if (rooms.length > APPLY_TO_MACHINE_BUDGET.targets) {
     throw operationLimitError('target chatroom');
@@ -548,7 +552,7 @@ export async function getApplyToMachinePlan(
     sourceMachineId: scope.machine.machineId,
     requestedBy: args.requestedBy,
   });
-  assertPairBudget(candidates.length, entries.length);
+  assertPairBudget(candidates.length, entries.length, 'target × role pair');
 
   const context: ValidationContext = {
     requestedBy: args.requestedBy,
@@ -852,12 +856,7 @@ async function planSameTeamTarget(
 }
 
 function isEligibleTokenTarget(room: Doc<'chatroom_rooms'>, context: ApplySourceContext): boolean {
-  return (
-    room._id !== context.sourceChatroomId &&
-    room.ownerId === context.requestedBy &&
-    room.status === 'active' &&
-    isMainChatroom(room)
-  );
+  return room._id !== context.sourceChatroomId && isOwnedActiveMainRoom(room, context.requestedBy);
 }
 
 async function reviewedTargetWorkspace(
@@ -1065,7 +1064,7 @@ export async function applyToMachine(
   if (!resolved.ok) return { outcome: 'stale_source' };
   const { scope } = resolved;
   const entries = await collectEntries(ctx, scope, args.chatroomId);
-  assertPairBudget(payload.targets.length, entries.length);
+  assertPairBudget(payload.targets.length, entries.length, 'target × role pair');
 
   const sourceDigest = await applyToMachineSourceDigest({
     chatroomId: args.chatroomId,

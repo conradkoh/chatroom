@@ -62,9 +62,13 @@ export async function takeWithinLimit<T>(
   return rows;
 }
 
-/** Rejects an operation whose workspace x role fan-out exceeds the pair budget. */
-export function assertPairBudget(workspaceCount: number, roleCount: number): void {
-  if (workspaceCount * roleCount > AGENT_OPERATION_BUDGET.pairs) {
-    throw operationLimitError('workspace × role pair');
+/** Rejects an operation whose `count` × `perItem` fan-out exceeds the pair budget. */
+export function assertPairBudget(
+  count: number,
+  perItem: number,
+  what = 'workspace × role pair'
+): void {
+  if (count * perItem > AGENT_OPERATION_BUDGET.pairs) {
+    throw operationLimitError(what);
   }
 }
