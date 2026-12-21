@@ -27,7 +27,7 @@ import {
   reapOrphanCommandRunsEffect,
 } from './handlers/daemon-restart-cleanup.js';
 import { logStartupEffect } from './handlers/daemon-startup-log.js';
-import { cleanOrphanTempFiles } from './handlers/process/output-store.js';
+import { cleanOrphanTempFiles } from '../infrastructure/local/process/output-store.js';
 import type { DaemonStartupProgress } from './startup-progress.js';
 import { formatIdentityRotationNotice } from '../../commands/machine/identity-change-notice.js';
 import { acquireLockWithRetry, releaseLock } from '../../commands/machine/pid.js';

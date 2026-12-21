@@ -38,7 +38,6 @@ const LEGACY_INIT_FILES_TO_GUARD = [
   'src/daemon/entry/files/file-tree-subscription.ts',
   'src/daemon/entry/files/file-content-subscription.ts',
   'src/daemon/entry/files/file-write-subscription.ts',
-  'src/daemon/entry/handlers/process/command-run-subscription.ts',
   'src/daemon/entry/daemon-runtime.ts',
 ] as const;
 
@@ -170,7 +169,7 @@ describe('inbound-registry duplicate guard (G4)', () => {
 
   it('entry builds the handlers without owning a watch', () => {
     for (const relPath of [
-      'src/daemon/entry/handlers/process/log-observer-subscription.ts',
+      'src/daemon/domain/usecase/observe-command-runs.ts',
       'src/daemon/entry/folder-browse/start-folder-browse.ts',
     ]) {
       expect(readRepoFile(relPath), `${relPath} must not watch`).not.toMatch(/\.onUpdate\s*\(/);

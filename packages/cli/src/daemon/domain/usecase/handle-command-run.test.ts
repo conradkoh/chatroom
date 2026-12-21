@@ -1,7 +1,7 @@
 /**
- * command-runner Unit Tests
+ * handle-command-run Unit Tests
  *
- * Tests the public API of command-runner.ts:
+ * Tests the command-run use case and its process host:
  *   - replace-on-rerun: prior running process killed when same command re-dispatched
  *   - pending-stop race: runOnCommandStop registers + runOnCommandRun consumes
  *   - evictStalePendingStops: TTL-based eviction of stale pending-stop entries
@@ -17,34 +17,29 @@ import { EventEmitter } from 'node:events';
 
 import type { ConvexClient } from 'convex/browser';
 import type { FunctionReturnType } from 'convex/server';
-import { Effect } from 'effect';
-import type { Context } from 'effect';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ---------------------------------------------------------------------------
 // Imports (after mocks)
 // ---------------------------------------------------------------------------
 
-import { DaemonSessionService, type DaemonSessionServiceShape } from './daemon-services.js';
 import {
+  createCommandRunDispatcher,
   forceKillAllCommands,
   runOnCommandRun,
   runOnCommandStop,
-} from './handlers/command-runner.js';
-import type { CommandRunnerDeps } from './handlers/command-runner.js';
-import type { api, Id } from '../../api.js';
-import {
-  _resetCommandRunSubscriptionStateForTest,
-  drainActionableCommandRuns,
-} from './handlers/process/command-run-subscription.js';
-import { processManager } from './handlers/process/manager.js';
+  type CommandRunDeps,
+} from './handle-command-run.js';
+import { createObservedRunsState } from './observe-command-runs.js';
+import type { api, Id } from '../../../api.js';
+import { createCommandRunDeps } from '../../entry/bridge/command-run-bridge.js';
+import { ProcessManager } from '../../infrastructure/local/process/manager.js';
 import {
   deriveTerminalStatus,
   SIGTERM_GRACE_PERIOD_MS,
   SOFT_TIMEOUT_MS,
-} from './handlers/process/state.js';
-import { createFakeWorkspaceService } from './testing/index.js';
-import { startCommandRunSubscriber } from '../inbound/pending-rows/command-run.js';
+} from '../../infrastructure/local/process/state.js';
+import { startCommandRunSubscriber } from '../../inbound/pending-rows/command-run.js';
 
 // ---------------------------------------------------------------------------
 // Module mocks — must be declared before any imports that use them
@@ -54,6 +49,14 @@ vi.mock('node:child_process', () => ({
   spawn: vi.fn(),
 }));
 
+// The orphan pid registry writes the real machine pids file; tests keep it untouched.
+vi.mock('../../services/service-interfaces.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/service-interfaces.js')>()),
+  trackChildPid: vi.fn(),
+  untrackChildPid: vi.fn(),
+  clearTrackedPids: vi.fn(),
+}));
+
 vi.mock('node:fs/promises', () => ({
   access: vi.fn().mockResolvedValue(undefined),
   mkdir: vi.fn().mockResolvedValue(undefined),
@@ -61,7 +64,7 @@ vi.mock('node:fs/promises', () => ({
 }));
 
 // Mock the convex api — mutation/query refs are just opaque tokens for the mock
-vi.mock('../../api.js', () => ({
+vi.mock('../../../api.js', () => ({
   api: {
     commands: {
       updateRunStatus: 'mock-updateRunStatus',
@@ -73,8 +76,8 @@ vi.mock('../../api.js', () => ({
   },
 }));
 
-// Mock the output-store module (needed by spawner.ts)
-vi.mock('./handlers/process/output-store.js', () => ({
+// Mock the output-store module (needed by the process host)
+vi.mock('../../infrastructure/local/process/output-store.js', () => ({
   createOutputStore: vi.fn(() => ({
     append: vi.fn().mockResolvedValue(undefined),
     getTail: vi.fn().mockReturnValue({ content: '', totalBytes: 0 }),
@@ -88,7 +91,7 @@ vi.mock('./handlers/process/output-store.js', () => ({
   MAX_TAIL_LINES_V2: 50,
 }));
 
-// Mock output-encoding (needed by spawner.ts)
+// Mock output-encoding (needed by the process host)
 vi.mock('@workspace/backend/src/output-encoding.js', () => ({
   encodeOutput: vi.fn((plain: string) => ({
     compression: 'gzip',
@@ -101,16 +104,23 @@ vi.mock('@workspace/backend/src/output-encoding.js', () => ({
 // Test helpers
 // ---------------------------------------------------------------------------
 
-/** Minimal CommandRunnerDeps with a mocked backend. */
-function createRunnerDeps(): CommandRunnerDeps {
-  return {
-    sessionId: 'test-session',
-    machineId: 'test-machine',
-    backend: {
-      mutation: vi.fn().mockResolvedValue(undefined),
-      query: vi.fn().mockResolvedValue(undefined),
+/** The one process registry for the current test; a fresh instance per test. */
+let processManager: ProcessManager;
+/** The backend double the command-run ports write to. */
+let backendMock: { mutation: ReturnType<typeof vi.fn>; query: ReturnType<typeof vi.fn> };
+
+/** Command-run deps over one tracked-process registry and one observed-run state. */
+function createRunnerDeps(): CommandRunDeps {
+  return createCommandRunDeps({
+    session: {
+      sessionId: 'test-session',
+      machineId: 'test-machine',
+      convexUrl: 'http://test-convex-url',
+      backend: backendMock as never,
     },
-  };
+    processManager,
+    observedRuns: createObservedRunsState(),
+  });
 }
 
 /**
@@ -150,14 +160,19 @@ async function flushAsyncWork(): Promise<void> {
 // Setup / teardown
 // ---------------------------------------------------------------------------
 
-let deps: CommandRunnerDeps;
+let deps: CommandRunDeps;
 // Captured in beforeEach so integration tests can selectively restore just this spy
 
 let processKillSpy: { mockRestore: () => void };
 
 beforeEach(() => {
+  processManager = new ProcessManager();
+  backendMock = {
+    mutation: vi.fn().mockResolvedValue(undefined),
+    query: vi.fn().mockResolvedValue(undefined),
+  };
   deps = createRunnerDeps();
-  // Clear module-level state between tests
+  // Clear tracked-process state between tests
   processManager.clear();
   // Reset all mock call counts and implementations
   vi.clearAllMocks();
@@ -171,8 +186,8 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   // Re-configure the backend mock (cleared above) to default resolve
-  vi.mocked(deps.backend.mutation).mockResolvedValue(undefined);
-  vi.mocked(deps.backend.query).mockResolvedValue(undefined);
+  backendMock.mutation.mockResolvedValue(undefined);
+  backendMock.query.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -188,7 +203,7 @@ afterEach(() => {
 
 describe('forceKillAllCommands', () => {
   it('is a no-op when no processes are running', () => {
-    expect(() => forceKillAllCommands()).not.toThrow();
+    expect(() => forceKillAllCommands(deps.process)).not.toThrow();
     expect(process.kill).not.toHaveBeenCalled();
   });
 
@@ -205,7 +220,7 @@ describe('forceKillAllCommands', () => {
     });
     expect(processManager.size).toBe(1);
 
-    forceKillAllCommands();
+    forceKillAllCommands(deps.process);
 
     // Immediate SIGKILL to the process group — no SIGTERM, no grace period.
     expect(process.kill).toHaveBeenCalledWith(-5151, 'SIGKILL');
@@ -328,7 +343,7 @@ describe('pending-stop race (stop-before-run)', () => {
     // Pending stop entry consumed
     expect(processManager.hasPendingStop('run-race')).toBe(false);
     // Backend should have been called with 'stopped' (both from runOnCommandStop AND runOnCommandRun skip)
-    const mutationCalls = vi.mocked(deps.backend.mutation).mock.calls;
+    const mutationCalls = vi.mocked(backendMock.mutation).mock.calls;
     const statusArgs = mutationCalls.map((c) => (c[1] as any)?.status);
     expect(statusArgs.filter((s) => s === 'stopped').length).toBeGreaterThanOrEqual(2);
   });
@@ -349,7 +364,7 @@ describe('pending-stop race (stop-before-run)', () => {
   });
 
   it('throws when backend mutation fails so dispatchCommandEvent can retry', async () => {
-    vi.mocked(deps.backend.mutation).mockRejectedValueOnce(new Error('Convex disconnect'));
+    vi.mocked(backendMock.mutation).mockRejectedValueOnce(new Error('Convex disconnect'));
 
     await expect(runOnCommandStop(deps, { runId: 'run-orphan-fail' as any })).rejects.toThrow(
       'Convex disconnect'
@@ -366,7 +381,7 @@ describe('pending-stop race (stop-before-run)', () => {
 describe('pre-spawn DB status check', () => {
   it('skips spawn when backend reports run is already stopped', async () => {
     // Mock getRunStatus to return 'stopped'
-    vi.mocked(deps.backend.query).mockResolvedValue({ status: 'stopped' });
+    vi.mocked(backendMock.query).mockResolvedValue({ status: 'stopped' });
 
     await runOnCommandRun(deps, {
       runId: 'run-already-stopped' as any,
@@ -378,14 +393,14 @@ describe('pre-spawn DB status check', () => {
     // spawn must NOT have been called
     expect(spawn).not.toHaveBeenCalled();
     // No updateRunStatus write should occur
-    expect(vi.mocked(deps.backend.mutation)).not.toHaveBeenCalled();
+    expect(vi.mocked(backendMock.mutation)).not.toHaveBeenCalled();
     // Not registered in process manager
     expect(processManager.has('run-already-stopped')).toBe(false);
   });
 
   it('skips spawn when run is killed, completed, or failed', async () => {
     for (const status of ['killed', 'completed', 'failed']) {
-      vi.mocked(deps.backend.query).mockResolvedValue({ status });
+      vi.mocked(backendMock.query).mockResolvedValue({ status });
 
       await runOnCommandRun(deps, {
         runId: `run-${status}` as any,
@@ -401,7 +416,7 @@ describe('pre-spawn DB status check', () => {
   });
 
   it('proceeds with spawn when backend reports pending', async () => {
-    vi.mocked(deps.backend.query).mockResolvedValue({ status: 'pending' });
+    vi.mocked(backendMock.query).mockResolvedValue({ status: 'pending' });
     const fakeChild = createFakeChild(6666);
     vi.mocked(spawn).mockReturnValueOnce(fakeChild as any);
 
@@ -417,7 +432,7 @@ describe('pre-spawn DB status check', () => {
   });
 
   it('proceeds with spawn when run is running (replace case)', async () => {
-    vi.mocked(deps.backend.query).mockResolvedValue({ status: 'running' });
+    vi.mocked(backendMock.query).mockResolvedValue({ status: 'running' });
     const fakeChild = createFakeChild(7777);
     vi.mocked(spawn).mockReturnValueOnce(fakeChild as any);
 
@@ -436,7 +451,7 @@ describe('pre-spawn DB status check', () => {
     const fakeChild = createFakeChild(8888);
     vi.mocked(spawn).mockReturnValueOnce(fakeChild as any);
     // Backend query throws
-    vi.mocked(deps.backend.query).mockRejectedValueOnce(new Error('Convex disconnect'));
+    vi.mocked(backendMock.query).mockRejectedValueOnce(new Error('Convex disconnect'));
 
     await runOnCommandRun(deps, {
       runId: 'run-query-fail' as any,
@@ -504,7 +519,7 @@ describe('24-hour soft timeout', () => {
     await vi.advanceTimersByTimeAsync(SOFT_TIMEOUT_MS + 1_000);
     await flushAsyncWork();
 
-    const mutationCalls = vi.mocked(deps.backend.mutation).mock.calls;
+    const mutationCalls = vi.mocked(backendMock.mutation).mock.calls;
     const killedCall = mutationCalls.find((c) => (c[1] as any)?.status === 'killed');
     expect(killedCall).toBeDefined();
     expect((killedCall?.[1] as any).terminationReason).toBe('timeout-24h');
@@ -556,7 +571,7 @@ describe('24-hour soft timeout', () => {
     await flushAsyncWork();
 
     // Clear any mutation calls from the exit handler
-    vi.mocked(deps.backend.mutation).mockClear();
+    vi.mocked(backendMock.mutation).mockClear();
 
     stopOutputFlushTimer(runId);
     // Advance past soft timeout threshold — timer should have been cleared on exit
@@ -564,7 +579,7 @@ describe('24-hour soft timeout', () => {
 
     // No 'killed' call should have happened
     const killedCalls = vi
-      .mocked(deps.backend.mutation)
+      .mocked(backendMock.mutation)
       .mock.calls.filter((c) => (c[1] as any)?.status === 'killed');
     expect(killedCalls).toHaveLength(0);
     expect(process.kill).not.toHaveBeenCalledWith(-3333, expect.anything());
@@ -582,16 +597,6 @@ type ActionableCommandRuns = FunctionReturnType<
   typeof api.daemon.commands.listActionableCommandRuns
 >;
 type WatchCallback = (result: ActionableCommandRuns | null | undefined) => void;
-
-function makeEffectContext(
-  session: DaemonSessionServiceShape
-): Context.Context<DaemonSessionService> {
-  return Effect.runSync(
-    Effect.context<DaemonSessionService>().pipe(
-      Effect.provideService(DaemonSessionService, session)
-    )
-  );
-}
 
 describe('process-group kill (real process tree)', () => {
   it('stops the same run through subscriber updates and kills all descendants', async () => {
@@ -625,27 +630,21 @@ describe('process-group kill (real process tree)', () => {
     const query = vi.fn(async (reference: unknown) =>
       reference === 'mock-listActionableCommandRuns' ? actionable : { status: 'pending' }
     );
-    const session = {
-      sessionId: 'test-session',
-      machineId: 'test-machine',
-      convexUrl: 'http://test-convex-url',
-      client: {},
-      config: null,
-      backend: { query, mutation },
-      fs: {},
-      agentServices: new Map(),
-      workspaceService: createFakeWorkspaceService(),
-      lastPushedModels: null,
-      lastPushedHarnessFingerprint: null,
-      logEvent: async () => undefined,
-      taskService: {},
-      agentConfigRegistry: { get: () => undefined },
-    } as unknown as DaemonSessionServiceShape;
-    const effectContext = makeEffectContext(session);
+    const commandRuns = createCommandRunDeps({
+      session: {
+        sessionId: 'test-session',
+        machineId: 'test-machine',
+        convexUrl: 'http://test-convex-url',
+        backend: { query, mutation } as never,
+      },
+      processManager,
+      observedRuns: createObservedRunsState(),
+    });
+    const dispatcher = createCommandRunDispatcher(commandRuns);
     const subscriber = startCommandRunSubscriber(
-      { wsClient, sessionId: session.sessionId, machineId: session.machineId },
+      { wsClient, sessionId: 'test-session', machineId: 'test-machine' },
       () => {
-        void drainActionableCommandRuns(session, effectContext);
+        void dispatcher.drainActionableRuns();
       }
     );
 
@@ -700,7 +699,7 @@ describe('process-group kill (real process tree)', () => {
       expect(processManager.has(String(runId))).toBe(false);
     } finally {
       await subscriber.stop();
-      _resetCommandRunSubscriptionStateForTest();
+      dispatcher.reset();
       const tracked = processManager.get(String(runId));
       if (tracked) {
         clearInterval(tracked.flushTimer);
@@ -763,5 +762,79 @@ describe('deriveTerminalStatus', () => {
   // Edge case: intent overrides even a clean exit (daemon killed process just as it exited 0)
   it('intent=killed + code=0 → killed (intent takes priority over clean exit)', () => {
     expect(deriveTerminalStatus(0, null, 'killed')).toBe('killed');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// I. Session identity on the backend port
+// ---------------------------------------------------------------------------
+
+describe('command-run backend port identity', () => {
+  /** Command-run deps for a session with the given identity, over the current test doubles. */
+  function depsFor(identity: { sessionId?: string; machineId?: string }): CommandRunDeps {
+    return createCommandRunDeps({
+      session: {
+        sessionId: identity.sessionId ?? 'test-session',
+        machineId: identity.machineId ?? 'test-machine',
+        convexUrl: 'http://test-convex-url',
+        backend: backendMock as never,
+      },
+      processManager,
+      observedRuns: createObservedRunsState(),
+    });
+  }
+
+  it('marks pending stop and calls backend.mutation when no process is tracked', async () => {
+    await runOnCommandStop(deps, { runId: 'd2-stop-test-1' });
+
+    expect(processManager.hasPendingStop('d2-stop-test-1')).toBe(true);
+    expect(backendMock.mutation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ machineId: 'test-machine', status: 'stopped' })
+    );
+  });
+
+  it('uses sessionId from the session when calling backend.mutation', async () => {
+    await runOnCommandStop(depsFor({ sessionId: 'custom-session-id' }), {
+      runId: 'd2-stop-test-2',
+    });
+
+    expect(backendMock.mutation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ sessionId: 'custom-session-id', status: 'stopped' })
+    );
+  });
+
+  it('skips spawn and calls backend.mutation(stopped) when a pending stop exists', async () => {
+    processManager.markPendingStop('d2-run-test-1');
+
+    await runOnCommandRun(deps, {
+      workingDir: '/tmp',
+      commandName: 'test-cmd',
+      script: 'echo hello',
+      runId: 'd2-run-test-1',
+    });
+
+    expect(processManager.has('d2-run-test-1')).toBe(false);
+    expect(backendMock.mutation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ status: 'stopped' })
+    );
+  });
+
+  it('uses machineId from the session when calling backend.mutation', async () => {
+    processManager.markPendingStop('d2-run-test-2');
+
+    await runOnCommandRun(depsFor({ machineId: 'machine-from-ctx' }), {
+      workingDir: '/tmp',
+      commandName: 'check-machine-id',
+      script: 'echo hello',
+      runId: 'd2-run-test-2',
+    });
+
+    expect(backendMock.mutation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ machineId: 'machine-from-ctx' })
+    );
   });
 });

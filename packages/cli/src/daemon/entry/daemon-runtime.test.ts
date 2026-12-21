@@ -40,8 +40,9 @@ vi.mock('./files/file-tree-subscription.js', async () => {
       }),
   };
 });
-vi.mock('./handlers/process/log-observer-sync.js', () => ({
-  startLogObserverSubscription: () => ({ stop: vi.fn() }),
+vi.mock('../domain/usecase/observe-command-runs.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../domain/usecase/observe-command-runs.js')>()),
+  observeCommandRuns: () => ({ stop: vi.fn() }),
 }));
 const folderBrowseStop = vi.fn();
 const startFolderBrowse = vi.fn(() => ({ stop: folderBrowseStop }));
@@ -54,8 +55,9 @@ const mockRefresh = vi.hoisted(() => vi.fn());
 const mockGetRepositoryLedgerService = vi.hoisted(() => vi.fn());
 const mockDrainAgenticQueryMessages = vi.hoisted(() => vi.fn(async () => {}));
 const mockProcessAgenticQuerySessions = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('./repository-ledger-runtime.js', () => ({
-  getRepositoryLedgerService: mockGetRepositoryLedgerService,
+vi.mock('../domain/usecase/repository-ledger-service.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../domain/usecase/repository-ledger-service.js')>()),
+  createRepositoryLedgerService: () => mockGetRepositoryLedgerService(),
 }));
 vi.mock('./agentic-query/prompt-drain.js', () => ({
   drainPendingAgenticQueryMessages: mockDrainAgenticQueryMessages,
@@ -65,7 +67,7 @@ vi.mock('./agentic-query/session-processor.js', () => ({
 }));
 vi.mock('../../events/lifecycle/on-daemon-shutdown.js', async () => {
   const { Effect } = await import('effect');
-  return { onDaemonShutdownEffect: Effect.sync(shutdownEffectStarted) };
+  return { onDaemonShutdownEffect: () => Effect.sync(shutdownEffectStarted) };
 });
 
 /** Fake composition-root slot; the runtime tests assert the set and clear calls only. */

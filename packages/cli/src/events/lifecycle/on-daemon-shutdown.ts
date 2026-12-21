@@ -8,7 +8,6 @@ import {
 } from '../../daemon/entry/daemon-services.js';
 import type { DaemonAgentProcessManagerServiceShape } from '../../daemon/entry/daemon-services.js';
 import { formatTimestamp } from '../../utils/format-timestamp.js';
-import { shutdownAllCommandsEffect } from '../../daemon/entry/handlers/command-runner.js';
 
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -106,16 +105,21 @@ const recoverTasksAfterStops = (
     }
   });
 
-export const onDaemonShutdownEffect: Effect.Effect<
-  void,
-  never,
-  DaemonAgentProcessManagerService | DaemonSessionService
-> = Effect.gen(function* () {
-  const agentPm = yield* DaemonAgentProcessManagerService;
-  const session = yield* DaemonSessionService;
+/** Ports the shutdown effect needs beyond the daemon services. */
+export interface DaemonShutdownPorts {
+  /** Stops every tracked imperative command process before agents stop. */
+  shutdownAllCommands: () => Promise<void>;
+}
 
-  // Kill all running command processes before stopping agents.
-  yield* shutdownAllCommandsEffect;
+export const onDaemonShutdownEffect = (
+  ports: DaemonShutdownPorts
+): Effect.Effect<void, never, DaemonAgentProcessManagerService | DaemonSessionService> =>
+  Effect.gen(function* () {
+    const agentPm = yield* DaemonAgentProcessManagerService;
+    const session = yield* DaemonSessionService;
+
+    // Kill all running command processes before stopping agents.
+    yield* Effect.promise(() => ports.shutdownAllCommands());
 
   // Give any in-progress agent turn time to end gracefully.
   yield* Effect.race(
@@ -138,4 +142,4 @@ export const onDaemonShutdownEffect: Effect.Effect<
       })
       .catch(() => {})
   );
-});
+  });

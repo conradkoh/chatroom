@@ -9,7 +9,7 @@
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type * as OutputStoreModule from './handlers/process/output-store.js';
+import type * as OutputStoreModule from '../infrastructure/local/process/output-store.js';
 import { startDaemon } from './start-daemon.js';
 import { type DaemonStartupPhase } from './startup-progress.js';
 import { api } from '../../api.js';
@@ -239,7 +239,7 @@ vi.mock('./handlers/orphan-tracker.js', async () => {
   };
 });
 
-vi.mock('./handlers/process/output-store.js', async (importOriginal) => {
+vi.mock('../infrastructure/local/process/output-store.js', async (importOriginal) => {
   const actual = await importOriginal<typeof OutputStoreModule>();
   return { ...actual, cleanOrphanTempFiles: vi.fn(async () => 0) };
 });
@@ -272,7 +272,7 @@ vi.mock('./repository-ledger-runtime.js', () => ({
 
 vi.mock('../../events/lifecycle/on-daemon-shutdown.js', async () => {
   const { Effect } = await import('effect');
-  return { onDaemonShutdownEffect: Effect.void };
+  return { onDaemonShutdownEffect: () => Effect.void };
 });
 
 function endpointIs(fn: unknown, reference: unknown): boolean {
