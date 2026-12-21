@@ -14,6 +14,8 @@
  * write, so the switch transaction rolls back with nothing changed.
  */
 
+import type { BuiltinTeamRole } from '@workspace/shared/domain/agent-role';
+
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import {
@@ -22,8 +24,14 @@ import {
 } from '../../../../convex/utils/machineFavoriteScopeKey';
 import { AGENT_OPERATION_BUDGET, takeWithinLimit } from '../agent/agent-operation-limits';
 
+/** One Trio role and the Trio v2 role that inherits its favourites. */
+interface TrioFavouriteRoleMapping {
+  from: BuiltinTeamRole<'trio'>;
+  to: BuiltinTeamRole<'trio-v2'>;
+}
+
 /** Every Trio role that maps to a Trio v2 role. */
-export const TRIO_TO_TRIO_V2_FAVOURITE_ROLE_MAP: readonly { from: string; to: string }[] = [
+export const TRIO_TO_TRIO_V2_FAVOURITE_ROLE_MAP = [
   { from: 'coordinator', to: 'coordinator' },
   { from: 'builder', to: 'prime' },
   { from: 'specifier', to: 'refine' },
@@ -34,7 +42,7 @@ export const TRIO_TO_TRIO_V2_FAVOURITE_ROLE_MAP: readonly { from: string; to: st
   { from: 'triage', to: 'triage' },
   { from: 'reviewer', to: 'reviewer' },
   { from: 'uiux-engineer', to: 'uiux-engineer' },
-];
+] as const satisfies readonly TrioFavouriteRoleMapping[];
 
 type FavouriteRow = Doc<'chatroom_machineConfigFavorites'>;
 export type FavouriteEntry = FavouriteRow['favorites'][number];
@@ -50,8 +58,8 @@ const ROLE_SCOPES = TRIO_TO_TRIO_V2_FAVOURITE_ROLE_MAP.map((mapping) => ({
 
 interface ScopePlanInput {
   machineId: string;
-  machineRows: readonly FavouriteRow[];
   canonical: ReadonlyMap<string, FavouriteRow>;
+  legacy: ReadonlyMap<string, FavouriteRow>;
   sourceKey: string;
   targetKey: string;
 }
@@ -103,47 +111,39 @@ function planMachineWrites(
   machineRows: readonly FavouriteRow[]
 ): TrioFavouriteCarryoverWrite[] {
   const canonical = canonicalScopes(machineRows);
+  const legacy = legacySourcesByScope(machineRows);
   const writes: TrioFavouriteCarryoverWrite[] = [];
   for (const { sourceKey, targetKey } of ROLE_SCOPES) {
-    const write = planScopeWrite({ machineId, machineRows, canonical, sourceKey, targetKey });
+    const write = planScopeWrite({ machineId, canonical, legacy, sourceKey, targetKey });
     if (write) writes.push(write);
   }
   return writes;
 }
 
 function planScopeWrite(input: ScopePlanInput): TrioFavouriteCarryoverWrite | undefined {
-  const source = resolveSource(input);
+  // A canonical source wins; otherwise the newest legacy row for the scope.
+  const source = input.canonical.get(input.sourceKey) ?? input.legacy.get(input.sourceKey);
   if (!hasFavorites(source)) return undefined;
   const target = input.canonical.get(input.targetKey);
   if (hasFavorites(target)) return undefined;
   return buildWrite(input, target, source.favorites);
 }
 
-/** A canonical source wins; otherwise the newest legacy row for the scope. */
-function resolveSource(input: ScopePlanInput): FavouriteRow | undefined {
-  return (
-    input.canonical.get(input.sourceKey) ?? newestLegacySource(input.machineRows, input.sourceKey)
-  );
-}
-
 function hasFavorites(row: FavouriteRow | undefined): row is FavouriteRow {
   return row !== undefined && row.favorites.length > 0;
 }
 
-function newestLegacySource(
-  machineRows: readonly FavouriteRow[],
-  sourceKey: string
-): FavouriteRow | undefined {
-  return machineRows
-    .filter((row) => isLegacyScopeRow(row, sourceKey))
-    .sort((left, right) => right.updatedAt - left.updatedAt)[0];
-}
-
-function isLegacyScopeRow(row: FavouriteRow, sourceKey: string): boolean {
-  return (
-    row.teamRoleKey.startsWith('chatroom_') &&
-    normalizeMachineFavoriteScopeKey(row.teamRoleKey) === sourceKey
-  );
+/** The newest legacy `chatroom_*` row per normalized scope key on one machine. */
+function legacySourcesByScope(machineRows: readonly FavouriteRow[]): Map<string, FavouriteRow> {
+  const newest = new Map<string, FavouriteRow>();
+  const legacyRows = machineRows
+    .filter((row) => row.teamRoleKey.startsWith('chatroom_'))
+    .sort((left, right) => right.updatedAt - left.updatedAt);
+  for (const row of legacyRows) {
+    const scopeKey = normalizeMachineFavoriteScopeKey(row.teamRoleKey);
+    if (!newest.has(scopeKey)) newest.set(scopeKey, row);
+  }
+  return newest;
 }
 
 function buildWrite(

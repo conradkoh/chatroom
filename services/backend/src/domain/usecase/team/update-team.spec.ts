@@ -650,6 +650,8 @@ describe('updateTeam use case', () => {
       );
 
     expect((await switchToTrioV2()).outcome).toBe('switched');
+    const firstAnswer = await trioMigrationAnsweredAt(chatroomId);
+    expect(firstAnswer).toEqual(expect.any(Number));
     const targets = await trioV2FavouritesByKey(userId, machineId);
     expect(targets.get(buildMachineFavoriteScopeKey('trio-v2', 'coordinator'))).toEqual(
       canonicalCoordinator
@@ -700,6 +702,8 @@ describe('updateTeam use case', () => {
     const beforeRepeat = await favouriteRows(userId);
     expect((await switchToTrioV2()).outcome).toBe('switched');
     expect(await favouriteRows(userId)).toEqual(beforeRepeat);
+    // The answered record is written once and never moves on a repeat switch.
+    expect(await trioMigrationAnsweredAt(chatroomId)).toBe(firstAnswer);
   });
 
   test('other transitions do not copy favourites or record an answer', async () => {
