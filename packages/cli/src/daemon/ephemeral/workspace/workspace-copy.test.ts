@@ -496,6 +496,6 @@ describe('removeWorkspaceDir', () => {
   });
 
   it('refuses a key that could escape the workspaces directory', () => {
-    expect(() => workspaceDirForChatroom('../escape')).toThrow('Invalid workspace key');
+    expect(() => workspaceDirForChatroom('../escape', undefined)).toThrow('Invalid workspace key');
   });
 });

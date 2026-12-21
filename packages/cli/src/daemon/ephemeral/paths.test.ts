@@ -42,7 +42,12 @@ describe('workspace host paths', () => {
     expect(pidPath(home, SCOPE)).toBe(join(root, 'fleet.pid'));
     expect(logPath(home, SCOPE)).toBe(join(root, 'fleet.log'));
     expect(workspacesDir(home, SCOPE)).toBe(join(root, 'workspaces'));
-    expect(workspaceDirForChatroom('abc', home, SCOPE)).toBe(join(root, 'workspaces', 'abc'));
+    expect(workspaceDirForChatroom('abc', undefined, home, SCOPE)).toBe(
+      join(root, 'workspaces', 'abc')
+    );
+    expect(workspaceDirForChatroom('abc', '/Users/me/projects/my-app', home, SCOPE)).toBe(
+      join(root, 'workspaces', 'my-app-abc')
+    );
     expect(FILE_MODE).toBe(0o600);
   });
 
@@ -62,8 +67,34 @@ describe('workspace host paths', () => {
     expect(fleetDir(home, SCOPE).startsWith(`${legacyFleetDir(home)}/`)).toBe(false);
   });
 
+  it('sanitizes the parent workspace name into a safe project prefix', () => {
+    const root = join(home, '.chatroom', 'fleets', convexUrlScopeHash(SCOPE), 'workspaces');
+    const cases: [string | undefined, string][] = [
+      ['/Users/me/My Project (v2)', 'My-Project-v2-abc'],
+      ['/Users/me/my-app/', 'my-app-abc'],
+      ['/Users/me/プロジェクト', 'abc'],
+      ['/', 'abc'],
+      [undefined, 'abc'],
+    ];
+    for (const [sourceWorkingDir, key] of cases) {
+      expect(workspaceDirForChatroom('abc', sourceWorkingDir, home, SCOPE)).toBe(join(root, key));
+    }
+  });
+
+  it('truncates the project prefix to 40 characters without a trailing separator', () => {
+    const root = join(home, '.chatroom', 'fleets', convexUrlScopeHash(SCOPE), 'workspaces');
+    const long = 'a'.repeat(60);
+    expect(workspaceDirForChatroom('abc', `/Users/me/${long}`, home, SCOPE)).toBe(
+      join(root, `${'a'.repeat(40)}-abc`)
+    );
+    const atBoundary = `${'a'.repeat(39)} rest`;
+    expect(workspaceDirForChatroom('abc', `/Users/me/${atBoundary}`, home, SCOPE)).toBe(
+      join(root, `${'a'.repeat(39)}-abc`)
+    );
+  });
+
   it('rejects a workspace key that could escape the workspaces directory', () => {
-    expect(() => workspaceDirForChatroom('../escape', home, SCOPE)).toThrow(
+    expect(() => workspaceDirForChatroom('../escape', undefined, home, SCOPE)).toThrow(
       'Invalid workspace key'
     );
   });
