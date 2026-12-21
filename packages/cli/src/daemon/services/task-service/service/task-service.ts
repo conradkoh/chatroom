@@ -40,11 +40,14 @@ import {
   type TaskWorkEvidence,
 } from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
 import {
-  diffRoleTaskFeed,
-  groupRoleTaskFeed,
   roleTaskFeedKey,
   type RoleTaskFeedGroup,
 } from '../../../domain/usecase/role-task-feed.js';
+import {
+  planReconcileTaskStatuses,
+  shouldEvictStagedSnapshot,
+  trackedBackendStatusFor,
+} from '../../../domain/usecase/reconcile-task-statuses.js';
 import {
   withNudgeSent,
   type UncoveredTurnDecision,
@@ -322,31 +325,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     for (const map of [backendTaskStatuses, workEvidence, taskReadIntentTokens]) {
       for (const key of roleScopedKeys(prefix, map.keys())) map.delete(key);
     }
-  };
-
-  const pruneTaskReadTokenIfRevisionChanged = (
-    key: string,
-    status: 'pending' | 'acknowledged',
-    updatedAt: number
-  ): void => {
-    const currentToken = taskReadIntentTokens.get(key);
-    if (currentToken !== undefined && currentToken !== `${status}:${updatedAt}`) {
-      taskReadIntentTokens.delete(key);
-    }
-  };
-
-  const setBackendTaskStatus = (key: string, status: string, updatedAt: number): void => {
-    if (status === 'pending' || status === 'acknowledged' || status === 'in_progress') {
-      backendTaskStatuses.set(key, { status, updatedAt });
-      return;
-    }
-    backendTaskStatuses.delete(key);
-  };
-
-  /** An older revision must not replace or erase the tracked backend view. */
-  const isOlderThanTrackedBackendStatus = (key: string, updatedAt: number): boolean => {
-    const current = backendTaskStatuses.get(key);
-    return current !== undefined && updatedAt < current.updatedAt;
   };
 
   const recordWorkEvidence = (args: {
@@ -654,7 +632,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     // Explicit stop recovery leaves the role at the clean baseline: the next
     // start rehydrates the pending task and re-arms its transient tracking.
     if (options.trackBackendStatus !== false) {
-      setBackendTaskStatus(key, result.status, result.updatedAt);
+      const view = trackedBackendStatusFor(result.status, result.updatedAt);
+      if (view) backendTaskStatuses.set(key, view);
+      else backendTaskStatuses.delete(key);
     }
     clearWorkEvidenceAndToken(key);
     const currentTask = taskInboxState.getForRole(args.chatroomId, args.role, args.taskId);
@@ -736,44 +716,35 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
    * for a role is adopted here from the feed.
    */
   const reconcileTaskStatuses = (tasks: readonly AssignedTask[]): void => {
-    const nextGroups = groupRoleTaskFeed(tasks);
-    const changedGroups = diffRoleTaskFeed(feedGroups, nextGroups);
+    const plan = planReconcileTaskStatuses({
+      feedGroups,
+      previousTasks: taskInboxState.listAll(),
+      tasks,
+      trackedBackendStatuses: backendTaskStatuses,
+      readIntentTokens: taskReadIntentTokens,
+      workEvidenceKeys: workEvidence.keys(),
+    });
     feedGroups.clear();
-    for (const [key, group] of nextGroups) feedGroups.set(key, group);
+    for (const [key, group] of plan.nextGroups) feedGroups.set(key, group);
 
-    const previousTasks = new Map<string, AssignedTask>();
-    for (const task of taskInboxState.listAll()) {
-      previousTasks.set(redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId), task);
-    }
-    const snapshotKeys = new Set<string>();
     for (const task of tasks) {
-      const key = redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId);
-      snapshotKeys.add(key);
       const lookup = {
         chatroomId: task.chatroomId,
         role: task.agentConfig.role,
         taskId: task.taskId,
       };
       const staged = snapshots.peek(lookup);
-      if (
-        staged &&
-        (staged.task.status !== task.status || staged.task.updatedAt !== task.updatedAt)
-      ) {
-        snapshots.evict(lookup);
-      }
-      // A new task id for the role is adopted from the feed as a fresh cycle.
-      if (!previousTasks.has(key)) {
-        clearRedeliveryTrackingForTask(task.chatroomId, task.agentConfig.role, task.taskId);
-      }
+      if (staged && shouldEvictStagedSnapshot(staged.task, task)) snapshots.evict(lookup);
+    }
+    // A new task id for the role is adopted from the feed as a fresh cycle.
+    for (const task of plan.adoptedTasks) {
+      clearRedeliveryTrackingForTask(task.chatroomId, task.agentConfig.role, task.taskId);
     }
     // The feed carries active task statuses only, so every departed local entry
     // was active. Check its backend row after the loop: a missing row means the
     // task was deleted; an existing row means it completed or moved.
-    const departedActiveTasks: AssignedTask[] = [];
-    for (const [key, task] of previousTasks) {
-      if (snapshotKeys.has(key)) continue;
+    for (const task of plan.departedTasks) {
       // The task completed or was deleted: drop its role state and warnings.
-      departedActiveTasks.push(task);
       pendingTaskReconciliationWatcher.clear(task.chatroomId, task.agentConfig.role, task.taskId);
       inProgressTaskReconciliationWatcher.clear(
         task.chatroomId,
@@ -800,7 +771,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           );
         });
     }
-    for (const departed of departedActiveTasks) {
+    for (const departed of plan.departedTasks) {
       void gateway
         .getTaskPresence({
           sessionId: deps.sessionId,
@@ -822,41 +793,20 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           );
         });
     }
-    const trackedKeys = new Set([
-      ...backendTaskStatuses.keys(),
-      ...workEvidence.keys(),
-      ...taskReadIntentTokens.keys(),
-    ]);
-    for (const key of trackedKeys) {
-      if (!snapshotKeys.has(key)) {
-        backendTaskStatuses.delete(key);
-        clearWorkEvidenceAndToken(key);
-      }
-    }
-    for (const task of tasks) {
-      const key = redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId);
-      if (isOlderThanTrackedBackendStatus(key, task.updatedAt)) continue;
-      const status = task.status;
-      if (status === 'pending' || status === 'acknowledged') {
-        backendTaskStatuses.set(key, { status, updatedAt: task.updatedAt });
-        pruneTaskReadTokenIfRevisionChanged(key, status, task.updatedAt);
-      } else if (status === 'in_progress') {
-        backendTaskStatuses.set(key, { status, updatedAt: task.updatedAt });
-        clearWorkEvidenceAndToken(key);
-      } else {
-        backendTaskStatuses.delete(key);
-        clearWorkEvidenceAndToken(key);
-      }
-    }
+    backendTaskStatuses.clear();
+    for (const [key, view] of plan.nextBackendStatuses) backendTaskStatuses.set(key, view);
+    for (const key of plan.clearedEvidenceTokenKeys) clearWorkEvidenceAndToken(key);
+    for (const key of plan.prunedReadTokenKeys) taskReadIntentTokens.delete(key);
     taskInboxState.reconcileStatuses(tasks);
     void runBootstrapRecovery();
-    for (const task of tasks) {
-      if (task.status === 'pending' || task.status === 'acknowledged') {
+    for (const decision of plan.watchDecisions) {
+      const { task } = decision;
+      if (decision.watchPending) {
         pendingTaskReconciliationWatcher.watch(task);
       } else {
         pendingTaskReconciliationWatcher.clear(task.chatroomId, task.agentConfig.role, task.taskId);
       }
-      if (task.status === 'in_progress') {
+      if (decision.watchInProgress) {
         inProgressTaskReconciliationWatcher.watch(task);
       } else {
         inProgressTaskReconciliationWatcher.clear(
@@ -866,7 +816,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         );
       }
     }
-    for (const changed of changedGroups) {
+    for (const changed of plan.changedGroups) {
       void notify({
         kind: 'feed-changed',
         chatroomId: changed.chatroomId,
