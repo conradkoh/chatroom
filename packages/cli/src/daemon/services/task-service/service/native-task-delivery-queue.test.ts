@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import { ROLE_DELIVERY_DRAIN_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import { describe, expect, test, vi } from 'vitest';
 
 import { NativeTaskDeliveryQueue } from './native-task-delivery-queue.js';
@@ -127,6 +128,83 @@ describe('NativeTaskDeliveryQueue', () => {
       onTaskDelivered: undefined,
     });
     expect(calls).toEqual(['running', 'new']);
+  });
+
+  test('invalidation gives up the drain after the timeout and lets a new enqueue send', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const hung = deferred();
+      const started = deferred();
+      const calls: string[] = [];
+      const queue = new NativeTaskDeliveryQueue(async ({ task: item }) => {
+        calls.push(item.taskId);
+        if (item.taskId === 'hung') {
+          started.resolve();
+          await hung.promise;
+        }
+      });
+      const hungSend = queue.enqueue({
+        task: task('builder', 'hung'),
+        harnessSessionId: undefined,
+        onTaskDelivered: undefined,
+      });
+      await started.promise;
+
+      let drained = false;
+      const invalidation = queue.invalidateRole('room-1', 'builder').then(() => (drained = true));
+      await Promise.resolve();
+      expect(drained).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(ROLE_DELIVERY_DRAIN_TIMEOUT_MS);
+      expect(drained).toBe(true);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('role delivery drain timed out'));
+
+      await queue.enqueue({
+        task: task('builder', 'new'),
+        harnessSessionId: undefined,
+        onTaskDelivered: undefined,
+      });
+      expect(calls).toEqual(['hung', 'new']);
+
+      hung.resolve();
+      await Promise.all([hungSend, invalidation]);
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('invalidation honors an explicit drain timeout', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const hung = deferred();
+      const started = deferred();
+      const queue = new NativeTaskDeliveryQueue(async () => {
+        started.resolve();
+        await hung.promise;
+      });
+      const hungSend = queue.enqueue({
+        task: task('builder', 'hung'),
+        harnessSessionId: undefined,
+        onTaskDelivered: undefined,
+      });
+      await started.promise;
+
+      let drained = false;
+      const invalidation = queue
+        .invalidateRole('room-1', 'builder', { timeoutMs: 5_000 })
+        .then(() => (drained = true));
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(drained).toBe(true);
+
+      hung.resolve();
+      await Promise.all([hungSend, invalidation]);
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   test('invalidation matches role names case-insensitively', async () => {
