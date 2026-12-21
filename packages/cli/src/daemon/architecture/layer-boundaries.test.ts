@@ -144,10 +144,18 @@ function parseImports(source: string): ParsedImport[] {
   return imports;
 }
 
+/** Pure CLI helpers the domain use cases may import without leaving the pure layer. */
+const ALLOWED_DOMAIN_UTIL_IMPORTS = ['../utils/error-message.js', '../utils/format-timestamp.js'];
+
 function domainExternalViolation(fromLayer: LayerName, specifier: string): string | null {
   if (specifier.startsWith('@workspace/shared/domain/')) return null;
   // `effect` is the one pure functional library allowed in domain use cases.
-  if (specifier === 'effect' || specifier.startsWith('effect/')) return null;
+  if (
+    fromLayer === 'domain/usecase' &&
+    (specifier === 'effect' || specifier.startsWith('effect/'))
+  ) {
+    return null;
+  }
   if (specifier.startsWith('@workspace/backend')) {
     return `domain layer must not import backend code: ${specifier}`;
   }
@@ -178,10 +186,13 @@ function scanLayerBoundaries(sources: readonly DaemonSource[]): Violation[] {
 
       const resolved = posix.normalize(posix.join(posix.dirname(filePath), specifier));
       if (resolved.startsWith('../') || resolved === '..') {
-        if (isDomainLayer(fromLayer) && !resolved.startsWith('../utils/')) {
+        const allowedUtil =
+          fromLayer === 'domain/usecase' && ALLOWED_DOMAIN_UTIL_IMPORTS.includes(resolved);
+        if (isDomainLayer(fromLayer) && !allowedUtil) {
+          const suffix = fromLayer === 'domain/usecase' ? ' except pure CLI utils' : '';
           violations.push({
             path: filePath,
-            message: `${fromLayer} must not import outside the daemon except CLI utils: ${specifier}`,
+            message: `${fromLayer} must not import outside the daemon${suffix}: ${specifier}`,
           });
         }
         continue;
@@ -328,7 +339,7 @@ describe('daemon layer boundaries', () => {
     expect(findServiceLocalDomainFolders()).toEqual([]);
   });
 
-  it('keeps feature files out of entry/', () => {
+  it('keeps handle/fulfill/process feature files out of entry/', () => {
     expect(findEntryFeatureFiles(sources)).toEqual([]);
   });
 });
@@ -414,6 +425,36 @@ describe('layer boundary scanner (guard proof)', () => {
     expect(findWatchesOutsideInbound(sources)).toEqual(['services/task-service/fake.ts']);
     expect(findModuleLevelHandlerState(sources)).toEqual([
       'entry/fake.ts: module-level handler variable',
+    ]);
+  });
+
+  it('reports a domain entity importing effect or a CLI util', () => {
+    const violations = scanLayerBoundaries([
+      { path: 'domain/entities/fake.ts', source: "import { Effect } from 'effect';\n" },
+      {
+        path: 'domain/entities/fake-util.ts',
+        source: "import { formatTimestamp } from '../../../utils/format-timestamp.js';\n",
+      },
+      {
+        path: 'domain/usecase/fake.ts',
+        source: "import { getErrorMessage } from '../../../utils/convex-error.js';\n",
+      },
+    ]);
+    expect(violations).toEqual([
+      {
+        path: 'domain/entities/fake.ts',
+        message: 'domain/entities must not import external package: effect',
+      },
+      {
+        path: 'domain/entities/fake-util.ts',
+        message:
+          'domain/entities must not import outside the daemon: ../../../utils/format-timestamp.js',
+      },
+      {
+        path: 'domain/usecase/fake.ts',
+        message:
+          'domain/usecase must not import outside the daemon except pure CLI utils: ../../../utils/convex-error.js',
+      },
     ]);
   });
 

@@ -87,7 +87,7 @@ Create a service only for a long-lived stateful owner with a lifecycle. A statel
 | Layer              | May import                                                                                                                                                                  | Must not import                                                                          |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `domain/entities/` | `domain/entities/`, `@workspace/shared/domain/*`                                                                                                                            | any daemon layer, `@workspace/backend`, `api.js`, `convex/*`, `node:*`                   |
-| `domain/usecase/`  | `domain/entities/`, `@workspace/shared/domain/*`, `effect` (pure), CLI `utils/` helpers                                                                                     | `inbound/`, `infrastructure/`, `services/`, `entry/`, slices, Convex, `api.js`, `node:*` |
+| `domain/usecase/`  | `domain/`, `@workspace/shared/domain/*`, `effect` (pure), pure CLI `utils/` helpers (`error-message.ts`, `format-timestamp.ts`)                                             | `inbound/`, `infrastructure/`, `services/`, `entry/`, slices, Convex, `api.js`, `node:*` |
 | `inbound/`         | `domain/entities/` (types only), Convex transport (`api.js`, `convex/*`), `packages/cli/src/infrastructure/mappers/`                                                        | `domain/usecase/`, `infrastructure/`, `services/`, `entry/`, slices                      |
 | `infrastructure/`  | `domain/entities/` (types only), Convex transport, Node I/O libraries                                                                                                       | `domain/usecase/`, `inbound/`, `services/`, `entry/`, slices                             |
 | `services/`        | `domain/`, `inbound/` port and notification types, `infrastructure/`                                                                                                        | `entry/`, slices                                                                         |
@@ -114,7 +114,7 @@ This table records the implementation stack for the north star. Each phase keeps
 | P8    | Slim `entry/`: models refresh, restart, process I/O, shared types, init split | Done   |
 | P9    | Domain purity, architecture guard, and convention docs                        | Done   |
 
-The mechanical check is `packages/cli/src/daemon/architecture/layer-boundaries.test.ts`. It asserts the dependency table and layer rules for every production file under `daemon/`.
+The mechanical check is `packages/cli/src/daemon/architecture/layer-boundaries.test.ts`. It asserts the dependency table and layer rules for every production file under `daemon/`. `packages/cli/src/daemon/architecture/wire-vocabulary.test.ts` keeps the pure domain harness and reason lists equal to the backend wire values.
 
 ## Related records
 

@@ -96,7 +96,7 @@ The tree is the current state. `architecture/layer-boundaries.test.ts` asserts t
 | Layer              | May import                                                                                                                                                                  | Must not import                                                                          |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `domain/entities/` | `domain/entities/`, `@workspace/shared/domain/*`                                                                                                                            | any daemon layer, `@workspace/backend`, `api.js`, `convex/*`, `node:*`                   |
-| `domain/usecase/`  | `domain/entities/`, `@workspace/shared/domain/*`, `effect` (pure), CLI `utils/` helpers                                                                                     | `inbound/`, `infrastructure/`, `services/`, `entry/`, slices, Convex, `api.js`, `node:*` |
+| `domain/usecase/`  | `domain/`, `@workspace/shared/domain/*`, `effect` (pure), pure CLI `utils/` helpers (`error-message.ts`, `format-timestamp.ts`)                                             | `inbound/`, `infrastructure/`, `services/`, `entry/`, slices, Convex, `api.js`, `node:*` |
 | `inbound/`         | `domain/entities/` (types only), Convex transport (`api.js`, `convex/*`), `packages/cli/src/infrastructure/mappers/`                                                        | `domain/usecase/`, `infrastructure/`, `services/`, `entry/`, slices                      |
 | `infrastructure/`  | `domain/entities/` (types only), Convex transport, Node I/O libraries                                                                                                       | `domain/usecase/`, `inbound/`, `services/`, `entry/`, slices                             |
 | `services/`        | `domain/`, `inbound/` port and notification types, `infrastructure/`                                                                                                        | `entry/`, slices                                                                         |
@@ -133,7 +133,8 @@ The guard test asserts this table for every production file under `daemon/`. It 
 
 ## Convention enforcement
 
-- `architecture/layer-boundaries.test.ts` scans the daemon sources. It asserts the dependency table above, the watch scope rule (watches live only in `inbound/`), the module-level slot rule, the absence of `services/*/domain/`, the domain import rules, and the absence of feature files in `entry/`. It also proves the scanner reports a forbidden import.
+- `architecture/layer-boundaries.test.ts` scans the daemon sources. It asserts the dependency table above, the watch scope rule (watches live only in `inbound/`), the module-level slot rule, the absence of `services/*/domain/`, the domain import rules, and the absence of `handle*`, `fulfill*`, and `process*` feature files in `entry/`. It also proves the scanner reports a forbidden import.
+- `architecture/wire-vocabulary.test.ts` keeps the pure domain harness and reason lists equal to the backend wire values.
 - `entry/inbound-registry.duplicate-guard.test.ts` asserts one watch per Convex query.
 - Run `pnpm typecheck`, `pnpm test`, `pnpm lint:fix`, and `pnpm format:fix` for every change.
 

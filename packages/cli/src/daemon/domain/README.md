@@ -25,7 +25,7 @@ This is the only home for pure policy in the daemon. Keep one domain layer at `d
 ## Dependency rules
 
 - `entities/` may import `domain/entities/` and `@workspace/shared/domain/*`.
-- `usecase/` may import `domain/entities/`, `@workspace/shared/domain/*`, the pure `effect` library, and CLI `utils/` helpers.
+- `usecase/` may import `domain/entities/`, other `domain/usecase/` modules, `@workspace/shared/domain/*`, the pure `effect` library, and pure CLI `utils/` helpers (`error-message.ts`, `format-timestamp.ts`).
 - Do not import `inbound/`, `infrastructure/`, `services/`, `entry/`, or any bounded slice.
 - Do not import `@workspace/backend`, `api.js`, `convex/*`, or `node:*`.
 - Keep native-integration policy in `usecase/` and its value objects in `entities/`. Do not add a `domain/native-integration/` folder.

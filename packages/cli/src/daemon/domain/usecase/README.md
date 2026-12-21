@@ -21,7 +21,7 @@ Stateless orchestration and pure policy. One orchestration per file. Ports are c
 
 ## Dependency rules
 
-- May import `domain/entities/`, `@workspace/shared/domain/*`, the pure `effect` library, and CLI `utils/` helpers.
+- May import `domain/entities/`, other `domain/usecase/` modules, `@workspace/shared/domain/*`, the pure `effect` library, and pure CLI `utils/` helpers (`error-message.ts`, `format-timestamp.ts`).
 - Do not import `inbound/`, `infrastructure/`, `services/`, `entry/`, or any bounded slice.
 - Do not import Convex, `api.js`, `@workspace/backend`, or `node:*`.
 
