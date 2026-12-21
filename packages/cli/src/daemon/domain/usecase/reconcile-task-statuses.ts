@@ -9,7 +9,6 @@
 import {
   shouldPruneTaskReadIntentToken,
   type BackendTaskStatusView,
-  type StartableBackendStatus,
 } from './evaluate-task-read-discrepancies.js';
 import {
   diffRoleTaskFeed,
@@ -18,11 +17,17 @@ import {
   type RoleTaskFeedGroups,
 } from './role-task-feed.js';
 import { redeliveryKey } from './task-redelivery-policy.js';
-import { isDeliverableTaskStatus, type AssignedTask } from '../entities/assigned-task.js';
+import {
+  isActiveTaskStatus,
+  isDeliverableTaskStatus,
+  type ActiveTaskStatus,
+  type AssignedTask,
+  type DeliverableTaskStatus,
+} from '../entities/assigned-task.js';
 
 /** Status and revision of one task row, compared to decide a staged snapshot eviction. */
 export interface TaskSnapshotRevision {
-  readonly status: AssignedTask['status'];
+  readonly status: ActiveTaskStatus;
   readonly updatedAt: number;
 }
 
@@ -42,56 +47,36 @@ export function trackedBackendStatusFor(
   status: string,
   updatedAt: number
 ): BackendTaskStatusView | null {
-  if (status === 'pending' || status === 'acknowledged' || status === 'in_progress') {
-    return { status, updatedAt };
-  }
-  return null;
+  if (!isActiveTaskStatus(status)) return null;
+  return { status, updatedAt };
 }
 
 interface TrackedRevision {
-  readonly status: StartableBackendStatus;
+  readonly status: DeliverableTaskStatus;
   readonly updatedAt: number;
 }
 
 /** How one feed row changes the tracked status, the read token, and the work evidence. */
 export interface TaskStatusTracking {
-  /** Next tracked view; undefined when the task leaves the tracked statuses. */
-  readonly view: BackendTaskStatusView | undefined;
-  /** Present when the read token must match this startable revision. */
+  readonly view: BackendTaskStatusView;
+  /** Present when the read token must match this deliverable revision. */
   readonly readTokenRevision?: TrackedRevision | undefined;
   readonly clearEvidenceToken: boolean;
 }
 
-function isOlderRevision(tracked: BackendTaskStatusView | undefined, updatedAt: number): boolean {
-  return tracked !== undefined && updatedAt < tracked.updatedAt;
-}
-
-function startableStatus(status: AssignedTask['status']): StartableBackendStatus | undefined {
-  if (status === 'pending' || status === 'acknowledged') return status;
-  return undefined;
-}
-
 /**
  * Tracks one feed task row. An older revision keeps the tracked view unchanged.
- * A startable status also moves the read-token revision; an in-progress or
- * non-active status ends the work-evidence episode.
+ * A deliverable status also moves the read-token revision; in_progress ends the
+ * work-evidence episode.
  */
 // fallow-ignore-next-line unused-export
 export function planTaskStatusTracking(args: {
   tracked: BackendTaskStatusView | undefined;
-  status: AssignedTask['status'];
+  status: ActiveTaskStatus;
   updatedAt: number;
 }): TaskStatusTracking {
-  if (isOlderRevision(args.tracked, args.updatedAt)) {
+  if (args.tracked !== undefined && args.updatedAt < args.tracked.updatedAt) {
     return { view: args.tracked, clearEvidenceToken: false };
-  }
-  const startable = startableStatus(args.status);
-  if (startable !== undefined) {
-    return {
-      view: { status: startable, updatedAt: args.updatedAt },
-      readTokenRevision: { status: startable, updatedAt: args.updatedAt },
-      clearEvidenceToken: false,
-    };
   }
   if (args.status === 'in_progress') {
     return {
@@ -99,7 +84,11 @@ export function planTaskStatusTracking(args: {
       clearEvidenceToken: true,
     };
   }
-  return { view: undefined, clearEvidenceToken: true };
+  return {
+    view: { status: args.status, updatedAt: args.updatedAt },
+    readTokenRevision: { status: args.status, updatedAt: args.updatedAt },
+    clearEvidenceToken: false,
+  };
 }
 
 /** Which reconciliation timers cover one feed task. */
@@ -182,10 +171,9 @@ function planDroppedTrackingKeys(args: {
 function writeTrackedStatus(
   statuses: Map<string, BackendTaskStatusView>,
   key: string,
-  view: BackendTaskStatusView | undefined
+  view: BackendTaskStatusView
 ): void {
-  if (view === undefined) statuses.delete(key);
-  else statuses.set(key, view);
+  statuses.set(key, view);
 }
 
 function addStaleReadToken(args: {

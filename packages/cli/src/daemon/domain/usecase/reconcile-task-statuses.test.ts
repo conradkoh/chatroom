@@ -57,12 +57,12 @@ describe('shouldEvictStagedSnapshot', () => {
     expect(
       shouldEvictStagedSnapshot(
         { status: 'acknowledged', updatedAt: 2_000 },
-        task({ taskId: 'a', updatedAt: 1_000 })
+        task({ taskId: 'a', updatedAt: 2_000 })
       )
     ).toBe(true);
     expect(
       shouldEvictStagedSnapshot(
-        { status: 'completed' as never, updatedAt: 2_000 },
+        { status: 'pending', updatedAt: 2_000 },
         task({ taskId: 'a', updatedAt: 3_000 })
       )
     ).toBe(true);
@@ -126,7 +126,7 @@ describe('planTaskStatusTracking', () => {
     });
   });
 
-  test('tracks in_progress and forgets a non-active status', () => {
+  test('tracks in_progress and ends the work-evidence episode', () => {
     expect(
       planTaskStatusTracking({ tracked: undefined, status: 'in_progress', updatedAt: 3_000 })
     ).toEqual({
@@ -135,11 +135,14 @@ describe('planTaskStatusTracking', () => {
     });
     expect(
       planTaskStatusTracking({
-        tracked: undefined,
-        status: 'completed' as never,
+        tracked: { status: 'pending', updatedAt: 2_000 },
+        status: 'in_progress',
         updatedAt: 3_000,
       })
-    ).toEqual({ view: undefined, clearEvidenceToken: true });
+    ).toEqual({
+      view: { status: 'in_progress', updatedAt: 3_000 },
+      clearEvidenceToken: true,
+    });
   });
 });
 
@@ -230,7 +233,7 @@ describe('planReconcileTaskStatuses', () => {
     expect(plan.clearedEvidenceTokenKeys).toEqual([]);
   });
 
-  test('a pending row updates the view and prunes a token for another revision', () => {
+  test('a deliverable row updates the view and prunes a token for another revision', () => {
     const plan = planReconcileTaskStatuses(
       emptyInput({
         tasks: [task({ taskId: 'task-1', status: 'acknowledged', updatedAt: 2_000 })],
@@ -249,7 +252,7 @@ describe('planReconcileTaskStatuses', () => {
     expect(plan.clearedEvidenceTokenKeys).toEqual([]);
   });
 
-  test('a pending row at the same revision keeps its token', () => {
+  test('a deliverable row at the same revision keeps its token', () => {
     const plan = planReconcileTaskStatuses(
       emptyInput({
         tasks: [task({ taskId: 'task-1', status: 'acknowledged', updatedAt: 2_000 })],

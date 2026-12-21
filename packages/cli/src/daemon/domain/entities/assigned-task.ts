@@ -5,6 +5,8 @@ export { AgentRoleLifecycleTag as TaskAssigneeType } from '@workspace/shared/dom
 
 export const ACTIVE_TASK_STATUSES = ['pending', 'acknowledged', 'in_progress'] as const;
 export type ActiveTaskStatus = (typeof ACTIVE_TASK_STATUSES)[number];
+/** Active statuses that can wait for a native delivery. */
+export type DeliverableTaskStatus = 'pending' | 'acknowledged';
 
 export interface EphemeralAgentConfig {
   agentHarness: string;
@@ -41,7 +43,11 @@ export interface AssignedTask {
   requestsNativeColdSession?: boolean | undefined;
 }
 
-export function isDeliverableTaskStatus(status: ActiveTaskStatus): boolean {
+export function isActiveTaskStatus(value: string): value is ActiveTaskStatus {
+  return value === 'pending' || value === 'acknowledged' || value === 'in_progress';
+}
+
+export function isDeliverableTaskStatus(status: ActiveTaskStatus): status is DeliverableTaskStatus {
   return status === 'pending' || status === 'acknowledged';
 }
 

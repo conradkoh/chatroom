@@ -1,3 +1,9 @@
+import {
+  isDeliverableTaskStatus,
+  type ActiveTaskStatus,
+  type DeliverableTaskStatus,
+} from '../entities/assigned-task.js';
+
 /**
  * Task-read discrepancy policy for the daemon task service.
  *
@@ -18,17 +24,15 @@ export interface TaskWorkEvidence {
   readonly lastEvidenceAt: number;
 }
 
-export type StartableBackendStatus = 'pending' | 'acknowledged';
-
 export type BackendTaskStatusView = {
-  readonly status: 'pending' | 'acknowledged' | 'in_progress';
+  readonly status: ActiveTaskStatus;
   readonly updatedAt: number;
 };
 
 export type TaskReadDecision =
   | {
       readonly action: 'enqueue';
-      readonly expectedStatus: StartableBackendStatus;
+      readonly expectedStatus: DeliverableTaskStatus;
       readonly expectedUpdatedAt: number;
     }
   | { readonly action: 'drop-evidence' }
@@ -63,14 +67,14 @@ export function nextTaskWorkEvidence(
 }
 
 /** Token that names one backend revision the daemon requested a read for. */
-function taskReadIntentToken(status: StartableBackendStatus, updatedAt: number): string {
+function taskReadIntentToken(status: DeliverableTaskStatus, updatedAt: number): string {
   return `${status}:${updatedAt}`;
 }
 
 /** True when a tracked read token no longer matches the current backend revision. */
 export function shouldPruneTaskReadIntentToken(
   currentToken: string | undefined,
-  status: StartableBackendStatus,
+  status: DeliverableTaskStatus,
   updatedAt: number
 ): boolean {
   return currentToken !== undefined && currentToken !== taskReadIntentToken(status, updatedAt);
@@ -81,7 +85,7 @@ export type TaskReadIntentPlan =
   | {
       readonly request: true;
       readonly token: string;
-      readonly expectedStatus: StartableBackendStatus;
+      readonly expectedStatus: DeliverableTaskStatus;
       readonly expectedUpdatedAt: number;
     };
 
@@ -104,20 +108,10 @@ export function planTaskReadIntent(args: {
 
 function startableBackendStatus(
   backendStatus: BackendTaskStatusView | undefined
-): { status: StartableBackendStatus; updatedAt: number } | undefined {
+): { status: DeliverableTaskStatus; updatedAt: number } | undefined {
   if (!backendStatus) return undefined;
-  if (backendStatus.status === 'in_progress') return undefined;
+  if (!isDeliverableTaskStatus(backendStatus.status)) return undefined;
   return { status: backendStatus.status, updatedAt: backendStatus.updatedAt };
-}
-
-function decisionThresholds(args: { thresholdMs?: number; freshnessMs?: number }): {
-  thresholdMs: number;
-  freshnessMs: number;
-} {
-  return {
-    thresholdMs: args.thresholdMs ?? TASK_READ_DISCREPANCY_THRESHOLD_MS,
-    freshnessMs: args.freshnessMs ?? TASK_WORK_EVIDENCE_FRESHNESS_MS,
-  };
 }
 
 function enqueueDecisionForStartableTask(args: {
@@ -127,15 +121,16 @@ function enqueueDecisionForStartableTask(args: {
   requestedToken: string | undefined;
   thresholdMs: number;
 }): TaskReadDecision {
-  const backendStatus = startableBackendStatus(args.backendStatus);
-  if (!backendStatus) return { action: 'none' };
   if (args.now - args.evidence.firstEvidenceAt < args.thresholdMs) return { action: 'none' };
-  const token = taskReadIntentToken(backendStatus.status, backendStatus.updatedAt);
-  if (args.requestedToken === token) return { action: 'none' };
+  const plan = planTaskReadIntent({
+    backendStatus: args.backendStatus,
+    requestedToken: args.requestedToken,
+  });
+  if (!plan.request) return { action: 'none' };
   return {
     action: 'enqueue',
-    expectedStatus: backendStatus.status,
-    expectedUpdatedAt: backendStatus.updatedAt,
+    expectedStatus: plan.expectedStatus,
+    expectedUpdatedAt: plan.expectedUpdatedAt,
   };
 }
 
@@ -145,10 +140,11 @@ export function decideTaskReadDiscrepancy(args: {
   evidence: TaskWorkEvidence;
   backendStatus: BackendTaskStatusView | undefined;
   requestedToken: string | undefined;
-  thresholdMs?: number;
-  freshnessMs?: number;
+  thresholdMs?: number | undefined;
+  freshnessMs?: number | undefined;
 }): TaskReadDecision {
-  const { thresholdMs, freshnessMs } = decisionThresholds(args);
+  const thresholdMs = args.thresholdMs ?? TASK_READ_DISCREPANCY_THRESHOLD_MS;
+  const freshnessMs = args.freshnessMs ?? TASK_WORK_EVIDENCE_FRESHNESS_MS;
   if (args.now - args.evidence.lastEvidenceAt > freshnessMs) {
     return { action: 'drop-evidence' };
   }
@@ -177,7 +173,7 @@ export function evaluateTaskReadDiscrepancies(args: {
   workEvidence: ReadonlyMap<string, TaskWorkEvidence>;
   backendStatuses: ReadonlyMap<string, BackendTaskStatusView>;
   readIntentTokens: ReadonlyMap<string, string>;
-  thresholdMs?: number;
+  thresholdMs?: number | undefined;
 }): TaskReadDiscrepancyEvaluation[] {
   const evaluations: TaskReadDiscrepancyEvaluation[] = [];
   for (const [key, evidence] of args.workEvidence.entries()) {
@@ -186,7 +182,7 @@ export function evaluateTaskReadDiscrepancies(args: {
       evidence,
       backendStatus: args.backendStatuses.get(key),
       requestedToken: args.readIntentTokens.get(key),
-      thresholdMs: args.thresholdMs ?? TASK_READ_DISCREPANCY_THRESHOLD_MS,
+      thresholdMs: args.thresholdMs,
     });
     if (decision.action === 'none') continue;
     evaluations.push({ key, evidence, decision });
