@@ -21,7 +21,7 @@ Keep the delivery semantics of each kind explicit.
 
 ## Shared contract
 
-One vocabulary lives in `inbound/contract.ts`:
+One vocabulary lives in `inbound/contract.ts` (the slot interface lives in `inbound/handler-slot.ts`):
 
 - `InboundHandler<TInput>` — one flat handler with its dependencies injected.
 - `StateFeedHandler<TState>` — synchronous; the source never awaits it.
