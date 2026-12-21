@@ -7,6 +7,7 @@ export * from './execution-kind.js';
 export * from './file-content-request.js';
 export * from './file-tree-request.js';
 export * from './file-write-request.js';
+export * from './folder-browse-request.js';
 export * from './git-request.js';
 export * from './harness-session-id-pair.js';
 export * from './harness-session.js';

@@ -11,11 +11,12 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { z } from 'zod';
 
 import { api } from '../../../api.js';
+import type { PendingFolderBrowse } from '../../domain/entities/folder-browse-request.js';
 import type { InboundSourceDeps, InboundSourceHandle } from '../contract.js';
 
 /**
- * One row of `api.folderBrowse.daemonPending`. This schema is the runtime check of the pending-row
- * contract. Unknown fields are dropped.
+ * One row of `api.folderBrowse.daemonPending`. This schema is the runtime check of the
+ * `PendingFolderBrowse` entity. Unknown fields are dropped.
  */
 const pendingRowSchema = z.union([
   z.object({
@@ -35,22 +36,19 @@ const pendingRowSchema = z.union([
     query: z.string(),
     kind: z.enum(FOLDER_BROWSE_SEARCH_KINDS),
   }),
-]);
-
-/** One normalized pending folder-browse row. */
-export type PendingFolderBrowseRow = z.infer<typeof pendingRowSchema>;
+]) satisfies z.ZodType<PendingFolderBrowse>;
 
 /** Receives one accepted snapshot of pending rows. It never awaits. */
-export type FolderBrowsePendingHandler = (rows: readonly PendingFolderBrowseRow[]) => void;
+export type FolderBrowsePendingHandler = (rows: readonly PendingFolderBrowse[]) => void;
 
 /**
  * Parse one snapshot into pending rows. A row that does not match the contract is logged and
  * skipped, so the other rows are still served. Null means the payload is not an array, so the
  * caller keeps the previous snapshot and nothing in flight is dropped.
  */
-function parsePendingRows(payload: unknown): PendingFolderBrowseRow[] | null {
+function parsePendingRows(payload: unknown): PendingFolderBrowse[] | null {
   if (!Array.isArray(payload)) return null;
-  const rows: PendingFolderBrowseRow[] = [];
+  const rows: PendingFolderBrowse[] = [];
   for (const item of payload) {
     const parsed = pendingRowSchema.safeParse(item);
     if (parsed.success) {
