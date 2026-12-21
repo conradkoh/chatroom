@@ -29,6 +29,8 @@ export interface ApplyAgentConfigInput {
    * Direct callers omit it and get the same validation inline.
    */
   plan?: PrevalidatedApplyPlan | undefined;
+  /** Pre-read status rows for the same chatroom in this mutation. Omit to read them here. */
+  statusRows?: readonly Doc<'chatroom_agentRoleStatusReadModel'>[] | undefined;
 }
 
 export interface PrevalidatedApplyPlan {
@@ -59,6 +61,9 @@ export interface ApplyAgentConfigResult {
   correlationId?: string | undefined;
 }
 
+/** The one text a blocked restart reports while a team-switch stop is outstanding. */
+export const TEAM_STOP_PENDING_MESSAGE = 'A team switch is still stopping the previous agents';
+
 /**
  * Why a conditional restart must not run now, or null when it may.
  *
@@ -73,7 +78,7 @@ export function blockedRestartReason(input: {
   if (input.stopPending) {
     return {
       code: 'team_stop_pending',
-      message: 'A team switch is still stopping the previous agents',
+      message: TEAM_STOP_PENDING_MESSAGE,
     };
   }
   if (
@@ -122,7 +127,9 @@ export async function applyAgentConfig(
   const previous = target.previous
     ? { agentHarness: target.previous.agentHarness, model: target.previous.model }
     : null;
-  const running = await isTargetRunning(ctx, input.chatroomId, target);
+  const running = input.statusRows
+    ? isTargetRunningFromRows(input.statusRows, target)
+    : await isTargetRunning(ctx, input.chatroomId, target);
   const base = {
     role: target.role,
     running,

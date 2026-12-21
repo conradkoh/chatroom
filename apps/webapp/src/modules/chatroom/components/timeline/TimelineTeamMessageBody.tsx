@@ -8,12 +8,15 @@ import { TimelineMarkdownBody } from './TimelineMarkdownBody';
 import { TimelinePlanBody } from './TimelinePlanBody';
 import { UserReplyView } from './UserReplyView';
 import type { Message } from '../../types/message';
+import { getMessageBodyLabel } from '../../utils/messageBodyLabel';
 import {
   normalizeChatroomMarkdownContent,
   unwrapMarkdownPresentationFence,
 } from '../../utils/normalizeChatroomMarkdownContent';
 import { hasHandoffEnvelope } from '../../utils/parseHandoffEnvelope';
 import { hasHandoffReport } from '../../utils/parseHandoffReport';
+
+import { RichTextBodyRegion } from '@/components/markdown-editor/components/RichTextBodyRegion';
 
 type TeamMessageBodyView = 'envelope' | 'report' | 'userReply' | 'markdown' | 'plan';
 
@@ -87,8 +90,18 @@ export const TimelineTeamMessageBody = memo(function TimelineTeamMessageBody({
   const renderContent = resolveRenderContent(message);
   const view = selectBodyView(message, renderContent);
 
-  if (view === 'plan') {
-    return <TimelinePlanBody message={message} />;
-  }
-  return <HandoffBody view={view} message={message} content={renderContent} />;
+  const body =
+    view === 'plan' ? (
+      <TimelinePlanBody message={message} />
+    ) : (
+      <HandoffBody view={view} message={message} content={renderContent} />
+    );
+
+  if (renderContent.trim() === '') return body;
+
+  return (
+    <RichTextBodyRegion label={getMessageBodyLabel(message)} inset={false} className="min-w-0">
+      {body}
+    </RichTextBodyRegion>
+  );
 });

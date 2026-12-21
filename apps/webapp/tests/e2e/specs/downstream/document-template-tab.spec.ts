@@ -81,6 +81,8 @@ async function seed(page: Page): Promise<Seed> {
     sessionId,
     teamStructureId: 'trio@1',
   });
+  // Answer the Trio migration prompt so the existing setup-dialog flow is unchanged.
+  await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, { sessionId, chatroomId });
 
   // Anchor the conversation page before the handoff so the first user message is written
   // directly instead of queueing behind the handoff's task.

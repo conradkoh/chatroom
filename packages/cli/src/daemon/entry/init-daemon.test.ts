@@ -106,6 +106,7 @@ vi.mock('../../infrastructure/machine/index.js', () => ({
     harnessVersions: {},
   }),
   clearAgentPid: vi.fn(),
+  clearChatroomAgentPids: vi.fn(),
   persistAgentPid: vi.fn(),
   listAgentEntries: vi.fn().mockResolvedValue([]),
   persistEventCursor: vi.fn(),

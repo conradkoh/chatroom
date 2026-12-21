@@ -1,4 +1,9 @@
-import { MACHINE_COMMAND_CLAIM_BATCH_SIZE } from '@workspace/backend/config/reliability.js';
+import {
+  MACHINE_COMMAND_CLAIM_BATCH_SIZE,
+  MACHINE_COMMAND_DRAIN_RETRY_MS,
+  MACHINE_COMMAND_HANDLER_RECOVERY_WINDOW_MS,
+  MACHINE_COMMAND_HANDLER_TIMEOUT_MS,
+} from '@workspace/backend/config/reliability.js';
 import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
 import type { SessionId } from 'convex-helpers/server/sessions';
@@ -54,11 +59,22 @@ const callsTo = (mutation: unknown, ref: unknown) =>
 const CLAIM_NEXT = api.daemon.machineCommandInbox.claimNext;
 const CLAIM_NEXT_BATCH = api.daemon.machineCommandInbox.claimNextBatch;
 const ACKNOWLEDGE = api.daemon.machineCommandInbox.acknowledge;
+const RENEW_CLAIM = api.daemon.machineCommandInbox.renewClaim;
 const claimCalls = (mutation: unknown) =>
   callsTo(mutation, CLAIM_NEXT_BATCH) + callsTo(mutation, CLAIM_NEXT);
-function createInboxMockWsClient(options: { missingClaimBatch?: boolean } = {}) {
+/** Counts acknowledge calls for one command id. */
+const acknowledgeCallsFor = (mutation: unknown, commandId: string) =>
+  (mutation as { mock: { calls: unknown[][] } }).mock.calls.filter(
+    ([called, args]) =>
+      getFunctionName(called as never) === getFunctionName(ACKNOWLEDGE as never) &&
+      (args as { commandId?: string } | undefined)?.commandId === commandId
+  ).length;
+function createInboxMockWsClient(
+  options: { missingClaimBatch?: boolean; claimBatchFailures?: number } = {}
+) {
   const callbacks: ((result: unknown) => void)[] = [];
   const claims: unknown[] = [];
+  let claimBatchFailures = options.claimBatchFailures ?? 0;
   const mutation = vi.fn(async (ref: unknown, args?: { limit?: number }) => {
     const name = getFunctionName(ref as never);
     if (name === getFunctionName(CLAIM_NEXT_BATCH)) {
@@ -66,6 +82,10 @@ function createInboxMockWsClient(options: { missingClaimBatch?: boolean } = {}) 
         throw new Error(
           "Could not find public function for 'daemon/machineCommandInbox:claimNextBatch'"
         );
+      }
+      if (claimBatchFailures > 0) {
+        claimBatchFailures -= 1;
+        throw new Error('claimNextBatch failed');
       }
       return claims.splice(0, args?.limit ?? 1);
     }
@@ -357,6 +377,176 @@ describe('machine command inbox subscriber', () => {
     expect(callsTo(mock.mutation, CLAIM_NEXT_BATCH)).toBe(2);
     expect(callsTo(mock.mutation, CLAIM_NEXT)).toBe(0);
     expect(seen).toEqual(ids);
+  });
+
+  it('retries the drain after a claim error with no watch nudge or readiness event', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createInboxMockWsClient({ claimBatchFailures: 1 });
+      mock.queueClaims(CLAIMED);
+      const onClaimed = vi.fn(async () => {});
+      const handle = startMachineCommandInboxSubscriber(
+        { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+        alwaysReady,
+        onClaimed
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onClaimed).not.toHaveBeenCalled();
+      expect(callsTo(mock.mutation, ACKNOWLEDGE)).toBe(0);
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_DRAIN_RETRY_MS - 1);
+      expect(onClaimed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onClaimed).toHaveBeenCalledWith(CLAIMED);
+      expect(callsTo(mock.mutation, ACKNOWLEDGE)).toBe(1);
+      await handle.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears the pending drain retry timer on stop', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createInboxMockWsClient({ claimBatchFailures: 1 });
+      mock.queueClaims(CLAIMED);
+      const onClaimed = vi.fn(async () => {});
+      const handle = startMachineCommandInboxSubscriber(
+        { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+        alwaysReady,
+        onClaimed
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1);
+      await handle.stop();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_DRAIN_RETRY_MS);
+      expect(callsTo(mock.mutation, CLAIM_NEXT_BATCH)).toBe(1);
+      expect(onClaimed).not.toHaveBeenCalled();
+      expect(callsTo(mock.mutation, ACKNOWLEDGE)).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('releases the tail after the handler timeout, skips acknowledgement and retries until the recovery window ends', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createInboxMockWsClient();
+      mock.queueClaims({ ...CLAIMED, commandId: 'hung' }, { ...CLAIMED, commandId: 'next' });
+      let settleHung!: () => void;
+      const hungHandler = new Promise<void>((resolve) => {
+        settleHung = resolve;
+      });
+      const seen: string[] = [];
+      const handle = startMachineCommandInboxSubscriber(
+        { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+        alwaysReady,
+        async (c) => {
+          seen.push(c.commandId);
+          if (c.commandId === 'hung') await hungHandler;
+        }
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(seen).toEqual(['hung']);
+
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_HANDLER_TIMEOUT_MS - 1);
+      expect(seen).toEqual(['hung']);
+
+      await vi.advanceTimersByTimeAsync(1);
+      // The timed-out handler released the machine tail, so the next queued command runs.
+      expect(seen).toEqual(['hung', 'next']);
+      expect(acknowledgeCallsFor(mock.mutation, 'hung')).toBe(0);
+      expect(acknowledgeCallsFor(mock.mutation, 'next')).toBe(1);
+
+      // Lease renewal for the timed-out row stopped at the timeout.
+      const renewCallsAtTimeout = callsTo(mock.mutation, RENEW_CLAIM);
+      expect(renewCallsAtTimeout).toBeGreaterThan(0);
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_DRAIN_RETRY_MS * 2);
+      expect(callsTo(mock.mutation, RENEW_CLAIM)).toBe(renewCallsAtTimeout);
+
+      // A late handler completion after the timeout must not acknowledge.
+      settleHung();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(acknowledgeCallsFor(mock.mutation, 'hung')).toBe(0);
+      expect(callsTo(mock.mutation, ACKNOWLEDGE)).toBe(1);
+
+      // Drain retries run every 10s for the 3 min window: 1 initial claim + 18 retries.
+      await vi.advanceTimersByTimeAsync(
+        MACHINE_COMMAND_HANDLER_RECOVERY_WINDOW_MS + MACHINE_COMMAND_DRAIN_RETRY_MS * 3
+      );
+      expect(claimCalls(mock.mutation)).toBe(19);
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_DRAIN_RETRY_MS * 5);
+      expect(claimCalls(mock.mutation)).toBe(19);
+
+      await handle.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('releases the agent workspace tail of a command that hits the handler timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createInboxMockWsClient();
+      const agentCommand = {
+        ...CLAIMED,
+        type: 'agent.restart' as const,
+        chatroomId: 'room-1',
+        role: 'builder',
+        workingDir: '/workspace/a',
+      };
+      mock.queueClaims(
+        { ...agentCommand, commandId: 'hung-restart' },
+        { ...agentCommand, commandId: 'next-restart' }
+      );
+      let settleHung!: () => void;
+      const hungHandler = new Promise<void>((resolve) => {
+        settleHung = resolve;
+      });
+      const seen: string[] = [];
+      const handle = startMachineCommandInboxSubscriber(
+        { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+        alwaysReady,
+        async (c) => {
+          seen.push(c.commandId);
+          if (c.commandId === 'hung-restart') await hungHandler;
+        }
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_HANDLER_TIMEOUT_MS);
+      // The workspace tail released, so the next restart of the same agent runs.
+      expect(seen).toEqual(['hung-restart', 'next-restart']);
+      expect(acknowledgeCallsFor(mock.mutation, 'hung-restart')).toBe(0);
+      expect(acknowledgeCallsFor(mock.mutation, 'next-restart')).toBe(1);
+      settleHung();
+      await handle.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('swallows a rejection from a handler abandoned by the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createInboxMockWsClient();
+      mock.queueClaims({ ...CLAIMED, commandId: 'hung' });
+      let failHung!: (error: Error) => void;
+      const hungHandler = new Promise<void>((_resolve, reject) => {
+        failHung = reject;
+      });
+      const handle = startMachineCommandInboxSubscriber(
+        { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+        alwaysReady,
+        () => hungHandler
+      );
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_HANDLER_TIMEOUT_MS);
+      failHung(new Error('handler failed after the timeout'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(acknowledgeCallsFor(mock.mutation, 'hung')).toBe(0);
+      await handle.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('falls back to single claimNext when the backend has no claimNextBatch', async () => {

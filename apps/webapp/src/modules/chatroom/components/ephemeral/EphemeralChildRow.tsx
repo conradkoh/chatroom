@@ -408,16 +408,25 @@ function RowNote({
   );
 }
 
+/**
+ * Ephemeral rows carry a subtle resting tint so they read apart from their
+ * parent chatroom. The row holds one background utility at a time: the active
+ * nested row swaps the tint for the hover token, and the panel row stays bare.
+ */
+const EPHEMERAL_ROW_TINT_CLASSES = 'bg-chatroom-bg-ephemeral';
 const ACTIVE_NESTED_ROW_CLASSES = 'bg-chatroom-bg-hover border-l-2 border-l-chatroom-accent';
-const INACTIVE_NESTED_ROW_CLASSES = 'border-l-2 border-l-transparent';
+const INACTIVE_NESTED_ROW_CLASSES = `border-l-2 border-l-transparent ${EPHEMERAL_ROW_TINT_CLASSES}`;
 
 function rowClassName(
   density: EphemeralChildRowDensity,
   styles: RowStyles,
   isActive: boolean
 ): string {
-  if (density !== 'nested') return styles.row;
-  return `${styles.row} ${isActive ? ACTIVE_NESTED_ROW_CLASSES : INACTIVE_NESTED_ROW_CLASSES}`;
+  if (density === 'nested') {
+    return `${styles.row} ${isActive ? ACTIVE_NESTED_ROW_CLASSES : INACTIVE_NESTED_ROW_CLASSES}`;
+  }
+  if (density === 'listing') return `${styles.row} ${EPHEMERAL_ROW_TINT_CLASSES}`;
+  return styles.row;
 }
 
 function RowBody({

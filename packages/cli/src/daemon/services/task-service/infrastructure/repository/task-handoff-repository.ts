@@ -27,6 +27,7 @@ export interface TaskHandoffRecord {
 export interface TaskHandoffRepository {
   record(record: TaskHandoffRecord): Promise<void>;
   getLatest(chatroomId: string, role: string): Promise<TaskHandoffRecord | null>;
+  delete(chatroomId: string, role: string): Promise<void>;
   close(): void;
 }
 
@@ -100,6 +101,12 @@ export function createTaskHandoffRepository(dbPath: string): TaskHandoffReposito
         .get(chatroomId, normalizeRole(role)) as HandoffRow | undefined;
       return row ? mapRow(row) : null;
     },
+    async delete(chatroomId, role) {
+      db.prepare('DELETE FROM task_handoffs WHERE chatroom_id = ? AND role = ?').run(
+        chatroomId,
+        normalizeRole(role)
+      );
+    },
     close() {
       db.close();
     },
@@ -119,6 +126,9 @@ export function createInMemoryTaskHandoffRepository(): TaskHandoffRepository {
     },
     async getLatest(chatroomId, role) {
       return records.get(`${chatroomId}:${normalizeRole(role)}`) ?? null;
+    },
+    async delete(chatroomId, role) {
+      records.delete(`${chatroomId}:${normalizeRole(role)}`);
     },
     close() {},
   };

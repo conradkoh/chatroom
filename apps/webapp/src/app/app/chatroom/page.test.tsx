@@ -321,8 +321,7 @@ vi.mock('@/modules/chatroom', async (importOriginal) => {
             isOpen
             onClose={() => undefined}
             chatroomId={chatroomId}
-            currentTeamId="duo"
-            currentTeamRoles={['planner']}
+            currentTeam={{ id: 'duo', name: null, entryPoint: null, roles: ['planner'] }}
             initialTab="agents"
           />
         </ChatroomWorkspaceProvider>

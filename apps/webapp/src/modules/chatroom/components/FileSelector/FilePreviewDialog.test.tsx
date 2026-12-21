@@ -544,3 +544,14 @@ describe('FilePreviewDialog download section', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe('FilePreviewDialog markdown preview region', () => {
+  it('renders one region named File preview content for a markdown file', async () => {
+    render(<FilePreviewDialog {...markdownProps} />);
+    await findMarkdownCopyButton();
+
+    const region = await screen.findByRole('region', { name: 'File preview content' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(screen.getAllByRole('region')).toHaveLength(1);
+  });
+});

@@ -1,6 +1,7 @@
 'use client';
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { getTeamStructure } from '@workspace/shared/domain/team-presets';
 import { useMemo, useRef, useState } from 'react';
 
 import { AgentModelPresetPicker } from './AgentModelPresetPicker';
@@ -10,6 +11,11 @@ import { PresetApplySummary } from './PresetApplySummary';
 import { SavePresetDialog } from './SavePresetDialog';
 import { SidebarSection } from '../../../components/sidebar/SidebarSection';
 import { useChatroomWorkspace } from '../../../context/ChatroomWorkspaceContext';
+import { getWorkspaceDisplayHostname } from '../../../types/workspace';
+import { ApplyToMachineDialog } from '../../apply-to-machine/components/ApplyToMachineDialog';
+import { ApplyToMachinePicker } from '../../apply-to-machine/components/ApplyToMachinePicker';
+import { ApplyToMachineRunPanel } from '../../apply-to-machine/components/ApplyToMachineRunPanel';
+import { useApplyToMachine } from '../../apply-to-machine/hooks/useApplyToMachine';
 import { useAgentModelPresets } from '../hooks/useAgentModelPresets';
 import type { PresetApplySummaryModel } from '../lib/presetCopy';
 import type { AgentModelPresetSummary } from '../types/modelPresets';
@@ -42,13 +48,16 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
     [chatroomId, workspaceId]
   );
   const presets = useAgentModelPresets(target);
+  const applyToMachine = useApplyToMachine(target);
 
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const applyTriggerRef = useRef<HTMLButtonElement>(null);
   const saveShortcutRef = useRef<HTMLButtonElement>(null);
   const [saveDialog, setSaveDialog] = useState<SaveDialogState>(null);
   const [deletePreset, setDeletePreset] = useState<AgentModelPresetSummary | null>(null);
   const [applyPreset, setApplyPreset] = useState<AgentModelPresetSummary | null>(null);
   const [summary, setSummary] = useState<PresetApplySummaryModel | null>(null);
+  const [applyDialogOpen, setApplyDialogOpen] = useState(false);
 
   // A scope change clears the last outcome, as the panel does for its own session state.
   // The assignment token's revision is part of the key: a re-assignment with the same
@@ -66,23 +75,36 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
 
   const unavailableReason = presets.unavailableReason;
   const canSave = presets.hasSavedConfiguration && unavailableReason === null;
+  const sourceTeamName = presets.activeTeam
+    ? getTeamStructure({ teamId: presets.activeTeam.teamStructureId }).teamName
+    : '';
+  const workspaceLabel = activeWorkspace
+    ? `${getWorkspaceDisplayHostname(activeWorkspace)}:${activeWorkspace.workingDir}`
+    : '';
 
   return (
     <>
-      <SidebarSection.Toolbar className="border-chatroom-border pt-0 pb-2">
-        <div className="flex-1 min-w-0">
-          <AgentModelPresetPicker
-            triggerRef={triggerRef}
-            presets={presets.presets}
-            activePreset={presets.activePreset}
-            isLoading={presets.isLoading}
-            unavailableReason={unavailableReason}
-            canSave={canSave}
-            saveDisabledReason={SAVE_DISABLED_REASON}
-            disabled={disabled}
-            onSaveNew={() => setSaveDialog({ initialName: '', from: 'trigger' })}
-            onSelect={setApplyPreset}
-            onRequestDelete={setDeletePreset}
+      <SidebarSection.Toolbar className="border-chatroom-border pt-0 pb-2 flex-wrap gap-2">
+        <div className="flex min-w-[8rem] flex-1 items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <AgentModelPresetPicker
+              triggerRef={triggerRef}
+              presets={presets.presets}
+              activePreset={presets.activePreset}
+              isLoading={presets.isLoading}
+              unavailableReason={unavailableReason}
+              canSave={canSave}
+              saveDisabledReason={SAVE_DISABLED_REASON}
+              disabled={disabled}
+              onSaveNew={() => setSaveDialog({ initialName: '', from: 'trigger' })}
+              onSelect={setApplyPreset}
+              onRequestDelete={setDeletePreset}
+            />
+          </div>
+          <ApplyToMachinePicker
+            disabled={disabled || workspaceId === null || presets.activeTeam === null}
+            triggerRef={applyTriggerRef}
+            onOpenDialog={() => setApplyDialogOpen(true)}
           />
         </div>
         {presets.activePreset?.modified ? (
@@ -117,6 +139,15 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
         />
       ) : null}
 
+      {applyToMachine.run ? (
+        <ApplyToMachineRunPanel
+          run={applyToMachine.run}
+          cancelRun={applyToMachine.cancelRun}
+          dismissRun={applyToMachine.dismissRun}
+          returnFocusRef={applyTriggerRef}
+        />
+      ) : null}
+
       {summary ? <PresetApplySummary summary={summary} onDismiss={() => setSummary(null)} /> : null}
 
       <SavePresetDialog
@@ -142,6 +173,17 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
         onClose={() => setApplyPreset(null)}
         onApplied={(name, slots) => setSummary({ name, slots })}
         finalFocusRef={triggerRef}
+      />
+
+      <ApplyToMachineDialog
+        open={applyDialogOpen}
+        sourceTeamName={sourceTeamName}
+        workspaceLabel={workspaceLabel}
+        hasSavedSettings={presets.hasSavedConfiguration}
+        finalFocusRef={applyTriggerRef}
+        onClose={() => setApplyDialogOpen(false)}
+        onStarted={() => setApplyDialogOpen(false)}
+        start={applyToMachine.start}
       />
     </>
   );

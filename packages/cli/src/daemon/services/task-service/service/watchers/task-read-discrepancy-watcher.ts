@@ -11,6 +11,14 @@ export interface TaskWorkEvidence {
   readonly lastEvidenceAt: number;
 }
 
+/** Whether work evidence is still fresh at `now`. The freshness boundary counts as fresh. */
+export function isTaskWorkEvidenceFresh(
+  evidence: TaskWorkEvidence | undefined,
+  now: number
+): boolean {
+  return evidence !== undefined && now - evidence.lastEvidenceAt <= TASK_WORK_EVIDENCE_FRESHNESS_MS;
+}
+
 export type BackendTaskStatusView = {
   readonly status: 'pending' | 'acknowledged' | 'in_progress';
   readonly updatedAt: number;

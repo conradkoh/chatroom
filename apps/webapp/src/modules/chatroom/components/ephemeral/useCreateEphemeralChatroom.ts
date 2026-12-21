@@ -11,13 +11,29 @@ export interface CreateEphemeralChatroomArgs {
   firstMessage?: string;
 }
 
-/** `dropped` means a second call arrived while one was pending. */
-export type CreateEphemeralChatroomOutcome = 'created' | 'failed' | 'dropped';
+/**
+ * What the create call resolves with: the new child's id.
+ *
+ * The backend result also carries `startRequestId`. The hook needs only the id,
+ * so this port keeps the narrower shape.
+ */
+export interface CreateEphemeralChatroomResponse {
+  chatroomId: Id<'chatroom_rooms'>;
+}
+
+/**
+ * `created` carries the new child id. `dropped` means a second call arrived
+ * while one was pending.
+ */
+export type CreateEphemeralChatroomOutcome =
+  | { status: 'created'; chatroomId: Id<'chatroom_rooms'> }
+  | { status: 'failed' }
+  | { status: 'dropped' };
 
 interface UseCreateEphemeralChatroomInput {
   parentChatroomId: Id<'chatroom_rooms'>;
   /** The session mutation; injected so the guard can be tested without Convex. */
-  create: (args: CreateEphemeralChatroomArgs) => Promise<unknown>;
+  create: (args: CreateEphemeralChatroomArgs) => Promise<CreateEphemeralChatroomResponse>;
   /** Defaults to a fresh UUID per attempt. */
   newIdempotencyKey?: () => string;
 }
@@ -44,17 +60,17 @@ export function useCreateEphemeralChatroom({
 
   return useCallback(
     async (firstMessage?: string) => {
-      if (pending.current) return 'dropped';
+      if (pending.current) return { status: 'dropped' };
       pending.current = true;
       try {
-        await create({
+        const { chatroomId } = await create({
           parentChatroomId,
           idempotencyKey: makeKey(),
           ...(firstMessage === undefined ? {} : { firstMessage }),
         });
-        return 'created';
+        return { status: 'created', chatroomId };
       } catch {
-        return 'failed';
+        return { status: 'failed' };
       } finally {
         pending.current = false;
       }

@@ -12,11 +12,13 @@ import {
   messageFeedProseClassNames,
   modalMarkdownComponents,
 } from '../../../components/markdown-utils';
+import { RICH_TEXT_BODY_LABELS } from '../../../utils/richTextBodyLabels';
 import { downloadErrorFeedback, useAttachmentDownload } from '../hooks/useAttachmentDownload';
 import { TEXT_PREVIEW_MAX_BYTES, useFileTextContent } from '../hooks/useFileTextContent';
 import { fileExtensionLabel, formatFileSize } from '../lib/formatFileSize';
 
 import { InlineFeedback } from '@/components/inline-feedback';
+import { RichTextBodyRegion } from '@/components/markdown-editor/components/RichTextBodyRegion';
 import { Button } from '@/components/ui/button';
 import {
   FixedModal,
@@ -202,11 +204,14 @@ function MarkdownPreview(props: TextFileBodyProps) {
     <TextFileBody
       {...props}
       renderText={(text) => (
-        <div className={cn('min-w-0 overflow-x-hidden p-4', messageFeedProseClassNames)}>
+        <RichTextBodyRegion
+          label={RICH_TEXT_BODY_LABELS.filePreview}
+          className={cn('min-w-0 overflow-x-hidden p-4', messageFeedProseClassNames)}
+        >
           <Markdown remarkPlugins={chatroomRemarkPlugins} components={modalMarkdownComponents}>
             {text}
           </Markdown>
-        </div>
+        </RichTextBodyRegion>
       )}
     />
   );

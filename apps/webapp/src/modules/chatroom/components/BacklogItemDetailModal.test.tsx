@@ -343,3 +343,24 @@ describe('BacklogItemDetailModal delete action', () => {
     expect(screen.getAllByText('Delete').length).toBeGreaterThan(0);
   });
 });
+
+describe('BacklogItemDetailModal rich text body', () => {
+  it('R7-S1 Each read-only rich-text body is one focus stop with an accessible role and exact name', () => {
+    const { unmount } = render(
+      <BacklogItemDetailModal isOpen item={makeBacklogItem('backlog')} onClose={vi.fn()} />
+    );
+    const button = screen.getByRole('button', { name: 'Edit backlog item content' });
+    expect(button).toHaveAttribute('tabindex', '0');
+
+    unmount();
+    render(
+      <BacklogItemDetailModal
+        isOpen
+        item={makeBacklogItem('pending_user_review')}
+        onClose={vi.fn()}
+      />
+    );
+    const region = screen.getByRole('region', { name: 'Backlog item content' });
+    expect(region).toHaveAttribute('tabindex', '0');
+  });
+});

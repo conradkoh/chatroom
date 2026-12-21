@@ -13,7 +13,7 @@ import type {
   EphemeralStartRequestId,
   StartRequestClient,
 } from './start-request-client.js';
-import { workspaceDirForChatroom } from '../paths.js';
+import { workspaceDirForChatroom, workspacesDir } from '../paths.js';
 import { detectGitAvailable } from '../workspace/workspace-copy.js';
 
 const BACKEND = 'http://127.0.0.1:3210';
@@ -124,7 +124,8 @@ describe('executeStartRequest', () => {
 
   it('copies, registers and completes ready in the three-step host order', async () => {
     const client = new RecordingClient();
-    const target = workspaceDirForChatroom(CHATROOM_ID, home, BACKEND);
+    const target = workspaceDirForChatroom(CHATROOM_ID, source, home, BACKEND);
+    expect(target).toBe(join(workspacesDir(home, BACKEND), 'parent-workspace-chatroom-1'));
 
     await executeStartRequest({
       requestId: REQUEST_ID,
@@ -155,7 +156,8 @@ describe('executeStartRequest', () => {
       gitIn(repository, ['init', '-q']);
       gitIn(repository, ['add', 'apps/webapp/project.json']);
       gitIn(repository, ['commit', '-qm', 'add webapp project']);
-      const target = workspaceDirForChatroom(CHATROOM_ID, home, BACKEND);
+      const target = workspaceDirForChatroom(CHATROOM_ID, selected, home, BACKEND);
+      expect(target).toBe(join(workspacesDir(home, BACKEND), 'webapp-chatroom-1'));
       const client = new RecordingClient();
 
       await executeStartRequest({
@@ -185,13 +187,15 @@ describe('executeStartRequest', () => {
   it('fails a missing workspace copy with no failed step and removes the temp folder', async () => {
     const client = new RecordingClient();
     const chatroomId = 'chatroom-missing' as Id<'chatroom_rooms'>;
-    const target = workspaceDirForChatroom(chatroomId, home, BACKEND);
+    const missingSource = join(home, 'missing-source');
+    const target = workspaceDirForChatroom(chatroomId, missingSource, home, BACKEND);
+    expect(target).toBe(join(workspacesDir(home, BACKEND), 'missing-source-chatroom-missing'));
 
     await executeStartRequest({
       requestId: REQUEST_ID,
       deps: deps(),
       client,
-      setup: { ...setup(join(home, 'missing-source')), chatroomId },
+      setup: { ...setup(missingSource), chatroomId },
     });
 
     expect(client.copies).toEqual([]);
@@ -204,7 +208,7 @@ describe('executeStartRequest', () => {
   it('fails workspace-register-failed and removes the copy when registration returns false', async () => {
     const client = new RecordingClient();
     client.copyResult = false;
-    const target = workspaceDirForChatroom(CHATROOM_ID, home, BACKEND);
+    const target = workspaceDirForChatroom(CHATROOM_ID, source, home, BACKEND);
 
     await executeStartRequest({
       requestId: REQUEST_ID,
@@ -223,7 +227,7 @@ describe('executeStartRequest', () => {
   it('fails workspace-register-failed and removes the copy when the report throws', async () => {
     const client = new RecordingClient();
     client.copyResult = new Error('backend offline');
-    const target = workspaceDirForChatroom(CHATROOM_ID, home, BACKEND);
+    const target = workspaceDirForChatroom(CHATROOM_ID, source, home, BACKEND);
 
     await executeStartRequest({
       requestId: REQUEST_ID,
