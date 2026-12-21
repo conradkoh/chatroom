@@ -15,7 +15,7 @@ import { formatTimestamp } from '../../daemon-utils.js';
 const observedRunIds = new Set<string>();
 const pendingFullSyncRunIds = new Set<string>();
 
-function setsEqual(a: Set<string>, b: Set<string>): boolean {
+function setsEqual(a: Set<string>, b: ReadonlySet<string>): boolean {
   if (a.size !== b.size) return false;
   for (const id of a) {
     if (!b.has(id)) return false;
@@ -42,9 +42,10 @@ function splitObservedRuns(runs: readonly ObservedRun[]): {
   return { observed, pending };
 }
 
-function logObserverSetChangeIfNeeded(runs: readonly ObservedRun[]): void {
-  const { observed: nextObserved, pending: nextPending } = splitObservedRuns(runs);
-
+function logObserverSetChangeIfNeeded(
+  nextObserved: ReadonlySet<string>,
+  nextPending: ReadonlySet<string>
+): void {
   if (setsEqual(observedRunIds, nextObserved) && setsEqual(pendingFullSyncRunIds, nextPending)) {
     return;
   }
@@ -56,8 +57,8 @@ function logObserverSetChangeIfNeeded(runs: readonly ObservedRun[]): void {
 }
 
 function applyObservedRuns(runs: readonly ObservedRun[]): void {
-  logObserverSetChangeIfNeeded(runs);
   const { observed, pending } = splitObservedRuns(runs);
+  logObserverSetChangeIfNeeded(observed, pending);
   observedRunIds.clear();
   pendingFullSyncRunIds.clear();
   for (const id of observed) observedRunIds.add(id);
