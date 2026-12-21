@@ -3644,14 +3644,23 @@ describe('stopping slots in the liveness sweep', () => {
   let deps: AgentProcessManagerDeps;
   let manager: AgentProcessManager;
   let nowMs: number;
+  const releaseHungStops: (() => Promise<void>)[] = [];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    releaseHungStops.length = 0;
     deps = createDeps();
     nowMs = 1_000_000;
     // The manager holds the same clock object, so this controls stoppingSince and the timeout.
     deps.clock.now = () => nowMs;
     manager = new AgentProcessManager(deps);
+  });
+
+  afterEach(async () => {
+    // Release each stop a test left hanging, so its bounded-stop timer is cleared.
+    for (const release of releaseHungStops.splice(0)) {
+      await release();
+    }
   });
 
   function serviceStop(): ReturnType<typeof vi.fn> {
@@ -3696,6 +3705,10 @@ describe('stopping slots in the liveness sweep', () => {
     });
     await vi.waitFor(() => expect(manager.getSlot(CHATROOM_ID, ROLE)?.state).toBe('stopping'));
     vi.mocked(deps.lifecycleOutbox.enqueue).mockClear();
+    releaseHungStops.push(async () => {
+      hung.resolve(undefined);
+      await stopping;
+    });
     return { hung, stopping };
   }
 
