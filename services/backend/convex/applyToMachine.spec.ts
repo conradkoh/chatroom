@@ -363,10 +363,6 @@ async function setLaneActivity(
   await t.run((ctx) => ctx.db.patch('chatroom_applyToMachineRunLanes', lane._id, args));
 }
 
-function countLaneJobs(jobs: readonly { slot: number; status: string }[], slot: number) {
-  return jobs.filter((job) => job.slot === slot).length;
-}
-
 async function readSnapshot(room: RoomSeed, role: string, teamStructureId = 'trio@1') {
   return t.run((ctx) =>
     ctx.db
@@ -1548,20 +1544,28 @@ describe('apply to machine: concurrent lane pool', () => {
 
     const jobs = await jobRows(runId);
     expect(jobs).toHaveLength(targetCount);
-    const expectedSlots = Array.from(
-      { length: targetCount },
-      (_, index) => index % APPLY_TO_MACHINE_WORKER_POOL_SIZE
-    ).sort((a, b) => a - b);
-    expect(jobs.map((job) => job.slot).sort((a, b) => a - b)).toEqual(expectedSlots);
-    expect(jobs.every((job) => job.slot >= 0 && job.slot < APPLY_TO_MACHINE_WORKER_POOL_SIZE)).toBe(
-      true
-    );
+    // Worked example for K = 8 with 10 targets: slots 0..7, then slots 0 and 1.
+    expect(jobs.map((job) => job.slot).sort((a, b) => a - b)).toEqual([
+      0, 0, 1, 1, 2, 3, 4, 5, 6, 7,
+    ]);
 
     const lanes = await lanesFor(runId);
     expect(lanes).toHaveLength(APPLY_TO_MACHINE_WORKER_POOL_SIZE);
+    const laneTotals = lanes
+      .map((lane) => ({ slot: lane.slot, totalTargets: lane.totalTargets }))
+      .sort((a, b) => a.slot - b.slot);
+    expect(laneTotals).toEqual([
+      { slot: 0, totalTargets: 2 },
+      { slot: 1, totalTargets: 2 },
+      { slot: 2, totalTargets: 1 },
+      { slot: 3, totalTargets: 1 },
+      { slot: 4, totalTargets: 1 },
+      { slot: 5, totalTargets: 1 },
+      { slot: 6, totalTargets: 1 },
+      { slot: 7, totalTargets: 1 },
+    ]);
     for (const lane of lanes) {
       expect(lane.status).toBe('active');
-      expect(lane.totalTargets).toBe(countLaneJobs(jobs, lane.slot));
       expect(lane.processedTargets).toBe(0);
       expect(lane.changedTargets).toBe(0);
       expect(lane.unchangedTargets).toBe(0);
@@ -2035,6 +2039,65 @@ describe('apply to machine: concurrent lane pool', () => {
     for (const target of targets) {
       expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
       expect(await readSnapshot(target, 'coordinator')).toBeNull();
+    }
+  });
+
+  test('keeps active lanes when the sweep restarts a stale discovering run', async () => {
+    const actor = await seedActor('lane-sweep-discovering-lanes');
+    const source = await seedRoom(actor, { tag: 'lane-sweep-discovering-lanes-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < 2; index += 1) {
+      targets.push(
+        await seedRoom(actor, {
+          tag: `lane-sweep-discovering-lanes-target-${index}`,
+          teamStructureId: 'duo@1',
+        })
+      );
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+    const staleAt = T0 - APPLY_TO_MACHINE_RUN_STALE_AFTER_MS - 1;
+    // A dead discovery chain that already created its lanes and jobs.
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_applyToMachineRuns', runId, {
+        status: 'discovering',
+        updatedAt: staleAt,
+      })
+    );
+    for (const slot of [0, 1]) {
+      await setLaneActivity(runId, slot, { updatedAt: staleAt, restartCount: 0, chainToken: 0 });
+    }
+
+    const sweep = await sweepOnce();
+    expect(sweep.restartedRuns).toBe(1);
+    expect(sweep.restartedLanes).toBe(0);
+    const restarted = await runRow(runId);
+    expect(restarted?.status).toBe('discovering');
+    expect(restarted?.restartCount).toBe(1);
+    for (const slot of [0, 1]) {
+      const lane = await laneFor(runId, slot);
+      expect(lane?.status).toBe('active');
+      expect(lane?.restartCount).toBe(0);
+      expect(lane?.chainToken).toBe(0);
+      expect(lane?.updatedAt).toBe(T0);
+    }
+
+    await drain();
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('complete');
+    expect(view?.counts).toEqual({
+      total: 2,
+      pending: 0,
+      changed: 2,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    for (const target of targets) {
+      expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('trio@1');
+      expect((await readSnapshot(target, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
     }
   });
 

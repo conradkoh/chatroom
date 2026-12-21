@@ -19,8 +19,8 @@
  * The sweep restarts dead discovery and lane chains, fails a persistently stuck
  * lane job or discovering run after bounded restarts, completes settled running
  * runs, retires lanes of terminal runs, and deletes expired terminal runs with
- * their jobs and lanes in batches. It is registered in `convex/crons.ts` every
- * minute.
+ * their jobs and lanes in batches. Lanes of a discovering run stay active so
+ * discovery can start them. It is registered in `convex/crons.ts` every minute.
  */
 
 import type { PaginationOptions, PaginationResult } from 'convex/server';
@@ -123,6 +123,18 @@ function sumLaneCounters(lanes: readonly Doc<'chatroom_applyToMachineRunLanes'>[
     failed += lane.failedTargets;
   }
   return { processed, changed, unchanged, skipped, failed };
+}
+
+/** True when every lane finished and the processed total matches the run target total. */
+function isApplyToMachineRunSettled(
+  run: Doc<'chatroom_applyToMachineRuns'>,
+  lanes: readonly Doc<'chatroom_applyToMachineRunLanes'>[]
+): boolean {
+  return (
+    lanes.length > 0 &&
+    lanes.every((lane) => isFinishedApplyToMachineLaneStatus(lane.status)) &&
+    sumLaneCounters(lanes).processed === run.totalTargets
+  );
 }
 
 function toApplyToMachineRunView(
@@ -525,21 +537,15 @@ export async function settleApplyToMachineRun(
   const run = await ctx.db.get('chatroom_applyToMachineRuns', args.runId);
   if (!run || run.status !== 'running') return;
   const lanes = await lanesForRun(ctx, run._id);
-  const sums = sumLaneCounters(lanes);
-  if (
-    lanes.length > 0 &&
-    lanes.every((lane) => isFinishedApplyToMachineLaneStatus(lane.status)) &&
-    sums.processed === run.totalTargets
-  ) {
-    const now = Date.now();
-    await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
-      status: 'complete',
-      restartCount: 0,
-      updatedAt: now,
-      completedAt: now,
-      expiresAt: now + APPLY_TO_MACHINE_RETENTION_MS,
-    });
-  }
+  if (!isApplyToMachineRunSettled(run, lanes)) return;
+  const now = Date.now();
+  await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
+    status: 'complete',
+    restartCount: 0,
+    updatedAt: now,
+    completedAt: now,
+    expiresAt: now + APPLY_TO_MACHINE_RETENTION_MS,
+  });
 }
 
 // ─── Cancel and dismiss ──────────────────────────────────────────────────────
@@ -703,6 +709,7 @@ export async function sweepApplyToMachineRuns(
   }
 
   // Pass 2: restart or fail stale active lanes, and retire lanes of terminal runs.
+  // Discovery keeps its lanes active so it can schedule them on the final page.
   const staleLanes = await ctx.db
     .query('chatroom_applyToMachineRunLanes')
     .withIndex('by_status_updatedAt', (q) => q.eq('status', 'active').lt('updatedAt', staleCutoff))
@@ -710,6 +717,10 @@ export async function sweepApplyToMachineRuns(
   if (staleLanes.length === APPLY_TO_MACHINE_SWEEP_BATCH) hasMore = true;
   for (const lane of staleLanes) {
     const run = await ctx.db.get('chatroom_applyToMachineRuns', lane.runId);
+    if (run?.status === 'discovering') {
+      await ctx.db.patch('chatroom_applyToMachineRunLanes', lane._id, { updatedAt: now });
+      continue;
+    }
     if (!run || run.status !== 'running') {
       await ctx.db.patch('chatroom_applyToMachineRunLanes', lane._id, {
         status: 'finished',
@@ -728,20 +739,14 @@ export async function sweepApplyToMachineRuns(
     .take(APPLY_TO_MACHINE_SWEEP_BATCH);
   for (const run of staleRunning) {
     const lanes = await lanesForRun(ctx, run._id);
-    const sums = sumLaneCounters(lanes);
-    if (
-      lanes.length > 0 &&
-      lanes.every((lane) => isFinishedApplyToMachineLaneStatus(lane.status)) &&
-      sums.processed === run.totalTargets
-    ) {
-      await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
-        status: 'complete',
-        restartCount: 0,
-        updatedAt: now,
-        completedAt: now,
-        expiresAt: now + APPLY_TO_MACHINE_RETENTION_MS,
-      });
-    }
+    if (!isApplyToMachineRunSettled(run, lanes)) continue;
+    await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
+      status: 'complete',
+      restartCount: 0,
+      updatedAt: now,
+      completedAt: now,
+      expiresAt: now + APPLY_TO_MACHINE_RETENTION_MS,
+    });
   }
 
   // Pass 4: delete expired runs with their jobs and lanes in bounded batches.

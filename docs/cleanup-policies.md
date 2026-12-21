@@ -170,11 +170,13 @@ report no remaining rows.
 `applyToMachine.sweep` runs every minute. Each run uses at most
 `APPLY_TO_MACHINE_WORKER_POOL_SIZE` = 8 parallel lane chains
 (`chatroom_applyToMachineRunLanes`). The sweep restarts stale `discovering` runs
-and stale active lanes whose scheduler chain went stale, with `chainToken + 1`
-below `APPLY_TO_MACHINE_MAX_RESTARTS`. At the cap it fails the lane's head
-pending job, updates the lane counters, and resumes the lane; a stuck `discovering`
-run becomes `failed`. Lanes of a terminal or discovering run are retired to
-`finished` without touching counts. A stale `running` run whose lanes are all
+and stale active lanes whose scheduler chain went stale. Below
+`APPLY_TO_MACHINE_MAX_RESTARTS` a lane restart increments `restartCount` and
+`chainToken`. At the cap the sweep fails the lane's head pending job, updates the
+lane counters, and resumes the lane; a stuck `discovering` run becomes `failed`.
+Stale active lanes of a `discovering` run stay active with a fresh `updatedAt` so
+discovery can start them. Stale lanes of a terminal run are retired to `finished`
+without touching counts. A stale `running` run whose lanes are all
 finished and whose processed total matches `totalTargets` is completed as a
 fallback for a lost `settleRun`. Terminal runs keep their jobs and lanes for seven
 days (`APPLY_TO_MACHINE_RETENTION_MS`). After expiry the sweep deletes job rows
