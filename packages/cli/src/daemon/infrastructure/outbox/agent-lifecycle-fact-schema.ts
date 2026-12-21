@@ -1,3 +1,4 @@
+import { AGENT_HARNESSES } from '@workspace/backend/src/domain/entities/agent.js';
 import { z } from 'zod';
 
 import type { Id } from '../../../api.js';
@@ -5,7 +6,6 @@ import type {
   AgentLifecycleFact,
   DecodedAgentLifecycleFact,
 } from '../../domain/entities/agent-lifecycle-fact.js';
-import { AGENT_HARNESSES } from '../../domain/entities/harness-shared-types.js';
 
 const revision = { revisionKey: z.string(), emittedAt: z.number() };
 const agent = { ...revision, chatroomId: z.string(), role: z.string() };

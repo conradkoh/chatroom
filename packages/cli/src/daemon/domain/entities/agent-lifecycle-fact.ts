@@ -252,16 +252,6 @@ export function buildAgentStatusFact(params: {
   };
 }
 
-export function agentLifecycleDeliveryKey(
-  machineId: string,
-  fact: DecodedAgentLifecycleFact
-): string {
-  if (fact.kind === 'cleared_all_pids') return `${machineId}:__machine__`;
-  if (fact.kind === 'chatroom_shutdown_complete')
-    return `${machineId}:${fact.chatroomId}:shutdown:${fact.commandId}`;
-  return `${machineId}:${fact.chatroomId}:${fact.role.toLowerCase()}`;
-}
-
 export function buildAgentLifecycleRevisionKey(
   prefix: string,
   parts: Record<string, string | number | undefined>

@@ -13,7 +13,6 @@ import { isOutboxArgumentValidationError, type OutboxErrorLogger } from './lib/o
 import { resolveOutboxDbPath } from './outbox-db-path.js';
 import type { LifecycleOutboxOrder } from './outbox-order.js';
 import type { api } from '../../../api.js';
-import { agentLifecycleDeliveryKey } from '../../domain/entities/agent-lifecycle-fact.js';
 import type {
   AgentLifecycleFact,
   DecodedAgentLifecycleFact,
@@ -113,6 +112,13 @@ export function createAgentLifecycleOutboxRegistry(
     },
     enqueueAndWait: async (key, fact) => registry.enqueueAndWait(key, { fact }),
   };
+}
+
+function agentLifecycleDeliveryKey(machineId: string, fact: AgentLifecycleFact): string {
+  if (fact.kind === 'cleared_all_pids') return `${machineId}:__machine__`;
+  if (fact.kind === 'chatroom_shutdown_complete')
+    return `${machineId}:${fact.chatroomId}:shutdown:${fact.commandId}`;
+  return `${machineId}:${fact.chatroomId}:${fact.role.toLowerCase()}`;
 }
 
 export function agentLifecycleKey(machineId: string, fact: AgentLifecycleFact): string {
