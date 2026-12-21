@@ -1,0 +1,36 @@
+# Packaging config for the desktop app. The release workflow
+# (.github/workflows/publish-desktop.yml) runs this file for one platform per matrix leg.
+appId: com.chatroom.desktop
+productName: Chatroom
+
+# Version-one releases are unsigned. Set this to true only after signing credentials exist.
+forceCodeSigning: false
+
+directories:
+  # Sits under dist/ so the existing dist/ ignore and turbo build outputs cover it.
+  output: dist/package
+
+# Only the built bundles ship. Vite bundles every import, so no node_modules are needed at run time.
+files:
+  - package.json
+  - dist/main/**
+  - dist/preload/**
+  - dist/renderer/**
+
+# The version and the platform must show in every artifact name, for example
+# Chatroom-1.179.0-mac-arm64.dmg.
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+mac:
+  target:
+    - dmg
+  # null keeps macOS unsigned; electron-builder skips keychain identity discovery.
+  identity: null
+
+linux:
+  target:
+    - AppImage
+
+win:
+  target:
+    - nsis

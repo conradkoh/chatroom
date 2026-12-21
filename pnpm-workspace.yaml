@@ -64,6 +64,7 @@ allowBuilds:
   '@sentry/cli': true
   bun: true
   core-js: false
+  electron-winstaller: false
   esbuild: true
   koffi: false
   protobufjs: false
