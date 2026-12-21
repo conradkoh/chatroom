@@ -27,6 +27,7 @@ export interface InboundReadiness {
 /** Common Convex source dependencies: the WebSocket client and machine session identity. */
 export interface InboundSourceDeps {
   wsClient: ConvexClient;
+  /** Plain session id; each source brands it as `SessionId` at the Convex call boundary. */
   sessionId: string;
   machineId: string;
 }

@@ -3,14 +3,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { api } from '../../../api.js';
 import { createWorkspaceMembershipSource } from '../../services/workspace-service/infrastructure/workspace-membership-source.js';
 import type { InboundSourceDeps, InboundSourceHandle, PendingRowHandler } from '../contract.js';
-
-interface PendingGitRequest {
-  _id: string | { toString(): string };
-}
-
-function requestId(req: PendingGitRequest): string {
-  return typeof req._id === 'string' ? req._id : req._id.toString();
-}
+import { pendingConvexId, type PendingRowWithId } from '../core/pending-row-dedup.js';
 
 /**
  * Watches pending git diff/commit requests per registered workspace.
@@ -34,11 +27,11 @@ export function startGitRequestSubscriber(
   let unsubscribeMembership: (() => void) | null = null;
 
   // fallow-ignore-next-line complexity
-  const onPendingRequests = (requests: PendingGitRequest[] | null) => {
+  const onPendingRequests = (requests: PendingRowWithId[] | null) => {
     if (!requests?.length) return;
     for (const req of requests) {
       if (req == null || typeof req !== 'object' || !('_id' in req)) continue;
-      const id = requestId(req);
+      const id = pendingConvexId(req);
       if (seen.has(id)) continue;
       seen.add(id);
       void onDrain();

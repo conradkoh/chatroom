@@ -22,7 +22,11 @@ export function startAgenticQueryPromptSubscriber(
   // fallow-ignore-next-line complexity
   const drain = (batch: PendingBatch): void => {
     if (!batch.messages?.length) return;
-    const runIds = new Set(batch.messages.map((m) => m.runId));
+    const runIds = new Set<string>();
+    for (const message of batch.messages) {
+      if (message == null || typeof message !== 'object' || !('runId' in message)) continue;
+      runIds.add(message.runId);
+    }
     for (const runId of runIds) {
       if (emittedThisDrain.has(runId)) continue;
       emittedThisDrain.add(runId);
