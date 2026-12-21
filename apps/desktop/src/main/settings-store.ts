@@ -17,18 +17,27 @@ export class SettingsWriteError extends Error {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Returns the trimmed URL when the stored value is a valid module URL, else null. */
+function readUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const result = validateModuleUrl(value);
+  return result.ok ? result.url : null;
+}
+
 export function createFileSettingsStore(userDataDir: string): SettingsStore {
   const filePath = join(userDataDir, 'settings', 'settings.json');
   return {
     load() {
       try {
-        const raw = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>;
-        const chatroom =
-          typeof raw.chatroomUrl === 'string' ? validateModuleUrl(raw.chatroomUrl) : null;
-        const daemon = typeof raw.daemonUrl === 'string' ? validateModuleUrl(raw.daemonUrl) : null;
+        const raw: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+        if (!isRecord(raw)) return { ...DEFAULT_SETTINGS };
         return {
-          chatroomUrl: chatroom?.ok ? chatroom.url : DEFAULT_SETTINGS.chatroomUrl,
-          daemonUrl: daemon?.ok ? daemon.url : DEFAULT_SETTINGS.daemonUrl,
+          chatroomUrl: readUrl(raw.chatroomUrl) ?? DEFAULT_SETTINGS.chatroomUrl,
+          daemonUrl: readUrl(raw.daemonUrl) ?? DEFAULT_SETTINGS.daemonUrl,
         };
       } catch {
         return { ...DEFAULT_SETTINGS };

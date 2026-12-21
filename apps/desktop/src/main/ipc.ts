@@ -5,9 +5,6 @@ import type { ShellController } from './shell-controller';
 import { IPC } from '../shared/shell-contract';
 import type { ModuleId, SaveSettingsResponse, ShellState } from '../shared/shell-contract';
 
-type SaveSettingsPayload = { chatroomUrl?: unknown; daemonUrl?: unknown };
-type SettingsOpenPayload = { open?: unknown };
-
 /** Replaces any earlier handler on the channel, then registers the new one. */
 function handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void {
   ipcMain.removeHandler(channel);
@@ -16,6 +13,10 @@ function handle(channel: string, listener: (event: unknown, ...args: unknown[]) 
 
 function isModuleId(value: unknown): value is ModuleId {
   return value === 'chatroom' || value === 'machine';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function invalidField(field: 'chatroomUrl' | 'daemonUrl'): SaveSettingsResponse {
@@ -47,13 +48,14 @@ export function registerShellIpc(controller: ShellController): void {
   });
 
   handle(IPC.setSettingsOpen, async (_event, payload) => {
-    const open = (payload as SettingsOpenPayload | null)?.open;
+    const open = isRecord(payload) ? payload.open : undefined;
     if (typeof open !== 'boolean') return;
     await controller.setSettingsOpen(open);
   });
 
   handle(IPC.saveSettings, (_event, payload): Promise<SaveSettingsResponse> => {
-    const { chatroomUrl, daemonUrl } = (payload ?? {}) as SaveSettingsPayload;
+    const record = isRecord(payload) ? payload : {};
+    const { chatroomUrl, daemonUrl } = record;
     if (typeof chatroomUrl !== 'string') return Promise.resolve(invalidField('chatroomUrl'));
     if (typeof daemonUrl !== 'string') return Promise.resolve(invalidField('daemonUrl'));
     return controller.saveSettings({ chatroomUrl, daemonUrl });
