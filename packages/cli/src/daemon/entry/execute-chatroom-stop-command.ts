@@ -190,7 +190,7 @@ export async function executeChatroomStopCommand({
     emittedAt: Date.now(),
   });
 
-  if (requestedRole === undefined && requestedWorkingDir === undefined) {
+  if (!requestedRole && !requestedWorkingDir) {
     await deps.localState?.clearChatroomAgentPids(chatroomId);
   }
 }
