@@ -271,6 +271,35 @@ describe('MarkdownRenderer relative workspace link copy and activation', () => {
     expect(onOpenFile).not.toHaveBeenCalled();
     selection?.removeAllRanges();
   });
+
+  it('R6-S11 Keyboard activation of a link after a plain-text drag selection in the same block activates the link', async () => {
+    const onOpenFile = vi.fn();
+    render(
+      <WorkspaceFileLinkProvider onOpenFile={onOpenFile} baseFilePath="apps/adtech/README.md">
+        <MarkdownRenderer content={'Prefix text [the guide](../../docs/guide.md) tail'} />
+      </WorkspaceFileLinkProvider>
+    );
+
+    const button = screen.getByRole('button', { name: 'the guide' });
+    const paragraph = button.closest('p')!;
+    const leadText = paragraph.firstChild as Text;
+    expect(leadText.textContent).toBe('Prefix text ');
+
+    fireEvent.mouseDown(paragraph, { button: 0, clientX: 0, clientY: 0 });
+    const range = document.createRange();
+    range.setStart(leadText, 0);
+    range.setEnd(leadText, 'Prefix'.length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    fireEvent.mouseMove(document, { clientX: 50, clientY: 0 });
+    fireEvent.mouseUp(paragraph, { clientX: 50, clientY: 0 });
+    await Promise.resolve();
+
+    expect(fireEvent.click(button, { detail: 0 })).toBe(true);
+    expect(onOpenFile).toHaveBeenCalledWith({ filePath: 'docs/guide.md' });
+    selection?.removeAllRanges();
+  });
 });
 
 describe('workspace file link navigation legacy contract', () => {

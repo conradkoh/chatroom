@@ -280,6 +280,53 @@ describe('read-only rich text link activation guards', () => {
 
     expect(onOpenFile).not.toHaveBeenCalled();
   });
+
+  it('R6-S11 Keyboard activation of a link after a plain-text drag selection in the same block activates the link', async () => {
+    const { onOpenFile } = renderRichText(
+      'Prefix text [the runbook](docs/guide.md) and [spec](https://example.com/spec.html) tail'
+    );
+    const button = screen.getByRole('button', { name: 'the runbook' });
+    const anchor = screen.getByRole('link', { name: 'spec' });
+    const paragraph = button.closest('p')!;
+    const leadText = paragraph.firstChild as Text;
+    expect(leadText.textContent).toBe('Prefix text ');
+
+    const dragSelectPrefix = async () => {
+      fireEvent.mouseDown(paragraph, { button: 0, clientX: 0, clientY: 0 });
+      selectNodeText(leadText, 0, 'Prefix'.length);
+      fireEvent.mouseMove(document, { clientX: 50, clientY: 0 });
+      fireEvent.mouseUp(paragraph, { clientX: 50, clientY: 0 });
+      await Promise.resolve();
+    };
+
+    await dragSelectPrefix();
+    expect(window.getSelection()?.toString()).toBe('Prefix');
+    expect(fireEvent.click(button, { detail: 0 })).toBe(true);
+    expect(onOpenFile).toHaveBeenCalledWith({ filePath: 'docs/guide.md' });
+
+    onOpenFile.mockClear();
+    await dragSelectPrefix();
+    expect(fireEvent.click(anchor, { detail: 0 })).toBe(true);
+    expect(onOpenFile).not.toHaveBeenCalled();
+  });
+
+  it('a drag that releases over a link does not guard a later keyboard activation', async () => {
+    const { onOpenFile } = renderRichText('Prefix text [the runbook](docs/guide.md) tail');
+    const button = screen.getByRole('button', { name: 'the runbook' });
+    const paragraph = button.closest('p')!;
+
+    fireEvent.mouseDown(paragraph, { button: 0, clientX: 0, clientY: 0 });
+    selectNodeText(paragraph.firstChild as Text, 0, 'Prefix'.length);
+    fireEvent.mouseMove(button, { clientX: 40, clientY: 0 });
+    fireEvent.mouseUp(button, { clientX: 40, clientY: 0 });
+    await Promise.resolve();
+    // The release click lands on the paragraph, not on the link. Clear the selection so the
+    // selection guard cannot hide a stale drag guard.
+    clearSelection();
+
+    expect(fireEvent.click(button, { detail: 0 })).toBe(true);
+    expect(onOpenFile).toHaveBeenCalledWith({ filePath: 'docs/guide.md' });
+  });
 });
 
 describe('read-only rich text keyboard copy', () => {
