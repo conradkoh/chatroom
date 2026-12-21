@@ -8,7 +8,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useChatroomTeamSwitch, type TeamSwitchRequest } from './useChatroomTeamSwitch';
 import type { TeamSwitchConfirmDialogProps } from '../components/team/TeamSwitchConfirmDialog';
-import type { TrioMigrationPromptProps } from '../components/team/TrioMigrationPromptDialog';
+import type {
+  TrioMigrationBusyAction,
+  TrioMigrationPromptProps,
+} from '../components/team/TrioMigrationPromptDialog';
 import type { FeedbackDraft } from '../utils/describeAgentOperation';
 import type { TrioMigrationOfferStatus } from '../utils/trioMigrationGate';
 
@@ -22,6 +25,9 @@ const TRIO_V2_REQUEST: TeamSwitchRequest = {
 const DEFAULT_DISMISS_ERROR = "Couldn't save your answer.";
 const MOVED_PREFIX = 'Moved to Trio v2. ';
 const FAVOURITES_READY = 'Your favourite models are ready — start the team when you are ready.';
+
+/** The standalone write that answers the prompt; it is not part of the team switch. */
+type DismissPhase = 'idle' | 'dismissing' | 'error';
 
 export interface UseTrioMigrationPromptResult {
   /** 'pending' while getTrioMigrationOffer is undefined. */
@@ -51,7 +57,7 @@ export function useTrioMigrationPrompt({
     offer === undefined ? 'pending' : offer.eligible ? 'eligible' : 'ineligible';
 
   const [closedForSession, setClosedForSession] = useState(false);
-  const [dismissPhase, setDismissPhase] = useState<'idle' | 'dismissing' | 'error'>('idle');
+  const [dismissPhase, setDismissPhase] = useState<DismissPhase>('idle');
   const [dismissError, setDismissError] = useState<string | null>(null);
   const [moveNotice, setMoveNotice] = useState<FeedbackDraft | null>(null);
 
@@ -74,12 +80,13 @@ export function useTrioMigrationPrompt({
   useEffect(() => {
     if (!moveRequestedRef.current) return;
     if (offerStatus === 'ineligible') {
+      // Only a settled switch owns the notice: an unanswered prompt can turn ineligible
+      // because another tab answered it or the room changed team.
+      if (teamSwitch.phase !== 'idle') return;
       moveRequestedRef.current = false;
-      const unavailable =
-        teamSwitch.feedback?.tone === 'info' && teamSwitch.feedback.message
-          ? `${teamSwitch.feedback.message} `
-          : MOVED_PREFIX;
-      setMoveNotice({ tone: 'success', message: `${unavailable}${FAVOURITES_READY}` });
+      const prefix =
+        teamSwitch.feedback?.tone === 'info' ? `${teamSwitch.feedback.message} ` : MOVED_PREFIX;
+      setMoveNotice({ tone: 'success', message: `${prefix}${FAVOURITES_READY}` });
       return;
     }
     if (
@@ -135,7 +142,7 @@ export function useTrioMigrationPrompt({
 
   const dismissing = dismissPhase === 'dismissing';
   const locked = teamSwitch.phase !== 'idle' || dismissing;
-  const busyAction: TrioMigrationPromptProps['busyAction'] = dismissing
+  const busyAction: TrioMigrationBusyAction | null = dismissing
     ? 'dismiss'
     : teamSwitch.isBusy
       ? 'move'

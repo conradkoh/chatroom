@@ -302,6 +302,59 @@ describe('useTrioMigrationPrompt', () => {
     expect(result.current.moveNotice).toBeNull();
   });
 
+  it('resets every local outcome when the chatroom changes', () => {
+    mocks.offer = { eligible: true };
+    const { result, rerender } = renderHook(
+      ({ chatroomId }: { chatroomId: string }) => useTrioMigrationPrompt({ chatroomId }),
+      { initialProps: { chatroomId: 'room-1' } }
+    );
+    act(() => result.current.promptProps.onClose());
+    expect(result.current.promptProps.open).toBe(false);
+
+    mocks.offer = { eligible: true };
+    rerender({ chatroomId: 'room-2' });
+
+    expect(result.current.offerStatus).toBe('eligible');
+    expect(result.current.promptProps.open).toBe(true);
+  });
+
+  it('ignores Dismiss while the confirmation dialog holds the switch', async () => {
+    mocks.updateTeam.mockResolvedValueOnce(confirmationRequired(2));
+
+    const { result, setOffer } = renderPrompt({ eligible: true });
+    await act(async () => result.current.promptProps.onMove());
+    expect(result.current.promptProps.confirmDialogProps.open).toBe(true);
+
+    act(() => result.current.promptProps.onDismiss());
+    setOffer({ eligible: false });
+
+    expect(mocks.dismiss).not.toHaveBeenCalled();
+    expect(result.current.moveNotice).toBeNull();
+  });
+
+  it('ignores Move while a dismissal is saving', () => {
+    mocks.dismiss.mockReturnValue(new Promise(() => {}));
+
+    const { result } = renderPrompt({ eligible: true });
+    act(() => result.current.promptProps.onDismiss());
+    act(() => result.current.promptProps.onMove());
+
+    expect(mocks.updateTeam).not.toHaveBeenCalled();
+  });
+
+  it('issues one if-idle write when two Move clicks land in the same tick', async () => {
+    mocks.updateTeam.mockResolvedValueOnce(switched());
+
+    const { result } = renderPrompt({ eligible: true });
+    act(() => {
+      result.current.promptProps.onMove();
+      result.current.promptProps.onMove();
+    });
+
+    expect(mocks.updateTeam).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(result.current.promptProps.locked).toBe(false));
+  });
+
   it('does not report a move notice after a cancelled confirmation and a later dismissal', async () => {
     mocks.updateTeam.mockResolvedValueOnce(confirmationRequired(2));
 
