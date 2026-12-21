@@ -1,32 +1,8 @@
-import type {
-  StoredLogEntry,
-  LogDimensions,
-} from '../../../infrastructure/log-server/log-store.js';
 import type { LogHistoryQuery } from '../entities/log-history-query.js';
+import type { LogDimensions, LogHistoryReader, StoredLogEntry } from '../entities/log-history.js';
 
-export type LogHistoryReader = {
-  queryAfterId(
-    afterId?: number,
-    limit?: number,
-    source?: string,
-    chatroomId?: string,
-    role?: string,
-    harness?: string,
-    fromTimestamp?: number,
-    toTimestamp?: number
-  ): StoredLogEntry[];
-  queryHistory(
-    beforeId?: number,
-    limit?: number,
-    source?: string,
-    chatroomId?: string,
-    role?: string,
-    harness?: string,
-    fromTimestamp?: number,
-    toTimestamp?: number
-  ): StoredLogEntry[];
-  listSources(limit?: number): string[];
-};
+export type { LogDimensions, LogHistoryReader, StoredLogEntry } from '../entities/log-history.js';
+
 export type LogHistoryResult = { entries: StoredLogEntry[] };
 export function listLogHistory(reader: LogHistoryReader, input: LogHistoryQuery): LogHistoryResult {
   const limit = input.limit ?? 500;

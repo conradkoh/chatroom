@@ -7,9 +7,6 @@
  * symlinks and non-files are never read; the upload URL is checked before any byte is sent.
  */
 
-import { join } from 'node:path';
-
-import type { Id } from '@workspace/backend/convex/_generated/dataModel.js';
 import {
   BACKUP_INVENTORY_MAX_ENTRIES,
   BACKUP_MAX_BYTES,
@@ -19,18 +16,10 @@ import {
 } from '@workspace/shared/domain/machine-backup';
 
 import { getErrorMessage } from '../../../utils/convex-error.js';
+import type { BackupRequestId, DirFile, FileStat } from '../entities/machine-backup.js';
 
-type BackupRequestId = Id<'chatroom_machineBackupRequests'>;
+export type { BackupRequestId, DirFile, FileStat } from '../entities/machine-backup.js';
 
-export interface FileStat {
-  isFile: boolean;
-  isSymlink: boolean;
-  size: number;
-  mtimeMs: number;
-}
-export interface DirFile extends FileStat {
-  name: string;
-}
 export interface BackupInventoryEntry {
   filename: string;
   sizeBytes: number;
@@ -70,6 +59,8 @@ export interface FailedReport {
 export interface MachineBackupPorts {
   /** Backup directory, or null when no local stack is found. Must never create the directory. */
   resolveBackupDir: () => string | null;
+  /** Joins the backup directory and one archive filename with the local path rules. */
+  joinPath: (dir: string, filename: string) => string;
   /** Entries of `dir`. Rejects with ENOENT when the directory does not exist. */
   listDir: (dir: string) => Promise<DirFile[]>;
   /** lstat of one path: symlinks are not followed. Rejects with ENOENT when missing. */
@@ -224,7 +215,7 @@ async function resolveUploadPath(
     );
     return null;
   }
-  return join(dir, filename);
+  return ports.joinPath(dir, filename);
 }
 
 /** The gate an upload source must pass, or null when it is a regular file within the size cap. */

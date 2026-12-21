@@ -15,7 +15,7 @@ import {
   type LogDimensions,
 } from '../../../infrastructure/log-server/log-store.js';
 import type { EventStreamQuery } from '../../domain/entities/event-stream-query.js';
-import type { LogHistoryReader } from '../../domain/usecase/list-log-history.js';
+import type { LogHistoryReader } from '../../domain/entities/log-history.js';
 
 export type LogRepository = LogHistoryReader & {
   /** Daemon-scoped history: entries that carry no `chatroomId` metadata. */

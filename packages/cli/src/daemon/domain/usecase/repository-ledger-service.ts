@@ -17,16 +17,22 @@
  *   dropped, never truncated.
  */
 
-import type { Id } from '@workspace/backend/convex/_generated/dataModel.js';
-
-import type { ScanResult } from '../../../infrastructure/local-actions/scan-repositories.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
 import type {
   LedgerEntry,
+  LedgerRequestId,
+  RepositoryLedgerStore,
+  RepositoryScanResult,
+  StoredLedger,
+} from '../entities/repository-ledger.js';
+
+export type {
+  LedgerEntry,
+  LedgerRequestId,
   RepositoryLedgerStore,
   StoredLedger,
-} from '../../infrastructure/local/repository-ledger-store.js';
+} from '../entities/repository-ledger.js';
 
 export type RepositoryLedgerRefreshReason = 'boot' | 'roots-changed' | 'manual';
 
@@ -48,8 +54,6 @@ export const SNAPSHOT_WIRE_CAPS = {
 
 /** Wait before each snapshot-report retry. One initial attempt plus one retry per entry. */
 const SNAPSHOT_REPORT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000];
-
-export type LedgerRequestId = Id<'chatroom_repositoryLedgerRequests'>;
 
 export interface SnapshotWireEntry {
   path: string;
@@ -91,7 +95,7 @@ export interface RepositoryLedgerPorts {
   /** Backed by api.machineProjectRoots.list → paths. */
   fetchRoots: () => Promise<string[]>;
   /** Backed by scanRepositories({ roots }). */
-  scan: (roots: string[]) => Promise<ScanResult>;
+  scan: (roots: string[]) => Promise<RepositoryScanResult>;
   store: RepositoryLedgerStore;
   now: () => number;
   /** Backed by api.repositoryLedger.reportResult. The bridge adds sessionId and machineId. */
@@ -162,7 +166,7 @@ async function resolveRoots(
 
 /** Stamps new paths with `now` and carries `discoveredAt` forward by path. */
 function buildLedger(
-  scan: ScanResult,
+  scan: RepositoryScanResult,
   roots: string[],
   previous: StoredLedger | null,
   now: number

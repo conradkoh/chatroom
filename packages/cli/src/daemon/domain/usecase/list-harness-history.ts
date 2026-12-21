@@ -1,11 +1,7 @@
 import type { HarnessHistoryQuery } from '../entities/harness-history-query.js';
-import type { OutboundEvent } from '../entities/outbound-event.js';
+import type { HarnessStreamLine, HarnessStreamReader } from '../entities/harness-stream.js';
 
-export type HarnessStreamLine = Extract<OutboundEvent, { type: 'harness.stream' }>;
-
-export type HarnessStreamReader = {
-  listLines(opts?: HarnessHistoryQuery): HarnessStreamLine[];
-};
+export type { HarnessStreamLine, HarnessStreamReader } from '../entities/harness-stream.js';
 
 export type HarnessHistoryResult = {
   lines: HarnessStreamLine[];

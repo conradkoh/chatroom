@@ -8,13 +8,24 @@
 
 import type { GitCloneErrorCode } from '@workspace/shared/domain/git-clone';
 
-import {
-  runGitClone,
-  type GitCloneOutcome,
-  type GitCloneProgress,
-} from '../../../infrastructure/local-actions/git-clone.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
+
+export interface GitCloneProgress {
+  phase: string;
+  percent?: number | undefined;
+}
+
+export type GitCloneOutcome =
+  | { ok: true; clonedPath: string }
+  | { ok: false; errorCode: GitCloneErrorCode; errorMessage: string };
+
+/** Runs `git clone` for one request; the adapter supplies the implementation. */
+export type GitCloneRunnerPort = (input: {
+  repoUrl: string;
+  targetPath: string;
+  onProgress: (progress: GitCloneProgress) => void;
+}) => Promise<GitCloneOutcome>;
 
 export type GitCloneResultReport =
   | { status: 'completed'; clonedPath: string }
@@ -25,7 +36,8 @@ export interface GitCloneJobDeps {
   reportProgress: (progress: GitCloneProgress) => Promise<unknown>;
   /** Backed by api.gitCloneRequests.reportResult. */
   reportResult: (result: GitCloneResultReport) => Promise<unknown>;
-  runClone?: typeof runGitClone | undefined;
+  /** Runs the clone implementation. */
+  runClone: GitCloneRunnerPort;
   now?: (() => number) | undefined;
   setIntervalFn?: typeof setInterval | undefined;
 }
@@ -114,7 +126,7 @@ function createProgressReporter(
 
 /** Runs the clone. An unexpected exception becomes an `unknown` outcome, so the job never rejects. */
 async function cloneOrUnknown(
-  runClone: typeof runGitClone,
+  runClone: GitCloneRunnerPort,
   input: { repoUrl: string; targetPath: string },
   onProgress: (progress: GitCloneProgress) => void
 ): Promise<GitCloneOutcome> {
@@ -144,11 +156,9 @@ export async function runGitCloneJob(
     GIT_CLONE_KEEPALIVE_MS
   );
 
-  const outcome = await cloneOrUnknown(
-    deps.runClone ?? runGitClone,
-    input,
-    progress.forward
-  ).finally(() => clearInterval(keepalive));
+  const outcome = await cloneOrUnknown(deps.runClone, input, progress.forward).finally(() =>
+    clearInterval(keepalive)
+  );
 
   await reportResultWithRetry(deps, toResultReport(outcome));
 }
