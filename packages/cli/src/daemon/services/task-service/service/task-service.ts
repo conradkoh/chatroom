@@ -10,15 +10,7 @@ import {
 } from './task-service-debug-state.js';
 import { createInProgressTaskReconciliationWatcher } from './watchers/in-progress-task-reconciliation-watcher.js';
 import { createPendingTaskReconciliationWatcher } from './watchers/pending-task-reconciliation-watcher.js';
-import {
-  createTaskReadDiscrepancyWatcher,
-  decideTaskReadDiscrepancy,
-  isTaskWorkEvidenceFresh,
-  TASK_READ_DISCREPANCY_THRESHOLD_MS,
-  TASK_WORK_EVIDENCE_FRESHNESS_MS,
-  type BackendTaskStatusView,
-  type TaskWorkEvidence,
-} from './watchers/task-read-discrepancy-watcher.js';
+import { createTaskReadDiscrepancyWatcher } from './watchers/task-read-discrepancy-watcher.js';
 import type {
   AgentLifecycleFact,
   TaskReadReason,
@@ -39,6 +31,14 @@ import {
   type TaskInboxStateReader,
 } from '../../../infrastructure/inbox/task-inbox-state.js';
 import type { AgentConfigRegistry } from '../../chatroom-workspace-configuration-service/index.js';
+import {
+  evaluateTaskReadDiscrepancies as planTaskReadDiscrepancyEvaluations,
+  isTaskWorkEvidenceFresh,
+  nextTaskWorkEvidence,
+  planTaskReadIntent,
+  type BackendTaskStatusView,
+  type TaskWorkEvidence,
+} from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
 import {
   diffRoleTaskFeed,
   groupRoleTaskFeed,
@@ -357,21 +357,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     at: number;
   }): void => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    const current = workEvidence.get(key);
-    if (!current || args.at - current.lastEvidenceAt > TASK_WORK_EVIDENCE_FRESHNESS_MS) {
-      workEvidence.set(key, {
-        chatroomId: args.chatroomId,
-        role: args.role,
-        taskId: args.taskId,
-        firstEvidenceAt: args.at,
-        lastEvidenceAt: args.at,
-      });
-      return;
-    }
-    workEvidence.set(key, {
-      ...current,
-      lastEvidenceAt: Math.max(current.lastEvidenceAt, args.at),
-    });
+    workEvidence.set(key, nextTaskWorkEvidence(workEvidence.get(key), args));
   };
 
   const requestTaskReadIntent = async (args: {
@@ -381,31 +367,29 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     reason: TaskReadReason;
   }): Promise<boolean> => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    const backendStatus = backendTaskStatuses.get(key);
-    if (!backendStatus) return false;
-    if (backendStatus.status !== 'pending' && backendStatus.status !== 'acknowledged') {
-      return false;
-    }
-    const token = `${backendStatus.status}:${backendStatus.updatedAt}`;
-    if (taskReadIntentTokens.get(key) === token) return false;
-    taskReadIntentTokens.set(key, token);
+    const plan = planTaskReadIntent({
+      backendStatus: backendTaskStatuses.get(key),
+      requestedToken: taskReadIntentTokens.get(key),
+    });
+    if (!plan.request) return false;
+    taskReadIntentTokens.set(key, plan.token);
     const fact = buildTaskReadLifecycleFact({
       chatroomId: args.chatroomId,
       role: args.role,
       taskId: args.taskId,
-      expectedStatus: backendStatus.status,
-      expectedUpdatedAt: backendStatus.updatedAt,
+      expectedStatus: plan.expectedStatus,
+      expectedUpdatedAt: plan.expectedUpdatedAt,
       reason: args.reason,
       emittedAt: now(),
     });
     try {
       await deps.lifecycleOutbox.enqueue(fact);
       console.log(
-        `[TaskService] task-read intent enqueued chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} expectedStatus=${backendStatus.status} expectedUpdatedAt=${backendStatus.updatedAt} reason=${args.reason}`
+        `[TaskService] task-read intent enqueued chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} expectedStatus=${plan.expectedStatus} expectedUpdatedAt=${plan.expectedUpdatedAt} reason=${args.reason}`
       );
       return true;
     } catch (error) {
-      if (taskReadIntentTokens.get(key) === token) taskReadIntentTokens.delete(key);
+      if (taskReadIntentTokens.get(key) === plan.token) taskReadIntentTokens.delete(key);
       console.warn(
         `[TaskService] task-read intent enqueue failed chatroom=${args.chatroomId} role=${args.role} task=${args.taskId}: ${error instanceof Error ? error.message : String(error)}`
       );
@@ -414,16 +398,14 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   };
 
   const evaluateTaskReadDiscrepancies = async (): Promise<void> => {
-    const currentNow = now();
-    for (const [key, evidence] of [...workEvidence.entries()]) {
+    const evaluations = planTaskReadDiscrepancyEvaluations({
+      now: now(),
+      workEvidence,
+      backendStatuses: backendTaskStatuses,
+      readIntentTokens: taskReadIntentTokens,
+    });
+    for (const { key, evidence, decision } of evaluations) {
       try {
-        const decision = decideTaskReadDiscrepancy({
-          now: currentNow,
-          evidence,
-          backendStatus: backendTaskStatuses.get(key),
-          requestedToken: taskReadIntentTokens.get(key),
-          thresholdMs: TASK_READ_DISCREPANCY_THRESHOLD_MS,
-        });
         if (decision.action === 'drop-evidence') {
           workEvidence.delete(key);
         } else if (decision.action === 'enqueue') {

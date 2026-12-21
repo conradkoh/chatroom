@@ -26,7 +26,7 @@ import { NativeTaskDeliveryQueue } from '../../task-service/service/native-task-
 import {
   TASK_WORK_EVIDENCE_FRESHNESS_MS,
   type TaskWorkEvidence,
-} from '../../task-service/service/watchers/task-read-discrepancy-watcher.js';
+} from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
 import { createAgentTaskStateService } from '../index.js';
 
 function createService(

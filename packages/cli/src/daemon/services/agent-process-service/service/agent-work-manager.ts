@@ -68,7 +68,7 @@ import type { TaskDeliveryService } from '../../task-service/service/native-deli
 import { NativeTaskDeliveryQueue } from '../../task-service/service/native-task-delivery-queue.js';
 import { runNativeInjectionEffect } from '../../task-service/service/native-task-injector.js';
 import type { TaskDeliverySnapshotStore } from '../../task-service/service/ports/task-delivery-snapshot.js';
-import { isTaskWorkEvidenceFresh } from '../../task-service/service/watchers/task-read-discrepancy-watcher.js';
+import { isTaskWorkEvidenceFresh } from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
 
 /** Upper bound for the wait between respawn start retries. Retries are unbounded; the interval is capped here. */
 const RESPAWN_RETRY_MAX_INTERVAL_MS = 10 * 60_000;
