@@ -362,7 +362,7 @@ describe('describeStopConfirmBody', () => {
     expect(body).toBe(
       'Chatrooms that already changed stay changed. Stopping prevents more chatrooms from being updated.'
     );
-    expect(body).not.toMatch(/\\d/);
+    expect(body).not.toMatch(/\d/);
   });
 
   it('states that nothing has changed yet and stopping prevents more updates', () => {
@@ -372,7 +372,7 @@ describe('describeStopConfirmBody', () => {
     expect(body).toBe(
       'No chatroom has changed yet. Stopping prevents more chatrooms from being updated.'
     );
-    expect(body).not.toMatch(/\\d/);
+    expect(body).not.toMatch(/\d/);
   });
 });
 
