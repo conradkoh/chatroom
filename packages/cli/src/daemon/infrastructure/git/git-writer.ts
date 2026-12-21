@@ -9,6 +9,9 @@
 import { runGit } from './run-command.js';
 import type { GitDiscardResult, GitPullResult, GitPushResult } from './types.js';
 
+/** Timeout for network git write operations (pull, push, sync). */
+export const GIT_WRITE_TIMEOUT_MS = 60_000;
+
 /**
  * Classify a git error into a structured result.
  */
@@ -68,7 +71,7 @@ export async function discardAllChanges(workingDir: string): Promise<GitDiscardR
  * Returns `{ status: 'error', message }` on failure.
  */
 export async function gitPull(workingDir: string): Promise<GitPullResult> {
-  const result = await runGit(['pull'], workingDir);
+  const result = await runGit(['pull'], workingDir, { timeout: GIT_WRITE_TIMEOUT_MS });
 
   if ('error' in result) {
     const message = result.error.message;
@@ -102,7 +105,7 @@ export async function gitPull(workingDir: string): Promise<GitPullResult> {
  * Perform a git push to the upstream tracking branch.
  */
 export async function gitPush(workingDir: string): Promise<GitPushResult> {
-  const result = await runGit(['push'], workingDir);
+  const result = await runGit(['push'], workingDir, { timeout: GIT_WRITE_TIMEOUT_MS });
 
   if ('error' in result) {
     const message = result.error.message;

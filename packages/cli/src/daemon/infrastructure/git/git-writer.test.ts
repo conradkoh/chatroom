@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { discardFile } from './git-writer.js';
+import { discardFile, GIT_WRITE_TIMEOUT_MS, gitPull, gitPush } from './git-writer.js';
 
 const mockRunGit = vi.fn();
 
@@ -20,5 +20,37 @@ describe('discardFile', () => {
     await discardFile('/repo', filePath);
 
     expect(mockRunGit).toHaveBeenCalledWith(['checkout', '--', filePath], '/repo');
+  });
+});
+
+describe('gitPull', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('forwards the git write timeout to runGit', async () => {
+    mockRunGit.mockResolvedValue({ stdout: '', stderr: '' });
+
+    await gitPull('/repo');
+
+    expect(mockRunGit).toHaveBeenCalledWith(['pull'], '/repo', {
+      timeout: GIT_WRITE_TIMEOUT_MS,
+    });
+  });
+});
+
+describe('gitPush', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('forwards the git write timeout to runGit', async () => {
+    mockRunGit.mockResolvedValue({ stdout: '', stderr: '' });
+
+    await gitPush('/repo');
+
+    expect(mockRunGit).toHaveBeenCalledWith(['push'], '/repo', {
+      timeout: GIT_WRITE_TIMEOUT_MS,
+    });
   });
 });
