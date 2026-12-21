@@ -464,8 +464,11 @@ for (const viewport of VIEWPORTS) {
       // The palette row opens the New Ephemeral Chatroom dialog; an empty first message is allowed.
       await expect(page.getByRole('button', { name: 'Create Chatroom' })).toBeVisible();
       await page.getByRole('button', { name: 'Create Chatroom' }).click();
-      // An empty first message closes the dialog and opens the new child chatroom.
-      await expect(page).toHaveURL(/\/app\/chatroom\?id=[^&]+/, { timeout: 15_000 });
+      // An empty first message closes the dialog and opens the new child chatroom. The
+      // parent URL already matches a chatroom route, so poll the id until it changes.
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
+        .not.toBe(room.parentChatroomId);
       const childId = new URL(page.url()).searchParams.get('id');
       expect(childId).toBeTruthy();
       expect(childId).not.toBe(room.parentChatroomId);
