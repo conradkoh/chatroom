@@ -30,6 +30,9 @@ mac:
 linux:
   target:
     - AppImage
+  # Linux defaults the executable name to the package name. The scoped name
+  # @workspace/desktop contains characters that the AppImage target rejects.
+  executableName: Chatroom
 
 win:
   target:
