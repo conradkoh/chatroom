@@ -4,6 +4,8 @@ Convex inbound sources. **No business logic.**
 
 One inbound source owns one Convex watch and calls one injected handler. The
 source is the server equivalent. The handler is the use case equivalent.
+Pending-row sources normalize Convex row payloads and call the injected drain;
+they do not map payloads to an event union.
 
 ## Placement rule
 
@@ -18,6 +20,29 @@ Use `inbound/` when the code owns one Convex watch, claim/lease/ack, pending-row
 | `pending-rows/`  | Nudge then drain         | Per-row snapshot dedup            |
 
 Keep the delivery semantics of each kind explicit.
+
+### Pending-row sources
+
+Each source in `pending-rows/` owns one row watch and calls an injected handler:
+
+- Most sources take `PendingRowHandler` (`() => Promise<void>`). The handler drains the pending rows for that watch.
+- `pending-rows/command-run.ts` takes a typed signal handler (`CommandRunUpdatedSignal`) and forwards `command-run.updated` to the command slot.
+
+Per-row snapshot dedup for the file request sources lives in `core/pending-row-dedup.ts`. `entry/inbound-registry.ts` starts the sources and wires each one to its composition-root slot.
+
+| Source (in `pending-rows/`)    | Legacy direction                                  | Status |
+| ------------------------------ | ------------------------------------------------- | ------ |
+| `command-run.ts`               | `daemon-start/` command run feeds                 | done   |
+| `agentic-query-session.ts`     | `daemon-start/agentic-query/`                     | done   |
+| `agentic-query-prompt.ts`      | `daemon-start/agentic-query/prompt-subscriber.ts` | done   |
+| `git-request.ts`               | `daemon-start/git-subscription.ts`                | done   |
+| `file-tree-request.ts`         | `daemon-start/file-tree-subscription.ts`          | done   |
+| `file-tree-release-request.ts` | release head watch                                | done   |
+| `file-content-request.ts`      | `daemon-start/file-content-subscription.ts`       | done   |
+| `file-write-request.ts`        | `daemon-start/file-write-subscription.ts`         | done   |
+
+- Do not put business decisions or outbound mutations in a pending-row source. Use `domain/usecase/` and `infrastructure/convex/publishers/`.
+- Do not add a module-level handler registry. Inject the handler or a composition-root slot.
 
 ## Shared contract
 
@@ -51,5 +76,4 @@ One vocabulary lives in `inbound/contract.ts` (the slot interface lives in `inbo
 
 ## Pending phases
 
-- P2 moves `infrastructure/convex/subscribers/` into `inbound/pending-rows/`, adds `inbound/core/pending-row-dedup.ts`, and deletes `entry/event-router.ts`, the four inbound bridges, and the single-slot registries.
 - P3 moves the agent-config, workspace-membership, and log-observer watches, plus the folder-browse source, into `inbound/`.

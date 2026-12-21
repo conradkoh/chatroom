@@ -12,7 +12,7 @@
 | Kind                     | Home instead                  |
 | ------------------------ | ----------------------------- |
 | When to publish (policy) | `domain/usecase/`             |
-| Inbound subscriptions    | `convex/subscribers/`         |
+| Inbound subscriptions    | `inbound/`                    |
 | Routing table            | `entry/publisher-registry.ts` |
 
 ## Stub files (scaffold)

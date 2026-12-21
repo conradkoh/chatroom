@@ -50,7 +50,7 @@ packages/cli/src/daemon/
 │   ├── daemon-session.ts           # service construction (split from init-daemon.ts in P8)
 │   ├── daemon-runtime.ts
 │   ├── task-inbox-runtime.ts
-│   ├── inbound-registry.ts         # start and stop all inbound sources (subscriber-registry.ts until P2)
+│   ├── inbound-registry.ts         # start and stop all inbound sources
 │   ├── publisher-registry.ts
 │   ├── daemon-services.ts
 │   ├── daemon-layers.ts
@@ -129,7 +129,7 @@ Core layers (`domain`, `inbound`, `infrastructure`, `services`) must not import 
 ## Convention enforcement
 
 - `architecture/layer-boundaries.test.ts` (planned, P9) scans the daemon sources. It asserts the dependency table above, the `wsClient.onUpdate` scope, the module-level slot rule, and the absence of `services/*/domain/`.
-- `entry/inbound-registry.duplicate-guard.test.ts` (renamed in P2) asserts one watch per Convex query.
+- `entry/inbound-registry.duplicate-guard.test.ts` asserts one watch per Convex query.
 - Run `pnpm typecheck`, `pnpm test`, `pnpm lint:fix`, and `pnpm format:fix` for every change.
 
 ---

@@ -47,7 +47,7 @@ packages/cli/src/daemon/
 │   ├── daemon-session.ts           # service construction (split from init-daemon.ts in P8)
 │   ├── daemon-runtime.ts
 │   ├── task-inbox-runtime.ts
-│   ├── inbound-registry.ts         # start and stop all inbound sources (subscriber-registry.ts until P2)
+│   ├── inbound-registry.ts         # start and stop all inbound sources
 │   ├── publisher-registry.ts
 │   ├── daemon-services.ts
 │   ├── daemon-layers.ts
@@ -102,7 +102,7 @@ This table records the implementation stack for the north star. Each phase keeps
 | Phase | Scope                                                                         | Status  |
 | ----- | ----------------------------------------------------------------------------- | ------- |
 | P1    | Unify the inbound contract vocabulary                                         | Done    |
-| P2    | Converge pending-row sources and flatten inbound handlers                     | Pending |
+| P2    | Converge pending-row sources and flatten inbound handlers                     | Done    |
 | P3    | Move the remaining watches into `inbound/`                                    | Pending |
 | P4    | Extract task-service policy to `domain/usecase/`                              | Pending |
 | P5    | Extract agent-process policy and split `AgentProcessManager`                  | Pending |
