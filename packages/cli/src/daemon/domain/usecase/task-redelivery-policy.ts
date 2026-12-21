@@ -14,7 +14,7 @@ import {
 } from './uncovered-turn-ladder.js';
 
 /** Failures above this count record the 'delivery_retrying' warning. */
-export const RETRY_WARNING_THRESHOLD = 3;
+const RETRY_WARNING_THRESHOLD = 3;
 
 /** Stable key for one role's task state; role case is ignored. */
 export function redeliveryKey(chatroomId: string, role: string, taskId: string): string {

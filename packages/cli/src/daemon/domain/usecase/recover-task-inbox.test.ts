@@ -80,24 +80,24 @@ describe('selectRecoverySkipPredicate', () => {
   });
 
   test('rejects a non-recoverable status', () => {
-    expect(
-      selectRecoverySkipPredicate({ task: task({ status: 'pending' }), ...scope })
-    ).toBe('status=pending');
+    expect(selectRecoverySkipPredicate({ task: task({ status: 'pending' }), ...scope })).toBe(
+      'status=pending'
+    );
   });
 
   test('rejects another chatroom, role, or assignee', () => {
-    expect(
-      selectRecoverySkipPredicate({ task: task({ chatroomId: 'room-2' }), ...scope })
-    ).toBe('chatroom_mismatch');
+    expect(selectRecoverySkipPredicate({ task: task({ chatroomId: 'room-2' }), ...scope })).toBe(
+      'chatroom_mismatch'
+    );
     expect(
       selectRecoverySkipPredicate({
         task: task({ agentConfig: { role: 'Reviewer', machineId: 'machine-1' } }),
         ...scope,
       })
     ).toBe('role_mismatch');
-    expect(
-      selectRecoverySkipPredicate({ task: task({ assignedTo: 'reviewer' }), ...scope })
-    ).toBe('assignee_mismatch');
+    expect(selectRecoverySkipPredicate({ task: task({ assignedTo: 'reviewer' }), ...scope })).toBe(
+      'assignee_mismatch'
+    );
   });
 
   test('ignores role case and does not scope when the role or chatroom is absent', () => {

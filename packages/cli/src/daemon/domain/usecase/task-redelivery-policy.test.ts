@@ -71,9 +71,7 @@ describe('planRetryWarningAfterTurn', () => {
   });
 
   test('probes once when no warning was written and none was probed', () => {
-    expect(planRetryWarningAfterTurn({ hasWrittenWarning: false, hasProbed: false })).toBe(
-      'probe'
-    );
+    expect(planRetryWarningAfterTurn({ hasWrittenWarning: false, hasProbed: false })).toBe('probe');
   });
 
   test('skips after the probe decision', () => {

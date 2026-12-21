@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest';
 
+import type { BackendTaskStatusView } from './evaluate-task-read-discrepancies.js';
 import {
   planReconcileTaskStatuses,
   planTaskStatusTracking,
   shouldEvictStagedSnapshot,
   trackedBackendStatusFor,
 } from './reconcile-task-statuses.js';
-import type { BackendTaskStatusView } from './evaluate-task-read-discrepancies.js';
 import { groupRoleTaskFeed } from './role-task-feed.js';
 import type { AssignedTask } from '../entities/assigned-task.js';
 
@@ -48,9 +48,9 @@ function emptyInput(overrides: Partial<Parameters<typeof planReconcileTaskStatus
 
 describe('shouldEvictStagedSnapshot', () => {
   test('keeps a snapshot that matches the feed revision', () => {
-    expect(shouldEvictStagedSnapshot({ status: 'pending', updatedAt: 2_000 }, task({ taskId: 'a' }))).toBe(
-      false
-    );
+    expect(
+      shouldEvictStagedSnapshot({ status: 'pending', updatedAt: 2_000 }, task({ taskId: 'a' }))
+    ).toBe(false);
   });
 
   test('evicts a snapshot when the status or the revision changed', () => {
@@ -88,14 +88,17 @@ describe('trackedBackendStatusFor', () => {
 });
 
 describe('planTaskStatusTracking', () => {
-  test('skips a row older than the tracked revision', () => {
+  test('keeps the tracked view for a row older than that revision', () => {
     expect(
       planTaskStatusTracking({
         tracked: { status: 'acknowledged', updatedAt: 5_000 },
         status: 'pending',
         updatedAt: 4_999,
       })
-    ).toEqual({ action: 'skip' });
+    ).toEqual({
+      view: { status: 'acknowledged', updatedAt: 5_000 },
+      clearEvidenceToken: false,
+    });
   });
 
   test('tracks a startable status at the same or a newer revision', () => {
@@ -105,27 +108,38 @@ describe('planTaskStatusTracking', () => {
         status: 'pending',
         updatedAt: 5_000,
       })
-    ).toEqual({ action: 'track-startable', status: 'pending', updatedAt: 5_000 });
+    ).toEqual({
+      view: { status: 'pending', updatedAt: 5_000 },
+      readTokenRevision: { status: 'pending', updatedAt: 5_000 },
+      clearEvidenceToken: false,
+    });
     expect(
       planTaskStatusTracking({
         tracked: { status: 'pending', updatedAt: 5_000 },
         status: 'acknowledged',
         updatedAt: 6_000,
       })
-    ).toEqual({ action: 'track-startable', status: 'acknowledged', updatedAt: 6_000 });
+    ).toEqual({
+      view: { status: 'acknowledged', updatedAt: 6_000 },
+      readTokenRevision: { status: 'acknowledged', updatedAt: 6_000 },
+      clearEvidenceToken: false,
+    });
   });
 
   test('tracks in_progress and forgets a non-active status', () => {
     expect(
       planTaskStatusTracking({ tracked: undefined, status: 'in_progress', updatedAt: 3_000 })
-    ).toEqual({ action: 'track-in-progress', updatedAt: 3_000 });
+    ).toEqual({
+      view: { status: 'in_progress', updatedAt: 3_000 },
+      clearEvidenceToken: true,
+    });
     expect(
       planTaskStatusTracking({
         tracked: undefined,
         status: 'completed' as never,
         updatedAt: 3_000,
       })
-    ).toEqual({ action: 'forget' });
+    ).toEqual({ view: undefined, clearEvidenceToken: true });
   });
 });
 
@@ -145,8 +159,16 @@ describe('planReconcileTaskStatuses', () => {
 
     expect([...plan.nextGroups.keys()]).toEqual(['room-1:builder', 'room-1:reviewer']);
     expect(plan.changedGroups).toEqual([
-      { chatroomId: 'room-1', role: 'builder', tasks: [expect.objectContaining({ taskId: 'task-1' })] },
-      { chatroomId: 'room-1', role: 'reviewer', tasks: [expect.objectContaining({ taskId: 'task-2' })] },
+      {
+        chatroomId: 'room-1',
+        role: 'builder',
+        tasks: [expect.objectContaining({ taskId: 'task-1' })],
+      },
+      {
+        chatroomId: 'room-1',
+        role: 'reviewer',
+        tasks: [expect.objectContaining({ taskId: 'task-2' })],
+      },
     ]);
 
     const removed = planReconcileTaskStatuses(

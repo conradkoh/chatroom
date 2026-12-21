@@ -29,6 +29,12 @@ import {
   computeBackoffDelay,
   REDELIVERY_BACKOFF_OPTIONS,
 } from '../../../domain/usecase/compute-backoff-delay.js';
+import { isTaskWorkEvidenceFresh } from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
+import {
+  explainNativeDeliveryBlock,
+  isNativeHarness,
+} from '../../../domain/usecase/native-task-injector-logic.js';
+import { buildUncoveredTurnNudgePrompt } from '../../../domain/usecase/uncovered-turn-nudge.js';
 import type { DaemonAgentProcessManagerServiceShape } from '../../../entry/daemon-services.js';
 import type { TaskInboxStateReader } from '../../../infrastructure/inbox/task-inbox-state.js';
 import type {
@@ -45,11 +51,6 @@ import type {
   NativeDeliverySessionHandles,
   TaskService,
 } from '../../service-interfaces.js';
-import {
-  explainNativeDeliveryBlock,
-  isNativeHarness,
-} from '../../../domain/usecase/native-task-injector-logic.js';
-import { buildUncoveredTurnNudgePrompt } from '../../../domain/usecase/uncovered-turn-nudge.js';
 import type {
   TaskServiceDeliveryConfirmation,
   TaskServiceNotification,
@@ -68,7 +69,6 @@ import type { TaskDeliveryService } from '../../task-service/service/native-deli
 import { NativeTaskDeliveryQueue } from '../../task-service/service/native-task-delivery-queue.js';
 import { runNativeInjectionEffect } from '../../task-service/service/native-task-injector.js';
 import type { TaskDeliverySnapshotStore } from '../../task-service/service/ports/task-delivery-snapshot.js';
-import { isTaskWorkEvidenceFresh } from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
 
 /** Upper bound for the wait between respawn start retries. Retries are unbounded; the interval is capped here. */
 const RESPAWN_RETRY_MAX_INTERVAL_MS = 10 * 60_000;
@@ -452,7 +452,10 @@ export class AgentWorkManager {
     this.resetRole({ chatroomId: args.chatroomId, role: args.role, mode: args.mode });
     await this.deps.resetProcessScope({ chatroomId: args.chatroomId, role: args.role });
     if (args.mode === 'explicit') {
-      await this.deps.taskService.clearRoleHandoff({ chatroomId: args.chatroomId, role: args.role });
+      await this.deps.taskService.clearRoleHandoff({
+        chatroomId: args.chatroomId,
+        role: args.role,
+      });
     }
     // resetRole closed the prior gate: open the fresh gate this recovery owns.
     await this.prepareRoleRecovery(args);

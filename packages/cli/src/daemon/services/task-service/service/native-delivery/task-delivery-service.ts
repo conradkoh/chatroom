@@ -2,8 +2,8 @@ import type {
   AssignedTask,
   AssignedTaskWithContent,
 } from '../../../../domain/entities/assigned-task.js';
-import type { AgentConfigEntry } from '../../../chatroom-workspace-configuration-service/index.js';
 import type { DeliveryBlockReason } from '../../../../domain/usecase/native-delivery-reason.js';
+import type { AgentConfigEntry } from '../../../chatroom-workspace-configuration-service/index.js';
 import type { TaskDeliveryOperations } from '../ports/task-delivery-operations.js';
 
 export interface TaskDeliveryService extends TaskDeliveryOperations {

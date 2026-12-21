@@ -230,9 +230,9 @@ describe('planTaskReadIntent', () => {
   });
 
   it('requests nothing without a backend status or for in_progress', () => {
-    expect(
-      planTaskReadIntent({ backendStatus: undefined, requestedToken: undefined })
-    ).toEqual({ request: false });
+    expect(planTaskReadIntent({ backendStatus: undefined, requestedToken: undefined })).toEqual({
+      request: false,
+    });
     expect(
       planTaskReadIntent({
         backendStatus: { status: 'in_progress', updatedAt: 2_000 },

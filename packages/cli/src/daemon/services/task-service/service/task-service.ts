@@ -19,6 +19,19 @@ import { buildTaskReadLifecycleFact } from '../../../domain/entities/agent-lifec
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
 import {
+  evaluateTaskReadDiscrepancies as planTaskReadDiscrepancyEvaluations,
+  isTaskWorkEvidenceFresh,
+  nextTaskWorkEvidence,
+  planTaskReadIntent,
+  type BackendTaskStatusView,
+  type TaskWorkEvidence,
+} from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
+import {
+  planReconcileTaskStatuses,
+  shouldEvictStagedSnapshot,
+  trackedBackendStatusFor,
+} from '../../../domain/usecase/reconcile-task-statuses.js';
+import {
   bootstrapRecoveryDelay,
   isTaskCoveredByHandoff,
   selectAutomaticRecoverySkipPredicate,
@@ -26,6 +39,20 @@ import {
   shouldRunBootstrapRecovery,
   shouldScheduleBootstrapRecovery,
 } from '../../../domain/usecase/recover-task-inbox.js';
+import { roleTaskFeedKey, type RoleTaskFeedGroup } from '../../../domain/usecase/role-task-feed.js';
+import {
+  planRetryWarningAfterTurn,
+  planTurnFailure,
+  planUncoveredTurnEnd,
+  redeliveryKey,
+  roleKeyPrefix,
+  roleScopedKeys,
+} from '../../../domain/usecase/task-redelivery-policy.js';
+import {
+  withNudgeSent,
+  type UncoveredTurnDecision,
+  type UncoveredTurnLadderEntry,
+} from '../../../domain/usecase/uncovered-turn-ladder.js';
 import type {
   TaskStatusFeed,
   TaskStatusFeedNotification,
@@ -35,36 +62,6 @@ import {
   type TaskInboxStateReader,
 } from '../../../infrastructure/inbox/task-inbox-state.js';
 import type { AgentConfigRegistry } from '../../chatroom-workspace-configuration-service/index.js';
-import {
-  evaluateTaskReadDiscrepancies as planTaskReadDiscrepancyEvaluations,
-  isTaskWorkEvidenceFresh,
-  nextTaskWorkEvidence,
-  planTaskReadIntent,
-  type BackendTaskStatusView,
-  type TaskWorkEvidence,
-} from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
-import {
-  roleTaskFeedKey,
-  type RoleTaskFeedGroup,
-} from '../../../domain/usecase/role-task-feed.js';
-import {
-  planReconcileTaskStatuses,
-  shouldEvictStagedSnapshot,
-  trackedBackendStatusFor,
-} from '../../../domain/usecase/reconcile-task-statuses.js';
-import {
-  withNudgeSent,
-  type UncoveredTurnDecision,
-  type UncoveredTurnLadderEntry,
-} from '../../../domain/usecase/uncovered-turn-ladder.js';
-import {
-  planRetryWarningAfterTurn,
-  planTurnFailure,
-  planUncoveredTurnEnd,
-  redeliveryKey,
-  roleKeyPrefix,
-  roleScopedKeys,
-} from '../../../domain/usecase/task-redelivery-policy.js';
 import { createConvexNativeTaskDeliveryGateway } from '../infrastructure/adapters/convex-native-task-delivery-gateway.js';
 import { createStagedTaskDeliveryReader } from '../infrastructure/adapters/staged-task-delivery-reader.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
@@ -653,7 +650,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   /** Clears exhausted/redelivery tracking for a whole role (user-initiated agent restart). */
   const clearRoleRedeliveryTracking = (chatroomId: string, role: string): void => {
     const prefix = roleKeyPrefix(chatroomId, role);
-    for (const key of roleScopedKeys(prefix, turnFailureCounts.keys())) turnFailureCounts.delete(key);
+    for (const key of roleScopedKeys(prefix, turnFailureCounts.keys()))
+      turnFailureCounts.delete(key);
     for (const key of roleScopedKeys(prefix, uncoveredLadder.keys())) uncoveredLadder.delete(key);
     for (const key of roleScopedKeys(prefix, redeliveryExhaustedKeys)) {
       redeliveryExhaustedKeys.delete(key);

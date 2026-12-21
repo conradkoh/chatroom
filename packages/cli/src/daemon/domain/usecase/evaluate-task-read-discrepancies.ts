@@ -6,7 +6,8 @@
  * decisions: when evidence is stale, when a read intent is due, and which token
  * names one requested backend revision.
  */
-export const TASK_READ_DISCREPANCY_THRESHOLD_MS = 30_000;
+const TASK_READ_DISCREPANCY_THRESHOLD_MS = 30_000;
+// fallow-ignore-next-line unused-export
 export const TASK_WORK_EVIDENCE_FRESHNESS_MS = 60_000;
 
 export interface TaskWorkEvidence {
@@ -62,7 +63,7 @@ export function nextTaskWorkEvidence(
 }
 
 /** Token that names one backend revision the daemon requested a read for. */
-export function taskReadIntentToken(status: StartableBackendStatus, updatedAt: number): string {
+function taskReadIntentToken(status: StartableBackendStatus, updatedAt: number): string {
   return `${status}:${updatedAt}`;
 }
 
@@ -89,11 +90,8 @@ export function planTaskReadIntent(args: {
   backendStatus: BackendTaskStatusView | undefined;
   requestedToken: string | undefined;
 }): TaskReadIntentPlan {
-  const backendStatus = args.backendStatus;
+  const backendStatus = startableBackendStatus(args.backendStatus);
   if (!backendStatus) return { request: false };
-  if (backendStatus.status !== 'pending' && backendStatus.status !== 'acknowledged') {
-    return { request: false };
-  }
   const token = taskReadIntentToken(backendStatus.status, backendStatus.updatedAt);
   if (args.requestedToken === token) return { request: false };
   return {
@@ -141,6 +139,7 @@ function enqueueDecisionForStartableTask(args: {
   };
 }
 
+// fallow-ignore-next-line unused-export
 export function decideTaskReadDiscrepancy(args: {
   now: number;
   evidence: TaskWorkEvidence;
