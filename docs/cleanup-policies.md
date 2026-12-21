@@ -33,8 +33,9 @@ All cleanup functions run as Convex `internalMutation` cron jobs. They process r
 | `cliAuthRequests`                       | Terminal status age              | 7 days                                                                                                                                                                                                                                                                                               | 500                                        | Daily            | `chatroomCleanup.ts`       | Targets expired, denied, approved requests                                                                                                                                             |
 | `chatroom_tasks`                        | Terminal status age              | 60 days                                                                                                                                                                                                                                                                                              | 500                                        | Daily            | `chatroomCleanup.ts`       | Uses completedAt with \_creationTime fallback                                                                                                                                          |
 | `chatroom_fileAttachments`              | Age-based (unbound)              | `pending_upload` 15 min / `uploaded` 60 min                                                                                                                                                                                                                                                          | 100                                        | Every 15 min     | `fileAttachments.ts`       | Self-reschedules when a batch is full                                                                                                                                                  |
-| `chatroom_applyToMachineRuns`           | Terminal retention (`expiresAt`) | 7 days after completion (`APPLY_TO_MACHINE_RETENTION_MS`); terminal statuses are `complete`, `cancelled`, `stale_source`, `failed`                                                                                                                                                                   | 50 runs (stale/expired), 100 jobs per pass | Every 1 min      | `applyToMachine.ts`        | Sweep restarts dead active chains below `APPLY_TO_MACHINE_MAX_RESTARTS`, fails stuck work at the cap, and deletes expired runs after their jobs; reschedules itself when a batch fills |
-| `chatroom_applyToMachineJobs`           | Deleted with its run             | Deleted before the owning run in `by_run_createdAt` order (`APPLY_TO_MACHINE_TARGET_DELETE_BATCH` = 100 per pass)                                                                                                                                                                                    | 100 per pass                               | Every 1 min      | `applyToMachine.ts`        | The run row is deleted only when no job rows remain; self-reschedules while a batch is full                                                                                            |
+| `chatroom_applyToMachineRuns`           | Terminal retention (`expiresAt`) | 7 days after completion (`APPLY_TO_MACHINE_RETENTION_MS`); terminal statuses are `complete`, `cancelled`, `stale_source`, `failed`                                                                                                                                                                   | 50 runs (stale/expired), 100 jobs per pass | Every 1 min      | `applyToMachine.ts`        | Sweep restarts stale `discovering` runs and active lanes below max restarts, fails stuck work at the cap, completes settled runs, and deletes expired runs, jobs and lanes in batches. |
+| `chatroom_applyToMachineRunLanes`       | Deleted with its run             | Deleted after the run's jobs and before the owning run                                                                                                                                                                                                                                               | 50 lanes per pass                          | Every 1 min      | `applyToMachine.ts`        | At most 8 lanes per run. Stale active lanes restart with `chainToken + 1` below max restarts, fail the head job at the cap, and retire on terminal runs.                               |
+| `chatroom_applyToMachineJobs`           | Deleted with its run             | Deleted before the owning run and its lanes in `by_run_createdAt` order, within a shared `APPLY_TO_MACHINE_TARGET_DELETE_BATCH` = 100 delete budget per pass                                                                                                                                         | 100 per pass                               | Every 1 min      | `applyToMachine.ts`        | The run and its lanes are deleted only when no job rows remain; self-reschedules while a batch is full.                                                                                |
 
 ## Self-Rescheduling Pattern
 
@@ -166,12 +167,20 @@ report no remaining rows.
 
 ### Apply to machine runs
 
-`applyToMachine.sweep` runs every minute. It restarts active runs whose scheduler
-chain went stale, fails the head pending job once the run reaches
-`APPLY_TO_MACHINE_MAX_RESTARTS`, and fails a stuck `discovering` run. Terminal runs
-keep their jobs for seven days (`APPLY_TO_MACHINE_RETENTION_MS`). After expiry the
-sweep deletes job rows first in batches of 100, deletes the run only when no jobs
-remain, and reschedules itself when a batch fills or more runs are waiting.
+`applyToMachine.sweep` runs every minute. Each run uses at most
+`APPLY_TO_MACHINE_WORKER_POOL_SIZE` = 8 parallel lane chains
+(`chatroom_applyToMachineRunLanes`). The sweep restarts stale `discovering` runs
+and stale active lanes whose scheduler chain went stale, with `chainToken + 1`
+below `APPLY_TO_MACHINE_MAX_RESTARTS`. At the cap it fails the lane's head
+pending job, updates the lane counters, and resumes the lane; a stuck `discovering`
+run becomes `failed`. Lanes of a terminal or discovering run are retired to
+`finished` without touching counts. A stale `running` run whose lanes are all
+finished and whose processed total matches `totalTargets` is completed as a
+fallback for a lost `settleRun`. Terminal runs keep their jobs and lanes for seven
+days (`APPLY_TO_MACHINE_RETENTION_MS`). After expiry the sweep deletes job rows
+first within a shared budget of 100 per pass, deletes the lane rows, deletes the
+run only when no jobs remain, and reschedules itself when a batch fills or more
+runs are waiting.
 
 ## Source Files
 
@@ -181,5 +190,5 @@ remain, and reschedules itself when a batch fills or more runs are waiting.
 - `services/backend/convex/fileAttachments.ts` — File attachment upload expiry
 - `services/backend/convex/repositoryLedger.ts` — Ledger snapshot requests, chunks, and expiry
 - `services/backend/convex/machineBackups.ts` — Machine backup requests, ephemeral blobs and their expiry
-- `services/backend/convex/applyToMachine.ts` — Apply to machine run sweep, job deletion, and dead-chain recovery
+- `services/backend/convex/applyToMachine.ts` — Apply to machine run sweep, lane and job deletion, and dead-chain recovery
 - `services/backend/convex/crons.ts` — Cron job registration
