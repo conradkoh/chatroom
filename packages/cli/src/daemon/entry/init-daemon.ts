@@ -13,7 +13,7 @@ import {
   createAgentLifecycleOutboxForSession,
   enqueueAgentLifecycleFact,
 } from './agent-lifecycle-outbox-runtime.js';
-import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
+import { harnessCapabilitiesFingerprint } from '../domain/entities/harness-capabilities-fingerprint.js';
 import type { DaemonDeps } from './daemon-deps.js';
 import { daemonSessionToLayers } from './daemon-layers.js';
 import type { DaemonSessionInit } from './daemon-types.js';
@@ -92,74 +92,6 @@ import {
 } from '../services/workspace-service/index.js';
 
 // ─── Private Helpers ────────────────────────────────────────────────────────
-
-// ─── Model Discovery ────────────────────────────────────────────────────────
-
-/**
- * Discover available models from a single harness.
- * Returns installed=false when the harness is not present on the machine.
- */
-export async function discoverModelsForHarness(
-  harness: string,
-  service: RemoteAgentService
-): Promise<{ harness: string; models: string[]; installed: boolean }> {
-  const installed = await service.isInstalled();
-  if (!installed) {
-    return { harness, models: [], installed: false };
-  }
-
-  try {
-    const models = await service.listModels();
-    return { harness, models, installed: true };
-  } catch (reason) {
-    console.warn(
-      JSON.stringify({
-        event: 'discover-models-error',
-        harness,
-        reason: getErrorMessage(reason),
-      })
-    );
-    return { harness, models: [], installed: true };
-  }
-}
-
-/**
- * Discover available models from all installed remote agent services.
- * Non-critical: returns empty record on failure per harness.
- */
-const discoverModelsEffect = (
-  agentServices: Map<string, RemoteAgentService>
-): Effect.Effect<Record<string, string[]>, never, never> =>
-  Effect.gen(function* () {
-    const discoverOne = ([harness, service]: [string, RemoteAgentService]) =>
-      Effect.promise(() => discoverModelsForHarness(harness, service)).pipe(
-        Effect.map((result) => {
-          if (!result.installed) {
-            return undefined;
-          }
-          return { harness: result.harness, models: result.models };
-        })
-      );
-
-    const results = yield* Effect.forEach(Array.from(agentServices.entries()), discoverOne, {
-      concurrency: 'unbounded',
-    });
-
-    const discovered: Record<string, string[]> = {};
-    for (const result of results) {
-      if (result) {
-        discovered[result.harness] = result.models;
-      }
-    }
-    return discovered;
-  });
-
-/** Thin wrapper — tests and models-refresh.ts still import this. */
-export async function discoverModels(
-  agentServices: Map<string, RemoteAgentService>
-): Promise<Record<string, string[]>> {
-  return Effect.runPromise(discoverModelsEffect(agentServices));
-}
 
 // ─── Default Dependencies ───────────────────────────────────────────────────
 

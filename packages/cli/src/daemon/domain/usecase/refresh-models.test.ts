@@ -10,19 +10,20 @@
 import { Effect } from 'effect';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { daemonSessionToLayers } from './daemon-layers.js';
-import type { DaemonSessionInit } from './daemon-types.js';
+import { daemonSessionToLayers } from '../../entry/daemon-layers.js';
+import type { DaemonSessionInit } from '../../entry/daemon-types.js';
 import {
   applyCatalogOverlay,
   fetchHarnessCatalog,
   refreshModelsEffect,
   startBackgroundModelDiscoveryEffect,
-} from './models-refresh.js';
-import { createMockDaemonSessionInit } from './testing/index.js';
-import type * as MachineModule from '../../infrastructure/machine/index.js';
-import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
+} from './refresh-models.js';
+import { createHarnessCatalogPort } from '../../entry/bridge/models-refresh-bridge.js';
+import { createMockDaemonSessionInit } from '../../entry/testing/index.js';
+import type * as MachineModule from '../../../infrastructure/machine/index.js';
+import type { RemoteAgentService } from '../../infrastructure/local/harness/services/remote-agent-service.js';
 
-vi.mock('../../api.js', () => ({
+vi.mock('../../../api.js', () => ({
   api: {
     machines: { refreshCapabilities: 'mock-refreshCapabilities' },
     harnesses: {
@@ -32,7 +33,7 @@ vi.mock('../../api.js', () => ({
   },
 }));
 
-vi.mock('../../infrastructure/machine/index.js', async (importOriginal) => ({
+vi.mock('../../../infrastructure/machine/index.js', async (importOriginal) => ({
   ...(await importOriginal<typeof MachineModule>()),
   ensureMachineRegistered: vi.fn().mockResolvedValue({
     machineId: 'test-machine-id',
@@ -180,7 +181,7 @@ describe('fetchHarnessCatalog', () => {
   it('fetches the Claude catalog only — no Codex query', async () => {
     const client = clientWith([['anthropic/claude-sonnet-5-5']]);
 
-    const catalog = await fetchHarnessCatalog(client, SESSION_ID);
+    const catalog = await fetchHarnessCatalog(createHarnessCatalogPort(client, SESSION_ID));
 
     expect(catalog).toEqual({ 'claude-sdk': ['anthropic/claude-sonnet-5-5'] });
     expect(client.query).toHaveBeenCalledTimes(1);
@@ -192,7 +193,7 @@ describe('fetchHarnessCatalog', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const client = clientWith([new Error('backend down')]);
 
-    const catalog = await fetchHarnessCatalog(client, SESSION_ID);
+    const catalog = await fetchHarnessCatalog(createHarnessCatalogPort(client, SESSION_ID));
 
     expect(catalog).toEqual({});
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('claude-sdk'));

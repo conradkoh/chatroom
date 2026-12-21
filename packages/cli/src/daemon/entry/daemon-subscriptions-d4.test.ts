@@ -14,7 +14,8 @@ import { Effect } from 'effect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { daemonSessionToLayers } from './daemon-layers.js';
-import { DaemonSessionService, type DaemonMutableStateService } from './daemon-services.js';
+import { DaemonSessionService } from './daemon-services.js';
+import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
 import type { DaemonSessionInit } from './daemon-types.js';
 import { createMockDaemonSessionInit } from './testing/index.js';
 import { createMockDaemonDeps } from './testing/mock-daemon-deps.js';
@@ -91,7 +92,7 @@ function makeMockWsClient(): any {
 // Helpers — DaemonSessionService (for all subscriptions migrated to E4.x)
 // ---------------------------------------------------------------------------
 
-type SubscriptionEffectRequirements = DaemonSessionService | DaemonMutableStateService;
+type SubscriptionEffectRequirements = DaemonSessionService | ModelRefreshEnv;
 
 function makeSessionLayer(
   overrides?: Partial<DaemonSessionInit>

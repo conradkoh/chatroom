@@ -27,7 +27,6 @@ import type {
   AgentLifecycleOutboxService,
   DaemonAgentProcessManagerCommandService,
   DaemonAgentProcessManagerServiceShape,
-  DaemonMutableStateService,
 } from './daemon-services.js';
 import { formatTimestamp } from '../../utils/format-timestamp.js';
 import { drainPendingFileContentRequests } from './files/file-content-subscription.js';
@@ -66,6 +65,7 @@ import {
 } from '../domain/usecase/observe-command-runs.js';
 import { createMachineBackupService } from '../domain/usecase/machine-backup-service.js';
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
+import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
 import { createRepositoryLedgerService } from '../domain/usecase/repository-ledger-service.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
@@ -106,7 +106,7 @@ export type DaemonRuntimeDeps = {
     | DaemonSessionService
     | DaemonAgentProcessManagerService
     | DaemonAgentProcessManagerCommandService
-    | DaemonMutableStateService
+    | ModelRefreshEnv
     | AgentLifecycleOutboxService
   >;
   onNativeDeliveryReady?: (nativeDelivery: AgentWorkManager | null) => void;
@@ -233,7 +233,6 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
             | DaemonSessionService
             | DaemonAgentProcessManagerService
             | DaemonAgentProcessManagerCommandService
-            | DaemonMutableStateService
           >();
           yield* onDaemonShutdownEffect({
             shutdownAllCommands: async () => {
@@ -458,9 +457,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       await drainPendingAgenticQueryMessages(agenticQuerySession, agenticQueryDeps);
     });
 
-    const capabilitiesContext = yield* Effect.context<
-      DaemonSessionService | DaemonMutableStateService
-    >();
+    const capabilitiesContext = yield* Effect.context<ModelRefreshEnv>();
     const machineCommandHandler = createMachineCommandHandler({
       dedupWindowMs: AGENT_REQUEST_DEADLINE_MS,
       getNativeDelivery: () => taskInboxHandle?.nativeDelivery ?? null,

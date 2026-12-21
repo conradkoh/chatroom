@@ -109,10 +109,10 @@ describe('createDaemonRuntime', () => {
     const {
       AgentLifecycleOutboxService,
       DaemonSessionService,
-      DaemonMutableStateService,
       DaemonAgentProcessManagerCommandService,
       DaemonAgentProcessManagerService,
     } = await import('./daemon-services.js');
+    const { ModelRefreshEnv } = await import('../domain/usecase/refresh-models.js');
     const { createDaemonRuntime } = await import('./daemon-runtime.js');
 
     const workspaceService = createFakeWorkspaceService();
@@ -127,7 +127,7 @@ describe('createDaemonRuntime', () => {
 
     const layers = Layer.mergeAll(
       Layer.succeed(DaemonSessionService, session as never),
-      Layer.succeed(DaemonMutableStateService, {} as never),
+      Layer.succeed(ModelRefreshEnv, {} as never),
       Layer.succeed(DaemonAgentProcessManagerService, {
         startLivenessSweep: livenessSweepStart,
         stopLivenessSweep: livenessSweepStop,
