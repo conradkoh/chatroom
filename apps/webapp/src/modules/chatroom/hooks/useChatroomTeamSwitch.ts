@@ -21,7 +21,9 @@ type AssignmentToken = NonNullable<
 type SwitchResult = FunctionReturnType<typeof api.chatrooms.updateTeam>;
 
 export interface TeamSwitchRequest {
+  /** Target preset or structure id. The mutation takes the encoded string form. */
   teamStructureId: string;
+  /** Display name the completion notice uses. */
   teamName: string;
 }
 
@@ -211,6 +213,12 @@ export function useChatroomTeamSwitch({
             // treat either as a conflict rather than retrying without the operator's consent.
             moveTo('conflict');
             return;
+          default: {
+            // A new outcome must be handled here: falling through would leave the dialog
+            // in `switching` with every control disabled.
+            const unhandled: never = result;
+            throw new Error(`Unhandled updateTeam outcome: ${JSON.stringify(unhandled)}`);
+          }
         }
       } catch (error) {
         if (generation !== generationRef.current) return;

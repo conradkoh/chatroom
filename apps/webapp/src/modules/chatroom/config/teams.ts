@@ -30,6 +30,7 @@ const TEAM_PICKER_DESCRIPTIONS = {
 export const TEAMS_CONFIG = {
   defaultTeam: DEFAULT_TEAM_PRESET_ID,
   // Picker projection: retired presets stay resolvable but are hidden from pickers.
+  // Cast reason: `Object.fromEntries` erases the key union; the cast restores it.
   teams: Object.fromEntries(
     SELECTABLE_TEAM_PRESET_IDS.map((teamId) => [
       teamId,

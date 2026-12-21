@@ -19,12 +19,15 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 
+/** The prompt action that is in flight; each one names its own spinner label. */
+export type TrioMigrationBusyAction = 'move' | 'dismiss';
+
 export interface TrioMigrationPromptProps {
   open: boolean;
   /** Non-null shows the inline error above the footer. */
   errorMessage: string | null;
-  /** Which action is in flight: drives the spinner label. */
-  busyAction: 'move' | 'dismiss' | null;
+  /** Non-null draws the spinner label for the action in flight. */
+  busyAction: TrioMigrationBusyAction | null;
   /** True while the confirmation dialog is open or a dismissal is saving. */
   locked: boolean;
   confirmDialogProps: TeamSwitchConfirmDialogProps;
