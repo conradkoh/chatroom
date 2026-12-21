@@ -7,7 +7,6 @@ import {
   PickerOptionRow,
   PickerPanelHeader,
   ResponsivePickerShell,
-  usePickerSearchState,
 } from '../../../components/picker';
 import { APPLY_TO_MACHINE_COPY, describeApplyToMachinePicker } from '../lib/applyToMachineCopy';
 import type { ApplyToMachinePlan } from '../types/applyToMachine';
@@ -27,7 +26,6 @@ export interface ApplyToMachinePickerProps {
 // fallow-ignore-next-line complexity
 export function ApplyToMachinePicker(props: ApplyToMachinePickerProps) {
   const [open, setOpen] = useState(false);
-  const { handleOpenChange } = usePickerSearchState(setOpen);
   const view = describeApplyToMachinePicker(props.plan, props.isLoading);
   const hardDisabled = props.disabled || props.unavailableReason !== null;
   const triggerDisabled = hardDisabled || props.isLoading;
@@ -35,7 +33,7 @@ export function ApplyToMachinePicker(props: ApplyToMachinePickerProps) {
   return (
     <ResponsivePickerShell
       open={open}
-      onOpenChange={handleOpenChange}
+      onOpenChange={setOpen}
       title={APPLY_TO_MACHINE_COPY.pickerTitle}
       align="start"
       contentClassName="w-72"
@@ -65,7 +63,7 @@ export function ApplyToMachinePicker(props: ApplyToMachinePickerProps) {
           multiline
           disabled={!view.optionEnabled}
           onSelect={() => {
-            handleOpenChange(false);
+            setOpen(false);
             props.onOpenDialog();
           }}
         >
