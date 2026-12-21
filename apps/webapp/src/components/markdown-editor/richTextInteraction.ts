@@ -28,8 +28,8 @@ interface DragGesture {
 
 /**
  * The pointer gesture that is in flight, or that ended in the current task.
- * A gesture expires after the click that ends it, so it never guards a later
- * keyboard activation.
+ * A gesture expires in the next task, after the click that ends it, so it never
+ * guards a later keyboard activation.
  */
 let dragGesture: DragGesture | null = null;
 
@@ -90,10 +90,11 @@ function installDocumentTracking(): void {
     if (!gesture || !gesture.pressTarget) return;
     gesture.pressTarget = null;
     gesture.releaseTarget = event.target instanceof Node ? event.target : null;
-    // The click that ends this gesture dispatches in the same task as the release.
-    queueMicrotask(() => {
+    // Chromium runs a microtask checkpoint between pointerup and the mouseup/click pair.
+    // Expire in a later task so the click that ends the gesture still sees it.
+    setTimeout(() => {
       if (dragGesture === gesture) dragGesture = null;
-    });
+    }, 0);
   };
 
   const handlePointerCancel = () => {

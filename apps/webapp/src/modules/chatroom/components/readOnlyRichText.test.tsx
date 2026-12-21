@@ -319,7 +319,8 @@ describe('read-only rich text link activation guards', () => {
     selectNodeText(paragraph.firstChild as Text, 0, 'Prefix'.length);
     fireEvent.mouseMove(button, { clientX: 40, clientY: 0 });
     fireEvent.mouseUp(button, { clientX: 40, clientY: 0 });
-    await Promise.resolve();
+    // The gesture expires in the next task, after the click that ends it.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     // The release click lands on the paragraph, not on the link. Clear the selection so the
     // selection guard cannot hide a stale drag guard.
     clearSelection();
