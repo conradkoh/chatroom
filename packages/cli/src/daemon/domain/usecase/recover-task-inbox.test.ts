@@ -25,8 +25,7 @@ function task(overrides: Partial<AssignedTask> = {}): AssignedTask {
 
 describe('bootstrapRecoveryDelay', () => {
   test('doubles from 1s and caps at 30s', () => {
-    const delay = (attempt: number) => bootstrapRecoveryDelay(attempt);
-    expect([1, 2, 3, 4, 5, 6, 20].map(delay)).toEqual([
+    expect([1, 2, 3, 4, 5, 6, 20].map(bootstrapRecoveryDelay)).toEqual([
       1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000,
     ]);
   });
