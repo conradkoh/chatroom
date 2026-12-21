@@ -20,6 +20,7 @@ import type { useWorkspaceFileUpload } from '../../workspace/hooks/useWorkspaceF
 
 const PARENT_ID = 'parent-1' as Id<'chatroom_rooms'>;
 const CHILD_ID = 'child-1' as Id<'chatroom_rooms'>;
+const CURRENT_EPHEMERAL_ID = 'ephemeral-1' as Id<'chatroom_rooms'>;
 const MAIN_PARENT_ID = 'main-1' as Id<'chatroom_rooms'>;
 
 type Create = (args: CreateEphemeralChatroomArgs) => Promise<CreateEphemeralChatroomResponse>;
@@ -192,9 +193,9 @@ describe('NewEphemeralChatroomDialog', () => {
       sourceWorkingDir: '/main-repo',
     };
 
-    const { onAfterClose } = renderOpenDialog({ parentChatroomId: CHILD_ID });
+    const { onAfterClose } = renderOpenDialog({ parentChatroomId: CURRENT_EPHEMERAL_ID });
 
-    expect(mocks.eligibilityQueryArgs.at(-1)).toEqual({ parentChatroomId: CHILD_ID });
+    expect(mocks.eligibilityQueryArgs.at(-1)).toEqual({ parentChatroomId: CURRENT_EPHEMERAL_ID });
     expect(mocks.uploadArgs.at(-1)).toEqual({
       machineId: 'main-machine',
       workingDir: '/main-repo',
@@ -206,9 +207,25 @@ describe('NewEphemeralChatroomDialog', () => {
 
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
     const args = mocks.create.mock.calls[0]?.[0];
-    expect(args).toMatchObject({ parentChatroomId: CHILD_ID });
+    expect(args).toMatchObject({ parentChatroomId: CURRENT_EPHEMERAL_ID });
     expect(args?.firstMessage).toContain('notes.txt');
     await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('opens the new child when an empty create runs inside an ephemeral chatroom', async () => {
+    const user = userEvent.setup();
+    const { onAfterClose } = renderOpenDialog({ parentChatroomId: CURRENT_EPHEMERAL_ID });
+
+    await user.click(screen.getByRole('button', { name: 'Create Chatroom' }));
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0]?.[0]).toEqual({
+      parentChatroomId: CURRENT_EPHEMERAL_ID,
+      idempotencyKey: expect.any(String),
+    });
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=child-1'));
+    expect(onAfterClose).not.toHaveBeenCalled();
   });
 
   it('focuses the message textarea as soon as the dialog opens', () => {
