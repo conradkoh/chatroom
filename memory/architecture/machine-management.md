@@ -127,7 +127,7 @@ status: stable
   `add` enqueues at most one coalesced `daemon.syncProjectRoots` nudge and requires the machine online,
   while `remove` works offline.
 - The daemon-local repository ledger is built in the CLI: one ledger service per daemon process
-  (`packages/cli/src/daemon/entry/repository-ledger-runtime.ts`), refreshed on daemon boot and on the
+  (`packages/cli/src/daemon/domain/usecase/repository-ledger-service.ts`), refreshed on daemon boot and on the
   `daemon.syncProjectRoots` nudge. It is backed by the atomic local store
   (`packages/cli/src/daemon/infrastructure/local/repository-ledger-store.ts`). The ledger is never
   uploaded autonomously.
