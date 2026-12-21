@@ -156,6 +156,32 @@ describe('useChatroomTeamSwitch', () => {
     });
   });
 
+  it('carries the describeError copy into the confirmation error phase', async () => {
+    mocks.updateTeam.mockResolvedValueOnce(confirmationRequired(2));
+    mocks.updateTeam.mockRejectedValueOnce({
+      data: { code: 'AGENT_OPERATION_LIMIT', message: 'Too many favourite rows to copy.' },
+    });
+
+    const { result } = renderSwitch();
+    await act(async () => result.current.requestSwitch(TARGET));
+    await act(async () => result.current.dialogProps.onConfirm());
+
+    expect(result.current.phase).toBe('error');
+    expect(result.current.dialogProps.errorMessage).toBe('Too many favourite rows to copy.');
+  });
+
+  it('falls back to the generic confirmation error copy for an unknown error', async () => {
+    mocks.updateTeam.mockResolvedValueOnce(confirmationRequired(2));
+    mocks.updateTeam.mockRejectedValueOnce(new Error('network down'));
+
+    const { result } = renderSwitch();
+    await act(async () => result.current.requestSwitch(TARGET));
+    await act(async () => result.current.dialogProps.onConfirm());
+
+    expect(result.current.phase).toBe('error');
+    expect(result.current.dialogProps.errorMessage).toBe("Couldn't switch teams.");
+  });
+
   it('ignores a second request while the first is checking', async () => {
     let resolve!: (value: unknown) => void;
     mocks.updateTeam.mockReturnValue(new Promise((done) => (resolve = done)));
@@ -237,7 +263,22 @@ describe('useChatroomTeamSwitch', () => {
     await act(async () => result.current.requestSwitch(TARGET));
 
     expect(result.current.phase).toBe('idle');
-    expect(result.current.feedback).toEqual({ tone: 'error', message: 'No access' });
+    expect(result.current.feedback).toEqual({ tone: 'error', message: "Couldn't switch teams." });
+  });
+
+  it('copies the backend payload message for a coded rejection on the idle path', async () => {
+    mocks.updateTeam.mockRejectedValue({
+      data: { code: 'AGENT_OPERATION_LIMIT', message: 'Too many favourite rows to copy.' },
+    });
+
+    const { result } = renderSwitch();
+    await act(async () => result.current.requestSwitch(TARGET));
+
+    expect(result.current.phase).toBe('idle');
+    expect(result.current.feedback).toEqual({
+      tone: 'error',
+      message: 'Too many favourite rows to copy.',
+    });
   });
 
   it('falls back to the generic message when the error has no message', async () => {

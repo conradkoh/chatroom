@@ -11,6 +11,8 @@ import type {
   TeamSwitchPhase,
 } from '../components/team/TeamSwitchConfirmDialog';
 
+import { describeError } from '@/lib/errors';
+
 export type { TeamSwitchPhase };
 
 type AssignmentToken = NonNullable<
@@ -47,7 +49,7 @@ interface PendingSwitch {
 const DEFAULT_ERROR = "Couldn't switch teams.";
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : DEFAULT_ERROR;
+  return describeError(error, { fallback: DEFAULT_ERROR }).message;
 }
 
 /**
@@ -90,6 +92,7 @@ export function useChatroomTeamSwitch({
   const [phase, setPhase] = useState<TeamSwitchPhase>('idle');
   const [pending, setPending] = useState<PendingSwitch | null>(null);
   const [feedback, setFeedback] = useState<TeamSwitchFeedback | null>(null);
+  const [confirmedError, setConfirmedError] = useState<string | null>(null);
 
   // Synchronous mirrors: state updates are async, and two clicks can land in the same tick.
   const phaseRef = useRef<TeamSwitchPhase>('idle');
@@ -111,6 +114,7 @@ export function useChatroomTeamSwitch({
     setPending(null);
     moveTo('idle');
     setFeedback(null);
+    setConfirmedError(null);
   }, [chatroomId, moveTo]);
 
   // A result that settles after unmount must not touch state or a later attempt.
@@ -124,6 +128,7 @@ export function useChatroomTeamSwitch({
       busyRef.current = true;
       setFeedback(null);
       setPending(null);
+      setConfirmedError(null);
       moveTo('checking');
       try {
         const choice: SwitchResult = await updateTeam({
@@ -174,6 +179,7 @@ export function useChatroomTeamSwitch({
       if (busyRef.current) return;
       const generation = generationRef.current;
       busyRef.current = true;
+      setConfirmedError(null);
       moveTo('switching');
       try {
         const result: SwitchResult = await updateTeam({
@@ -206,8 +212,9 @@ export function useChatroomTeamSwitch({
             moveTo('conflict');
             return;
         }
-      } catch {
+      } catch (error) {
         if (generation !== generationRef.current) return;
+        setConfirmedError(errorMessage(error));
         moveTo('error');
       } finally {
         busyRef.current = false;
@@ -237,6 +244,7 @@ export function useChatroomTeamSwitch({
   const cancel = useCallback(() => {
     if (phaseRef.current === 'switching') return;
     setPending(null);
+    setConfirmedError(null);
     moveTo('idle');
   }, [moveTo]);
 
@@ -253,12 +261,13 @@ export function useChatroomTeamSwitch({
       phase,
       teamName: pending?.request.teamName ?? '',
       agentCount: pending?.agentCount ?? 0,
+      errorMessage: confirmedError ?? undefined,
       onConfirm: confirm,
       onTryAgain: tryAgain,
       onRetry: retry,
       onCancel: cancel,
     }),
-    [cancel, confirm, pending, phase, retry, tryAgain]
+    [cancel, confirm, confirmedError, pending, phase, retry, tryAgain]
   );
 
   return {
