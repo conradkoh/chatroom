@@ -40,6 +40,7 @@ export function createTaskStatusFeed(deps: InboundSourceDeps): TaskStatusFeed {
   const def: ConvexSubscriptionDef<readonly AssignedTask[]> = {
     name: 'task-status',
     query: api.daemon.taskStatus.listActive,
+    // Convex session args are strings outside the server; brand once at the boundary.
     args: { sessionId: deps.sessionId as SessionId, machineId: deps.machineId },
     parse: parseTaskStatusSnapshot,
     snapshotKey: taskStatusSnapshotKey,
