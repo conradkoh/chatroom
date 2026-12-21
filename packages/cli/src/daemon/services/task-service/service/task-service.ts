@@ -44,14 +44,14 @@ import {
   groupRoleTaskFeed,
   roleTaskFeedKey,
   type RoleTaskFeedGroup,
-} from '../domain/usecase/role-task-feed.js';
+} from '../../../domain/usecase/role-task-feed.js';
 import {
   decideUncoveredTurnEnd as decideLadderStep,
   withNudgeSent,
   withSessionRestart,
   type UncoveredTurnDecision,
   type UncoveredTurnLadderEntry,
-} from '../domain/usecase/uncovered-turn-ladder.js';
+} from '../../../domain/usecase/uncovered-turn-ladder.js';
 import { createConvexNativeTaskDeliveryGateway } from '../infrastructure/adapters/convex-native-task-delivery-gateway.js';
 import { createStagedTaskDeliveryReader } from '../infrastructure/adapters/staged-task-delivery-reader.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';

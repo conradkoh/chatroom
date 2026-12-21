@@ -3,9 +3,9 @@ import {
   isDeliverableTaskStatus,
 } from '../../../../domain/entities/assigned-task.js';
 import type { AgentConfigEntry } from '../../../chatroom-workspace-configuration-service/index.js';
-import type { DeliveryBlockReason } from '../../domain/usecase/native-delivery-reason.js';
+import type { DeliveryBlockReason } from '../../../../domain/usecase/native-delivery-reason.js';
 
-export type { DeliveryBlockReason } from '../../domain/usecase/native-delivery-reason.js';
+export type { DeliveryBlockReason } from '../../../../domain/usecase/native-delivery-reason.js';
 
 export type DeliveryDecision =
   | { kind: 'idle'; reason: 'no_deliverable_task' | 'not_assigned' }

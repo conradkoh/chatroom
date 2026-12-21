@@ -27,7 +27,7 @@ import type {
   AgentConfigEntry,
   AgentConfigRegistry,
 } from '../../chatroom-workspace-configuration-service/index.js';
-import { buildNativeInjectionPrompt } from '../domain/usecase/native-task-injector-logic.js';
+import { buildNativeInjectionPrompt } from '../../../domain/usecase/native-task-injector-logic.js';
 
 export type NativeInjectorAgentMgr = NativeTaskDeliveryAgentPort;
 

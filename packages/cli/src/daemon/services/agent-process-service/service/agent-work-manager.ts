@@ -48,8 +48,8 @@ import type {
 import {
   explainNativeDeliveryBlock,
   isNativeHarness,
-} from '../../task-service/domain/usecase/native-task-injector-logic.js';
-import { buildUncoveredTurnNudgePrompt } from '../../task-service/domain/usecase/uncovered-turn-nudge.js';
+} from '../../../domain/usecase/native-task-injector-logic.js';
+import { buildUncoveredTurnNudgePrompt } from '../../../domain/usecase/uncovered-turn-nudge.js';
 import type {
   TaskServiceDeliveryConfirmation,
   TaskServiceNotification,
