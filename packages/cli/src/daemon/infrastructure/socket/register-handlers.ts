@@ -25,7 +25,7 @@ import { createLogHistoryUseCase } from '../../domain/usecase/log-history.js';
 import { createLogSourcesUseCase } from '../../domain/usecase/log-sources.js';
 import { createSubscribeEventStreamUseCase } from '../../domain/usecase/subscribe-event-stream.js';
 import { createSubscribeLogStreamUseCase } from '../../domain/usecase/subscribe-log-stream.js';
-import { asConvexSessionId } from '../../entry/daemon-types.js';
+import { asConvexSessionId } from '../../../utils/session-id.js';
 import type { EventStreamHub } from '../../local-web/server/event-stream-hub.js';
 import type { LogStreamEvent, LogStreamHub } from '../../local-web/server/log-stream-hub.js';
 import type { HarnessStreamEvent, StreamHub } from '../../local-web/server/stream-hub.js';

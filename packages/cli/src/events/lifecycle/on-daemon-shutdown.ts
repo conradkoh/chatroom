@@ -7,7 +7,7 @@ import {
   DaemonSessionService,
 } from '../../daemon/entry/daemon-services.js';
 import type { DaemonAgentProcessManagerServiceShape } from '../../daemon/entry/daemon-services.js';
-import { formatTimestamp } from '../../daemon/entry/daemon-utils.js';
+import { formatTimestamp } from '../../utils/format-timestamp.js';
 import { shutdownAllCommandsEffect } from '../../daemon/entry/handlers/command-runner.js';
 
 const errorMessage = (error: unknown): string =>

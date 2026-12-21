@@ -4,7 +4,7 @@
  */
 
 import { getErrorMessage } from '../../../utils/convex-error.js';
-import { formatTimestamp } from '../entities/format-timestamp.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 export type WorkspaceRefreshReason = 'command' | 'local-action';
 

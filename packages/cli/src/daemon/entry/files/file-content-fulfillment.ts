@@ -16,7 +16,7 @@ import { assertRegisteredWorkingDir } from '../../../infrastructure/services/wor
 import { resolvePathWithinWorkspace } from '../../../infrastructure/services/workspace/workspace-path-security.js';
 import { isPathContentReadable } from '../../../infrastructure/services/workspace/workspace-visibility-policy.js';
 import { DaemonSessionService, type DaemonSessionServiceShape } from '../daemon-services.js';
-import { formatTimestamp } from '../daemon-utils.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 /** Max file content size (500KB). */
 const MAX_CONTENT_BYTES = 500 * 1024;

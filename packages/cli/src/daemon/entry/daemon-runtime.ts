@@ -26,7 +26,7 @@ import type {
   DaemonAgentProcessManagerServiceShape,
   DaemonMutableStateService,
 } from './daemon-services.js';
-import { formatTimestamp } from './daemon-utils.js';
+import { formatTimestamp } from '../../utils/format-timestamp.js';
 import { drainPendingFileContentRequests } from './files/file-content-subscription.js';
 import {
   startFileTreeSubscriptionEffect,

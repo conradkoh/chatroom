@@ -11,7 +11,8 @@ import { Context, Effect, Layer, Ref, Semaphore } from 'effect';
 
 import { enqueueAgentLifecycleFact } from './agent-lifecycle-outbox-runtime.js';
 import type { MachineStateOps, SpawningOps } from './daemon-deps.js';
-import type { ConvexClient, SessionId } from './daemon-types.js';
+import type { ConvexClient } from './daemon-types.js';
+import type { SessionId } from '../../utils/session-id.js';
 import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
 import type { AgentStateReadOptions } from '../../infrastructure/machine/daemon-state.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';

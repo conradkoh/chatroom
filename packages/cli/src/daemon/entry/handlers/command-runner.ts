@@ -18,8 +18,8 @@ import { api } from '../../../api.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
 import { DaemonSessionService, type DaemonSessionServiceShape } from '../daemon-services.js';
-import type { SessionId } from '../daemon-types.js';
-import { formatTimestamp } from '../daemon-utils.js';
+import type { SessionId } from '../../../utils/session-id.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 // ─── Flat deps type ──────────────────────────────────────────────────────────
 

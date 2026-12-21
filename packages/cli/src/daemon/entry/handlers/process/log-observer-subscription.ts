@@ -10,7 +10,7 @@ import type {
   LogObserverFeed,
   ObservedRun,
 } from '../../../inbound/state-feed/log-observer-feed.js';
-import { formatTimestamp } from '../../daemon-utils.js';
+import { formatTimestamp } from '../../../../utils/format-timestamp.js';
 
 const observedRunIds = new Set<string>();
 const pendingFullSyncRunIds = new Set<string>();

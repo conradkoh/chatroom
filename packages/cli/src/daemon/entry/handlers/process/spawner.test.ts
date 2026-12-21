@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOutputStore, ensureTempDir } from './output-store.js';
 import type { SpawnDeps } from './spawner.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
-import type { SessionId } from '../../daemon-types.js';
+import type { SessionId } from '../../../../utils/session-id.js';
 
 vi.mock('../../../../api.js', () => ({
   api: {

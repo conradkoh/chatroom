@@ -16,9 +16,9 @@ import {
 import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
 import type { DaemonDeps } from './daemon-deps.js';
 import { daemonSessionToLayers } from './daemon-layers.js';
-import { asConvexSessionId } from './daemon-types.js';
-import type { DaemonSessionInit, SessionId } from './daemon-types.js';
-import { formatTimestamp } from './daemon-utils.js';
+import type { DaemonSessionInit } from './daemon-types.js';
+import { asConvexSessionId, type SessionId } from '../../utils/session-id.js';
+import { formatTimestamp } from '../../utils/format-timestamp.js';
 import { reapOrphanedProcessGroupsEffect } from './handlers/orphan-tracker.js';
 import { resolveTaskHandoffRepositoryPath } from './task-handoff-repository-path.js';
 import { api } from '../../api.js';

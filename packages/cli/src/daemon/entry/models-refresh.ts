@@ -11,7 +11,7 @@ import { Effect, Ref } from 'effect';
 
 import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
 import { DaemonMutableStateService, DaemonSessionService } from './daemon-services.js';
-import { formatTimestamp } from './daemon-utils.js';
+import { formatTimestamp } from '../../utils/format-timestamp.js';
 import { discoverModels, discoverModelsForHarness } from './init-daemon.js';
 import { api } from '../../api.js';
 import { ensureMachineRegistered } from '../../infrastructure/machine/index.js';

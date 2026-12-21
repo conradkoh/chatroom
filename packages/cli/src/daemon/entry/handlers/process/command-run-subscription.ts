@@ -17,8 +17,8 @@ import type { Context } from 'effect';
 
 import { api } from '../../../../api.js';
 import { DaemonSessionService, type DaemonSessionServiceShape } from '../../daemon-services.js';
-import type { SessionId } from '../../daemon-types.js';
-import { formatTimestamp } from '../../daemon-utils.js';
+import type { SessionId } from '../../../../utils/session-id.js';
+import { formatTimestamp } from '../../../../utils/format-timestamp.js';
 import { onCommandRunEffect, onCommandStopEffect } from '../command-runner.js';
 
 type ActionableCommandRuns = FunctionReturnType<

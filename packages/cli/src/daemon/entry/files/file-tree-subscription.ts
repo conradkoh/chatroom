@@ -13,7 +13,7 @@ import { enqueueFileTreeSync } from '../../../infrastructure/services/workspace/
 import { getErrorMessage, isFileTreeSyncDisabledError } from '../../../utils/convex-error.js';
 import { normalizeWorkingDirForLookup } from '../../domain/entities/workspace.js';
 import { DaemonSessionService, type DaemonSessionServiceShape } from '../daemon-services.js';
-import { formatTimestamp } from '../daemon-utils.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 type FileTreeHost = DaemonSessionServiceShape['workspaceService']['fileTree'];
 

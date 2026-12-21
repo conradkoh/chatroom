@@ -6,7 +6,7 @@ import { Effect } from 'effect';
 
 import { getVersion } from '../../../version.js';
 import { DaemonSessionService } from '../daemon-services.js';
-import { formatTimestamp } from '../daemon-utils.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 export const logStartupEffect = (
   cachedModels: Record<string, string[]>

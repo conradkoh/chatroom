@@ -1,7 +1,7 @@
 import { createStartBackgroundCapabilitiesDiscoveryDeps } from './bridge/capabilities-bridge.js';
 import { daemonSessionToLayers } from './daemon-layers.js';
 import { createDaemonRuntime } from './daemon-runtime.js';
-import { asConvexSessionId } from './daemon-types.js';
+import { asConvexSessionId } from '../../utils/session-id.js';
 import { createDaemonDeps } from './deps.js';
 import { createFleetOwnership } from './fleet-ownership.js';
 import type { FleetOwnershipOptions } from './fleet-ownership.js';

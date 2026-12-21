@@ -7,9 +7,9 @@ import type {
   AgentStopReason,
 } from '@workspace/backend/src/domain/entities/agent';
 import type { ConvexHttpClient } from 'convex/browser';
-import type { SessionId as ConvexSessionId } from 'convex-helpers/server/sessions';
 
 import type { MachineStateOps, SpawningOps } from './daemon-deps.js';
+import type { SessionId } from '../../utils/session-id.js';
 import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
 import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
@@ -26,22 +26,6 @@ import type {
 } from '../services/service-interfaces.js';
 import type { WorkspaceService } from '../services/workspace-service/index.js';
 // ─── Session & Config Types ─────────────────────────────────────────────────
-
-/**
- * Session ID passed to Convex mutations/queries. A plain string from local
- * storage (the backend validates it as `v.string()`).
- */
-export type SessionId = string;
-
-/**
- * Cast the daemon's plain-string session id to convex-helpers' branded type
- * at the api boundary. The backend validates session ids as plain strings, so
- * this downcast is runtime-safe; it exists only to satisfy the branded type
- * that `SessionIdArg`-based function args carry.
- */
-export function asConvexSessionId(sessionId: SessionId): ConvexSessionId {
-  return sessionId as ConvexSessionId;
-}
 
 export type { MachineConfig, AgentHarness };
 

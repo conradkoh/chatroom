@@ -3,7 +3,7 @@ import type { ChildProcess } from 'node:child_process';
 import { processManager } from './manager.js';
 import type { RunningProcess } from './state.js';
 import { SIGTERM_GRACE_PERIOD_MS } from './state.js';
-import { formatTimestamp } from '../../daemon-utils.js';
+import { formatTimestamp } from '../../../../utils/format-timestamp.js';
 
 export function killProcess(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid == null) return;

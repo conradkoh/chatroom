@@ -5,7 +5,7 @@ import type {
   JournalFactory,
   SessionHandle,
 } from '../../domain/usecase/open-harness-session.js';
-import type { SessionId } from '../daemon-types.js';
+import type { SessionId } from '../../../utils/session-id.js';
 
 export type HarnessWorkerSession = {
   readonly sessionId: SessionId;

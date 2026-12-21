@@ -35,7 +35,7 @@ import {
   resolveWorkspaceSyncPolicy,
   type WorkspaceSyncPolicy,
 } from '../../../domain/usecase/workspace-sync-policy.js';
-import type { SessionId } from '../../../entry/daemon-types.js';
+import type { SessionId } from '../../../../utils/session-id.js';
 import type {
   WorkspaceMembershipFeed,
   WorkspaceMembershipFeedNotification,

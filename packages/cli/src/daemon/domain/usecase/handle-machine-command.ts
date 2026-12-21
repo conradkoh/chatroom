@@ -36,7 +36,7 @@ import {
   isDaemonCommandEventType,
   type DaemonCommandEventType,
 } from '../entities/command-event-types.js';
-import { formatTimestamp } from '../entities/format-timestamp.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 /** One claimed command, flattened for dispatch. `_id` holds the inbox row id. */
 type CommandEvent = { _id: string } & ClaimedMachineCommand;

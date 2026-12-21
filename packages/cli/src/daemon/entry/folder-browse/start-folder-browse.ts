@@ -14,7 +14,7 @@ import { searchBrowseEntries } from '../../../infrastructure/local-actions/searc
 import { createFolderBrowseService } from '../../domain/usecase/folder-browse-service.js';
 import type { InboundSourceDeps } from '../../inbound/contract.js';
 import { startFolderBrowseSubscriber } from '../../inbound/pending-rows/folder-browse.js';
-import { asConvexSessionId } from '../daemon-types.js';
+import { asConvexSessionId } from '../../../utils/session-id.js';
 
 /** Session identity, backend port, and WebSocket client needed by startFolderBrowse. */
 export interface FolderBrowseSession extends InboundSourceDeps {

@@ -18,8 +18,8 @@ import { api } from '../../../../api.js';
 import { buildChatroomSpawnEnv } from '../../../../infrastructure/convex/spawn-env.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import { getErrorMessage } from '../../../../utils/convex-error.js';
-import type { SessionId } from '../../daemon-types.js';
-import { formatTimestamp } from '../../daemon-utils.js';
+import type { SessionId } from '../../../../utils/session-id.js';
+import { formatTimestamp } from '../../../../utils/format-timestamp.js';
 import { trackChildPid, untrackChildPid } from '../orphan-tracker.js';
 
 let tempDirReady = false;

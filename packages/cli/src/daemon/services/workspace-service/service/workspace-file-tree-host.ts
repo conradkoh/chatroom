@@ -16,7 +16,7 @@ import {
 import { getErrorMessage, isFileTreeSyncDisabledError } from '../../../../utils/convex-error.js';
 import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
 import type { DaemonSessionServiceShape } from '../../../entry/daemon-services.js';
-import { formatTimestamp } from '../../../entry/daemon-utils.js';
+import { formatTimestamp } from '../../../../utils/format-timestamp.js';
 import {
   createWorkspaceFileTreeCheckpointOutboxRegistry,
   createWorkspaceFileTreeDeltaOutboxRegistry,

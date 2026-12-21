@@ -26,7 +26,7 @@ import type {
   RepositoryLedgerStore,
   StoredLedger,
 } from '../../infrastructure/local/repository-ledger-store.js';
-import { formatTimestamp } from '../entities/format-timestamp.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 export type RepositoryLedgerRefreshReason = 'boot' | 'roots-changed' | 'manual';
 

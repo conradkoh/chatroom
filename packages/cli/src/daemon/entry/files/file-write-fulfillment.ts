@@ -22,7 +22,7 @@ import {
   resolvePathWithinWorkspace,
 } from '../../../infrastructure/services/workspace/workspace-path-security.js';
 import { DaemonSessionService, type DaemonSessionServiceShape } from '../daemon-services.js';
-import { formatTimestamp } from '../daemon-utils.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 /** Max inline gzip payload (512KB) — matches backend MAX_CONTENT_BYTES. */
 const MAX_INLINE_CONTENT_BYTES = 512 * 1024;
