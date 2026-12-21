@@ -153,10 +153,11 @@ describe('NativeTaskDeliveryQueue', () => {
 
       let drained = false;
       const invalidation = queue.invalidateRole('room-1', 'builder').then(() => (drained = true));
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(ROLE_DELIVERY_DRAIN_TIMEOUT_MS - 1);
       expect(drained).toBe(false);
+      expect(warn).not.toHaveBeenCalled();
 
-      await vi.advanceTimersByTimeAsync(ROLE_DELIVERY_DRAIN_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(1);
       expect(drained).toBe(true);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('role delivery drain timed out'));
 
@@ -196,11 +197,53 @@ describe('NativeTaskDeliveryQueue', () => {
       const invalidation = queue
         .invalidateRole('room-1', 'builder', { timeoutMs: 5_000 })
         .then(() => (drained = true));
-      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(drained).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
       expect(drained).toBe(true);
 
       hung.resolve();
       await Promise.all([hungSend, invalidation]);
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('invalidation timeout keeps the fence for an old queued entry', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const hung = deferred();
+      const started = deferred();
+      const calls: string[] = [];
+      const queue = new NativeTaskDeliveryQueue(async ({ task: item }) => {
+        calls.push(item.taskId);
+        if (item.taskId === 'hung') {
+          started.resolve();
+          await hung.promise;
+        }
+      });
+      const hungSend = queue.enqueue({
+        task: task('builder', 'hung'),
+        harnessSessionId: undefined,
+        onTaskDelivered: undefined,
+      });
+      await started.promise;
+      const staleSend = queue.enqueue({
+        task: task('builder', 'stale'),
+        harnessSessionId: undefined,
+        onTaskDelivered: undefined,
+      });
+      const invalidation = queue.invalidateRole('room-1', 'builder');
+
+      await vi.advanceTimersByTimeAsync(ROLE_DELIVERY_DRAIN_TIMEOUT_MS);
+      await invalidation;
+      expect(calls).toEqual(['hung']);
+
+      hung.resolve();
+      await Promise.all([hungSend, staleSend]);
+      expect(calls).toEqual(['hung']);
     } finally {
       warn.mockRestore();
       vi.useRealTimers();
