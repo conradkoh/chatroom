@@ -6,5 +6,4 @@ export type {
   TurnCompletion,
   TurnCompletionInput,
   TurnCompletionResult,
-  TurnCompletionStatus,
 } from '../infrastructure/local/harness/services/turn-completion.js';
