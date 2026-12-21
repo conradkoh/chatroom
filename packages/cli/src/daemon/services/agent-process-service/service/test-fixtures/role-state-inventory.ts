@@ -22,10 +22,8 @@ export type RoleStateReset =
 /** Owned service files, relative to the repository root, keyed by responsibility. */
 export const OWNED_STATE_FILES = {
   taskService: 'packages/cli/src/daemon/services/task-service/service/task-service.ts',
-  pendingTaskReconciliationWatcher:
-    'packages/cli/src/daemon/services/task-service/service/watchers/pending-task-reconciliation-watcher.ts',
-  inProgressTaskReconciliationWatcher:
-    'packages/cli/src/daemon/services/task-service/service/watchers/in-progress-task-reconciliation-watcher.ts',
+  perTaskIntervalWatcher:
+    'packages/cli/src/daemon/services/task-service/service/watchers/per-task-interval-watcher.ts',
   taskReadDiscrepancyWatcher:
     'packages/cli/src/daemon/services/task-service/service/watchers/task-read-discrepancy-watcher.ts',
   nativeTaskDeliveryQueue:
@@ -107,8 +105,7 @@ export function findUnclassifiedStateDeclarations(
 }
 
 const TASK_SERVICE = OWNED_STATE_FILES.taskService;
-const RECONCILIATION_WATCHER = OWNED_STATE_FILES.pendingTaskReconciliationWatcher;
-const IN_PROGRESS_RECONCILIATION_WATCHER = OWNED_STATE_FILES.inProgressTaskReconciliationWatcher;
+const PER_TASK_INTERVAL_WATCHER = OWNED_STATE_FILES.perTaskIntervalWatcher;
 const READ_DISCREPANCY_WATCHER = OWNED_STATE_FILES.taskReadDiscrepancyWatcher;
 const DELIVERY_QUEUE = OWNED_STATE_FILES.nativeTaskDeliveryQueue;
 const ROLE_DELIVERY_STATE = OWNED_STATE_FILES.roleDeliveryState;
@@ -294,28 +291,14 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   },
   {
     service: 'TaskService',
-    file: RECONCILIATION_WATCHER,
+    file: PER_TASK_INTERVAL_WATCHER,
     holder: 'timers',
     reset: 'clearRoleDeliveryState',
     reason: 'clearRole stops every role timer',
   },
   {
     service: 'TaskService',
-    file: RECONCILIATION_WATCHER,
-    holder: 'timer',
-    reset: 'survives',
-    reason: LOCAL_TIMER_HANDLE,
-  },
-  {
-    service: 'TaskService',
-    file: IN_PROGRESS_RECONCILIATION_WATCHER,
-    holder: 'timers',
-    reset: 'clearRoleDeliveryState',
-    reason: 'clearRole stops every role timer',
-  },
-  {
-    service: 'TaskService',
-    file: IN_PROGRESS_RECONCILIATION_WATCHER,
+    file: PER_TASK_INTERVAL_WATCHER,
     holder: 'timer',
     reset: 'survives',
     reason: LOCAL_TIMER_HANDLE,
