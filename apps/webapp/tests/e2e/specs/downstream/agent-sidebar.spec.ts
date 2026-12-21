@@ -401,6 +401,14 @@ test.describe('Builtin agent sidebar', { tag: [TAG_DOWNSTREAM] }, () => {
           sessionId,
           teamStructureId: team.teamStructureId,
         });
+        if (team.teamStructureId === 'trio@1') {
+          // Trio rooms open the migration prompt on first load; answer it so the
+          // existing setup-dialog flow is unchanged.
+          await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, {
+            sessionId,
+            chatroomId,
+          });
+        }
 
         expect(
           await client.query(api.agents.listLastSentLaunchRequests, { sessionId, chatroomId })
