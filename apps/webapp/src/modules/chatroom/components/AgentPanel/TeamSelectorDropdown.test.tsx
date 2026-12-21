@@ -22,6 +22,7 @@ Object.defineProperty(window, 'matchMedia', {
 
 const TEAMS: readonly TeamConfigEntry[] = [
   { id: 'duo', name: 'Duo', description: '', roles: ['planner', 'builder'], entryPoint: 'planner' },
+  { id: 'solo', name: 'Solo', description: '', roles: ['solo'], entryPoint: 'solo' },
   {
     id: 'trio-v2',
     name: 'Trio v2',
@@ -54,7 +55,37 @@ describe('TeamSelectorDropdown', () => {
 
     await userEvent.click(screen.getByRole('option', { name: /Trio v2/ }));
     expect(onTeamChange).toHaveBeenCalledTimes(1);
-    expect(onTeamChange).toHaveBeenCalledWith(TEAMS[1]);
+    expect(onTeamChange).toHaveBeenCalledWith(TEAMS[2]);
+  });
+
+  it('shows Trio for an existing Trio room and marks no option selected', async () => {
+    const onTeamChange = vi.fn();
+    render(
+      <TeamSelectorDropdown
+        teamName="Trio"
+        teamId="trio"
+        teams={TEAMS}
+        onTeamChange={onTeamChange}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: 'Trio' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Trio' }));
+
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(3);
+    for (const option of options) {
+      expect(option).toHaveAttribute('aria-selected', 'false');
+      expect(option.querySelector('.text-\\[10px\\].font-bold')?.textContent).not.toBe('Trio');
+    }
+    expect(screen.getByRole('option', { name: /Duo/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Solo/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Trio v2/ })).toBeInTheDocument();
+    expect(document.querySelector('.lucide-check')).toBeNull();
+
+    await userEvent.click(screen.getByRole('option', { name: /Trio v2/ }));
+    expect(onTeamChange).toHaveBeenCalledTimes(1);
+    expect(onTeamChange).toHaveBeenCalledWith(TEAMS[2]);
   });
 
   it('marks only the assigned team and swallows a click on it', async () => {

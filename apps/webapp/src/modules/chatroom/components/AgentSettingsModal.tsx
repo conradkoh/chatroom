@@ -70,7 +70,9 @@ interface AgentSettingsModalProps {
   onClose: () => void;
   chatroomId: string;
   currentTeamId: string | null;
+  currentTeamName?: string | null;
   currentTeamRoles: string[];
+  currentTeamEntryPoint?: string | null;
   initialTab?: SettingsTab;
 }
 
@@ -188,11 +190,15 @@ const SetupContent = memo(function SetupContent({
 const TeamConfigContent = memo(function TeamConfigContent({
   chatroomId,
   currentTeamId,
+  currentTeamName,
   currentTeamRoles,
+  currentTeamEntryPoint,
 }: {
   chatroomId: string;
   currentTeamId: string | null;
+  currentTeamName?: string | null;
   currentTeamRoles: string[];
+  currentTeamEntryPoint?: string | null;
 }) {
   const { teams, defaultTeamId, getById } = useTeamConfigs();
   const currentTeamSelection = currentTeamId ?? defaultTeamId;
@@ -235,11 +241,16 @@ const TeamConfigContent = memo(function TeamConfigContent({
           <div className="flex items-center gap-2 p-3 bg-chatroom-bg-tertiary border border-chatroom-border">
             <div className="flex-1">
               <div className="text-xs font-bold text-chatroom-text-primary uppercase tracking-widest">
-                {currentTeamId ?? 'Unknown'}
+                {currentTeamName ?? currentTeamId ?? 'Unknown'}
               </div>
               <div className="text-[10px] text-chatroom-text-muted">
                 Roles: {currentTeamRoles.join(', ')}
               </div>
+              {currentTeamEntryPoint ? (
+                <div className="text-[10px] text-chatroom-text-muted">
+                  Entry point: {currentTeamEntryPoint}
+                </div>
+              ) : null}
             </div>
             <Check size={14} className="text-chatroom-status-success" />
           </div>
@@ -871,7 +882,9 @@ export const AgentSettingsModal = memo(function AgentSettingsModal({
   onClose,
   chatroomId,
   currentTeamId,
+  currentTeamName,
   currentTeamRoles,
+  currentTeamEntryPoint,
   initialTab,
 }: AgentSettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? 'setup');
@@ -966,7 +979,9 @@ export const AgentSettingsModal = memo(function AgentSettingsModal({
             <TeamConfigContent
               chatroomId={chatroomId}
               currentTeamId={currentTeamId}
+              currentTeamName={currentTeamName}
               currentTeamRoles={currentTeamRoles}
+              currentTeamEntryPoint={currentTeamEntryPoint}
             />
           )}
           {activeTab === 'machine' && <MachineContent chatroomId={chatroomId} />}

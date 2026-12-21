@@ -94,14 +94,23 @@ vi.mock('@/components/ui/switch', () => ({
   Switch: () => null,
 }));
 
-function renderTeamTab(currentTeamId = 'trio') {
+function renderTeamTab(
+  currentTeamId = 'trio',
+  overrides: Partial<{
+    currentTeamName: string | null;
+    currentTeamRoles: string[];
+    currentTeamEntryPoint: string | null;
+  }> = {}
+) {
   return render(
     <AgentSettingsModal
       isOpen
       onClose={mocks.onClose}
       chatroomId="room-1"
       currentTeamId={currentTeamId}
-      currentTeamRoles={['coordinator', 'specifier', 'builder']}
+      currentTeamName={overrides.currentTeamName}
+      currentTeamRoles={overrides.currentTeamRoles ?? ['coordinator', 'specifier', 'builder']}
+      currentTeamEntryPoint={overrides.currentTeamEntryPoint}
       initialTab="team"
     />
   );
@@ -119,6 +128,55 @@ describe('AgentSettingsModal team switch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.genericMutation.mockResolvedValue(undefined);
+  });
+
+  it('shows the live Trio name, roles, and entry point while hiding Trio from the picker', () => {
+    renderTeamTab('trio', {
+      currentTeamName: 'Trio',
+      currentTeamRoles: ['coordinator', 'specifier', 'builder'],
+      currentTeamEntryPoint: 'coordinator',
+    });
+
+    expect(screen.getByText('Trio')).toBeInTheDocument();
+    expect(screen.getByText('Roles: coordinator, specifier, builder')).toBeInTheDocument();
+    expect(screen.getByText('Entry point: coordinator')).toBeInTheDocument();
+
+    // Only the Current Team card names Trio: the picker offers Duo, Solo, and Trio v2.
+    expect(screen.getAllByText('Trio')).toHaveLength(1);
+    expect(screen.getByText('Duo')).toBeInTheDocument();
+    expect(screen.getByText('Solo')).toBeInTheDocument();
+    expect(screen.getByText('Trio v2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+  });
+
+  it('saves Trio v2 from the picker on an existing Trio room', async () => {
+    mocks.updateTeam.mockResolvedValue({
+      outcome: 'switched',
+      activeTeam: { teamStructureId: 'trio-v2', updatedAt: 4 },
+      commandIds: [],
+      unavailableMachineCount: 0,
+      reassignedTaskCount: 0,
+      hadRunningOrStarting: false,
+      activeAgentCount: 0,
+    });
+
+    renderTeamTab('trio', {
+      currentTeamName: 'Trio',
+      currentTeamRoles: ['coordinator', 'specifier', 'builder'],
+      currentTeamEntryPoint: 'coordinator',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Trio v2/ }));
+    const save = screen.getByRole('button', { name: 'Save Changes' });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    await waitFor(() => expect(mocks.updateTeam).toHaveBeenCalledTimes(1));
+    expect(mocks.updateTeam).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      teamStructureId: 'trio-v2',
+      confirmation: 'if-idle',
+    });
   });
 
   it('describes the switch as a stop, never an automatic reconnect', () => {
