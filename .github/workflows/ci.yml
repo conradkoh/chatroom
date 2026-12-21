@@ -34,8 +34,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # `eslint .` over the whole monorepo peaks near 6 GB of heap with every workspace
+      # present, above the 4 GB default Node heap on a GitHub-hosted runner.
       - name: Run lint
         run: pnpm lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
 
       - name: Typecheck changed workspaces
         run: pnpm turbo run typecheck --filter=@workspace/shared --filter=chatroom-cli --filter=@workspace/backend --filter=@workspace/webapp --filter=@workspace/desktop
