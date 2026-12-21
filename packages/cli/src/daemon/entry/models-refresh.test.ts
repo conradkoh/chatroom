@@ -227,6 +227,16 @@ describe('applyCatalogOverlay', () => {
   });
 });
 
+describe('refreshModelsEffect — session config', () => {
+  it('returns noop when session.config is null (session injected from DaemonSessionService)', async () => {
+    const layers = daemonSessionToLayers(createMockDaemonSessionInit({ config: null }));
+
+    const outcome = await Effect.runPromise(refreshModelsEffect.pipe(Effect.provide(layers)));
+
+    expect(outcome).toEqual({ kind: 'noop' });
+  });
+});
+
 describe('refreshModelsEffect — manual refresh policy', () => {
   it('fails without pushing when installed Codex reports no models, preserving the stored snapshot', async () => {
     const discovered: Record<string, string[]> = { 'codex-sdk': [] };
