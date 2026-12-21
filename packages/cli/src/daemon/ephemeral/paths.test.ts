@@ -9,6 +9,7 @@ import {
   ensureFleetDir,
   fleetDir,
   fleetsRoot,
+  isWorkspaceKeyForChatroom,
   legacyFleetDir,
   logPath,
   pidPath,
@@ -65,6 +66,13 @@ describe('workspace host paths', () => {
     expect(() => workspaceDirForChatroom('../escape', home, SCOPE)).toThrow(
       'Invalid workspace key'
     );
+  });
+
+  it('matches only folder names that belong to the chatroom id', () => {
+    expect(isWorkspaceKeyForChatroom('abc', 'abc')).toBe(true);
+    expect(isWorkspaceKeyForChatroom('my-app-abc', 'abc')).toBe(true);
+    expect(isWorkspaceKeyForChatroom('abc-other', 'abc')).toBe(false);
+    expect(isWorkspaceKeyForChatroom('abcd', 'abc')).toBe(false);
   });
 
   it('creates owner-only scoped directories', async () => {

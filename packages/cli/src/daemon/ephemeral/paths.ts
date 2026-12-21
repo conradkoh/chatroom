@@ -56,16 +56,20 @@ export function logPath(homeDir: string = homedir(), convexUrl?: string): string
 }
 
 /** `~/.chatroom/fleets/<urlHash>/workspaces` — one copied workspace per chatroom. */
-// fallow-ignore-next-line unused-export
 export function workspacesDir(homeDir: string = homedir(), convexUrl?: string): string {
   return join(fleetDir(homeDir, convexUrl), 'workspaces');
 }
 
 /** Reject a key that could escape the workspaces directory. */
-function assertWorkspaceKey(key: string): void {
+export function assertWorkspaceKey(key: string): void {
   if (!/^[A-Za-z0-9_-]+$/.test(key)) {
     throw new Error(`Invalid workspace key: ${key}`);
   }
+}
+
+/** True when a `workspaces/` entry name is a copy root for `chatroomId`. */
+export function isWorkspaceKeyForChatroom(name: string, chatroomId: string): boolean {
+  return name === chatroomId || name.endsWith(`-${chatroomId}`);
 }
 
 /** `~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>` — the copied workspace root. */

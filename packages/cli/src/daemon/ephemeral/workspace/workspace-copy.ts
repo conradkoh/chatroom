@@ -24,7 +24,7 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import { workspaceDirForChatroom } from '../paths.js';
+import { assertWorkspaceKey, isWorkspaceKeyForChatroom, workspacesDir } from '../paths.js';
 
 /** The two workspace-owned failure categories. */
 export type WorkspaceCopyCause = 'workspace-missing' | 'workspace-copy-failed';
@@ -550,14 +550,23 @@ export async function copyWorkspace(input: CopyWorkspaceInput): Promise<CopyResu
   }
 }
 
-/** Remove one chatroom's copied workspace. A missing directory is not an error. */
+/** Remove every copied workspace folder for one chatroom. A missing root is not an error. */
 export async function removeWorkspaceDir(
   chatroomId: string,
   homeDir?: string,
   convexUrl?: string
 ): Promise<void> {
-  await fs.rm(workspaceDirForChatroom(chatroomId, homeDir, convexUrl), {
-    recursive: true,
-    force: true,
-  });
+  assertWorkspaceKey(chatroomId);
+  const root = workspacesDir(homeDir, convexUrl);
+  let entries: string[];
+  try {
+    entries = await fs.readdir(root);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  const matches = entries.filter((name) => isWorkspaceKeyForChatroom(name, chatroomId));
+  await Promise.all(
+    matches.map((name) => fs.rm(join(root, name), { recursive: true, force: true }))
+  );
 }
