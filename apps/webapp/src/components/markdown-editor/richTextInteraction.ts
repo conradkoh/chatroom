@@ -16,14 +16,22 @@ const LINK_SELECTOR = '[data-rich-text-link]';
 const LINK_TARGET_ATTR = 'data-rich-text-link-target';
 const DRAG_SELECTION_THRESHOLD_PX = 4;
 
-interface DragState {
+interface DragGesture {
   startX: number;
   startY: number;
   moved: boolean;
-  target: EventTarget | null;
+  /** Node under the pointer at press time. Null once the gesture is released. */
+  pressTarget: Node | null;
+  /** Node under the pointer at release time. Null until the gesture is released. */
+  releaseTarget: Node | null;
 }
 
-const dragState: DragState = { startX: 0, startY: 0, moved: false, target: null };
+/**
+ * The pointer gesture that is in flight, or that ended in the current task.
+ * A gesture expires after the click that ends it, so it never guards a later
+ * keyboard activation.
+ */
+let dragGesture: DragGesture | null = null;
 
 interface ExpandedLinkSelection {
   target: string;
@@ -55,24 +63,41 @@ function installDocumentTracking(): void {
   const handlePointerDown = (event: MouseEvent) => {
     expandedLinkSelection = null;
     if (event.button !== 0) {
-      dragState.target = null;
-      dragState.moved = false;
+      dragGesture = null;
       return;
     }
-    dragState.startX = event.clientX;
-    dragState.startY = event.clientY;
-    dragState.moved = false;
-    dragState.target = event.target;
+    dragGesture = {
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false,
+      pressTarget: event.target instanceof Node ? event.target : null,
+      releaseTarget: null,
+    };
   };
 
   const handlePointerMove = (event: MouseEvent) => {
-    if (!dragState.target) return;
+    if (!dragGesture || !dragGesture.pressTarget) return;
     if (
-      Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY) >
+      Math.hypot(event.clientX - dragGesture.startX, event.clientY - dragGesture.startY) >
       DRAG_SELECTION_THRESHOLD_PX
     ) {
-      dragState.moved = true;
+      dragGesture.moved = true;
     }
+  };
+
+  const handlePointerUp = (event: MouseEvent) => {
+    const gesture = dragGesture;
+    if (!gesture || !gesture.pressTarget) return;
+    gesture.pressTarget = null;
+    gesture.releaseTarget = event.target instanceof Node ? event.target : null;
+    // The click that ends this gesture dispatches in the same task as the release.
+    queueMicrotask(() => {
+      if (dragGesture === gesture) dragGesture = null;
+    });
+  };
+
+  const handlePointerCancel = () => {
+    dragGesture = null;
   };
 
   const clearExpanded = () => {
@@ -83,6 +108,9 @@ function installDocumentTracking(): void {
   window.addEventListener('mousedown', handlePointerDown, true);
   window.addEventListener('pointermove', handlePointerMove, true);
   window.addEventListener('mousemove', handlePointerMove, true);
+  window.addEventListener('pointerup', handlePointerUp, true);
+  window.addEventListener('mouseup', handlePointerUp, true);
+  window.addEventListener('pointercancel', handlePointerCancel, true);
   window.addEventListener('contextmenu', clearExpanded, true);
 }
 
@@ -203,17 +231,16 @@ export function handleRichTextContextMenu(event: ReactMouseEvent<Element>): void
   selectLinkBlockOnContextMenu(event.currentTarget);
 }
 
+/**
+ * Reports whether `currentTarget` was the release point of a drag gesture.
+ * A gesture that released elsewhere never guards this element.
+ */
 export function consumeDragSelectionGesture(currentTarget: Element): boolean {
-  const target = dragState.target;
-  const moved =
-    dragState.moved &&
-    target instanceof Node &&
-    (currentTarget === target ||
-      currentTarget.contains(target) ||
-      (target instanceof Element && target.contains(currentTarget)));
-  dragState.moved = false;
-  dragState.target = null;
-  return moved;
+  const gesture = dragGesture;
+  dragGesture = null;
+  if (!gesture || !gesture.moved) return false;
+  const releaseTarget = gesture.releaseTarget;
+  return releaseTarget !== null && currentTarget.contains(releaseTarget);
 }
 
 export function shouldBlockRichTextLinkActivation(event: ReactMouseEvent<Element>): boolean {
