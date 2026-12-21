@@ -34,8 +34,9 @@ export interface ConfiguredSlotView extends DeliverySlotView {
 }
 
 function isReconcileSlotState(slot: DeliverySlotView | undefined): boolean {
-  if (slot?.state === AGENT_SLOT_STATE.SPAWNING) return true;
-  return slot?.state === AGENT_SLOT_STATE.RUNNING && slot.pid !== undefined;
+  if (slot === undefined) return false;
+  if (slot.state === AGENT_SLOT_STATE.SPAWNING) return true;
+  return slot.state === AGENT_SLOT_STATE.RUNNING && slot.pid !== undefined;
 }
 
 /** True when the role's agent slot can reconcile: spawning, or running with a pid, and no stop requested. */
