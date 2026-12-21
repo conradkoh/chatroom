@@ -21,14 +21,14 @@ import {
 } from '@workspace/backend/src/domain/entities/harness/model-variant.js';
 import type { DecodedModelVariant } from '@workspace/backend/src/domain/entities/harness/model-variant.js';
 
-import type { DeepseekGatewayModelDefinition } from '../../../../../ai-gateway/harness/deepseek-routing.js';
-import {
-  getActiveAIGatewayDeepseekModels,
-  getActiveAIGatewayRouting,
-} from '../../../../../ai-gateway/index.js';
-import { GATEWAY_PROVIDER_ID } from '../../../../../ai-gateway/types.js';
 import type { ModelInfo } from '../../../../../domain/entities/bound-harness.js';
 import type { PublishedProvider } from '../../../../../domain/entities/machine-capabilities.js';
+import {
+  GATEWAY_PROVIDER_ID,
+  getActiveAIGatewayDeepseekModels,
+  getActiveAIGatewayRouting,
+  type DeepseekGatewayModelDefinition,
+} from '../../gateway-routing/index.js';
 
 // fallow-ignore-next-line unused-export
 export const DEEPSEEK_DIRECT_PROVIDER_ID = 'deepseek-official';

@@ -1,13 +1,13 @@
 import { NATIVE_WAITING_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
 
-import type { SpawnResult } from './remote-agent-service.js';
-import type { BackendOps } from '../../../../../infrastructure/deps/index.js';
+import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import {
   buildActivityLifecycleFact,
   type AgentLifecycleFact,
-} from '../../../../domain/entities/agent-lifecycle-fact.js';
-import { isTeamAgentRole } from '../../../../domain/entities/execution-kind.js';
-import type { HarnessActivityEmitter } from '../../../../services/service-interfaces.js';
+} from '../../../domain/entities/agent-lifecycle-fact.js';
+import { isTeamAgentRole } from '../../../domain/entities/execution-kind.js';
+import type { HarnessActivityEmitter } from '../../../infrastructure/local/harness/harness-activity-emitter.js';
+import type { SpawnResult } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 
 export const NATIVE_TOKEN_ACTIVITY_THROTTLE_MS = 30_000;
 

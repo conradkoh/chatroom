@@ -19,8 +19,8 @@ import {
   DEEPSEEK_GATEWAY_API_KEY_ENV,
   DEEPSEEK_GATEWAY_API_KEY_VALUE,
   DEEPSEEK_GATEWAY_TOKEN_ENV,
-} from '../../../../../ai-gateway/index.js';
-import type { HarnessGatewayRouting } from '../../../../../ai-gateway/types.js';
+  type HarnessGatewayRouting,
+} from '../../gateway-routing/index.js';
 import { DetectionResult } from '../detection-result.js';
 
 export const DEEPSEEK_HARNESS_ID = 'deepseek-sdk';

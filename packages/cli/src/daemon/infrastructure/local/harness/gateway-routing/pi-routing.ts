@@ -2,15 +2,11 @@ import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { parseJsonc } from '../../../infrastructure/services/workspace/jsonc.js';
-import { importBundledPiSdk } from '../../infrastructure/local/harness/services/pi-sdk/pi-sdk-package.js';
-import { GATEWAY_TOKEN_HEADER } from '../config/token.js';
-import {
-  getActiveAIGatewayPiModelsPath,
-  getActiveAIGatewayRouting,
-} from '../runtime/active-routing.js';
-import { GATEWAY_PROVIDER_ID } from '../types.js';
-import type { HarnessGatewayRouting } from '../types.js';
+import { getActiveAIGatewayPiModelsPath, getActiveAIGatewayRouting } from './active-routing.js';
+import { GATEWAY_PROVIDER_ID, GATEWAY_TOKEN_HEADER } from './constants.js';
+import type { HarnessGatewayRouting } from './constants.js';
+import { parseJsonc } from '../../../../../infrastructure/services/workspace/jsonc.js';
+import { importBundledPiSdk } from '../services/pi-sdk/pi-sdk-package.js';
 
 export interface PiGatewayModelsInput {
   userModelsPath: string;

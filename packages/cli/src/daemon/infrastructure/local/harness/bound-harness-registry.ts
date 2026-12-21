@@ -16,8 +16,8 @@ import { createOpencodeSdkChunkExtractor } from './adapters/opencode-sdk/event-e
 import { startOpencodeSdkHarness } from './adapters/opencode-sdk/opencode-harness.js';
 import { startPiSdkHarness, createPiSdkChunkExtractor } from './adapters/pi-sdk/index.js';
 import { createStandardSdkChunkExtractor } from './adapters/shared-chunk-extractor.js';
+import { getActivePiModelRuntimeOptions } from './gateway-routing/index.js';
 import { detectDeepseekInstallation } from './services/deepseek-sdk/deepseek-sdk-package.js';
-import { getActivePiModelRuntimeOptions } from '../../../ai-gateway/index.js';
 import type {
   BoundHarness,
   NativeDirectHarnessName,

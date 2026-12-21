@@ -1,11 +1,7 @@
-import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
-import { GATEWAY_TOKEN_HEADER } from '../config/token.js';
-import {
-  getActiveAIGatewayOpencodeModels,
-  getActiveAIGatewayRouting,
-} from '../runtime/active-routing.js';
-import { GATEWAY_PROVIDER_ID } from '../types.js';
-import type { HarnessGatewayRouting } from '../types.js';
+import { getActiveAIGatewayOpencodeModels, getActiveAIGatewayRouting } from './active-routing.js';
+import { GATEWAY_PROVIDER_ID, GATEWAY_TOKEN_HEADER } from './constants.js';
+import type { HarnessGatewayRouting } from './constants.js';
+import type { OpencodeProviderModel } from '../services/opencode-sdk/opencode-model-catalog.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

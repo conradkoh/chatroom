@@ -4,7 +4,7 @@
 
 import type { AgentSessionEvent, JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
 
-import type { HarnessActivityEmitter } from '../../../../../services/service-interfaces.js';
+import type { HarnessActivityEmitter } from '../../harness-activity-emitter.js';
 import {
   BASH_TOOL_KIND,
   formatAgentLogLine,

@@ -30,7 +30,7 @@ import { join } from 'node:path';
 
 import { Effect } from 'effect';
 
-import { convexUrlScopeHash } from '../../../../../infrastructure/convex/url-scope.js';
+import { convexUrlScopeHash } from '../../../../infrastructure/convex/url-scope.js';
 
 // ─── File Paths ──────────────────────────────────────────────────────────────
 

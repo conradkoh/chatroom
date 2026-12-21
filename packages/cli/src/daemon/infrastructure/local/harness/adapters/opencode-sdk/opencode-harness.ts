@@ -31,12 +31,6 @@ import { Effect, Fiber } from 'effect';
 
 import { OpencodeSdkSession } from './opencode-session.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
-import {
-  applyActiveOpencodeGatewayEnv,
-  assertGatewayModelSelection,
-  getActiveAIGatewayRouting,
-  GATEWAY_PROVIDER_ID,
-} from '../../../../../ai-gateway/index.js';
 import type {
   BoundHarness,
   ModelInfo,
@@ -50,6 +44,12 @@ import type {
   PublishedAgent,
   PublishedProvider,
 } from '../../../../../domain/entities/machine-capabilities.js';
+import {
+  applyActiveOpencodeGatewayEnv,
+  assertGatewayModelSelection,
+  getActiveAIGatewayRouting,
+  GATEWAY_PROVIDER_ID,
+} from '../../gateway-routing/index.js';
 import { ensureLocation } from '../../services/opencode-sdk/ensure-location.js';
 import {
   groupModelsByProvider,

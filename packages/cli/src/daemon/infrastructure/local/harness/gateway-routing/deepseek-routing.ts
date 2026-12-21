@@ -16,9 +16,8 @@ import { dirname } from 'node:path';
 
 import { Document, Scalar } from 'yaml';
 
-import { GATEWAY_TOKEN_HEADER } from '../config/token.js';
-import { GATEWAY_PROVIDER_ID } from '../types.js';
-import type { HarnessGatewayRouting } from '../types.js';
+import { GATEWAY_PROVIDER_ID, GATEWAY_TOKEN_HEADER } from './constants.js';
+import type { HarnessGatewayRouting } from './constants.js';
 
 // fallow-ignore-next-line unused-export
 export const DEEPSEEK_GATEWAY_PATCH_ID = 'llm-pi-ai-chatroom-gateway';

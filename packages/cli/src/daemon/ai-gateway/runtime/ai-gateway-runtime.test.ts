@@ -12,10 +12,12 @@ import {
   getActiveAIGatewayOpencodeModels,
   getActiveAIGatewayRouting,
   setActiveAIGatewayRouting,
-} from './active-routing.js';
+} from '../../infrastructure/local/harness/gateway-routing/active-routing.js';
 import { getActiveAIGatewayAvailability, setActiveAIGatewayAvailability } from '../index.js';
 import { createAIGateway } from './ai-gateway-runtime.js';
 import type { AIGatewayRuntime } from './ai-gateway-runtime.js';
+import { getActivePiModelRuntimeOptions } from '../../infrastructure/local/harness/gateway-routing/pi-routing.js';
+import { assertGatewayModelSelection } from '../../infrastructure/local/harness/gateway-routing/selection.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import {
   aiGatewayConfigPath,
@@ -24,8 +26,6 @@ import {
   aiGatewayPiModelsPath,
   aiGatewayTokenPath,
 } from '../config/paths.js';
-import { getActivePiModelRuntimeOptions } from '../harness/pi-routing.js';
-import { assertGatewayModelSelection } from '../harness/selection.js';
 import type { AIGatewayPushEvent } from '../types.js';
 
 const RAW_DEEPSEEK: OpencodeProviderModel = {

@@ -26,14 +26,14 @@ import type { AgentTurnEndedEvent } from '../../../domain/entities/agent-process
 import { AGENT_SLOT_STATE, agentKey, parseAgentKey } from '../../../domain/entities/agent-slot.js';
 import { resolveStopReason, type StopReason } from '../../../domain/entities/stop-reason.js';
 import {
-  classifyProviderErrorFromLogs,
-  hasHarnessOutputStalled,
-} from '../../../domain/usecase/classify-provider-error.js';
-import {
   defaultNativeTurnPhase,
   setNativeTurnPhase,
 } from '../../../domain/usecase/native-turn-phase.js';
 import { logDaemonAuditEvent } from '../../../infrastructure/event-stream/daemon-event-emitter.js';
+import {
+  classifyProviderErrorFromLogs,
+  hasHarnessOutputStalled,
+} from '../../../infrastructure/local/harness/classify-provider-error.js';
 import type { TurnCompletionResult } from '../../../infrastructure/local/harness/services/turn-completion.js';
 
 /** Interval (ms) between retry attempts for failed agent exit events. */

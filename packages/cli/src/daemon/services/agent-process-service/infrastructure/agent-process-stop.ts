@@ -8,7 +8,6 @@
 import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import { Effect } from 'effect';
 
-import { untrackChildPid } from './adapters/orphan-process-tracker.js';
 import type { AgentProcessExit } from './agent-process-exit.js';
 import {
   STOPPING_TIMEOUT_MS,
@@ -34,6 +33,7 @@ import type {
 } from '../../../domain/entities/agent-stop.js';
 import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
 import { logDaemonAuditEvent } from '../../../infrastructure/event-stream/daemon-event-emitter.js';
+import { untrackChildPid } from '../../../infrastructure/local/process/orphan-process-tracker.js';
 
 /**
  * Local interpretation of one in-memory slot at the stop-discovery boundary.

@@ -4,11 +4,8 @@ import {
   assertNeverOpenCodeSessionStatus,
   parseOpenCodeSessionStatus,
 } from './opencode-session-status.js';
-import { isTerminalProviderError } from '../../../../../domain/usecase/detect-terminal-provider-error.js';
-import type {
-  HarnessActivityEvent,
-  HarnessActivityKind,
-} from '../../../../../services/service-interfaces.js';
+import { isTerminalProviderError } from '../../detect-terminal-provider-error.js';
+import type { HarnessActivityEvent, HarnessActivityKind } from '../../harness-activity-emitter.js';
 import { appendToolInputToPayload, formatTimestampedLogLine } from '../agent-log-format.js';
 import { createTurnCompletion, type TurnCompletionResult } from '../turn-completion.js';
 

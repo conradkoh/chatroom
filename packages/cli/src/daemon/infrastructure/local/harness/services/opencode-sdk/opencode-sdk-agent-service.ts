@@ -60,11 +60,11 @@ import {
   assertGatewayModelSelection,
   getActiveAIGatewayOpencodeModels,
   getActiveAIGatewayRouting,
-} from '../../../../../ai-gateway/index.js';
+} from '../../gateway-routing/index.js';
 import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
-} from '../../../../../services/service-interfaces.js';
+} from '../../harness-activity-emitter.js';
 import {
   reportObservation,
   type DeliveryObservedCallback,

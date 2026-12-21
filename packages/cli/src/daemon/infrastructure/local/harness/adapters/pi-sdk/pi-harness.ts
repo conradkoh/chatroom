@@ -5,12 +5,6 @@
 import type { AgentSession, ModelRuntime } from '@earendil-works/pi-coding-agent';
 
 import { PiSdkSession } from './pi-session.js';
-import {
-  assertGatewayModelSelection,
-  getActiveAIGatewayRouting,
-  getActivePiModelRuntimeOptions,
-  GATEWAY_PROVIDER_ID,
-} from '../../../../../ai-gateway/index.js';
 import type {
   BoundHarness,
   BoundHarnessFactory,
@@ -24,6 +18,12 @@ import type {
   PublishedAgent,
   PublishedProvider,
 } from '../../../../../domain/entities/machine-capabilities.js';
+import {
+  assertGatewayModelSelection,
+  getActiveAIGatewayRouting,
+  getActivePiModelRuntimeOptions,
+  GATEWAY_PROVIDER_ID,
+} from '../../gateway-routing/index.js';
 import { formatPiSdkLoadError, importBundledPiSdk } from '../../services/pi-sdk/pi-sdk-package.js';
 import { getPiSessionDir } from '../../services/pi-sdk/pi-session-dir.js';
 import {
