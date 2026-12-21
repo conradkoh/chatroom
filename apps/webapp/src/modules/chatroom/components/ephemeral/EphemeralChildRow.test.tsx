@@ -1014,6 +1014,12 @@ describe('EphemeralChildRow', () => {
     expect(row().firstElementChild).not.toHaveClass('bg-chatroom-bg-hover');
   });
 
+  it('keeps a resting panel row free of the ephemeral background', () => {
+    renderRow({ phase: 'ready' }, { status: status(), density: 'panel' });
+
+    expect(row().firstElementChild).not.toHaveClass('bg-chatroom-bg-ephemeral');
+  });
+
   it('keeps the panel row unchanged when its child is open', () => {
     renderRow(
       { phase: 'ready' },

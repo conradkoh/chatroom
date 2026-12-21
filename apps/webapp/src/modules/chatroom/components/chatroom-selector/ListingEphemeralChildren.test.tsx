@@ -197,7 +197,7 @@ describe('ListingEphemeralChildren', () => {
       ];
       renderChildren(vi.fn(), PARENT_ID, surface);
 
-      const rowBox = screen.getByTestId('ephemeral-child-row').firstElementChild as HTMLElement;
+      const rowBox = screen.getByTestId('ephemeral-child-row').firstElementChild;
       expect(rowBox).toHaveClass('bg-chatroom-bg-ephemeral');
       expect(rowBox).not.toHaveClass('bg-chatroom-bg-hover');
     }

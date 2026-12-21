@@ -137,10 +137,7 @@ interface Rgb {
   readonly b: number;
 }
 
-interface Tint {
-  readonly r: number;
-  readonly g: number;
-  readonly b: number;
+interface Tint extends Rgb {
   readonly alpha: number;
 }
 
@@ -164,8 +161,12 @@ function paintOver(top: Tint, base: Rgb): Rgb {
   };
 }
 
-function channelGap(a: Rgb, b: Rgb): number {
+function maxChannelGap(a: Rgb, b: Rgb): number {
   return Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
+}
+
+function meanChannel(color: Rgb): number {
+  return (color.r + color.g + color.b) / 3;
 }
 
 describe('ephemeral row background token in globals.css', () => {
@@ -179,16 +180,28 @@ describe('ephemeral row background token in globals.css', () => {
     const ephemeral = readTint(requiredToken(tokens, '--chatroom-bg-ephemeral'));
     const hover = paintOver(readTint(requiredToken(tokens, '--chatroom-bg-hover')), page);
 
-    expect(channelGap(paintOver(ephemeral, surface), surface)).toBeGreaterThanOrEqual(MIN_TINT_GAP);
-    expect(channelGap(paintOver(ephemeral, page), page)).toBeGreaterThanOrEqual(MIN_TINT_GAP);
-    expect(channelGap(paintOver(ephemeral, surface), hover)).toBeGreaterThanOrEqual(MIN_TINT_GAP);
+    expect(maxChannelGap(paintOver(ephemeral, surface), surface)).toBeGreaterThanOrEqual(
+      MIN_TINT_GAP
+    );
+    expect(maxChannelGap(paintOver(ephemeral, page), page)).toBeGreaterThanOrEqual(MIN_TINT_GAP);
+    expect(maxChannelGap(paintOver(ephemeral, surface), hover)).toBeGreaterThanOrEqual(
+      MIN_TINT_GAP
+    );
   });
 
-  it('declares a different --chatroom-bg-ephemeral value in the light and dark themes', () => {
-    const light = requiredToken(readThemeTokens(LIGHT_THEME), '--chatroom-bg-ephemeral');
-    const dark = requiredToken(readThemeTokens(DARK_THEME), '--chatroom-bg-ephemeral');
+  it.each([
+    ['light', LIGHT_THEME, 'darker'],
+    ['dark', DARK_THEME, 'lighter'],
+  ] as const)('gives the %s theme an overlay %s than its page', (_name, theme, direction) => {
+    const tokens = readThemeTokens(theme);
+    const page = readTint(requiredToken(tokens, '--chatroom-bg-primary'));
+    const tint = readTint(requiredToken(tokens, '--chatroom-bg-ephemeral'));
 
-    expect(light).not.toBe(dark);
+    if (direction === 'darker') {
+      expect(meanChannel(tint)).toBeLessThan(meanChannel(page));
+    } else {
+      expect(meanChannel(tint)).toBeGreaterThan(meanChannel(page));
+    }
   });
 
   it('maps --chatroom-bg-ephemeral to a background utility in @theme inline', () => {
