@@ -3,9 +3,11 @@
 import { memo, useDeferredValue } from 'react';
 
 import { WorkspaceFileLinkProvider } from '../../context/WorkspaceFileLinkContext';
+import { RICH_TEXT_BODY_LABELS } from '../../utils/richTextBodyLabels';
 import { MarkdownRenderer } from '../file-renderers';
 import { useRequestWorkspaceFileContent } from '../hooks/useRequestWorkspaceFileContent';
 
+import { RichTextBodyRegion } from '@/components/markdown-editor/components/RichTextBodyRegion';
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -22,11 +24,14 @@ function MarkdownPreviewBody({ filePath, markdown }: { filePath: string; markdow
   const deferredMarkdown = useDeferredValue(markdown);
 
   return (
-    <div className="flex-1 overflow-auto p-4 [contain:layout_paint_style] isolate">
+    <RichTextBodyRegion
+      label={RICH_TEXT_BODY_LABELS.markdownPreview}
+      className="flex-1 overflow-auto p-4 [contain:layout_paint_style] isolate"
+    >
       <WorkspaceFileLinkProvider baseFilePath={filePath}>
         <MarkdownRenderer content={deferredMarkdown} />
       </WorkspaceFileLinkProvider>
-    </div>
+    </RichTextBodyRegion>
   );
 }
 

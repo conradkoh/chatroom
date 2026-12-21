@@ -20,9 +20,14 @@ import {
 } from './markdown-surface';
 import { fenceLangToSyntheticPath } from '../workspace/file-renderers/language-detection';
 import { SyntaxHighlighter } from '../workspace/file-renderers/SyntaxHighlighter';
-import { parseFileLocation } from '../workspace/utils/fileLocation';
+import { parseFileLocation, serializeFileLocationHref } from '../workspace/utils/fileLocation';
 import { isWorkspaceFileLink, looksLikeWorkspacePath } from '../workspace/utils/workspaceFileLink';
 
+import {
+  handleAnchorSelectionClickGuard,
+  handleRichTextContextMenu,
+  shouldBlockRichTextLinkActivation,
+} from '@/components/markdown-editor/richTextInteraction';
 import { isEmptyParagraphChildren } from '@/components/markdown-editor/utils/emptyParagraph';
 
 export {
@@ -44,7 +49,10 @@ const MermaidBlock = lazy(() =>
  * Applied at the component layer — not via prose-a modifiers — so hover targets the link itself.
  */
 export const markdownLinkClassNames =
-  'text-chatroom-status-info no-underline hover:text-chatroom-accent transition-colors';
+  'text-chatroom-status-info no-underline hover:text-chatroom-accent transition-colors select-text ' +
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-accent ' +
+  'focus-visible:underline focus-visible:decoration-2 focus-visible:underline-offset-2 ' +
+  'focus-visible:text-chatroom-accent';
 
 /**
  * Class list for a workspace path rendered as a link button.
@@ -65,7 +73,15 @@ export const markdownLinkClassNames =
  *   `apps/webapp/tests/e2e/specs/downstream/document-overflow.spec.ts`; jsdom cannot see layout,
  *   so `markdown-utils.test.tsx` pins this class list only.
  */
-export const workspaceFileLinkButtonClassNames = `${markdownLinkClassNames} cursor-pointer bg-transparent border-0 p-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-left`;
+export const workspaceFileLinkButtonClassNames =
+  `${markdownLinkClassNames} cursor-pointer bg-transparent border-0 p-0 text-sm ` +
+  'whitespace-pre-wrap [overflow-wrap:anywhere] text-left';
+
+/** Normalized copy target for a workspace href: path plus optional line fragment, no prefix. */
+function resolveWorkspaceLinkTarget(href: string): string | undefined {
+  const location = parseFileLocation(href);
+  return location ? serializeFileLocationHref(location) : undefined;
+}
 
 /**
  * Tailwind Typography decorates inline `code` with `::before`/`::after` backticks.
@@ -137,7 +153,16 @@ function useInsideMarkdownWorkspaceLink(): boolean {
 /**
  * Opens workspace file paths in the explorer when a provider is present.
  */
-function WorkspaceFileLinkButton({ href, children }: { href: string; children: React.ReactNode }) {
+function WorkspaceFileLinkButton({
+  href,
+  children,
+  linkTarget,
+}: {
+  href: string;
+  children: React.ReactNode;
+  /** Explicit copy target for link kinds whose target differs from the href serialization. */
+  linkTarget?: string;
+}) {
   const { onOpenFile } = useWorkspaceFileLink();
   if (!onOpenFile) {
     return <span>{children}</span>;
@@ -147,7 +172,12 @@ function WorkspaceFileLinkButton({ href, children }: { href: string; children: R
       <button
         type="button"
         className={workspaceFileLinkButtonClassNames}
-        onClick={() => {
+        data-rich-text-link="workspace"
+        data-rich-text-link-target={linkTarget ?? resolveWorkspaceLinkTarget(href)}
+        onContextMenu={handleRichTextContextMenu}
+        onClick={(event) => {
+          if (event.button !== 0) return;
+          if (shouldBlockRichTextLinkActivation(event)) return;
           const location = parseFileLocation(href);
           if (location) onOpenFile(location);
         }}
@@ -167,7 +197,15 @@ function MarkdownLink({ children, href }: { children?: React.ReactNode; href?: s
   }
 
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={markdownLinkClassNames}>
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={markdownLinkClassNames}
+      data-rich-text-link="anchor"
+      onContextMenu={handleRichTextContextMenu}
+      onClick={handleAnchorSelectionClickGuard}
+    >
       {children}
     </a>
   );
@@ -203,7 +241,11 @@ function InlineCodeOrWorkspaceLink({
   }
   const text = typeof children === 'string' ? children : null;
   if (text && looksLikeWorkspacePath(text) && !insideWorkspaceLink) {
-    return <WorkspaceFileLinkButton href={text}>{text}</WorkspaceFileLinkButton>;
+    return (
+      <WorkspaceFileLinkButton href={text} linkTarget={text}>
+        {text}
+      </WorkspaceFileLinkButton>
+    );
   }
   return <PlainInlineCode className={className}>{children}</PlainInlineCode>;
 }
