@@ -11,6 +11,7 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
+import { TRIO_TO_TRIO_V2_FAVOURITE_ROLE_MAP } from './trio-favourite-carryover';
 import { updateTeam } from './update-team';
 import { api } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
@@ -486,6 +487,10 @@ describe('updateTeam use case', () => {
       })
     );
     expect(same.outcome).toBe('unchanged');
+  });
+
+  test('exports the ten-role Trio to Trio v2 favourite mapping', () => {
+    expect(TRIO_TO_TRIO_V2_FAVOURITE_ROLE_MAP).toEqual(EXPECTED_ROLE_MAP);
   });
 
   test('copies every mapped Trio favourite in order on every owner machine and records the answer', async () => {

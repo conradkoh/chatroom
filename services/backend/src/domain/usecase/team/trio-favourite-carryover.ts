@@ -48,6 +48,14 @@ const ROLE_SCOPES = TRIO_TO_TRIO_V2_FAVOURITE_ROLE_MAP.map((mapping) => ({
   targetKey: buildMachineFavoriteScopeKey('trio-v2', mapping.to),
 }));
 
+interface ScopePlanInput {
+  machineId: string;
+  machineRows: readonly FavouriteRow[];
+  canonical: ReadonlyMap<string, FavouriteRow>;
+  sourceKey: string;
+  targetKey: string;
+}
+
 /**
  * Read-only plan. Throws AGENT_OPERATION_LIMIT before any write when the owner
  * has more favourite rows than the switch budget.
@@ -63,50 +71,90 @@ export async function planTrioFavouriteCarryover(
     AGENT_OPERATION_BUDGET.favouriteRows,
     'machine config favourite'
   );
+  const writes: TrioFavouriteCarryoverWrite[] = [];
+  for (const [machineId, machineRows] of groupByMachine(rows)) {
+    writes.push(...planMachineWrites(machineId, machineRows));
+  }
+  return writes;
+}
+
+function groupByMachine(rows: readonly FavouriteRow[]): Map<string, FavouriteRow[]> {
   const byMachine = new Map<string, FavouriteRow[]>();
   for (const row of rows) {
     const list = byMachine.get(row.machineId);
     if (list) list.push(row);
     else byMachine.set(row.machineId, [row]);
   }
+  return byMachine;
+}
+
+/** The first canonical `team_*` row per scope key on one machine. */
+function canonicalScopes(machineRows: readonly FavouriteRow[]): Map<string, FavouriteRow> {
+  const canonical = new Map<string, FavouriteRow>();
+  for (const row of machineRows) {
+    if (!row.teamRoleKey.startsWith('team_')) continue;
+    if (!canonical.has(row.teamRoleKey)) canonical.set(row.teamRoleKey, row);
+  }
+  return canonical;
+}
+
+function planMachineWrites(
+  machineId: string,
+  machineRows: readonly FavouriteRow[]
+): TrioFavouriteCarryoverWrite[] {
+  const canonical = canonicalScopes(machineRows);
   const writes: TrioFavouriteCarryoverWrite[] = [];
-  for (const [machineId, machineRows] of byMachine) {
-    const canonical = new Map<string, FavouriteRow>();
-    for (const row of machineRows) {
-      if (row.teamRoleKey.startsWith('team_') && !canonical.has(row.teamRoleKey)) {
-        canonical.set(row.teamRoleKey, row);
-      }
-    }
-    for (const { sourceKey, targetKey } of ROLE_SCOPES) {
-      const source = canonical.get(sourceKey) ?? newestLegacySource(machineRows, sourceKey);
-      if (!source || source.favorites.length === 0) continue;
-      const target = canonical.get(targetKey);
-      if (target && target.favorites.length > 0) continue;
-      const favorites = source.favorites.map(({ agentHarness, model }) => ({
-        agentHarness,
-        model,
-      }));
-      writes.push(
-        target
-          ? { kind: 'patch', rowId: target._id, favorites }
-          : { kind: 'insert', machineId, teamRoleKey: targetKey, favorites }
-      );
-    }
+  for (const { sourceKey, targetKey } of ROLE_SCOPES) {
+    const write = planScopeWrite({ machineId, machineRows, canonical, sourceKey, targetKey });
+    if (write) writes.push(write);
   }
   return writes;
+}
+
+function planScopeWrite(input: ScopePlanInput): TrioFavouriteCarryoverWrite | undefined {
+  const source = resolveSource(input);
+  if (!hasFavorites(source)) return undefined;
+  const target = input.canonical.get(input.targetKey);
+  if (hasFavorites(target)) return undefined;
+  return buildWrite(input, target, source.favorites);
+}
+
+/** A canonical source wins; otherwise the newest legacy row for the scope. */
+function resolveSource(input: ScopePlanInput): FavouriteRow | undefined {
+  return (
+    input.canonical.get(input.sourceKey) ?? newestLegacySource(input.machineRows, input.sourceKey)
+  );
+}
+
+function hasFavorites(row: FavouriteRow | undefined): row is FavouriteRow {
+  return row !== undefined && row.favorites.length > 0;
 }
 
 function newestLegacySource(
   machineRows: readonly FavouriteRow[],
   sourceKey: string
 ): FavouriteRow | undefined {
-  let best: FavouriteRow | undefined;
-  for (const row of machineRows) {
-    if (!row.teamRoleKey.startsWith('chatroom_')) continue;
-    if (normalizeMachineFavoriteScopeKey(row.teamRoleKey) !== sourceKey) continue;
-    if (!best || row.updatedAt > best.updatedAt) best = row;
-  }
-  return best;
+  return machineRows
+    .filter((row) => isLegacyScopeRow(row, sourceKey))
+    .sort((left, right) => right.updatedAt - left.updatedAt)[0];
+}
+
+function isLegacyScopeRow(row: FavouriteRow, sourceKey: string): boolean {
+  return (
+    row.teamRoleKey.startsWith('chatroom_') &&
+    normalizeMachineFavoriteScopeKey(row.teamRoleKey) === sourceKey
+  );
+}
+
+function buildWrite(
+  input: ScopePlanInput,
+  target: FavouriteRow | undefined,
+  sourceFavorites: readonly FavouriteEntry[]
+): TrioFavouriteCarryoverWrite {
+  const favorites = sourceFavorites.map(({ agentHarness, model }) => ({ agentHarness, model }));
+  return target
+    ? { kind: 'patch', rowId: target._id, favorites }
+    : { kind: 'insert', machineId: input.machineId, teamRoleKey: input.targetKey, favorites };
 }
 
 export async function applyTrioFavouriteCarryover(

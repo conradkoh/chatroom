@@ -199,6 +199,11 @@
       "file": "packages/cli/src/daemon/ephemeral/image.ts",
       "exports": ["FLEET_IMAGE_REPOSITORY"],
     },
+    // Exported for the Trio favourite carry-over spec. Spec files are not analysis entries.
+    {
+      "file": "**/src/domain/usecase/team/trio-favourite-carryover.ts",
+      "exports": ["TRIO_TO_TRIO_V2_FAVOURITE_ROLE_MAP"],
+    },
     // Exported for the backlog draft storage spec. Spec files are not analysis entries.
     {
       "file": "**/modules/chatroom/utils/backlogDraftStorage.ts",
