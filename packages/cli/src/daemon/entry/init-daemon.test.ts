@@ -24,7 +24,6 @@ import {
   rotateMachineIdentity,
 } from '../../infrastructure/machine/index.js';
 import type { MachineConfig } from '../../infrastructure/machine/types.js';
-import { TEST_MODEL_OPENCODE } from '../../testing/test-models.js';
 import { isNetworkError, formatConnectivityError } from '../../utils/error-formatting.js';
 
 function endpointIs(endpoint: unknown, reference: unknown): boolean {
@@ -175,8 +174,6 @@ let logSpy: any;
 
 let errorSpy: any;
 
-let warnSpy: any;
-
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -200,7 +197,6 @@ beforeEach(() => {
   exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);
   logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-  warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(() => {
