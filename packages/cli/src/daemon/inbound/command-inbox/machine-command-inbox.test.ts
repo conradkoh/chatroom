@@ -6,13 +6,13 @@ import {
 } from '@workspace/backend/config/reliability.js';
 import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
-import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, it, vi } from 'vitest';
 
-import { type MachineCommandReadiness, startMachineCommandInbox } from './machine-command-inbox.js';
+import { startMachineCommandInbox } from './machine-command-inbox.js';
 import { api } from '../../../api.js';
+import type { InboundReadiness } from '../contract.js';
 
-const SESSION_ID = 'session-test' as SessionId;
+const SESSION_ID = 'session-test';
 const MACHINE_ID = 'machine-test';
 const CLAIMED = {
   commandId: 'cmd-1',
@@ -22,7 +22,7 @@ const CLAIMED = {
   timestamp: Date.now(),
 };
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const alwaysReady: MachineCommandReadiness = { isReady: () => true, onReady: () => () => {} };
+const alwaysReady: InboundReadiness = { isReady: () => true, onReady: () => () => {} };
 
 /** Fake readiness port: the test controls when the daemon can run commands. */
 function createReadinessGate(initiallyReady: boolean) {
@@ -37,7 +37,7 @@ function createReadinessGate(initiallyReady: boolean) {
           listeners.delete(listener);
         };
       },
-    } satisfies MachineCommandReadiness,
+    } satisfies InboundReadiness,
     open() {
       ready = true;
       for (const listener of [...listeners]) listener();

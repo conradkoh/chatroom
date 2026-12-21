@@ -29,6 +29,7 @@ import {
   MACHINE_COMMAND_LEASE_RENEWAL_INTERVAL_MS,
 } from '@workspace/backend/config/reliability.js';
 import type { FunctionReturnType } from 'convex/server';
+import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { api, type Id } from '../../../api.js';
 import type {
@@ -57,9 +58,6 @@ export type ClaimedStopCommand = Extract<ClaimedMachineCommand, { type: 'agent.s
  * shorter than the size asked for, which ends the drain loop.
  */
 type ClaimStep = { claimed: ClaimedMachineCommand[]; drained: boolean };
-
-/** Port: claiming waits until the daemon can run what it claims. */
-export type MachineCommandReadiness = InboundReadiness;
 
 const MACHINE_COMMAND_KEY = '__machine__';
 
@@ -123,6 +121,8 @@ export function startMachineCommandInbox(
   let retryWindowUntil: number | undefined;
   let machineTail = Promise.resolve();
   const workspaceTails = new Map<string, Promise<void>>();
+  // Convex session args are strings outside the server; brand once at the boundary.
+  const sessionId = deps.sessionId as SessionId;
 
   const scheduleRetry = (): void => {
     if (stopped || retryTimer) return;
@@ -144,7 +144,7 @@ export function startMachineCommandInbox(
     const renewTimer = setInterval(() => {
       void deps.wsClient
         .mutation(api.daemon.machineCommandInbox.renewClaim, {
-          sessionId: deps.sessionId,
+          sessionId,
           commandId: claimed.commandId as Id<'chatroom_machineCommandInbox'>,
         })
         .catch(() => undefined);
@@ -156,7 +156,7 @@ export function startMachineCommandInbox(
           await onClaimed(claimed);
           if (timedOut) return;
           await deps.wsClient.mutation(api.daemon.machineCommandInbox.acknowledge, {
-            sessionId: deps.sessionId,
+            sessionId,
             commandId: claimed.commandId as Id<'chatroom_machineCommandInbox'>,
           });
         })();
@@ -185,7 +185,7 @@ export function startMachineCommandInbox(
     });
   };
 
-  const args = { sessionId: deps.sessionId, machineId: deps.machineId };
+  const args = { sessionId, machineId: deps.machineId };
   /** An older backend has no `claimNextBatch`: keep single claims for this process. */
   let batchClaimSupported = true;
 
