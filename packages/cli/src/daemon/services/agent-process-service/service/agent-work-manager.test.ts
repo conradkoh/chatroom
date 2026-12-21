@@ -23,7 +23,10 @@ import { createStagedTaskDeliveryReader } from '../../task-service/infrastructur
 import { createInMemoryTaskDeliverySnapshotStore } from '../../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { getRoleDeliveryState } from '../../task-service/service/native-delivery/role-delivery-state.js';
 import { NativeTaskDeliveryQueue } from '../../task-service/service/native-task-delivery-queue.js';
-import { TASK_WORK_EVIDENCE_FRESHNESS_MS } from '../../task-service/service/watchers/task-read-discrepancy-watcher.js';
+import {
+  TASK_WORK_EVIDENCE_FRESHNESS_MS,
+  type TaskWorkEvidence,
+} from '../../task-service/service/watchers/task-read-discrepancy-watcher.js';
 import { createAgentTaskStateService } from '../index.js';
 
 function createService(
@@ -61,7 +64,7 @@ function createService(
     readonly confirmNudgeSent?: ReturnType<typeof vi.fn>;
     readonly resetTurnTracking?: ReturnType<typeof vi.fn>;
     readonly handleAgentTurnProgress?: ReturnType<typeof vi.fn>;
-    readonly getTaskWorkEvidence?: (args: Record<string, string>) => unknown;
+    readonly getTaskWorkEvidence?: (args: Record<string, string>) => TaskWorkEvidence | undefined;
     readonly startAgent?: ReturnType<typeof vi.fn>;
     readonly probeStart?: ReturnType<typeof vi.fn>;
     readonly runSerializedForAgent?: ReturnType<typeof vi.fn>;
@@ -3290,6 +3293,9 @@ describe('AgentWorkManager', () => {
         })
       );
       expect(confirmNudgeSent).toHaveBeenCalledTimes(1);
+      expect(service.agentTaskState.get({ chatroomId: 'room-1', role: 'builder' })?.taskId).toBe(
+        'task-1'
+      );
       service.dispose();
     });
 
@@ -3380,6 +3386,82 @@ describe('AgentWorkManager', () => {
       });
       expect(decideUncoveredTurnEnd).not.toHaveBeenCalled();
       expect(resumeTurnForSlot).not.toHaveBeenCalled();
+      service.dispose();
+    });
+
+    test('does nothing when another task is active for the role', async () => {
+      const decideUncoveredTurnEnd = vi.fn(async () => ({ action: 'nudge' as const }));
+      const resumeTurnForSlot = vi.fn(async () => undefined);
+      const service = createRecheckService({ decideUncoveredTurnEnd, resumeTurnForSlot });
+      service.agentTaskState.start({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-other',
+      });
+
+      await service.handleTaskServiceNotification({
+        kind: 'in-progress-recheck',
+        task: recheckTask,
+      });
+      await flushTimers();
+
+      expect(decideUncoveredTurnEnd).not.toHaveBeenCalled();
+      expect(resumeTurnForSlot).not.toHaveBeenCalled();
+      expect(service.agentTaskState.get({ chatroomId: 'room-1', role: 'builder' })?.taskId).toBe(
+        'task-other'
+      );
+      service.dispose();
+    });
+
+    test('does nothing when the task has left in_progress in the inbox', async () => {
+      const decideUncoveredTurnEnd = vi.fn(async () => ({ action: 'nudge' as const }));
+      const resumeTurnForSlot = vi.fn(async () => undefined);
+      const inbox = new TaskInboxState();
+      inbox.upsert([recheckTask]);
+      inbox.markStatus('room-1', 'builder', 'task-1', 'pending', 2);
+      const service = createService({
+        taskInboxState: inbox,
+        getSlot: idleSlot,
+        decideUncoveredTurnEnd,
+        resumeTurnForSlot,
+      });
+
+      await service.handleTaskServiceNotification({
+        kind: 'in-progress-recheck',
+        task: recheckTask,
+      });
+      await flushTimers();
+
+      expect(decideUncoveredTurnEnd).not.toHaveBeenCalled();
+      expect(resumeTurnForSlot).not.toHaveBeenCalled();
+      service.dispose();
+    });
+
+    test('clears the active task when a handoff covers the task', async () => {
+      const decideUncoveredTurnEnd = vi.fn(async () => ({ action: 'nudge' as const }));
+      const resumeTurnForSlot = vi.fn(async () => undefined);
+      const resetTurnTracking = vi.fn();
+      const service = createRecheckService({
+        getLatestHandoff: async () => ({ taskIds: ['task-1'] }),
+        decideUncoveredTurnEnd,
+        resumeTurnForSlot,
+        resetTurnTracking,
+      });
+
+      await service.handleTaskServiceNotification({
+        kind: 'in-progress-recheck',
+        task: recheckTask,
+      });
+      await flushTimers();
+
+      expect(resetTurnTracking).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      });
+      expect(decideUncoveredTurnEnd).not.toHaveBeenCalled();
+      expect(resumeTurnForSlot).not.toHaveBeenCalled();
+      expect(service.agentTaskState.get({ chatroomId: 'room-1', role: 'builder' })).toBeUndefined();
       service.dispose();
     });
   });

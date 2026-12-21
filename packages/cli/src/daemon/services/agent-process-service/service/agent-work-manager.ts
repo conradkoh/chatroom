@@ -988,7 +988,12 @@ export class AgentWorkManager {
         source: 'periodic-recheck',
       },
     };
-    await this.resolveCompletedTurn(event, { taskId });
+    // A covering handoff ends the ladder without a nudge or a park. Clear the
+    // active task like the completed-turn path does, so the adopted marker
+    // cannot outlive this tick.
+    if (!(await this.resolveCompletedTurn(event, { taskId }))) {
+      this.deps.agentTaskState.clear({ chatroomId, role });
+    }
   }
 
   /** Persists the 'waiting' status fact for a finished turn. Failures are logged, never thrown. */
