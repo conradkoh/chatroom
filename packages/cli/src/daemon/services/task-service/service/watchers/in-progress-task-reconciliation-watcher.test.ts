@@ -196,6 +196,64 @@ describe('createInProgressTaskReconciliationWatcher', () => {
     }
   });
 
+  it('passes the current task and now() to shouldRecheck', async () => {
+    vi.useFakeTimers();
+    try {
+      const taskState = new TaskInboxState();
+      const inProgress = task();
+      taskState.upsert([inProgress]);
+      const shouldRecheck = vi.fn(() => true);
+      const notify = vi.fn(async () => undefined);
+      const watcher = createInProgressTaskReconciliationWatcher({
+        taskState,
+        notify,
+        isStopped: () => false,
+        shouldRecheck,
+        now: () => 123_456,
+      });
+
+      watcher.watch(inProgress);
+      await vi.advanceTimersByTimeAsync(IN_PROGRESS_TASK_RECHECK_MS);
+
+      expect(shouldRecheck).toHaveBeenCalledWith(inProgress, 123_456);
+      expect(notify).toHaveBeenCalledTimes(1);
+      watcher.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears one task without stopping another task timer', async () => {
+    vi.useFakeTimers();
+    try {
+      const taskState = new TaskInboxState();
+      const first = task({ taskId: 'task-first' });
+      const second = task({ taskId: 'task-second' });
+      taskState.upsert([first, second]);
+      const notify = vi.fn(async () => undefined);
+      const watcher = createInProgressTaskReconciliationWatcher({
+        taskState,
+        notify,
+        isStopped: () => false,
+        shouldRecheck: () => true,
+      });
+
+      watcher.watch(first);
+      watcher.watch(second);
+      expect(watcher.countForRole('room-1', 'builder')).toBe(2);
+
+      watcher.clear('room-1', 'builder', 'task-first');
+      expect(watcher.countForRole('room-1', 'builder')).toBe(1);
+      await vi.advanceTimersByTimeAsync(IN_PROGRESS_TASK_RECHECK_MS);
+
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(notify).toHaveBeenLastCalledWith({ kind: 'in-progress-recheck', task: second });
+      watcher.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps one timer for a repeated watch of the same task', async () => {
     vi.useFakeTimers();
     try {

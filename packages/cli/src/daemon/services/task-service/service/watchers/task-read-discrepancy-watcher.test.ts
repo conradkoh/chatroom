@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createTaskReadDiscrepancyWatcher,
   decideTaskReadDiscrepancy,
+  isTaskWorkEvidenceFresh,
   type TaskWorkEvidence,
 } from './task-read-discrepancy-watcher.js';
 
@@ -136,6 +137,20 @@ describe('decideTaskReadDiscrepancy', () => {
         freshnessMs: 1_000,
       })
     ).toEqual({ action: 'drop-evidence' });
+  });
+});
+
+describe('isTaskWorkEvidenceFresh', () => {
+  it('treats evidence exactly at the freshness boundary as fresh', () => {
+    expect(isTaskWorkEvidenceFresh(evidence({ lastEvidenceAt: 30_000 }), 90_000)).toBe(true);
+  });
+
+  it('treats evidence 1 ms past the freshness boundary as stale', () => {
+    expect(isTaskWorkEvidenceFresh(evidence({ lastEvidenceAt: 30_000 }), 90_001)).toBe(false);
+  });
+
+  it('treats missing evidence as stale', () => {
+    expect(isTaskWorkEvidenceFresh(undefined, 90_000)).toBe(false);
   });
 });
 
