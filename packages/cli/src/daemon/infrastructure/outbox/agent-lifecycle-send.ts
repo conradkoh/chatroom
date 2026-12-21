@@ -17,9 +17,10 @@ type ConvexLifecycleFact = ProjectAgentLifecycleFactArgs['fact'];
 type NonActivityFact = Exclude<DecodedAgentLifecycleFact, { kind: 'activity' }>;
 
 /**
- * Map decoded CLI lifecycle facts to Convex mutation args. Only the top-level
- * IDs the CLI holds as plain strings are branded here; a current spawn's nested
- * launch binding already carries its brands and is forwarded whole.
+ * Map decoded CLI lifecycle facts to Convex mutation args. Plain string IDs are
+ * branded here. A current spawn's nested launch binding is branded here too:
+ * the domain entity keeps plain strings, and the outbox schema validates the
+ * wire shape before delivery.
  */
 function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
   if (fact.kind === 'cleared_all_pids') return fact;
