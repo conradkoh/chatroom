@@ -146,7 +146,8 @@ async function dragInside(locator: Locator) {
   expect(box, 'drag target should have a bounding box').toBeTruthy();
   const { x, y, width, height } = box!;
   const page = locator.page();
-  await page.mouse.move(x + 2, y + height / 2);
+  // Start on a glyph: the first 2px of the text box resolve before the first glyph.
+  await page.mouse.move(x + 4, y + height / 2);
   await page.mouse.down();
   await page.mouse.move(x + width * 0.55, y + height / 2, { steps: 8 });
   await page.mouse.up();
