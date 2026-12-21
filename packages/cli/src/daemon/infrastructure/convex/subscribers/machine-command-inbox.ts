@@ -14,11 +14,17 @@
  *
  * A claim error schedules a retry after `MACHINE_COMMAND_DRAIN_RETRY_MS`. The retry does not
  * depend on a watch nudge: a watch result can stay unchanged while the claim fails.
+ *
+ * A claimed command that runs longer than `MACHINE_COMMAND_HANDLER_TIMEOUT_MS` releases its tail
+ * without acknowledgement. Lease renewal stops, so the backend recovers the row. The drain retries
+ * every `MACHINE_COMMAND_DRAIN_RETRY_MS` until `MACHINE_COMMAND_HANDLER_RECOVERY_WINDOW_MS` ends.
  */
 
 import {
   MACHINE_COMMAND_CLAIM_BATCH_SIZE,
   MACHINE_COMMAND_DRAIN_RETRY_MS,
+  MACHINE_COMMAND_HANDLER_RECOVERY_WINDOW_MS,
+  MACHINE_COMMAND_HANDLER_TIMEOUT_MS,
   MACHINE_COMMAND_LEASE_RENEWAL_INTERVAL_MS,
 } from '@workspace/backend/config/reliability.js';
 import type { FunctionReturnType } from 'convex/server';
@@ -88,6 +94,7 @@ export function startMachineCommandInboxSubscriber(
   let queued = false;
   let stopped = false;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryWindowUntil: number | undefined;
   let machineTail = Promise.resolve();
   const workspaceTails = new Map<string, Promise<void>>();
 
@@ -118,14 +125,40 @@ export function startMachineCommandInboxSubscriber(
     }, MACHINE_COMMAND_LEASE_RENEWAL_INTERVAL_MS);
     const task = previous
       .then(async () => {
+        let timedOut = false;
+        let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+        const run = async (): Promise<void> => {
+          try {
+            await onClaimed(claimed);
+            if (timedOut) return;
+            await deps.wsClient.mutation(api.daemon.machineCommandInbox.acknowledge, {
+              sessionId: deps.sessionId,
+              commandId: claimed.commandId as Id<'chatroom_machineCommandInbox'>,
+            });
+          } finally {
+            clearInterval(renewTimer);
+          }
+        };
+        const runPromise = run();
+        // A handler that settles after the timeout is abandoned: never leave it unhandled.
+        void runPromise.catch(() => undefined);
+        const timeout = new Promise<void>((resolve) => {
+          timeoutTimer = setTimeout(() => {
+            timedOut = true;
+            clearInterval(renewTimer);
+            console.warn(
+              `[daemon] machine command ${claimed.commandId} timed out after ${MACHINE_COMMAND_HANDLER_TIMEOUT_MS}ms`
+            );
+            retryWindowUntil = Date.now() + MACHINE_COMMAND_HANDLER_RECOVERY_WINDOW_MS;
+            scheduleRetry();
+            resolve();
+          }, MACHINE_COMMAND_HANDLER_TIMEOUT_MS);
+          timeoutTimer.unref?.();
+        });
         try {
-          await onClaimed(claimed);
-          await deps.wsClient.mutation(api.daemon.machineCommandInbox.acknowledge, {
-            sessionId: deps.sessionId,
-            commandId: claimed.commandId as Id<'chatroom_machineCommandInbox'>,
-          });
+          await Promise.race([runPromise, timeout]);
         } finally {
-          clearInterval(renewTimer);
+          clearTimeout(timeoutTimer);
         }
       })
       .catch((error) => {
@@ -187,7 +220,9 @@ export function startMachineCommandInboxSubscriber(
       failed = true;
     } finally {
       draining = false;
-      if (failed) scheduleRetry();
+      const recoveryPending = retryWindowUntil !== undefined && Date.now() < retryWindowUntil;
+      if (retryWindowUntil !== undefined && !recoveryPending) retryWindowUntil = undefined;
+      if (failed || recoveryPending) scheduleRetry();
     }
   };
   const unsub = deps.wsClient.onUpdate(
