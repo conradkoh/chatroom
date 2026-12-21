@@ -11,12 +11,12 @@ One orchestration per file. Ports co-located as `export interface XxxPort`.
 
 ## Does not belong here
 
-| Kind                          | Home instead                         |
-| ----------------------------- | ------------------------------------ |
-| Convex subscribe loops        | `infrastructure/convex/subscribers/` |
-| Convex mutations              | `infrastructure/convex/publishers/`  |
-| Effect layers / daemon-layers | Replaced by `entry/deps.ts`          |
-| Harness SDK implementations   | `infrastructure/local/harness/`      |
+| Kind                          | Home instead                        |
+| ----------------------------- | ----------------------------------- |
+| Convex subscribe loops        | `inbound/`                          |
+| Convex mutations              | `infrastructure/convex/publishers/` |
+| Effect layers / daemon-layers | Replaced by `entry/deps.ts`         |
+| Harness SDK implementations   | `infrastructure/local/harness/`     |
 
 ## Port co-location (direct-harness slice)
 

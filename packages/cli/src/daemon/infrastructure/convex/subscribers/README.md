@@ -2,6 +2,10 @@
 
 **Inbound only.** Map Convex transport payloads → `InboundEvent`, then call `onEvent`.
 
+This folder keeps the pending-row subscribers. The machine command inbox moved to
+`inbound/command-inbox/machine-command-inbox.ts`. The pending-row subscribers move
+to `inbound/pending-rows/` in a later step.
+
 ## Belongs here
 
 - `startXxxSubscriber(deps, onEvent: (e: InboundEvent) => void): { stop(): void }`
