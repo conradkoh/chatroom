@@ -106,7 +106,6 @@ export function applyToMachineProgressValue(run: ApplyToMachineRun): {
   return { value: Math.max(run.counts.total - run.counts.pending, 0), max };
 }
 
-// fallow-ignore-next-line complexity
 // fallow-ignore-next-line unused-export complexity
 export function describeApplyToMachineRunCounts(run: ApplyToMachineRun): string {
   const { counts } = run;
