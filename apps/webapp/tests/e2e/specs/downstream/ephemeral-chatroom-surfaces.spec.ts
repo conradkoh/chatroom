@@ -476,7 +476,7 @@ for (const viewport of VIEWPORTS) {
       await expectNoHorizontalScroll(page);
     });
 
-    test('creates a sibling under the main parent from inside a child and stays on the child', async ({
+    test('creates a sibling under the main parent from inside a child and opens the new sibling', async ({
       authenticatedPage: page,
     }) => {
       const room = await createParent(page);
@@ -501,7 +501,13 @@ for (const viewport of VIEWPORTS) {
       await expect(submit).toBeVisible();
       await submit.click();
       await expect(submit).toBeHidden({ timeout: 15_000 });
-      await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
+      // An empty first message opens the new sibling chatroom.
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
+        .not.toBe(readyId);
+      const openedChildId = new URL(page.url()).searchParams.get('id');
+      expect(openedChildId).toBeTruthy();
+      expect(openedChildId).not.toBe(room.parentChatroomId);
 
       let newSiblingId: Id<'chatroom_rooms'> | undefined;
       await expect
@@ -518,6 +524,7 @@ for (const viewport of VIEWPORTS) {
         })
         .toBe(children.length + 1);
       expect(newSiblingId).toBeTruthy();
+      expect(newSiblingId).toBe(openedChildId);
 
       const stored = await room.client.query(api.chatrooms.get, {
         sessionId: room.sessionId,
@@ -543,7 +550,7 @@ test.describe('ephemeral chatroom palette and dialog at 320px', { tag: [TAG_DOWN
   test.use({ viewport: { width: 320, height: 568 } });
   test.describe.configure({ timeout: 120_000 });
 
-  test('shows the row inside a child, opens the full-screen dialog, and keeps the child route', async ({
+  test('shows the row inside a child, opens the full-screen dialog, and opens the new child route', async ({
     authenticatedPage: page,
   }) => {
     const room = await createParent(page);
@@ -571,7 +578,12 @@ test.describe('ephemeral chatroom palette and dialog at 320px', { tag: [TAG_DOWN
     await expectNoHorizontalScroll(page);
     await submit.click();
     await expect(submit).toBeHidden({ timeout: 15_000 });
-    await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
+      .not.toBe(readyId);
+    const openedChildId = new URL(page.url()).searchParams.get('id');
+    expect(openedChildId).toBeTruthy();
+    expect(openedChildId).not.toBe(room.parentChatroomId);
     await expectNoHorizontalScroll(page);
   });
 });
