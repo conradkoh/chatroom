@@ -2,12 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  RICH_TEXT_BODY_FOCUS_INSET,
-  RICH_TEXT_BODY_FOCUS_OUTER,
-  RichTextBodyFocusScope,
-  RichTextBodyRegion,
-} from './RichTextBodyRegion';
+import { RichTextBodyFocusScope, RichTextBodyRegion } from './RichTextBodyRegion';
 
 import { DOCUMENT_BODY_REGION } from '@/modules/chatroom/components/documents/documentStyles';
 
@@ -24,7 +19,9 @@ describe('RichTextBodyRegion', () => {
     );
     const body = screen.getByRole('region', { name: 'Message content' });
     expect(body).toHaveAttribute('tabindex', '0');
-    expect(body.className).toContain(RICH_TEXT_BODY_FOCUS_INSET);
+    expect(body.className).toContain(
+      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent'
+    );
   });
 
   it('inset=false renders outer focus classes', () => {
@@ -34,8 +31,10 @@ describe('RichTextBodyRegion', () => {
       </RichTextBodyRegion>
     );
     const body = screen.getByRole('region', { name: 'Message content' });
-    expect(body.className).toContain(RICH_TEXT_BODY_FOCUS_OUTER);
-    expect(body.className).not.toContain(RICH_TEXT_BODY_FOCUS_INSET);
+    expect(body.className).toContain(
+      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-accent'
+    );
+    expect(body.className).not.toContain('focus-visible:ring-inset');
   });
 
   it('role=button renders button semantics and exact aria-label', () => {
@@ -100,7 +99,9 @@ describe('RichTextBodyRegion', () => {
   });
 
   it('DOCUMENT_BODY_REGION keeps the exact shared inset focus string', () => {
-    expect(DOCUMENT_BODY_REGION).toBe(`min-w-0 px-4 py-3 ${RICH_TEXT_BODY_FOCUS_INSET}`);
+    expect(DOCUMENT_BODY_REGION).toBe(
+      'min-w-0 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent'
+    );
   });
 
   it('R7-S2 Tab and Shift+Tab move focus through bodies and links in DOM order', async () => {

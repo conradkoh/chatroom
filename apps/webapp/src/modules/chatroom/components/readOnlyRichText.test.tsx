@@ -316,15 +316,23 @@ describe('read-only rich text keyboard copy', () => {
     render(
       <RichTextBodyRegion label="Message content" inset={false}>
         <input aria-label="draft" defaultValue="abc" />
+        <textarea aria-label="notes" defaultValue="abc" />
+        <select aria-label="picker" defaultValue="a">
+          <option value="a">a</option>
+        </select>
         <div contentEditable aria-label="rich draft" suppressContentEditableWarning>
           typed
         </div>
       </RichTextBodyRegion>
     );
-    const input = screen.getByLabelText('draft');
-    const contentEditable = screen.getByLabelText('rich draft');
+    const editableTargets = [
+      screen.getByLabelText('draft'),
+      screen.getByLabelText('notes'),
+      screen.getByLabelText('picker'),
+      screen.getByLabelText('rich draft'),
+    ];
 
-    for (const target of [input, contentEditable]) {
+    for (const target of editableTargets) {
       expect(fireEvent.keyDown(target, { key: 'c', metaKey: true })).toBe(true);
       expect(fireEvent.keyDown(target, { key: 'a', metaKey: true })).toBe(true);
     }
