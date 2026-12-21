@@ -9,13 +9,13 @@ export interface NativeSpawnPolicy {
 }
 
 /** Native harnesses defer the first turn — session starts idle, tasks arrive via injection. */
-function shouldDeferInitialTurn(harness: AgentHarness): boolean {
+function shouldDeferInitialTurn(harness: AgentHarness | undefined): boolean {
   return isNativeHarness(harness);
 }
 
 /** Single entry point: derive deferInitialTurn + bootstrap prompt for a harness spawn. */
 export function resolveNativeSpawnPolicy(
-  harness: AgentHarness,
+  harness: AgentHarness | undefined,
   initMessage: string | undefined | null
 ): NativeSpawnPolicy {
   const deferInitialTurn = shouldDeferInitialTurn(harness);

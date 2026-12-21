@@ -7,11 +7,12 @@ import {
   isDeliveringTask,
   sessionKeyFor,
   uncoveredNudgeSkipReason,
-  type DeliverySlotView,
+  type UncoveredNudgeInput,
 } from './decide-task-delivery.js';
+import type { AgentProcessSlotView } from '../entities/agent-process.js';
 import { AGENT_SLOT_STATE } from '../entities/agent-slot.js';
 
-function slot(overrides: Partial<DeliverySlotView> = {}): DeliverySlotView {
+function slot(overrides: Partial<AgentProcessSlotView> = {}): AgentProcessSlotView {
   return { state: AGENT_SLOT_STATE.RUNNING, pid: 42, ...overrides };
 }
 
@@ -92,7 +93,7 @@ describe('canDeliverTask', () => {
 });
 
 describe('uncoveredNudgeSkipReason', () => {
-  const base = {
+  const base: UncoveredNudgeInput = {
     slot: slot({ harnessSessionId: 'session-1', nativeTurnPhase: 'idle' }),
     eventPid: 42,
     eventHarnessSessionId: 'session-1',
@@ -145,11 +146,8 @@ describe('uncoveredNudgeSkipReason', () => {
     expect(uncoveredNudgeSkipReason({ ...base, activeTaskId: undefined })).toBe('task_not_active');
   });
 
-  test('skips when the task left the active inbox statuses', () => {
+  test('skips when the task is absent from the inbox', () => {
     expect(uncoveredNudgeSkipReason({ ...base, inboxStatus: undefined })).toBe('task_not_in_inbox');
-    expect(uncoveredNudgeSkipReason({ ...base, inboxStatus: 'completed' })).toBe(
-      'task_not_in_inbox'
-    );
   });
 });
 

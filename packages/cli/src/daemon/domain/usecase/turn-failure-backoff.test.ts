@@ -52,6 +52,13 @@ describe('turnFailureReleaseSkipReason', () => {
     ).toBe('task_not_current');
     expect(
       turnFailureReleaseSkipReason({
+        inboxStatus: 'acknowledged',
+        activeTaskId: undefined,
+        taskId: 't',
+      })
+    ).toBe('task_not_current');
+    expect(
+      turnFailureReleaseSkipReason({
         inboxStatus: undefined,
         activeTaskId: undefined,
         taskId: 't',
