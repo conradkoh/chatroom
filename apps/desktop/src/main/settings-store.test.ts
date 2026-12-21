@@ -36,6 +36,14 @@ describe('createFileSettingsStore', () => {
     expect(createFileSettingsStore(userDataDir).load()).toEqual(DEFAULT_SETTINGS);
   });
 
+  it.each(['null', '"http://localhost:3000"', '[1]', '5'])(
+    'returns the defaults when the file holds the non-object JSON value %j',
+    (content) => {
+      writeRawSettings(content);
+      expect(createFileSettingsStore(userDataDir).load()).toEqual(DEFAULT_SETTINGS);
+    }
+  );
+
   it('falls back per field and keeps the other saved field', () => {
     writeRawSettings(
       JSON.stringify({ version: 1, chatroomUrl: 'not a url', daemonUrl: 'http://127.0.0.1:28765' })

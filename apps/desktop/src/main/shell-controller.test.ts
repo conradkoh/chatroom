@@ -148,6 +148,18 @@ describe('module switching', () => {
     expect(host.load).not.toHaveBeenCalled();
   });
 
+  it('closes Settings when the active module is selected again', async () => {
+    const { controller } = createHarness();
+    controller.init();
+    controller.onLoadFinished('chatroom');
+    await controller.setSettingsOpen(true);
+
+    await controller.setModule('chatroom');
+
+    expect(controller.getState().settingsOpen).toBe(false);
+    expect(resolveShellSurface(controller.getState())).toEqual({ kind: 'none' });
+  });
+
   it('treats selecting the active module while Settings is closed as a no-op', async () => {
     const { controller, states } = createHarness();
     controller.init();
@@ -207,6 +219,26 @@ describe('retry', () => {
 
     expect(controller.getState().chatroom.status).toBe('loading');
     expect(host.load).toHaveBeenCalledWith('chatroom', 'http://localhost:3000');
+  });
+
+  it('retries the machine module by loading the saved daemon URL again', async () => {
+    const { controller, host } = createHarness();
+    controller.init();
+    await controller.setModule('machine');
+    await controller.openMachineEntry();
+    controller.onLoadFailed('machine', { code: -102, description: 'ERR_CONNECTION_REFUSED' });
+    expect(controller.getState().machine.view.status).toBe('error');
+    vi.mocked(host.load).mockClear();
+
+    await controller.retryModule('machine');
+
+    expect(controller.getState().machine.view).toEqual({
+      status: 'loading',
+      targetUrl: 'http://127.0.0.1:18765',
+      error: null,
+    });
+    expect(host.load).toHaveBeenCalledWith('machine', 'http://127.0.0.1:18765');
+    expect(host.setVisible).toHaveBeenLastCalledWith(null);
   });
 });
 
