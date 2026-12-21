@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createTaskStatusFeed } from './task-status-feed.js';
 import { api } from '../../../api.js';
+import type { InboundSourceDeps } from '../contract.js';
 
 const cliPackageRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -56,7 +57,12 @@ function createFakeWsClient() {
 }
 
 function feedFor(wsClient: ConvexClient) {
-  return createTaskStatusFeed({ wsClient, sessionId: 'session-1', machineId: 'machine-1' });
+  const deps: InboundSourceDeps = {
+    wsClient,
+    sessionId: 'session-1',
+    machineId: 'machine-1',
+  };
+  return createTaskStatusFeed(deps);
 }
 
 describe('createTaskStatusFeed', () => {
