@@ -6,7 +6,7 @@
  * force-exit kill path, and the shutdown path. `entry/` creates one dispatcher and one process host.
  */
 
-import { getErrorMessage } from '../../../utils/convex-error.js';
+import { getErrorMessage } from '../../../utils/error-message.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 /** One imperative command run to start. */

@@ -3,7 +3,7 @@
  * A refresh failure is logged and never fails the command.
  */
 
-import { getErrorMessage } from '../../../utils/convex-error.js';
+import { getErrorMessage } from '../../../utils/error-message.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 export type WorkspaceRefreshReason = 'command' | 'local-action';

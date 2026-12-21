@@ -8,7 +8,7 @@
 
 import type { GitCloneErrorCode } from '@workspace/shared/domain/git-clone';
 
-import { getErrorMessage } from '../../../utils/convex-error.js';
+import { getErrorMessage } from '../../../utils/error-message.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 export interface GitCloneProgress {

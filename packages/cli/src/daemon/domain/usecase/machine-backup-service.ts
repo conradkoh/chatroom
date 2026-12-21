@@ -15,7 +15,7 @@ import {
   type BackupErrorCode,
 } from '@workspace/shared/domain/machine-backup';
 
-import { getErrorMessage } from '../../../utils/convex-error.js';
+import { getErrorMessage } from '../../../utils/error-message.js';
 import type { BackupRequestId, DirFile, FileStat } from '../entities/machine-backup.js';
 
 export type { BackupRequestId, DirFile, FileStat } from '../entities/machine-backup.js';

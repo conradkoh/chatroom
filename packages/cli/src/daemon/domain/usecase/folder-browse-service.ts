@@ -15,7 +15,7 @@
  * One (browseId, navSeq) lists one directory or searches one subtree, chosen by `request`.
  */
 
-import { getErrorMessage } from '../../../utils/convex-error.js';
+import { getErrorMessage } from '../../../utils/error-message.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
 import type {
   ListBrowseDirectoryInput,

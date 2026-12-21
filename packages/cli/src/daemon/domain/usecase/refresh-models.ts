@@ -10,7 +10,7 @@
 import type { Semaphore } from 'effect';
 import { Context, Effect, Ref } from 'effect';
 
-import { getErrorMessage } from '../../../utils/convex-error.js';
+import { getErrorMessage } from '../../../utils/error-message.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
 import { harnessCapabilitiesFingerprint } from '../entities/harness-capabilities-fingerprint.js';
 
