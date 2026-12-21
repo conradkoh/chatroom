@@ -12,6 +12,7 @@ import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { t } from './test.setup';
+import { buildMachineFavoriteScopeKey } from './utils/machineFavoriteScopeKey';
 import { upsertActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
 import { createTestSession } from '../tests/helpers/integration';
 
@@ -26,9 +27,9 @@ async function offer(sessionId: SessionId, chatroomId: Id<'chatroom_rooms'>) {
   return await t.query(api.chatrooms.getTrioMigrationOffer, { sessionId, chatroomId });
 }
 
-async function answeredAt(chatroomId: Id<'chatroom_rooms'>) {
+async function answeredAt(chatroomId: Id<'chatroom_rooms'>): Promise<number | null> {
   const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', chatroomId));
-  return room?.trioMigrationAnsweredAt;
+  return room?.trioMigrationAnsweredAt ?? null;
 }
 
 async function activeTeamId(chatroomId: Id<'chatroom_rooms'>): Promise<string | null> {
@@ -180,7 +181,115 @@ describe('dismissTrioMigrationPrompt', () => {
         chatroomId,
       })
     ).rejects.toMatchObject({ data: { code: 'ACCESS_DENIED' } });
-    expect(await answeredAt(chatroomId)).toBeUndefined();
+    expect(await answeredAt(chatroomId)).toBeNull();
     expect(await offer(sessionId, chatroomId)).toEqual({ eligible: true });
+  });
+});
+
+describe('Trio to Trio v2 switch answer and favourite copy', () => {
+  test('a public if-idle switch writes favourites and the answer, and a return to Trio stays ineligible', async () => {
+    const { sessionId, userId } = await createTestSession('trio-offer-switch');
+    const chatroomId = await createTrioRoom(sessionId);
+    const machineId = 'machine-switch';
+    const favorites = [
+      { agentHarness: 'opencode-sdk' as const, model: 'trio-builder-top' },
+      { agentHarness: 'codex-sdk' as const, model: 'trio-builder-second' },
+    ];
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_machineConfigFavorites', {
+        userId,
+        machineId,
+        teamRoleKey: buildMachineFavoriteScopeKey('trio', 'builder'),
+        favorites,
+        updatedAt: Date.now(),
+      })
+    );
+
+    const switched = await t.mutation(api.chatrooms.updateTeam, {
+      sessionId,
+      chatroomId,
+      teamStructureId: 'trio-v2@1',
+      confirmation: 'if-idle',
+    });
+    expect(switched).toMatchObject({ outcome: 'switched' });
+
+    const target = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machineConfigFavorites')
+        .withIndex('by_user_machine_teamRole', (q) =>
+          q
+            .eq('userId', userId)
+            .eq('machineId', machineId)
+            .eq('teamRoleKey', buildMachineFavoriteScopeKey('trio-v2', 'prime'))
+        )
+        .first()
+    );
+    expect(target?.favorites).toEqual(favorites);
+    expect(await answeredAt(chatroomId)).toEqual(expect.any(Number));
+    expect(await offer(sessionId, chatroomId)).toEqual({ eligible: false });
+
+    const backToTrio = await t.mutation(api.chatrooms.updateTeam, {
+      sessionId,
+      chatroomId,
+      teamStructureId: 'trio@1',
+      confirmation: 'if-idle',
+    });
+    expect(backToTrio).toMatchObject({ outcome: 'switched' });
+    expect(await activeTeamId(chatroomId)).toBe('trio@1');
+    expect(await offer(sessionId, chatroomId)).toEqual({ eligible: false });
+  });
+
+  test('a 513-row owner favourite collection rejects with AGENT_OPERATION_LIMIT and rolls back', async () => {
+    const { sessionId, userId } = await createTestSession('trio-offer-budget');
+    const chatroomId = await createTrioRoom(sessionId);
+    const machineId = 'machine-budget';
+    const sourceFavorites = [{ agentHarness: 'opencode-sdk', model: 'trio-builder-top' }];
+    await t.run(async (ctx) => {
+      await ctx.db.insert('chatroom_machineConfigFavorites', {
+        userId,
+        machineId,
+        teamRoleKey: buildMachineFavoriteScopeKey('trio', 'builder'),
+        favorites: sourceFavorites,
+        updatedAt: Date.now(),
+      });
+      for (let index = 0; index < 512; index += 1) {
+        await ctx.db.insert('chatroom_machineConfigFavorites', {
+          userId,
+          machineId,
+          teamRoleKey: `team_trio#role_filler-${index}`,
+          favorites: [{ agentHarness: 'opencode-sdk', model: `filler-${index}` }],
+          updatedAt: Date.now(),
+        });
+      }
+    });
+    const sourcesBefore = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machineConfigFavorites')
+        .withIndex('by_user_machine_teamRole', (q) => q.eq('userId', userId))
+        .collect()
+    );
+    expect(sourcesBefore).toHaveLength(513);
+
+    await expect(
+      t.mutation(api.chatrooms.updateTeam, {
+        sessionId,
+        chatroomId,
+        teamStructureId: 'trio-v2@1',
+        confirmation: 'if-idle',
+      })
+    ).rejects.toMatchObject({ data: { code: 'AGENT_OPERATION_LIMIT' } });
+
+    expect(await activeTeamId(chatroomId)).toBe('trio@1');
+    expect(await answeredAt(chatroomId)).toBeNull();
+    const sourcesAfter = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machineConfigFavorites')
+        .withIndex('by_user_machine_teamRole', (q) => q.eq('userId', userId))
+        .collect()
+    );
+    expect(sourcesAfter).toEqual(sourcesBefore);
+    expect(sourcesAfter.filter((row) => row.teamRoleKey.startsWith('team_trio-v2#role_'))).toEqual(
+      []
+    );
   });
 });

@@ -4,7 +4,8 @@
  * The design fixes one room-mutation budget for the switch preflight, bulk
  * start and the favourites plan/apply paths: 128 workspace rows, 512 status
  * rows, 512 snapshots, 256 participants, 128 start/apply workspace x role
- * pairs, and 512 inbox commands across every target machine. Exceeding one of
+ * pairs, 512 inbox commands across every target machine, and 512 owner
+ * favourite rows for the Trio to Trio v2 copy. Exceeding one of
  * these is an expected, typed outcome: the operation returns
  * `AGENT_OPERATION_LIMIT` before any write. Unexpected storage or transaction
  * failures are not converted into this error and still roll back normally.
@@ -25,6 +26,8 @@ export const AGENT_OPERATION_BUDGET = {
   pairs: 128,
   /** Inbox rows total across target machines and both statuses. */
   commands: 512,
+  /** Owner favourite rows scanned by a Trio to Trio v2 switch copy. */
+  favouriteRows: 512,
 } as const;
 
 /** Typed, expected "too much work for one transaction" outcome. */

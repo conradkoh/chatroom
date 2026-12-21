@@ -1439,4 +1439,41 @@ describe('agent favourite start — public API', () => {
     expect(await snapshotCount(seeded)).toBe(0);
     expect(await queuedStartCount(seeded)).toBe(0);
   });
+
+  test('a Trio to Trio v2 switch offers the migrated top favourites for coordinator, prime, and refine', async () => {
+    const seeded = await seedTrio('fav-trio-migration');
+    await setFavourite(seeded, 'coordinator', TEST_MODEL_OPENCODE);
+    await setFavourite(seeded, 'builder', TEST_MODEL_OPENCODE);
+    await setFavourite(seeded, 'specifier', TEST_MODEL_OPENCODE);
+    // An ephemeral favourite migrates too, but an optional role gets no start-all offer.
+    await setFavourite(seeded, 'architect', TEST_MODEL_OPENCODE);
+
+    const before = await plan(seeded);
+    expect(before.offers.map((offer) => offer.role).sort()).toEqual([
+      'builder',
+      'coordinator',
+      'specifier',
+    ]);
+
+    const switched = await t.mutation(api.chatrooms.updateTeam, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: seeded.chatroomId,
+      teamStructureId: 'trio-v2@1',
+      confirmation: 'if-idle',
+    });
+    expect(switched).toMatchObject({ outcome: 'switched' });
+
+    const preview = await plan(seeded);
+    expect(preview.offers.map((offer) => offer.role).sort()).toEqual([
+      'coordinator',
+      'prime',
+      'refine',
+    ]);
+    for (const offer of preview.offers) {
+      expect(offer).toMatchObject({
+        kind: 'configure',
+        favourite: { agentHarness: 'opencode-sdk', model: TEST_MODEL_OPENCODE },
+      });
+    }
+  });
 });
