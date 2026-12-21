@@ -29,7 +29,6 @@ import {
 import { syncProjectRoots, type SyncProjectRootsDeps } from './sync-project-roots.js';
 import { uploadMachineBackup, type UploadMachineBackupDeps } from './upload-machine-backup.js';
 import type {
-  ClaimedCommandPayload,
   ClaimedMachineCommand,
   CommandInboundEvent,
 } from '../entities/claimed-machine-command.js';
@@ -37,17 +36,13 @@ import {
   isDaemonCommandEventType,
   type DaemonCommandEventType,
 } from '../entities/command-event-types.js';
+import { formatTimestamp } from '../entities/format-timestamp.js';
 
 /** One claimed command, flattened for dispatch. `_id` holds the inbox row id. */
-type CommandEvent = {
-  _id: string;
-  machineId: string;
-  deadline: number;
-  timestamp: number;
-} & ClaimedCommandPayload;
+type CommandEvent = { _id: string } & ClaimedMachineCommand;
 
 /** Consolidates dedup maps into a single container. */
-export interface DedupTracker {
+interface DedupTracker {
   commandIds: Map<string, number>;
   pingIds: Map<string, number>;
   gitRefreshIds: Map<string, number>;
@@ -68,7 +63,7 @@ export interface MachineCommandHandlerDeps {
   /** Runs the command-run drain for a `command-run.updated` event. */
   drainCommandRuns(): Promise<void>;
   /** Evicts stale pending-stop entries alongside the dedup maps. */
-  evictStalePendingStops?: (() => void) | undefined;
+  evictStalePendingStops(): void;
   requestStartAgent: RequestStartAgentDeps;
   /** Builds the restart deps with the native delivery that is ready at dispatch time. */
   createRequestRestartAgentDeps(nativeDelivery: NativeDeliveryPort): RequestRestartAgentDeps;
@@ -91,11 +86,10 @@ function evictStaleEntries(entries: Map<string, number>, evictBefore: number): v
   }
 }
 
-// fallow-ignore-next-line unused-export
-export function evictStaleDedupEntries(
+function evictStaleDedupEntries(
   tracker: DedupTracker,
   evictBefore: number,
-  evictPendingStops?: () => void
+  evictPendingStops: () => void
 ): void {
   evictStaleEntries(tracker.commandIds, evictBefore);
   evictStaleEntries(tracker.pingIds, evictBefore);
@@ -107,11 +101,10 @@ export function evictStaleDedupEntries(
   evictStaleEntries(tracker.reportRepositoryLedgerIds, evictBefore);
   evictStaleEntries(tracker.reportMachineBackupsIds, evictBefore);
   evictStaleEntries(tracker.uploadMachineBackupIds, evictBefore);
-  evictPendingStops?.();
+  evictPendingStops();
 }
 
-// fallow-ignore-next-line unused-export
-export function createDedupTracker(): DedupTracker {
+function createDedupTracker(): DedupTracker {
   return {
     commandIds: new Map<string, number>(),
     pingIds: new Map<string, number>(),
@@ -124,11 +117,6 @@ export function createDedupTracker(): DedupTracker {
     reportMachineBackupsIds: new Map<string, number>(),
     uploadMachineBackupIds: new Map<string, number>(),
   };
-}
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
 }
 
 type CommandEventHandler = (
@@ -330,8 +318,7 @@ async function handleClaimedCommand(
   startGitClone: (event: StartGitCloneJobEvent) => void
 ): Promise<void> {
   if (claimedCommand.commandId !== commandId) return;
-  const { commandId: _id, ...rest } = claimedCommand;
-  const event = { _id, ...rest } as unknown as CommandEvent;
+  const event: CommandEvent = { ...claimedCommand, _id: claimedCommand.commandId };
   await dispatchCommandEvent(event, tracker, deps, nativeDelivery, startGitClone);
 }
 
@@ -362,4 +349,3 @@ export function createMachineCommandHandler(
     await deps.drainCommandRuns();
   };
 }
-// fallow-ignore-file code-duplication

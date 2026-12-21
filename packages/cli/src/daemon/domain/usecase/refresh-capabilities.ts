@@ -5,12 +5,11 @@
 
 import type { RefreshMachineCapabilitiesOutcome } from './refresh-machine-capabilities.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
+import { formatTimestamp } from '../entities/format-timestamp.js';
 
-// fallow-ignore-next-line unused-export
-export const CAPABILITIES_REFRESH_STATUSES = ['completed', 'skipped_no_changes', 'failed'] as const;
-export type CapabilitiesRefreshStatus = (typeof CAPABILITIES_REFRESH_STATUSES)[number];
+export type CapabilitiesRefreshStatus = 'completed' | 'skipped_no_changes' | 'failed';
 
-export interface CapabilitiesRefreshReport {
+interface CapabilitiesRefreshReport {
   status: CapabilitiesRefreshStatus;
   errorMessage?: string | undefined;
   /** Post-write-policy per-harness counts; only a `pushed` refresh has them. */
@@ -42,8 +41,7 @@ export interface RefreshCapabilitiesEvent {
   batchId?: string | undefined;
 }
 
-// fallow-ignore-next-line unused-export
-export function capabilitiesOutcomeToReport(
+function capabilitiesOutcomeToReport(
   outcome: RefreshMachineCapabilitiesOutcome
 ): CapabilitiesRefreshReport {
   if (outcome.kind === 'pushed') return { status: 'completed', modelCounts: outcome.modelCounts };
@@ -90,11 +88,6 @@ async function reportRefreshResult(
     const { modelCounts: _rejected, ...withoutCounts } = args;
     await report.reportCapabilitiesRefreshResult(withoutCounts);
   }
-}
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
 }
 
 // fallow-ignore-next-line complexity
