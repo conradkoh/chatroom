@@ -8,6 +8,7 @@ import {
   applyToMachineAssignmentTokenValidator,
   applyToMachineFailedRoleValidator,
   applyToMachineJobStatusValidator,
+  applyToMachineLaneStatusValidator,
   applyToMachineRunStatusValidator,
   applyToMachineTargetOutcomeValidator,
 } from '../src/domain/entities/apply-to-machine';
@@ -3821,9 +3822,10 @@ export default defineSchema({
   }).index('by_machine_harness', ['machineId', 'agentHarness']),
 
   /**
-   * One apply-to-machine run. `start` inserts it in `discovering`; `runStep` pages
-   * workspace rows into one job per eligible target chatroom, then executes one
-   * job per scheduled mutation. Never holds a target list on the document.
+   * One apply-to-machine run. `start` inserts it in `discovering`; `discoverStep`
+   * pages workspace rows into one job per eligible target chatroom and one lane
+   * row per non-empty slot, then starts one lane chain per slot. Outcome counters
+   * live on the lane rows. Never holds a target list on the document.
    */
   chatroom_applyToMachineRuns: defineTable({
     userId: v.id('users'),
@@ -3838,11 +3840,7 @@ export default defineSchema({
     status: applyToMachineRunStatusValidator,
     discoveryCursor: v.optional(v.string()),
     totalTargets: v.number(),
-    pendingTargets: v.number(),
-    changedTargets: v.number(),
-    unchangedTargets: v.number(),
-    skippedTargets: v.number(),
-    failedTargets: v.number(),
+    /** Discovery chain restarts only; each lane owns its own restartCount. */
     restartCount: v.number(),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -3855,9 +3853,33 @@ export default defineSchema({
     .index('by_status_updatedAt', ['status', 'updatedAt'])
     .index('by_expiresAt', ['expiresAt']),
 
+  /** One parallel worker lane inside an apply-to-machine run. At most K rows per run. */
+  chatroom_applyToMachineRunLanes: defineTable({
+    runId: v.id('chatroom_applyToMachineRuns'),
+    slot: v.number(),
+    status: applyToMachineLaneStatusValidator,
+    totalTargets: v.number(),
+    processedTargets: v.number(),
+    changedTargets: v.number(),
+    unchangedTargets: v.number(),
+    skippedTargets: v.number(),
+    failedTargets: v.number(),
+    /** Consecutive dead-chain restarts of this lane. */
+    restartCount: v.number(),
+    /** Monotonic per-lane step counter and fence; every step schedules the next with +1. */
+    chainToken: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  })
+    .index('by_run_slot', ['runId', 'slot'])
+    .index('by_status_updatedAt', ['status', 'updatedAt']),
+
   /** One pending or settled chatroom job inside an apply-to-machine run. */
   chatroom_applyToMachineJobs: defineTable({
     runId: v.id('chatroom_applyToMachineRuns'),
+    /** Lane slot 0..APPLY_TO_MACHINE_WORKER_POOL_SIZE-1; job belongs to this lane only. */
+    slot: v.number(),
     chatroomId: v.id('chatroom_rooms'),
     workspaceId: v.id('chatroom_workspaces'),
     team: v.union(applyToMachineAssignmentTokenValidator, v.null()),
@@ -3871,6 +3893,6 @@ export default defineSchema({
     completedAt: v.optional(v.number()),
   })
     .index('by_run_createdAt', ['runId', 'createdAt'])
-    .index('by_run_status_createdAt', ['runId', 'status', 'createdAt'])
+    .index('by_run_slot_status_createdAt', ['runId', 'slot', 'status', 'createdAt'])
     .index('by_run_chatroom', ['runId', 'chatroomId']),
 });

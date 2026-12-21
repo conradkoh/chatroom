@@ -1,17 +1,26 @@
 /**
- * Apply to machine run lifecycle: start, scheduled step, cancel, dismiss,
- * sweep, and read views.
+ * Apply to machine run lifecycle: start, discovery, lane workers, settlement,
+ * cancel, dismiss, sweep, and read views.
  *
  * One run is one machine-wide apply from one source chatroom. `start` inserts
- * the run in `discovering` and schedules the first step. The scheduled step
- * either pages workspace rows into one pending job per eligible chatroom or
- * executes exactly one pending job. Each job step commits the target writes,
- * the job outcome, and the run counters in one transaction, so a failed target
- * rolls back and stays pending for the sweep to retry.
+ * the run in `discovering` and schedules the first discovery step. Discovery
+ * pages workspace rows into one pending job per eligible chatroom and assigns
+ * each job to a lane slot modulo `APPLY_TO_MACHINE_WORKER_POOL_SIZE`. On the
+ * final page it starts one scheduled lane chain per non-empty slot.
  *
- * The sweep restarts dead scheduler chains, fails a persistently stuck target
- * or run after bounded restarts, and deletes expired terminal runs and jobs in
- * batches. It is registered in `convex/crons.ts` every minute.
+ * Each lane step executes one pending job of its slot. It commits the target
+ * writes, the job outcome, the lane counter increments, and the next chain
+ * token in one transaction, so a failed target rolls back and stays pending for
+ * the sweep to retry. Lane workers never write the run document on normal job
+ * completion. The last job in a lane marks the lane `finished` and schedules
+ * `settleRun`, which completes the run only when every lane is finished and the
+ * processed total equals `totalTargets`.
+ *
+ * The sweep restarts dead discovery and lane chains, fails a persistently stuck
+ * lane job or discovering run after bounded restarts, completes settled running
+ * runs, retires lanes of terminal runs, and deletes expired terminal runs with
+ * their jobs and lanes in batches. It is registered in `convex/crons.ts` every
+ * minute.
  */
 
 import type { PaginationOptions, PaginationResult } from 'convex/server';
@@ -35,8 +44,10 @@ import {
   APPLY_TO_MACHINE_RUN_STALE_AFTER_MS,
   APPLY_TO_MACHINE_SWEEP_BATCH,
   APPLY_TO_MACHINE_TARGET_DELETE_BATCH,
+  APPLY_TO_MACHINE_WORKER_POOL_SIZE,
   isActiveApplyToMachineRunStatus,
   isChangedApplyToMachineOutcome,
+  isFinishedApplyToMachineLaneStatus,
   type ApplyToMachineFailedRole,
   type ApplyToMachineJobStatus,
   type ApplyToMachineRunStatus,
@@ -86,17 +97,39 @@ export type StartApplyToMachineResult =
   | { outcome: 'unavailable'; unavailable: ApplyToMachineUnavailable };
 
 export interface ApplyToMachineSweepResult {
-  restarted: number;
+  restartedRuns: number;
+  restartedLanes: number;
   failedJobs: number;
   failedRuns: number;
   deletedJobs: number;
+  deletedLanes: number;
   deletedRuns: number;
   hasMore: boolean;
 }
 
 // ─── View mapping ────────────────────────────────────────────────────────────
 
-function toApplyToMachineRunView(run: Doc<'chatroom_applyToMachineRuns'>): ApplyToMachineRunView {
+function sumLaneCounters(lanes: readonly Doc<'chatroom_applyToMachineRunLanes'>[]) {
+  let processed = 0;
+  let changed = 0;
+  let unchanged = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const lane of lanes) {
+    processed += lane.processedTargets;
+    changed += lane.changedTargets;
+    unchanged += lane.unchangedTargets;
+    skipped += lane.skippedTargets;
+    failed += lane.failedTargets;
+  }
+  return { processed, changed, unchanged, skipped, failed };
+}
+
+function toApplyToMachineRunView(
+  run: Doc<'chatroom_applyToMachineRuns'>,
+  lanes: readonly Doc<'chatroom_applyToMachineRunLanes'>[]
+): ApplyToMachineRunView {
+  const sums = sumLaneCounters(lanes);
   return {
     runId: run._id,
     status: run.status,
@@ -108,11 +141,11 @@ function toApplyToMachineRunView(run: Doc<'chatroom_applyToMachineRuns'>): Apply
     },
     counts: {
       total: run.totalTargets,
-      pending: run.pendingTargets,
-      changed: run.changedTargets,
-      unchanged: run.unchangedTargets,
-      skipped: run.skippedTargets,
-      failed: run.failedTargets,
+      pending: Math.max(0, run.totalTargets - sums.processed),
+      changed: sums.changed,
+      unchanged: sums.unchanged,
+      skipped: sums.skipped,
+      failed: sums.failed,
     },
     canCancel: isActiveApplyToMachineRunStatus(run.status),
     createdAt: run.createdAt,
@@ -183,86 +216,76 @@ export async function startApplyToMachine(
     sourceDigest,
     status: 'discovering',
     totalTargets: 0,
-    pendingTargets: 0,
-    changedTargets: 0,
-    unchangedTargets: 0,
-    skippedTargets: 0,
-    failedTargets: 0,
     restartCount: 0,
     createdAt: now,
     updatedAt: now,
   });
-  await ctx.scheduler.runAfter(0, internal.applyToMachine.runStep, { runId });
+  await ctx.scheduler.runAfter(0, internal.applyToMachine.discoverStep, { runId });
   return { outcome: 'started', runId };
 }
 
-// ─── Scheduled step ──────────────────────────────────────────────────────────
+// ─── Discovery step ──────────────────────────────────────────────────────────
 
-function firstPendingJob(ctx: MutationCtx, runId: Id<'chatroom_applyToMachineRuns'>) {
+function lanesForRun(ctx: MutationCtx, runId: Id<'chatroom_applyToMachineRuns'>) {
   return ctx.db
-    .query('chatroom_applyToMachineJobs')
-    .withIndex('by_run_status_createdAt', (q) => q.eq('runId', runId).eq('status', 'pending'))
-    .order('asc')
+    .query('chatroom_applyToMachineRunLanes')
+    .withIndex('by_run_slot', (q) => q.eq('runId', runId))
+    .collect();
+}
+
+function laneForSlot(ctx: MutationCtx, runId: Id<'chatroom_applyToMachineRuns'>, slot: number) {
+  return ctx.db
+    .query('chatroom_applyToMachineRunLanes')
+    .withIndex('by_run_slot', (q) => q.eq('runId', runId).eq('slot', slot))
     .first();
 }
 
-async function completeRun(
+/** Increments the lane total for each touched slot, inserting a lane on first use. */
+async function applyLaneIncrements(
   ctx: MutationCtx,
-  run: Doc<'chatroom_applyToMachineRuns'>,
+  runId: Id<'chatroom_applyToMachineRuns'>,
+  increments: ReadonlyMap<number, number>,
   now: number
 ): Promise<void> {
-  await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
-    status: 'complete',
-    restartCount: 0,
-    updatedAt: now,
-    completedAt: now,
-    expiresAt: now + APPLY_TO_MACHINE_RETENTION_MS,
-  });
-}
-
-type CounterPatch = {
-  changedTargets?: number;
-  unchangedTargets?: number;
-  skippedTargets?: number;
-  failedTargets?: number;
-};
-
-/** Moves one unit out of pending: completes the run at zero, else schedules the next job. */
-async function settlePendingTarget(
-  ctx: MutationCtx,
-  run: Doc<'chatroom_applyToMachineRuns'>,
-  now: number,
-  counters: CounterPatch
-): Promise<void> {
-  const pendingTargets = run.pendingTargets - 1;
-  if (pendingTargets <= 0) {
-    await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
-      ...counters,
-      pendingTargets: 0,
-      status: 'complete',
+  const existing = await lanesForRun(ctx, runId);
+  const bySlot = new Map(existing.map((lane) => [lane.slot, lane]));
+  for (const [slot, increment] of increments) {
+    const lane = bySlot.get(slot);
+    if (lane) {
+      await ctx.db.patch('chatroom_applyToMachineRunLanes', lane._id, {
+        totalTargets: lane.totalTargets + increment,
+        updatedAt: now,
+      });
+      continue;
+    }
+    await ctx.db.insert('chatroom_applyToMachineRunLanes', {
+      runId,
+      slot,
+      status: 'active',
+      totalTargets: increment,
+      processedTargets: 0,
+      changedTargets: 0,
+      unchangedTargets: 0,
+      skippedTargets: 0,
+      failedTargets: 0,
       restartCount: 0,
+      chainToken: 0,
+      createdAt: now,
       updatedAt: now,
-      completedAt: now,
-      expiresAt: now + APPLY_TO_MACHINE_RETENTION_MS,
     });
-    return;
   }
-  await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
-    ...counters,
-    pendingTargets,
-    restartCount: 0,
-    updatedAt: now,
-  });
-  await ctx.scheduler.runAfter(0, internal.applyToMachine.runStep, { runId: run._id });
 }
 
-/** One discovery page: insert one pending job per eligible chatroom on the machine. */
+/** One discovery page: insert one pending job per eligible chatroom and one lane per slot. */
 // fallow-ignore-next-line complexity
-async function runDiscoveryStep(
+export async function discoverApplyToMachineStep(
   ctx: MutationCtx,
-  run: Doc<'chatroom_applyToMachineRuns'>,
-  now: number
+  args: { runId: Id<'chatroom_applyToMachineRuns'> }
 ): Promise<void> {
+  const run = await ctx.db.get('chatroom_applyToMachineRuns', args.runId);
+  if (!run || run.status !== 'discovering') return;
+  const now = Date.now();
+
   const page = await ctx.db
     .query('chatroom_workspaces')
     .withIndex('by_machine_removedAt', (q) =>
@@ -274,6 +297,7 @@ async function runDiscoveryStep(
     });
 
   const seen = new Set<Id<'chatroom_rooms'>>();
+  const laneIncrements = new Map<number, number>();
   let inserted = 0;
   for (const workspaceRow of page.page) {
     const chatroomId = workspaceRow.chatroomId;
@@ -289,8 +313,10 @@ async function runDiscoveryStep(
     const workspace = await getPrimaryWorkspaceForChatroom(ctx, chatroomId);
     if (!workspace || workspace.machineId !== run.machineId) continue;
     const activeTeam = await getActiveTeamStructure(ctx, chatroomId);
+    const slot = (run.totalTargets + inserted) % APPLY_TO_MACHINE_WORKER_POOL_SIZE;
     await ctx.db.insert('chatroom_applyToMachineJobs', {
       runId: run._id,
+      slot,
       chatroomId,
       workspaceId: workspace._id,
       team: toAssignmentToken(activeTeam),
@@ -304,29 +330,28 @@ async function runDiscoveryStep(
       createdAt: now,
       updatedAt: now,
     });
+    laneIncrements.set(slot, (laneIncrements.get(slot) ?? 0) + 1);
     inserted += 1;
   }
 
+  await applyLaneIncrements(ctx, run._id, laneIncrements, now);
   const totalTargets = run.totalTargets + inserted;
-  const pendingTargets = run.pendingTargets + inserted;
 
   if (!page.isDone) {
     await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
       discoveryCursor: page.continueCursor,
       totalTargets,
-      pendingTargets,
       restartCount: 0,
       updatedAt: now,
     });
-    await ctx.scheduler.runAfter(0, internal.applyToMachine.runStep, { runId: run._id });
+    await ctx.scheduler.runAfter(0, internal.applyToMachine.discoverStep, { runId: run._id });
     return;
   }
 
-  if (pendingTargets === 0) {
+  if (totalTargets === 0) {
     await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
       discoveryCursor: undefined,
       totalTargets,
-      pendingTargets,
       status: 'complete',
       restartCount: 0,
       updatedAt: now,
@@ -339,33 +364,92 @@ async function runDiscoveryStep(
   await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
     discoveryCursor: undefined,
     totalTargets,
-    pendingTargets,
     status: 'running',
     restartCount: 0,
     updatedAt: now,
   });
-  await ctx.scheduler.runAfter(0, internal.applyToMachine.runStep, { runId: run._id });
-}
-
-function outcomeCounterPatch(
-  run: Doc<'chatroom_applyToMachineRuns'>,
-  outcome: ApplyToMachineTargetOutcome
-): CounterPatch {
-  if (isChangedApplyToMachineOutcome(outcome)) {
-    return { changedTargets: run.changedTargets + 1 };
+  const lanes = await lanesForRun(ctx, run._id);
+  for (const lane of lanes) {
+    if (lane.totalTargets === 0) continue;
+    await ctx.scheduler.runAfter(0, internal.applyToMachine.runLaneStep, {
+      runId: run._id,
+      slot: lane.slot,
+      token: lane.chainToken,
+    });
   }
-  if (outcome === 'unchanged') return { unchangedTargets: run.unchangedTargets + 1 };
-  if (outcome === 'skipped') return { skippedTargets: run.skippedTargets + 1 };
-  return { failedTargets: run.failedTargets + 1 };
 }
 
-/** One job step: verify the source, execute one pending target, patch job and counters. */
-// fallow-ignore-next-line complexity
-async function runJobStep(
+// ─── Lane worker ─────────────────────────────────────────────────────────────
+
+function firstPendingLaneJob(
   ctx: MutationCtx,
-  run: Doc<'chatroom_applyToMachineRuns'>,
-  now: number
+  runId: Id<'chatroom_applyToMachineRuns'>,
+  slot: number
+) {
+  return ctx.db
+    .query('chatroom_applyToMachineJobs')
+    .withIndex('by_run_slot_status_createdAt', (q) =>
+      q.eq('runId', runId).eq('slot', slot).eq('status', 'pending')
+    )
+    .order('asc')
+    .first();
+}
+
+type LaneCounterPatch = {
+  changedTargets?: number;
+  unchangedTargets?: number;
+  skippedTargets?: number;
+  failedTargets?: number;
+};
+
+function laneOutcomeCounterPatch(
+  lane: Doc<'chatroom_applyToMachineRunLanes'>,
+  outcome: ApplyToMachineTargetOutcome
+): LaneCounterPatch {
+  if (isChangedApplyToMachineOutcome(outcome)) {
+    return { changedTargets: lane.changedTargets + 1 };
+  }
+  if (outcome === 'unchanged') return { unchangedTargets: lane.unchangedTargets + 1 };
+  if (outcome === 'skipped') return { skippedTargets: lane.skippedTargets + 1 };
+  return { failedTargets: lane.failedTargets + 1 };
+}
+
+/** One lane step: execute the first pending job of the lane and advance the chain token. */
+// fallow-ignore-next-line complexity
+export async function runApplyToMachineLaneStep(
+  ctx: MutationCtx,
+  args: { runId: Id<'chatroom_applyToMachineRuns'>; slot: number; token: number }
 ): Promise<void> {
+  const run = await ctx.db.get('chatroom_applyToMachineRuns', args.runId);
+  if (!run || run.status !== 'running') return;
+  const lane = await laneForSlot(ctx, run._id, args.slot);
+  if (!lane || lane.status !== 'active' || lane.chainToken !== args.token) return;
+  const now = Date.now();
+  const nextToken = args.token + 1;
+  const job = await firstPendingLaneJob(ctx, run._id, args.slot);
+
+  if (!job) {
+    if (lane.processedTargets >= lane.totalTargets) {
+      await ctx.db.patch('chatroom_applyToMachineRunLanes', lane._id, {
+        status: 'finished',
+        finishedAt: now,
+        chainToken: nextToken,
+        restartCount: 0,
+        updatedAt: now,
+      });
+      await ctx.scheduler.runAfter(0, internal.applyToMachine.settleRun, { runId: run._id });
+      return;
+    }
+    await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
+      status: 'failed',
+      restartCount: 0,
+      updatedAt: now,
+      completedAt: now,
+      expiresAt: now + APPLY_TO_MACHINE_RETENTION_MS,
+    });
+    return;
+  }
+
   const resolved = await resolveApplyToMachineSource(ctx, {
     chatroomId: run.sourceChatroomId,
     workspaceId: run.sourceWorkspaceId,
@@ -395,12 +479,6 @@ async function runJobStep(
     return;
   }
 
-  const job = await firstPendingJob(ctx, run._id);
-  if (!job) {
-    await completeRun(ctx, run, now);
-    return;
-  }
-
   const result = await executeApplyToMachineTarget(ctx, {
     run,
     job,
@@ -417,21 +495,51 @@ async function runJobStep(
     completedAt: now,
   });
 
-  await settlePendingTarget(ctx, run, now, outcomeCounterPatch(run, result.outcome));
+  const processedTargets = lane.processedTargets + 1;
+  const last = processedTargets >= lane.totalTargets;
+  await ctx.db.patch('chatroom_applyToMachineRunLanes', lane._id, {
+    processedTargets,
+    ...laneOutcomeCounterPatch(lane, result.outcome),
+    status: last ? 'finished' : 'active',
+    ...(last ? { finishedAt: now } : {}),
+    chainToken: nextToken,
+    restartCount: 0,
+    updatedAt: now,
+  });
+  if (last) {
+    await ctx.scheduler.runAfter(0, internal.applyToMachine.settleRun, { runId: run._id });
+    return;
+  }
+  await ctx.scheduler.runAfter(0, internal.applyToMachine.runLaneStep, {
+    runId: run._id,
+    slot: args.slot,
+    token: nextToken,
+  });
 }
 
-export async function runApplyToMachineStep(
+/** Completion barrier: complete the run only when every lane is finished with matching totals. */
+export async function settleApplyToMachineRun(
   ctx: MutationCtx,
   args: { runId: Id<'chatroom_applyToMachineRuns'> }
 ): Promise<void> {
   const run = await ctx.db.get('chatroom_applyToMachineRuns', args.runId);
-  if (!run || !isActiveApplyToMachineRunStatus(run.status)) return;
-  const now = Date.now();
-  if (run.status === 'discovering') {
-    await runDiscoveryStep(ctx, run, now);
-    return;
+  if (!run || run.status !== 'running') return;
+  const lanes = await lanesForRun(ctx, run._id);
+  const sums = sumLaneCounters(lanes);
+  if (
+    lanes.length > 0 &&
+    lanes.every((lane) => isFinishedApplyToMachineLaneStatus(lane.status)) &&
+    sums.processed === run.totalTargets
+  ) {
+    const now = Date.now();
+    await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
+      status: 'complete',
+      restartCount: 0,
+      updatedAt: now,
+      completedAt: now,
+      expiresAt: now + APPLY_TO_MACHINE_RETENTION_MS,
+    });
   }
-  await runJobStep(ctx, run, now);
 }
 
 // ─── Cancel and dismiss ──────────────────────────────────────────────────────
@@ -469,88 +577,218 @@ export async function dismissApplyToMachineRun(
 
 // ─── Recovery and retention sweep ────────────────────────────────────────────
 
+/**
+ * Restarts a stale active lane below the restart cap, or fails its head pending
+ * job at the cap and resumes the lane. Retires lanes of terminal runs.
+ */
+// fallow-ignore-next-line complexity
+async function recoverStaleLane(
+  ctx: MutationCtx,
+  lane: Doc<'chatroom_applyToMachineRunLanes'>,
+  run: Doc<'chatroom_applyToMachineRuns'>,
+  now: number,
+  counters: { restartedLanes: number; failedJobs: number; failedRuns: number }
+): Promise<void> {
+  if (lane.restartCount < APPLY_TO_MACHINE_MAX_RESTARTS) {
+    const nextToken = lane.chainToken + 1;
+    await ctx.db.patch('chatroom_applyToMachineRunLanes', lane._id, {
+      restartCount: lane.restartCount + 1,
+      chainToken: nextToken,
+      updatedAt: now,
+    });
+    await ctx.scheduler.runAfter(0, internal.applyToMachine.runLaneStep, {
+      runId: run._id,
+      slot: lane.slot,
+      token: nextToken,
+    });
+    counters.restartedLanes += 1;
+    return;
+  }
+
+  const job = await firstPendingLaneJob(ctx, run._id, lane.slot);
+  if (job) {
+    await ctx.db.patch('chatroom_applyToMachineJobs', job._id, {
+      status: 'done',
+      outcome: 'failed',
+      reason: APPLY_TO_MACHINE_MESSAGES.targetFailedReason,
+      updatedAt: now,
+      completedAt: now,
+    });
+    counters.failedJobs += 1;
+    const processedTargets = lane.processedTargets + 1;
+    const last = processedTargets >= lane.totalTargets;
+    const nextToken = lane.chainToken + 1;
+    await ctx.db.patch('chatroom_applyToMachineRunLanes', lane._id, {
+      processedTargets,
+      failedTargets: lane.failedTargets + 1,
+      status: last ? 'finished' : 'active',
+      ...(last ? { finishedAt: now } : {}),
+      restartCount: 0,
+      chainToken: nextToken,
+      updatedAt: now,
+    });
+    if (last) {
+      await ctx.scheduler.runAfter(0, internal.applyToMachine.settleRun, { runId: run._id });
+      return;
+    }
+    await ctx.scheduler.runAfter(0, internal.applyToMachine.runLaneStep, {
+      runId: run._id,
+      slot: lane.slot,
+      token: nextToken,
+    });
+    return;
+  }
+
+  if (lane.processedTargets >= lane.totalTargets) {
+    const nextToken = lane.chainToken + 1;
+    await ctx.db.patch('chatroom_applyToMachineRunLanes', lane._id, {
+      status: 'finished',
+      finishedAt: now,
+      restartCount: 0,
+      chainToken: nextToken,
+      updatedAt: now,
+    });
+    await ctx.scheduler.runAfter(0, internal.applyToMachine.settleRun, { runId: run._id });
+    return;
+  }
+
+  await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
+    status: 'failed',
+    restartCount: 0,
+    updatedAt: now,
+    completedAt: now,
+    expiresAt: now + APPLY_TO_MACHINE_RETENTION_MS,
+  });
+  counters.failedRuns += 1;
+}
+
 // fallow-ignore-next-line complexity
 export async function sweepApplyToMachineRuns(
   ctx: MutationCtx,
   now: number
 ): Promise<ApplyToMachineSweepResult> {
-  let restarted = 0;
-  let failedJobs = 0;
-  let failedRuns = 0;
+  const staleCutoff = now - APPLY_TO_MACHINE_RUN_STALE_AFTER_MS;
+  const counters = { restartedRuns: 0, restartedLanes: 0, failedJobs: 0, failedRuns: 0 };
   let deletedJobs = 0;
+  let deletedLanes = 0;
   let deletedRuns = 0;
   let hasMore = false;
 
-  for (const status of ['discovering', 'running'] as const) {
-    const stalled = await ctx.db
-      .query('chatroom_applyToMachineRuns')
-      .withIndex('by_status_updatedAt', (q) =>
-        q.eq('status', status).lt('updatedAt', now - APPLY_TO_MACHINE_RUN_STALE_AFTER_MS)
-      )
-      .take(APPLY_TO_MACHINE_SWEEP_BATCH);
-    if (stalled.length === APPLY_TO_MACHINE_SWEEP_BATCH) hasMore = true;
-
-    for (const run of stalled) {
-      if (run.restartCount < APPLY_TO_MACHINE_MAX_RESTARTS) {
-        await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
-          restartCount: run.restartCount + 1,
-          updatedAt: now,
-        });
-        await ctx.scheduler.runAfter(0, internal.applyToMachine.runStep, { runId: run._id });
-        restarted += 1;
-        continue;
-      }
-
-      if (status === 'running') {
-        const job = await firstPendingJob(ctx, run._id);
-        if (job) {
-          await ctx.db.patch('chatroom_applyToMachineJobs', job._id, {
-            status: 'done',
-            outcome: 'failed',
-            reason: APPLY_TO_MACHINE_MESSAGES.targetFailedReason,
-            updatedAt: now,
-            completedAt: now,
-          });
-          failedJobs += 1;
-          await settlePendingTarget(ctx, run, now, { failedTargets: run.failedTargets + 1 });
-          continue;
-        }
-      }
-
+  // Pass 1: restart or fail stale discovering runs.
+  const staleDiscovering = await ctx.db
+    .query('chatroom_applyToMachineRuns')
+    .withIndex('by_status_updatedAt', (q) =>
+      q.eq('status', 'discovering').lt('updatedAt', staleCutoff)
+    )
+    .take(APPLY_TO_MACHINE_SWEEP_BATCH);
+  if (staleDiscovering.length === APPLY_TO_MACHINE_SWEEP_BATCH) hasMore = true;
+  for (const run of staleDiscovering) {
+    if (run.restartCount < APPLY_TO_MACHINE_MAX_RESTARTS) {
       await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
-        status: 'failed',
+        restartCount: run.restartCount + 1,
+        updatedAt: now,
+      });
+      await ctx.scheduler.runAfter(0, internal.applyToMachine.discoverStep, { runId: run._id });
+      counters.restartedRuns += 1;
+      continue;
+    }
+    await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
+      status: 'failed',
+      restartCount: 0,
+      updatedAt: now,
+      completedAt: now,
+      expiresAt: now + APPLY_TO_MACHINE_RETENTION_MS,
+    });
+    counters.failedRuns += 1;
+  }
+
+  // Pass 2: restart or fail stale active lanes, and retire lanes of terminal runs.
+  const staleLanes = await ctx.db
+    .query('chatroom_applyToMachineRunLanes')
+    .withIndex('by_status_updatedAt', (q) => q.eq('status', 'active').lt('updatedAt', staleCutoff))
+    .take(APPLY_TO_MACHINE_SWEEP_BATCH);
+  if (staleLanes.length === APPLY_TO_MACHINE_SWEEP_BATCH) hasMore = true;
+  for (const lane of staleLanes) {
+    const run = await ctx.db.get('chatroom_applyToMachineRuns', lane.runId);
+    if (!run || run.status !== 'running') {
+      await ctx.db.patch('chatroom_applyToMachineRunLanes', lane._id, {
+        status: 'finished',
+        updatedAt: now,
+      });
+      continue;
+    }
+    await recoverStaleLane(ctx, lane, run, now, counters);
+  }
+
+  // Pass 3: complete running runs whose lanes finished but lost the settleRun call.
+  // Skipped active runs make no write, so this pass never sets hasMore.
+  const staleRunning = await ctx.db
+    .query('chatroom_applyToMachineRuns')
+    .withIndex('by_status_updatedAt', (q) => q.eq('status', 'running').lt('updatedAt', staleCutoff))
+    .take(APPLY_TO_MACHINE_SWEEP_BATCH);
+  for (const run of staleRunning) {
+    const lanes = await lanesForRun(ctx, run._id);
+    const sums = sumLaneCounters(lanes);
+    if (
+      lanes.length > 0 &&
+      lanes.every((lane) => isFinishedApplyToMachineLaneStatus(lane.status)) &&
+      sums.processed === run.totalTargets
+    ) {
+      await ctx.db.patch('chatroom_applyToMachineRuns', run._id, {
+        status: 'complete',
+        restartCount: 0,
         updatedAt: now,
         completedAt: now,
         expiresAt: now + APPLY_TO_MACHINE_RETENTION_MS,
       });
-      failedRuns += 1;
     }
   }
 
+  // Pass 4: delete expired runs with their jobs and lanes in bounded batches.
   const expired = await ctx.db
     .query('chatroom_applyToMachineRuns')
     .withIndex('by_expiresAt', (q) => q.gt('expiresAt', 0).lt('expiresAt', now))
     .take(APPLY_TO_MACHINE_SWEEP_BATCH);
   if (expired.length === APPLY_TO_MACHINE_SWEEP_BATCH) hasMore = true;
-
+  let remainingJobDeletes = APPLY_TO_MACHINE_TARGET_DELETE_BATCH;
   for (const run of expired) {
+    if (remainingJobDeletes <= 0) {
+      hasMore = true;
+      break;
+    }
+    const takeLimit = Math.min(remainingJobDeletes, APPLY_TO_MACHINE_TARGET_DELETE_BATCH);
     const jobs = await ctx.db
       .query('chatroom_applyToMachineJobs')
       .withIndex('by_run_createdAt', (q) => q.eq('runId', run._id))
-      .take(APPLY_TO_MACHINE_TARGET_DELETE_BATCH);
+      .take(takeLimit);
     for (const job of jobs) {
       await ctx.db.delete('chatroom_applyToMachineJobs', job._id);
     }
     deletedJobs += jobs.length;
-    if (jobs.length === APPLY_TO_MACHINE_TARGET_DELETE_BATCH) {
+    remainingJobDeletes -= jobs.length;
+    if (jobs.length === takeLimit) {
       hasMore = true;
-      continue;
+      break;
     }
+    const lanes = await lanesForRun(ctx, run._id);
+    for (const lane of lanes) {
+      await ctx.db.delete('chatroom_applyToMachineRunLanes', lane._id);
+    }
+    deletedLanes += lanes.length;
     await ctx.db.delete('chatroom_applyToMachineRuns', run._id);
     deletedRuns += 1;
   }
 
-  return { restarted, failedJobs, failedRuns, deletedJobs, deletedRuns, hasMore };
+  return {
+    restartedRuns: counters.restartedRuns,
+    restartedLanes: counters.restartedLanes,
+    failedJobs: counters.failedJobs,
+    failedRuns: counters.failedRuns,
+    deletedJobs,
+    deletedLanes,
+    deletedRuns,
+    hasMore,
+  };
 }
 
 // ─── Read views ──────────────────────────────────────────────────────────────
@@ -565,7 +803,11 @@ export async function getCurrentApplyToMachineRun(
     .order('desc')
     .first();
   if (!run || run.userId !== args.userId || run.dismissedAt !== undefined) return null;
-  return toApplyToMachineRunView(run);
+  const lanes = await ctx.db
+    .query('chatroom_applyToMachineRunLanes')
+    .withIndex('by_run_slot', (q) => q.eq('runId', run._id))
+    .collect();
+  return toApplyToMachineRunView(run, lanes);
 }
 
 export async function listApplyToMachineTargets(

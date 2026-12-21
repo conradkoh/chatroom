@@ -18,10 +18,12 @@ import { requireChatroomAccess } from './auth/chatroomAccess';
 import { getSession, requireSession } from './auth/session';
 import {
   cancelApplyToMachineRun,
+  discoverApplyToMachineStep,
   dismissApplyToMachineRun,
   getCurrentApplyToMachineRun,
   listApplyToMachineTargets,
-  runApplyToMachineStep,
+  runApplyToMachineLaneStep,
+  settleApplyToMachineRun,
   startApplyToMachine,
   sweepApplyToMachineRuns,
 } from '../src/domain/usecase/agent/apply-to-machine-run';
@@ -96,13 +98,29 @@ export const listTargets = query({
   },
 });
 
-/** Scheduled worker: one discovery page or one target job per call. */
-export const runStep = internalMutation({
+/** Scheduled worker: one discovery page per call. */
+export const discoverStep = internalMutation({
   args: { runId: v.id('chatroom_applyToMachineRuns') },
-  handler: (ctx, args) => runApplyToMachineStep(ctx, args),
+  handler: (ctx, args) => discoverApplyToMachineStep(ctx, args),
 });
 
-/** Cron worker: restart dead chains, fail stuck work, delete expired runs and jobs. */
+/** Scheduled worker: one lane job per call, fenced by the lane chain token. */
+export const runLaneStep = internalMutation({
+  args: {
+    runId: v.id('chatroom_applyToMachineRuns'),
+    slot: v.number(),
+    token: v.number(),
+  },
+  handler: (ctx, args) => runApplyToMachineLaneStep(ctx, args),
+});
+
+/** Scheduled worker: completion barrier for all lanes of a run. */
+export const settleRun = internalMutation({
+  args: { runId: v.id('chatroom_applyToMachineRuns') },
+  handler: (ctx, args) => settleApplyToMachineRun(ctx, args),
+});
+
+/** Cron worker: restart dead chains, fail stuck work, delete expired runs, jobs, and lanes. */
 export const sweep = internalMutation({
   args: {},
   handler: async (ctx) => {

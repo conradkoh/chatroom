@@ -1,11 +1,12 @@
 /**
- * Apply to machine — run and job vocabulary, predicates, and reliability bounds.
+ * Apply to machine — run, lane, and job vocabulary, predicates, and reliability bounds.
  *
  * One run records one machine-wide apply from one source chatroom and workspace.
  * One job row records one target chatroom inside that run. Discovery pages the
- * machine's active workspace rows and inserts one pending job per eligible room;
- * the worker executes one job per scheduled mutation. Never store the target
- * list on the run document.
+ * machine's active workspace rows and inserts one pending job per eligible room,
+ * assigned to one of K lane slots modulo K. One lane row records the counters and
+ * chain token of one slot; each lane runs its own scheduled mutation chain and
+ * executes one job per step. Never store the target list on the run document.
  *
  * The constants below bound one step or one sweep pass. They are work batching
  * values, not rejection limits: no code path rejects a machine or run because
@@ -30,6 +31,15 @@ export const applyToMachineRunStatusValidator = v.union(
 
 /** TypeScript type of one run status. */
 export type ApplyToMachineRunStatus = Infer<typeof applyToMachineRunStatusValidator>;
+
+/** Lifecycle of one lane's worker chain. */
+export const applyToMachineLaneStatusValidator = v.union(
+  v.literal('active'),
+  v.literal('finished')
+);
+
+/** TypeScript type of one lane status. */
+export type ApplyToMachineLaneStatus = Infer<typeof applyToMachineLaneStatusValidator>;
 
 /** Lifecycle of one target chatroom job. */
 export const applyToMachineJobStatusValidator = v.union(v.literal('pending'), v.literal('done'));
@@ -79,22 +89,25 @@ export type ApplyToMachineUnavailableCode = Infer<typeof applyToMachineUnavailab
 
 // ─── Bounded work constants ──────────────────────────────────────────────────
 
+/** Parallel chatroom lanes per run. A concurrency bound, not a rejection limit. */
+export const APPLY_TO_MACHINE_WORKER_POOL_SIZE = 8;
+
 /** Workspace rows read by one discovery step. A page size, not a total-work cap. */
 export const APPLY_TO_MACHINE_DISCOVERY_PAGE_SIZE = 50;
 
-/** Active runs and expired-run rows handled by one sweep pass. */
+/** Runs, lanes, and expired-run rows handled by one sweep pass. */
 export const APPLY_TO_MACHINE_SWEEP_BATCH = 50;
 
-/** Job rows deleted by one sweep pass. */
+/** Job rows deleted by one sweep pass, shared across expired runs. */
 export const APPLY_TO_MACHINE_TARGET_DELETE_BATCH = 100;
 
-/** An active run with no committed step for this long has a dead scheduler chain. */
+/** An active run or lane with no committed step for this long has a dead scheduler chain. */
 export const APPLY_TO_MACHINE_RUN_STALE_AFTER_MS = 2 * 60_000;
 
-/** Consecutive dead-chain restarts before the sweep fails the current target or run. */
+/** Consecutive dead-chain restarts before the sweep fails the current lane job or run. */
 export const APPLY_TO_MACHINE_MAX_RESTARTS = 3;
 
-/** Terminal runs and their jobs are deleted this long after completion. */
+/** Terminal runs and their jobs and lanes are deleted this long after completion. */
 export const APPLY_TO_MACHINE_RETENTION_MS = 7 * 24 * 60 * 60_000;
 
 // ─── Predicates ──────────────────────────────────────────────────────────────
@@ -102,6 +115,11 @@ export const APPLY_TO_MACHINE_RETENTION_MS = 7 * 24 * 60 * 60_000;
 /** True while the run may still make progress or accept a cancel. */
 export function isActiveApplyToMachineRunStatus(status: ApplyToMachineRunStatus): boolean {
   return status === 'discovering' || status === 'running';
+}
+
+/** True when one lane finished every assigned job. */
+export function isFinishedApplyToMachineLaneStatus(status: ApplyToMachineLaneStatus): boolean {
+  return status === 'finished';
 }
 
 /** True when the outcome counts toward `changedTargets`. */

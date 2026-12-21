@@ -21,6 +21,7 @@ import {
   APPLY_TO_MACHINE_MAX_RESTARTS,
   APPLY_TO_MACHINE_RUN_STALE_AFTER_MS,
   APPLY_TO_MACHINE_TARGET_DELETE_BATCH,
+  APPLY_TO_MACHINE_WORKER_POOL_SIZE,
 } from '../src/domain/entities/apply-to-machine';
 import { getTeamStructure } from '../src/domain/entities/team-presets';
 import { TEAM_STOP_PENDING_MESSAGE } from '../src/domain/usecase/agent/apply-agent-config';
@@ -299,9 +300,19 @@ async function drain(): Promise<void> {
   await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 }
 
-/** Calls the scheduled worker directly to advance one step without draining the chain. */
-async function stepRun(runId: RunId): Promise<void> {
-  await t.mutation(internal.applyToMachine.runStep, { runId });
+/** Calls the discovery worker directly to advance one page without draining the chain. */
+async function discoverOnce(runId: RunId): Promise<void> {
+  await t.mutation(internal.applyToMachine.discoverStep, { runId });
+}
+
+/** Calls one lane step directly without draining the chain or its successors. */
+async function runLaneOnce(runId: RunId, slot: number, token = 0): Promise<void> {
+  await t.mutation(internal.applyToMachine.runLaneStep, { runId, slot, token });
+}
+
+/** Calls the completion barrier directly. */
+async function settleOnce(runId: RunId): Promise<void> {
+  await t.mutation(internal.applyToMachine.settleRun, { runId });
 }
 
 async function sweepOnce() {
@@ -310,6 +321,20 @@ async function sweepOnce() {
 
 async function runRow(runId: RunId) {
   return t.run((ctx) => ctx.db.get('chatroom_applyToMachineRuns', runId));
+}
+
+async function lanesFor(runId: RunId) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_applyToMachineRunLanes')
+      .withIndex('by_run_slot', (q) => q.eq('runId', runId))
+      .collect()
+  );
+}
+
+async function laneFor(runId: RunId, slot: number) {
+  const lanes = await lanesFor(runId);
+  return lanes.find((lane) => lane.slot === slot) ?? null;
 }
 
 async function jobRows(runId: RunId) {
@@ -326,6 +351,20 @@ async function setRunActivity(
   args: { updatedAt: number; restartCount?: number }
 ): Promise<void> {
   await t.run((ctx) => ctx.db.patch('chatroom_applyToMachineRuns', runId, args));
+}
+
+async function setLaneActivity(
+  runId: RunId,
+  slot: number,
+  args: { updatedAt: number; restartCount?: number; chainToken?: number }
+): Promise<void> {
+  const lane = await laneFor(runId, slot);
+  if (!lane) throw new Error(`missing lane ${slot}`);
+  await t.run((ctx) => ctx.db.patch('chatroom_applyToMachineRunLanes', lane._id, args));
+}
+
+function countLaneJobs(jobs: readonly { slot: number; status: string }[], slot: number) {
+  return jobs.filter((job) => job.slot === slot).length;
 }
 
 async function readSnapshot(room: RoomSeed, role: string, teamStructureId = 'trio@1') {
@@ -542,7 +581,6 @@ describe('apply to machine: start results and auth', () => {
     expect(row?.sourceWorkspaceLabel).toBe(`${actor.machineId}-host`);
     expect(row?.sourceHasSavedSettings).toBe(true);
     expect(row?.totalTargets).toBe(0);
-    expect(row?.pendingTargets).toBe(0);
     expect(row?.restartCount).toBe(0);
 
     const view = await currentRunFor(actor, source.chatroomId);
@@ -753,12 +791,19 @@ describe('apply to machine: discovery', () => {
     });
 
     const runId = await startedRunId(actor, source);
-    await stepRun(runId);
+    await discoverOnce(runId);
 
     const mid = await runRow(runId);
     expect(mid?.status).toBe('running');
     expect(mid?.totalTargets).toBe(1);
-    expect(mid?.pendingTargets).toBe(1);
+    expect((await currentRunFor(actor, source.chatroomId))?.counts).toEqual({
+      total: 1,
+      pending: 1,
+      changed: 0,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
     const jobs = await jobRows(runId);
     expect(jobs).toHaveLength(1);
     expect(jobs[0]?.status).toBe('pending');
@@ -802,6 +847,9 @@ describe('apply to machine: discovery', () => {
     const jobs = await jobRows(runId);
     expect(jobs).toHaveLength(40);
     expect(jobs.every((job) => job.status === 'done' && job.outcome === 'team_switched')).toBe(
+      true
+    );
+    expect(jobs.every((job) => job.slot >= 0 && job.slot < APPLY_TO_MACHINE_WORKER_POOL_SIZE)).toBe(
       true
     );
     for (const target of targets) {
@@ -1144,8 +1192,8 @@ describe('apply to machine: staleness', () => {
     const targetA = await seedRoom(actor, { tag: `${tag}-target-a`, teamStructureId: 'duo@1' });
     const targetB = await seedRoom(actor, { tag: `${tag}-target-b`, teamStructureId: 'duo@1' });
     const runId = await startedRunId(actor, source);
-    await stepRun(runId); // discovery completes
-    await stepRun(runId); // one target job commits
+    await discoverOnce(runId); // discovery completes
+    await runLaneOnce(runId, 0, 0); // one target job commits
     return { actor, source, targetA, targetB, runId };
   }
 
@@ -1219,7 +1267,7 @@ describe('apply to machine: staleness', () => {
     });
 
     const runId = await startedRunId(actor, source);
-    await stepRun(runId); // discovery captures every target's workspace and team
+    await discoverOnce(runId); // discovery captures every target's workspace and team
 
     await t.mutation(api.chatrooms.updateTeam, {
       sessionId: actor.sessionId,
@@ -1297,8 +1345,8 @@ describe('apply to machine: cancellation', () => {
     const targetB = await seedRoom(actor, { tag: 'cancel-mid-target-b', teamStructureId: 'duo@1' });
 
     const runId = await startedRunId(actor, source);
-    await stepRun(runId); // discovery completes
-    await stepRun(runId); // one job commits
+    await discoverOnce(runId); // discovery completes
+    await runLaneOnce(runId, 0, 0); // one job commits
 
     expect(await cancelFor(actor, runId)).toEqual({ outcome: 'cancelled' });
     await drain();
@@ -1364,55 +1412,75 @@ describe('apply to machine: recovery sweep', () => {
     expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('trio@1');
   });
 
-  test('a running run at max restarts fails the head pending job and continues the remaining targets', async () => {
+  test('a stale active lane at max restarts fails its head pending job and continues the lane', async () => {
     const actor = await seedActor('sweep-fail-job');
     const source = await seedRoom(actor, { tag: 'sweep-fail-job-source' });
     await saveRole(actor, source, 'coordinator');
-    const targetA = await seedRoom(actor, {
-      tag: 'sweep-fail-job-target-a',
-      teamStructureId: 'duo@1',
-    });
-    const targetB = await seedRoom(actor, {
-      tag: 'sweep-fail-job-target-b',
-      teamStructureId: 'duo@1',
-    });
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < APPLY_TO_MACHINE_WORKER_POOL_SIZE + 1; index += 1) {
+      targets.push(
+        await seedRoom(actor, {
+          tag: `sweep-fail-job-target-${index}`,
+          teamStructureId: 'duo@1',
+        })
+      );
+    }
 
     const runId = await startedRunId(actor, source);
-    await stepRun(runId); // discovery leaves two pending jobs
-    const headJob = (await jobRows(runId))[0]!;
-    await setRunActivity(runId, {
+    await discoverOnce(runId); // discovery leaves nine pending jobs, two in slot 0
+    const slotJobs = (await jobRows(runId)).filter((job) => job.slot === 0);
+    expect(slotJobs).toHaveLength(2);
+    await setLaneActivity(runId, 0, {
       updatedAt: T0 - APPLY_TO_MACHINE_RUN_STALE_AFTER_MS - 1,
       restartCount: APPLY_TO_MACHINE_MAX_RESTARTS,
     });
 
     await sweepOnce();
-    const failedJob = await t.run((ctx) => ctx.db.get('chatroom_applyToMachineJobs', headJob._id));
-    expect(failedJob?.status).toBe('done');
+    const afterSweepJobs = (await jobRows(runId)).filter((job) => job.slot === 0);
+    const failedJob = afterSweepJobs.find((job) => job.status === 'done');
     expect(failedJob?.outcome).toBe('failed');
     expect(failedJob?.reason).toBe(APPLY_TO_MACHINE_MESSAGES.targetFailedReason);
+    expect(afterSweepJobs.filter((job) => job.status === 'pending')).toHaveLength(1);
 
     const mid = await runRow(runId);
     expect(mid?.status).toBe('running');
     expect(mid?.restartCount).toBe(0);
-    expect(mid?.pendingTargets).toBe(1);
-    expect(mid?.failedTargets).toBe(1);
+    const lane = await laneFor(runId, 0);
+    expect(lane?.processedTargets).toBe(1);
+    expect(lane?.failedTargets).toBe(1);
+    expect(lane?.restartCount).toBe(0);
+    expect(lane?.chainToken).toBe(1);
+    expect(lane?.status).toBe('active');
+    expect((await currentRunFor(actor, source.chatroomId))?.counts).toEqual({
+      total: 9,
+      pending: 8,
+      changed: 0,
+      unchanged: 0,
+      skipped: 0,
+      failed: 1,
+    });
 
     await drain();
     const view = await currentRunFor(actor, source.chatroomId);
     expect(view?.status).toBe('complete');
     expect(view?.counts).toEqual({
-      total: 2,
+      total: 9,
       pending: 0,
-      changed: 1,
+      changed: 8,
       unchanged: 0,
       skipped: 0,
       failed: 1,
     });
-    // The failed head job left its target unchanged; the remaining job applied.
-    const failedTarget = headJob.chatroomId === targetA.chatroomId ? targetA : targetB;
-    const appliedTarget = headJob.chatroomId === targetA.chatroomId ? targetB : targetA;
+    // The failed head job left its target unchanged; every other target applied.
+    const failedTarget = targets.find((target) => target.chatroomId === failedJob?.chatroomId);
+    if (!failedTarget) throw new Error('missing failed target');
     expect((await readActiveTeam(failedTarget.chatroomId))?.teamStructureId).toBe('duo@1');
-    expect((await readActiveTeam(appliedTarget.chatroomId))?.teamStructureId).toBe('trio@1');
+    expect(await readSnapshot(failedTarget, 'coordinator')).toBeNull();
+    for (const target of targets) {
+      if (target.chatroomId === failedTarget.chatroomId) continue;
+      expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('trio@1');
+      expect((await readSnapshot(target, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
+    }
   });
 
   test('a discovering run at max restarts becomes failed', async () => {
@@ -1440,10 +1508,600 @@ describe('apply to machine: recovery sweep', () => {
   });
 });
 
+// ─── 6b. Concurrent lane pool ────────────────────────────────────────────────
+
+describe('apply to machine: concurrent lane pool', () => {
+  test('creates one active lane per non-empty slot only', async () => {
+    const actor = await seedActor('lane-non-empty');
+    const source = await seedRoom(actor, { tag: 'lane-non-empty-source' });
+    await saveRole(actor, source, 'coordinator');
+    for (let index = 0; index < 3; index += 1) {
+      await seedRoom(actor, {
+        tag: `lane-non-empty-target-${index}`,
+        teamStructureId: 'duo@1',
+      });
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+
+    const lanes = await lanesFor(runId);
+    expect(lanes.map((lane) => lane.slot).sort((a, b) => a - b)).toEqual([0, 1, 2]);
+    expect(lanes.every((lane) => lane.totalTargets === 1)).toBe(true);
+    expect(lanes.every((lane) => lane.status === 'active')).toBe(true);
+  });
+
+  test('assigns jobs to slots modulo the pool size and matches lane totals to assigned jobs', async () => {
+    const actor = await seedActor('lane-partition');
+    const source = await seedRoom(actor, { tag: 'lane-partition-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targetCount = APPLY_TO_MACHINE_WORKER_POOL_SIZE + 2;
+    for (let index = 0; index < targetCount; index += 1) {
+      await seedRoom(actor, {
+        tag: `lane-partition-target-${index}`,
+        teamStructureId: 'duo@1',
+      });
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+
+    const jobs = await jobRows(runId);
+    expect(jobs).toHaveLength(targetCount);
+    const expectedSlots = Array.from(
+      { length: targetCount },
+      (_, index) => index % APPLY_TO_MACHINE_WORKER_POOL_SIZE
+    ).sort((a, b) => a - b);
+    expect(jobs.map((job) => job.slot).sort((a, b) => a - b)).toEqual(expectedSlots);
+    expect(jobs.every((job) => job.slot >= 0 && job.slot < APPLY_TO_MACHINE_WORKER_POOL_SIZE)).toBe(
+      true
+    );
+
+    const lanes = await lanesFor(runId);
+    expect(lanes).toHaveLength(APPLY_TO_MACHINE_WORKER_POOL_SIZE);
+    for (const lane of lanes) {
+      expect(lane.status).toBe('active');
+      expect(lane.totalTargets).toBe(countLaneJobs(jobs, lane.slot));
+      expect(lane.processedTargets).toBe(0);
+      expect(lane.changedTargets).toBe(0);
+      expect(lane.unchangedTargets).toBe(0);
+      expect(lane.skippedTargets).toBe(0);
+      expect(lane.failedTargets).toBe(0);
+      expect(lane.restartCount).toBe(0);
+      expect(lane.chainToken).toBe(0);
+    }
+    const run = await runRow(runId);
+    expect(run?.status).toBe('running');
+    expect(run?.totalTargets).toBe(targetCount);
+    expect(lanes.reduce((sum, lane) => sum + lane.totalTargets, 0)).toBe(run?.totalTargets);
+    expect(await currentRunFor(actor, source.chatroomId)).toMatchObject({
+      status: 'running',
+      counts: {
+        total: targetCount,
+        pending: targetCount,
+        changed: 0,
+        unchanged: 0,
+        skipped: 0,
+        failed: 0,
+      },
+    });
+  });
+
+  test('executing two lane steps advances only those lanes and lane sums drive counts', async () => {
+    const actor = await seedActor('lane-independence');
+    const source = await seedRoom(actor, { tag: 'lane-independence-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      targets.push(
+        await seedRoom(actor, {
+          tag: `lane-independence-target-${index}`,
+          teamStructureId: 'duo@1',
+        })
+      );
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+    await runLaneOnce(runId, 0, 0);
+    await runLaneOnce(runId, 1, 0);
+
+    const jobs = await jobRows(runId);
+    const doneJobs = jobs.filter((job) => job.status === 'done');
+    expect(doneJobs).toHaveLength(2);
+    expect(doneJobs.every((job) => job.slot === 0 || job.slot === 1)).toBe(true);
+    expect(jobs.filter((job) => job.status === 'pending')).toHaveLength(2);
+    for (const doneJob of doneJobs) {
+      const target = targets.find((candidate) => candidate.chatroomId === doneJob.chatroomId);
+      if (!target) throw new Error('missing done target');
+      expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('trio@1');
+      expect((await readSnapshot(target, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
+    }
+
+    expect((await currentRunFor(actor, source.chatroomId))?.counts).toEqual({
+      total: 4,
+      pending: 2,
+      changed: 2,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+
+    for (const slot of [0, 1]) {
+      const lane = await laneFor(runId, slot);
+      expect(lane?.processedTargets).toBe(1);
+      expect(lane?.changedTargets).toBe(1);
+      expect(lane?.status).toBe('finished');
+      expect(lane?.chainToken).toBe(1);
+    }
+    for (const slot of [2, 3]) {
+      const lane = await laneFor(runId, slot);
+      expect(lane?.processedTargets).toBe(0);
+      expect(lane?.status).toBe('active');
+    }
+    const run = await runRow(runId);
+    expect(run?.status).toBe('running');
+    expect(run).not.toHaveProperty('pendingTargets');
+    expect(run).not.toHaveProperty('changedTargets');
+    expect(run).not.toHaveProperty('unchangedTargets');
+    expect(run).not.toHaveProperty('skippedTargets');
+    expect(run).not.toHaveProperty('failedTargets');
+
+    const page = await targetsFor(actor, runId);
+    expect(page.page.filter((job) => job.status === 'done')).toHaveLength(2);
+    expect(page.page.filter((job) => job.status === 'pending')).toHaveLength(2);
+    expect(page.page.filter((job) => job.outcome === 'team_switched')).toHaveLength(2);
+  });
+
+  test('settleRun completes only after every lane is finished and processed totals match', async () => {
+    const actor = await seedActor('lane-settle');
+    const source = await seedRoom(actor, { tag: 'lane-settle-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      targets.push(
+        await seedRoom(actor, {
+          tag: `lane-settle-target-${index}`,
+          teamStructureId: 'duo@1',
+        })
+      );
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+    for (const slot of [0, 1, 2]) await runLaneOnce(runId, slot, 0);
+
+    await settleOnce(runId);
+    const mid = await runRow(runId);
+    expect(mid?.status).toBe('running');
+    expect(mid?.completedAt).toBeUndefined();
+
+    await drain();
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('complete');
+    expect(view?.counts).toEqual({
+      total: 4,
+      pending: 0,
+      changed: 4,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    for (const target of targets) {
+      expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('trio@1');
+      expect((await readSnapshot(target, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
+    }
+    for (const lane of await lanesFor(runId)) {
+      expect(lane.status).toBe('finished');
+      expect(lane.processedTargets).toBe(1);
+    }
+
+    const completedRow = await runRow(runId);
+    vi.setSystemTime(T0 + 5_000);
+    await settleOnce(runId);
+    const afterLateSettle = await runRow(runId);
+    expect(afterLateSettle?.status).toBe('complete');
+    expect(afterLateSettle?.completedAt).toBe(completedRow?.completedAt);
+    expect(afterLateSettle?.updatedAt).toBe(completedRow?.updatedAt);
+  });
+
+  test('duplicate and stale lane tokens do not apply a target twice', async () => {
+    const actor = await seedActor('lane-token');
+    const source = await seedRoom(actor, { tag: 'lane-token-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < APPLY_TO_MACHINE_WORKER_POOL_SIZE + 1; index += 1) {
+      targets.push(
+        await seedRoom(actor, {
+          tag: `lane-token-target-${index}`,
+          teamStructureId: 'duo@1',
+        })
+      );
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+    expect((await laneFor(runId, 0))?.totalTargets).toBe(2);
+
+    await runLaneOnce(runId, 0, 0);
+    const firstPassJobs = (await jobRows(runId)).filter((job) => job.slot === 0);
+    const firstJob = firstPassJobs.find((job) => job.status === 'done');
+    if (!firstJob) throw new Error('expected a done slot-0 job');
+    const firstTarget = targets.find((target) => target.chatroomId === firstJob.chatroomId);
+    if (!firstTarget) throw new Error('missing first target');
+    const firstSnapshot = await readSnapshot(firstTarget, 'coordinator');
+    expect(firstSnapshot).not.toBeNull();
+
+    // A duplicate call with the same token is a no-op: the lane advanced its token.
+    await runLaneOnce(runId, 0, 0);
+    const afterDuplicateJobs = (await jobRows(runId)).filter((job) => job.slot === 0);
+    expect(afterDuplicateJobs.filter((job) => job.status === 'done')).toHaveLength(1);
+    expect(afterDuplicateJobs.filter((job) => job.status === 'pending')).toHaveLength(1);
+    const afterDuplicateSnapshot = await readSnapshot(firstTarget, 'coordinator');
+    expect(afterDuplicateSnapshot?.requestId).toBe(firstSnapshot?.requestId);
+    expect(afterDuplicateSnapshot?.requestedAt).toBe(firstSnapshot?.requestedAt);
+    expect((await laneFor(runId, 0))?.chainToken).toBe(1);
+
+    // A sweep restart bumps the lane token and fences the old scheduled calls.
+    await setLaneActivity(runId, 0, {
+      updatedAt: T0 - APPLY_TO_MACHINE_RUN_STALE_AFTER_MS - 1,
+      restartCount: 0,
+    });
+    await sweepOnce();
+    const restarted = await laneFor(runId, 0);
+    expect(restarted?.restartCount).toBe(1);
+    expect(restarted?.chainToken).toBe(2);
+    expect(restarted?.updatedAt).toBe(T0);
+    expect(restarted?.processedTargets).toBe(1);
+
+    await runLaneOnce(runId, 0, 0);
+    await runLaneOnce(runId, 0, 1);
+    const fencedJobs = (await jobRows(runId)).filter((job) => job.slot === 0);
+    expect(fencedJobs.filter((job) => job.status === 'done')).toHaveLength(1);
+    expect(fencedJobs.filter((job) => job.status === 'pending')).toHaveLength(1);
+    expect((await laneFor(runId, 0))?.chainToken).toBe(2);
+    expect((await laneFor(runId, 0))?.processedTargets).toBe(1);
+
+    await drain();
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('complete');
+    expect(view?.counts).toEqual({
+      total: APPLY_TO_MACHINE_WORKER_POOL_SIZE + 1,
+      pending: 0,
+      changed: APPLY_TO_MACHINE_WORKER_POOL_SIZE + 1,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    const doneJobs = (await jobRows(runId)).filter((job) => job.status === 'done');
+    expect(doneJobs).toHaveLength(APPLY_TO_MACHINE_WORKER_POOL_SIZE + 1);
+    const snapshots = [];
+    for (const target of targets) {
+      const snapshot = await readSnapshot(target, 'coordinator');
+      expect(snapshot).not.toBeNull();
+      snapshots.push(snapshot!);
+    }
+    expect(new Set(snapshots.map((snapshot) => snapshot.requestId)).size).toBe(snapshots.length);
+    const finalFirstSnapshot = await readSnapshot(firstTarget, 'coordinator');
+    expect(finalFirstSnapshot?.requestId).toBe(firstSnapshot?.requestId);
+    expect(finalFirstSnapshot?.requestedAt).toBe(firstSnapshot?.requestedAt);
+  });
+
+  test('cancel after one committed lane job stops pending lanes and keeps the committed count', async () => {
+    const actor = await seedActor('lane-cancel-mid');
+    const source = await seedRoom(actor, { tag: 'lane-cancel-mid-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      targets.push(
+        await seedRoom(actor, {
+          tag: `lane-cancel-mid-target-${index}`,
+          teamStructureId: 'duo@1',
+        })
+      );
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+    await runLaneOnce(runId, 0, 0);
+    expect(await cancelFor(actor, runId)).toEqual({ outcome: 'cancelled' });
+    await drain();
+
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('cancelled');
+    expect(view?.counts).toEqual({
+      total: 4,
+      pending: 3,
+      changed: 1,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    const jobs = await jobRows(runId);
+    const doneJobs = jobs.filter((job) => job.status === 'done');
+    expect(doneJobs).toHaveLength(1);
+    expect(jobs.filter((job) => job.status === 'pending')).toHaveLength(3);
+    const committedTarget = targets.find((target) => target.chatroomId === doneJobs[0]!.chatroomId);
+    if (!committedTarget) throw new Error('missing committed target');
+    expect((await readActiveTeam(committedTarget.chatroomId))?.teamStructureId).toBe('trio@1');
+    expect((await readSnapshot(committedTarget, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
+    for (const target of targets) {
+      if (target.chatroomId === committedTarget.chatroomId) continue;
+      expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
+      expect(await readSnapshot(target, 'coordinator')).toBeNull();
+    }
+  });
+
+  test('cancel immediately after discovery stops every lane before any target write', async () => {
+    const actor = await seedActor('lane-cancel-start');
+    const source = await seedRoom(actor, { tag: 'lane-cancel-start-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      targets.push(
+        await seedRoom(actor, {
+          tag: `lane-cancel-start-target-${index}`,
+          teamStructureId: 'duo@1',
+        })
+      );
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+    expect(await cancelFor(actor, runId)).toEqual({ outcome: 'cancelled' });
+    await drain();
+
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('cancelled');
+    expect(view?.counts).toEqual({
+      total: 3,
+      pending: 3,
+      changed: 0,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    expect((await jobRows(runId)).every((job) => job.status === 'pending')).toBe(true);
+    for (const target of targets) {
+      expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
+      expect(await readSnapshot(target, 'coordinator')).toBeNull();
+    }
+  });
+
+  test('a source change after discovery stops every lane before any target write', async () => {
+    const actor = await seedActor('lane-stale-all');
+    const source = await seedRoom(actor, { tag: 'lane-stale-all-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      targets.push(
+        await seedRoom(actor, {
+          tag: `lane-stale-all-target-${index}`,
+          teamStructureId: 'duo@1',
+        })
+      );
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+    await saveRole(actor, source, 'coordinator', 'anthropic/claude');
+    await drain();
+
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('stale_source');
+    expect(view?.counts).toEqual({
+      total: 4,
+      pending: 4,
+      changed: 0,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    expect((await jobRows(runId)).every((job) => job.status === 'pending')).toBe(true);
+    for (const target of targets) {
+      expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
+      expect(await readSnapshot(target, 'coordinator')).toBeNull();
+    }
+  });
+
+  test('a source change after one lane commits keeps that lane count and stops the rest', async () => {
+    const actor = await seedActor('lane-stale-one');
+    const source = await seedRoom(actor, { tag: 'lane-stale-one-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      targets.push(
+        await seedRoom(actor, {
+          tag: `lane-stale-one-target-${index}`,
+          teamStructureId: 'duo@1',
+        })
+      );
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+    await runLaneOnce(runId, 0, 0);
+    await saveRole(actor, source, 'coordinator', 'anthropic/claude');
+    await drain();
+
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('stale_source');
+    expect(view?.counts).toEqual({
+      total: 4,
+      pending: 3,
+      changed: 1,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    const jobs = await jobRows(runId);
+    const doneJobs = jobs.filter((job) => job.status === 'done');
+    expect(doneJobs).toHaveLength(1);
+    expect(jobs.filter((job) => job.status === 'pending')).toHaveLength(3);
+    const committedTarget = targets.find((target) => target.chatroomId === doneJobs[0]!.chatroomId);
+    if (!committedTarget) throw new Error('missing committed target');
+    expect((await readActiveTeam(committedTarget.chatroomId))?.teamStructureId).toBe('trio@1');
+    for (const target of targets) {
+      if (target.chatroomId === committedTarget.chatroomId) continue;
+      expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
+      expect(await readSnapshot(target, 'coordinator')).toBeNull();
+    }
+  });
+
+  test('restarts a stale active lane below max restarts and drain completes every target', async () => {
+    const actor = await seedActor('lane-sweep-restart');
+    const source = await seedRoom(actor, { tag: 'lane-sweep-restart-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < 2; index += 1) {
+      targets.push(
+        await seedRoom(actor, {
+          tag: `lane-sweep-restart-target-${index}`,
+          teamStructureId: 'duo@1',
+        })
+      );
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+    await setLaneActivity(runId, 0, {
+      updatedAt: T0 - APPLY_TO_MACHINE_RUN_STALE_AFTER_MS - 1,
+      restartCount: 0,
+    });
+
+    const sweep = await sweepOnce();
+    expect(sweep.restartedLanes).toBe(1);
+    const lane = await laneFor(runId, 0);
+    expect(lane?.restartCount).toBe(1);
+    expect(lane?.chainToken).toBe(1);
+    expect(lane?.updatedAt).toBe(T0);
+    const laneOne = await laneFor(runId, 1);
+    expect(laneOne?.restartCount).toBe(0);
+    expect(laneOne?.chainToken).toBe(0);
+    expect((await runRow(runId))?.status).toBe('running');
+
+    await drain();
+    const view = await currentRunFor(actor, source.chatroomId);
+    expect(view?.status).toBe('complete');
+    expect(view?.counts).toEqual({
+      total: 2,
+      pending: 0,
+      changed: 2,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    for (const target of targets) {
+      expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('trio@1');
+    }
+  });
+
+  test('retires a stale active lane of a cancelled run without touching its counts', async () => {
+    const actor = await seedActor('lane-sweep-terminal');
+    const source = await seedRoom(actor, { tag: 'lane-sweep-terminal-source' });
+    await saveRole(actor, source, 'coordinator');
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < 2; index += 1) {
+      targets.push(
+        await seedRoom(actor, {
+          tag: `lane-sweep-terminal-target-${index}`,
+          teamStructureId: 'duo@1',
+        })
+      );
+    }
+
+    const runId = await startedRunId(actor, source);
+    await discoverOnce(runId);
+    await cancelFor(actor, runId);
+    await setLaneActivity(runId, 0, {
+      updatedAt: T0 - APPLY_TO_MACHINE_RUN_STALE_AFTER_MS - 1,
+      restartCount: 0,
+    });
+
+    const sweep = await sweepOnce();
+    expect(sweep.restartedLanes).toBe(0);
+    expect(sweep.failedJobs).toBe(0);
+    const lane = await laneFor(runId, 0);
+    expect(lane?.status).toBe('finished');
+    expect(lane?.processedTargets).toBe(0);
+    expect(lane?.changedTargets).toBe(0);
+    expect(lane?.failedTargets).toBe(0);
+    expect(lane?.chainToken).toBe(0);
+    expect(lane?.restartCount).toBe(0);
+    expect(lane?.updatedAt).toBe(T0);
+    expect((await runRow(runId))?.status).toBe('cancelled');
+
+    await drain();
+    for (const target of targets) {
+      expect((await readActiveTeam(target.chatroomId))?.teamStructureId).toBe('duo@1');
+      expect(await readSnapshot(target, 'coordinator')).toBeNull();
+    }
+  });
+
+  test('completes a stale running run whose lanes are all finished when settleRun was lost', async () => {
+    const actor = await seedActor('lane-sweep-lost-settle');
+    const source = await seedRoom(actor, { tag: 'lane-sweep-lost-settle-source' });
+    const staleAt = T0 - APPLY_TO_MACHINE_RUN_STALE_AFTER_MS - 1;
+
+    const runId = await t.run(async (ctx) => {
+      const runId = await ctx.db.insert('chatroom_applyToMachineRuns', {
+        userId: actor.userId,
+        sourceChatroomId: source.chatroomId,
+        sourceWorkspaceId: source.workspaceId,
+        machineId: actor.machineId,
+        sourceTeamStructureId: 'trio@1',
+        sourceTeamName: 'Trio',
+        sourceWorkspaceLabel: 'host',
+        sourceHasSavedSettings: false,
+        sourceDigest: 'c'.repeat(64),
+        status: 'running',
+        totalTargets: 2,
+        restartCount: 0,
+        createdAt: staleAt,
+        updatedAt: staleAt,
+      });
+      for (const slot of [0, 1]) {
+        await ctx.db.insert('chatroom_applyToMachineRunLanes', {
+          runId,
+          slot,
+          status: 'finished',
+          totalTargets: 1,
+          processedTargets: 1,
+          changedTargets: 1,
+          unchangedTargets: 0,
+          skippedTargets: 0,
+          failedTargets: 0,
+          restartCount: 0,
+          chainToken: 1,
+          createdAt: staleAt,
+          updatedAt: staleAt,
+          finishedAt: staleAt,
+        });
+      }
+      return runId;
+    });
+
+    const sweep = await sweepOnce();
+    expect(sweep.restartedLanes).toBe(0);
+    const run = await runRow(runId);
+    expect(run?.status).toBe('complete');
+    expect(run?.completedAt).toBe(T0);
+    expect(run?.expiresAt).toBeGreaterThan(T0);
+    expect((await currentRunFor(actor, source.chatroomId))?.counts).toEqual({
+      total: 2,
+      pending: 0,
+      changed: 2,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+    });
+  });
+});
+
 // ─── 7. Retention cleanup ────────────────────────────────────────────────────
 
 describe('apply to machine: retention cleanup', () => {
-  test('deletes expired terminal runs and their jobs in bounded batches, leaving non-expired runs', async () => {
+  test('deletes expired terminal runs with their jobs and lanes in bounded batches, leaving non-expired runs', async () => {
     const actor = await seedActor('retention');
     const source = await seedRoom(actor, { tag: 'retention-source' });
     const machineId = actor.machineId;
@@ -1462,20 +2120,32 @@ describe('apply to machine: retention cleanup', () => {
         sourceDigest: 'a'.repeat(64),
         status: 'complete',
         totalTargets: jobCount,
-        pendingTargets: 0,
-        changedTargets: jobCount,
-        unchangedTargets: 0,
-        skippedTargets: 0,
-        failedTargets: 0,
         restartCount: 0,
         createdAt: T0 - 10_000,
         updatedAt: T0 - 10_000,
         completedAt: T0 - 10_000,
         expiresAt: T0 - 1,
       });
+      await ctx.db.insert('chatroom_applyToMachineRunLanes', {
+        runId: expiredRunId,
+        slot: 0,
+        status: 'finished',
+        totalTargets: jobCount,
+        processedTargets: jobCount,
+        changedTargets: jobCount,
+        unchangedTargets: 0,
+        skippedTargets: 0,
+        failedTargets: 0,
+        restartCount: 0,
+        chainToken: 1,
+        createdAt: T0 - 10_000,
+        updatedAt: T0 - 10_000,
+        finishedAt: T0 - 10_000,
+      });
       for (let index = 0; index < jobCount; index += 1) {
         await ctx.db.insert('chatroom_applyToMachineJobs', {
           runId: expiredRunId,
+          slot: 0,
           chatroomId: source.chatroomId,
           workspaceId: source.workspaceId,
           team: null,
@@ -1499,11 +2169,6 @@ describe('apply to machine: retention cleanup', () => {
         sourceDigest: 'b'.repeat(64),
         status: 'complete',
         totalTargets: 0,
-        pendingTargets: 0,
-        changedTargets: 0,
-        unchangedTargets: 0,
-        skippedTargets: 0,
-        failedTargets: 0,
         restartCount: 0,
         createdAt: T0 - 10_000,
         updatedAt: T0 - 10_000,
@@ -1515,14 +2180,17 @@ describe('apply to machine: retention cleanup', () => {
 
     const first = await sweepOnce();
     expect(first.deletedJobs).toBe(APPLY_TO_MACHINE_TARGET_DELETE_BATCH);
+    expect(first.deletedLanes).toBe(0);
     expect(first.deletedRuns).toBe(0);
     expect(first.hasMore).toBe(true);
     expect(await runRow(expiredRunId)).not.toBeNull();
+    expect((await lanesFor(expiredRunId)).length).toBe(1);
     expect((await jobRows(expiredRunId)).length).toBe(1);
 
     // The sweep handler reschedules itself when more work remains.
     await drain();
     expect(await runRow(expiredRunId)).toBeNull();
+    expect(await lanesFor(expiredRunId)).toEqual([]);
     expect(await jobRows(expiredRunId)).toEqual([]);
     expect(await runRow(keptRunId)).not.toBeNull();
   });
