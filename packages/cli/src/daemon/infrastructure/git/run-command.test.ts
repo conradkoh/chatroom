@@ -10,16 +10,23 @@ vi.mock('node:child_process', () => ({
   spawn: (...args: unknown[]) => mockSpawn(...args),
 }));
 
+type FakeChild = EventEmitter & {
+  stdout: EventEmitter;
+  stderr: EventEmitter;
+  kill: ReturnType<typeof vi.fn>;
+};
+
+function createFakeChild(): FakeChild {
+  const child = new EventEmitter() as FakeChild;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.kill = vi.fn();
+  return child;
+}
+
 function mockSpawnSuccess(stdout: string, stderr = '') {
   mockSpawn.mockImplementationOnce(() => {
-    const child = new EventEmitter() as EventEmitter & {
-      stdout: EventEmitter;
-      stderr: EventEmitter;
-      kill: ReturnType<typeof vi.fn>;
-    };
-    child.stdout = new EventEmitter();
-    child.stderr = new EventEmitter();
-    child.kill = vi.fn();
+    const child = createFakeChild();
     queueMicrotask(() => {
       if (stdout) child.stdout.emit('data', Buffer.from(stdout));
       if (stderr) child.stderr.emit('data', Buffer.from(stderr));
@@ -60,27 +67,22 @@ describe('runGit', () => {
   it('kills the git child at the timeout and returns an error result', async () => {
     vi.useFakeTimers();
     try {
-      const child = new EventEmitter() as EventEmitter & {
-        stdout: EventEmitter;
-        stderr: EventEmitter;
-        kill: ReturnType<typeof vi.fn>;
-      };
-      child.stdout = new EventEmitter();
-      child.stderr = new EventEmitter();
-      child.kill = vi.fn();
+      const child = createFakeChild();
       mockSpawn.mockImplementationOnce(() => child);
 
       const resultPromise = runGit(['pull'], '/timed-repo', { timeout: 60_000 });
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(59_999);
       expect(mockSpawn).toHaveBeenCalledTimes(1);
       expect(child.kill).not.toHaveBeenCalled();
 
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(child.kill).toHaveBeenCalledTimes(1);
       expect(child.kill).toHaveBeenCalledWith('SIGTERM');
 
       child.emit('close', null);
       const result = await resultPromise;
-      expect('error' in result).toBe(true);
+      expect(result).toMatchObject({ error: expect.any(Error) });
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
@@ -89,14 +91,7 @@ describe('runGit', () => {
   it('serializes concurrent commands for the same repository', async () => {
     const closes: (() => void)[] = [];
     mockSpawn.mockImplementation((..._args: unknown[]) => {
-      const child = new EventEmitter() as EventEmitter & {
-        stdout: EventEmitter;
-        stderr: EventEmitter;
-        kill: ReturnType<typeof vi.fn>;
-      };
-      child.stdout = new EventEmitter();
-      child.stderr = new EventEmitter();
-      child.kill = vi.fn();
+      const child = createFakeChild();
       closes.push(() => child.emit('close', 0));
       return child;
     });
