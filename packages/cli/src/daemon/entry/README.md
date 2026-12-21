@@ -21,7 +21,10 @@ Use `entry/` when the code wires objects, injects handlers, or owns start/stop o
 | `persistence-path.ts`   | Resolve `~/.chatroom/daemon/<machineId>/events.sqlite`                                                   |
 | `daemon-services.ts`    | Service instances for the daemon runtime                                                                 |
 | `daemon-layers.ts`      | Layer construction                                                                                       |
+| `daemon-deps.ts`        | Dependency interfaces for daemon command handlers                                                        |
+| `daemon-types.ts`       | Shared daemon types; the session helpers move to `packages/cli/src/utils/session-id.ts` in P8            |
 | `deps.ts`               | Dependency bag for use cases (publishers, persistence, streamHub)                                        |
+| `fleet-ownership.ts`    | Main-daemon ownership of the workspace-host daemon: adopt, restart, and stop it                          |
 | `bridge/`               | Composition adapters only. Argument mapping, no logic                                                    |
 | `testing/`              | Test harnesses and mock deps                                                                             |
 
@@ -62,6 +65,6 @@ Startup order stays: inbound sources → task inbox → workspace service → ag
 
 ## Pending phases
 
-- P2 replaces `subscriber-registry.ts` with `inbound-registry.ts` and deletes `event-router.ts`, `default-router-deps.ts`, the bridges, and the single-slot registries.
+- P2 replaces `subscriber-registry.ts` with `inbound-registry.ts` and deletes `event-router.ts`, `default-router-deps.ts`, the four inbound bridges, and the single-slot registries.
 - P7 moves `command-dispatch.ts`, `command-event-types.ts`, `execute-chatroom-stop-command.ts`, and the dead `events/` folder out of `entry/`.
-- P8 moves `models-refresh.ts`, `restart-orchestrator.ts`, `handlers/process/`, and the module-level runtime singletons out of `entry/`, and splits `daemon-session.ts` from `init-daemon.ts`.
+- P8 moves `models-refresh.ts`, `restart-orchestrator.ts`, `handlers/process/`, the helpers in `daemon-types.ts` and `daemon-utils.ts`, and the module-level runtime singletons out of `entry/`. It splits `daemon-session.ts` from `init-daemon.ts`, and removes the remaining `entry/` imports from `services/` and `infrastructure/`.

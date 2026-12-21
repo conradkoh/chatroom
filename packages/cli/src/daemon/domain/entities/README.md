@@ -23,6 +23,10 @@ Pure data types, unions, value objects, and pure helpers. No side effects.
 - Do not import any daemon layer outside `domain/`.
 - Do not import `@workspace/backend`, `api.js`, `convex/*`, or `node:*`.
 
+## Outbound events
+
+`outbound-event.ts` holds the `OutboundEvent` union: the facts a use case asserts. `entry/publisher-registry.ts` routes each member to a publisher. `harness.stream` carries full-granularity stdout and stderr lines for the local-web sink.
+
 ## Naming conventions
 
 | Artifact     | Convention         | Example                  |
@@ -40,4 +44,5 @@ Daemon domain entities are the SSOT for CLI daemon types. They must not import f
 
 - P2 adds `claimed-machine-command.ts` and deletes `inbound-event.ts`. The inbound layer imports this type.
 - P3 adds the state-feed notification types.
+- P7 adds `command-event-types.ts` from `entry/`.
 - P9 moves `agent-lifecycle-fact-schema.ts` to `infrastructure/outbox/` and keeps local pure `AgentLifecycleFact`, `AgentStopReason`, and `StopReason` types here.
