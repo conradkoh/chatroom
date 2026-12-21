@@ -23,7 +23,7 @@ Use `entry/` when the code wires objects, injects handlers, or owns start/stop o
 | `daemon-layers.ts`      | Layer construction                                                                                  |
 | `daemon-deps.ts`        | Dependency interfaces for daemon command handlers                                                   |
 | `daemon-types.ts`       | Shared daemon types (session init, command types)                                                   |
-| `handlers/`             | Runtime glue that stays in `entry/`: ping, startup log, restart cleanup, orphan pid re-export       |
+| `handlers/`             | Runtime glue that stays in `entry/`: ping, startup log, restart cleanup                             |
 | `deps.ts`               | Dependency bag for use cases (publishers, persistence, streamHub)                                   |
 | `fleet-ownership.ts`    | Main-daemon ownership of the workspace-host daemon: adopt, restart, and stop it                     |
 | `bridge/`               | Composition adapters only. Argument mapping, no logic                                               |
