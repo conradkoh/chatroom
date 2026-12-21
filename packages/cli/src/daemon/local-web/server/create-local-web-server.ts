@@ -10,13 +10,13 @@ import { resolveClientDistDir, tryServeStatic } from './serve-static.js';
 import { createStreamHub, type StreamHub } from './stream-hub.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
 import type { AIGatewayRuntime } from '../../ai-gateway/index.js';
+import { registerSocketHandlers } from '../../entry/socket-handlers.js';
 import type { PersistenceStore } from '../../infrastructure/persistence/index.js';
 import {
   createHarnessStreamRepository,
   createEmptyHarnessStreamRepository,
 } from '../../infrastructure/repository/index.js';
 import type { LogRepository } from '../../infrastructure/repository/log-repository.js';
-import { registerSocketHandlers } from '../../infrastructure/socket/register-handlers.js';
 import type { CliGatewayService } from '../../services/cli-gateway-service/index.js';
 
 export type LocalWebServerConfig = {
