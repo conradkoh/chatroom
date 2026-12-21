@@ -140,6 +140,7 @@ function createService(
       recordDeliveryFailure: options.recordDeliveryFailure ?? vi.fn(),
       clearDeliveryFailure: vi.fn(async () => true),
       getLatestHandoff: options.getLatestHandoff ?? (async () => null),
+      clearRoleHandoff: vi.fn(async () => undefined),
       recoverInFlightTasks:
         options.recoverInFlightTasks ?? (async () => ({ released: 0, skipped: 0 })),
       clearRoleDeliveryState: options.clearRoleDeliveryState ?? vi.fn(),

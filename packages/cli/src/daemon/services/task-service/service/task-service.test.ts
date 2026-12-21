@@ -3075,5 +3075,6 @@ describe('TaskService.clearRoleHandoff', () => {
       targetRole: 'user',
       handedOffAt: 1,
     });
+    service.stopTaskInbox();
   });
 });

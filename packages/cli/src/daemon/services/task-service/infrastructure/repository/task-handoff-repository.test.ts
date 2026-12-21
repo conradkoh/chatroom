@@ -103,4 +103,22 @@ describe('TaskHandoffRepository', () => {
     });
     second.close();
   });
+
+  test('deletes a record from a new repository instance', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'task-handoffs-')), 'handoffs.sqlite');
+    const first = createTaskHandoffRepository(path);
+    await first.record({
+      chatroomId: 'room',
+      role: 'builder',
+      taskIds: ['task-1'],
+      targetRole: 'user',
+      handedOffAt: 42,
+    });
+    await first.delete('room', 'builder');
+    first.close();
+
+    const second = createTaskHandoffRepository(path);
+    await expect(second.getLatest('room', 'builder')).resolves.toBeNull();
+    second.close();
+  });
 });
