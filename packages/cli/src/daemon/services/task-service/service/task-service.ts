@@ -19,7 +19,7 @@ import { buildTaskReadLifecycleFact } from '../../../domain/entities/agent-lifec
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
 import {
-  evaluateTaskReadDiscrepancies as planTaskReadDiscrepancyEvaluations,
+  evaluateTaskReadDiscrepancies,
   isTaskWorkEvidenceFresh,
   nextTaskWorkEvidence,
   planTaskReadIntent,
@@ -372,8 +372,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     }
   };
 
-  const evaluateTaskReadDiscrepancies = async (): Promise<void> => {
-    const evaluations = planTaskReadDiscrepancyEvaluations({
+  const applyTaskReadDiscrepancyDecisions = async (): Promise<void> => {
+    const evaluations = evaluateTaskReadDiscrepancies({
       now: now(),
       workEvidence,
       backendStatuses: backendTaskStatuses,
@@ -861,7 +861,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   });
 
   const taskReadDiscrepancyWatcher = createTaskReadDiscrepancyWatcher({
-    evaluate: evaluateTaskReadDiscrepancies,
+    evaluate: applyTaskReadDiscrepancyDecisions,
     isStopped: () => inboxStopped,
     clearRoleEvidence: clearRoleProgressState,
   });
