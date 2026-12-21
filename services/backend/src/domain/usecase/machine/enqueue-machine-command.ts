@@ -62,7 +62,11 @@ function assertMarkedCommandIsRoomWideStop(input: MarkedCommandWireInput): void 
   }
 }
 
-/** Insert a pending command, deriving its deadline from the command type. */
+/**
+ * Insert a pending command, deriving its deadline from the command type.
+ * Every deadline is capped at the max-safe stop sentinel, so a stop row stores
+ * the sentinel itself and not a rounded sum above the safe-integer range.
+ */
 // fallow-ignore-next-line complexity
 export async function enqueueMachineCommand(ctx: MutationCtx, input: EnqueueMachineCommandInput) {
   // Reject a malformed marker before any insert, including anything that would
@@ -77,7 +81,7 @@ export async function enqueueMachineCommand(ctx: MutationCtx, input: EnqueueMach
   const deadline =
     input.teamSwitchChatroomId !== undefined
       ? TEAM_SWITCH_STOP_DEADLINE
-      : now + MACHINE_COMMAND_TTL_MS[input.command.type];
+      : Math.min(now + MACHINE_COMMAND_TTL_MS[input.command.type], MACHINE_COMMAND_STOP_DEADLINE);
   return await ctx.db.insert('chatroom_machineCommandInbox', {
     machineId: input.machineId,
     command: input.command,

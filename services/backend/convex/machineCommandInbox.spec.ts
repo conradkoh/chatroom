@@ -217,7 +217,7 @@ describe.sequential('daemon.machineCommandInbox', () => {
     expect(pending).toHaveLength(1);
     expect(pending[0]!.command).toEqual({ type: 'agent.stop', chatroomId });
     expect(pending[0]!.attemptCount).toBe(1);
-    expect(pending[0]!.deadline).toBeGreaterThan(Date.now());
+    expect(pending[0]!.deadline).toBe(Number.MAX_SAFE_INTEGER);
 
     const reclaimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
       sessionId,
