@@ -1123,6 +1123,51 @@ describe('apply to machine: staleness', () => {
 // ─── Apply: limits, token errors, and access ────────────────────────────────
 
 describe('apply to machine: limits, token errors, and access', () => {
+  test('more than 1000 scanned active workspaces throws AGENT_OPERATION_LIMIT from the plan', async () => {
+    const actor = await seedActor('limit-scan');
+    const source = await seedRoom(actor, { tag: 'limit-scan-source' });
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let index = 0; index < APPLY_TO_MACHINE_BUDGET.workspaceScan; index += 1) {
+        await ctx.db.insert('chatroom_workspaces', {
+          chatroomId: source.chatroomId,
+          machineId: actor.machineId,
+          workingDir: `/repo/limit-scan-${index}`,
+          hostname: 'test-host',
+          registeredAt: now,
+          registeredBy: 'coordinator',
+        });
+      }
+    });
+
+    await expectConvexErrorCode(planFor(actor, source), 'AGENT_OPERATION_LIMIT');
+  });
+
+  test('more than 512 status rows across targets throws AGENT_OPERATION_LIMIT from the plan', async () => {
+    const actor = await seedActor('limit-status');
+    const source = await seedRoom(actor, { tag: 'limit-status-source' });
+    const target = await seedRoom(actor, {
+      tag: 'limit-status-target',
+      teamStructureId: 'duo@1',
+    });
+    await t.run(async (ctx) => {
+      for (let index = 0; index < APPLY_TO_MACHINE_BUDGET.statusRows + 1; index += 1) {
+        await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+          chatroomId: target.chatroomId,
+          workspaceId: target.workspaceId,
+          role: 'coordinator',
+          roleKind: 'persistent',
+          status: 'offline',
+          machineId: actor.machineId,
+          workingDir: target.workingDir,
+          projectedAt: Date.now(),
+        });
+      }
+    });
+
+    await expectConvexErrorCode(planFor(actor, source), 'AGENT_OPERATION_LIMIT');
+  });
+
   test('more than 32 eligible targets throws AGENT_OPERATION_LIMIT from the plan and the apply', async () => {
     const actor = await seedActor('limit-targets');
     const source = await seedRoom(actor, { tag: 'limit-targets-source' });
