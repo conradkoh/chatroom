@@ -80,12 +80,13 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 
 ## Belongs here
 
-| Subfolder  | Role                                                                                                                  |
-| ---------- | --------------------------------------------------------------------------------------------------------------------- |
-| `config/`  | Config file store, owner-only file writes, Zod schemas, port lookup                                                   |
-| `runtime/` | Loopback HTTP proxy, protocol mapping, failure classification, cooldowns, routing                                     |
-| `harness/` | OpenCode child-env routing, generated Pi models file, DeepSeek patch layer and model definitions, selection pre-check |
-| `socket/`  | `aiGateway.*` Socket.IO handlers and Zod input validation                                                             |
+| Subfolder  | Role                                                                              |
+| ---------- | --------------------------------------------------------------------------------- |
+| `config/`  | Config file store, owner-only file writes, Zod schemas, port lookup               |
+| `runtime/` | Loopback HTTP proxy, protocol mapping, failure classification, cooldowns, routing |
+| `socket/`  | `aiGateway.*` Socket.IO handlers and Zod input validation                         |
+
+Shared routing helpers, the Pi models file, the DeepSeek patch layer, and model definitions live in `../infrastructure/local/harness/gateway-routing/`.
 
 ## Does not belong here
 

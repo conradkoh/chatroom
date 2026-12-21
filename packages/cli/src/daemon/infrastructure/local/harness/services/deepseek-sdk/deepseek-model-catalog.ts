@@ -24,11 +24,11 @@ import type { DecodedModelVariant } from '@workspace/backend/src/domain/entities
 import type { ModelInfo } from '../../../../../domain/entities/bound-harness.js';
 import type { PublishedProvider } from '../../../../../domain/entities/machine-capabilities.js';
 import {
-  GATEWAY_PROVIDER_ID,
   getActiveAIGatewayDeepseekModels,
   getActiveAIGatewayRouting,
-  type DeepseekGatewayModelDefinition,
-} from '../../gateway-routing/index.js';
+} from '../../gateway-routing/active-routing.js';
+import { GATEWAY_PROVIDER_ID } from '../../gateway-routing/constants.js';
+import type { DeepseekGatewayModelDefinition } from '../../gateway-routing/deepseek-routing.js';
 
 // fallow-ignore-next-line unused-export
 export const DEEPSEEK_DIRECT_PROVIDER_ID = 'deepseek-official';

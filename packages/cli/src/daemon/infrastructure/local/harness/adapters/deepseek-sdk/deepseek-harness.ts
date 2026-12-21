@@ -29,13 +29,13 @@ import type {
   PublishedAgent,
   PublishedProvider,
 } from '../../../../../domain/entities/machine-capabilities.js';
-import { GATEWAY_PROVIDER_ID } from '../../gateway-routing/constants.js';
 import {
-  assertGatewayModelSelection,
   getActiveAIGatewayDeepseekModels,
   getActiveAIGatewayDeepseekPatchPath,
   getActiveAIGatewayRouting,
-} from '../../gateway-routing/index.js';
+} from '../../gateway-routing/active-routing.js';
+import { GATEWAY_PROVIDER_ID } from '../../gateway-routing/constants.js';
+import { assertGatewayModelSelection } from '../../gateway-routing/selection.js';
 import {
   listDeepseekModelInfos,
   listDeepseekProviders,
