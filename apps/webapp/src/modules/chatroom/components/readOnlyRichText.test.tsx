@@ -211,15 +211,23 @@ describe('read-only rich text right-click outside links', () => {
   });
 
   it('R4-S4 Right-clicking blank space between blocks keeps the selection unchanged', () => {
-    const { container } = renderRichText(
-      '[spec](https://example.com/spec.html)\n\nTrailing paragraph'
-    );
+    renderRichText('[spec](https://example.com/spec.html)\n\nTrailing paragraph');
     const link = screen.getByRole('link', { name: 'spec' });
-    const paragraphs = container.querySelectorAll('p');
+    const body = screen.getByRole('region', { name: 'Message content' });
     selectNodeText(link.firstChild as Text);
-    fireEvent.contextMenu(paragraphs[paragraphs.length - 1]);
-
     expect(window.getSelection()?.toString()).toBe('spec');
+
+    // Chromium collapses a selection whose target lies outside it on right-button press.
+    fireEvent.mouseDown(body, { button: 2 });
+    clearSelection();
+    fireEvent.contextMenu(body);
+    expect(window.getSelection()?.toString()).toBe('spec');
+
+    // A context menu outside the rich-text body never restores the snapshot.
+    fireEvent.mouseDown(body, { button: 2 });
+    clearSelection();
+    fireEvent.contextMenu(document.body);
+    expect(window.getSelection()?.toString()).toBe('');
   });
 });
 
