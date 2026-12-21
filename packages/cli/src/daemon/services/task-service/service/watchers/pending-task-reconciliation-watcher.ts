@@ -1,5 +1,6 @@
 import { NATIVE_DELIVERY_RECONCILE_MS } from '@workspace/backend/config/reliability.js';
 
+import { createPerTaskIntervalWatcher } from './per-task-interval-watcher.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
 import type { TaskInboxStateReader } from '../../../../infrastructure/inbox/task-inbox-state.js';
 
@@ -15,6 +16,9 @@ export interface PendingTaskReconciliationWatcher {
   /** Stops all task timers when the task service shuts down. */
   stop(): void;
 }
+
+const isDeliverable = (task: AssignedTask): boolean =>
+  task.status === 'pending' || task.status === 'acknowledged';
 
 /**
  * Watches task-record status for delivery fallback.
@@ -35,79 +39,13 @@ export function createPendingTaskReconciliationWatcher(deps: {
   }) => Promise<void>;
   isStopped: () => boolean;
 }): PendingTaskReconciliationWatcher {
-  const timers = new Map<string, ReturnType<typeof setInterval>>();
-
-  const taskKey = (chatroomId: string, role: string, taskId: string): string =>
-    `${chatroomId}:${role.toLowerCase()}:${taskId}`;
-
-  const clear = (chatroomId: string, role: string, taskId: string): void => {
-    const key = taskKey(chatroomId, role, taskId);
-    const timer = timers.get(key);
-    if (timer) clearInterval(timer);
-    timers.delete(key);
-  };
-
-  const rolePrefix = (chatroomId: string, role: string): string =>
-    `${chatroomId}:${role.toLowerCase()}:`;
-
-  const clearRole = (chatroomId: string, role: string): void => {
-    const prefix = rolePrefix(chatroomId, role);
-    for (const key of [...timers.keys()]) {
-      if (!key.startsWith(prefix)) continue;
-      const timer = timers.get(key);
-      if (timer) clearInterval(timer);
-      timers.delete(key);
-    }
-  };
-
-  const countForRole = (chatroomId: string, role: string): number => {
-    const prefix = rolePrefix(chatroomId, role);
-    let count = 0;
-    for (const key of timers.keys()) if (key.startsWith(prefix)) count += 1;
-    return count;
-  };
-
-  return {
-    // fallow-ignore-next-line complexity
-    watch: (task) => {
-      if (task.status !== 'pending' && task.status !== 'acknowledged') return;
-      const key = taskKey(task.chatroomId, task.agentConfig.role, task.taskId);
-      if (timers.has(key)) return;
-
-      // fallow-ignore-next-line complexity
-      const timer = setInterval(() => {
-        const currentTask = deps.taskState.getForRole(
-          task.chatroomId,
-          task.agentConfig.role,
-          task.taskId
-        );
-        if (
-          deps.isStopped() ||
-          !currentTask ||
-          (currentTask.status !== 'pending' && currentTask.status !== 'acknowledged')
-        ) {
-          clear(task.chatroomId, task.agentConfig.role, task.taskId);
-          return;
-        }
-
-        void deps
-          .notify({
-            kind: 'periodic-reconcile',
-            task: currentTask,
-          })
-          .catch((error: unknown) => {
-            console.warn('[TaskService] periodic task reconciliation failed:', error);
-          });
-      }, NATIVE_DELIVERY_RECONCILE_MS);
-      timer.unref?.();
-      timers.set(key, timer);
-    },
-    clear,
-    clearRole,
-    countForRole,
-    stop: () => {
-      for (const timer of timers.values()) clearInterval(timer);
-      timers.clear();
-    },
-  };
+  return createPerTaskIntervalWatcher({
+    taskState: deps.taskState,
+    isStopped: deps.isStopped,
+    intervalMs: NATIVE_DELIVERY_RECONCILE_MS,
+    shouldWatch: isDeliverable,
+    shouldNotify: isDeliverable,
+    notify: (task) => deps.notify({ kind: 'periodic-reconcile', task }),
+    onError: (error) => console.warn('[TaskService] periodic task reconciliation failed:', error),
+  });
 }

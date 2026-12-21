@@ -229,6 +229,7 @@ describe('native queued delivery after agent_end', () => {
       clearRoleDeliveryState: vi.fn(),
       rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
+      getTaskWorkEvidence: vi.fn(() => undefined),
     } satisfies AgentWorkManagerTaskService;
     const configurationService = {
       get: (_room: string, _role: string) => ({
@@ -486,6 +487,7 @@ describe('native queued delivery after agent_end', () => {
         clearRoleDeliveryState: vi.fn(),
         rehydrateRoleTasks: vi.fn(async () => []),
         handleAgentTurnProgress: vi.fn(),
+        getTaskWorkEvidence: vi.fn(() => undefined),
       } satisfies AgentWorkManagerTaskService;
       const acquireNativeDeliverySlot = vi.fn(managerService.acquireNativeDeliverySlot);
       const configurationService = {
@@ -677,6 +679,7 @@ describe('native queued delivery after agent_end', () => {
       clearRoleDeliveryState: vi.fn(),
       rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
+      getTaskWorkEvidence: vi.fn(() => undefined),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({
       configurationService: {
@@ -920,6 +923,7 @@ describe('native queued delivery after agent_end', () => {
       clearRoleDeliveryState: vi.fn(),
       rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
+      getTaskWorkEvidence: vi.fn(() => undefined),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({
       // A lagging config inbox: the entry is acknowledged and ready, but it
