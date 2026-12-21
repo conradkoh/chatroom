@@ -47,6 +47,7 @@ import { BufferedJournalFactory } from '../../infrastructure/repos/journal-facto
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
+import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
 import type {
   AgentWorkManager,
@@ -79,6 +80,8 @@ export type DaemonRuntimeDeps = {
   workspaceStateOutbox: WorkspaceStateOutboxRegistry;
   agentProcessManagerService: AgentProcessManagerService;
   wsClient: ConvexClient;
+  /** Inbox feed the agent-config registry subscribes on start; the feed owns the watch. */
+  agentConfigInboxFeed: AgentConfigInboxFeed;
   layers: Layer.Layer<
     | DaemonSessionService
     | DaemonAgentProcessManagerService
@@ -358,7 +361,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     const agentConfigStartedAt = Date.now();
     let agentConfigError: unknown;
     yield* Effect.tryPromise({
-      try: () => session.agentConfigRegistry.start(deps.wsClient),
+      try: () => session.agentConfigRegistry.start(deps.agentConfigInboxFeed),
       catch: (error) => error,
     }).pipe(
       Effect.catch((error) => {

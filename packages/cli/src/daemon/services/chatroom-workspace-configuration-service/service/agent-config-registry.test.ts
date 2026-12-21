@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { createAgentConfigRegistry } from './agent-config-registry.js';
 import { api } from '../../../../api.js';
+import { createAgentConfigInboxFeed } from '../../../inbound/state-feed/agent-config-inbox-feed.js';
 
 interface Row {
   _id: string;
@@ -281,8 +282,13 @@ describe('AgentConfigRegistry', () => {
         return () => {};
       },
     };
+    const feed = createAgentConfigInboxFeed({
+      wsClient: wsClient as never,
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+    });
 
-    await registry.start(wsClient as never);
+    await registry.start(feed);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });

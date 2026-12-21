@@ -144,6 +144,7 @@ describe('createDaemonRuntime', () => {
     const pendingRowSlots = createPendingRowSlotsFixture();
     const runtime = createDaemonRuntime({
       wsClient: { onUpdate: vi.fn() } as never,
+      agentConfigInboxFeed: { subscribe: vi.fn(() => () => undefined) },
       agentLifecycleOutbox: {
         stopAll: vi.fn().mockResolvedValue(undefined),
       } as never,

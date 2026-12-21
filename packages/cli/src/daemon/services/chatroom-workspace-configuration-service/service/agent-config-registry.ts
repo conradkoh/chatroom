@@ -1,12 +1,6 @@
-import type { ConvexClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
-
-import { api } from '../../../../api.js';
-import type { AgentConfigInboxEvent } from '../infrastructure/adapters/convex-agent-config-gateway.js';
-import {
-  createConvexAgentConfigGateway,
-  mapAgentConfigInboxRows,
-} from '../infrastructure/adapters/convex-agent-config-gateway.js';
+import type { AgentConfigInboxEvent } from '../../../../infrastructure/mappers/map-agent-config-inbox-rows.js';
+import type { AgentConfigInboxFeed } from '../../../inbound/state-feed/agent-config-inbox-feed.js';
+import { createConvexAgentConfigGateway } from '../infrastructure/adapters/convex-agent-config-gateway.js';
 
 /** Runtime config for one `(chatroomId, role)` agent, resolved by the daemon. */
 export interface AgentConfigEntry {
@@ -42,11 +36,11 @@ function normalizeDir(value: string): string {
 
 export interface AgentConfigRegistry {
   /**
-   * Replays pending inbox events, then follows the live inbox watch. With a
-   * `wsClient` the watch's initial fire is the boot replay; without one, the
+   * Replays pending inbox events, then follows the live inbox feed. With a
+   * `feed` the feed's initial snapshot is the boot replay; without one, the
    * pending list is fetched once (test / offline mode).
    */
-  start(wsClient?: ConvexClient): Promise<void>;
+  start(feed?: AgentConfigInboxFeed): Promise<void>;
   /** Detaches the watch and cancels ack retries; applied entries stay readable. */
   stop(): void;
   /**
@@ -244,47 +238,22 @@ export function createAgentConfigRegistry(
     await acknowledgePending(pendingIds);
   };
 
-  /**
-   * Validates raw backend rows, then reconciles. A batch that fails
-   * validation is logged loudly and left unprocessed — its events stay
-   * pending in the backend inbox and are re-delivered on the next boot,
-   * rather than being acked or partially applied.
-   */
-  const reconcileRows = async (rows: unknown): Promise<void> => {
-    let events: readonly AgentConfigInboxEvent[];
-    try {
-      events = mapAgentConfigInboxRows(rows);
-    } catch (error) {
-      console.error(
-        '[AgentConfigRegistry] agent config inbox rows deviate from the declared structure — skipping batch:',
-        error
-      );
-      return;
-    }
-    await reconcile(events);
-  };
-
   let reconcileChain = Promise.resolve();
-  const enqueueRows = (rows: unknown): Promise<void> => {
-    reconcileChain = reconcileChain.then(() => reconcileRows(rows));
+  const enqueueEvents = (events: readonly AgentConfigInboxEvent[]): Promise<void> => {
+    reconcileChain = reconcileChain.then(() => reconcile(events));
     return reconcileChain;
   };
 
-  const startWatch = (wsClient: ConvexClient): void => {
+  const startWatch = (feed: AgentConfigInboxFeed): void => {
     if (stopWatch) return;
 
-    // The watch fires immediately with the current pending rows, which doubles
+    // The feed's first snapshot holds the current pending rows, which doubles
     // as the boot-time replay; no separate fetch is needed.
-    stopWatch = wsClient.onUpdate(
-      api.daemon.agentConfigInbox.listPending,
-      { sessionId: deps.sessionId as SessionId, machineId: deps.machineId },
-      (rows) => {
-        void enqueueRows(rows).finally(() => {
-          initialReplayComplete = true;
-        });
-      },
-      (error) => console.warn(`[daemon] agent-config watch error: ${String(error)}`)
-    );
+    stopWatch = feed.subscribe((notification) => {
+      void enqueueEvents(notification.events).finally(() => {
+        initialReplayComplete = true;
+      });
+    });
   };
 
   const replayPending = async (): Promise<void> => {
@@ -313,9 +282,9 @@ export function createAgentConfigRegistry(
   };
 
   return {
-    start: async (wsClient) => {
+    start: async (feed) => {
       stopped = false;
-      if (wsClient) {
+      if (feed) {
         try {
           applySnapshot(
             await gateway.listLatestAgentConfigEvents({
@@ -326,7 +295,7 @@ export function createAgentConfigRegistry(
         } catch (error) {
           console.warn('[AgentConfigRegistry] latest config bootstrap failed:', error);
         }
-        startWatch(wsClient);
+        startWatch(feed);
         return;
       }
       await replayPending();

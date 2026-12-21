@@ -6,7 +6,7 @@
 import { stat } from 'node:fs/promises';
 
 import { BACKEND_ERROR_CODES } from '@workspace/backend/config/errorCodes.js';
-import type { ConvexHttpClient } from 'convex/browser';
+import type { ConvexClient, ConvexHttpClient } from 'convex/browser';
 import { Cause, Effect, Ref, Schedule, Duration } from 'effect';
 
 import {
@@ -60,6 +60,7 @@ import {
 import { formatAuthLoginCommand } from '../../utils/cli-command-formatting.js';
 import { getConvexErrorCode, getErrorMessage } from '../../utils/convex-error.js';
 import { isNetworkError, formatConnectivityError } from '../../utils/error-formatting.js';
+import { createAgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
 import { initHarnessRegistry } from '../infrastructure/local/harness/registry.js';
 import { getAllHarnesses } from '../infrastructure/local/harness/services/index.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
@@ -84,7 +85,6 @@ import {
   createWorkspaceMembershipSource,
   createWorkspaceService,
   DEFAULT_WORKSPACE_SYNC_POLICY,
-  type ConvexWsClientLike,
   type WorkspaceAgentPresenceSource,
   type WorkspaceService,
   type WorkspaceServiceOutbox,
@@ -499,7 +499,7 @@ function warnOnRejection(label: string, pending: Promise<unknown>): void {
  * on `wsClient`, the same singleton the runtime uses. Activity comes from the agent process manager.
  */
 function createWorkspaceSync(args: {
-  wsClient: ConvexWsClientLike;
+  wsClient: ConvexClient;
   sessionId: SessionId;
   machineId: string;
   backend: DaemonDeps['backend'];
@@ -554,7 +554,7 @@ function createWorkspaceSync(args: {
 
 function assembleDaemonSessionInit(args: {
   client: ConvexHttpClient;
-  wsClient: ConvexWsClientLike;
+  wsClient: ConvexClient;
   typedSessionId: SessionId;
   machineId: string;
   config: MachineConfig;
@@ -607,6 +607,11 @@ function assembleDaemonSessionInit(args: {
     machineId,
     backend: deps.backend,
   });
+  const agentConfigInboxFeed = createAgentConfigInboxFeed({
+    wsClient,
+    sessionId: typedSessionId,
+    machineId,
+  });
   const snapshots = createInMemoryTaskDeliverySnapshotStore();
   const taskService = createTaskService({
     sessionId: typedSessionId,
@@ -644,6 +649,7 @@ function assembleDaemonSessionInit(args: {
     taskService,
     snapshots,
     agentConfigRegistry,
+    agentConfigInboxFeed,
     agentLifecycleOutbox,
     workspaceService,
     workspaceStateOutbox,

@@ -68,6 +68,7 @@ export function createMockDaemonSessionInit(
     } as never,
     events: new DaemonEventBus(),
     agentServices: new Map(),
+    agentConfigInboxFeed: { subscribe: vi.fn(() => () => undefined) },
     workspaceService: createFakeWorkspaceService(),
     workspaceStateOutbox: {
       enqueueAndWait: async () => ({ applied: true }),

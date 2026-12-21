@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { mapAgentConfigInboxRows } from './convex-agent-config-gateway.js';
+import { mapAgentConfigInboxRows } from './map-agent-config-inbox-rows.js';
 
 describe('mapAgentConfigInboxRows', () => {
   test('accepts a Convex document including system creation time', () => {
