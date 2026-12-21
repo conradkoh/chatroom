@@ -29,6 +29,14 @@ async function put(now = Date.now()) {
   );
 }
 
+async function putStop(sessionId: SessionId, now = Date.now()) {
+  const chatroomId = await newRoom(sessionId);
+  const id = await t.run((ctx) =>
+    enqueueMachineCommand(ctx, { machineId, now, command: { type: 'agent.stop', chatroomId } })
+  );
+  return { id, chatroomId };
+}
+
 async function newRoom(sessionId: SessionId) {
   return await t.mutation(api.chatrooms.create, { sessionId, teamStructureId: 'duo@1' });
 }
@@ -177,6 +185,72 @@ describe.sequential('daemon.machineCommandInbox', () => {
   test('cleanup deletes expired rows', async () => {
     const id = await put(Date.now() - 600_000);
     await t.mutation(internal.machineCommandCleanup.cleanupExpiredMachineCommands, {});
+    expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
+  });
+  test('recover requeues an ordinary stop after lease expiry past 120 seconds', async () => {
+    const sessionId = await owner();
+    // Enqueue 130 seconds ago: the old 2-minute deadline would already have expired.
+    const { id, chatroomId } = await putStop(sessionId, Date.now() - 130_000);
+    const firstClaim = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId,
+      machineId,
+    });
+    expect(firstClaim).toMatchObject({ commandId: id, type: 'agent.stop', chatroomId });
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+      status: 'processing',
+      attemptCount: 1,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { leaseExpiresAt: Date.now() - 1 });
+    });
+
+    await t.mutation(internal.machineCommandCleanup.recoverExpiredClaims, {});
+
+    const pending = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_status_deadline', (q) =>
+          q.eq('machineId', machineId).eq('status', 'pending')
+        )
+        .collect()
+    );
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.command).toEqual({ type: 'agent.stop', chatroomId });
+    expect(pending[0]!.attemptCount).toBe(1);
+    expect(pending[0]!.deadline).toBeGreaterThan(Date.now());
+
+    const reclaimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId,
+      machineId,
+    });
+    expect(reclaimed).toMatchObject({
+      commandId: pending[0]!._id,
+      type: 'agent.stop',
+      chatroomId,
+    });
+    expect(await t.run((ctx) => ctx.db.get(pending[0]!._id))).toMatchObject({
+      status: 'processing',
+      attemptCount: 2,
+    });
+  });
+  test('cleanup does not delete an ordinary stop row', async () => {
+    const sessionId = await owner();
+    const { id } = await putStop(sessionId, Date.now() - 600_000);
+    await t.mutation(internal.machineCommandCleanup.cleanupExpiredMachineCommands, {});
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+      status: 'pending',
+      command: expect.objectContaining({ type: 'agent.stop' }),
+    });
+  });
+  test('deleteCommand deletes an ordinary stop', async () => {
+    const sessionId = await owner();
+    const { id } = await putStop(sessionId);
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.deleteCommand, {
+        sessionId,
+        commandId: id,
+      })
+    ).toEqual({ deleted: true });
     expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
   });
   test('deletes one command', async () => {
