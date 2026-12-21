@@ -6,12 +6,16 @@
  * primary workspace exists, a fresh workspace host advertises that workspace's
  * machine, and the host can be named as the request target.
  *
+ * An owned ephemeral chatroom id resolves to its stored main parent through
+ * `resolveMainParentChatroom`, so the palette read, the dialog read, the upload
+ * target and the create call agree on one main parent id.
+ *
  * Setup is host-only: no Docker capability is read or required.
  */
 
+import { resolveMainParentChatroom } from './resolve-main-parent-chatroom';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import { isMainChatroom } from '../../entities/chatroom';
 import { listFreshOwnedHosts } from '../ephemeral-start/presence';
 import { getPrimaryWorkspaceForChatroom } from '../workspace/get-primary-workspace-for-chatroom';
 
@@ -52,32 +56,22 @@ export async function getEphemeralEligibility(
     now: number;
   }
 ): Promise<EphemeralEligibility> {
-  const parent = await ctx.db.get('chatroom_rooms', input.parentChatroomId);
-  // A missing or foreign parent is not an eligible parent. The create path
-  // rejects each with its own error before it calls this rule.
-  if (parent === null || parent.ownerId !== input.userId) {
-    return reasonFor(input.parentChatroomId, 'not-main');
-  }
-  if (!isMainChatroom(parent)) {
-    return reasonFor(input.parentChatroomId, 'not-main');
-  }
+  // input.parentChatroomId is the addressed chatroom: an owned main chatroom,
+  // or an owned ephemeral chatroom that resolves to its main parent.
+  const lookup = await resolveMainParentChatroom(ctx, {
+    userId: input.userId,
+    chatroomId: input.parentChatroomId,
+  });
+  if (lookup.status !== 'resolved') return reasonFor(input.parentChatroomId, 'not-main');
+  const parent = lookup.parent;
 
   const workspace = await getPrimaryWorkspaceForChatroom(ctx, parent._id);
-  if (workspace === null) {
-    return reasonFor(input.parentChatroomId, 'workspace-missing');
-  }
+  if (workspace === null) return reasonFor(parent._id, 'workspace-missing');
 
-  const freshHosts = await listFreshOwnedHosts(ctx, {
-    userId: input.userId,
-    now: input.now,
-  });
-  if (freshHosts.length === 0) {
-    return reasonFor(input.parentChatroomId, 'host-offline');
-  }
+  const freshHosts = await listFreshOwnedHosts(ctx, { userId: input.userId, now: input.now });
+  if (freshHosts.length === 0) return reasonFor(parent._id, 'host-offline');
   const target = freshHosts.find((host) => host.servedMachineId === workspace.machineId);
-  if (target === undefined) {
-    return reasonFor(input.parentChatroomId, 'host-unbound');
-  }
+  if (target === undefined) return reasonFor(parent._id, 'host-unbound');
 
   return {
     eligible: true,

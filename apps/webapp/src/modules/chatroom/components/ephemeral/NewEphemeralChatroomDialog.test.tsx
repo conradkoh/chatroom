@@ -16,6 +16,8 @@ import {
 import type { useWorkspaceFileUpload } from '../../workspace/hooks/useWorkspaceFileUpload';
 
 const PARENT_ID = 'parent-1' as Id<'chatroom_rooms'>;
+const CHILD_ID = 'child-1' as Id<'chatroom_rooms'>;
+const MAIN_PARENT_ID = 'main-1' as Id<'chatroom_rooms'>;
 
 type Create = (args: CreateEphemeralChatroomArgs) => Promise<unknown>;
 type UploadFile = ReturnType<typeof useWorkspaceFileUpload>['uploadFile'];
@@ -23,6 +25,8 @@ type UploadFile = ReturnType<typeof useWorkspaceFileUpload>['uploadFile'];
 const mocks = vi.hoisted(() => ({
   create: vi.fn<Create>(),
   uploadFile: vi.fn<UploadFile>(),
+  uploadArgs: [] as { machineId: string | null; workingDir: string | null }[],
+  eligibilityQueryArgs: [] as unknown[],
   isDesktop: true,
   keyboardInsetPx: 0,
   // Every test sets the eligibility it needs in `beforeEach`.
@@ -47,13 +51,19 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
-  useSessionQuery: (_ref: unknown, args: unknown) =>
-    args === 'skip' ? undefined : mocks.eligibility,
+  useSessionQuery: (_ref: unknown, args: unknown) => {
+    if (args === 'skip') return undefined;
+    mocks.eligibilityQueryArgs.push(args);
+    return mocks.eligibility;
+  },
   useSessionMutation: () => mocks.create,
 }));
 
 vi.mock('../../workspace/hooks/useWorkspaceFileUpload', () => ({
-  useWorkspaceFileUpload: () => ({ uploadFile: mocks.uploadFile }),
+  useWorkspaceFileUpload: (args: { machineId: string | null; workingDir: string | null }) => {
+    mocks.uploadArgs.push(args);
+    return { uploadFile: mocks.uploadFile };
+  },
 }));
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => mocks.isDesktop }));
@@ -89,12 +99,17 @@ function deferred<T = void>() {
   return { promise, resolve, reject };
 }
 
-function renderOpenDialog(options: { onAfterClose?: () => void } = {}) {
+function renderOpenDialog(
+  options: { onAfterClose?: () => void; parentChatroomId?: Id<'chatroom_rooms'> } = {}
+) {
   const onAfterClose = options.onAfterClose ?? vi.fn();
   openContextManagedDialog('new-ephemeral-chatroom');
   const view = render(
     <CommandDialogProvider>
-      <NewEphemeralChatroomDialog parentChatroomId={PARENT_ID} onAfterClose={onAfterClose} />
+      <NewEphemeralChatroomDialog
+        parentChatroomId={options.parentChatroomId ?? PARENT_ID}
+        onAfterClose={onAfterClose}
+      />
     </CommandDialogProvider>
   );
   return { onAfterClose, ...view };
@@ -151,10 +166,41 @@ describe('NewEphemeralChatroomDialog', () => {
     mocks.isDesktop = true;
     mocks.keyboardInsetPx = 0;
     mocks.eligibility = ELIGIBLE;
+    mocks.uploadArgs.length = 0;
+    mocks.eligibilityQueryArgs.length = 0;
     mocks.create.mockReset();
     mocks.create.mockResolvedValue({ chatroomId: 'child-1', startRequestId: 'request-1' });
     mocks.uploadFile.mockReset();
     mocks.uploadFile.mockResolvedValue(undefined);
+  });
+
+  it('uses the resolved main parent workspace when opened inside an ephemeral chatroom', async () => {
+    const user = userEvent.setup();
+    mocks.eligibility = {
+      eligible: true,
+      parentChatroomId: MAIN_PARENT_ID,
+      targetHostId: 'host-1',
+      sourceMachineId: 'main-machine',
+      sourceWorkingDir: '/main-repo',
+    };
+
+    const { onAfterClose } = renderOpenDialog({ parentChatroomId: CHILD_ID });
+
+    expect(mocks.eligibilityQueryArgs.at(-1)).toEqual({ parentChatroomId: CHILD_ID });
+    expect(mocks.uploadArgs.at(-1)).toEqual({
+      machineId: 'main-machine',
+      workingDir: '/main-repo',
+    });
+
+    pickFile('notes.txt');
+    await screen.findByText('Upload complete');
+    await user.click(screen.getByRole('button', { name: 'Create Chatroom' }));
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    const args = mocks.create.mock.calls[0]?.[0];
+    expect(args).toMatchObject({ parentChatroomId: CHILD_ID });
+    expect(args?.firstMessage).toContain('notes.txt');
+    await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
   });
 
   it('focuses the message textarea as soon as the dialog opens', () => {

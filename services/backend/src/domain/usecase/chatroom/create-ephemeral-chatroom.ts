@@ -14,14 +14,11 @@ import { ConvexError } from 'convex/values';
 
 import { cleanupHostsFor } from './delete-ephemeral-chatroom';
 import { getEphemeralEligibility, getEphemeralSetup } from './ephemeral-eligibility';
+import { resolveMainParentChatroom } from './resolve-main-parent-chatroom';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import {
-  defaultEphemeralName,
-  deriveEphemeralPhase,
-  isMainChatroom,
-} from '../../entities/chatroom';
+import { defaultEphemeralName, deriveEphemeralPhase } from '../../entities/chatroom';
 import { parseFirstMessage } from '../../entities/ephemeral-first-message';
 import {
   EPHEMERAL_START_MAX_IDEMPOTENCY_KEY_LENGTH,
@@ -77,6 +74,13 @@ function accessDenied(): ConvexError<{ code: string; message: string }> {
   });
 }
 
+function chatroomNotFound(): ConvexError<{ code: string; message: string }> {
+  return new ConvexError({
+    code: BACKEND_ERROR_CODES.CHATROOM_NOT_FOUND,
+    message: 'Chatroom not found',
+  });
+}
+
 /** Load a chatroom the caller owns and reject another owner's row. */
 export async function requireOwnedChatroom(
   ctx: MutationCtx,
@@ -85,12 +89,7 @@ export async function requireOwnedChatroom(
 ): Promise<Doc<'chatroom_rooms'>> {
   const chatroom = await ctx.db.get('chatroom_rooms', chatroomId);
   if (chatroom !== null && chatroom.ownerId !== userId) throw accessDenied();
-  if (chatroom === null) {
-    throw new ConvexError({
-      code: BACKEND_ERROR_CODES.CHATROOM_NOT_FOUND,
-      message: 'Chatroom not found',
-    });
-  }
+  if (chatroom === null) throw chatroomNotFound();
   return chatroom;
 }
 
@@ -162,10 +161,20 @@ export async function createEphemeralChatroom(
     }
   }
 
-  const parent = await requireOwnedChatroom(ctx, input.userId, input.parentChatroomId);
-  if (!isMainChatroom(parent)) {
+  // Resolve the addressed chatroom to the main chatroom that acts as its
+  // parent. An owned main chatroom resolves to itself; an owned ephemeral
+  // chatroom resolves to its stored main parent. Refuse every other address
+  // before any write.
+  const lookup = await resolveMainParentChatroom(ctx, {
+    userId: input.userId,
+    chatroomId: input.parentChatroomId,
+  });
+  if (lookup.status === 'missing') throw chatroomNotFound();
+  if (lookup.status === 'not-owned') throw accessDenied();
+  if (lookup.status === 'no-main-parent') {
     throw validationError('An ephemeral chatroom cannot be a parent', ['parentChatroomId']);
   }
+  const parent = lookup.parent;
   if (input.runBacklogItemId !== undefined) {
     // Refuse a missing, foreign, closed or deleted item before any write.
     await validateAttachedBacklogItems(ctx, parent._id, [input.runBacklogItemId]);
