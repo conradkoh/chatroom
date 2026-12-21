@@ -142,6 +142,7 @@ export type AgentWorkManagerTaskService = Pick<
   | 'forgetStaleTask'
   | 'loadAssignedTaskForAction'
   | 'getLatestHandoff'
+  | 'clearRoleHandoff'
   | 'handleAgentTurnProgress'
 >;
 
@@ -448,6 +449,9 @@ export class AgentWorkManager {
     });
     this.resetRole({ chatroomId: args.chatroomId, role: args.role, mode: args.mode });
     await this.deps.resetProcessScope({ chatroomId: args.chatroomId, role: args.role });
+    if (args.mode === 'explicit') {
+      await this.deps.taskService.clearRoleHandoff({ chatroomId: args.chatroomId, role: args.role });
+    }
     // resetRole closed the prior gate: open the fresh gate this recovery owns.
     await this.prepareRoleRecovery(args);
     return this.recoverStoppedRole({
