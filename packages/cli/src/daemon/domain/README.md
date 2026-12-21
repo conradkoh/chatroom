@@ -38,5 +38,4 @@ This is the only home for pure policy in the daemon. Keep one domain layer at `d
 
 ## Pending phases
 
-- P6 moves `services/workspace-service/domain/` into `domain/usecase/`.
 - P9 removes the remaining `infrastructure/`, `local-web/`, `node:*`, and backend imports from `domain/`.
