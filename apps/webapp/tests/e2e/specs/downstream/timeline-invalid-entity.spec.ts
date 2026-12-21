@@ -40,6 +40,8 @@ test.describe('Chat panel with out-of-range numeric entity', { tag: [TAG_DOWNSTR
       sessionId,
       teamStructureId: 'trio@1',
     });
+    // Answer the Trio migration prompt so the existing setup-dialog flow is unchanged.
+    await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, { sessionId, chatroomId });
 
     await test.step('open the empty chatroom', async () => {
       await page.goto(`/app/chatroom?id=${chatroomId}`);

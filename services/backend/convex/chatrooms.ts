@@ -199,6 +199,45 @@ export const getTeamStructureForChatroom = query({
 });
 
 /**
+ * Reports whether the first-open Trio to Trio v2 migration prompt applies.
+ * The web must treat an undefined query result as loading, not eligible.
+ */
+export const getTrioMigrationOffer = query({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+  },
+  handler: async (ctx, args) => {
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    if (chatroom.status !== 'active' || chatroom.trioMigrationAnsweredAt !== undefined) {
+      return { eligible: false };
+    }
+    const resolved = await resolveActiveTeam(ctx, args.chatroomId);
+    return { eligible: resolved?.structure.teamId === 'trio' };
+  },
+});
+
+/**
+ * Records an explicit dismissal of the Trio to Trio v2 migration prompt.
+ * Idempotent: writes the answer only when it is absent.
+ */
+export const dismissTrioMigrationPrompt = mutation({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+  },
+  handler: async (ctx, args) => {
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    if (chatroom.trioMigrationAnsweredAt === undefined) {
+      await ctx.db.patch('chatroom_rooms', args.chatroomId, {
+        trioMigrationAnsweredAt: Date.now(),
+      });
+    }
+    return { answered: true as const };
+  },
+});
+
+/**
  * The main rooms a user owns, most recent activity first, each carrying the
  * normalized type a stored row without one already means.
  */

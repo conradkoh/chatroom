@@ -140,8 +140,7 @@ function renderModal() {
       isOpen
       onClose={vi.fn()}
       chatroomId={CHATROOM_ID}
-      currentTeamId={null}
-      currentTeamRoles={[]}
+      currentTeam={{ id: null, name: null, entryPoint: null, roles: [] }}
       initialTab="workspaces"
     />
   );

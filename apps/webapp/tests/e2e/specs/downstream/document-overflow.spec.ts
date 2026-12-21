@@ -79,6 +79,8 @@ async function seed(page: Page, content: string, feedMessage = 'Render the probe
     sessionId,
     teamStructureId: 'trio@1',
   });
+  // Answer the Trio migration prompt so the existing setup-dialog flow is unchanged.
+  await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, { sessionId, chatroomId });
   // Anchor the conversation page first: with no active task the user message is written
   // directly (a later user message would queue behind the handoff's task).
   await client.mutation(api.messages.sendMessage, {

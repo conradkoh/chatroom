@@ -20,6 +20,11 @@ import {
   upsertActiveTeamStructure,
 } from './active-team-structure';
 import type { AssignmentToken } from './active-team-structure';
+import {
+  applyTrioFavouriteCarryover,
+  planTrioFavouriteCarryover,
+  type TrioFavouriteCarryoverWrite,
+} from './trio-favourite-carryover';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AGENT_MODEL_PRESET_SELECTION_CLEANUP_LIMIT } from '../../entities/agent-model-preset';
@@ -116,6 +121,11 @@ export async function updateTeam(
   }
 
   const structure = getTeamStructure({ teamId: input.teamStructureId });
+  const previousStructure = previous
+    ? getTeamStructure({ teamId: previous.teamStructureId })
+    : null;
+  const isTrioToTrioV2Switch =
+    previousStructure?.teamId === 'trio' && structure.teamId === 'trio-v2';
 
   // 2. Preflight reads. These also bound the switch's mutation budget.
   const plan = await planChatroomTeamSwitchStop(ctx, {
@@ -148,6 +158,12 @@ export async function updateTeam(
     if (tasks.length > remaining) throw operationLimitError('active task');
     validatedTaskIds.push(...tasks.map((task) => task._id));
   }
+
+  // Plan the Trio to Trio v2 favourite copy before any write. A budget overflow
+  // throws here and leaves the room on Trio with no favourite changed.
+  const favouriteCarryover: TrioFavouriteCarryoverWrite[] = isTrioToTrioV2Switch
+    ? await planTrioFavouriteCarryover(ctx, room.ownerId)
+    : [];
 
   // 3. Record the stop intent first so the assignment is never active without
   //    a durable barrier for the previous team's processes.
@@ -229,6 +245,16 @@ export async function updateTeam(
   const reassignedTaskCount = await reassignInFlightTasksOnTeamSwitch(ctx, input.chatroomId, {
     validatedTaskIds,
   });
+
+  // 7. Copy mapped Trio favourites into empty Trio v2 scopes and record the
+  //    owner's one-time answer. The transaction keeps the switch atomic with
+  //    the copy: any throw rolls every write back.
+  if (isTrioToTrioV2Switch) {
+    await applyTrioFavouriteCarryover(ctx, room.ownerId, favouriteCarryover, updatedAt);
+    if (room.trioMigrationAnsweredAt === undefined) {
+      await ctx.db.patch('chatroom_rooms', room._id, { trioMigrationAnsweredAt: updatedAt });
+    }
+  }
 
   return {
     outcome: 'switched',

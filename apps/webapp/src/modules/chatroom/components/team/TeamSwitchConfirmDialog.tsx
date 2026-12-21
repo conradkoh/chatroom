@@ -26,6 +26,8 @@ export interface TeamSwitchConfirmDialogProps {
   teamName: string;
   /** Backend `activeAgentCount`: the only authoritative number the confirmation shows. */
   agentCount: number;
+  /** Optional error copy for the `error` phase. Falls back to "Couldn't switch teams.". */
+  errorMessage?: string;
   onConfirm: () => void;
   onTryAgain: () => void;
   onRetry: () => void;
@@ -145,6 +147,7 @@ export function TeamSwitchConfirmDialog({
   phase,
   teamName,
   agentCount,
+  errorMessage,
   onConfirm,
   onTryAgain,
   onRetry,
@@ -179,7 +182,7 @@ export function TeamSwitchConfirmDialog({
             ) : (
               <InlineFeedback
                 className="text-[11px]"
-                feedback={{ id: 0, tone: 'error', message: ERROR_MESSAGE }}
+                feedback={{ id: 0, tone: 'error', message: errorMessage ?? ERROR_MESSAGE }}
               />
             )}
           </AlertDialogDescription>
