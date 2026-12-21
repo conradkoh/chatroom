@@ -1,15 +1,19 @@
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { MACHINE_COMMAND_TTL_MS, type MachineCommandPayload } from '../../entities/machine-command';
+import {
+  MACHINE_COMMAND_STOP_DEADLINE,
+  MACHINE_COMMAND_TTL_MS,
+  type MachineCommandPayload,
+} from '../../entities/machine-command';
 import { assertTeamSwitchStopComplete } from '../agent/team-switch-stop';
 
 /**
- * Deadline sentinel for a marked team-switch stop. It is the maximum safe
- * integer so neither deadline-driven deletion nor a claim lease clamp can ever
- * expire the barrier. Physical completion is driven by the shutdown fact.
+ * Deadline sentinel alias for a marked team-switch stop. It shares the ordinary
+ * stop sentinel so neither deadline-driven deletion nor a claim lease clamp can
+ * ever expire the barrier. Physical completion is driven by the shutdown fact.
  */
 // fallow-ignore-next-line unused-export
-export const TEAM_SWITCH_STOP_DEADLINE = Number.MAX_SAFE_INTEGER;
+export const TEAM_SWITCH_STOP_DEADLINE = MACHINE_COMMAND_STOP_DEADLINE;
 
 /**
  * The stop payload a marked team switch may carry: a room-wide stop with no

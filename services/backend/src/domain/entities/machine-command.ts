@@ -99,10 +99,15 @@ export const machineCommandPayloadValidator = v.union(
 );
 export type MachineCommandPayload = typeof machineCommandPayloadValidator.type;
 export type MachineCommandType = MachineCommandPayload['type'];
+
+/** Deadline sentinel for an ordinary stop: a stop stays valid until completion or a user cancel. */
+export const MACHINE_COMMAND_STOP_DEADLINE = Number.MAX_SAFE_INTEGER;
+
 export const MACHINE_COMMAND_TTL_MS: Record<MachineCommandType, number> = {
   'agent.requestStart': AGENT_REQUEST_DEADLINE_MS,
   'agent.restart': AGENT_REQUEST_DEADLINE_MS,
-  'agent.stop': AGENT_REQUEST_DEADLINE_MS,
+  // A stop is idempotent and safe to run late: it never expires by deadline.
+  'agent.stop': MACHINE_COMMAND_STOP_DEADLINE,
   'daemon.ping': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,
   'daemon.gitRefresh': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,
   'daemon.refreshCapabilities': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,
