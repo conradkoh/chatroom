@@ -20,6 +20,12 @@ type StopCommandDeps = {
   agentStop: {
     stopRole(input: { chatroomId: string; role: string }): Promise<unknown>;
   };
+  /** Daemon-local persisted state cleared after a room-wide stop succeeds. */
+  localState?:
+    | {
+        clearChatroomAgentPids(chatroomId: string): Promise<void>;
+      }
+    | undefined;
 };
 
 /**
@@ -183,6 +189,10 @@ export async function executeChatroomStopCommand({
     revisionKey: `shutdown:${commandId}`,
     emittedAt: Date.now(),
   });
+
+  if (!requestedRole && !requestedWorkingDir) {
+    await deps.localState?.clearChatroomAgentPids(chatroomId);
+  }
 }
 
 /**
@@ -202,6 +212,7 @@ async function executeMarkedTeamSwitchStop(args: {
   nativeDelivery: Pick<AgentWorkManager, 'stopRole'>;
   taskService: Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
   agentStop: StopCommandDeps['agentStop'];
+  localState?: StopCommandDeps['localState'];
 }): Promise<void> {
   const barrier = createChatroomScopeBarrier();
   const release = await barrier.acquire(args.chatroomId);
@@ -284,6 +295,8 @@ async function executeMarkedTeamSwitchStop(args: {
       emittedAt: Date.now(),
       stopProof: 'verified-targets',
     });
+
+    await args.localState?.clearChatroomAgentPids(args.chatroomId);
   } finally {
     release();
   }

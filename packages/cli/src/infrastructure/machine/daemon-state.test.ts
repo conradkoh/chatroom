@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Import after mocks
 // ---------------------------------------------------------------------------
 
-import { loadEventCursor, persistEventCursor } from './daemon-state.js';
+import { clearChatroomAgentPids, loadEventCursor, persistEventCursor } from './daemon-state.js';
 
 // ---------------------------------------------------------------------------
 // Mocks — must be defined before importing the module under test
@@ -166,5 +166,56 @@ describe('persistEventCursor', () => {
     };
     expect(written.lastSeenEventId).toBe('event-id-new');
     expect(written.machineId).toBe('machine-abc');
+  });
+});
+
+describe('clearChatroomAgentPids', () => {
+  const startedAt = '2026-01-01T00:00:00.000Z';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockState.readError = undefined;
+    mockState.content = {
+      version: '1',
+      machineId: 'machine-abc',
+      updatedAt: startedAt,
+      agents: {
+        'room-1/builder': { pid: 11, harness: 'opencode-sdk', startedAt },
+        [`room-1/planner/${encodeURIComponent('/work')}`]: {
+          pid: 12,
+          harness: 'opencode-sdk',
+          startedAt,
+          workingDir: '/work',
+        },
+        'room-10/builder': { pid: 13, harness: 'opencode-sdk', startedAt },
+      },
+    };
+  });
+
+  it('removes every entry for the chatroom and keeps other chatrooms', async () => {
+    await clearChatroomAgentPids('machine-abc', 'room-1');
+
+    expect(fs.writeFile).toHaveBeenCalledOnce();
+    const [, content] = (fs.writeFile as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      string,
+      unknown,
+    ];
+    const written = JSON.parse(content) as { agents: Record<string, unknown> };
+    expect(Object.keys(written.agents)).toEqual(['room-10/builder']);
+  });
+
+  it('does not write when the chatroom has no persisted entries', async () => {
+    await clearChatroomAgentPids('machine-abc', 'room-missing');
+
+    expect(fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('does not write when no state file exists', async () => {
+    mockState.readError = Object.assign(new Error('missing'), { code: 'ENOENT' as const });
+
+    await clearChatroomAgentPids('machine-abc', 'room-1');
+
+    expect(fs.writeFile).not.toHaveBeenCalled();
   });
 });

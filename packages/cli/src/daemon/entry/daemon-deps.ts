@@ -30,6 +30,8 @@ export interface MachineStateOps {
     role: string,
     workingDir?: string
   ) => Promise<void>;
+  /** Clear every persisted agent PID for one chatroom */
+  clearChatroomAgentPids: (machineId: string, chatroomId: string) => Promise<void>;
   /** Persist a spawned agent's PID for restart recovery */
   persistAgentPid: (
     machineId: string,

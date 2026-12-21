@@ -460,6 +460,7 @@ describe('TaskService feed consumption', () => {
     const repository = {
       record: vi.fn(),
       getLatest: vi.fn().mockResolvedValue(null),
+      delete: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(),
     };
     const service = createTaskService({
@@ -510,6 +511,7 @@ describe('TaskService feed consumption', () => {
     const repository = {
       record: vi.fn(),
       getLatest: vi.fn().mockResolvedValue({ taskIds: ['task-covered'] }),
+      delete: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(),
     };
     const service = createTaskService({
@@ -580,6 +582,7 @@ describe('TaskService feed consumption', () => {
     const repository = {
       record: vi.fn(),
       getLatest: vi.fn().mockResolvedValue({ taskIds: ['covered'] }),
+      delete: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(),
     };
     const service = createTaskService({
@@ -3039,6 +3042,39 @@ describe('TaskService.rehydrateRoleTasks', () => {
     expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
       { taskId: 'task-builder', status: 'pending' },
     ]);
+    service.stopTaskInbox();
+  });
+});
+
+describe('TaskService.clearRoleHandoff', () => {
+  test('deletes one role handoff row and keeps other roles', async () => {
+    const handoffRepository = createInMemoryTaskHandoffRepository();
+    const { service } = recoveryService({ statuses: [], handoffRepository });
+    await handoffRepository.record({
+      chatroomId: 'room-1',
+      role: 'Builder',
+      taskIds: ['task-1'],
+      targetRole: 'planner',
+      handedOffAt: 1,
+    });
+    await handoffRepository.record({
+      chatroomId: 'room-1',
+      role: 'planner',
+      taskIds: ['task-2'],
+      targetRole: 'user',
+      handedOffAt: 1,
+    });
+
+    await service.clearRoleHandoff({ chatroomId: 'room-1', role: 'BUILDER' });
+
+    await expect(service.getLatestHandoff('room-1', 'builder')).resolves.toBeNull();
+    await expect(service.getLatestHandoff('room-1', 'planner')).resolves.toEqual({
+      chatroomId: 'room-1',
+      role: 'planner',
+      taskIds: ['task-2'],
+      targetRole: 'user',
+      handedOffAt: 1,
+    });
     service.stopTaskInbox();
   });
 });
