@@ -61,16 +61,36 @@ const LAUNCH_BINDING: LaunchBinding = {
 
 function createLivenessAwareProcessKill() {
   const deadPids = new Set<number>();
+  const unkillablePids = new Set<number>();
   const kill = vi.fn((pid: number, signal?: number | string) => {
+    // A negative pid addresses the process group, so the group's signal kills its member pid.
+    const target = Math.abs(pid);
     if (signal === 0) {
-      if (deadPids.has(pid)) throw new Error('ESRCH');
+      if (deadPids.has(target)) throw new Error('ESRCH');
       return;
     }
-    if (signal === 'SIGTERM' || signal === 'SIGKILL') deadPids.add(pid);
+    if (unkillablePids.has(target)) return;
+    if (signal === 'SIGTERM' || signal === 'SIGKILL') deadPids.add(target);
   });
   const markAlive = (pid: number) => deadPids.delete(pid);
   const markDead = (pid: number) => deadPids.add(pid);
-  return { kill: Object.assign(kill, { markAlive, markDead }), markAlive, markDead };
+  /** Model a process that ignores SIGTERM and SIGKILL, so it survives a force-kill. */
+  const markUnkillable = (pid: number) => unkillablePids.add(pid);
+  return {
+    kill: Object.assign(kill, { markAlive, markDead, markUnkillable }),
+    markAlive,
+    markDead,
+    markUnkillable,
+  };
+}
+
+/** Marks the fake process for `pid` as one that survives every kill signal. */
+function markUnkillable(deps: AgentProcessManagerDeps, pid: number): void {
+  (
+    deps.processes.kill as typeof deps.processes.kill & {
+      markUnkillable: (pid: number) => void;
+    }
+  ).markUnkillable(pid);
 }
 
 function createMockService() {
@@ -363,6 +383,7 @@ describe('AgentProcessManager', () => {
     await manager.ensureRunning(createOpts());
     const service = deps.agentServices.get('opencode-sdk')!;
     vi.mocked(service.stop).mockRejectedValueOnce(new Error('harness stop failed'));
+    markUnkillable(deps, PID);
     await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID });
     expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({ state: 'stopping', pid: PID });
 
@@ -1202,6 +1223,7 @@ describe('AgentProcessManager', () => {
       await manager.ensureRunning(createOpts());
       const service = deps.agentServices.get('opencode-sdk')!;
       (service.stop as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('stop failed'));
+      markUnkillable(deps, PID);
       await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID });
       (deps.backend.mutation as ReturnType<typeof vi.fn>).mockRejectedValue(
         new Error('network down')
@@ -1260,6 +1282,7 @@ describe('AgentProcessManager', () => {
       await manager.ensureRunning(createOpts());
       const service = deps.agentServices.get('opencode-sdk')!;
       (service.stop as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('stop failed'));
+      markUnkillable(deps, PID);
       await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID });
       (deps.spawning.shouldAllowSpawn as ReturnType<typeof vi.fn>).mockImplementationOnce(() => {
         throw new Error('limiter fault');
@@ -1910,6 +1933,41 @@ describe('AgentProcessManager', () => {
       // Count all log event calls — should be exactly 1 (from doStop only)
       // Before the fix, handleExit would also fire, producing 2 calls
       await vi.waitFor(() => expect(deps.logEvent).toHaveBeenCalledTimes(1));
+    });
+
+    test('a harness stop that never resolves is force-killed after STOPPING_TIMEOUT_MS and releases the tail', async () => {
+      vi.useFakeTimers();
+      try {
+        await manager.ensureRunning(createOpts());
+        const service = deps.agentServices.get('opencode-sdk')!;
+        (service.stop as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+
+        const serialized = manager.runSerializedForAgent(
+          { chatroomId: CHATROOM_ID, role: ROLE, workingDir: '/tmp/test' },
+          () =>
+            manager.stop({
+              chatroomId: CHATROOM_ID,
+              role: ROLE,
+              reason: 'user.stop',
+              workingDir: '/tmp/test',
+            })
+        );
+
+        await vi.advanceTimersByTimeAsync(STOPPING_TIMEOUT_MS);
+
+        await expect(serialized).resolves.toEqual({ success: true });
+        await expect(manager.whenTurnEndsIdle()).resolves.toBeUndefined();
+
+        expect(deps.processes.kill).toHaveBeenCalledWith(-PID, 'SIGTERM');
+        expect(deps.lifecycleOutbox.enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'exited', pid: PID })
+        );
+        const slot = manager.getSlot(CHATROOM_ID, ROLE);
+        expect(slot?.state).toBe('idle');
+        expect(slot?.pid).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -3586,14 +3644,23 @@ describe('stopping slots in the liveness sweep', () => {
   let deps: AgentProcessManagerDeps;
   let manager: AgentProcessManager;
   let nowMs: number;
+  const releaseHungStops: (() => Promise<void>)[] = [];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    releaseHungStops.length = 0;
     deps = createDeps();
     nowMs = 1_000_000;
     // The manager holds the same clock object, so this controls stoppingSince and the timeout.
     deps.clock.now = () => nowMs;
     manager = new AgentProcessManager(deps);
+  });
+
+  afterEach(async () => {
+    // Release each stop a test left hanging, so its bounded-stop timer is cleared.
+    for (const release of releaseHungStops.splice(0)) {
+      await release();
+    }
   });
 
   function serviceStop(): ReturnType<typeof vi.fn> {
@@ -3638,6 +3705,10 @@ describe('stopping slots in the liveness sweep', () => {
     });
     await vi.waitFor(() => expect(manager.getSlot(CHATROOM_ID, ROLE)?.state).toBe('stopping'));
     vi.mocked(deps.lifecycleOutbox.enqueue).mockClear();
+    releaseHungStops.push(async () => {
+      hung.resolve(undefined);
+      await stopping;
+    });
     return { hung, stopping };
   }
 

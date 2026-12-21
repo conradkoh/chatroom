@@ -9,6 +9,7 @@ import {
   type AgentLifecycleFact,
 } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type {
+  AgentStopOutcome,
   AgentStopReason,
   AgentStopTargetDescriptor,
 } from '../../../domain/entities/agent-stop.js';
@@ -128,7 +129,8 @@ export async function runConfirmedStop(args: {
   deps: ConfirmedStopAdapterDeps;
   target: AgentStopTargetDescriptor;
   reason: AgentStopReason;
-}): Promise<unknown> {
+  timeoutMs?: number | undefined;
+}): Promise<AgentStopOutcome> {
   const exitArgs: AgentExitAuditArgs = {
     sessionId: args.deps.sessionId,
     machineId: args.deps.machineId,
@@ -143,5 +145,6 @@ export async function runConfirmedStop(args: {
     target: args.target,
     reason: args.reason,
     revisionKey,
+    timeoutMs: args.timeoutMs,
   });
 }

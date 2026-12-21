@@ -2582,6 +2582,7 @@ export class AgentProcessManager {
             workingDir: opts.workingDir,
           }),
           reason: opts.reason as AgentStopReason,
+          timeoutMs: STOPPING_TIMEOUT_MS,
         });
       }
     } catch (error) {
