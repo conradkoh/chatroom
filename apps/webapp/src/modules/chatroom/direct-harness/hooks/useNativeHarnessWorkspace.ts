@@ -32,13 +32,15 @@ export function useNativeHarnessWorkspace(
     return machine?.harnessVersions;
   }, [machineId, machinesResult?.machines]);
 
+  // `capabilities === undefined` is the loading state; a resolved object reports the
+  // available harnesses (an empty list stays empty).
+  const reportedHarnesses = useMemo(
+    () => (capabilities === undefined ? undefined : (capabilities?.harnesses ?? [])),
+    [capabilities]
+  );
   const harnesses = useMemo(
-    () =>
-      applyHarnessVersions(
-        resolveNativeHarnessOptions(capabilities?.harnesses ?? []),
-        harnessVersions
-      ),
-    [capabilities?.harnesses, harnessVersions]
+    () => applyHarnessVersions(resolveNativeHarnessOptions(reportedHarnesses), harnessVersions),
+    [reportedHarnesses, harnessVersions]
   );
 
   const resolvedHarnessName = useMemo(

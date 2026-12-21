@@ -2,6 +2,7 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { DIRECT_HARNESS_ONLY_REFUSAL } from '@workspace/backend/src/domain/entities/agent';
 import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import type { ChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
 import { deriveChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
@@ -51,9 +52,9 @@ function isDefaultHarnessAllowed(role: string, setupMode: boolean): boolean {
   return !(setupMode && isEphemeralAgentRole(role));
 }
 
-/** Gateway status errors use the fixed `AI Gateway ...` prefix from the daemon. */
-function isGatewayStatusMessage(message: string): boolean {
-  return message.startsWith('AI Gateway ');
+/** Status errors that show inline: gateway errors and the direct-harness-only refusal. */
+function isInlineStatusMessage(message: string): boolean {
+  return message.startsWith('AI Gateway ') || message.includes(DIRECT_HARNESS_ONLY_REFUSAL);
 }
 
 // ─── InlineAgentCard ─────────────────────────────────────────────────────────
@@ -208,8 +209,8 @@ export const InlineAgentCard = memo(function InlineAgentCard({
     : (statusLabel ?? 'OFFLINE');
   const resolvedLastSeenAt = workspaceStatus?.lastSeenAt ?? lastSeenAt;
   const statusErrorMessage = workspaceStatus?.error?.message?.trim();
-  const gatewayErrorMessage =
-    statusErrorMessage && isGatewayStatusMessage(statusErrorMessage)
+  const inlineErrorMessage =
+    statusErrorMessage && isInlineStatusMessage(statusErrorMessage)
       ? statusErrorMessage
       : undefined;
 
@@ -302,7 +303,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
               </span>
             </div>
           </div>
-          {gatewayErrorMessage ? (
+          {inlineErrorMessage ? (
             <div
               role="alert"
               data-testid="agent-status-error"
@@ -310,7 +311,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
             >
               <AlertCircle className="mt-px size-3 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words line-clamp-5 xl:line-clamp-4">
-                {gatewayErrorMessage}
+                {inlineErrorMessage}
               </span>
             </div>
           ) : null}

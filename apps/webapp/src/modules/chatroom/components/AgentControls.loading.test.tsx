@@ -359,4 +359,28 @@ describe('AgentControls pending field labels', () => {
     expect(screen.queryByTestId('harness-model-hint')).toBeNull();
     expect(screen.queryByText(/has no models on this machine/)).toBeNull();
   });
+
+  it('hides deepseek-sdk from the main-room harness picker and keeps cursor-sdk', async () => {
+    setMachineModels(MACHINE_ID, {
+      availableModels: { 'cursor-sdk': ['cursor-sdk/claude-sonnet'] },
+    });
+    render(<PendingPanel harnesses={['deepseek-sdk', 'cursor-sdk']} />);
+
+    const trigger = await screen.findByTitle('Select Harness');
+    await waitFor(() => expect(trigger).toHaveTextContent('Cursor (SDK)'));
+    fireEvent.click(trigger);
+
+    expect(await screen.findByRole('option', { name: 'Cursor (SDK)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /DeepSeek \(SDK\)/ })).toBeNull();
+    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
+  });
+
+  it('disables the main-room picker with No harnesses available when only deepseek-sdk is reported', async () => {
+    render(<PendingPanel harnesses={['deepseek-sdk']} />);
+
+    const trigger = await screen.findByRole('button', { name: 'No harnesses available' });
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAttribute('title', CAPABILITIES_REFRESH_HINT);
+    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
+  });
 });

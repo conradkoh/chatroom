@@ -4,7 +4,13 @@ import { formatHarnessLabel, getHarnessDisplayName } from '../../types/machine';
 import type { AgentHarness, HarnessVersionInfo } from '../../types/machine';
 import type { HarnessOption } from '../hooks/useHarnessConfig';
 
-const NATIVE_SDK_HARNESS_NAMES = ['pi-sdk', 'cursor-sdk', 'opencode-sdk', 'claude-sdk'] as const;
+const NATIVE_SDK_HARNESS_NAMES = [
+  'pi-sdk',
+  'cursor-sdk',
+  'opencode-sdk',
+  'claude-sdk',
+  'deepseek-sdk',
+] as const;
 const DEFAULT_HARNESS_PREFERENCE = NATIVE_SDK_HARNESS_NAMES;
 
 /** Merge machine.harnessVersions into harness options for consistent labeling. */
@@ -29,7 +35,7 @@ function filterNativeHarnesses(harnesses: HarnessOption[]): HarnessOption[] {
   return harnesses.filter((h) => isAgentHarness(h.name));
 }
 
-/** Static catalog of all native SDK harnesses for the selector when daemon capabilities are absent or partial. */
+/** Static catalog of all native SDK harnesses for the selector while capabilities are loading. */
 function getNativeHarnessCatalog(): HarnessOption[] {
   return NATIVE_SDK_HARNESS_NAMES.map((name) => ({
     name,
@@ -40,22 +46,27 @@ function getNativeHarnessCatalog(): HarnessOption[] {
 }
 
 /**
- * Merge daemon-reported harness capabilities with the full native SDK catalog.
- * Daemon data (agents, providers) wins when present; catalog fills gaps for testing/selection.
+ * Native harness options for the direct-harness and agentic-query selectors.
+ * `reported === undefined` means the capabilities read is still loading: return the catalog.
+ * A resolved list returns only the native harnesses the daemon reported, in catalog order,
+ * with the catalog display names. The catalog order puts `deepseek-sdk` last.
  */
-export function resolveNativeHarnessOptions(reported: HarnessOption[]): HarnessOption[] {
-  const byName = new Map(getNativeHarnessCatalog().map((h) => [h.name, h]));
-  for (const harness of filterNativeHarnesses(reported)) {
-    const catalog = byName.get(harness.name);
-    byName.set(harness.name, {
-      ...catalog,
-      ...harness,
-      displayName: catalog?.displayName ?? harness.displayName,
-    });
-  }
-  return NATIVE_SDK_HARNESS_NAMES.flatMap((name) => {
-    const harness = byName.get(name);
-    return harness ? [harness] : [];
+export function resolveNativeHarnessOptions(
+  reported: HarnessOption[] | undefined
+): HarnessOption[] {
+  const catalog = getNativeHarnessCatalog();
+  if (reported === undefined) return catalog;
+  const byName = new Map(filterNativeHarnesses(reported).map((h) => [h.name, h]));
+  return catalog.flatMap((catalogOption) => {
+    const reportedOption = byName.get(catalogOption.name);
+    if (!reportedOption) return [];
+    return [
+      {
+        ...catalogOption,
+        ...reportedOption,
+        displayName: catalogOption.displayName,
+      },
+    ];
   });
 }
 

@@ -12,6 +12,7 @@ import { antigravitySdkCapabilities } from './antigravity-sdk.config';
 import { claudeSdkCapabilities } from './claude-sdk.config';
 import { codexSdkCapabilities } from './codex-sdk.config';
 import { cursorSdkCapabilities } from './cursor-sdk.config';
+import { deepseekSdkCapabilities } from './deepseek-sdk.config';
 import { opencodeSdkCapabilities } from './opencode-sdk.config';
 import { piSdkCapabilities } from './pi-sdk.config';
 
@@ -29,7 +30,8 @@ export type HarnessWireEventKind =
   | 'sdk.pi.session.event'
   | 'sdk.claude.message'
   | 'sdk.codex.event'
-  | 'sdk.antigravity.event';
+  | 'sdk.antigravity.event'
+  | 'sdk.deepseek.event';
 
 /** Which lifecycle callbacks a harness implements on `SpawnResult`. */
 export interface HarnessLifecycleCapabilities {
@@ -56,6 +58,7 @@ const HARNESS_CAPABILITIES: Record<AgentHarness, HarnessCapabilities> = {
   'claude-sdk': claudeSdkCapabilities,
   'codex-sdk': codexSdkCapabilities,
   'cursor-sdk': cursorSdkCapabilities,
+  'deepseek-sdk': deepseekSdkCapabilities,
   'opencode-sdk': opencodeSdkCapabilities,
   'pi-sdk': piSdkCapabilities,
 };

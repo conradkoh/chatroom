@@ -43,13 +43,29 @@ describe('initHarnessRegistry', () => {
     expect(service?.displayName).toBe('Antigravity (SDK)');
   });
 
+  it('registers the deepseek-sdk harness with correct display name', () => {
+    initHarnessRegistry();
+    const service = getHarness('deepseek-sdk');
+    expect(service).toBeDefined();
+    expect(service?.id).toBe('deepseek-sdk');
+    expect(service?.displayName).toBe('DeepSeek (SDK)');
+  });
+
   it('registers all expected harnesses', () => {
     initHarnessRegistry();
     const ids = getAllHarnesses()
       .map((s) => s.id)
       .sort();
     expect(ids).toEqual(
-      ['antigravity-sdk', 'claude-sdk', 'codex-sdk', 'cursor-sdk', 'opencode-sdk', 'pi-sdk'].sort()
+      [
+        'antigravity-sdk',
+        'claude-sdk',
+        'codex-sdk',
+        'cursor-sdk',
+        'deepseek-sdk',
+        'opencode-sdk',
+        'pi-sdk',
+      ].sort()
     );
   });
 });

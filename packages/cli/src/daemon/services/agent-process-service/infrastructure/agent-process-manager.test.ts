@@ -28,7 +28,9 @@ import type { AgentLifecycleFact } from '../../../domain/entities/agent-lifecycl
 import { runRestartOrchestrator } from '../../../entry/restart-orchestrator.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
+import { DeepseekSdkAgentService } from '../../../infrastructure/local/harness/services/deepseek-sdk/index.js';
 import type {
+  RemoteAgentService,
   SpawnOptions,
   SpawnResult,
 } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
@@ -1543,6 +1545,34 @@ describe('AgentProcessManager', () => {
 
       const slot = manager.getSlot(CHATROOM_ID, ROLE);
       expect(slot!.state).toBe('idle');
+    });
+
+    test('deepseek-sdk main-room start refuses before any child process and leaves the manager usable', async () => {
+      const deepseekService = new DeepseekSdkAgentService();
+      const opencodeService = createMockService();
+      deps.agentServices = new Map<string, RemoteAgentService>([
+        ['deepseek-sdk', deepseekService],
+        ['opencode-sdk', opencodeService],
+      ]);
+      manager = new AgentProcessManager(deps);
+
+      const refused = await manager.ensureRunning(
+        createOpts({ agentHarness: 'deepseek-sdk', model: 'deepseek-official/deepseek-flash' })
+      );
+
+      expect(refused).toEqual({
+        success: false,
+        error:
+          'Failed to spawn agent: DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.',
+      });
+      const slot = manager.getSlot(CHATROOM_ID, ROLE);
+      expect(slot?.state).toBe('idle');
+      expect(slot?.pid).toBeUndefined();
+      expect(deepseekService.getTrackedProcesses()).toEqual([]);
+      expect(opencodeService.spawn).not.toHaveBeenCalled();
+
+      const next = await manager.ensureRunning(createOpts({ agentHarness: 'opencode-sdk' }));
+      expect(next).toMatchObject({ success: true, pid: PID });
     });
 
     test('invalid working dir: returns failure', async () => {

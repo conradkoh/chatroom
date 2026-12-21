@@ -332,6 +332,59 @@ describe('resolveInitialSelection', () => {
     });
   });
 
+  it('selects claude-sdk when the machine reports deepseek-sdk and claude-sdk', () => {
+    const machine = mkMachine('a', 'host-a', ['deepseek-sdk', 'claude-sdk']);
+    const result = resolveInitialSelection(
+      inputs({ connectedMachines: [machine], lockedMachineId: 'a' })
+    );
+    expect(result).toMatchObject({
+      machineId: 'a',
+      harness: 'claude-sdk',
+      seededFromConfig: false,
+    });
+  });
+
+  it('selects no harness when the machine reports only deepseek-sdk', () => {
+    const machine = mkMachine('a', 'host-a', ['deepseek-sdk']);
+    const result = resolveInitialSelection(
+      inputs({ connectedMachines: [machine], lockedMachineId: 'a' })
+    );
+    expect(result).toMatchObject({
+      machineId: 'a',
+      harness: null,
+      seededFromConfig: false,
+    });
+  });
+
+  it('does not preselect a saved role config or team config with deepseek-sdk', () => {
+    const machine = mkMachine('a', 'host-a', ['deepseek-sdk', 'cursor-sdk']);
+    const saved = resolveInitialSelection(
+      inputs({
+        connectedMachines: [machine],
+        roleConfigs: [{ ...mkConfig('a', '/p'), agentType: 'deepseek-sdk' }],
+        lockedMachineId: 'a',
+      })
+    );
+    expect(saved).toMatchObject({
+      machineId: 'a',
+      harness: 'cursor-sdk',
+      seededFromConfig: false,
+    });
+
+    const fromTeam = resolveInitialSelection(
+      inputs({
+        connectedMachines: [machine],
+        teamConfigHarness: 'deepseek-sdk',
+        lockedMachineId: 'a',
+      })
+    );
+    expect(fromTeam).toMatchObject({
+      machineId: 'a',
+      harness: 'cursor-sdk',
+      seededFromConfig: false,
+    });
+  });
+
   it('leaves an opt-in role unconfigured when the surface must not start it', () => {
     const machine = mkMachine('a', 'host-a', ['claude-sdk', 'opencode-sdk']);
     const result = resolveInitialSelection(

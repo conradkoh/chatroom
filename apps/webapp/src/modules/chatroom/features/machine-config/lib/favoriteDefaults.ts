@@ -1,3 +1,5 @@
+import { isMainRoomHarness } from '@workspace/backend/src/domain/entities/agent';
+
 import type { AgentConfig, AgentHarness } from '../../../types/machine';
 import type { MachineConfigEntry } from '../types/machineConfig';
 
@@ -23,7 +25,9 @@ export interface FavoriteHarnessDefaultInput {
  */
 export function favoriteHarnessDefault(input: FavoriteHarnessDefaultInput): AgentHarness | null {
   if (input.blocked) return null;
-  const usable = input.favorites.find((f) => input.availableHarnesses.includes(f.agentHarness));
+  const usable = input.favorites.find(
+    (f) => isMainRoomHarness(f.agentHarness) && input.availableHarnesses.includes(f.agentHarness)
+  );
   return usable ? usable.agentHarness : null;
 }
 

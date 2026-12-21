@@ -4,6 +4,7 @@ const HARNESS_FAVORITE_DEFAULT_PROVIDER: Partial<Record<AgentHarness, string>> =
   'cursor-sdk': 'cursor',
   'claude-sdk': 'anthropic',
   'codex-sdk': 'openai',
+  'deepseek-sdk': 'deepseek-official',
 };
 
 /** Prefix a bare model id with its provider, preserving any variant suffix. */

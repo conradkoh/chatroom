@@ -42,34 +42,33 @@ describe('applyHarnessVersions', () => {
 });
 
 describe('resolveNativeHarnessOptions', () => {
-  it('keeps only native-integration SDK harnesses from daemon reports', () => {
-    const input = [
+  const FULL_CATALOG = ['pi-sdk', 'cursor-sdk', 'opencode-sdk', 'claude-sdk', 'deepseek-sdk'];
+
+  it('returns the full five-harness catalog while capabilities are loading', () => {
+    expect(resolveNativeHarnessOptions(undefined).map((h) => h.name)).toEqual(FULL_CATALOG);
+    expect(resolveNativeHarnessOptions(undefined)[0]?.displayName).toBe('Pi (SDK)');
+    expect(resolveNativeHarnessOptions(undefined).at(-1)?.displayName).toBe('DeepSeek (SDK)');
+  });
+
+  it('returns only daemon-reported native harnesses in catalog order', () => {
+    const reported = [
       harness('legacy-harness'),
       harness('opencode-sdk'),
-      harness('legacy-harness'),
       harness('cursor-sdk'),
       harness('pi-sdk'),
     ];
-
-    expect(resolveNativeHarnessOptions(input).map((h) => h.name)).toEqual([
+    expect(resolveNativeHarnessOptions(reported).map((h) => h.name)).toEqual([
       'pi-sdk',
       'cursor-sdk',
       'opencode-sdk',
-      'claude-sdk',
     ]);
   });
 
-  it('returns the full catalog when daemon reports no harnesses', () => {
-    expect(resolveNativeHarnessOptions([]).map((h) => h.name)).toEqual([
-      'pi-sdk',
-      'cursor-sdk',
-      'opencode-sdk',
-      'claude-sdk',
-    ]);
-    expect(resolveNativeHarnessOptions([])[0]?.displayName).toBe('Pi (SDK)');
+  it('returns an empty list when the resolved capabilities report no harnesses', () => {
+    expect(resolveNativeHarnessOptions([]).map((h) => h.name)).toEqual([]);
   });
 
-  it('merges daemon-reported agents and providers into catalog entries', () => {
+  it('merges daemon-reported agents and providers into catalog entries and keeps the catalog display name', () => {
     const reported = [
       {
         ...harness('opencode-sdk'),
@@ -80,25 +79,22 @@ describe('resolveNativeHarnessOptions', () => {
     ];
 
     const resolved = resolveNativeHarnessOptions(reported);
-    expect(resolved.map((h) => h.name)).toEqual([
-      'pi-sdk',
-      'cursor-sdk',
-      'opencode-sdk',
-      'claude-sdk',
-    ]);
+    expect(resolved.map((h) => h.name)).toEqual(['opencode-sdk']);
     expect(resolved.find((h) => h.name === 'opencode-sdk')?.displayName).toBe('OpenCode (SDK)');
     expect(resolved.find((h) => h.name === 'opencode-sdk')?.agents).toHaveLength(1);
-    expect(resolved.find((h) => h.name === 'pi-sdk')?.agents).toEqual([]);
+  });
+
+  it('lists a reported deepseek-sdk option with its display name', () => {
+    const resolved = resolveNativeHarnessOptions([harness('deepseek-sdk'), harness('cursor-sdk')]);
+    expect(resolved.map((h) => [h.name, h.displayName])).toEqual([
+      ['cursor-sdk', 'Cursor (SDK)'],
+      ['deepseek-sdk', 'DeepSeek (SDK)'],
+    ]);
   });
 
   it('ignores non-native harnesses from daemon reports', () => {
     const reported = [harness('legacy-harness'), harness('cursor-sdk')];
-    expect(resolveNativeHarnessOptions(reported).map((h) => h.name)).toEqual([
-      'pi-sdk',
-      'cursor-sdk',
-      'opencode-sdk',
-      'claude-sdk',
-    ]);
+    expect(resolveNativeHarnessOptions(reported).map((h) => h.name)).toEqual(['cursor-sdk']);
   });
 });
 
@@ -120,6 +116,11 @@ describe('resolveSelectedHarnessName default preference', () => {
 
   it('returns pi-sdk when no harnesses are available', () => {
     expect(resolveSelectedHarnessName([], 'missing')).toBe('missing');
+  });
+
+  it('keeps deepseek-sdk last so it is not the default while another harness is available', () => {
+    const harnesses = [harness('deepseek-sdk'), harness('cursor-sdk')];
+    expect(resolveSelectedHarnessName(harnesses, 'missing')).toBe('cursor-sdk');
   });
 });
 
