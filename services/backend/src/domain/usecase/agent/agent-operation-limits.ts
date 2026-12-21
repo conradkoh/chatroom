@@ -14,6 +14,7 @@
 import { ConvexError } from 'convex/values';
 
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
+import { TEAM_PRESETS } from '../../entities/team-presets';
 
 export const AGENT_OPERATION_BUDGET = {
   workspaces: 128,
@@ -30,14 +31,22 @@ export const AGENT_OPERATION_BUDGET = {
   favouriteRows: 512,
 } as const;
 
+/** Largest built-in team. Imported or custom structures can persist more roles. */
+const MAX_BUILTIN_TEAM_ROLES = Math.max(
+  ...Object.values(TEAM_PRESETS).map((preset) => preset.roles.length)
+);
+
+/** Target chatrooms one apply-to-machine plan or apply may include. */
+const APPLY_TO_MACHINE_TARGETS = 32;
+
 /** Budgets for one apply-to-machine plan or apply. */
 export const APPLY_TO_MACHINE_BUDGET = {
   /** Active workspace rows read from the source machine while enumerating candidates. */
   workspaceScan: 1000,
   /** Target chatrooms one plan or apply may include. */
-  targets: 32,
-  /** Target × copied-entry pairs across all targets. */
-  pairs: AGENT_OPERATION_BUDGET.pairs,
+  targets: APPLY_TO_MACHINE_TARGETS,
+  /** Target × copied-entry pairs: the target cap × the largest built-in team. */
+  pairs: APPLY_TO_MACHINE_TARGETS * MAX_BUILTIN_TEAM_ROLES,
   /** Role-status rows read across all targets. */
   statusRows: AGENT_OPERATION_BUDGET.statusRows,
 } as const;
@@ -65,13 +74,14 @@ export async function takeWithinLimit<T>(
   return rows;
 }
 
-/** Rejects an operation whose `count` × `perItem` fan-out exceeds the pair budget. */
+/** Rejects an operation whose `count` × `perItem` fan-out exceeds `limit`. */
 export function assertPairBudget(
   count: number,
   perItem: number,
-  what = 'workspace × role pair'
+  what = 'workspace × role pair',
+  limit: number = AGENT_OPERATION_BUDGET.pairs
 ): void {
-  if (count * perItem > AGENT_OPERATION_BUDGET.pairs) {
+  if (count * perItem > limit) {
     throw operationLimitError(what);
   }
 }

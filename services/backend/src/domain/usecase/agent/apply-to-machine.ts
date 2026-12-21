@@ -560,7 +560,12 @@ export async function getApplyToMachinePlan(
     sourceMachineId: scope.machine.machineId,
     requestedBy: args.requestedBy,
   });
-  assertPairBudget(candidates.length, entries.length, 'target × role pair');
+  assertPairBudget(
+    candidates.length,
+    entries.length,
+    'target × role pair',
+    APPLY_TO_MACHINE_BUDGET.pairs
+  );
 
   const context: ValidationContext = {
     requestedBy: args.requestedBy,
@@ -1062,7 +1067,12 @@ export async function applyToMachine(
   if (!resolved.ok) return { outcome: 'stale_source' };
   const { scope } = resolved;
   const entries = await collectEntries(ctx, scope, args.chatroomId);
-  assertPairBudget(payload.targets.length, entries.length, 'target × role pair');
+  assertPairBudget(
+    payload.targets.length,
+    entries.length,
+    'target × role pair',
+    APPLY_TO_MACHINE_BUDGET.pairs
+  );
 
   const sourceDigest = await applyToMachineSourceDigest({
     chatroomId: args.chatroomId,

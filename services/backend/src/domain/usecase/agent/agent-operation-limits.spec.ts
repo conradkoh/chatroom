@@ -9,6 +9,7 @@ import { ConvexError } from 'convex/values';
 import { describe, expect, test } from 'vitest';
 
 import { APPLY_TO_MACHINE_BUDGET, assertPairBudget } from './agent-operation-limits';
+import { TEAM_PRESETS } from '../../entities/team-presets';
 
 function errorDataOf(run: () => void): unknown {
   try {
@@ -25,9 +26,15 @@ describe('apply to machine budget', () => {
     expect(APPLY_TO_MACHINE_BUDGET).toEqual({
       workspaceScan: 1000,
       targets: 32,
-      pairs: 128,
+      pairs: 320,
       statusRows: 512,
     });
+  });
+
+  test('derives the pair budget from the target cap and the largest built-in team', () => {
+    const maxRoles = Math.max(...Object.values(TEAM_PRESETS).map((preset) => preset.roles.length));
+    expect(maxRoles).toBe(10);
+    expect(APPLY_TO_MACHINE_BUDGET.pairs).toBe(APPLY_TO_MACHINE_BUDGET.targets * maxRoles);
   });
 });
 
@@ -42,6 +49,20 @@ describe('pair budget', () => {
 
   test('reports the dimension the caller names', () => {
     expect(errorDataOf(() => assertPairBudget(9, 15, 'target × role pair'))).toEqual({
+      code: 'AGENT_OPERATION_LIMIT',
+      message: 'Agent operation exceeded the target × role pair limit; nothing was changed.',
+    });
+  });
+
+  test('uses the caller pair limit when given', () => {
+    expect(() =>
+      assertPairBudget(32, 10, 'target × role pair', APPLY_TO_MACHINE_BUDGET.pairs)
+    ).not.toThrow();
+    expect(
+      errorDataOf(() =>
+        assertPairBudget(32, 11, 'target × role pair', APPLY_TO_MACHINE_BUDGET.pairs)
+      )
+    ).toEqual({
       code: 'AGENT_OPERATION_LIMIT',
       message: 'Agent operation exceeded the target × role pair limit; nothing was changed.',
     });
