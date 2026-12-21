@@ -8,11 +8,11 @@ vi.mock('./run-command.js', () => ({
   runGit: (...args: unknown[]) => mockRunGit(...args),
 }));
 
-describe('discardFile', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
+describe('discardFile', () => {
   it('passes filePath as argv element via runGit', async () => {
     mockRunGit.mockResolvedValue({ stdout: '', stderr: '' });
     const filePath = 'src/evil;rm -rf /';
@@ -24,10 +24,6 @@ describe('discardFile', () => {
 });
 
 describe('gitPull', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it('forwards the git write timeout to runGit', async () => {
     mockRunGit.mockResolvedValue({ stdout: '', stderr: '' });
 
@@ -40,10 +36,6 @@ describe('gitPull', () => {
 });
 
 describe('gitPush', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it('forwards the git write timeout to runGit', async () => {
     mockRunGit.mockResolvedValue({ stdout: '', stderr: '' });
 
@@ -52,5 +44,11 @@ describe('gitPush', () => {
     expect(mockRunGit).toHaveBeenCalledWith(['push'], '/repo', {
       timeout: GIT_WRITE_TIMEOUT_MS,
     });
+  });
+});
+
+describe('GIT_WRITE_TIMEOUT_MS', () => {
+  it('is 60 seconds', () => {
+    expect(GIT_WRITE_TIMEOUT_MS).toBe(60_000);
   });
 });
