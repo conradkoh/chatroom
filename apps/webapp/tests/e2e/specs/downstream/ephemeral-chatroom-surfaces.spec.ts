@@ -475,8 +475,106 @@ for (const viewport of VIEWPORTS) {
       }
       await expectNoHorizontalScroll(page);
     });
+
+    test('creates a sibling under the main parent from inside a child and stays on the child', async ({
+      authenticatedPage: page,
+    }) => {
+      const room = await createParent(page);
+      await seedAllPhases(room);
+      const children = await room.client.query(api.chatrooms.listEphemeralChildren, {
+        sessionId: room.sessionId,
+        parentChatroomId: room.parentChatroomId,
+      });
+      const ready = children.find((child) => child.name === CHILD_NAMES.ready);
+      expect(ready).toBeDefined();
+      const readyId = ready!.chatroomId;
+
+      await page.goto(`/app/chatroom?id=${readyId}`);
+      await dismissSetupChecklistIfShown(page);
+      await openPalette(page);
+      const row = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
+      await expect(row).toBeVisible();
+      await expect(row).not.toHaveAttribute('aria-disabled', 'true');
+      await row.click();
+
+      const submit = page.getByRole('button', { name: 'Create Chatroom' });
+      await expect(submit).toBeVisible();
+      await submit.click();
+      await expect(submit).toBeHidden({ timeout: 15_000 });
+      await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
+
+      let newSiblingId: Id<'chatroom_rooms'> | undefined;
+      await expect
+        .poll(async () => {
+          const siblings = await room.client.query(api.chatrooms.listEphemeralChildren, {
+            sessionId: room.sessionId,
+            parentChatroomId: room.parentChatroomId,
+          });
+          const newSibling = siblings.find(
+            (child) => !children.some((existing) => existing.chatroomId === child.chatroomId)
+          );
+          newSiblingId = newSibling?.chatroomId;
+          return siblings.length;
+        })
+        .toBe(children.length + 1);
+      expect(newSiblingId).toBeTruthy();
+
+      const stored = await room.client.query(api.chatrooms.get, {
+        sessionId: room.sessionId,
+        chatroomId: newSiblingId!,
+      });
+      expect(stored).toMatchObject({ type: 'ephemeral', parentChatroomId: room.parentChatroomId });
+      const current = await room.client.query(api.chatrooms.get, {
+        sessionId: room.sessionId,
+        chatroomId: readyId,
+      });
+      expect(current).toMatchObject({ type: 'ephemeral', parentChatroomId: room.parentChatroomId });
+      expect(
+        await room.client.query(api.chatrooms.listEphemeralChildren, {
+          sessionId: room.sessionId,
+          parentChatroomId: readyId,
+        })
+      ).toEqual([]);
+    });
   });
 }
+
+test.describe('ephemeral chatroom palette and dialog at 320px', { tag: [TAG_DOWNSTREAM] }, () => {
+  test.use({ viewport: { width: 320, height: 568 } });
+  test.describe.configure({ timeout: 120_000 });
+
+  test('shows the row inside a child, opens the full-screen dialog, and keeps the child route', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await seedAllPhases(room);
+    const children = await room.client.query(api.chatrooms.listEphemeralChildren, {
+      sessionId: room.sessionId,
+      parentChatroomId: room.parentChatroomId,
+    });
+    const ready = children.find((child) => child.name === CHILD_NAMES.ready);
+    expect(ready).toBeDefined();
+    const readyId = ready!.chatroomId;
+
+    await page.goto(`/app/chatroom?id=${readyId}`);
+    await dismissSetupChecklistIfShown(page);
+    await openPalette(page);
+    const row = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
+    await expect(row).toBeVisible();
+    await expect(row).not.toHaveAttribute('aria-disabled', 'true');
+    await row.click();
+
+    const submit = page.getByRole('button', { name: 'Create Chatroom' });
+    await expect(submit).toBeVisible();
+    const box = await page.getByRole('dialog').boundingBox();
+    expect(box).toMatchObject({ x: 0, y: 0, width: 320, height: 568 });
+    await expectNoHorizontalScroll(page);
+    await submit.click();
+    await expect(submit).toBeHidden({ timeout: 15_000 });
+    await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
+    await expectNoHorizontalScroll(page);
+  });
+});
 
 test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
@@ -560,7 +658,17 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
     await dismissSetupChecklistIfShown(page);
     await openPalette(page);
-    await expect(page.getByRole('option', { name: /New Ephemeral Chatroom/i })).toHaveCount(0);
+    const childRowOption = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
+    await expect(childRowOption).toBeVisible();
+    await expect(childRowOption).not.toHaveAttribute('aria-disabled', 'true');
+    const childOptionLabels = await page
+      .getByRole('option')
+      .evaluateAll((options) => options.map((option) => option.textContent ?? ''));
+    const newChatroomIndex = childOptionLabels.findIndex((label) => label.includes('New Chatroom'));
+    const childEphemeralIndex = childOptionLabels.findIndex((label) =>
+      label.includes('New Ephemeral Chatroom')
+    );
+    expect(childEphemeralIndex).toBe(newChatroomIndex + 1);
     await closePalette(page);
     await openParent(page, room.parentChatroomId);
 
