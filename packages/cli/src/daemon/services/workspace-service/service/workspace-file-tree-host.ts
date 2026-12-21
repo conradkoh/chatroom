@@ -9,12 +9,12 @@
 import { api } from '../../../../api.js';
 import { scanFileTree } from '../../../../infrastructure/services/workspace/file-tree-scanner.js';
 import type { GitRootSnapshotReader } from '../../../../infrastructure/services/workspace/git-workspace-change-source.js';
-import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
 import {
   startWorkspaceFileTreeCoordinator,
   type WorkspaceFileTreeCoordinator,
 } from '../../../../infrastructure/services/workspace/workspace-file-tree-coordinator.js';
 import { getErrorMessage, isFileTreeSyncDisabledError } from '../../../../utils/convex-error.js';
+import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
 import type { DaemonSessionServiceShape } from '../../../entry/daemon-services.js';
 import { formatTimestamp } from '../../../entry/daemon-utils.js';
 import {

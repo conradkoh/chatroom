@@ -9,6 +9,7 @@ import {
   discoverCommands,
   type DiscoveredCommand,
 } from '../../../../infrastructure/services/workspace/command-discovery.js';
+import type { WorkspaceStateUnit } from '../../../domain/entities/workspace-state-unit.js';
 import type { LocalKind } from '../../../domain/usecase/workspace-state-unit.js';
 import {
   getBranch,
@@ -26,7 +27,6 @@ import {
   type GitBranchResult,
   type GitCommit,
 } from '../../../infrastructure/git/types.js';
-import type { WorkspaceStateUnit } from '../../../infrastructure/outbox/workspace-state-outbox-schema.js';
 
 type UnitOf<K extends WorkspaceStateUnit['kind']> = Extract<WorkspaceStateUnit, { kind: K }>;
 type CommitEntry = UnitOf<'recentCommits'>['commits'][number];

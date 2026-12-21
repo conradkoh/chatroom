@@ -4,14 +4,12 @@ import {
 } from './local-recompute-scheduler.js';
 import { isRemoteResultCurrent, nextRemotePollDelayMs } from './remote-cadence.js';
 import { computeBackoff } from '../../../../infrastructure/services/workspace/git-workspace-change-source.js';
+import type {
+  WorkspaceStateKind,
+  WorkspaceStateUnit,
+} from '../../../domain/entities/workspace-state-unit.js';
 import type { WorkspaceActivity } from '../../../domain/usecase/workspace-activity.js';
-import {
-  hashUnit,
-  LOCAL_KINDS,
-  type LocalKind,
-  type WorkspaceStateKind,
-  type WorkspaceStateUnit,
-} from '../../../domain/usecase/workspace-state-unit.js';
+import { LOCAL_KINDS, type LocalKind } from '../../../domain/usecase/workspace-state-unit.js';
 import type { WorkspaceSyncPolicy } from '../../../domain/usecase/workspace-sync-policy.js';
 import type { LocalCollectResult } from '../infrastructure/local-unit-collector.js';
 import type { RemoteCollectResult } from '../infrastructure/remote-unit-collector.js';
@@ -20,6 +18,7 @@ import {
   type ProbeSnapshot,
   type WorkspaceGitProbe,
 } from '../infrastructure/workspace-git-probe.js';
+import { hashWorkspaceUnit } from '../infrastructure/workspace-unit-hash.js';
 
 export type WorkspaceMonitorDeps = {
   workingDir: string;
@@ -134,7 +133,7 @@ export function createWorkspaceMonitor(deps: WorkspaceMonitorDeps): WorkspaceMon
   }
 
   function emit(unit: WorkspaceStateUnit): void {
-    const hash = hashUnit(unit);
+    const hash = hashWorkspaceUnit(unit);
     if (lastHash.get(unit.kind) === hash) return;
     lastHash.set(unit.kind, hash);
     deps.enqueue(unit);

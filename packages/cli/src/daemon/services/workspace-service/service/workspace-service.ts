@@ -5,17 +5,15 @@ import {
 } from './workspace-file-tree-host.js';
 import { createWorkspaceMonitor, type WorkspaceMonitor } from './workspace-monitor.js';
 import type { GitRootSnapshotReader } from '../../../../infrastructure/services/workspace/git-workspace-change-source.js';
-import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
 import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
+import type { WorkspaceStateUnit } from '../../../domain/entities/workspace-state-unit.js';
+import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
 import {
   activeWorkingDirs,
   diffMembership,
   type WorkspaceActivity,
 } from '../../../domain/usecase/workspace-activity.js';
-import type {
-  LocalKind,
-  WorkspaceStateUnit,
-} from '../../../domain/usecase/workspace-state-unit.js';
+import type { LocalKind } from '../../../domain/usecase/workspace-state-unit.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   type WorkspaceSyncPolicy,

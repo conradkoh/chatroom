@@ -1,9 +1,4 @@
-import { createHash } from 'node:crypto';
-
-import type { WorkspaceStateUnit } from '../../infrastructure/outbox/workspace-state-outbox-schema.js';
-
-export type { WorkspaceStateKind } from '../../infrastructure/outbox/workspace-state-outbox.js';
-export type { WorkspaceStateUnit } from '../../infrastructure/outbox/workspace-state-outbox-schema.js';
+import type { WorkspaceStateUnit } from '../entities/workspace-state-unit.js';
 
 /** Kinds read from local git and the filesystem. */
 export const LOCAL_KINDS = [
@@ -98,9 +93,10 @@ function normalizeUnit(u: WorkspaceStateUnit): WorkspaceStateUnit {
   }
 }
 
-/** SHA-1 hex digest of the normalized unit. Equal digests mean the unit has not changed. */
-export function hashUnit(u: WorkspaceStateUnit): string {
-  return createHash('sha1')
-    .update(JSON.stringify(normalizeUnit(u)))
-    .digest('hex');
+/**
+ * Canonical JSON text of a unit for hashing and comparison. Equal text means the unit did not
+ * change. Never mutates the input.
+ */
+export function canonicalWorkspaceUnitText(u: WorkspaceStateUnit): string {
+  return JSON.stringify(normalizeUnit(u));
 }

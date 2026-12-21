@@ -9,11 +9,8 @@ import {
   type WorkspaceServiceDeps,
 } from './workspace-service.js';
 import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
-import {
-  LOCAL_KINDS,
-  type LocalKind,
-  type WorkspaceStateUnit,
-} from '../../../domain/usecase/workspace-state-unit.js';
+import type { WorkspaceStateUnit } from '../../../domain/entities/workspace-state-unit.js';
+import { LOCAL_KINDS, type LocalKind } from '../../../domain/usecase/workspace-state-unit.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   resolveWorkspaceSyncPolicy,

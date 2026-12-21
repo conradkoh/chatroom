@@ -1,4 +1,4 @@
-import type { WorkspaceStateKind } from '../../infrastructure/outbox/workspace-state-outbox.js';
+import type { WorkspaceStateKind } from '../entities/workspace-state-unit.js';
 
 /** Recursively optional view of `T`, used for policy overrides. */
 export type DeepPartial<T> = {

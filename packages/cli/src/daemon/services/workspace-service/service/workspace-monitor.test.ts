@@ -7,12 +7,9 @@ import type {
   GitBranchHeader,
   GitPorcelainEntry,
 } from '../../../../infrastructure/services/workspace/git-workspace-porcelain.js';
+import type { WorkspaceStateUnit } from '../../../domain/entities/workspace-state-unit.js';
 import type { WorkspaceActivity } from '../../../domain/usecase/workspace-activity.js';
-import {
-  LOCAL_KINDS,
-  type LocalKind,
-  type WorkspaceStateUnit,
-} from '../../../domain/usecase/workspace-state-unit.js';
+import { LOCAL_KINDS, type LocalKind } from '../../../domain/usecase/workspace-state-unit.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   resolveWorkspaceSyncPolicy,

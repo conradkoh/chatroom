@@ -30,7 +30,7 @@ import {
 import { api, type Id } from '../../../../api.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
-import type { WorkspaceStateUnit } from '../../../domain/usecase/workspace-state-unit.js';
+import type { WorkspaceStateUnit , WorkspaceStateKind } from '../../../domain/entities/workspace-state-unit.js';
 import {
   resolveWorkspaceSyncPolicy,
   type WorkspaceSyncPolicy,
@@ -47,7 +47,6 @@ import {
   WORKSPACE_STATE_KINDS,
   type WorkspaceStateOutboxRegistry,
 } from '../../../infrastructure/outbox/index.js';
-import type { WorkspaceStateKind } from '../../../infrastructure/outbox/workspace-state-outbox.js';
 import {
   AgentProcessManager,
   type AgentProcessManagerDeps,
