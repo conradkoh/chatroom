@@ -101,7 +101,7 @@ This table records the implementation stack for the north star. Each phase keeps
 
 | Phase | Scope                                                                         | Status  |
 | ----- | ----------------------------------------------------------------------------- | ------- |
-| P1    | Unify the inbound contract vocabulary                                         | Pending |
+| P1    | Unify the inbound contract vocabulary                                         | Done    |
 | P2    | Converge pending-row sources and flatten inbound handlers                     | Pending |
 | P3    | Move the remaining watches into `inbound/`                                    | Pending |
 | P4    | Extract task-service policy to `domain/usecase/`                              | Pending |

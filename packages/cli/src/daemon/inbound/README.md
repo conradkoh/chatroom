@@ -26,10 +26,10 @@ One vocabulary lives in `inbound/contract.ts`:
 - `InboundHandler<TInput>` — one flat handler with its dependencies injected.
 - `StateFeedHandler<TState>` — synchronous; the source never awaits it.
 - `CommandHandler<TCommand>` — awaited; a rejection leaves the claim unacknowledged.
-- `PendingRowHandler` — drained by a pending-row source; no transport arguments (added in P1).
+- `PendingRowHandler` — drained by a pending-row source; no transport arguments.
 - `InboundSourceHandle` — the stop handle of one running source.
 - `InboundReadiness` — the readiness port for sources that must wait for a handler.
-- `InboundSourceDeps` — `wsClient`, `sessionId`, and `machineId` for a source factory.
+- `InboundSourceDeps` — `wsClient`, `sessionId` (plain string), and `machineId` for a source factory.
 - `InboundHandlerSlot<TInput>` — the composition-root-owned handler slot.
 
 ## Rules
@@ -51,6 +51,5 @@ One vocabulary lives in `inbound/contract.ts`:
 
 ## Pending phases
 
-- P1 unifies the contract vocabulary: `PendingRowHandler`, `InboundSourceDeps`, `InboundReadiness`, and the `[inbound:<name>]` log prefix.
 - P2 moves `infrastructure/convex/subscribers/` into `inbound/pending-rows/`, adds `inbound/core/pending-row-dedup.ts`, and deletes `entry/event-router.ts`, the four inbound bridges, and the single-slot registries.
 - P3 moves the agent-config, workspace-membership, and log-observer watches, plus the folder-browse source, into `inbound/`.
