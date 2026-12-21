@@ -71,6 +71,8 @@ export const MACHINE_COMMAND_DRAIN_RETRY_MS = 10_000;
 export const MACHINE_COMMAND_HANDLER_TIMEOUT_MS = 10 * 60_000;
 /** Window after a handler timeout in which the daemon retries the drain while lease recovery re-queues the row. */
 export const MACHINE_COMMAND_HANDLER_RECOVERY_WINDOW_MS = 3 * 60_000;
+/** Max wait for the role delivery tail to drain before a stop proceeds. */
+export const ROLE_DELIVERY_DRAIN_TIMEOUT_MS = 60_000;
 export const MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS = 5 * 60_000;
 export const MACHINE_COMMAND_LOCAL_ACTION_TTL_MS = 60_000;
 /** Terminal ledger snapshot retention: a completed or failed request and its chunks expire this long after completion. */

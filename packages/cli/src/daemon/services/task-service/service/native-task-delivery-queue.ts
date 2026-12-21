@@ -1,3 +1,5 @@
+import { ROLE_DELIVERY_DRAIN_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
+
 import type { AssignedTaskWithContent } from '../../../domain/entities/assigned-task.js';
 import type { AgentConfigEntry } from '../../chatroom-workspace-configuration-service/index.js';
 
@@ -70,17 +72,50 @@ export class NativeTaskDeliveryQueue {
 
   // This role-scoped contract is consumed by the lifecycle gate in the next slice.
   /** Invalidates queued work immediately, then drains the previous role tail. */
-  invalidateRole(chatroomId: string, role: string): Promise<void> {
+  invalidateRole(
+    chatroomId: string,
+    role: string,
+    options?: { timeoutMs?: number | undefined }
+  ): Promise<void> {
     const key = roleKey(chatroomId, role);
     const invalidatedEpoch = (this.epochs.get(key) ?? 0) + 1;
     this.epochs.set(key, invalidatedEpoch);
-    const previous = this.tails.get(key);
-    return (previous?.catch(() => undefined) ?? Promise.resolve()).then(() => {
-      // Return an idle role queue to the clean baseline. A newer enqueue during
-      // the drain keeps its tail and epoch entry, so only an untouched queue clears.
+    // Return an idle role queue to the clean baseline. A newer enqueue during
+    // the drain keeps its tail and epoch entry, so only an untouched queue clears.
+    const clearIdleRole = (): void => {
       if (this.tails.get(key) === undefined && this.epochs.get(key) === invalidatedEpoch) {
         this.epochs.delete(key);
       }
+    };
+    const previous = this.tails.get(key);
+    if (!previous) {
+      clearIdleRole();
+      return Promise.resolve();
+    }
+    const timeoutMs = options?.timeoutMs ?? ROLE_DELIVERY_DRAIN_TIMEOUT_MS;
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        console.warn(
+          `[NativeTaskDeliveryQueue] role delivery drain timed out room=${chatroomId} role=${role}`
+        );
+        // Detach the hung tail so a later enqueue for the role is not chained behind it.
+        if (this.tails.get(key) === previous) this.tails.delete(key);
+        finish();
+      }, timeoutMs);
+      timer.unref?.();
+      void previous
+        .catch(() => undefined)
+        .then(() => {
+          clearIdleRole();
+          finish();
+        });
     });
   }
 
