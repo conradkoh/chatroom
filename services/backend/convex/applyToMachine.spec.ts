@@ -18,12 +18,12 @@ import type { Id } from './_generated/dataModel';
 import type { AgentHarness } from '../src/domain/entities/agent';
 import { APPLY_TO_MACHINE_BUDGET } from '../src/domain/usecase/agent/agent-operation-limits';
 import { TEAM_STOP_PENDING_MESSAGE } from '../src/domain/usecase/agent/apply-agent-config';
+import { APPLY_TO_MACHINE_MESSAGES } from '../src/domain/usecase/agent/apply-to-machine';
 import {
-  APPLY_TO_MACHINE_MESSAGES,
   applyToMachineSourceDigest,
   decodeApplyToMachineToken,
   encodeApplyToMachineToken,
-} from '../src/domain/usecase/agent/apply-to-machine';
+} from '../src/domain/usecase/agent/apply-to-machine-token';
 
 type ChatroomId = Id<'chatroom_rooms'>;
 type WorkspaceId = Id<'chatroom_workspaces'>;

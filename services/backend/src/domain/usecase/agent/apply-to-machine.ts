@@ -7,6 +7,8 @@
  * ownership, target eligibility and source settings from the database; the
  * opaque review token only detects a stale source or a stale target.
  *
+ * `apply-to-machine-token.ts` owns the token codec and the source digest.
+ *
  * The plan reads bounded role-status rows for `team_switch` and `update`
  * targets because the confirmation dialog shows backend-owned running counts.
  * `read-chatroom-status-rows.ts` notes that preview queries avoid that reader;
@@ -34,6 +36,12 @@ import {
   isTargetRunningFromRows,
   TEAM_STOP_PENDING_MESSAGE,
 } from './apply-agent-config';
+import {
+  applyToMachineSourceDigest,
+  encodeApplyToMachineToken,
+  parseApplyToMachineToken,
+  type ApplyToMachineReviewTarget,
+} from './apply-to-machine-token';
 import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
 import { liveSwitchSlotKeys } from './request-chatroom-workspace-agent-stop';
 import { buildAgentConfigTarget, type AgentConfigTarget } from './resolve-agent-config-target';
@@ -51,7 +59,6 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import type { AgentModelPresetEntry } from '../../entities/agent-model-preset';
 import { isMainChatroom } from '../../entities/chatroom';
-import { sha256Hex } from '../../entities/sha256';
 import { getTeamStructure } from '../../entities/team-presets';
 import { sortByLastActivity } from '../chatroom/list-owned-chatrooms';
 import {
@@ -125,146 +132,7 @@ export const APPLY_TO_MACHINE_MESSAGES = {
   staleTargetReason: 'Changed while you were reviewing — skipped.',
 } as const;
 
-export interface ApplyToMachineReviewTarget {
-  chatroomId: string;
-  workspaceId: string;
-  team: { teamStructureId: string; updatedAt: number } | null;
-}
-
-export interface ApplyToMachineReviewPayload {
-  v: 1;
-  source: string;
-  targets: ApplyToMachineReviewTarget[];
-}
-
 const CUSTOM_AGENT_REASON = 'This role runs a custom agent and cannot be reconfigured';
-const HEX_SHA256 = /^[0-9a-f]{64}$/;
-const BASE64URL = /^[A-Za-z0-9_-]+$/;
-
-// ─── Token codec and source digest ───────────────────────────────────────────
-
-function toBase64Url(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function fromBase64Url(token: string): string | null {
-  if (!BASE64URL.test(token) || token.length % 4 === 1) return null;
-  const padded =
-    token.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (token.length % 4)) % 4);
-  try {
-    const binary = atob(padded);
-    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-    return new TextDecoder().decode(bytes);
-  } catch {
-    return null;
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function nonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0;
-}
-
-/** `null` for a valid null team token, `undefined` when the shape is invalid. */
-// fallow-ignore-next-line complexity
-function parseTeamToken(value: unknown): AssignmentToken | null | undefined {
-  if (value === null) return null;
-  if (!isRecord(value)) return undefined;
-  const { teamStructureId, updatedAt } = value;
-  if (typeof teamStructureId !== 'string') return undefined;
-  if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) return undefined;
-  return { teamStructureId, updatedAt };
-}
-
-// fallow-ignore-next-line complexity
-function parseReviewTarget(value: unknown): ApplyToMachineReviewTarget | null {
-  if (!isRecord(value)) return null;
-  const { chatroomId, workspaceId, team } = value;
-  if (!nonEmptyString(chatroomId) || !nonEmptyString(workspaceId)) return null;
-  const parsedTeam = parseTeamToken(team);
-  return parsedTeam === undefined ? null : { chatroomId, workspaceId, team: parsedTeam };
-}
-
-function parseReviewPayloadJson(token: string): Record<string, unknown> | null {
-  const json = fromBase64Url(token);
-  if (json === null) return null;
-  try {
-    const value: unknown = JSON.parse(json);
-    return isRecord(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-// fallow-ignore-next-line complexity
-function parseReviewTargets(value: readonly unknown[]): ApplyToMachineReviewTarget[] | null {
-  const targets: ApplyToMachineReviewTarget[] = [];
-  const seen = new Set<string>();
-  for (const raw of value) {
-    const target = parseReviewTarget(raw);
-    if (!target || seen.has(target.chatroomId)) return null;
-    seen.add(target.chatroomId);
-    targets.push(target);
-  }
-  return targets;
-}
-
-/** Decodes the token shape without the target-count cap; the apply reports that cap. */
-// fallow-ignore-next-line complexity
-function parseApplyToMachineToken(token: string): ApplyToMachineReviewPayload | null {
-  const value = parseReviewPayloadJson(token);
-  if (!value || value.v !== 1) return null;
-  if (typeof value.source !== 'string' || !HEX_SHA256.test(value.source)) return null;
-  if (!Array.isArray(value.targets)) return null;
-  const targets = parseReviewTargets(value.targets);
-  if (!targets) return null;
-  return { v: 1, source: value.source, targets };
-}
-
-// fallow-ignore-next-line unused-export
-export function encodeApplyToMachineToken(payload: ApplyToMachineReviewPayload): string {
-  return toBase64Url(JSON.stringify(payload));
-}
-
-// fallow-ignore-next-line unused-export
-export function decodeApplyToMachineToken(token: string): ApplyToMachineReviewPayload | null {
-  const payload = parseApplyToMachineToken(token);
-  if (!payload) return null;
-  if (payload.targets.length > APPLY_TO_MACHINE_BUDGET.targets) return null;
-  return payload;
-}
-
-// fallow-ignore-next-line unused-export
-export async function applyToMachineSourceDigest(input: {
-  chatroomId: string;
-  workspaceId: string;
-  machineId: string;
-  team: { teamStructureId: string; updatedAt: number };
-  entries: readonly { role: string; agentHarness: string; model: string }[];
-}): Promise<string> {
-  const canonical = {
-    v: 1,
-    chatroomId: input.chatroomId,
-    workspaceId: input.workspaceId,
-    machineId: input.machineId,
-    team: {
-      teamStructureId: input.team.teamStructureId,
-      updatedAt: input.team.updatedAt,
-    },
-    entries: input.entries.map((entry) => ({
-      role: entry.role,
-      agentHarness: entry.agentHarness,
-      model: entry.model.trim(),
-    })),
-  };
-  return sha256Hex(JSON.stringify(canonical));
-}
 
 // ─── Shared helpers ──────────────────────────────────────────────────────────
 

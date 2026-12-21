@@ -1,8 +1,8 @@
 /**
- * Pure unit proof for the apply-to-machine token codec, source digest, and budget.
+ * Pure unit proof for the apply-to-machine review token and source digest.
  *
  * The handler proof lives in `convex/applyToMachine.spec.ts`. These functions are
- * exported pure helpers so the staleness and budget contract is pinned without a database.
+ * exported pure helpers so the staleness and shape contract is pinned without a database.
  */
 
 import { describe, expect, test } from 'vitest';
@@ -13,10 +13,11 @@ import {
   decodeApplyToMachineToken,
   encodeApplyToMachineToken,
   type ApplyToMachineReviewPayload,
-} from './apply-to-machine';
+} from './apply-to-machine-token';
 
 const SOURCE_HEX = 'a'.repeat(64);
 
+/** Independent base64url encoder so a test does not reuse the codec it checks. */
 function base64Url(value: unknown): string {
   const bytes = new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value));
   let binary = '';
@@ -42,54 +43,88 @@ function payload(
   };
 }
 
-describe('apply to machine token codec', () => {
+function targetCount(count: number): ApplyToMachineReviewPayload['targets'] {
+  return Array.from({ length: count }, (_, index) => ({
+    chatroomId: `chatroom-${index}`,
+    workspaceId: `workspace-${index}`,
+    team: null,
+  }));
+}
+
+describe('apply to machine token: accepted payloads', () => {
   test('round-trips a payload with a non-null team token and a null team', () => {
     const original = payload();
-    const decoded = decodeApplyToMachineToken(encodeApplyToMachineToken(original));
-    expect(decoded).toEqual(original);
-  });
-
-  test('returns null for a wrong version', () => {
-    const token = encodeApplyToMachineToken({ ...payload(), v: 2 } as never);
-    expect(decodeApplyToMachineToken(token)).toBeNull();
-  });
-
-  test('returns null for a non-hex source', () => {
-    expect(
-      decodeApplyToMachineToken(encodeApplyToMachineToken(payload({ source: 'xyz' })))
-    ).toBeNull();
-    expect(
-      decodeApplyToMachineToken(encodeApplyToMachineToken(payload({ source: 'A'.repeat(64) })))
-    ).toBeNull();
-  });
-
-  test('returns null for duplicate chatroom ids', () => {
-    const duplicate = payload({
-      targets: [
-        { chatroomId: 'same', workspaceId: 'w1', team: null },
-        { chatroomId: 'same', workspaceId: 'w2', team: null },
-      ],
-    });
-    expect(decodeApplyToMachineToken(encodeApplyToMachineToken(duplicate))).toBeNull();
-  });
-
-  test('returns null for more than the target budget', () => {
-    const targets = Array.from({ length: APPLY_TO_MACHINE_BUDGET.targets + 1 }, (_, index) => ({
-      chatroomId: `chatroom-${index}`,
-      workspaceId: `workspace-${index}`,
-      team: null,
-    }));
-    expect(decodeApplyToMachineToken(encodeApplyToMachineToken(payload({ targets })))).toBeNull();
+    expect(decodeApplyToMachineToken(encodeApplyToMachineToken(original))).toEqual(original);
   });
 
   test('accepts exactly the target budget', () => {
-    const targets = Array.from({ length: APPLY_TO_MACHINE_BUDGET.targets }, (_, index) => ({
-      chatroomId: `chatroom-${index}`,
-      workspaceId: `workspace-${index}`,
-      team: null,
-    }));
-    const decoded = decodeApplyToMachineToken(encodeApplyToMachineToken(payload({ targets })));
-    expect(decoded?.targets).toHaveLength(APPLY_TO_MACHINE_BUDGET.targets);
+    const token = encodeApplyToMachineToken(
+      payload({ targets: targetCount(APPLY_TO_MACHINE_BUDGET.targets) })
+    );
+    expect(decodeApplyToMachineToken(token)?.targets).toHaveLength(APPLY_TO_MACHINE_BUDGET.targets);
+  });
+});
+
+describe('apply to machine token: rejected payloads', () => {
+  const invalidPayloads: [label: string, value: unknown][] = [
+    ['a wrong version', { v: 2, source: SOURCE_HEX, targets: [] }],
+    ['a non-hex source', { v: 1, source: 'xyz', targets: [] }],
+    ['an uppercase source', { v: 1, source: 'A'.repeat(64), targets: [] }],
+    ['a missing source', { v: 1, targets: [] }],
+    ['targets that are not an array', { v: 1, source: SOURCE_HEX, targets: 'none' }],
+    ['a payload that is not an object', [{ v: 1, source: SOURCE_HEX, targets: [] }]],
+    [
+      'duplicate chatroom ids',
+      {
+        v: 1,
+        source: SOURCE_HEX,
+        targets: [
+          { chatroomId: 'same', workspaceId: 'w1', team: null },
+          { chatroomId: 'same', workspaceId: 'w2', team: null },
+        ],
+      },
+    ],
+    [
+      'an empty chatroom id',
+      { v: 1, source: SOURCE_HEX, targets: [{ chatroomId: '', workspaceId: 'w1', team: null }] },
+    ],
+    [
+      'a non-object team token',
+      {
+        v: 1,
+        source: SOURCE_HEX,
+        targets: [{ chatroomId: 'c1', workspaceId: 'w1', team: 'trio@1' }],
+      },
+    ],
+    [
+      'a non-finite team timestamp',
+      {
+        v: 1,
+        source: SOURCE_HEX,
+        targets: [
+          {
+            chatroomId: 'c1',
+            workspaceId: 'w1',
+            team: { teamStructureId: 'trio@1', updatedAt: Number.POSITIVE_INFINITY },
+          },
+        ],
+      },
+    ],
+    [
+      'a missing team token',
+      { v: 1, source: SOURCE_HEX, targets: [{ chatroomId: 'c1', workspaceId: 'w1' }] },
+    ],
+  ];
+
+  test.each(invalidPayloads)('returns null for %s', (_label, value) => {
+    expect(decodeApplyToMachineToken(base64Url(value))).toBeNull();
+  });
+
+  test('returns null for more than the target budget', () => {
+    const token = encodeApplyToMachineToken(
+      payload({ targets: targetCount(APPLY_TO_MACHINE_BUDGET.targets + 1) })
+    );
+    expect(decodeApplyToMachineToken(token)).toBeNull();
   });
 
   test('returns null for malformed base64', () => {
@@ -150,16 +185,5 @@ describe('apply to machine source digest', () => {
     for (const variant of variants) {
       expect(await applyToMachineSourceDigest(variant)).not.toBe(digest);
     }
-  });
-});
-
-describe('apply to machine budget', () => {
-  test('pins the budget contract', () => {
-    expect(APPLY_TO_MACHINE_BUDGET).toEqual({
-      workspaceScan: 1000,
-      targets: 32,
-      pairs: 128,
-      statusRows: 512,
-    });
   });
 });
