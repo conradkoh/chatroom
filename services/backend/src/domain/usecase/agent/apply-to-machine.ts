@@ -80,10 +80,22 @@ type EffectiveConfig = Extract<ProposedWorkspaceConfig, { usable: true }>['effec
 
 export type ApplyToMachineUnavailableCode = 'no_team' | 'no_workspace' | 'machine_not_owned';
 
+export interface ApplyToMachineUnavailable {
+  code: ApplyToMachineUnavailableCode;
+  message: string;
+}
+
 export type ApplyToMachinePlanTargetKind = 'team_switch' | 'update' | 'unchanged' | 'skipped';
 
 export type ApplyToMachineTargetOutcome =
   'team_switched' | 'updated' | 'restarted' | 'saved' | 'failed' | 'skipped' | 'unchanged';
+
+export interface ApplyToMachinePlanSource {
+  teamStructureId: string;
+  teamName: string;
+  workspaceLabel: string;
+  hasSavedSettings: boolean;
+}
 
 export interface ApplyToMachinePlanTarget {
   chatroomId: Id<'chatroom_rooms'>;
@@ -102,16 +114,17 @@ export interface ApplyToMachinePlanCounts {
 }
 
 export interface ApplyToMachinePlan {
-  source: {
-    teamStructureId: string;
-    teamName: string;
-    workspaceLabel: string;
-    hasSavedSettings: boolean;
-  };
+  source: ApplyToMachinePlanSource;
   targets: ApplyToMachinePlanTarget[];
   counts: ApplyToMachinePlanCounts;
   token: string;
-  unavailable: { code: ApplyToMachineUnavailableCode; message: string } | null;
+  unavailable: ApplyToMachineUnavailable | null;
+}
+
+/** One copied role that the apply refused, with the text the dialog shows. */
+export interface ApplyToMachineFailedRole {
+  role: string;
+  reason: string;
 }
 
 export interface ApplyToMachineTargetResult {
@@ -119,7 +132,7 @@ export interface ApplyToMachineTargetResult {
   displayName: string;
   outcome: ApplyToMachineTargetOutcome;
   reason?: string | undefined;
-  failedRoles?: { role: string; reason: string }[] | undefined;
+  failedRoles?: ApplyToMachineFailedRole[] | undefined;
 }
 
 export type ApplyToMachineResult =
@@ -157,10 +170,7 @@ function addCounts(total: ApplyToMachinePlanCounts, delta: ApplyToMachinePlanCou
   total.runningAgentsToRestart += delta.runningAgentsToRestart;
 }
 
-function unavailableReason(result: Exclude<ScopeResult, { ok: true }>): {
-  code: ApplyToMachineUnavailableCode;
-  message: string;
-} {
+function unavailableReason(result: Exclude<ScopeResult, { ok: true }>): ApplyToMachineUnavailable {
   if (result.kind === 'no_team') {
     return { code: 'no_team', message: APPLY_TO_MACHINE_MESSAGES.noTeam };
   }
@@ -170,10 +180,7 @@ function unavailableReason(result: Exclude<ScopeResult, { ok: true }>): {
   return { code: 'machine_not_owned', message: APPLY_TO_MACHINE_MESSAGES.machineNotOwned };
 }
 
-function unavailablePlan(unavailable: {
-  code: ApplyToMachineUnavailableCode;
-  message: string;
-}): ApplyToMachinePlan {
+function unavailablePlan(unavailable: ApplyToMachineUnavailable): ApplyToMachinePlan {
   return {
     source: { teamStructureId: '', teamName: '', workspaceLabel: '', hasSavedSettings: false },
     targets: [],
@@ -621,8 +628,6 @@ interface ApplySourceContext extends ValidationContext {
   statusBudget: StatusRowBudget;
 }
 
-type FailedRole = { role: string; reason: string };
-
 interface PlannedWrite {
   role: string;
   target: AgentConfigTarget;
@@ -643,7 +648,7 @@ interface PlannedTeamSwitch {
   workspace: Doc<'chatroom_workspaces'>;
   team: AssignmentToken | null;
   saves: PlannedWrite[];
-  failedRoles: FailedRole[];
+  failedRoles: ApplyToMachineFailedRole[];
 }
 
 type RoleDecision =
@@ -657,7 +662,7 @@ interface PlannedSameTeam {
   displayName: string;
   statusRows: readonly StatusRow[];
   writes: PlannedWrite[];
-  failedRoles: FailedRole[];
+  failedRoles: ApplyToMachineFailedRole[];
 }
 
 type PlannedTarget = PlannedSkip | PlannedTeamSwitch | PlannedSameTeam;
@@ -723,7 +728,7 @@ async function planTeamSwitchTarget(
 ): Promise<PlannedTeamSwitch> {
   const { context } = input;
   const saves: PlannedWrite[] = [];
-  const failedRoles: FailedRole[] = [];
+  const failedRoles: ApplyToMachineFailedRole[] = [];
   for (const entry of context.entries) {
     const evaluation = await evaluateEntry(ctx, context, {
       chatroomId: input.chatroomId,
@@ -793,7 +798,7 @@ async function decideSameTeamRoles(
 function blockedSameTeamRestart(
   decision: Extract<RoleDecision, { kind: 'changed' }>,
   statusRows: readonly StatusRow[]
-): FailedRole | null {
+): ApplyToMachineFailedRole | null {
   const previous = decision.target.previous;
   if (!previous || !isTargetRunningFromRows(statusRows, decision.target)) return null;
   const blocked = blockedRestartReason({ stopPending: false, previous });
@@ -804,9 +809,9 @@ function blockedSameTeamRestart(
 function collectSameTeamWrites(
   decisions: readonly RoleDecision[],
   statusRows: readonly StatusRow[]
-): { writes: PlannedWrite[]; failedRoles: FailedRole[] } {
+): { writes: PlannedWrite[]; failedRoles: ApplyToMachineFailedRole[] } {
   const writes: PlannedWrite[] = [];
-  const failedRoles: FailedRole[] = [];
+  const failedRoles: ApplyToMachineFailedRole[] = [];
   for (const decision of decisions) {
     if (decision.kind === 'unchanged') continue;
     if (decision.kind === 'failed') {
@@ -931,7 +936,7 @@ async function planApplyTarget(
 
 function withFailedRoles(
   base: ApplyToMachineTargetResult,
-  failedRoles: readonly FailedRole[]
+  failedRoles: readonly ApplyToMachineFailedRole[]
 ): ApplyToMachineTargetResult {
   return failedRoles.length === 0 ? base : { ...base, failedRoles: [...failedRoles] };
 }
