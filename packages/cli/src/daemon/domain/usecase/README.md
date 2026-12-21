@@ -27,17 +27,19 @@ Stateless orchestration and pure policy. One orchestration per file. Ports are c
 
 ## Port co-location (direct-harness slice)
 
-| Port                    | daemon home                      |
-| ----------------------- | -------------------------------- |
-| `SessionRepository`     | `open-harness-session.ts`        |
-| `OutputRepository`      | `open-harness-session.ts`        |
-| `OutputChunk`           | `open-harness-session.ts`        |
-| `JournalFactory`        | `open-harness-session.ts`        |
-| `SessionJournal`        | `open-harness-session.ts`        |
-| `CapabilitiesPublisher` | `update-harness-capabilities.ts` |
+| Port                                                               | daemon home                      |
+| ------------------------------------------------------------------ | -------------------------------- |
+| `SessionRepository`                                                | `open-harness-session.ts`        |
+| `OutputRepository`                                                 | `open-harness-session.ts`        |
+| `OutputChunk`                                                      | `open-harness-session.ts`        |
+| `JournalFactory`                                                   | `open-harness-session.ts`        |
+| `SessionJournal`                                                   | `open-harness-session.ts`        |
+| `CapabilitiesPublisher`                                            | `update-harness-capabilities.ts` |
+| `ModelRefreshEnv`                                                  | `refresh-models.ts`              |
+| `CommandRunBackendPort`, `CommandRunProcessPort`                   | `handle-command-run.ts`          |
+| `ObservedRunsFeedPort`, `ObservedRunsState`                        | `observe-command-runs.ts`        |
+| `RestartLifecyclePort`, `RestartAuditPort`, `RestartRoleStatePort` | `restart-orchestrator.ts`        |
 
 ## Pending phases
 
-- P2 deletes the pass-through inbound handlers. The real use cases keep their own files.
-- P8 moves the remaining feature orchestration out of `entry/` into this layer.
 - P9 replaces the remaining adapter, `local-web/`, `node:*`, and backend imports with ports and local types.

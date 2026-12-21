@@ -47,7 +47,7 @@ packages/cli/src/daemon/
 ├── entry/                          # composition root only
 │   ├── start-daemon.ts
 │   ├── init-daemon.ts
-│   ├── daemon-session.ts           # service construction (split from init-daemon.ts in P8)
+│   ├── daemon-session.ts           # service construction
 │   ├── daemon-runtime.ts
 │   ├── task-inbox-runtime.ts
 │   ├── inbound-registry.ts         # start and stop all inbound sources

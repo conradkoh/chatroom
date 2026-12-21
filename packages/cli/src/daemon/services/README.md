@@ -48,5 +48,4 @@ Create a service only for a long-lived stateful owner with a lifecycle.
 
 ## Pending phases
 
-- P2 moves the service imports away from `entry/` types.
-- P8 removes the remaining `entry/` imports from the services.
+- None.
