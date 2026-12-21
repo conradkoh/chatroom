@@ -22,8 +22,9 @@ attachments, paste, and drop. Submit with empty text and no attachments
 creates the child with no first message, as before. Submit with text passes
 `firstMessage` to the create call. Attachments upload to the parent workspace
 before the create call, so the copied workspace contains them. On success the
-dialog closes and the user stays in the parent chatroom. Cancel and Escape
-discard the text and the upload rows.
+dialog closes. With no first message, the browser opens the new child at
+`/app/chatroom?id=<chatroomId>`. With a first message, the user stays in the
+parent chatroom. Cancel and Escape discard the text and the upload rows.
 
 ## The chatroom row
 
