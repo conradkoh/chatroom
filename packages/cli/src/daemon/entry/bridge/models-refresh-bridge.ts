@@ -88,8 +88,6 @@ function createCapabilitiesBackendPort(init: DaemonSessionInit): ModelCapabiliti
 /** Builds the model-refresh environment for one daemon session. */
 export function createModelRefreshEnv(init: DaemonSessionInit): ModelRefreshEnvShape {
   return {
-    sessionId: init.sessionId,
-    machineId: init.machineId,
     config: init.config
       ? {
           availableHarnesses: init.config.availableHarnesses,

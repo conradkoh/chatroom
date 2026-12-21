@@ -201,13 +201,20 @@ describe('fetchHarnessCatalog', () => {
 });
 
 describe('applyCatalogOverlay', () => {
+  /** The local-discovery-only harness set the refresh composition supplies. */
+  const localDiscoveryOnly = new Set(['codex-sdk']);
+
   it('replaces Claude and leaves non-catalog harnesses untouched', () => {
     const discovered: Record<string, string[]> = {
       'claude-sdk': [],
       'cursor-sdk': ['cursor/c1'],
     };
 
-    applyCatalogOverlay(discovered, { 'claude-sdk': ['anthropic/claude-sonnet-5-5'] });
+    applyCatalogOverlay(
+      discovered,
+      { 'claude-sdk': ['anthropic/claude-sonnet-5-5'] },
+      localDiscoveryOnly
+    );
 
     expect(discovered).toEqual({
       'claude-sdk': ['anthropic/claude-sonnet-5-5'],
@@ -218,12 +225,16 @@ describe('applyCatalogOverlay', () => {
   it('never lets a supplied Codex entry replace local discovery', () => {
     const stale: Record<string, string[]> = { 'codex-sdk': ['openai/gpt-6.1-sol'] };
     expect(
-      applyCatalogOverlay({ 'codex-sdk': DISCOVERED_CODEX_MODELS }, stale)['codex-sdk']
+      applyCatalogOverlay({ 'codex-sdk': DISCOVERED_CODEX_MODELS }, stale, localDiscoveryOnly)[
+        'codex-sdk'
+      ]
     ).toEqual(DISCOVERED_CODEX_MODELS);
 
     const empty: Record<string, string[]> = { 'codex-sdk': [] };
     expect(
-      applyCatalogOverlay({ 'codex-sdk': DISCOVERED_CODEX_MODELS }, empty)['codex-sdk']
+      applyCatalogOverlay({ 'codex-sdk': DISCOVERED_CODEX_MODELS }, empty, localDiscoveryOnly)[
+        'codex-sdk'
+      ]
     ).toEqual(DISCOVERED_CODEX_MODELS);
   });
 });

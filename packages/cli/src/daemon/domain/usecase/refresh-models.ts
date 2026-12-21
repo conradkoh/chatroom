@@ -2,9 +2,9 @@
  * Model refresh — re-discovers harness models and pushes capability updates to
  * the backend when the set has changed.
  *
- * The orchestrator reads one `ModelRefreshEnv` port: the daemon session identity, the machine
- * config, the local harness model sources, the server catalog, and the capability backend. The
- * composition root builds that port once and shares it across manual and background cycles.
+ * The orchestrator reads one `ModelRefreshEnv` port: the machine config, the local harness model
+ * sources, the server catalog, the local-discovery set, and the capability backend. The composition
+ * root builds that port once and shares it across manual and background cycles.
  */
 
 import type { Semaphore } from 'effect';
@@ -78,9 +78,7 @@ export interface ModelRefreshState {
 
 /** Everything one model refresh cycle reads. Built once by the composition root. */
 export interface ModelRefreshEnvShape {
-  sessionId: string;
-  machineId: string;
-  /** Machine config shared with the daemon session; mutated in place after registration. */
+  /** Machine config the cycle reads; mutated in place after registration. */
   config: ModelRefreshConfig | null;
   /** Installed harness model sources keyed by harness id. */
   agentServices: ReadonlyMap<string, HarnessModelSource>;
@@ -188,7 +186,7 @@ export async function fetchHarnessCatalog(
 export function applyCatalogOverlay(
   discovered: Record<string, string[]>,
   catalog: Record<string, string[]>,
-  localDiscoveryOnly: ReadonlySet<string> = LOCAL_DISCOVERY_ONLY_FALLBACK
+  localDiscoveryOnly: ReadonlySet<string>
 ): Record<string, string[]> {
   for (const [harness, models] of Object.entries(catalog)) {
     if (localDiscoveryOnly.has(harness)) continue;
@@ -200,9 +198,6 @@ export function applyCatalogOverlay(
 /** Reported when an installed local-discovery harness returns no models. */
 const CODEX_EMPTY_DISCOVERY_MESSAGE =
   'Codex model discovery returned no visible models. Check the local Codex login and daemon logs, then refresh again.';
-
-/** Default local-discovery set for the standalone overlay helper. */
-const LOCAL_DISCOVERY_ONLY_FALLBACK: ReadonlySet<string> = new Set(['codex-sdk']);
 
 // ─── Diff helpers ────────────────────────────────────────────────────────────
 
