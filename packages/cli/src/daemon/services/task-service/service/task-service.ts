@@ -19,9 +19,13 @@ import { buildTaskReadLifecycleFact } from '../../../domain/entities/agent-lifec
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
 import {
-  computeBackoffDelay,
-  type BackoffOptions,
-} from '../../../domain/usecase/compute-backoff-delay.js';
+  bootstrapRecoveryDelay,
+  isTaskCoveredByHandoff,
+  selectAutomaticRecoverySkipPredicate,
+  selectRecoverySkipPredicate,
+  shouldRunBootstrapRecovery,
+  shouldScheduleBootstrapRecovery,
+} from '../../../domain/usecase/recover-task-inbox.js';
 import type {
   TaskStatusFeed,
   TaskStatusFeedNotification,
@@ -68,9 +72,6 @@ import {
   type TaskHandoffRepository,
   type TaskHandoffRecord,
 } from '../infrastructure/repository/task-handoff-repository.js';
-
-/** Deterministic bootstrap-recovery ladder: 1s doubling to a 30s cap. */
-const BOOTSTRAP_RECOVERY_BACKOFF: BackoffOptions = { baseMs: 1_000, maxMs: 30_000, jitter: 0 };
 
 export type TaskServiceNotification =
   | {
@@ -665,8 +666,16 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   };
 
   const scheduleBootstrapRecovery = (): void => {
-    if (inboxStopped || bootstrapRecoveryTimer || !bootstrapRecoveryPending) return;
-    const delay = computeBackoffDelay(++bootstrapRecoveryAttempts, BOOTSTRAP_RECOVERY_BACKOFF);
+    if (
+      !shouldScheduleBootstrapRecovery({
+        stopped: inboxStopped,
+        timerScheduled: bootstrapRecoveryTimer !== undefined,
+        pending: bootstrapRecoveryPending,
+      })
+    ) {
+      return;
+    }
+    const delay = bootstrapRecoveryDelay(++bootstrapRecoveryAttempts);
     bootstrapRecoveryTimer = setTimeout(() => {
       bootstrapRecoveryTimer = undefined;
       if (!inboxStopped) void runBootstrapRecovery();
@@ -676,7 +685,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   // Keep startup on the shared automatic selector so handoff coverage and the
   // uncovered-turn park apply to boot recovery as well as agent-loss recovery.
   const runBootstrapRecovery = (): Promise<void> => {
-    if (inboxStopped || !bootstrapRecoveryPending) return Promise.resolve();
+    if (!shouldRunBootstrapRecovery({ stopped: inboxStopped, pending: bootstrapRecoveryPending })) {
+      return Promise.resolve();
+    }
     if (bootstrapRecoveryPromise) return bootstrapRecoveryPromise;
     bootstrapRecoveryPromise = service
       .recoverInFlightTasks({ mode: 'automatic' })
@@ -1078,19 +1089,13 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           `[TaskService] in-flight recovery skipped mode=${mode} chatroom=${chatroomId ?? '*'} role=${role ?? '*'} task=${task.taskId} taskChatroom=${task.chatroomId} taskRole=${task.agentConfig.role} taskStatus=${task.status} predicate=${predicate}`
         );
       };
-      const selectSkipPredicate = (task: AssignedTask): string | undefined => {
-        const normalizedTaskRole = task.agentConfig.role.toLowerCase();
-        if (task.agentConfig.machineId !== deps.machineId) return 'machine_mismatch';
-        if (task.status !== 'acknowledged' && task.status !== 'in_progress') {
-          return `status=${task.status}`;
-        }
-        if (chatroomId !== undefined && task.chatroomId !== chatroomId) return 'chatroom_mismatch';
-        if (selectedRole !== undefined && normalizedTaskRole !== selectedRole) {
-          return 'role_mismatch';
-        }
-        if (task.assignedTo?.toLowerCase() !== normalizedTaskRole) return 'assignee_mismatch';
-        return undefined;
-      };
+      const selectSkipPredicate = (task: AssignedTask) =>
+        selectRecoverySkipPredicate({
+          task,
+          machineId: deps.machineId,
+          chatroomId,
+          selectedRole,
+        });
       const latestHandoffs = new Map<string, Promise<TaskHandoffRecord | null>>();
       const candidates: AssignedTask[] = [];
       let selectingTask: AssignedTask | undefined;
@@ -1108,17 +1113,13 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           if (mode === 'automatic') {
             const tracking = { chatroomId: task.chatroomId, role: taskRole, taskId: task.taskId };
             const key = redeliveryKey(task.chatroomId, taskRole, task.taskId);
-            // Parked (uncovered-turn) tasks and provider-failure backoff releases waiting
-            // in the work manager are off limits to automatic recovery; manual
-            // (explicit) recovery bypasses both.
-            if (isRedeliveryExhausted(tracking) || pendingTurnFailureReleases.has(key)) {
+            const automaticSkip = selectAutomaticRecoverySkipPredicate({
+              alreadyParked: isRedeliveryExhausted(tracking),
+              pendingTurnFailureRelease: pendingTurnFailureReleases.has(key),
+            });
+            if (automaticSkip !== undefined) {
               skipped += 1;
-              logSkipped(
-                task,
-                isRedeliveryExhausted(tracking)
-                  ? 'redelivery_exhausted'
-                  : 'turn_failure_release_pending'
-              );
+              logSkipped(task, automaticSkip);
               continue;
             }
             const handoffKey = `${task.chatroomId}:${normalizedTaskRole}`;
@@ -1127,7 +1128,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
               latest = handoffRepository.getLatest(task.chatroomId, taskRole);
               latestHandoffs.set(handoffKey, latest);
             }
-            if ((await latest)?.taskIds.includes(task.taskId)) {
+            if (isTaskCoveredByHandoff(await latest, task.taskId)) {
               skipped += 1;
               logSkipped(task, 'handoff_covered');
               continue;
