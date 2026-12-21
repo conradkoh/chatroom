@@ -179,6 +179,10 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       ),
       currentContextId: dropDeprecated('Deprecated; context creation was removed.'),
       messageCount: dropDeprecated('Deprecated; message counts are derived at read time.'),
+      trioMigrationAnsweredAt: {
+        rule: 'drop',
+        reason: 'Per-owner prompt answer; an imported room starts unanswered.',
+      },
     },
   },
   chatroom_activeTeamStructures: {

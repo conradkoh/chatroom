@@ -287,3 +287,17 @@ describe('TimelineUserMessage New Session marker', () => {
     expect(row.children).toHaveLength(2);
   });
 });
+
+describe('TimelineUserMessage read-only rich text region', () => {
+  it('R7-S1 Each read-only rich-text body is one focus stop with an accessible role and exact name', () => {
+    render(<TimelineUserMessage message={createMessage()} chatroomId="room-1" />);
+    const region = screen.getByRole('region', { name: 'Message content' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region.className).toContain('focus-visible:ring-chatroom-accent');
+  });
+
+  it('R7-S7 Empty or loading bodies expose no body focus stop', () => {
+    render(<TimelineUserMessage message={createMessage({ content: '   ' })} chatroomId="room-1" />);
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+  });
+});

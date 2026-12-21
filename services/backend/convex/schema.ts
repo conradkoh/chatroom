@@ -437,6 +437,12 @@ export default defineSchema({
     standingInstructionsTitle: v.optional(v.string()),
     /** @deprecated Breakout rooms were removed. Present only on old documents; the purge migration unsets it. Remove after the cleanup release. */
     breakoutParentId: v.optional(v.id('chatroom_rooms')),
+    /**
+     * When the room's owner answered the Trio to Trio v2 migration prompt
+     * (move or explicit dismissal). Absent = unanswered. Rooms are owner-only,
+     * so one per-chatroom field is sufficient.
+     */
+    trioMigrationAnsweredAt: v.optional(v.number()),
   })
     .index('by_status', ['status'])
     .index('by_ownerId', ['ownerId'])

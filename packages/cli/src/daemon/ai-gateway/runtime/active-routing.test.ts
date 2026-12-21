@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   getActiveAIGatewayAvailability,
+  getActiveAIGatewayDeepseekModels,
+  getActiveAIGatewayDeepseekPatchPath,
   getActiveAIGatewayOpencodeModels,
   getActiveAIGatewayPiModelsPath,
   getActiveAIGatewayRouting,
@@ -59,6 +61,45 @@ describe('active AI Gateway routing', () => {
     expect(getActiveAIGatewayRouting()).toBeUndefined();
     expect(getActiveAIGatewayPiModelsPath()).toBeUndefined();
     expect(getActiveAIGatewayOpencodeModels()).toEqual([]);
+  });
+
+  it('stores DeepSeek models and the patch path as defensive copies and clears them on undefined', () => {
+    const deepseekModel = {
+      id: 'deepseek-v4.1-flash',
+      name: 'DeepSeek V4.1 Flash',
+      reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' },
+    };
+    setActiveAIGatewayRouting(
+      { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' },
+      '/tmp/pi-models.json',
+      [MODEL],
+      { patchPath: '/tmp/deepseek-gateway.patch.yml', models: [deepseekModel] }
+    );
+
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBe('/tmp/deepseek-gateway.patch.yml');
+    const models = getActiveAIGatewayDeepseekModels();
+    expect(models).toEqual([deepseekModel]);
+    (models[0] as { id: string }).id = 'mutated';
+    models[0]!.reasoningEfforts!.high = 'mutated';
+    expect(getActiveAIGatewayDeepseekModels()[0]).toEqual(deepseekModel);
+
+    // Existing Pi and OpenCode state stays unchanged.
+    expect(getActiveAIGatewayPiModelsPath()).toBe('/tmp/pi-models.json');
+    expect(getActiveAIGatewayOpencodeModels()).toEqual([MODEL]);
+
+    setActiveAIGatewayRouting(undefined);
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBeUndefined();
+    expect(getActiveAIGatewayDeepseekModels()).toEqual([]);
+  });
+
+  it('leaves DeepSeek state empty for calls without the fourth argument', () => {
+    setActiveAIGatewayRouting(
+      { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' },
+      undefined,
+      [MODEL]
+    );
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBeUndefined();
+    expect(getActiveAIGatewayDeepseekModels()).toEqual([]);
   });
 
   it('defaults availability to not ready and disabled', () => {

@@ -11,9 +11,11 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
+import { TRIO_TO_TRIO_V2_FAVOURITE_ROLE_MAP } from './trio-favourite-carryover';
 import { updateTeam } from './update-team';
 import { api } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
+import { buildMachineFavoriteScopeKey } from '../../../../convex/utils/machineFavoriteScopeKey';
 import { t } from '../../../../test.setup';
 import {
   createTestSession,
@@ -99,6 +101,86 @@ async function createAssignedTask(sessionId: SessionId, chatroomId: Id<'chatroom
   });
   await t.run((ctx) => ctx.db.patch('chatroom_tasks', taskId, { assignedTo: 'builder' }));
   return taskId;
+}
+
+async function createTrioRoom(sessionId: SessionId) {
+  return await t.mutation(api.chatrooms.create, {
+    sessionId,
+    teamStructureId: 'trio@1',
+  });
+}
+
+type FavouriteEntry = { agentHarness: 'opencode-sdk' | 'codex-sdk'; model: string };
+
+/** The Trio to Trio v2 role mapping, pinned independently of the implementation. */
+const EXPECTED_ROLE_MAP = [
+  { from: 'coordinator', to: 'coordinator' },
+  { from: 'builder', to: 'prime' },
+  { from: 'specifier', to: 'refine' },
+  { from: 'architect', to: 'architect' },
+  { from: 'prompt-engineer', to: 'prompt-engineer' },
+  { from: 'product-manager', to: 'product-manager' },
+  { from: 'researcher', to: 'researcher' },
+  { from: 'triage', to: 'triage' },
+  { from: 'reviewer', to: 'reviewer' },
+  { from: 'uiux-engineer', to: 'uiux-engineer' },
+] as const;
+
+function trioFavorite(role: string, machine: string): FavouriteEntry[] {
+  return [
+    { agentHarness: 'opencode-sdk', model: `${machine}-${role}-top` },
+    { agentHarness: 'codex-sdk', model: `${machine}-${role}-second` },
+  ];
+}
+
+async function seedFavourite(input: {
+  userId: Id<'users'>;
+  machineId: string;
+  teamRoleKey: string;
+  favorites: FavouriteEntry[];
+  updatedAt?: number;
+}): Promise<Id<'chatroom_machineConfigFavorites'>> {
+  return await t.run((ctx) =>
+    ctx.db.insert('chatroom_machineConfigFavorites', {
+      userId: input.userId,
+      machineId: input.machineId,
+      teamRoleKey: input.teamRoleKey,
+      favorites: input.favorites,
+      updatedAt: input.updatedAt ?? Date.now(),
+    })
+  );
+}
+
+async function favouriteRows(userId: Id<'users'>) {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machineConfigFavorites')
+      .withIndex('by_user_machine_teamRole', (q) => q.eq('userId', userId))
+      .collect()
+  );
+}
+
+/** The canonical Trio v2 target rows of one machine, keyed by scope key. */
+async function trioV2FavouritesByKey(userId: Id<'users'>, machineId: string) {
+  const rows = await favouriteRows(userId);
+  const byKey = new Map<string, FavouriteEntry[]>();
+  for (const row of rows) {
+    if (row.machineId !== machineId) continue;
+    if (!row.teamRoleKey.startsWith('team_trio-v2#role_')) continue;
+    byKey.set(row.teamRoleKey, row.favorites);
+  }
+  return byKey;
+}
+
+async function trioMigrationAnsweredAt(chatroomId: Id<'chatroom_rooms'>) {
+  return await t.run(async (ctx) => {
+    const room = await ctx.db.get('chatroom_rooms', chatroomId);
+    return room?.trioMigrationAnsweredAt ?? null;
+  });
+}
+
+async function trioV2TargetRows(userId: Id<'users'>) {
+  return (await favouriteRows(userId)).filter((row) => row.teamRoleKey.startsWith('team_trio-v2#'));
 }
 
 describe('updateTeam use case', () => {
@@ -405,5 +487,268 @@ describe('updateTeam use case', () => {
       })
     );
     expect(same.outcome).toBe('unchanged');
+  });
+
+  test('exports the ten-role Trio to Trio v2 favourite mapping', () => {
+    expect(TRIO_TO_TRIO_V2_FAVOURITE_ROLE_MAP).toEqual(EXPECTED_ROLE_MAP);
+  });
+
+  test('copies every mapped Trio favourite in order on every owner machine and records the answer', async () => {
+    const { sessionId } = await createTestSession(unique('utu-fav-map'));
+    const chatroomId = await createTrioRoom(sessionId);
+    const userId = await ownerOf(chatroomId);
+    const machineA = unique('machine-a');
+    const machineB = unique('machine-b');
+
+    for (const { from } of EXPECTED_ROLE_MAP) {
+      await seedFavourite({
+        userId,
+        machineId: machineA,
+        teamRoleKey: buildMachineFavoriteScopeKey('trio', from),
+        favorites: trioFavorite(from, machineA),
+      });
+    }
+    // A source row outside the mapping must never grow a target row.
+    await seedFavourite({
+      userId,
+      machineId: machineA,
+      teamRoleKey: buildMachineFavoriteScopeKey('trio', 'unmapped'),
+      favorites: [{ agentHarness: 'opencode-sdk', model: `${machineA}-unmapped` }],
+    });
+    // Machine B holds only one mapped Trio scope.
+    await seedFavourite({
+      userId,
+      machineId: machineB,
+      teamRoleKey: buildMachineFavoriteScopeKey('trio', 'builder'),
+      favorites: [{ agentHarness: 'opencode-sdk', model: `${machineB}-builder` }],
+    });
+    // A non-empty Trio v2 target stays unchanged; an empty one is filled in place.
+    await seedFavourite({
+      userId,
+      machineId: machineA,
+      teamRoleKey: buildMachineFavoriteScopeKey('trio-v2', 'coordinator'),
+      favorites: [{ agentHarness: 'codex-sdk', model: 'existing-trio-v2' }],
+    });
+    const emptyPrimeRowId = await seedFavourite({
+      userId,
+      machineId: machineA,
+      teamRoleKey: buildMachineFavoriteScopeKey('trio-v2', 'prime'),
+      favorites: [],
+    });
+
+    const sourcesBefore = (await favouriteRows(userId)).filter((row) =>
+      row.teamRoleKey.startsWith('team_trio#role_')
+    );
+
+    const result = await t.run((ctx) =>
+      updateTeam(ctx, {
+        chatroomId,
+        userId,
+        teamStructureId: 'trio-v2@1',
+        confirmation: 'if-idle',
+      })
+    );
+
+    expect(result.outcome).toBe('switched');
+    const active = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    expect(active?.teamStructureId).toBe('trio-v2@1');
+
+    const targetA = await trioV2FavouritesByKey(userId, machineA);
+    for (const { from, to } of EXPECTED_ROLE_MAP) {
+      const expectedTarget =
+        to === 'coordinator'
+          ? [{ agentHarness: 'codex-sdk', model: 'existing-trio-v2' }]
+          : trioFavorite(from, machineA);
+      expect(targetA.get(buildMachineFavoriteScopeKey('trio-v2', to))).toEqual(expectedTarget);
+    }
+    expect(targetA.has(buildMachineFavoriteScopeKey('trio-v2', 'unmapped'))).toBe(false);
+
+    const targetB = await trioV2FavouritesByKey(userId, machineB);
+    expect(targetB.size).toBe(1);
+    expect(targetB.get(buildMachineFavoriteScopeKey('trio-v2', 'prime'))).toEqual([
+      { agentHarness: 'opencode-sdk', model: `${machineB}-builder` },
+    ]);
+
+    // The empty target row was patched in place, never duplicated.
+    const primeRows = (await favouriteRows(userId)).filter(
+      (row) =>
+        row.machineId === machineA &&
+        row.teamRoleKey === buildMachineFavoriteScopeKey('trio-v2', 'prime')
+    );
+    expect(primeRows.map((row) => row._id)).toEqual([emptyPrimeRowId]);
+
+    // Source rows are unchanged.
+    const sourcesAfter = (await favouriteRows(userId)).filter((row) =>
+      row.teamRoleKey.startsWith('team_trio#role_')
+    );
+    expect(sourcesAfter).toEqual(sourcesBefore);
+
+    expect(await trioMigrationAnsweredAt(chatroomId)).toEqual(expect.any(Number));
+  });
+
+  test('uses a legacy Trio source, prefers the canonical source, and repeats safely', async () => {
+    const { sessionId } = await createTestSession(unique('utu-fav-legacy'));
+    const chatroomId = await createTrioRoom(sessionId);
+    const userId = await ownerOf(chatroomId);
+    const machineId = unique('machine');
+
+    // The canonical source wins over a newer legacy row for the same scope.
+    const canonicalCoordinator: FavouriteEntry[] = [
+      { agentHarness: 'opencode-sdk', model: 'canonical-coordinator' },
+    ];
+    await seedFavourite({
+      userId,
+      machineId,
+      teamRoleKey: buildMachineFavoriteScopeKey('trio', 'coordinator'),
+      favorites: canonicalCoordinator,
+      updatedAt: 100,
+    });
+    await seedFavourite({
+      userId,
+      machineId,
+      teamRoleKey: 'chatroom_old#team_trio#role_coordinator',
+      favorites: [{ agentHarness: 'codex-sdk', model: 'legacy-coordinator' }],
+      updatedAt: 500,
+    });
+
+    // A legacy-only scope maps to its Trio v2 target; the newest legacy row wins.
+    await seedFavourite({
+      userId,
+      machineId,
+      teamRoleKey: 'chatroom_old#team_trio#role_builder',
+      favorites: [{ agentHarness: 'opencode-sdk', model: 'legacy-builder-old' }],
+      updatedAt: 100,
+    });
+    await seedFavourite({
+      userId,
+      machineId,
+      teamRoleKey: 'chatroom_new#team_trio#role_builder',
+      favorites: [{ agentHarness: 'opencode-sdk', model: 'legacy-builder-new' }],
+      updatedAt: 200,
+    });
+    await seedFavourite({
+      userId,
+      machineId,
+      teamRoleKey: 'chatroom_old#team_trio#role_specifier',
+      favorites: [{ agentHarness: 'opencode-sdk', model: 'legacy-specifier' }],
+      updatedAt: 150,
+    });
+
+    const switchToTrioV2 = () =>
+      t.run((ctx) =>
+        updateTeam(ctx, {
+          chatroomId,
+          userId,
+          teamStructureId: 'trio-v2@1',
+          confirmation: 'if-idle',
+        })
+      );
+
+    expect((await switchToTrioV2()).outcome).toBe('switched');
+    const firstAnswer = await trioMigrationAnsweredAt(chatroomId);
+    expect(firstAnswer).toEqual(expect.any(Number));
+    const targets = await trioV2FavouritesByKey(userId, machineId);
+    expect(targets.get(buildMachineFavoriteScopeKey('trio-v2', 'coordinator'))).toEqual(
+      canonicalCoordinator
+    );
+    expect(targets.get(buildMachineFavoriteScopeKey('trio-v2', 'prime'))).toEqual([
+      { agentHarness: 'opencode-sdk', model: 'legacy-builder-new' },
+    ]);
+    expect(targets.get(buildMachineFavoriteScopeKey('trio-v2', 'refine'))).toEqual([
+      { agentHarness: 'opencode-sdk', model: 'legacy-specifier' },
+    ]);
+
+    // Every legacy source row keeps its content.
+    const legacySources = (await favouriteRows(userId))
+      .filter((row) => row.teamRoleKey.startsWith('chatroom_'))
+      .sort((left, right) => left.teamRoleKey.localeCompare(right.teamRoleKey));
+    expect(legacySources.map((row) => [row.teamRoleKey, row.favorites])).toEqual([
+      [
+        'chatroom_new#team_trio#role_builder',
+        [{ agentHarness: 'opencode-sdk', model: 'legacy-builder-new' }],
+      ],
+      [
+        'chatroom_old#team_trio#role_builder',
+        [{ agentHarness: 'opencode-sdk', model: 'legacy-builder-old' }],
+      ],
+      [
+        'chatroom_old#team_trio#role_coordinator',
+        [{ agentHarness: 'codex-sdk', model: 'legacy-coordinator' }],
+      ],
+      [
+        'chatroom_old#team_trio#role_specifier',
+        [{ agentHarness: 'opencode-sdk', model: 'legacy-specifier' }],
+      ],
+    ]);
+
+    // Returning to Trio and repeating the switch changes no row and adds none.
+    expect(
+      (
+        await t.run((ctx) =>
+          updateTeam(ctx, {
+            chatroomId,
+            userId,
+            teamStructureId: 'trio@1',
+            confirmation: 'if-idle',
+          })
+        )
+      ).outcome
+    ).toBe('switched');
+    const beforeRepeat = await favouriteRows(userId);
+    expect((await switchToTrioV2()).outcome).toBe('switched');
+    expect(await favouriteRows(userId)).toEqual(beforeRepeat);
+    // The answered record is written once and never moves on a repeat switch.
+    expect(await trioMigrationAnsweredAt(chatroomId)).toBe(firstAnswer);
+  });
+
+  test('other transitions do not copy favourites or record an answer', async () => {
+    const duoCase = await createTestSession(unique('utu-nocopy-duo'));
+    const duoRoomId = await createRoom(duoCase.sessionId);
+    const duoOwnerId = await ownerOf(duoRoomId);
+    await seedFavourite({
+      userId: duoOwnerId,
+      machineId: unique('machine'),
+      teamRoleKey: buildMachineFavoriteScopeKey('trio', 'builder'),
+      favorites: trioFavorite('builder', 'duo'),
+    });
+
+    const toTrioV2 = await t.run((ctx) =>
+      updateTeam(ctx, {
+        chatroomId: duoRoomId,
+        userId: duoOwnerId,
+        teamStructureId: 'trio-v2@1',
+        confirmation: 'if-idle',
+      })
+    );
+    expect(toTrioV2.outcome).toBe('switched');
+    expect(await trioV2TargetRows(duoOwnerId)).toEqual([]);
+    expect(await trioMigrationAnsweredAt(duoRoomId)).toBeNull();
+
+    const trioCase = await createTestSession(unique('utu-nocopy-trio'));
+    const trioRoomId = await createTrioRoom(trioCase.sessionId);
+    const trioOwnerId = await ownerOf(trioRoomId);
+    await seedFavourite({
+      userId: trioOwnerId,
+      machineId: unique('machine'),
+      teamRoleKey: buildMachineFavoriteScopeKey('trio', 'builder'),
+      favorites: trioFavorite('builder', 'solo'),
+    });
+
+    const toSolo = await t.run((ctx) =>
+      updateTeam(ctx, {
+        chatroomId: trioRoomId,
+        userId: trioOwnerId,
+        teamStructureId: 'solo@1',
+        confirmation: 'if-idle',
+      })
+    );
+    expect(toSolo.outcome).toBe('switched');
+    expect(await trioV2TargetRows(trioOwnerId)).toEqual([]);
+    expect(await trioMigrationAnsweredAt(trioRoomId)).toBeNull();
   });
 });

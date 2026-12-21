@@ -32,6 +32,8 @@ async function seed(page: Page): Promise<Seeded> {
     sessionId,
     teamStructureId: 'trio@1',
   });
+  // Answer the Trio migration prompt so the existing setup-dialog flow is unchanged.
+  await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, { sessionId, chatroomId });
   const userMessageId = (await client.mutation(api.messages.sendMessage, {
     sessionId,
     chatroomId,
@@ -222,6 +224,11 @@ test.describe('Prompt record', { tag: [TAG_DOWNSTREAM] }, () => {
     const chatroomId = await client.mutation(api.chatrooms.create, {
       sessionId: undelivered.sessionId,
       teamStructureId: 'trio@1',
+    });
+    // Answer the Trio migration prompt so the existing setup-dialog flow is unchanged.
+    await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, {
+      sessionId: undelivered.sessionId,
+      chatroomId,
     });
     const userMessageId = (await client.mutation(api.messages.sendMessage, {
       sessionId: undelivered.sessionId,

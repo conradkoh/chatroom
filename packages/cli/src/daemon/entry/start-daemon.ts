@@ -273,6 +273,10 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
                     role: input.role,
                   }),
               },
+              localState: {
+                clearChatroomAgentPids: (chatroomId) =>
+                  init.machine.clearChatroomAgentPids(init.machineId, chatroomId),
+              },
             });
           },
         })

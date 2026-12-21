@@ -155,4 +155,26 @@ describe('HarnessHarnessSelect', () => {
       'OpenCode (SDK) v1.17.18'
     );
   });
+
+  it('renders DeepSeek (SDK) with its version label', () => {
+    const harnesses = [
+      {
+        name: 'deepseek-sdk',
+        displayName: 'DeepSeek (SDK)',
+        version: { version: '0.3.0-rc.4', major: 0 },
+        agents: [],
+        providers: [],
+      },
+    ];
+    render(
+      <HarnessHarnessSelect harnesses={harnesses} value="deepseek-sdk" onValueChange={vi.fn()} />
+    );
+    expect(screen.getByRole('button', { name: 'Select harness' })).toHaveTextContent(
+      'DeepSeek (SDK) v0.3.0-rc.4'
+    );
+    openDropdown();
+    expect(
+      screen.getByRole('option', { name: /DeepSeek \(SDK\) v0\.3\.0-rc\.4/ })
+    ).toBeInTheDocument();
+  });
 });

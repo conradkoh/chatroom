@@ -169,6 +169,10 @@ function setup(options: SetupOptions = {}) {
     }),
   };
 
+  const localState = {
+    clearChatroomAgentPids: vi.fn(async () => undefined),
+  };
+
   return {
     alive,
     events,
@@ -179,6 +183,7 @@ function setup(options: SetupOptions = {}) {
     nativeDelivery,
     taskService,
     agentStop,
+    localState,
     run: (scope: { role?: string; workingDir?: string } = {}) =>
       executeChatroomStopCommand({
         apm,
@@ -192,6 +197,7 @@ function setup(options: SetupOptions = {}) {
         nativeDelivery,
         taskService,
         agentStop,
+        localState,
       }),
     runClaimed: (claim: ClaimedStopCommand) =>
       executeClaimedChatroomStopCommand({
@@ -200,6 +206,7 @@ function setup(options: SetupOptions = {}) {
         nativeDelivery,
         taskService,
         agentStop,
+        localState,
       }),
     shutdownCompletions: () =>
       lifecycleEnqueue.mock.calls.map(([fact]) => fact).filter(isShutdownComplete),
@@ -394,5 +401,43 @@ describe('executeChatroomStopCommand', () => {
       })
     );
     expect(completions[0]).not.toHaveProperty('stopProof');
+  });
+
+  it('clears persisted agent PIDs after a room-wide stop', async () => {
+    const state = setup({ physical: [process_('Builder', 171, '/selected')] });
+
+    await state.run();
+
+    expect(state.alive.size).toBe(0);
+    expect(state.localState.clearChatroomAgentPids).toHaveBeenCalledTimes(1);
+    expect(state.localState.clearChatroomAgentPids).toHaveBeenCalledWith(ROOM);
+  });
+
+  it('keeps persisted agent PIDs when workingDir scopes the stop', async () => {
+    const state = setup({ physical: [process_('Builder', 172, '/selected')] });
+
+    await state.run({ workingDir: '/selected' });
+
+    expect(state.alive.size).toBe(0);
+    expect(state.localState.clearChatroomAgentPids).not.toHaveBeenCalled();
+  });
+
+  it('keeps persisted agent PIDs when role scopes the stop', async () => {
+    const state = setup({ physical: [process_('Builder', 173, '/selected')] });
+
+    await state.run({ role: 'builder' });
+
+    expect(state.alive.size).toBe(0);
+    expect(state.localState.clearChatroomAgentPids).not.toHaveBeenCalled();
+  });
+
+  it('does not clear persisted agent PIDs when a role stop fails', async () => {
+    const state = setup({
+      physical: [process_('Builder', 181, '/a')],
+      nonConfirmingPids: [181],
+    });
+
+    await expect(state.run()).rejects.toThrow('chatroom stop failed');
+    expect(state.localState.clearChatroomAgentPids).not.toHaveBeenCalled();
   });
 });

@@ -3,6 +3,8 @@
  * are disabled. Each function is small enough to read in one go.
  */
 
+import { isMainRoomHarness } from '@workspace/backend/src/domain/entities/agent';
+
 import type { MachineConnectivity } from '../../../../hooks/useDaemonConnectivity';
 import { computeRecommendedMachineConfigs } from '../../features/machine-config/lib/computeRecommendedMachineConfigs';
 import type { MachineConfigEntry } from '../../features/machine-config/types/machineConfig';
@@ -167,7 +169,8 @@ export function deriveRecommendedConfigs(args: {
     candidates.push({ agentHarness: args.displayHarness, model: args.displayModel });
   }
   candidates.push(...usageCandidates(args.usage, args.availableHarnesses));
-  return computeRecommendedMachineConfigs(args.usage, args.favorites, candidates);
+  const mainRoomCandidates = candidates.filter((c) => isMainRoomHarness(c.agentHarness));
+  return computeRecommendedMachineConfigs(args.usage, args.favorites, mainRoomCandidates);
 }
 
 /** Whether the machine's daemon reports itself connected. */

@@ -43,6 +43,7 @@ import { formatConvexUrlMismatchWarning } from '../../infrastructure/convex/spaw
 import type { AgentLogSink } from '../../infrastructure/log-server/index.js';
 import {
   clearAgentPid,
+  clearChatroomAgentPids,
   ensureMachineRegistered,
   listAgentEntries,
   loadMachineConfig,
@@ -184,6 +185,7 @@ function createDefaultDeps(): DaemonDeps {
     },
     machine: {
       clearAgentPid,
+      clearChatroomAgentPids,
       persistAgentPid,
       listAgentEntries,
       persistEventCursor,

@@ -23,6 +23,7 @@ const ALL_KNOWN_HARNESSES: string[] = [
   'claude-sdk',
   'codex-sdk',
   'antigravity-sdk',
+  'deepseek-sdk',
 ];
 
 describe('HARNESS_DISPLAY_NAMES', () => {
@@ -34,6 +35,7 @@ describe('HARNESS_DISPLAY_NAMES', () => {
       'claude-sdk': 'Claude (SDK)',
       'codex-sdk': 'Codex (SDK)',
       'antigravity-sdk': 'Antigravity (SDK)',
+      'deepseek-sdk': 'DeepSeek (SDK)',
     });
   });
 
@@ -72,6 +74,12 @@ describe('formatHarnessLabel', () => {
       'Antigravity (SDK) v0.1.24'
     );
   });
+
+  it('appends the SDK version for deepseek-sdk', () => {
+    expect(formatHarnessLabel('deepseek-sdk', { version: '0.3.0-rc.4', major: 0 })).toBe(
+      'DeepSeek (SDK) v0.3.0-rc.4'
+    );
+  });
 });
 
 describe('getHarnessDisplayName', () => {
@@ -82,6 +90,7 @@ describe('getHarnessDisplayName', () => {
     expect(getHarnessDisplayName('claude-sdk')).toBe('Claude (SDK)');
     expect(getHarnessDisplayName('codex-sdk')).toBe('Codex (SDK)');
     expect(getHarnessDisplayName('antigravity-sdk')).toBe('Antigravity (SDK)');
+    expect(getHarnessDisplayName('deepseek-sdk')).toBe('DeepSeek (SDK)');
   });
 
   it('returns title-cased fallback for unknown harnesses', () => {

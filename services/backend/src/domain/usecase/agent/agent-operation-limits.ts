@@ -4,7 +4,8 @@
  * The design fixes one room-mutation budget for the switch preflight, bulk
  * start and the favourites plan/apply paths: 128 workspace rows, 512 status
  * rows, 512 snapshots, 256 participants, 128 start/apply workspace x role
- * pairs, and 512 inbox commands across every target machine. Exceeding one of
+ * pairs, 512 inbox commands across every target machine, and 512 owner
+ * favourite rows for the Trio to Trio v2 copy. Exceeding one of
  * these is an expected, typed outcome: the operation returns
  * `AGENT_OPERATION_LIMIT` before any write. Unexpected storage or transaction
  * failures are not converted into this error and still roll back normally.
@@ -13,6 +14,7 @@
 import { ConvexError } from 'convex/values';
 
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
+import { TEAM_PRESETS } from '../../entities/team-presets';
 
 export const AGENT_OPERATION_BUDGET = {
   workspaces: 128,
@@ -25,6 +27,32 @@ export const AGENT_OPERATION_BUDGET = {
   pairs: 128,
   /** Inbox rows total across target machines and both statuses. */
   commands: 512,
+  /** Owner favourite rows scanned by a Trio to Trio v2 switch copy. */
+  favouriteRows: 512,
+} as const;
+
+/**
+ * Largest built-in team. Built-in role metadata rejects the reserved `user`
+ * role at module init, so every preset role is a remotely copied role.
+ * Imported or custom structures can persist more roles.
+ */
+const MAX_BUILTIN_TEAM_ROLES = Math.max(
+  ...Object.values(TEAM_PRESETS).map((preset) => preset.roles.length)
+);
+
+/** Target chatrooms one apply-to-machine plan or apply may include. */
+const APPLY_TO_MACHINE_TARGETS = 32;
+
+/** Budgets for one apply-to-machine plan or apply. */
+export const APPLY_TO_MACHINE_BUDGET = {
+  /** Active workspace rows read from the source machine while enumerating candidates. */
+  workspaceScan: 1000,
+  /** Target chatrooms one plan or apply may include. */
+  targets: APPLY_TO_MACHINE_TARGETS,
+  /** Target × copied-entry pairs: the target cap × the largest built-in team. */
+  pairs: APPLY_TO_MACHINE_TARGETS * MAX_BUILTIN_TEAM_ROLES,
+  /** Role-status rows read across all targets. */
+  statusRows: AGENT_OPERATION_BUDGET.statusRows,
 } as const;
 
 /** Typed, expected "too much work for one transaction" outcome. */
@@ -50,9 +78,14 @@ export async function takeWithinLimit<T>(
   return rows;
 }
 
-/** Rejects an operation whose workspace x role fan-out exceeds the pair budget. */
-export function assertPairBudget(workspaceCount: number, roleCount: number): void {
-  if (workspaceCount * roleCount > AGENT_OPERATION_BUDGET.pairs) {
-    throw operationLimitError('workspace × role pair');
+/** Rejects an operation whose `count` × `perItem` fan-out exceeds `limit`. */
+export function assertPairBudget(
+  count: number,
+  perItem: number,
+  what = 'workspace × role pair',
+  limit: number = AGENT_OPERATION_BUDGET.pairs
+): void {
+  if (count * perItem > limit) {
+    throw operationLimitError(what);
   }
 }

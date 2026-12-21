@@ -792,3 +792,75 @@ describe('AgentWorkManager.stopRole stop then start', () => {
     consoleWarn.mockRestore();
   });
 });
+
+describe('AgentWorkManager.stopRole role handoff row', () => {
+  test('explicit stop deletes the role handoff row and keeps other roles', async () => {
+    const harness = createHarness();
+    await harness.handoffRepository.record({
+      chatroomId: CHATROOM,
+      role: ROLE_A,
+      taskIds: ['task-a'],
+      targetRole: ROLE_B,
+      handedOffAt: 1,
+    });
+    await harness.handoffRepository.record({
+      chatroomId: CHATROOM,
+      role: ROLE_B,
+      taskIds: ['task-b'],
+      targetRole: ROLE_A,
+      handedOffAt: 1,
+    });
+
+    await expect(
+      harness.manager.stopRole({
+        chatroomId: CHATROOM,
+        role: ROLE_A,
+        reason: 'user.stop',
+        mode: 'explicit',
+      })
+    ).resolves.toEqual({ released: 0 });
+
+    await expect(harness.handoffRepository.getLatest(CHATROOM, ROLE_A)).resolves.toBeNull();
+    await expect(harness.handoffRepository.getLatest(CHATROOM, ROLE_B)).resolves.toEqual({
+      chatroomId: CHATROOM,
+      role: ROLE_B,
+      taskIds: ['task-b'],
+      targetRole: ROLE_A,
+      handedOffAt: 1,
+    });
+
+    harness.manager.dispose();
+    harness.taskService.stopTaskInbox();
+  });
+
+  test('automatic stop keeps the role handoff row', async () => {
+    const harness = createHarness();
+    await harness.handoffRepository.record({
+      chatroomId: CHATROOM,
+      role: ROLE_A,
+      taskIds: ['task-a'],
+      targetRole: ROLE_B,
+      handedOffAt: 1,
+    });
+
+    await expect(
+      harness.manager.stopRole({
+        chatroomId: CHATROOM,
+        role: ROLE_A,
+        reason: 'daemon.respawn',
+        mode: 'automatic',
+      })
+    ).resolves.toEqual({ released: 0 });
+
+    await expect(harness.handoffRepository.getLatest(CHATROOM, ROLE_A)).resolves.toEqual({
+      chatroomId: CHATROOM,
+      role: ROLE_A,
+      taskIds: ['task-a'],
+      targetRole: ROLE_B,
+      handedOffAt: 1,
+    });
+
+    harness.manager.dispose();
+    harness.taskService.stopTaskInbox();
+  });
+});

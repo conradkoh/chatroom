@@ -1,6 +1,7 @@
 'use client';
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { filterMainRoomHarnesses } from '@workspace/backend/src/domain/entities/agent';
 import { getPermanentRoleNames, isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import { Loader2, Play } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -90,10 +91,14 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
   // Harnesses are only known once the machine's capabilities load. Cards wait for them, so the
   // favourite default and the initial selection never run against an empty harness list.
   const {
-    availableHarnesses,
+    availableHarnesses: reportedHarnesses,
     harnessVersions,
     isLoading: harnessesLoading,
   } = useMachineCapabilities(machineId);
+  const availableHarnesses = useMemo(
+    () => filterMainRoomHarnesses(reportedHarnesses),
+    [reportedHarnesses]
+  );
   const lockedMachine = useMemo<MachineInfo | null>(() => {
     const base = machines.find((m) => m.machineId === machineId);
     if (!base) return null;

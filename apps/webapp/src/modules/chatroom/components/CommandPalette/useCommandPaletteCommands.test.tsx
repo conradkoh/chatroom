@@ -25,13 +25,17 @@ vi.mock('../../features/run-command/hooks/useCommandUsage', () => ({
   }),
 }));
 
-const { mockEligibilityState } = vi.hoisted(() => ({
+const { mockEligibilityState, eligibilityQueryArgs } = vi.hoisted(() => ({
   mockEligibilityState: { value: undefined as unknown },
+  eligibilityQueryArgs: [] as unknown[],
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
-  useSessionQuery: (_ref: unknown, args: unknown) =>
-    args === 'skip' ? undefined : mockEligibilityState.value,
+  useSessionQuery: (_ref: unknown, args: unknown) => {
+    if (args === 'skip') return undefined;
+    eligibilityQueryArgs.push(args);
+    return mockEligibilityState.value;
+  },
 }));
 
 describe('useCommandPaletteCommands', () => {
@@ -46,6 +50,7 @@ describe('useCommandPaletteCommands', () => {
 
   beforeEach(() => {
     mockEligibilityState.value = undefined;
+    eligibilityQueryArgs.length = 0;
   });
 
   it('adds a New Chatroom navigation command when a callback is provided', () => {
@@ -812,14 +817,18 @@ describe('useCommandPaletteCommands', () => {
       );
     });
 
-    it('is absent on a non-main chatroom', () => {
-      mockEligibilityState.value = { eligible: false, reason: 'not-main', parentChatroomId: 'x' };
+    it('is absent when the addressed chatroom has no owned main parent', () => {
+      mockEligibilityState.value = {
+        eligible: false,
+        reason: 'not-main',
+        parentChatroomId: 'child-1',
+      };
 
       const { result } = renderHook(() =>
         useCommandPaletteCommands({
           ...baseProps,
           onCreateNewChatroom: vi.fn(),
-          currentChatroomId: 'chatroom-1',
+          currentChatroomId: 'child-1',
           onOpenNewEphemeralChatroomDialog: vi.fn(),
         })
       );
@@ -827,6 +836,28 @@ describe('useCommandPaletteCommands', () => {
       expect(result.current.some((command) => command.id === 'nav-new-ephemeral-chatroom')).toBe(
         false
       );
+    });
+
+    it('shows an enabled row inside an ephemeral chatroom and opens the dialog', () => {
+      mockEligibilityState.value = eligible;
+      const onOpenNewEphemeralChatroomDialog = vi.fn();
+
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({
+          ...baseProps,
+          onCreateNewChatroom: vi.fn(),
+          currentChatroomId: 'child-1',
+          onOpenNewEphemeralChatroomDialog,
+        })
+      );
+
+      // The open ephemeral chatroom id is the address the backend resolves.
+      expect(eligibilityQueryArgs.at(-1)).toEqual({ parentChatroomId: 'child-1' });
+      const row = result.current.find((command) => command.id === 'nav-new-ephemeral-chatroom');
+      expect(row).toMatchObject({ label: 'New Ephemeral Chatroom', disabled: false });
+      expect(row?.detail).toBeUndefined();
+      row?.action();
+      expect(onOpenNewEphemeralChatroomDialog).toHaveBeenCalledTimes(1);
     });
 
     it.each([

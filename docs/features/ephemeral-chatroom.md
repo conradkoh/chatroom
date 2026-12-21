@@ -16,15 +16,20 @@ actions. The sheet shows loading, empty and error states, and its header and
 `Close` button stay in every state. Its `Try again` button retries the read
 without a reload. A viewport that grows past 1024px closes the sheet.
 
-The "New Ephemeral Chatroom" palette row opens a dialog. The dialog has a
+The "New Ephemeral Chatroom" palette row appears in a main chatroom and in an
+owned ephemeral chatroom whose main parent exists. From an ephemeral chatroom,
+the dialog targets that chatroom's main parent. Its three refusal lines
+describe the main parent. Attachments upload to the main parent workspace
+before the create call, so the copied workspace contains them. The dialog has a
 message input with focus on open, the composer's `File` and `Sketch`
 attachments, paste, and drop. Submit with empty text and no attachments
 creates the child with no first message, as before. Submit with text passes
-`firstMessage` to the create call. Attachments upload to the parent workspace
-before the create call, so the copied workspace contains them. On success the
-dialog closes. With no first message, the browser opens the new child at
-`/app/chatroom?id=<chatroomId>`. With a first message, the user stays in the
-parent chatroom. Cancel and Escape discard the text and the upload rows.
+`firstMessage` to the create call. From a main chatroom, the child's parent is
+that chatroom. From an ephemeral chatroom, the child is a sibling under the
+main parent. On success the dialog closes. With no first message, the browser
+opens the new child at `/app/chatroom?id=<chatroomId>`. With a first message,
+focus returns to the composer and the user stays in the current chatroom.
+Cancel and Escape discard the text and the upload rows.
 
 ## The chatroom row
 
@@ -254,8 +259,10 @@ the timeline.
 
 ## Eligibility
 
-`chatrooms.getEphemeralEligibility` answers one question: can this parent start
-a child now? It is eligible only when all four hold:
+`chatrooms.getEphemeralEligibility` answers one question: can the addressed
+chatroom start a child now? An owned main chatroom id is its own target. An
+owned ephemeral chatroom id resolves to its stored main parent. The resolved
+main parent must hold all four conditions:
 
 1. the parent exists, is owned by the caller, and is `main`;
 2. its primary workspace is active;
@@ -263,7 +270,10 @@ a child now? It is eligible only when all four hold:
 4. the workspace host can be named as the request target.
 
 Each refusal names one reason: `not-main`, `workspace-missing`, `host-offline`
-or `host-unbound`. Setup does not read a Docker capability.
+or `host-unbound`. A missing, foreign, or orphan chatroom returns `not-main`.
+The eligible result, and the `workspace-missing`, `host-offline`, and
+`host-unbound` results, name the resolved main parent in `parentChatroomId`.
+Setup does not read a Docker capability.
 
 The workspace host stores `servedMachineId` on its presence row.
 
@@ -272,11 +282,15 @@ The workspace host stores `servedMachineId` on its presence row.
 `chatrooms.createEphemeralChatroom({ parentChatroomId, idempotencyKey })`
 writes the child, its setup row and a targeted start request in one
 transaction. It returns `{ chatroomId, startRequestId }` at once; readiness
-takes minutes and is watched through the request.
+takes minutes and is watched through the request. An owned main chatroom
+writes the child under itself. An owned ephemeral chatroom id writes the new
+child under its main parent, so the child is a sibling. The child inherits the
+main parent team, standing instructions, and primary workspace.
 
 The same `(user, idempotencyKey)` returns the stored ids and writes nothing. A
-different key creates a second child. A missing, foreign or ephemeral parent is
-rejected before any write.
+different key creates a second child. A missing, foreign, or orphan chatroom is
+rejected before any write. No `chatroom_rooms.parentChatroomId` stores an
+ephemeral chatroom id.
 
 `chatrooms.retryEphemeralChatroom({ chatroomId })` starts one new request for
 the same child. A child that is not `failed` returns its current request id and

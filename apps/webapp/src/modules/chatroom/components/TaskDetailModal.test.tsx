@@ -265,3 +265,61 @@ describe('TaskDetailModal — redeliver feedback', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Redelivery is unavailable');
   });
 });
+
+describe('TaskDetailModal read-only rich text body', () => {
+  afterEach(() => {
+    window.getSelection()?.removeAllRanges();
+  });
+
+  it('R7-S1 Each read-only rich-text body is one focus stop with an accessible role and exact name', () => {
+    const { unmount } = render(
+      <TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} isProtected />
+    );
+    const region = screen.getByRole('region', { name: 'Task content' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region.className).toContain('focus-visible:ring-inset');
+
+    unmount();
+    render(<TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} />);
+    expect(screen.getByRole('button', { name: 'Edit task content' })).toHaveAttribute(
+      'tabindex',
+      '0'
+    );
+  });
+
+  it('R6-S4 A plain click on non-interactive content inside a click-to-edit wrapper enters edit mode', () => {
+    render(<TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} />);
+
+    fireEvent.click(screen.getByText('Just a plain markdown task.'));
+
+    expect(screen.getByText('Save')).toBeInTheDocument();
+  });
+
+  it('R6-S8 Enter or Space on the focused wrapper enters edit mode', () => {
+    render(<TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} />);
+
+    fireEvent.keyDown(screen.getByTestId('task-detail-view-body'), { key: 'Enter' });
+    expect(screen.getByText('Save')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.keyDown(screen.getByTestId('task-detail-view-body'), { key: ' ' });
+    expect(screen.getByText('Save')).toBeInTheDocument();
+  });
+
+  it('R6-S6 A selection gesture or non-collapsed selection inside a click-to-edit wrapper does not enter edit mode and keeps the selection', () => {
+    render(<TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} />);
+    const body = screen.getByTestId('task-detail-view-body');
+    const text = screen.getByText('Just a plain markdown task.');
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    fireEvent.click(text);
+
+    expect(screen.queryByText('Save')).not.toBeInTheDocument();
+    expect(body).toBeInTheDocument();
+    expect(selection?.toString()).toBe('Just a plain markdown task.');
+  });
+});

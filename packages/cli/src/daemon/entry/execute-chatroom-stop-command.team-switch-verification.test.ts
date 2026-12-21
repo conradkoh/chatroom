@@ -188,6 +188,10 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
     stopRole: vi.fn(async () => ({ released: 0, cancelledCommands: 0 })),
   };
 
+  const localState = {
+    clearChatroomAgentPids: vi.fn(async () => undefined),
+  };
+
   return {
     alive,
     events,
@@ -197,6 +201,7 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
     lifecycleEnqueue,
     nativeDelivery,
     agentStop,
+    localState,
     processes,
     setAuthorizeStart: (allowed: boolean) => {
       authorizeStart = allowed;
@@ -208,6 +213,7 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
         nativeDelivery,
         taskService,
         agentStop,
+        localState,
       }),
   };
 }
@@ -253,6 +259,8 @@ describe('executeChatroomStopCommand marked team-switch verification', () => {
       })
     );
     expect(isChatroomStopScopeActive(ROOM)).toBe(false);
+    expect(state.localState.clearChatroomAgentPids).toHaveBeenCalledTimes(1);
+    expect(state.localState.clearChatroomAgentPids).toHaveBeenCalledWith(ROOM);
   });
 
   it('captures and stops a live idle pid held only in memory before proving completion', async () => {
@@ -344,6 +352,7 @@ describe('executeChatroomStopCommand marked team-switch verification', () => {
       expect(state.agentStop.stopRole).not.toHaveBeenCalled();
       expect(state.lifecycleEnqueue).not.toHaveBeenCalled();
       expect(state.processes.kill).not.toHaveBeenCalled();
+      expect(state.localState.clearChatroomAgentPids).not.toHaveBeenCalled();
       expect(state.alive.has(PID)).toBe(true);
     }
   );

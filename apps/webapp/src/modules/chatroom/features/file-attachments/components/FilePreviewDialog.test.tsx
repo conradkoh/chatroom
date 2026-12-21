@@ -131,3 +131,27 @@ describe('FilePreviewDialog', () => {
     expect(screen.getAllByText('Download').length).toBeGreaterThan(0);
   });
 });
+
+describe('FilePreviewDialog markdown preview region', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('renders the markdown preview body as one region named File preview content', async () => {
+    stubTextResponse('# Spec\n\nBody text and a [link](https://example.com/spec.html).');
+    const markdownFile = { ...FILE, filename: 'notes.md', mimeType: 'text/markdown' };
+
+    render(
+      <FilePreviewDialog
+        open
+        onClose={vi.fn()}
+        file={markdownFile}
+        url="https://files.example/notes.md"
+      />
+    );
+
+    const region = await screen.findByRole('region', { name: 'File preview content' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(screen.getAllByRole('region')).toHaveLength(1);
+  });
+});

@@ -26,10 +26,11 @@ import {
   DetailModalMarkdownSurface,
   detailModalRichTextEditorProseClassNames,
 } from './detail-modal';
-import { RichTextEditor, isInteractiveClickTarget } from './detail-modal-shared';
+import { RichTextEditor, createDetailModalEditSurfaceProps } from './detail-modal-shared';
 import { ErrorBoundary } from './ErrorBoundary';
 import { modalMarkdownComponents } from './markdown-utils';
 import { useAttachments } from '../attachments';
+import { RICH_TEXT_BODY_LABELS } from '../utils/richTextBodyLabels';
 import { EphemeralSetupProgress, ProgressFallback } from './run-in-chatroom/EphemeralSetupProgress';
 import { RUN_SECONDARY_BUTTON } from './run-in-chatroom/runInChatroomButtonStyles';
 import { PICKER_COPY, RUN_ACTION_LABEL, WAITING_COPY } from './run-in-chatroom/runInChatroomCopy';
@@ -455,29 +456,12 @@ function BacklogItemDetailForm({
                   // View mode — read-only markdown; click to edit for backlog status
                   <DetailModalMarkdownSurface
                     data-testid="backlog-detail-view-body"
-                    interactive={item.status === 'backlog'}
-                    onClick={
-                      item.status === 'backlog'
-                        ? (e) => {
-                            if (isInteractiveClickTarget(e.target)) return;
-                            enterEdit({ left: e.clientX, top: e.clientY });
-                          }
-                        : undefined
-                    }
-                    onKeyDown={
-                      item.status === 'backlog'
-                        ? (e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setInitialClickCoords(null);
-                              enterEdit(null);
-                            }
-                          }
-                        : undefined
-                    }
-                    role={item.status === 'backlog' ? 'button' : undefined}
-                    tabIndex={item.status === 'backlog' ? 0 : undefined}
+                    bodyLabel={RICH_TEXT_BODY_LABELS.backlog}
+                    editLabel={RICH_TEXT_BODY_LABELS.editBacklog}
                     proseClassName={detailModalRichTextEditorProseClassNames}
+                    {...(item.status === 'backlog'
+                      ? createDetailModalEditSurfaceProps(enterEdit)
+                      : {})}
                   >
                     <Markdown
                       remarkPlugins={chatroomRemarkPlugins}

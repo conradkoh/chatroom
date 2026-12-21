@@ -1,5 +1,6 @@
 'use client';
 
+import { filterMainRoomHarnesses } from '@workspace/backend/src/domain/entities/agent';
 import { memo, useCallback, useMemo, useState } from 'react';
 
 import { pickDefaultMachineId } from './pickDefaultMachineId';
@@ -53,7 +54,10 @@ export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
     [connectedMachines, selectedMachineId]
   );
   const { availableHarnesses } = useMachineCapabilities(selectedMachine?.machineId ?? null);
-  const detectedHarnesses = availableHarnesses;
+  const detectedHarnesses = useMemo(
+    () => filterMainRoomHarnesses(availableHarnesses),
+    [availableHarnesses]
+  );
 
   const harnessDone = detectedHarnesses.length > 0;
   const daemonDone = connectedMachines.length > 0;

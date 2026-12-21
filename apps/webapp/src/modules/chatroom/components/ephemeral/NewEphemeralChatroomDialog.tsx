@@ -49,7 +49,11 @@ const TEXTAREA_MAX_HEIGHT_PX = 160;
 const DESKTOP_BREAKPOINT_PX = 640;
 
 export interface NewEphemeralChatroomDialogProps {
-  /** The open main chatroom. It becomes the child's parent. */
+  /**
+   * The open chatroom. An owned main chatroom becomes the child's parent; an
+   * owned ephemeral chatroom resolves to its main parent in the backend query
+   * and create call.
+   */
   parentChatroomId: Id<'chatroom_rooms'>;
   /**
    * Called after Cancel, Escape, backdrop, header X, and a create that sends a

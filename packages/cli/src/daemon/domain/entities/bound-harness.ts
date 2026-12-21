@@ -128,7 +128,8 @@ export interface NewSessionConfig {
 // ─── startBoundHarness ────────────────────────────────────────────────────────
 
 /** Native SDK harness names supported by the direct-harness system. */
-export type NativeDirectHarnessName = 'opencode-sdk' | 'cursor-sdk' | 'pi-sdk' | 'claude-sdk';
+export type NativeDirectHarnessName =
+  'opencode-sdk' | 'cursor-sdk' | 'pi-sdk' | 'claude-sdk' | 'deepseek-sdk';
 
 /** Configuration for starting a bound harness. */
 export interface StartBoundHarnessConfig {

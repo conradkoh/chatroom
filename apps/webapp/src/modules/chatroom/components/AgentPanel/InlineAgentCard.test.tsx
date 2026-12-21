@@ -207,4 +207,20 @@ describe('InlineAgentCard status error alert', () => {
     expect(screen.queryByTestId('agent-status-error')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('shows the direct-harness-only refusal alert and keeps OFFLINE (ERROR)', () => {
+    const refusal =
+      'DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.';
+    queryState.status = makeWorkspaceStatus(
+      `Agent start failed: Failed to spawn agent: ${refusal}`,
+      'agent.startFailed'
+    );
+    renderCard();
+
+    const alert = screen.getByTestId('agent-status-error');
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert).toHaveTextContent(refusal);
+    expect(alert.querySelector('span')).toHaveClass('line-clamp-5', 'xl:line-clamp-4');
+    expect(screen.getByText('OFFLINE (ERROR)')).toBeTruthy();
+  });
 });

@@ -4,6 +4,12 @@ import { useCallback, useState } from 'react';
 
 import { MarkdownEditor } from './MarkdownEditor';
 import { MarkdownViewer } from './MarkdownViewer';
+import { RICH_TEXT_BODY_FOCUS_INSET } from './RichTextBodyRegion';
+import {
+  consumeDragSelectionGesture,
+  handleRichTextRegionKeyDown,
+  hasNonCollapsedSelectionWithin,
+} from '../richTextInteraction';
 import type { EditableMarkdownProps } from '../types';
 
 import { Button } from '@/components/ui/button';
@@ -40,8 +46,11 @@ export function EditableMarkdown({
 
   const handleViewClick = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      const dragged = consumeDragSelectionGesture(event.currentTarget);
+      if (dragged || hasNonCollapsedSelectionWithin(event.currentTarget)) return;
       const target = event.target as HTMLElement;
-      if (target.closest('a')) return;
+      if (target.closest('a, button')) return;
       enterEdit();
     },
     [enterEdit]
@@ -49,7 +58,9 @@ export function EditableMarkdown({
 
   const handleViewKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
+      handleRichTextRegionKeyDown(event);
       if (event.key === 'Enter' || event.key === ' ') {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         enterEdit();
       }
@@ -89,12 +100,17 @@ export function EditableMarkdown({
       onKeyDown={handleViewKeyDown}
       className={cn(
         'rounded-none p-4 cursor-pointer transition-colors',
-        'hover:bg-chatroom-bg-tertiary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-text-muted',
+        'hover:bg-chatroom-bg-tertiary/30',
+        RICH_TEXT_BODY_FOCUS_INSET,
         isEmpty && 'text-chatroom-text-muted',
         className
       )}
     >
-      {isEmpty ? <p className="text-sm">{placeholder}</p> : <MarkdownViewer markdown={markdown} />}
+      {isEmpty ? (
+        <p className="text-sm">{placeholder}</p>
+      ) : (
+        <MarkdownViewer markdown={markdown} focusable={false} />
+      )}
     </div>
   );
 }
