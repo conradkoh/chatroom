@@ -1,12 +1,13 @@
 // fallow-ignore-file code-duplication
-import { api } from '../../../../api.js';
-import type { InboundEvent } from '../../../domain/entities/inbound-event.js';
-import type { ConvexSubscriberDeps, SubscriberHandle } from '../subscriber-deps.js';
+import type { SessionId } from 'convex-helpers/server/sessions';
+
+import { api } from '../../../api.js';
+import type { InboundSourceDeps, InboundSourceHandle, PendingRowHandler } from '../contract.js';
 import {
   drainPendingRequestSnapshotDedup,
   pendingConvexId,
   type PendingRowWithId,
-} from './pending-file-request-dedup.js';
+} from '../core/pending-row-dedup.js';
 
 interface PendingFileRequest extends PendingRowWithId {
   workingDir?: string | undefined;
@@ -21,22 +22,23 @@ function writeRequestSnapshot(req: PendingFileRequest): string {
 }
 
 export function startFileWriteRequestSubscriber(
-  deps: ConvexSubscriberDeps,
-  onEvent: (event: InboundEvent) => void
-): SubscriberHandle {
+  deps: InboundSourceDeps,
+  onDrain: PendingRowHandler
+): InboundSourceHandle {
   const last = new Map<string, string>();
+  const sessionId = deps.sessionId as SessionId;
 
   const unsub = deps.wsClient.onUpdate(
     api.workspaceFiles.getPendingFileWriteRequests,
-    { sessionId: deps.sessionId, machineId: deps.machineId },
+    { sessionId, machineId: deps.machineId },
     // fallow-ignore-next-line complexity
     (requests: PendingFileRequest[] | null) => {
-      for (const id of drainPendingRequestSnapshotDedup(requests, last, writeRequestSnapshot))
-        onEvent({ type: 'file-write.request', requestId: id });
+      const newRequestIds = drainPendingRequestSnapshotDedup(requests, last, writeRequestSnapshot);
+      for (const _newRequestId of newRequestIds) void onDrain();
     },
     (err: unknown) => {
       console.warn(
-        `[daemon] file-write-request subscriber error: ${err instanceof Error ? err.message : String(err)}`
+        `[inbound:file-write-request] subscription error: ${err instanceof Error ? err.message : String(err)}`
       );
     }
   );

@@ -1,6 +1,6 @@
 /**
  * G4 duplicate-subscription guard — legacy command-loop must not WS-subscribe
- * queries already covered by v2 subscribers in subscriber-registry.ts.
+ * queries already covered by inbound sources in inbound-registry.ts.
  */
 
 import { readFileSync } from 'node:fs';
@@ -27,7 +27,6 @@ const LEGACY_INIT_FILES_TO_GUARD = [
   'src/daemon/entry/files/file-content-subscription.ts',
   'src/daemon/entry/files/file-write-subscription.ts',
   'src/daemon/entry/handlers/process/command-run-subscription.ts',
-  'src/daemon/entry/agentic-query/start-subscriptions.ts',
   'src/daemon/entry/daemon-runtime.ts',
 ] as const;
 
@@ -39,9 +38,9 @@ function readRepoFile(relPath: string): string {
   return readFileSync(join(cliPackageRoot, relPath), 'utf8');
 }
 
-describe('subscriber-registry duplicate guard (G4)', () => {
-  it('v2 subscriber-registry wires all migrated inbound contexts', () => {
-    const registrySource = readRepoFile('src/daemon/entry/subscriber-registry.ts');
+describe('inbound-registry duplicate guard (G4)', () => {
+  it('inbound-registry wires all migrated inbound contexts', () => {
+    const registrySource = readRepoFile('src/daemon/entry/inbound-registry.ts');
     expect(registrySource).toContain('startMachineCommandInbox');
     expect(registrySource).not.toContain('infrastructure/convex/subscribers/machine-command-inbox');
     expect(registrySource).not.toContain('startCommandEventsSubscriber');
@@ -49,14 +48,15 @@ describe('subscriber-registry duplicate guard (G4)', () => {
     expect(registrySource).toContain('startCommandRunSubscriber');
     expect(registrySource).toContain('startGitRequestSubscriber');
     expect(registrySource).toContain('startFileTreeRequestSubscriber');
+    expect(registrySource).toContain('startFileTreeReleaseRequestSubscriber');
     expect(registrySource).toContain('startFileContentRequestSubscriber');
     expect(registrySource).toContain('startFileWriteRequestSubscriber');
     expect(registrySource).toContain('startAgenticQuerySessionSubscriber');
     expect(registrySource).toContain('startAgenticQueryPromptSubscriber');
   });
 
-  it('git-request v2 subscriber does not WS-subscribe the machine-wide query', () => {
-    const source = readRepoFile('src/daemon/infrastructure/convex/subscribers/git-request.ts');
+  it('git-request source does not WS-subscribe the machine-wide query', () => {
+    const source = readRepoFile('src/daemon/inbound/pending-rows/git-request.ts');
     expect(source).not.toMatch(/onUpdate\([\s\S]*api\.workspaces\.getPendingRequests[,)\]]/);
   });
 
@@ -66,7 +66,7 @@ describe('subscriber-registry duplicate guard (G4)', () => {
       for (const query of V2_SUBSCRIBED_QUERIES) {
         expect(
           source,
-          `${relPath} must not WS-subscribe ${query} (v2 subscriber is sole listener)`
+          `${relPath} must not WS-subscribe ${query} (inbound source is sole listener)`
         ).not.toMatch(new RegExp(`\\.onUpdate\\([\\s\\S]*${query.replace(/\./g, '\\.')}`));
       }
     }
@@ -101,7 +101,7 @@ describe('subscriber-registry duplicate guard (G4)', () => {
     expect(feedSource).toContain('api.daemon.taskStatus.listActive');
   });
 
-  it('allows log observer WS (no v2 subscriber)', () => {
+  it('allows log observer WS (no v2 inbound source)', () => {
     const source = readRepoFile(ALLOWED_LEGACY_WS[0]);
     expect(source).toContain('onUpdate');
   });

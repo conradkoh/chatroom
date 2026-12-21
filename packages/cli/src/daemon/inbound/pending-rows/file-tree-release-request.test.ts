@@ -1,11 +1,10 @@
 import type { ConvexClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, it, vi } from 'vitest';
 
 import { startFileTreeReleaseRequestSubscriber } from './file-tree-release-request.js';
-import type { InboundEvent } from '../../../domain/entities/inbound-event.js';
+import type { PendingRowHandler } from '../contract.js';
 
-const SESSION_ID = 'session-test' as SessionId;
+const SESSION_ID = 'session-test';
 const MACHINE_ID = 'machine-test';
 
 function createMockWsClient() {
@@ -26,35 +25,32 @@ function createMockWsClient() {
 
 function startSubscriber(
   wsClient: ConvexClient,
-  events: InboundEvent[]
+  onDrain: PendingRowHandler
 ): ReturnType<typeof startFileTreeReleaseRequestSubscriber> {
   return startFileTreeReleaseRequestSubscriber(
     { wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
-    (event) => events.push(event)
+    onDrain
   );
 }
 
 describe('file-tree release subscriber', () => {
-  it('emits once for a revision and again when the revision changes', async () => {
-    const events: InboundEvent[] = [];
+  it('drains once for a revision and again when the revision changes', async () => {
+    const onDrain = vi.fn(async () => {});
     const mock = createMockWsClient();
-    const handle = startSubscriber(mock.wsClient, events);
+    const handle = startSubscriber(mock.wsClient, onDrain);
 
     mock.emitHead({ revision: 1 });
     mock.emitHead({ revision: 1 });
     mock.emitHead({ revision: 2 });
     await handle.stop();
 
-    expect(events).toEqual([
-      { type: 'file-tree.release', requestId: 'rev-1' },
-      { type: 'file-tree.release', requestId: 'rev-2' },
-    ]);
+    expect(onDrain).toHaveBeenCalledTimes(2);
   });
 
   it('does not query pending release rows on startup', async () => {
-    const events: InboundEvent[] = [];
+    const onDrain = vi.fn(async () => {});
     const mock = createMockWsClient();
-    const handle = startSubscriber(mock.wsClient, events);
+    const handle = startSubscriber(mock.wsClient, onDrain);
 
     await handle.stop();
 
@@ -62,15 +58,15 @@ describe('file-tree release subscriber', () => {
   });
 
   it('resets the revision after the head disappears', async () => {
-    const events: InboundEvent[] = [];
+    const onDrain = vi.fn(async () => {});
     const mock = createMockWsClient();
-    const handle = startSubscriber(mock.wsClient, events);
+    const handle = startSubscriber(mock.wsClient, onDrain);
 
     mock.emitHead({ revision: 1 });
     mock.emitHead(null);
     mock.emitHead({ revision: 1 });
     await handle.stop();
 
-    expect(events).toHaveLength(2);
+    expect(onDrain).toHaveBeenCalledTimes(2);
   });
 });

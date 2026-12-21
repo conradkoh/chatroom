@@ -1,8 +1,7 @@
-import { api } from '../../../../api.js';
-import type { InboundEvent } from '../../../domain/entities/inbound-event.js';
-import type { ConvexSubscriberDeps } from '../subscriber-deps.js';
+import type { SessionId } from 'convex-helpers/server/sessions';
 
-export type SubscriberHandle = { stop(): Promise<void> };
+import { api } from '../../../api.js';
+import type { InboundSourceDeps, InboundSourceHandle, PendingRowHandler } from '../contract.js';
 
 interface PendingFileRequest {
   _id?: string | { toString(): string } | null | undefined;
@@ -28,14 +27,15 @@ function pendingRequestsSnapshot(requests: PendingFileRequest[]): string {
 }
 
 export function startFileTreeRequestSubscriber(
-  deps: ConvexSubscriberDeps,
-  onEvent: (event: InboundEvent) => void
-): SubscriberHandle {
+  deps: InboundSourceDeps,
+  onDrain: PendingRowHandler
+): InboundSourceHandle {
   let lastSnapshot = '';
+  const sessionId = deps.sessionId as SessionId;
 
   const unsub = deps.wsClient.onUpdate(
     api.workspaceFiles.getPendingFileTreeRequests,
-    { sessionId: deps.sessionId, machineId: deps.machineId },
+    { sessionId, machineId: deps.machineId },
     // fallow-ignore-next-line complexity
     (requests: PendingFileRequest[] | null) => {
       if (!requests?.length) {
@@ -47,14 +47,13 @@ export function startFileTreeRequestSubscriber(
       if (!snapshot || snapshot === lastSnapshot) return;
       lastSnapshot = snapshot;
 
-      const first = requests.find((req) => req != null && typeof req === 'object');
-      if (!first) return;
+      if (!requests.some((req) => req != null && typeof req === 'object')) return;
 
-      onEvent({ type: 'file-tree.request', requestId: requestId(first) });
+      void onDrain();
     },
     (err: unknown) => {
       console.warn(
-        `[daemon] file-tree-request subscriber error: ${err instanceof Error ? err.message : String(err)}`
+        `[inbound:file-tree-request] subscription error: ${err instanceof Error ? err.message : String(err)}`
       );
     }
   );

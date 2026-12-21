@@ -1,9 +1,12 @@
 import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
-import type { SessionId } from 'convex-helpers/server/sessions';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { startAllSubscribers, type SubscriberRegistryDeps } from './subscriber-registry.js';
+import {
+  createPendingRowHandlerSlots,
+  startAllInboundSources,
+  type InboundRegistryDeps,
+} from './inbound-registry.js';
 import { api } from '../../api.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/handler-slot.js';
@@ -44,17 +47,17 @@ const countCalls = (mutation: ReturnType<typeof vi.fn>, ref: unknown) =>
   mutation.mock.calls.filter(([c]) => getFunctionName(c as never) === getFunctionName(ref as never))
     .length;
 
-// Other subscribers in startAllSubscribers need the deps shape; their routers are unused here.
+// Other inbound sources in startAllInboundSources need the deps shape; their slot handlers are unset.
 function deps(
   wsClient: ConvexClient,
   commandHandlerSlot: InboundHandlerSlot<CommandInboundEvent>
-): SubscriberRegistryDeps {
+): InboundRegistryDeps {
   return {
     wsClient,
-    sessionId: 'session-test' as SessionId,
+    sessionId: 'session-test',
     machineId: 'machine-test',
-    router: {} as SubscriberRegistryDeps['router'],
     commandHandlerSlot,
+    pendingRowSlots: createPendingRowHandlerSlots(),
   };
 }
 
@@ -62,12 +65,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('machine command readiness through startAllSubscribers', () => {
+describe('machine command readiness through startAllInboundSources', () => {
   it('holds a queued start command until the handler is set, then runs and acknowledges it', async () => {
     const slot = createInboundHandlerSlot<CommandInboundEvent>();
     const { wsClient, mutation } = createWsClient([CLAIM]);
     const handler = vi.fn(async () => {});
-    const registry = startAllSubscribers(deps(wsClient, slot)); // no handler yet
+    const registry = startAllInboundSources(deps(wsClient, slot)); // no handler yet
     await tick();
     expect(handler).not.toHaveBeenCalled();
     expect(countCalls(mutation, api.daemon.machineCommandInbox.acknowledge)).toBe(0);
@@ -88,7 +91,7 @@ describe('machine command readiness through startAllSubscribers', () => {
     const { wsClient, mutation } = createWsClient([CLAIM], () => slot.clear());
     const handler = vi.fn(async () => {});
     slot.set(handler);
-    const registry = startAllSubscribers(deps(wsClient, slot));
+    const registry = startAllInboundSources(deps(wsClient, slot));
     await tick();
     expect(handler).not.toHaveBeenCalled();
     expect(countCalls(mutation, api.daemon.machineCommandInbox.claimNextBatch)).toBe(1);
@@ -103,7 +106,7 @@ describe('machine command readiness through startAllSubscribers', () => {
     const { wsClient, mutation } = createWsClient([STOP_CLAIM]);
     const handler = vi.fn(async () => {});
     slot.set(handler);
-    const registry = startAllSubscribers(deps(wsClient, slot)); // deps() has no onAgentStopCommand
+    const registry = startAllInboundSources(deps(wsClient, slot)); // deps() has no onAgentStopCommand
     await tick();
     expect(handler).not.toHaveBeenCalled();
     // A short batch stops the drain loop, so the claim count is not fixed at one.

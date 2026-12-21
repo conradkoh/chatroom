@@ -1,19 +1,12 @@
 import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
-import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, it, vi } from 'vitest';
 
 import { startGitRequestSubscriber } from './git-request.js';
-import { api } from '../../../../api.js';
-import type { InboundEvent } from '../../../domain/entities/inbound-event.js';
-import type { WorkspaceGitInboundEvent } from '../../../domain/usecase/handle-workspace-git-inbound.js';
-import { createDefaultEventRouterDeps } from '../../../entry/default-router-deps.js';
-import { routeInboundEvent } from '../../../entry/event-router.js';
-import { startAllSubscribers } from '../../../entry/subscriber-registry.js';
-import { createInboundHandlerSlot } from '../../../inbound/handler-slot.js';
+import { api } from '../../../api.js';
 
 const GIT_REQUEST_ID = 'git_req_1';
-const SESSION_ID = 'session-test' as SessionId;
+const SESSION_ID = 'session-test';
 const MACHINE_ID = 'machine-test';
 
 const MEMBERSHIP = getFunctionName(api.workspaces.listRegisteredWorkingDirsForMachine);
@@ -82,13 +75,13 @@ function createMockWsClient() {
 }
 
 describe('workspace-git v2 subscribers', () => {
-  it('git-request subscriber emits git.request with requestId', async () => {
-    const events: InboundEvent[] = [];
+  it('git-request subscriber drains for a pending request', async () => {
+    const onDrain = vi.fn(async () => {});
     const mock = createMockWsClient();
 
     const handle = startGitRequestSubscriber(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
-      (event) => events.push(event)
+      onDrain
     );
     mock.emitMembership(['/a']);
 
@@ -99,65 +92,18 @@ describe('workspace-git v2 subscribers', () => {
       expect.any(Function)
     );
 
+    onDrain.mockClear();
     mock.emitPending('/a', [{ _id: GIT_REQUEST_ID }]);
     await handle.stop();
 
-    expect(events).toContainEqual({ type: 'git.request', requestId: GIT_REQUEST_ID });
-  });
-
-  it('registry routes git.request to workspace-git handler', () => {
-    const handled: WorkspaceGitInboundEvent[] = [];
-    const mock = createMockWsClient();
-
-    const registry = startAllSubscribers({
-      wsClient: mock.wsClient,
-      sessionId: SESSION_ID,
-      machineId: MACHINE_ID,
-      commandHandlerSlot: createInboundHandlerSlot(),
-      router: {
-        command: {},
-        workspaceGit: {
-          deliverInbound: async (event) => {
-            handled.push(event);
-          },
-        },
-        file: {},
-        agenticQuery: {},
-      },
-    });
-    mock.emitMembership(['/a']);
-    mock.emitPending('/a', [{ _id: GIT_REQUEST_ID }]);
-
-    return registry.stopAll().then(() => {
-      expect(handled).toContainEqual({ type: 'git.request', requestId: GIT_REQUEST_ID });
-    });
-  });
-
-  it('event router dispatches workspace-git events to handler', async () => {
-    const handled: WorkspaceGitInboundEvent[] = [];
-
-    await routeInboundEvent(
-      {
-        command: {},
-        workspaceGit: {
-          deliverInbound: async (event) => {
-            handled.push(event);
-          },
-        },
-        file: {},
-        agenticQuery: {},
-      },
-      { type: 'git.request', requestId: GIT_REQUEST_ID }
-    );
-
-    expect(handled).toEqual([{ type: 'git.request', requestId: GIT_REQUEST_ID }]);
+    expect(onDrain).toHaveBeenCalledTimes(1);
   });
 
   it('deduplicates workspaces sharing a workingDir into a single watch', async () => {
     const mock = createMockWsClient();
     const handle = startGitRequestSubscriber(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
-      () => {}
+      async () => {}
     );
     mock.emitMembership(['/a', '/a']);
 
@@ -169,7 +115,7 @@ describe('workspace-git v2 subscribers', () => {
     const mock = createMockWsClient();
     const handle = startGitRequestSubscriber(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
-      () => {}
+      async () => {}
     );
     mock.emitMembership(['/a']);
     expect(mock.watchesFor('/a')).toHaveLength(1);
@@ -190,7 +136,7 @@ describe('workspace-git v2 subscribers', () => {
     const mock = createMockWsClient();
     const handle = startGitRequestSubscriber(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
-      () => {}
+      async () => {}
     );
     mock.emitMembership(['/a']);
 
@@ -204,15 +150,16 @@ describe('workspace-git v2 subscribers', () => {
   });
 
   it('stop unsubscribes the membership subscription and every watch', async () => {
-    const events: InboundEvent[] = [];
+    const onDrain = vi.fn(async () => {});
     const mock = createMockWsClient();
     const handle = startGitRequestSubscriber(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
-      (event) => events.push(event)
+      onDrain
     );
     mock.emitMembership(['/a', '/b']);
 
     await handle.stop();
+    onDrain.mockClear();
     mock.emitMembership(['/c']);
     mock.emitPending('/a', [{ _id: GIT_REQUEST_ID }]);
 
@@ -220,26 +167,23 @@ describe('workspace-git v2 subscribers', () => {
       0
     );
     expect(mock.subscriptions.filter((sub) => sub.name === PENDING && sub.active)).toHaveLength(0);
-    expect(
-      events.filter((event) => event.type === 'git.request' && event.requestId === GIT_REQUEST_ID)
-    ).toHaveLength(0);
+    expect(onDrain).not.toHaveBeenCalled();
   });
 
-  it('events from different child watches preserve global request-id dedup', async () => {
-    const events: InboundEvent[] = [];
+  it('child watches preserve global request-id dedup', async () => {
+    const onDrain = vi.fn(async () => {});
     const mock = createMockWsClient();
     const handle = startGitRequestSubscriber(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
-      (event) => events.push(event)
+      onDrain
     );
     mock.emitMembership(['/a', '/b']);
+    onDrain.mockClear();
 
     mock.emitPending('/a', [{ _id: GIT_REQUEST_ID }]);
     mock.emitPending('/b', [{ _id: GIT_REQUEST_ID }]);
 
-    expect(
-      events.filter((event) => event.type === 'git.request' && event.requestId === GIT_REQUEST_ID)
-    ).toHaveLength(1);
+    expect(onDrain).toHaveBeenCalledTimes(1);
     await handle.stop();
   });
 
@@ -247,17 +191,12 @@ describe('workspace-git v2 subscribers', () => {
     const mock = createMockWsClient();
     const handle = startGitRequestSubscriber(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
-      () => {}
+      async () => {}
     );
     mock.emitMembership(['/a']);
 
     expect(mock.wsClient.query).not.toHaveBeenCalled();
     expect(mock.subscriptions.some((sub) => sub.name === OBSERVATION_LIST)).toBe(false);
     await handle.stop();
-  });
-
-  it('default router deps provide deliverInbound hook', () => {
-    const deps = createDefaultEventRouterDeps();
-    expect(deps.workspaceGit.deliverInbound).toBeTypeOf('function');
   });
 });

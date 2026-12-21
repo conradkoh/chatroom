@@ -1,22 +1,12 @@
-import { api } from '../../../../api.js';
-import type { InboundEvent } from '../../../domain/entities/inbound-event.js';
-import { createWorkspaceMembershipSource } from '../../../services/workspace-service/infrastructure/workspace-membership-source.js';
-import type { ConvexSubscriberDeps } from '../subscriber-deps.js';
+import type { SessionId } from 'convex-helpers/server/sessions';
 
-export interface GitRequestSubscriberHandle {
-  stop(): Promise<void>;
-}
+import { api } from '../../../api.js';
+import { createWorkspaceMembershipSource } from '../../services/workspace-service/infrastructure/workspace-membership-source.js';
+import type { InboundSourceDeps, InboundSourceHandle, PendingRowHandler } from '../contract.js';
 
 interface PendingGitRequest {
   _id: string | { toString(): string };
 }
-
-/**
- * The requestId on the one drain trigger sent after the first membership snapshot. The inbound
- * handler drains every pending request on the machine and never reads this id, so it is not a real
- * request id.
- */
-const STARTUP_DRAIN_REQUEST_ID = 'startup-drain';
 
 function requestId(req: PendingGitRequest): string {
   return typeof req._id === 'string' ? req._id : req._id.toString();
@@ -33,11 +23,12 @@ function requestId(req: PendingGitRequest): string {
  * that arrived before their watch existed.
  */
 export function startGitRequestSubscriber(
-  deps: ConvexSubscriberDeps,
-  onEvent: (event: InboundEvent) => void
-): GitRequestSubscriberHandle {
+  deps: InboundSourceDeps,
+  onDrain: PendingRowHandler
+): InboundSourceHandle {
   const seen = new Set<string>();
   const watchers = new Map<string, () => void>();
+  const sessionId = deps.sessionId as SessionId;
   let stopped = false;
   let startupDrainSent = false;
   let unsubscribeMembership: (() => void) | null = null;
@@ -50,13 +41,13 @@ export function startGitRequestSubscriber(
       const id = requestId(req);
       if (seen.has(id)) continue;
       seen.add(id);
-      onEvent({ type: 'git.request', requestId: id });
+      void onDrain();
     }
   };
 
   const onError = (err: unknown) => {
     console.warn(
-      `[daemon] git-request subscriber error: ${err instanceof Error ? err.message : String(err)}`
+      `[inbound:git-request] subscription error: ${err instanceof Error ? err.message : String(err)}`
     );
   };
 
@@ -64,7 +55,7 @@ export function startGitRequestSubscriber(
     if (watchers.has(workingDir) || stopped) return;
     const unsub = deps.wsClient.onUpdate(
       api.workspaces.getPendingRequestsForWorkspace,
-      { sessionId: deps.sessionId, machineId: deps.machineId, workingDir },
+      { sessionId, machineId: deps.machineId, workingDir },
       onPendingRequests,
       onError
     );
@@ -83,7 +74,7 @@ export function startGitRequestSubscriber(
 
   const membership = createWorkspaceMembershipSource({
     wsClient: deps.wsClient,
-    sessionId: deps.sessionId,
+    sessionId,
     machineId: deps.machineId,
   });
   unsubscribeMembership = membership.subscribe((workingDirs) => {
@@ -91,7 +82,7 @@ export function startGitRequestSubscriber(
     reconcileWatchers(new Set(workingDirs));
     if (!startupDrainSent) {
       startupDrainSent = true;
-      onEvent({ type: 'git.request', requestId: STARTUP_DRAIN_REQUEST_ID });
+      void onDrain();
     }
   });
 

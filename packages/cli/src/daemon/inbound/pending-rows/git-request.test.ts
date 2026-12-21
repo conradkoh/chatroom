@@ -1,18 +1,15 @@
 import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
-import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, it, vi } from 'vitest';
 
 import { startGitRequestSubscriber } from './git-request.js';
-import { api } from '../../../../api.js';
-import type { InboundEvent } from '../../../domain/entities/inbound-event.js';
+import { api } from '../../../api.js';
 
-const SESSION_ID = 'session-git-request' as SessionId;
+const SESSION_ID = 'session-git-request';
 const MACHINE_ID = 'machine-git-request';
 const MEMBERSHIP = getFunctionName(api.workspaces.listRegisteredWorkingDirsForMachine);
 const PENDING = getFunctionName(api.workspaces.getPendingRequestsForWorkspace);
 const OBSERVATION_LIST = getFunctionName(api.workspaces.listWorkspacesForMachine);
-const STARTUP_DRAIN = 'startup-drain';
 
 type Subscription = {
   name: string;
@@ -72,19 +69,13 @@ function fakeClient() {
 }
 
 function startWith(client: ReturnType<typeof fakeClient>) {
-  const events: InboundEvent[] = [];
+  const onDrain = vi.fn(async () => {});
   const handle = startGitRequestSubscriber(
     { wsClient: client.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
-    (event) => events.push(event)
+    onDrain
   );
-  return { handle, events };
+  return { handle, onDrain };
 }
-
-const gitRequests = (events: InboundEvent[], requestId?: string) =>
-  events.filter(
-    (event) =>
-      event.type === 'git.request' && (requestId === undefined || event.requestId === requestId)
-  );
 
 describe('git-request subscriber follows registered workspaces', () => {
   it('a membership snapshot creates one watcher per registered directory', async () => {
@@ -128,15 +119,16 @@ describe('git-request subscriber follows registered workspaces', () => {
     await handle.stop();
   });
 
-  it('a repeated request id emits git.request once', async () => {
+  it('a repeated request id drains once', async () => {
     const client = fakeClient();
-    const { handle, events } = startWith(client);
+    const { handle, onDrain } = startWith(client);
     client.snapshot(['/a']);
+    onDrain.mockClear();
 
     client.pending('/a', [{ _id: 'req-1' }]);
     client.pending('/a', [{ _id: 'req-1' }]);
 
-    expect(gitRequests(events, 'req-1')).toHaveLength(1);
+    expect(onDrain).toHaveBeenCalledTimes(1);
     await handle.stop();
   });
 
@@ -165,26 +157,27 @@ describe('git-request subscriber follows registered workspaces', () => {
 
   it('a workspace registered after startup still gets its pending request served', async () => {
     const client = fakeClient();
-    const { handle, events } = startWith(client);
+    const { handle, onDrain } = startWith(client);
     client.snapshot(['/a']);
+    onDrain.mockClear();
 
     // The workspace is registered later, and its request was already pending when its watch starts.
     client.snapshot(['/a', '/registered-later']);
     client.pending('/registered-later', [{ _id: 'req-pre-existing' }]);
 
-    expect(gitRequests(events, 'req-pre-existing')).toHaveLength(1);
+    expect(onDrain).toHaveBeenCalledTimes(1);
     await handle.stop();
   });
 
   it('the first membership snapshot triggers one startup drain, and later snapshots do not', async () => {
     const client = fakeClient();
-    const { handle, events } = startWith(client);
+    const { handle, onDrain } = startWith(client);
 
     client.snapshot(['/a']);
     client.snapshot(['/a', '/b']);
     client.snapshot(['/b']);
 
-    expect(gitRequests(events, STARTUP_DRAIN)).toHaveLength(1);
+    expect(onDrain).toHaveBeenCalledTimes(1);
     await handle.stop();
   });
 });

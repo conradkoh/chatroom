@@ -1,8 +1,11 @@
-import { api } from '../../../../api.js';
-import type { InboundEvent } from '../../../domain/entities/inbound-event.js';
-import type { ConvexSubscriberDeps } from '../subscriber-deps.js';
+import type { SessionId } from 'convex-helpers/server/sessions';
 
-export type SubscriberHandle = { stop(): Promise<void> };
+import { api } from '../../../api.js';
+import type { CommandInboundEvent } from '../../domain/entities/claimed-machine-command.js';
+import type { InboundSourceDeps, InboundSourceHandle } from '../contract.js';
+
+/** Signal emitted when a command run row needs a start or a stop. */
+export type CommandRunUpdatedSignal = Extract<CommandInboundEvent, { type: 'command-run.updated' }>;
 
 interface CommandRunRow {
   _id: string | { toString(): string };
@@ -18,12 +21,13 @@ function runId(run: CommandRunRow): string {
 }
 
 export function startCommandRunSubscriber(
-  deps: ConvexSubscriberDeps,
-  onEvent: (event: InboundEvent) => void
-): SubscriberHandle {
+  deps: InboundSourceDeps,
+  onSignal: (signal: CommandRunUpdatedSignal) => void
+): InboundSourceHandle {
   // A run has separate notification identities for its start and stop actions.
   const seenPending = new Set<string>();
   const seenStop = new Set<string>();
+  const sessionId = deps.sessionId as SessionId;
 
   // fallow-ignore-next-line complexity
   const emitRuns = (runs: CommandRunRow[] | undefined, seen: Set<string>): void => {
@@ -32,13 +36,13 @@ export function startCommandRunSubscriber(
       const id = runId(run);
       if (seen.has(id)) continue;
       seen.add(id);
-      onEvent({ type: 'command-run.updated', runId: id });
+      onSignal({ type: 'command-run.updated', runId: id });
     }
   };
 
   const unsub = deps.wsClient.onUpdate(
     api.daemon.commands.listActionableCommandRuns,
-    { sessionId: deps.sessionId, machineId: deps.machineId },
+    { sessionId, machineId: deps.machineId },
     (result: ActionableCommandRuns | null | undefined) => {
       if (!result) return;
       emitRuns(result.pendingRuns, seenPending);
@@ -46,7 +50,7 @@ export function startCommandRunSubscriber(
     },
     (err: unknown) => {
       console.warn(
-        `[daemon] command-run subscriber error: ${err instanceof Error ? err.message : String(err)}`
+        `[inbound:command-run] subscription error: ${err instanceof Error ? err.message : String(err)}`
       );
     }
   );
