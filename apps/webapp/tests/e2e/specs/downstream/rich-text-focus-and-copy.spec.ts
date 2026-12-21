@@ -153,6 +153,33 @@ async function dragInside(locator: Locator) {
   await page.mouse.up();
 }
 
+type FocusZone = { zone: 'inside' | 'guard' | 'escaped'; stop: string };
+
+/**
+ * Where focus sits relative to the open dialog. 'guard' is Base UI's visually hidden
+ * focus guard: the trap moves focus off it on the next animation frame, so it is a
+ * transient, sanctioned state. 'escaped' is any other element and is a real trap failure.
+ */
+async function readDialogFocusZone(dialog: Locator): Promise<FocusZone> {
+  return dialog.evaluate((dialogElement): FocusZone => {
+    const active = document.activeElement as HTMLElement | null;
+    if (!active) return { zone: 'escaped', stop: 'no focused element' };
+    if (dialogElement.contains(active)) {
+      const stop = [
+        active.tagName,
+        active.getAttribute('data-testid'),
+        active.getAttribute('aria-label'),
+        active.textContent?.trim().slice(0, 24),
+      ]
+        .filter(Boolean)
+        .join(' ');
+      return { zone: 'inside', stop };
+    }
+    if (active.hasAttribute('data-base-ui-focus-guard')) return { zone: 'guard', stop: 'guard' };
+    return { zone: 'escaped', stop: active.tagName };
+  });
+}
+
 async function expectBodyRing(locator: Locator) {
   const styles = await locator.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -407,11 +434,14 @@ test.describe('Read-only rich text focus and copy', { tag: [TAG_DOWNSTREAM] }, (
     await expect(dialog).toBeVisible();
     for (let index = 0; index < 12; index += 1) {
       await page.keyboard.press('Tab');
-      const inside = await dialog.evaluate(
-        (dialogElement) =>
-          !!document.activeElement && dialogElement.contains(document.activeElement)
-      );
-      expect(inside).toBe(true);
+      // Settle before the next press. A press that lands on the guard is bounced back
+      // inside one animation frame; a second Tab sent before that frame would leave the
+      // guard and read as an escape. Polling retries until focus is inside.
+      await expect
+        .poll(() => readDialogFocusZone(dialog), {
+          message: `focus after Tab press ${index + 1}`,
+        })
+        .toMatchObject({ zone: 'inside' });
     }
   });
 
