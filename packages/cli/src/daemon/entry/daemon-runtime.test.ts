@@ -195,8 +195,12 @@ describe('createDaemonRuntime', () => {
     expect(commandHandlerSlot.set).toHaveBeenCalledAfter(onNativeDeliveryReady);
     expect(startFolderBrowse).toHaveBeenCalledOnce();
     expect(startFolderBrowse).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionId: 's1', machineId: 'm1', backend: expect.anything() }),
-      expect.anything()
+      expect.objectContaining({
+        wsClient: expect.anything(),
+        sessionId: 's1',
+        machineId: 'm1',
+        backend: expect.anything(),
+      })
     );
     expect(pendingRowSlots.fileTreeRelease.set).toHaveBeenCalledBefore(
       drainPendingFileTreeReleaseRequests

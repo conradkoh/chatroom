@@ -48,6 +48,7 @@ import type { CommandInboundEvent } from '../domain/entities/claimed-machine-com
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
+import { createLogObserverFeed } from '../inbound/state-feed/log-observer-feed.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
 import type {
   AgentWorkManager,
@@ -385,14 +386,19 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     if (isShuttingDown) return;
 
     logObserverSubscriptionHandle = startLogObserverSubscription(
-      { sessionId: session.sessionId, machineId: session.machineId },
-      deps.wsClient
+      createLogObserverFeed({
+        wsClient: deps.wsClient,
+        sessionId: session.sessionId,
+        machineId: session.machineId,
+      })
     );
 
-    folderBrowseHandle = startFolderBrowse(
-      { sessionId: session.sessionId, machineId: session.machineId, backend: session.backend },
-      deps.wsClient
-    );
+    folderBrowseHandle = startFolderBrowse({
+      wsClient: deps.wsClient,
+      sessionId: session.sessionId,
+      machineId: session.machineId,
+      backend: session.backend,
+    });
 
     const commandRunContext = yield* Effect.context<DaemonSessionService>();
 
