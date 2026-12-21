@@ -128,6 +128,7 @@ export async function runConfirmedStop(args: {
   deps: ConfirmedStopAdapterDeps;
   target: AgentStopTargetDescriptor;
   reason: AgentStopReason;
+  timeoutMs?: number | undefined;
 }): Promise<unknown> {
   const exitArgs: AgentExitAuditArgs = {
     sessionId: args.deps.sessionId,
@@ -143,5 +144,6 @@ export async function runConfirmedStop(args: {
     target: args.target,
     reason: args.reason,
     revisionKey,
+    ...(args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs }),
   });
 }
