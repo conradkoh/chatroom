@@ -32,6 +32,7 @@ import type { FunctionReturnType } from 'convex/server';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { api, type Id } from '../../../api.js';
+import type { ClaimedMachineCommand } from '../../domain/entities/claimed-machine-command.js';
 import type {
   CommandHandler,
   InboundReadiness,
@@ -42,16 +43,34 @@ import type {
 type RawClaimedMachineCommand = FunctionReturnType<
   typeof api.daemon.machineCommandInbox.claimNextBatch
 >[number];
+
+/** Replaces Convex `Id<Table>` brands with `string`; literal unions stay literal. */
+type Debraid<T> = T extends { __tableName: string }
+  ? string
+  : T extends object
+    ? { [K in keyof T]: Debraid<T[K]> }
+    : T;
+
+/** Compile-time assertion helper; a false condition fails the type check. */
+type WireCompatible<T extends true> = T;
+
 /**
- * Distribute the local `commandId` over each claimed-command variant. A plain
- * `Omit` on the union would collapse the variants and lose the discriminant, so
- * a stop callback could not be narrowed to its actual fields.
+ * Wire compatibility check: the domain entity accepts every command the backend claims.
+ * A change to the backend payload fails here until `domain/entities/claimed-machine-command.ts`
+ * matches it.
  */
-type ClaimedWithLocalId<T> = T extends { commandId: string }
-  ? Omit<T, 'commandId'> & { commandId: string }
-  : never;
-export type ClaimedMachineCommand = ClaimedWithLocalId<RawClaimedMachineCommand>;
-export type ClaimedStopCommand = Extract<ClaimedMachineCommand, { type: 'agent.stop' }>;
+type _DomainAcceptsWireClaim = WireCompatible<
+  Debraid<RawClaimedMachineCommand> extends ClaimedMachineCommand ? true : false
+>;
+
+/** The domain command types match the wire command types exactly. */
+type _CommandTypesMatchWire = WireCompatible<
+  [RawClaimedMachineCommand['type']] extends [ClaimedMachineCommand['type']]
+    ? [ClaimedMachineCommand['type']] extends [RawClaimedMachineCommand['type']]
+      ? true
+      : false
+    : false
+>;
 
 /**
  * One claim round trip: the claimed rows, and `drained` when the answer was

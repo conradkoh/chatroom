@@ -1,11 +1,11 @@
 import { routeInboundEvent, type EventRouterDeps } from './event-router.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
+import type {
+  ClaimedStopCommand,
+  CommandInboundEvent,
+} from '../domain/entities/claimed-machine-command.js';
 import type { InboundEvent } from '../domain/entities/inbound-event.js';
-import type { CommandInboundEvent } from '../domain/usecase/handle-command-inbound.js';
-import {
-  startMachineCommandInbox,
-  type ClaimedStopCommand,
-} from '../inbound/command-inbox/machine-command-inbox.js';
+import { startMachineCommandInbox } from '../inbound/command-inbox/machine-command-inbox.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { ConvexSubscriberDeps } from '../infrastructure/convex/subscriber-deps.js';
 import { startAgenticQueryPromptSubscriber } from '../infrastructure/convex/subscribers/agentic-query-prompt.js';

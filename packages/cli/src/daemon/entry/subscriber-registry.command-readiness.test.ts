@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { startAllSubscribers, type SubscriberRegistryDeps } from './subscriber-registry.js';
 import { api } from '../../api.js';
-import type { CommandInboundEvent } from '../domain/usecase/handle-command-inbound.js';
+import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/handler-slot.js';
 
 const CLAIM = {

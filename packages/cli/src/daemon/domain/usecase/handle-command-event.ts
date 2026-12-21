@@ -1,4 +1,4 @@
-import type { CommandInboundEvent } from './handle-command-inbound.js';
+import type { CommandInboundEvent } from '../entities/claimed-machine-command.js';
 
 export interface HandleCommandEventDeps {
   dispatchInbound: (event: CommandInboundEvent) => Promise<void>;

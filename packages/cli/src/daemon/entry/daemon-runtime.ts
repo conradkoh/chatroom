@@ -42,7 +42,7 @@ import {
 } from './workspace-git-inbound-registry.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
 import type { BoundHarness } from '../domain/entities/bound-harness.js';
-import type { CommandInboundEvent } from '../domain/usecase/handle-command-inbound.js';
+import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';

@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 
-import { handleCommandInbound, type CommandInboundEvent } from './handle-command-inbound.js';
+import { handleCommandInbound } from './handle-command-inbound.js';
+import type { CommandInboundEvent } from '../entities/claimed-machine-command.js';
 
 describe('handleCommandInbound', () => {
   test('invokes deliverInbound when provided', async () => {

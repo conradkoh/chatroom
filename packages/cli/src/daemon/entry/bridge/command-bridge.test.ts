@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createCommandRouterDeps } from './command-bridge.js';
-import type { CommandInboundEvent } from '../../domain/usecase/handle-command-inbound.js';
+import type { CommandInboundEvent } from '../../domain/entities/claimed-machine-command.js';
 import { createInboundHandlerSlot } from '../../inbound/handler-slot.js';
 
 const COMMAND_RECEIVED: CommandInboundEvent = {

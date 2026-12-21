@@ -8,7 +8,7 @@
  * Keeping it on the inbound event avoids fetching the same event list again
  * before dispatching a command.
  */
-import type { ClaimedMachineCommand } from '../../inbound/command-inbox/machine-command-inbox.js';
+import type { ClaimedMachineCommand } from './claimed-machine-command.js';
 
 export type InboundEvent =
   | {

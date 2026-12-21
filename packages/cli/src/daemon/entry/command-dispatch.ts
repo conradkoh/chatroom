@@ -19,6 +19,7 @@ import type {
   DaemonAgentProcessManagerService,
 } from './daemon-services.js';
 import { formatTimestamp } from './daemon-utils.js';
+import type { AgentWorkManager } from '../services/service-interfaces.js';
 import { onRequestRestartAgentEffect } from './events/agent/on-request-restart-agent.js';
 import { onRequestStartAgentEffect } from './events/agent/on-request-start-agent.js';
 import { handlePing } from './handlers/ping.js';
@@ -28,11 +29,10 @@ import { capabilitiesOutcomeToStatus } from './refresh-models-outcome.js';
 import { getRepositoryLedgerService } from './repository-ledger-runtime.js';
 import { executeLocalAction } from '../../infrastructure/local-actions/index.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
+import type { ClaimedMachineCommand } from '../domain/entities/claimed-machine-command.js';
 import { refreshMachineCapabilities } from '../domain/usecase/refresh-machine-capabilities.js';
 import { createGitCloneJobRunner } from '../domain/usecase/run-git-clone-job.js';
-import type { ClaimedMachineCommand } from '../inbound/command-inbox/machine-command-inbox.js';
 import { logDaemonAuditEvent } from '../infrastructure/event-stream/daemon-event-emitter.js';
-import type { AgentWorkManager } from '../services/service-interfaces.js';
 import type { WorkspaceRefreshReason } from '../services/workspace-service/index.js';
 
 /** Event shape delivered from the machine command inbox (formerly machines.getCommandEvents). */

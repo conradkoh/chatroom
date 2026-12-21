@@ -1,12 +1,9 @@
-import type { InboundEvent } from '../entities/inbound-event.js';
+import type { CommandInboundEvent } from '../entities/claimed-machine-command.js';
 
-export type CommandInboundEvent = Extract<
-  InboundEvent,
-  { type: 'command.received' } | { type: 'command-run.updated' }
->;
+export type { CommandInboundEvent };
 
 export type HandleCommandInboundDeps = {
-  deliverInbound?:( (event: CommandInboundEvent) => Promise<void>) | undefined;
+  deliverInbound?: ((event: CommandInboundEvent) => Promise<void>) | undefined;
 };
 
 export async function handleCommandInbound(

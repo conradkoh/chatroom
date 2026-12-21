@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { handleCommandEvent, type HandleCommandEventDeps } from './handle-command-event.js';
-import type { CommandInboundEvent } from './handle-command-inbound.js';
+import type { CommandInboundEvent } from '../entities/claimed-machine-command.js';
 
 describe('handleCommandEvent', () => {
   it('dispatches command.received events to port', async () => {
