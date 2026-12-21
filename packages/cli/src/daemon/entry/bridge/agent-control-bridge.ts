@@ -15,7 +15,9 @@ import type {
   DaemonSessionServiceShape,
 } from '../daemon-services.js';
 import type { AgentHarness } from '../daemon-types.js';
-import { runRestartOrchestrator } from '../restart-orchestrator.js';
+import { runRestartOrchestrator } from '../../domain/usecase/restart-orchestrator.js';
+import type { RestartOrchestratorInFlight } from '../../domain/usecase/restart-orchestrator.js';
+import { createRestartOrchestratorDeps } from './restart-orchestrator-bridge.js';
 
 // fallow-ignore-next-line unused-export
 export function createStartAgentDeps(
@@ -105,24 +107,20 @@ export function createRestartAgentDeps(
   agentMgr: DaemonAgentProcessManagerServiceShape,
   session: DaemonSessionServiceShape,
   processManagerService: AgentProcessManagerService,
-  nativeDelivery: NativeDeliveryPort
+  nativeDelivery: NativeDeliveryPort,
+  inFlight: RestartOrchestratorInFlight
 ): RestartAgentDeps {
   return {
     restartOrchestrator: {
       runRestart: async (input) =>
         runRestartOrchestrator(
-          {
-            session: {
-              sessionId: session.sessionId,
-              machineId: session.machineId,
-              convexUrl: session.convexUrl,
-              logEvent: session.logEvent,
-              backend: session.backend,
-            },
+          createRestartOrchestratorDeps({
+            session,
             agentMgr,
             runSerializedForAgent: processManagerService.runSerializedForAgent,
             nativeDelivery,
-          },
+            inFlight,
+          }),
           {
             chatroomId: input.chatroomId as Id<'chatroom_rooms'>,
             role: input.role,

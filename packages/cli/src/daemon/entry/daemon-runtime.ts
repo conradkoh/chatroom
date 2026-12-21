@@ -67,6 +67,7 @@ import { createMachineBackupService } from '../domain/usecase/machine-backup-ser
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
 import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
 import { createRepositoryLedgerService } from '../domain/usecase/repository-ledger-service.js';
+import { createRestartOrchestratorInFlight } from '../domain/usecase/restart-orchestrator.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
 import { createLogObserverFeed } from '../inbound/state-feed/log-observer-feed.js';
@@ -281,6 +282,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     const commandRunDispatcher = createCommandRunDispatcher(commandRuns);
     const repositoryLedger = createRepositoryLedgerService(createRepositoryLedgerPorts(session));
     const machineBackup = createMachineBackupService(createMachineBackupPorts(session));
+    const restartInFlight = createRestartOrchestratorInFlight();
 
     let heartbeatCount = 0;
     heartbeatTimer = setInterval(() => {
@@ -469,7 +471,8 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
           agentProcessManager,
           session,
           deps.agentProcessManagerService,
-          nativeDelivery
+          nativeDelivery,
+          restartInFlight
         ),
       ping: { machineId: session.machineId, logEvent: session.logEvent, respond: handlePing },
       workspace: session.workspaceService,
