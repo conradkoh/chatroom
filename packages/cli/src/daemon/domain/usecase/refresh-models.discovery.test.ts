@@ -4,10 +4,31 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { discoverModels, discoverModelsForHarness } from './refresh-models.js';
+import {
+  discoverModels,
+  discoverModelsForHarness,
+  type HarnessModelSource,
+} from './refresh-models.js';
 import { TEST_MODEL_OPENCODE } from '../../../testing/test-models.js';
 
 let warnSpy: ReturnType<typeof vi.spyOn>;
+
+/** One fake harness model source plus its spies, so tests assert the calls they made. */
+function fakeService(
+  options: {
+    installed?: boolean;
+    models?: string[];
+    listModels?: () => Promise<string[]>;
+  } = {}
+): {
+  source: HarnessModelSource;
+  isInstalled: ReturnType<typeof vi.fn>;
+  listModels: ReturnType<typeof vi.fn>;
+} {
+  const isInstalled = vi.fn().mockResolvedValue(options.installed ?? true);
+  const listModels = vi.fn(options.listModels ?? (() => Promise.resolve(options.models ?? [])));
+  return { source: { isInstalled, listModels }, isInstalled, listModels };
+}
 
 beforeEach(() => {
   warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -28,52 +49,41 @@ describe('discoverModels', () => {
   });
 
   it('returns models from the remote agent service', async () => {
-    const mockService = {
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockResolvedValue(['gpt-4', TEST_MODEL_OPENCODE]),
-    } as any;
+    const service = fakeService({ models: ['gpt-4', TEST_MODEL_OPENCODE] });
 
-    const agentServices = new Map([['opencode-sdk', mockService]]);
+    const agentServices = new Map([['opencode-sdk', service.source]]);
     const models = await discoverModels(agentServices);
     expect(models).toEqual({ 'opencode-sdk': ['gpt-4', TEST_MODEL_OPENCODE] });
-    expect(mockService.listModels).toHaveBeenCalledOnce();
+    expect(service.listModels).toHaveBeenCalledOnce();
   });
 
   it('returns empty record entry when service throws (non-critical)', async () => {
-    const mockService = {
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockRejectedValue(new Error('Service broken')),
-    } as any;
+    const service = fakeService({
+      listModels: () => Promise.reject(new Error('Service broken')),
+    });
 
-    const agentServices = new Map([['opencode-sdk', mockService]]);
+    const agentServices = new Map([['opencode-sdk', service.source]]);
     const models = await discoverModels(agentServices);
     expect(models).toEqual({ 'opencode-sdk': [] });
   });
 
   it('returns empty record when service is not installed', async () => {
-    const mockService = {
-      isInstalled: vi.fn().mockResolvedValue(false),
-      listModels: vi.fn().mockResolvedValue([]),
-    } as any;
+    const service = fakeService({ installed: false });
 
-    const agentServices = new Map([['opencode-sdk', mockService]]);
+    const agentServices = new Map([['opencode-sdk', service.source]]);
     const models = await discoverModels(agentServices);
     expect(models).toEqual({});
   });
 
   it('discovers models from multiple harnesses independently', async () => {
-    const opencodeService = {
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockResolvedValue(['opencode/model-a']),
-    } as any;
-    const piService = {
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockResolvedValue([TEST_MODEL_OPENCODE, 'github-copilot/gpt-4o']),
-    } as any;
+    const opencodeService = fakeService({ models: ['opencode/model-a'] });
+    const piService = fakeService({
+      models: [TEST_MODEL_OPENCODE, 'github-copilot/gpt-4o'],
+    });
 
     const agentServices = new Map([
-      ['opencode-sdk', opencodeService],
-      ['pi-sdk', piService],
+      ['opencode-sdk', opencodeService.source],
+      ['pi-sdk', piService.source],
     ]);
     const models = await discoverModels(agentServices);
 
@@ -84,18 +94,12 @@ describe('discoverModels', () => {
   });
 
   it('excludes pi harness when pi is not installed, keeps opencode', async () => {
-    const opencodeService = {
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockResolvedValue(['opencode/model-a']),
-    } as any;
-    const piService = {
-      isInstalled: vi.fn().mockResolvedValue(false),
-      listModels: vi.fn(),
-    } as any;
+    const opencodeService = fakeService({ models: ['opencode/model-a'] });
+    const piService = fakeService({ installed: false });
 
     const agentServices = new Map([
-      ['opencode-sdk', opencodeService],
-      ['pi-sdk', piService],
+      ['opencode-sdk', opencodeService.source],
+      ['pi-sdk', piService.source],
     ]);
     const models = await discoverModels(agentServices);
 
@@ -105,18 +109,14 @@ describe('discoverModels', () => {
   });
 
   it('keeps successful harness when other harness listModels throws', async () => {
-    const opencodeService = {
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockRejectedValue(new Error('opencode broke')),
-    } as any;
-    const piService = {
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockResolvedValue(['github-copilot/gpt-4o']),
-    } as any;
+    const opencodeService = fakeService({
+      listModels: () => Promise.reject(new Error('opencode broke')),
+    });
+    const piService = fakeService({ models: ['github-copilot/gpt-4o'] });
 
     const agentServices = new Map([
-      ['opencode-sdk', opencodeService],
-      ['pi-sdk', piService],
+      ['opencode-sdk', opencodeService.source],
+      ['pi-sdk', piService.source],
     ]);
     const models = await discoverModels(agentServices);
 
@@ -129,22 +129,20 @@ describe('discoverModels', () => {
   it('runs harnesses in parallel', async () => {
     const startedAt: [string, number][] = [];
 
-    const createService = (name: string, delayMs: number) => ({
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockImplementation(
-        () =>
+    const createService = (name: string, delayMs: number) =>
+      fakeService({
+        listModels: () =>
           new Promise<string[]>((resolve) => {
             startedAt.push([name, Date.now()]);
             setTimeout(() => resolve([`${name}/model`]), delayMs);
-          })
-      ),
-    });
+          }),
+      });
 
     const agentServices = new Map([
-      ['alpha', createService('alpha', 300)],
-      ['beta', createService('beta', 200)],
-      ['gamma', createService('gamma', 100)],
-    ]) as any;
+      ['alpha', createService('alpha', 300).source],
+      ['beta', createService('beta', 200).source],
+      ['gamma', createService('gamma', 100).source],
+    ]);
 
     const discovery = discoverModels(agentServices);
     await vi.advanceTimersByTimeAsync(0);
@@ -162,18 +160,12 @@ describe('discoverModels', () => {
   });
 
   it('skips not-installed harnesses', async () => {
-    const installedService = {
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockResolvedValue(['installed/model']),
-    } as any;
-    const missingService = {
-      isInstalled: vi.fn().mockResolvedValue(false),
-      listModels: vi.fn(),
-    } as any;
+    const installedService = fakeService({ models: ['installed/model'] });
+    const missingService = fakeService({ installed: false });
 
     const agentServices = new Map([
-      ['installed', installedService],
-      ['missing', missingService],
+      ['installed', installedService.source],
+      ['missing', missingService.source],
     ]);
 
     await expect(discoverModels(agentServices)).resolves.toEqual({
@@ -183,14 +175,13 @@ describe('discoverModels', () => {
   });
 
   it('returns [] for harness whose listModels throws and warns with structured JSON', async () => {
-    const brokenService = {
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockImplementation(() => {
+    const brokenService = fakeService({
+      listModels: () => {
         throw new Error('broken harness');
-      }),
-    } as any;
+      },
+    });
 
-    const agentServices = new Map([['broken', brokenService]]);
+    const agentServices = new Map([['broken', brokenService.source]]);
 
     await expect(discoverModels(agentServices)).resolves.toEqual({ broken: [] });
     expect(warnSpy).toHaveBeenCalledTimes(1);
@@ -205,18 +196,16 @@ describe('discoverModels', () => {
   });
 
   it('resolves when all harnesses fail', async () => {
-    const firstService = {
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockRejectedValue(new Error('first failed')),
-    } as any;
-    const secondService = {
-      isInstalled: vi.fn().mockResolvedValue(true),
-      listModels: vi.fn().mockRejectedValue(new Error('second failed')),
-    } as any;
+    const firstService = fakeService({
+      listModels: () => Promise.reject(new Error('first failed')),
+    });
+    const secondService = fakeService({
+      listModels: () => Promise.reject(new Error('second failed')),
+    });
 
     const agentServices = new Map([
-      ['first', firstService],
-      ['second', secondService],
+      ['first', firstService.source],
+      ['second', secondService.source],
     ]);
 
     await expect(discoverModels(agentServices)).resolves.toEqual({
@@ -228,16 +217,13 @@ describe('discoverModels', () => {
 
 describe('discoverModelsForHarness', () => {
   it('returns installed=false without calling listModels when harness is missing', async () => {
-    const mockService = {
-      isInstalled: vi.fn().mockResolvedValue(false),
-      listModels: vi.fn(),
-    } as any;
+    const service = fakeService({ installed: false });
 
-    await expect(discoverModelsForHarness('pi-sdk', mockService)).resolves.toEqual({
+    await expect(discoverModelsForHarness('pi-sdk', service.source)).resolves.toEqual({
       harness: 'pi-sdk',
       models: [],
       installed: false,
     });
-    expect(mockService.listModels).not.toHaveBeenCalled();
+    expect(service.listModels).not.toHaveBeenCalled();
   });
 });

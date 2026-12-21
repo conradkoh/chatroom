@@ -28,6 +28,7 @@ import {
   forceKillAllCommands,
   runOnCommandRun,
   runOnCommandStop,
+  shutdownAllCommands,
   type CommandRunDeps,
 } from './handle-command-run.js';
 import { createObservedRunsState } from './observe-command-runs.js';
@@ -40,6 +41,7 @@ import {
   SIGTERM_GRACE_PERIOD_MS,
   SOFT_TIMEOUT_MS,
 } from '../../infrastructure/local/process/state.js';
+import { clearTrackedPids } from '../../services/service-interfaces.js';
 
 // ---------------------------------------------------------------------------
 // Module mocks — must be declared before any imports that use them
@@ -836,5 +838,88 @@ describe('command-run backend port identity', () => {
       expect.anything(),
       expect.objectContaining({ machineId: 'machine-from-ctx' })
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// J. shutdownAllCommands — SIGTERM, grace period, SIGKILL survivors
+// ---------------------------------------------------------------------------
+
+describe('shutdownAllCommands', () => {
+  async function startTrackedRun(runId: string, commandName: string, pid: number): Promise<void> {
+    vi.mocked(spawn).mockReturnValueOnce(createFakeChild(pid) as any);
+    await runOnCommandRun(deps, {
+      workingDir: '/tmp/project',
+      commandName,
+      script: 'sleep 60',
+      runId,
+    });
+  }
+
+  it('does nothing when no command is tracked', async () => {
+    const sleep = vi.fn(async () => {});
+    await shutdownAllCommands({ ...deps, sleep });
+
+    expect(sleep).not.toHaveBeenCalled();
+    expect(process.kill).not.toHaveBeenCalled();
+    expect(backendMock.mutation).not.toHaveBeenCalled();
+  });
+
+  it('sends SIGTERM, reports every run killed, and SIGKILLs survivors after the grace', async () => {
+    vi.useFakeTimers();
+    await startTrackedRun('run-a', 'dev', 8101);
+    await startTrackedRun('run-b', 'build', 8102);
+    expect(processManager.size).toBe(2);
+    vi.mocked(process.kill).mockClear();
+    vi.mocked(backendMock.mutation).mockClear();
+    vi.mocked(clearTrackedPids).mockClear();
+
+    const sleptFor: number[] = [];
+    await shutdownAllCommands({
+      ...deps,
+      sleep: async (ms: number) => {
+        sleptFor.push(ms);
+      },
+    });
+
+    expect(sleptFor[0]).toBe(3_000);
+    expect(process.kill).toHaveBeenCalledWith(-8101, 'SIGTERM');
+    expect(process.kill).toHaveBeenCalledWith(-8102, 'SIGTERM');
+    expect(process.kill).toHaveBeenCalledWith(-8101, 'SIGKILL');
+    expect(process.kill).toHaveBeenCalledWith(-8102, 'SIGKILL');
+    for (const runId of ['run-a', 'run-b']) {
+      expect(backendMock.mutation).toHaveBeenCalledWith(
+        'mock-updateRunStatus',
+        expect.objectContaining({
+          runId,
+          status: 'killed',
+          terminationReason: 'daemon-shutdown',
+        })
+      );
+    }
+    expect(processManager.size).toBe(0);
+    expect(clearTrackedPids).toHaveBeenCalledOnce();
+  });
+
+  it('does not SIGKILL a run that exits during the grace period', async () => {
+    vi.useFakeTimers();
+    await startTrackedRun('run-exit', 'dev', 8103);
+    await startTrackedRun('run-stay', 'build', 8104);
+    vi.mocked(process.kill).mockClear();
+
+    await shutdownAllCommands({
+      ...deps,
+      sleep: async (ms: number) => {
+        if (ms === 3_000) {
+          // A run that exits removes itself from the registry, as its exit handler does.
+          processManager.unregister('run-exit', 'test-machine|/tmp/project|dev');
+        }
+      },
+    });
+
+    expect(process.kill).toHaveBeenCalledWith(-8103, 'SIGTERM');
+    expect(process.kill).toHaveBeenCalledWith(-8104, 'SIGTERM');
+    expect(process.kill).not.toHaveBeenCalledWith(-8103, 'SIGKILL');
+    expect(process.kill).toHaveBeenCalledWith(-8104, 'SIGKILL');
   });
 });
