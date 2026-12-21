@@ -1,25 +1,68 @@
 // fallow-ignore-file complexity
-import type { AgentStopTargetDescriptor } from '../domain/entities/agent-stop.js';
-import type { ClaimedStopCommand } from '../domain/entities/claimed-machine-command.js';
-import { normalizeWorkingDirForLookup } from '../domain/entities/workspace.js';
-import {
-  createChatroomScopeBarrier,
-  isProcessAliveStrict,
-} from '../services/agent-process-service/index.js';
-import type {
-  AgentProcessManager,
-  AgentWorkManager,
-  TaskService,
-} from '../services/service-interfaces.js';
+import type { AgentLifecycleFact } from '../entities/agent-lifecycle-fact.js';
+import type { AgentStopTargetDescriptor } from '../entities/agent-stop.js';
+import type { ClaimedStopCommand } from '../entities/claimed-machine-command.js';
+import { normalizeWorkingDirForLookup } from '../entities/workspace.js';
 
-type StopCommandDeps = {
-  apm: AgentProcessManager;
-  nativeDelivery: Pick<AgentWorkManager, 'stopRole'>;
-  taskService: Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
+/** Stop-intent and discovery surface of the agent process manager. */
+export interface AgentProcessManagerStopPort {
+  markStopIntent(
+    chatroomId: string,
+    role: string,
+    reason: string,
+    pid?: number,
+    workingDir?: string
+  ): void;
+  markChatroomStopIntent(chatroomId: string, reason: string): void;
+  discoverStopTargets(
+    chatroomId: string,
+    options?: { failureMode?: 'best-effort' | 'strict' }
+  ): Promise<AgentStopTargetDescriptor[]>;
+  awaitRoomLifecycleSettled(chatroomId: string): Promise<void>;
+  getConfirmedStopAdapterDeps(): ConfirmedStopDepsPort;
+}
+
+export interface ConfirmedStopDepsPort {
+  lifecycleOutbox: { enqueue(fact: AgentLifecycleFact): Promise<unknown> };
+  processes: { kill(pid: number, signal?: number): void };
+}
+
+/** Role-scoped native delivery stop. */
+export interface NativeDeliveryStopPort {
+  stopRole(args: {
+    chatroomId: string;
+    role: string;
+    reason: 'user.stop';
+    mode: 'explicit';
+    reconcile?: boolean | undefined;
+  }): Promise<unknown>;
+}
+
+/** Task roles known to the backend for a room. */
+export interface ChatroomTaskRolesPort {
+  listMachineTaskRolesForChatroom(chatroomId: string): Promise<readonly string[]>;
+}
+
+/** Room fence shared with agent spawn admission; new local starts are refused while held. */
+export interface ChatroomScopeBarrierPort {
+  acquire(chatroomId: string): Promise<() => void>;
+}
+
+/** Strict OS liveness probe used to verify a marked stop proof. */
+export interface StopLivenessPort {
+  isAlive(pid: number): boolean;
+}
+
+export type StopCommandDeps = {
+  apm: AgentProcessManagerStopPort;
+  nativeDelivery: NativeDeliveryStopPort;
+  taskService: ChatroomTaskRolesPort;
   /** Backend role-scoped stop, called after the daemon stop succeeds. */
   agentStop: {
     stopRole(input: { chatroomId: string; role: string }): Promise<unknown>;
   };
+  barrier: ChatroomScopeBarrierPort;
+  liveness: StopLivenessPort;
   /** Daemon-local persisted state cleared after a room-wide stop succeeds. */
   localState?:
     | {
@@ -204,18 +247,14 @@ export async function executeChatroomStopCommand({
  *   affected role through `stopRole` without reconciling → strict discovery +
  *   strict liveness → durable completion with `stopProof`.
  */
-async function executeMarkedTeamSwitchStop(args: {
-  apm: AgentProcessManager;
-  chatroomId: string;
-  commandId: string;
-  finalizeChatroom?: boolean | undefined;
-  nativeDelivery: Pick<AgentWorkManager, 'stopRole'>;
-  taskService: Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
-  agentStop: StopCommandDeps['agentStop'];
-  localState?: StopCommandDeps['localState'];
-}): Promise<void> {
-  const barrier = createChatroomScopeBarrier();
-  const release = await barrier.acquire(args.chatroomId);
+async function executeMarkedTeamSwitchStop(
+  args: StopCommandDeps & {
+    chatroomId: string;
+    commandId: string;
+    finalizeChatroom?: boolean | undefined;
+  }
+): Promise<void> {
+  const release = await args.barrier.acquire(args.chatroomId);
   try {
     // 1. Claim stop intent for every known slot and hold the fence. New local
     //    starts are refused from this point.
@@ -274,12 +313,11 @@ async function executeMarkedTeamSwitchStop(args: {
       const remaining = await args.apm.discoverStopTargets(args.chatroomId, {
         failureMode: 'strict',
       });
-      const kill = confirmedDeps.processes.kill;
       verifyNoResidualTargets({
         chatroomId: args.chatroomId,
         captured,
         remaining,
-        isAlive: (pid) => isProcessAliveStrict(kill, pid),
+        isAlive: (pid) => args.liveness.isAlive(pid),
       });
     } catch (error) {
       throw markStopFailed(args.chatroomId, error);

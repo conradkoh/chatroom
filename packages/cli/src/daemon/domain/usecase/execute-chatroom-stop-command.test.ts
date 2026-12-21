@@ -12,13 +12,15 @@ import {
   executeChatroomStopCommand,
   executeClaimedChatroomStopCommand,
 } from './execute-chatroom-stop-command.js';
-import type { Id } from '../../api.js';
-import type { ClaimedStopCommand } from '../domain/entities/claimed-machine-command.js';
+import type { Id } from '../../../api.js';
 import {
   AgentProcessManager,
   type AgentProcessManagerDeps,
+  createChatroomScopeBarrier,
+  isProcessAliveStrict,
   runRoleScopedStop,
-} from '../services/agent-process-service/index.js';
+} from '../../services/agent-process-service/index.js';
+import type { ClaimedStopCommand } from '../entities/claimed-machine-command.js';
 
 const ROOM = 'room-1';
 const MACHINE = 'machine-1';
@@ -173,6 +175,11 @@ function setup(options: SetupOptions = {}) {
     clearChatroomAgentPids: vi.fn(async () => undefined),
   };
 
+  const liveness = {
+    isAlive: (pid: number) =>
+      isProcessAliveStrict(apm.getConfirmedStopAdapterDeps().processes.kill, pid),
+  };
+
   return {
     alive,
     events,
@@ -197,6 +204,8 @@ function setup(options: SetupOptions = {}) {
         nativeDelivery,
         taskService,
         agentStop,
+        barrier: createChatroomScopeBarrier(),
+        liveness,
         localState,
       }),
     runClaimed: (claim: ClaimedStopCommand) =>
@@ -206,6 +215,8 @@ function setup(options: SetupOptions = {}) {
         nativeDelivery,
         taskService,
         agentStop,
+        barrier: createChatroomScopeBarrier(),
+        liveness,
         localState,
       }),
     shutdownCompletions: () =>

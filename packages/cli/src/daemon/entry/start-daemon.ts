@@ -3,7 +3,6 @@ import { daemonSessionToLayers } from './daemon-layers.js';
 import { createDaemonRuntime } from './daemon-runtime.js';
 import { asConvexSessionId } from './daemon-types.js';
 import { createDaemonDeps } from './deps.js';
-import { executeClaimedChatroomStopCommand } from './execute-chatroom-stop-command.js';
 import { createFleetOwnership } from './fleet-ownership.js';
 import type { FleetOwnershipOptions } from './fleet-ownership.js';
 import { createPendingRowHandlerSlots, startAllInboundSources } from './inbound-registry.js';
@@ -23,6 +22,7 @@ import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-ser
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
 import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
+import { executeClaimedChatroomStopCommand } from '../domain/usecase/execute-chatroom-stop-command.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
 import { cleanupLegacyEphemeralCredentials } from '../ephemeral/application/legacy-credentials-cleanup.js';
 import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/handler-slot.js';
@@ -36,6 +36,10 @@ import { ingestChatroomEvent } from '../local-web/client/lib/socket.js';
 import { startLocalWebServer } from '../local-web/server/create-local-web-server.js';
 import { createEventStreamHub } from '../local-web/server/event-stream-hub.js';
 import { createLogStreamHub } from '../local-web/server/log-stream-hub.js';
+import {
+  createChatroomScopeBarrier,
+  isProcessAliveStrict,
+} from '../services/agent-process-service/index.js';
 import {
   createCliGatewayService,
   snapshotSenderAgent,
@@ -281,6 +285,14 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
                     chatroomId: input.chatroomId as Id<'chatroom_rooms'>,
                     role: input.role,
                   }),
+              },
+              barrier: createChatroomScopeBarrier(),
+              liveness: {
+                isAlive: (pid) =>
+                  isProcessAliveStrict(
+                    init.agentProcessManager.getConfirmedStopAdapterDeps().processes.kill,
+                    pid
+                  ),
               },
               localState: {
                 clearChatroomAgentPids: (chatroomId) =>
