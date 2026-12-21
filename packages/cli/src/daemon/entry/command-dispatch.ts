@@ -10,7 +10,6 @@ import { Effect, Layer, type Context } from 'effect';
 import { api, type Id } from '../../api.js';
 import { createRefreshMachineCapabilitiesDeps } from './bridge/capabilities-bridge.js';
 import { createGitCloneJobDeps } from './bridge/git-clone-bridge.js';
-import { isDaemonCommandEventType, type DaemonCommandEventType } from './command-event-types.js';
 import { DaemonSessionService } from './daemon-services.js';
 import type {
   DaemonAgentProcessManagerCommandService,
@@ -19,6 +18,11 @@ import type {
   DaemonAgentProcessManagerService,
 } from './daemon-services.js';
 import { formatTimestamp } from './daemon-utils.js';
+import {
+  isDaemonCommandEventType,
+  type DaemonCommandEventType,
+} from '../domain/entities/command-event-types.js';
+import { logDaemonAuditEvent } from '../infrastructure/event-stream/daemon-event-emitter.js';
 import type { AgentWorkManager } from '../services/service-interfaces.js';
 import { onRequestRestartAgentEffect } from './events/agent/on-request-restart-agent.js';
 import { onRequestStartAgentEffect } from './events/agent/on-request-start-agent.js';
@@ -32,7 +36,6 @@ import { getErrorMessage } from '../../utils/convex-error.js';
 import type { ClaimedMachineCommand } from '../domain/entities/claimed-machine-command.js';
 import { refreshMachineCapabilities } from '../domain/usecase/refresh-machine-capabilities.js';
 import { createGitCloneJobRunner } from '../domain/usecase/run-git-clone-job.js';
-import { logDaemonAuditEvent } from '../infrastructure/event-stream/daemon-event-emitter.js';
 import type { WorkspaceRefreshReason } from '../services/workspace-service/index.js';
 
 /** Event shape delivered from the machine command inbox (formerly machines.getCommandEvents). */
