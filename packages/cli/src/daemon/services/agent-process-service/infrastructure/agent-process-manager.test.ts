@@ -1911,6 +1911,49 @@ describe('AgentProcessManager', () => {
       // Before the fix, handleExit would also fire, producing 2 calls
       await vi.waitFor(() => expect(deps.logEvent).toHaveBeenCalledTimes(1));
     });
+
+    test('a harness stop that never resolves is force-killed after STOPPING_TIMEOUT_MS and releases the tail', async () => {
+      vi.useFakeTimers();
+      try {
+        const deadPids = new Set<number>();
+        const kill = vi.fn((pid: number, signal?: number | string) => {
+          if (signal === 0) {
+            if (deadPids.has(pid)) throw new Error('ESRCH');
+            return;
+          }
+          if (signal === 'SIGKILL') deadPids.add(Math.abs(pid));
+        });
+        deps = createDeps({ processes: { kill } });
+        manager = new AgentProcessManager(deps);
+
+        await manager.ensureRunning(createOpts());
+        const service = deps.agentServices.get('opencode-sdk')!;
+        (service.stop as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+
+        const serialized = manager.runSerializedForAgent(
+          { chatroomId: CHATROOM_ID, role: ROLE, workingDir: '/tmp/test' },
+          () =>
+            manager.stop({
+              chatroomId: CHATROOM_ID,
+              role: ROLE,
+              reason: 'user.stop',
+              workingDir: '/tmp/test',
+            })
+        );
+
+        await vi.advanceTimersByTimeAsync(STOPPING_TIMEOUT_MS);
+
+        await expect(serialized).resolves.toEqual({ success: true });
+        await expect(manager.whenTurnEndsIdle()).resolves.toBeUndefined();
+
+        expect(kill).toHaveBeenCalledWith(-PID, 'SIGKILL');
+        const slot = manager.getSlot(CHATROOM_ID, ROLE);
+        expect(slot?.state).toBe('idle');
+        expect(slot?.pid).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe('clearStuckStoppingSlot', () => {
