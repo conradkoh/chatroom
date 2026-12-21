@@ -189,7 +189,8 @@ export function useCommandPaletteCommands({
 }: UseCommandPaletteCommandsProps): CommandItem[] {
   const { favorites } = useCommandFavorites();
   const { clearUsage } = useCommandUsage();
-  // The row is built only while a chatroom is open; a non-main answer hides it.
+  // The row is built only while a chatroom is open; a `not-main` answer hides
+  // it. An owned ephemeral chatroom id resolves to its main parent in the query.
   const eligibility: EphemeralEligibility | undefined = useSessionQuery(
     api.chatrooms.getEphemeralEligibility,
     currentChatroomId ? { parentChatroomId: currentChatroomId as Id<'chatroom_rooms'> } : 'skip'
@@ -286,9 +287,9 @@ export function useCommandPaletteCommands({
       });
     }
 
-    // Hidden while eligibility loads, when no chatroom is open, and on a
-    // non-main chatroom. Every other ineligible answer keeps the row visible
-    // and explains itself in the detail line.
+    // Hidden while eligibility loads, when no chatroom is open, and when the
+    // addressed chatroom has no owned main parent. Every other ineligible
+    // answer keeps the row visible and explains itself in the detail line.
     if (eligibility && eligibility.reason !== 'not-main') {
       const disabled = !eligibility.eligible;
       const reason = eligibility.reason ? ELIGIBILITY_REASON_LABELS[eligibility.reason] : undefined;
