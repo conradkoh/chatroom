@@ -253,6 +253,18 @@ describe.sequential('daemon.machineCommandInbox', () => {
     ).toEqual({ deleted: true });
     expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
   });
+  test('acknowledge deletes an ordinary stop', async () => {
+    const sessionId = await owner();
+    const { id } = await putStop(sessionId);
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.acknowledge, {
+        sessionId,
+        commandId: id,
+      })
+    ).toEqual({ deleted: true });
+    expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
+  });
   test('deletes one command', async () => {
     const sessionId = await owner();
     const id = await put();
