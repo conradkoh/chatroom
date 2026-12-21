@@ -89,6 +89,7 @@ describe('workspace-membership feed parsing', () => {
     expect(deliver({ workingDir: '/repo/a' })).toBeUndefined();
     expect(deliver(null)).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('subscription error'));
   });
 
   it('skips an array that contains a non-string, with one warning', () => {

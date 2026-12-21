@@ -34,17 +34,10 @@ const workingDirsSchema = z.array(z.string());
 /**
  * Rejects a payload that is not an array of strings, so the caller keeps the previous membership.
  * The whole snapshot is ignored, not the bad element, so one malformed entry cannot silently
- * remove a monitored directory.
+ * remove a monitored directory. `startConvexSubscription` logs the throw and publishes nothing.
  */
-function parseWorkingDirs(payload: unknown): readonly string[] | null {
-  const parsed = workingDirsSchema.safeParse(payload);
-  if (!parsed.success) {
-    console.warn(
-      '[inbound:workspace-membership] ignoring snapshot that is not an array of strings'
-    );
-    return null;
-  }
-  return parsed.data;
+function parseWorkingDirs(payload: unknown): readonly string[] {
+  return workingDirsSchema.parse(payload);
 }
 
 /** Whole-feed snapshot identity. An identical consecutive membership snapshot is not re-notified. */

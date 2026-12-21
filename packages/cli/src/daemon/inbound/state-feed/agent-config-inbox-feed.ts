@@ -30,11 +30,6 @@ export interface AgentConfigInboxFeed {
   subscribe(listener: StateFeedHandler<AgentConfigInboxFeedNotification>): Unsubscribe;
 }
 
-/** Rejects malformed rows; `startConvexSubscription` logs the throw and publishes nothing. */
-function parseAgentConfigInboxSnapshot(raw: unknown): readonly AgentConfigInboxEvent[] {
-  return mapAgentConfigInboxRows(raw);
-}
-
 /** Whole-feed snapshot identity. An identical consecutive inbox snapshot is not re-notified. */
 function agentConfigInboxSnapshotKey(events: readonly AgentConfigInboxEvent[]): string {
   return JSON.stringify(events);
@@ -47,7 +42,8 @@ export function createAgentConfigInboxFeed(deps: InboundSourceDeps): AgentConfig
     query: api.daemon.agentConfigInbox.listPending,
     // Convex session args are strings outside the server; brand once at the boundary.
     args: { sessionId: deps.sessionId as SessionId, machineId: deps.machineId },
-    parse: parseAgentConfigInboxSnapshot,
+    // A malformed row throws; `startConvexSubscription` logs it and publishes nothing.
+    parse: mapAgentConfigInboxRows,
     snapshotKey: agentConfigInboxSnapshotKey,
   };
   let subscription: InboundSourceHandle | undefined;
