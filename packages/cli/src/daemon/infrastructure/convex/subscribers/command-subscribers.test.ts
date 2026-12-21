@@ -394,6 +394,30 @@ describe('machine command inbox subscriber', () => {
     }
   });
 
+  it('clears the pending drain retry timer on stop', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createInboxMockWsClient({ claimBatchFailures: 1 });
+      mock.queueClaims(CLAIMED);
+      const onClaimed = vi.fn(async () => {});
+      const handle = startMachineCommandInboxSubscriber(
+        { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+        alwaysReady,
+        onClaimed
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1);
+      await handle.stop();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_DRAIN_RETRY_MS);
+      expect(callsTo(mock.mutation, CLAIM_NEXT_BATCH)).toBe(1);
+      expect(onClaimed).not.toHaveBeenCalled();
+      expect(callsTo(mock.mutation, ACKNOWLEDGE)).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('falls back to single claimNext when the backend has no claimNextBatch', async () => {
     const mock = createInboxMockWsClient({ missingClaimBatch: true });
     const seen: string[] = [];
