@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { hashUnit } from './workspace-state-unit.js';
-import type { WorkspaceStateUnit } from '../../../infrastructure/outbox/workspace-state-outbox-schema.js';
+import type { WorkspaceStateUnit } from '../../infrastructure/outbox/workspace-state-outbox-schema.js';
 
 const CHECK_A = { name: 'build', status: 'completed', conclusion: 'success' };
 const CHECK_B = { name: 'lint', status: 'completed', conclusion: 'failure' };

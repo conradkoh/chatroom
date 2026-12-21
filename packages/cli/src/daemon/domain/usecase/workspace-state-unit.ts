@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import type { WorkspaceStateUnit } from '../../../infrastructure/outbox/workspace-state-outbox-schema.js';
+import type { WorkspaceStateUnit } from '../../infrastructure/outbox/workspace-state-outbox-schema.js';
 
-export type { WorkspaceStateKind } from '../../../infrastructure/outbox/workspace-state-outbox.js';
-export type { WorkspaceStateUnit } from '../../../infrastructure/outbox/workspace-state-outbox-schema.js';
+export type { WorkspaceStateKind } from '../../infrastructure/outbox/workspace-state-outbox.js';
+export type { WorkspaceStateUnit } from '../../infrastructure/outbox/workspace-state-outbox-schema.js';
 
 /** Kinds read from local git and the filesystem. */
 export const LOCAL_KINDS = [

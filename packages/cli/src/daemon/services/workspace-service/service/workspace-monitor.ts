@@ -4,15 +4,15 @@ import {
 } from './local-recompute-scheduler.js';
 import { isRemoteResultCurrent, nextRemotePollDelayMs } from './remote-cadence.js';
 import { computeBackoff } from '../../../../infrastructure/services/workspace/git-workspace-change-source.js';
-import type { WorkspaceActivity } from '../domain/workspace-activity.js';
+import type { WorkspaceActivity } from '../../../domain/usecase/workspace-activity.js';
 import {
   hashUnit,
   LOCAL_KINDS,
   type LocalKind,
   type WorkspaceStateKind,
   type WorkspaceStateUnit,
-} from '../domain/workspace-state-unit.js';
-import type { WorkspaceSyncPolicy } from '../domain/workspace-sync-policy.js';
+} from '../../../domain/usecase/workspace-state-unit.js';
+import type { WorkspaceSyncPolicy } from '../../../domain/usecase/workspace-sync-policy.js';
 import type { LocalCollectResult } from '../infrastructure/local-unit-collector.js';
 import type { RemoteCollectResult } from '../infrastructure/remote-unit-collector.js';
 import {

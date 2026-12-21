@@ -28,17 +28,17 @@ import {
   type WorkspaceFileTreeCoordinator,
 } from '../../../../infrastructure/services/workspace/workspace-file-tree-coordinator.js';
 import { clearWorkspaceSyncStateForTests } from '../../../../infrastructure/services/workspace/workspace-sync-state.js';
-import type {
-  WorkspaceMembershipFeed,
-  WorkspaceMembershipFeedNotification,
-} from '../../../inbound/state-feed/workspace-membership-feed.js';
-import type * as RunCommandModule from '../../../infrastructure/git/run-command.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   resolveWorkspaceSyncPolicy,
   type DeepPartial,
   type WorkspaceSyncPolicy,
-} from '../domain/workspace-sync-policy.js';
+} from '../../../domain/usecase/workspace-sync-policy.js';
+import type {
+  WorkspaceMembershipFeed,
+  WorkspaceMembershipFeedNotification,
+} from '../../../inbound/state-feed/workspace-membership-feed.js';
+import type * as RunCommandModule from '../../../infrastructure/git/run-command.js';
 import {
   createWorkspaceGitProbe,
   type WorkspaceGitProbe,

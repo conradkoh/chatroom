@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { activeWorkingDirs, diffMembership } from './workspace-activity.js';
-import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
+import type { AgentWorkspacePresence } from '../entities/agent-process.js';
 
 function presence(workingDir: string, role = 'builder'): AgentWorkspacePresence {
   return { chatroomId: 'chatroom-1', role, workingDir };

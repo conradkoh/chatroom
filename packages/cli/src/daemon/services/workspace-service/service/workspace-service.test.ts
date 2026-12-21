@@ -9,21 +9,21 @@ import {
   type WorkspaceServiceDeps,
 } from './workspace-service.js';
 import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
-import type {
-  WorkspaceMembershipFeed,
-  WorkspaceMembershipFeedNotification,
-} from '../../../inbound/state-feed/workspace-membership-feed.js';
 import {
   LOCAL_KINDS,
   type LocalKind,
   type WorkspaceStateUnit,
-} from '../domain/workspace-state-unit.js';
+} from '../../../domain/usecase/workspace-state-unit.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   resolveWorkspaceSyncPolicy,
   type DeepPartial,
   type WorkspaceSyncPolicy,
-} from '../domain/workspace-sync-policy.js';
+} from '../../../domain/usecase/workspace-sync-policy.js';
+import type {
+  WorkspaceMembershipFeed,
+  WorkspaceMembershipFeedNotification,
+} from '../../../inbound/state-feed/workspace-membership-feed.js';
 import type { LocalCollectResult } from '../infrastructure/local-unit-collector.js';
 import type { RemoteCollectResult } from '../infrastructure/remote-unit-collector.js';
 import type { ProbeSnapshot, WorkspaceGitProbe } from '../infrastructure/workspace-git-probe.js';
