@@ -31,7 +31,11 @@ export const AGENT_OPERATION_BUDGET = {
   favouriteRows: 512,
 } as const;
 
-/** Largest built-in team. Imported or custom structures can persist more roles. */
+/**
+ * Largest built-in team. Built-in role metadata rejects the reserved `user`
+ * role at module init, so every preset role is a remotely copied role.
+ * Imported or custom structures can persist more roles.
+ */
 const MAX_BUILTIN_TEAM_ROLES = Math.max(
   ...Object.values(TEAM_PRESETS).map((preset) => preset.roles.length)
 );
