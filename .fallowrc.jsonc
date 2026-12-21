@@ -81,6 +81,11 @@
       "file": "**/cli/grounding/reference.ts",
       "exports": ["GROUNDING_REFERENCE_HEADING"],
     },
+    // Part of the P1 inbound contract vocabulary; pending-row sources consume it in P2.
+    {
+      "file": "packages/cli/src/daemon/inbound/contract.ts",
+      "exports": ["PendingRowHandler"],
+    },
     {
       "file": "**/commands/machine/daemon-start/init.ts",
       "exports": ["discoverModels", "initDaemonEffect"],
