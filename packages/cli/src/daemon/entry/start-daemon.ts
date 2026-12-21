@@ -204,6 +204,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
           agentProcessService: init.agentProcessManagerService.debugState?.() ?? null,
           /** In-memory task read model that native delivery reads. */
           taskInboxReadModel: init.taskService.debugState(chatroomId),
+          /** Durable latest-handoff rows the daemon stores for this chatroom. */
+          taskHandoffs: await init.taskService.listChatroomHandoffs(chatroomId).catch(() => []),
           /** Role-scoped work-manager counts (reconcile, recovery, retry state). */
           agentWorkManager: nativeDelivery?.debugState(chatroomId) ?? null,
           /** PIDs the daemon last persisted, restored across restarts. */
