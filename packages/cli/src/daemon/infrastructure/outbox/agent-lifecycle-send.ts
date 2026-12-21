@@ -98,6 +98,15 @@ function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
           ...(harnessSessionId === undefined ? {} : { harnessSessionId }),
           configuration: {
             ...launchConfiguration,
+            agentHarness:
+              launchConfiguration.agentHarness as CurrentSpawnedFact['configuration']['agentHarness'],
+            binding: {
+              ...launchConfiguration.binding,
+              snapshotId: launchConfiguration.binding
+                .snapshotId as CurrentSpawnedFact['configuration']['binding']['snapshotId'],
+              workspaceId: launchConfiguration.binding
+                .workspaceId as CurrentSpawnedFact['configuration']['binding']['workspaceId'],
+            },
             ...(model === undefined ? {} : { model }),
           },
         } satisfies CurrentSpawnedFact;
