@@ -21,7 +21,6 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import type { AgentProcessExit } from './agent-process-exit.js';
 import type { AgentProcessStop } from './agent-process-stop.js';
 import {
-  agentKey,
   STOPPING_TIMEOUT_MS,
   type AgentSlot,
   type AgentSlotRegistry,
@@ -43,6 +42,7 @@ import { buildAgentLifecycleRevisionKey } from '../../../domain/entities/agent-l
 import {
   AGENT_SLOT_STATE,
   AGENT_START_DISPOSITION,
+  agentKey,
   isAgentSlotStarted,
 } from '../../../domain/entities/agent-slot.js';
 import { appendRecentLogLine } from '../../../domain/usecase/append-recent-log-line.js';
@@ -63,6 +63,7 @@ import type {
   SpawnResult,
   SystemPromptObservation,
 } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
+import type { TurnCompletionResult } from '../../../infrastructure/local/harness/services/turn-completion.js';
 import type { AgentStartProbe } from '../service/ports/agent-process-lifecycle.js';
 
 /**
@@ -722,29 +723,14 @@ export class AgentProcessSpawn {
           !this.registry.hasTypedCompletion(pid);
 
         if (hasUnresolvedNativeTurn) {
-          await this.registry.runSerializedForAgent(
-            {
-              chatroomId: start.chatroomId,
-              role: start.role,
-              workingDir: configuration.workingDir,
-            },
-            () =>
-              this.exit.runHandleAgentEnd({
-                chatroomId: start.chatroomId,
-                role: start.role,
-                workingDir: configuration.workingDir,
-                pid,
-                harness: configuration.agentHarness,
-                completion: {
-                  turnId: `${pid}:process-exit`,
-                  status: 'process_exited',
-                  source: 'agent-process-manager.process-exit',
-                  error: signal
-                    ? `process exited with signal ${signal}`
-                    : `process exited with code ${code ?? 'unknown'}`,
-                },
-              })
-          );
+          await this.runSerializedAgentEnd(start, pid, {
+            turnId: `${pid}:process-exit`,
+            status: 'process_exited',
+            source: 'agent-process-manager.process-exit',
+            error: signal
+              ? `process exited with signal ${signal}`
+              : `process exited with code ${code ?? 'unknown'}`,
+          });
         }
 
         this.registry.clearTypedCompletion(pid);
@@ -757,62 +743,23 @@ export class AgentProcessSpawn {
           signal,
         });
       };
-      void reconcileExit().catch((error: unknown) => {
-        console.warn(
-          `[AgentProcessManager] process-exit reconciliation failed for ${start.role}@${start.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
-        );
-      });
+      void reconcileExit().catch(
+        this.agentEndFailureHandler(start, 'process-exit reconciliation failed')
+      );
     });
 
     if (spawnResult.onTurnResult) {
       spawnResult.onTurnResult((completion) => {
         this.registry.markTypedCompletion(pid);
-        void this.registry
-          .runSerializedForAgent(
-            {
-              chatroomId: start.chatroomId,
-              role: start.role,
-              workingDir: configuration.workingDir,
-            },
-            () =>
-              this.exit.runHandleAgentEnd({
-                chatroomId: start.chatroomId,
-                role: start.role,
-                workingDir: configuration.workingDir,
-                pid,
-                harness: configuration.agentHarness,
-                completion,
-              })
-          )
-          .catch((error: unknown) => {
-            console.warn(
-              `[AgentProcessManager] typed turn-result handling failed for ${start.role}@${start.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
-            );
-          });
+        void this.runSerializedAgentEnd(start, pid, completion).catch(
+          this.agentEndFailureHandler(start, 'typed turn-result handling failed')
+        );
       });
     } else if (spawnResult.onAgentEnd) {
       spawnResult.onAgentEnd(() => {
-        void this.registry
-          .runSerializedForAgent(
-            {
-              chatroomId: start.chatroomId,
-              role: start.role,
-              workingDir: configuration.workingDir,
-            },
-            () =>
-              this.exit.runHandleAgentEnd({
-                chatroomId: start.chatroomId,
-                role: start.role,
-                workingDir: configuration.workingDir,
-                pid,
-                harness: configuration.agentHarness,
-              })
-          )
-          .catch((error: unknown) => {
-            console.warn(
-              `[AgentProcessManager] turn-end handling failed for ${start.role}@${start.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
-            );
-          });
+        void this.runSerializedAgentEnd(start, pid).catch(
+          this.agentEndFailureHandler(start, 'turn-end handling failed')
+        );
       });
     }
 
@@ -824,6 +771,38 @@ export class AgentProcessSpawn {
       activityEmitter: spawnResult.activityEmitter,
       onTurnProgress: (event) => this.registry.emitAgentTurnProgress(event),
     });
+  }
+
+  /** Run one turn-end resolution inside the per-agent serialized section. */
+  private runSerializedAgentEnd(
+    start: AuthorizedAgentStart,
+    pid: number,
+    completion?: TurnCompletionResult
+  ): Promise<void> {
+    const key = {
+      chatroomId: start.chatroomId,
+      role: start.role,
+      workingDir: start.configuration.workingDir,
+    };
+    return this.registry.runSerializedForAgent(key, () =>
+      this.exit.runHandleAgentEnd({
+        ...key,
+        pid,
+        harness: start.configuration.agentHarness,
+        ...(completion === undefined ? {} : { completion }),
+      })
+    );
+  }
+
+  private agentEndFailureHandler(
+    start: AuthorizedAgentStart,
+    failure: string
+  ): (error: unknown) => void {
+    return (error: unknown) => {
+      console.warn(
+        `[AgentProcessManager] ${failure} for ${start.role}@${start.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
+      );
+    };
   }
 
   private async finalizeRunningSlot(

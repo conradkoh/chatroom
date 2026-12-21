@@ -26,16 +26,25 @@ export interface DeliveryAgentConfig {
   readonly workingDir: string;
 }
 
+/** The slot fields a start-event config decision reads. */
+export interface ConfiguredSlotView extends DeliverySlotView {
+  readonly harness?: string | undefined;
+  readonly model?: string | undefined;
+  readonly workingDir?: string | undefined;
+}
+
+function isReconcileSlotState(slot: DeliverySlotView | undefined): boolean {
+  if (slot?.state === AGENT_SLOT_STATE.SPAWNING) return true;
+  return slot?.state === AGENT_SLOT_STATE.RUNNING && slot.pid !== undefined;
+}
+
 /** True when the role's agent slot can reconcile: spawning, or running with a pid, and no stop requested. */
 export function canReconcileRole(
   stopRequested: boolean,
   slot: DeliverySlotView | undefined
 ): boolean {
   if (stopRequested) return false;
-  return (
-    slot?.state === AGENT_SLOT_STATE.SPAWNING ||
-    (slot?.state === AGENT_SLOT_STATE.RUNNING && slot.pid !== undefined)
-  );
+  return isReconcileSlotState(slot);
 }
 
 /** True while the role's local delivery state still holds this task. */
@@ -69,6 +78,53 @@ export type UncoveredNudgeSkipReason =
   | 'task_not_active'
   | 'task_not_in_inbox';
 
+function nudgeSlotSkipReason(
+  slot: DeliverySlotView | undefined,
+  eventPid: number,
+  eventHarnessSessionId: string | undefined
+): UncoveredNudgeSkipReason | undefined {
+  if (!slot || !isSlotRunning(slot.state)) return 'slot_not_running';
+  return (
+    nudgeIdentitySkipReason(slot, eventPid, eventHarnessSessionId) ?? nudgeTurnSkipReason(slot)
+  );
+}
+
+function nudgeIdentitySkipReason(
+  slot: DeliverySlotView,
+  eventPid: number,
+  eventHarnessSessionId: string | undefined
+): UncoveredNudgeSkipReason | undefined {
+  if (slot.pid !== eventPid) return 'pid_changed';
+  if (slot.harnessSessionId !== eventHarnessSessionId) return 'session_changed';
+  return undefined;
+}
+
+function nudgeTurnSkipReason(slot: DeliverySlotView): UncoveredNudgeSkipReason | undefined {
+  return isTurnPhaseIdle(slot.nativeTurnPhase ?? 'idle') ? undefined : 'turn_not_idle';
+}
+
+function nudgeContextSkipReason(input: {
+  readonly stopRequested: boolean;
+  readonly recoveryInProgress: boolean;
+  readonly activeTaskId: string | undefined;
+  readonly taskId: string;
+  readonly inboxStatus: string | undefined;
+}): UncoveredNudgeSkipReason | undefined {
+  if (input.stopRequested) return 'stop_requested';
+  if (input.recoveryInProgress) return 'recovery_in_progress';
+  if (input.activeTaskId !== input.taskId) return 'task_not_active';
+  return nudgeInboxSkipReason(input.inboxStatus);
+}
+
+function nudgeInboxSkipReason(
+  inboxStatus: string | undefined
+): UncoveredNudgeSkipReason | undefined {
+  if (inboxStatus === undefined) return 'task_not_in_inbox';
+  return (ACTIVE_TASK_STATUSES as readonly string[]).includes(inboxStatus)
+    ? undefined
+    : 'task_not_in_inbox';
+}
+
 /** Re-validates the nudge target under the delivery mutex. */
 export function uncoveredNudgeSkipReason(input: {
   readonly slot: DeliverySlotView | undefined;
@@ -80,21 +136,10 @@ export function uncoveredNudgeSkipReason(input: {
   readonly taskId: string;
   readonly inboxStatus: string | undefined;
 }): UncoveredNudgeSkipReason | undefined {
-  const { slot } = input;
-  if (!slot || !isSlotRunning(slot.state)) return 'slot_not_running';
-  if (slot.pid !== input.eventPid) return 'pid_changed';
-  if (slot.harnessSessionId !== input.eventHarnessSessionId) return 'session_changed';
-  if (!isTurnPhaseIdle(slot.nativeTurnPhase ?? 'idle')) return 'turn_not_idle';
-  if (input.stopRequested) return 'stop_requested';
-  if (input.recoveryInProgress) return 'recovery_in_progress';
-  if (input.activeTaskId !== input.taskId) return 'task_not_active';
-  if (
-    input.inboxStatus === undefined ||
-    !(ACTIVE_TASK_STATUSES as readonly string[]).includes(input.inboxStatus)
-  ) {
-    return 'task_not_in_inbox';
-  }
-  return undefined;
+  return (
+    nudgeSlotSkipReason(input.slot, input.eventPid, input.eventHarnessSessionId) ??
+    nudgeContextSkipReason(input)
+  );
 }
 
 /** Identifies one harness session of one agent process. A new key re-arms the uncovered-turn nudge. */
@@ -102,25 +147,21 @@ export function sessionKeyFor(pid: number, harnessSessionId: string | undefined)
   return `${pid}:${harnessSessionId ?? 'none'}`;
 }
 
+function isRunningSlot(slot: ConfiguredSlotView): boolean {
+  return slot.state === AGENT_SLOT_STATE.RUNNING && slot.pid !== undefined;
+}
+
+function hasCompleteConfig(
+  slot: ConfiguredSlotView
+): slot is ConfiguredSlotView & { harness: string; model: string; workingDir: string } {
+  return slot.harness !== undefined && slot.model !== undefined && slot.workingDir !== undefined;
+}
+
 /** Config carried by the start event when its slot is running with a complete identity. */
 export function agentConfigOverrideForSlot(
-  slot:
-    | (DeliverySlotView & {
-        readonly harness?: string | undefined;
-        readonly model?: string | undefined;
-        readonly workingDir?: string | undefined;
-      })
-    | undefined
+  slot: ConfiguredSlotView | undefined
 ): DeliveryAgentConfig | undefined {
-  if (
-    slot?.state !== AGENT_SLOT_STATE.RUNNING ||
-    slot.pid === undefined ||
-    slot.harness === undefined ||
-    slot.model === undefined ||
-    slot.workingDir === undefined
-  ) {
-    return undefined;
-  }
+  if (!slot || !isRunningSlot(slot) || !hasCompleteConfig(slot)) return undefined;
   return {
     agentHarness: slot.harness,
     model: slot.model,

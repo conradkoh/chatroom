@@ -10,12 +10,7 @@
 import { Effect } from 'effect';
 
 import type { AgentProcessStop } from './agent-process-stop.js';
-import {
-  agentKey,
-  parseAgentKey,
-  type AgentSlot,
-  type AgentSlotRegistry,
-} from './agent-slot-registry.js';
+import type { AgentSlot, AgentSlotRegistry } from './agent-slot-registry.js';
 import { isProcessAlive } from '../../../../infrastructure/deps/process.js';
 import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
 import {
@@ -28,7 +23,7 @@ import {
 } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { AgentExitAuditArgs } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { AgentTurnEndedEvent } from '../../../domain/entities/agent-process.js';
-import { AGENT_SLOT_STATE } from '../../../domain/entities/agent-slot.js';
+import { AGENT_SLOT_STATE, agentKey, parseAgentKey } from '../../../domain/entities/agent-slot.js';
 import { resolveStopReason, type StopReason } from '../../../domain/entities/stop-reason.js';
 import {
   classifyProviderErrorFromLogs,
@@ -45,7 +40,6 @@ import type { TurnCompletionResult } from '../../../infrastructure/local/harness
 const AGENT_EXIT_RETRY_INTERVAL_MS = 10_000;
 
 /** Interval between liveness sweeps that reap running agents whose process died without onExit. */
-// fallow-ignore-next-line unused-export
 export const AGENT_LIVENESS_SWEEP_INTERVAL_MS = 10_000;
 
 /** Arguments for a queued agent.exited log event that failed and needs retry. */

@@ -11,8 +11,6 @@ import { Effect } from 'effect';
 import { untrackChildPid } from './adapters/orphan-process-tracker.js';
 import type { AgentProcessExit } from './agent-process-exit.js';
 import {
-  agentKey,
-  parseAgentKey,
   STOPPING_TIMEOUT_MS,
   type AgentProcessManagerResetInput,
   type AgentSlot,
@@ -29,7 +27,7 @@ import {
   type StopOpts,
 } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-types.js';
 import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
-import { AGENT_SLOT_STATE } from '../../../domain/entities/agent-slot.js';
+import { AGENT_SLOT_STATE, agentKey, parseAgentKey } from '../../../domain/entities/agent-slot.js';
 import { AgentStopError } from '../../../domain/entities/agent-stop.js';
 import type {
   AgentStopReason,

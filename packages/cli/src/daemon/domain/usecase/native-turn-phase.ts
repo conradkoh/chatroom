@@ -14,6 +14,7 @@ export function defaultNativeTurnPhase(): NativeTurnPhase {
 }
 
 /** Harness turn is complete — safe to inject the next task. */
+// fallow-ignore-next-line unused-export
 export function isNativeSlotIdleForDelivery(slot: NativeTurnSlot | undefined): boolean {
   if (slot?.state !== AGENT_SLOT_STATE.RUNNING) return false;
   return (slot.nativeTurnPhase ?? defaultNativeTurnPhase()) === 'idle';

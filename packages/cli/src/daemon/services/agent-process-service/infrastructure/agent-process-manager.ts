@@ -61,8 +61,10 @@ export type {
   StopOpts,
   HandleExitOpts,
 } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-types.js';
-export type { AgentSlot, AgentProcessManagerDeps, AgentSlotState } from './agent-slot-registry.js';
+export type { AgentSlot, AgentProcessManagerDeps } from './agent-slot-registry.js';
+// fallow-ignore-next-line unused-export
 export { STOPPING_TIMEOUT_MS } from './agent-slot-registry.js';
+// fallow-ignore-next-line unused-export
 export { AGENT_LIVENESS_SWEEP_INTERVAL_MS } from './agent-process-exit.js';
 export type {
   AgentSessionLostEvent,

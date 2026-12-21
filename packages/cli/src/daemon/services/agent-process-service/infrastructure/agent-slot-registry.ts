@@ -32,7 +32,12 @@ import type {
   AgentTurnProgressHandler,
   AgentWorkspacePresence,
 } from '../../../domain/entities/agent-process.js';
-import { AGENT_SLOT_STATE, isAgentSlotPresent } from '../../../domain/entities/agent-slot.js';
+import {
+  AGENT_SLOT_STATE,
+  agentKey,
+  isAgentSlotPresent,
+  parseAgentKey,
+} from '../../../domain/entities/agent-slot.js';
 import type { NativeTurnPhase } from '../../../domain/entities/native-turn-phase.js';
 import type { RemoteAgentService } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentLifecycleOutboxResult } from '../../../infrastructure/outbox/agent-lifecycle-outbox.js';
@@ -154,29 +159,9 @@ export type AgentProcessManagerResetInput =
   | { readonly scope: 'chatroom'; readonly chatroomId: string }
   | { readonly scope: 'chatroom-role'; readonly chatroomId: string; readonly role: string };
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-const AGENT_KEY_SEPARATOR = '\u0000';
-
-export function agentKey(chatroomId: string, role: string, workingDir?: string): string {
-  return [chatroomId, role.toLowerCase(), workingDir ?? ''].join(AGENT_KEY_SEPARATOR);
-}
-
-export function parseAgentKey(key: string): {
-  chatroomId: string;
-  role: string;
-  workingDir?: string;
-} {
-  const [chatroomId, role, workingDir] = key.split(AGENT_KEY_SEPARATOR);
-  return { chatroomId, role, ...(workingDir ? { workingDir } : {}) };
-}
-
-export function serializedAgentKey(chatroomId: string, role: string, workingDir?: string): string {
-  return agentKey(chatroomId, role, workingDir);
-}
+// ─── Constants ────────────────────────────────────────────────────────────────
 
 /** Max time to wait for agent stop before force-clearing a stuck stopping slot. */
-// fallow-ignore-next-line unused-export
 export const STOPPING_TIMEOUT_MS = 30_000;
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
@@ -209,7 +194,7 @@ export class AgentSlotRegistry {
     key: { chatroomId: string; role: string; workingDir?: string },
     operation: () => Promise<T>
   ): Promise<T> {
-    const serializedKey = serializedAgentKey(key.chatroomId, key.role, key.workingDir);
+    const serializedKey = agentKey(key.chatroomId, key.role, key.workingDir);
     const previous = this.serializedOperationTails.get(serializedKey) ?? Promise.resolve();
     const current = previous.catch(() => undefined).then(operation);
     const tail = current.then(
@@ -235,7 +220,7 @@ export class AgentSlotRegistry {
 
   serializedOperationKeys(chatroomId?: string): string[] {
     return [...this.serializedOperationTails.keys()].filter((key) =>
-      chatroomId === undefined ? true : key.startsWith(`${chatroomId}${AGENT_KEY_SEPARATOR}`)
+      chatroomId === undefined ? true : key.startsWith(`${chatroomId}\u0000`)
     );
   }
 
