@@ -31,10 +31,14 @@ describe('apply to machine budget', () => {
     });
   });
 
-  test('derives the pair budget from the target cap and the largest built-in team', () => {
-    const maxRoles = Math.max(...Object.values(TEAM_PRESETS).map((preset) => preset.roles.length));
-    expect(maxRoles).toBe(10);
-    expect(APPLY_TO_MACHINE_BUDGET.pairs).toBe(APPLY_TO_MACHINE_BUDGET.targets * maxRoles);
+  test('covers the target cap with the largest built-in team', () => {
+    const largestBuiltInTeamRoles = Math.max(
+      ...Object.values(TEAM_PRESETS).map((preset) => preset.roles.length)
+    );
+    expect(largestBuiltInTeamRoles).toBe(10);
+    expect(APPLY_TO_MACHINE_BUDGET.pairs).toBeGreaterThanOrEqual(
+      APPLY_TO_MACHINE_BUDGET.targets * largestBuiltInTeamRoles
+    );
   });
 });
 

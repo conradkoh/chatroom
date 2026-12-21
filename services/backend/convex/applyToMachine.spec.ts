@@ -269,6 +269,15 @@ async function readSnapshot(room: RoomSeed, role: string, teamStructureId = 'tri
   );
 }
 
+async function readChatroomSnapshots(chatroomId: ChatroomId) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentLastSentLaunchRequests')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .collect()
+  );
+}
+
 async function readActiveTeam(chatroomId: ChatroomId) {
   return t.run((ctx) =>
     ctx.db
@@ -1253,6 +1262,10 @@ describe('apply to machine: limits, token errors, and access', () => {
     });
     await expectConvexErrorCode(applyFor(actor, source, token), 'AGENT_OPERATION_LIMIT');
     expect(await readLaunchCommands(actor.machineId, rooms[0]!.chatroomId)).toEqual([]);
+    for (const room of rooms) {
+      expect(await readChatroomSnapshots(room.chatroomId)).toEqual([]);
+      expect(await readActiveTeam(room.chatroomId)).toBeNull();
+    }
   });
 
   test('a malformed token or an invalid id inside a valid token throws VALIDATION_ERROR', async () => {
