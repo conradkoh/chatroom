@@ -5,7 +5,7 @@
  * Dedup, non-blocking job starts, and the no-ack-on-throw contract are observed through
  * those ports.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LocalActionOutcome } from './execute-local-action.js';
 import {
@@ -166,6 +166,10 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 // ---------------------------------------------------------------------------
 // Dispatch basics
 // ---------------------------------------------------------------------------
@@ -266,6 +270,66 @@ describe('createMachineCommandHandler', () => {
     await handler({ type: 'command-run.updated', runId: 'run-1' });
 
     expect(spies.evictStalePendingStops).toHaveBeenCalledTimes(1);
+  });
+
+  it('responds once to a redelivered daemon.ping event', async () => {
+    const { handler, spies } = createHandler();
+    const event = { _id: 'evt-d5-ping-dup', type: 'daemon.ping' };
+
+    await dispatch(handler, event);
+    await dispatch(handler, event);
+
+    expect(spies.respond).toHaveBeenCalledTimes(1);
+    expect(spies.logEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a redelivered command again after the dedup window has elapsed', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    const { handler, spies } = createHandler({ dedupWindowMs: 60_000 });
+    const event = {
+      _id: 'evt-dedup-window',
+      type: 'daemon.gitRefresh',
+      workingDir: '/tmp/repo-window',
+    };
+
+    await dispatch(handler, event);
+    vi.advanceTimersByTime(60_001);
+    await dispatch(handler, event);
+
+    expect(spies.workspaceRefresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not dedup a command whose handler rejects, so the retry runs again', async () => {
+    const logEvent = vi.fn(async (_event: Record<string, unknown>) => undefined);
+    logEvent.mockRejectedValueOnce(new Error('audit log down'));
+    const respond = vi.fn();
+    const { handler } = createHandler({
+      ping: { machineId: 'test-machine-id', logEvent, respond },
+    });
+    const event = { _id: 'evt-ping-retry', type: 'daemon.ping' };
+
+    await expect(dispatch(handler, event)).rejects.toThrow('audit log down');
+    await dispatch(handler, event);
+
+    expect(logEvent).toHaveBeenCalledTimes(2);
+    expect(respond).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps dedup state per handler instance', async () => {
+    const sharedRefresh = vi.fn(async () => undefined);
+    const first = createHandler({ workspace: { refresh: sharedRefresh } });
+    const second = createHandler({ workspace: { refresh: sharedRefresh } });
+    const event = {
+      _id: 'evt-per-instance-dedup',
+      type: 'daemon.gitRefresh',
+      workingDir: '/tmp/repo-instance',
+    };
+
+    await dispatch(first.handler, event);
+    await dispatch(second.handler, event);
+
+    expect(sharedRefresh).toHaveBeenCalledTimes(2);
   });
 
   it('forwards agent.requestStart to the start use case', async () => {
@@ -555,6 +619,26 @@ describe('daemon.gitClone', () => {
     await dispatch(handler, redelivered);
 
     expect(spies.reportResult).not.toHaveBeenCalledWith(expect.anything());
+  });
+
+  it('keeps the in-flight clone registry per handler instance', async () => {
+    const runClone = vi.fn(() => new Promise<never>(() => undefined));
+    const gitClone = {
+      createJobDeps: (): GitCloneJobDeps => ({
+        reportProgress: vi.fn(async () => undefined),
+        reportResult: vi.fn(async () => undefined),
+        runClone: runClone as unknown as GitCloneJobDeps['runClone'],
+      }),
+    };
+    const first = createHandler({ gitClone });
+    const second = createHandler({ gitClone });
+    const firstEvent = gitCloneEvent('evt-gc-instance-1', 'req-gc-instance-1', '/tmp/gc-instance');
+    const secondEvent = gitCloneEvent('evt-gc-instance-2', 'req-gc-instance-2', '/tmp/gc-instance');
+
+    await dispatch(first.handler, firstEvent);
+    await dispatch(second.handler, secondEvent);
+
+    expect(runClone).toHaveBeenCalledTimes(2);
   });
 });
 
