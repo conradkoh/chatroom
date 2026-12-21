@@ -4,6 +4,7 @@ import {
   commitHandoff,
   type CommitHandoffDeps,
   type CommitHandoffPayload,
+  type CommitHandoffResult,
   type HandoffRequest,
   type HandoffWakeOutcome,
   type SenderAgentSnapshot,
@@ -47,9 +48,9 @@ function stagedDelivery(): StagedTargetDelivery<TestSnapshot> {
 }
 
 function createDeps(
-  result: Record<string, unknown> = { success: true, newTaskId: null },
+  result: CommitHandoffResult = { success: true, newTaskId: null },
   overrides: {
-    commitBackend?: (args: CommitHandoffPayload) => Promise<Record<string, unknown>>;
+    commitBackend?: (args: CommitHandoffPayload) => Promise<CommitHandoffResult>;
     resolveSenderAgent?: (chatroomId: string, role: string) => SenderAgentSnapshot | undefined;
     validateTargetDelivery?: (
       raw: unknown,
@@ -64,7 +65,7 @@ function createDeps(
     notifyHandoffCommitted?: (args: { task: AssignedTask }) => Promise<HandoffWakeOutcome>;
     recordHandoffOutcome?: CommitHandoffDeps<
       TestSnapshot,
-      { success: boolean }
+      CommitHandoffResult
     >['taskService']['recordHandoffOutcome'];
   } = {}
 ) {
@@ -73,7 +74,7 @@ function createDeps(
   const committed: CommitHandoffPayload[] = [];
   const commitBackend = vi.fn(
     overrides.commitBackend ??
-      (async (args: CommitHandoffPayload): Promise<Record<string, unknown>> => {
+      (async (args: CommitHandoffPayload): Promise<CommitHandoffResult> => {
         events.push('backend');
         committed.push(args);
         return result;
@@ -108,13 +109,13 @@ function createDeps(
     },
   ]);
   const put = vi.fn();
-  const deps: CommitHandoffDeps<TestSnapshot, { success: boolean }> = {
+  const deps: CommitHandoffDeps<TestSnapshot, CommitHandoffResult> = {
     machineId: 'machine-1',
     convexUrl: 'http://dev.test:3210',
     ...(overrides.localHandoffWake !== undefined
       ? { localHandoffWake: overrides.localHandoffWake }
       : {}),
-    commitBackend: commitBackend as never,
+    commitBackend,
     resolveSenderAgent: overrides.resolveSenderAgent ?? (() => undefined),
     validateTargetDelivery: overrides.validateTargetDelivery ?? (() => undefined),
     snapshots: { put },
@@ -223,7 +224,7 @@ describe('commitHandoff', () => {
       .mockRejectedValueOnce(rejection('convexUrl'))
       .mockResolvedValueOnce({ success: true, newTaskId: null });
     const { deps, logs } = createDeps(
-      {},
+      { success: true },
       { commitBackend, resolveSenderAgent: () => senderSnapshot }
     );
 
@@ -254,7 +255,7 @@ describe('commitHandoff', () => {
   it('logs and rethrows a backend failure it cannot retry', async () => {
     const failure = new Error('backend unavailable');
     const { deps, logs, events } = createDeps(
-      {},
+      { success: true },
       { commitBackend: async () => Promise.reject(failure) }
     );
 
@@ -279,11 +280,11 @@ describe('commitHandoff', () => {
   });
 
   it('stages a validated target delivery without loading the task from the backend', async () => {
+    const targetDelivery = { any: 'payload' };
     const { deps, events, committed, put, recordHandoffOutcome } = createDeps(
-      { success: true, newTaskId: 'task-next', targetDelivery: { any: 'payload' } },
+      { success: true, newTaskId: 'task-next', targetDelivery },
       {
-        validateTargetDelivery: (raw) =>
-          (raw as { any: string }).any === 'payload' ? stagedDelivery() : undefined,
+        validateTargetDelivery: (raw) => (raw === targetDelivery ? stagedDelivery() : undefined),
       }
     );
 
