@@ -3,112 +3,115 @@ import { describe, expect, it } from 'vitest';
 
 import {
   APPLY_TO_MACHINE_COPY,
-  applyToMachinePrimaryLabel,
-  describeApplyToMachineError,
-  describeApplyToMachinePicker,
-  describeApplyToMachinePlanCounts,
-  describeApplyToMachineSummary,
+  applyToMachineProgressValue,
+  describeApplyToMachineActionError,
+  describeApplyToMachineProgress,
+  describeApplyToMachineRunCounts,
+  describeApplyToMachineStartError,
+  describeApplyToMachineTargetRow,
+  describeApplyToMachineTerminal,
+  describeStopConfirmBody,
   mapApplyToMachineUnavailable,
-  planTargetRows,
   sameTeamConsequence,
   switchConsequence,
 } from './applyToMachineCopy';
 import type {
-  ApplyToMachinePlan,
-  ApplyToMachinePlanCounts,
-  ApplyToMachineResult,
+  ApplyToMachineRun,
+  ApplyToMachineTargetJob,
   ApplyToMachineTargetOutcome,
   ApplyToMachineUnavailableCode,
 } from '../types/applyToMachine';
 
 const roomId = (id: string) => id as Id<'chatroom_rooms'>;
 
-const ZERO_COUNTS: ApplyToMachinePlanCounts = {
-  teamSwitched: 0,
-  agentSettingsUpdated: 0,
-  alreadyMatching: 0,
+const ZERO_COUNTS: ApplyToMachineRun['counts'] = {
+  total: 0,
+  pending: 0,
+  changed: 0,
+  unchanged: 0,
   skipped: 0,
-  runningAgentsToStop: 0,
-  runningAgentsToRestart: 0,
+  failed: 0,
 };
 
-function plan(overrides: Partial<ApplyToMachinePlan> = {}): ApplyToMachinePlan {
+function run(overrides: Partial<ApplyToMachineRun> = {}): ApplyToMachineRun {
   return {
+    runId: 'run-1' as never,
+    status: 'running',
     source: {
       teamStructureId: 'duo@1',
       teamName: 'Duo',
       workspaceLabel: 'host-a:/repo',
       hasSavedSettings: true,
     },
-    targets: [],
     counts: { ...ZERO_COUNTS },
-    token: 'token-1',
-    unavailable: null,
+    canCancel: true,
+    createdAt: 1,
+    updatedAt: 2,
     ...overrides,
   };
 }
 
-function complete(
-  targets: {
-    id: string;
-    outcome: ApplyToMachineTargetOutcome;
-    reason?: string;
-    failedRoles?: { role: string; reason: string }[];
-  }[]
-): Extract<ApplyToMachineResult, { outcome: 'complete' }> {
+function job(overrides: Partial<ApplyToMachineTargetJob> = {}): ApplyToMachineTargetJob {
   return {
-    outcome: 'complete',
-    targets: targets.map((target) => ({
-      chatroomId: roomId(target.id),
-      displayName: target.id.toUpperCase(),
-      outcome: target.outcome,
-      ...(target.reason === undefined ? {} : { reason: target.reason }),
-      ...(target.failedRoles === undefined ? {} : { failedRoles: target.failedRoles }),
-    })),
+    chatroomId: roomId('room-alpha'),
+    displayName: 'Alpha',
+    status: 'done',
+    outcome: 'team_switched',
+    ...overrides,
   };
 }
 
 describe('APPLY_TO_MACHINE_COPY', () => {
-  it('holds every PRD-fixed string exactly', () => {
+  it('holds every exact string', () => {
     expect(APPLY_TO_MACHINE_COPY).toEqual({
       triggerLabel: 'Apply to machine',
       pickerTitle: 'Apply to machine',
       optionLabel: 'Apply to machine',
       optionDescription:
         "Copy this chatroom's team, harness and model settings to the other active chatrooms on this machine.",
-      checking: 'Checking chatrooms…',
-      allMatching: 'Every other active chatroom on this machine already matches this chatroom.',
-      noTargets: 'No other active chatrooms use this machine.',
       noSavedSettingsNote:
         'This chatroom has no saved agent settings, so only the team will be copied.',
+      dialogTitle: 'Apply to other chatrooms on this machine?',
+      dialogTeamLabel: 'Team',
+      dialogWorkspaceLabel: 'Workspace',
+      dialogRunNote:
+        'Every other active chatroom on this machine is updated one at a time in the background. You can cancel it while it runs.',
+      confirmLabel: 'Apply to chatrooms on this machine',
+      starting: 'Starting…',
+      cancel: 'Cancel',
+      inProgress: 'An apply to machine is already running on this machine.',
+      startErrorFallback: 'Could not start the apply. Try again.',
+      actionErrorFallback: 'Could not update the apply. Try again.',
       unavailableNoTeam: 'Select a team in this chatroom first.',
       unavailableNoWorkspace:
         'This chatroom has no active workspace. Open a workspace on the machine first.',
       unavailableMachineNotOwned: "This workspace's machine is not registered to you.",
-      planErrorFallback: 'Could not check the other chatrooms. Try again.',
-      applyErrorFallback: 'Could not apply to the other chatrooms. Try again.',
-      dialogTitle: 'Apply to other chatrooms on this machine?',
-      dialogTeamLabel: 'Team',
-      dialogWorkspaceLabel: 'Workspace',
-      dialogLoading: 'Checking chatrooms…',
-      staleSource: 'The current chatroom changed while you were reviewing. Nothing was applied.',
-      staleTargetReason: 'Changed while you were reviewing — skipped.',
-      reviewAgain: 'Review again',
-      cancel: 'Cancel',
-      applying: 'Applying…',
+      runHeader: 'Apply to machine',
+      progressDiscovering: 'Finding chatrooms on this machine…',
+      progressAriaLabel: 'Apply progress',
+      cancelRun: 'Cancel apply',
+      stopConfirmTitle: 'Stop applying?',
+      stopKeep: 'Keep applying',
+      stopConfirm: 'Stop apply',
+      cancellingRun: 'Cancelling…',
       summaryHeader: 'Applied to chatrooms on this machine',
+      cancelledRun: 'Apply cancelled',
+      staleRunHeader: 'Apply stopped',
+      failedRunHeader: 'Apply failed',
+      staleSourceRun: 'The current chatroom changed before all chatrooms were updated.',
+      failedRun: 'Could not finish applying to all chatrooms.',
       summaryDismiss: 'Dismiss apply summary',
       noChatroomsChanged: 'No chatrooms changed',
+      noTargets: 'No other active chatrooms use this machine.',
+      loadMore: 'Load more',
+      targetsLoadingLabel: 'Loading chatrooms',
+      notAppliedLabel: 'NOT APPLIED',
     });
   });
 });
 
 describe('mapApplyToMachineUnavailable', () => {
-  it('returns null for a healthy plan with no query error', () => {
-    expect(mapApplyToMachineUnavailable(null, null)).toBeNull();
-  });
-
-  it('maps each unavailable code to the fixed PRD copy', () => {
+  it('maps each unavailable code to the fixed copy', () => {
     const cases: [ApplyToMachineUnavailableCode, string][] = [
       ['no_team', 'Select a team in this chatroom first.'],
       [
@@ -118,250 +121,318 @@ describe('mapApplyToMachineUnavailable', () => {
       ['machine_not_owned', "This workspace's machine is not registered to you."],
     ];
     for (const [code, copy] of cases) {
-      expect(mapApplyToMachineUnavailable({ code, message: 'backend text' }, null)).toBe(copy);
+      expect(mapApplyToMachineUnavailable({ code, message: 'backend text' })).toBe(copy);
     }
   });
 
   it('falls back to the backend message for an unknown code', () => {
     expect(
-      mapApplyToMachineUnavailable(
-        { code: 'something_new' as ApplyToMachineUnavailableCode, message: 'Backend reason' },
-        null
-      )
+      mapApplyToMachineUnavailable({
+        code: 'something_new' as ApplyToMachineUnavailableCode,
+        message: 'Backend reason',
+      })
     ).toBe('Backend reason');
   });
+});
 
-  it('maps a query error through describeError with the plan fallback', () => {
-    expect(mapApplyToMachineUnavailable(null, new Error('transport'))).toBe(
-      'Could not check the other chatrooms. Try again.'
+describe('start and action error helpers', () => {
+  it('uses the start fallback for an unknown thrown value', () => {
+    expect(describeApplyToMachineStartError(new Error('transport'))).toBe(
+      'Could not start the apply. Try again.'
     );
+  });
+
+  it('uses the backend payload message for a coded start error', () => {
     const appError = Object.assign(new Error('x'), {
       data: { code: 'ACCESS_DENIED', message: 'You do not have access to this chatroom' },
     });
-    expect(mapApplyToMachineUnavailable(null, appError)).toBe(
+    expect(describeApplyToMachineStartError(appError)).toBe(
+      'You do not have access to this chatroom'
+    );
+  });
+
+  it('uses the action fallback for an unknown thrown value', () => {
+    expect(describeApplyToMachineActionError(new Error('transport'))).toBe(
+      'Could not update the apply. Try again.'
+    );
+  });
+
+  it('uses the backend payload message for a coded action error', () => {
+    const appError = Object.assign(new Error('x'), {
+      data: { code: 'ACCESS_DENIED', message: 'You do not have access to this chatroom' },
+    });
+    expect(describeApplyToMachineActionError(appError)).toBe(
       'You do not have access to this chatroom'
     );
   });
 });
 
-describe('describeApplyToMachineError', () => {
-  it('uses the apply fallback for an unknown thrown value', () => {
-    expect(describeApplyToMachineError(new Error('transport'))).toBe(
-      'Could not apply to the other chatrooms. Try again.'
+describe('describeApplyToMachineProgress', () => {
+  it('names the discovering phase with no found count at zero', () => {
+    expect(describeApplyToMachineProgress(run({ status: 'discovering' }))).toBe(
+      'Finding chatrooms on this machine…'
     );
   });
 
-  it('uses the backend payload message for a coded error', () => {
-    const appError = Object.assign(new Error('x'), {
-      data: {
-        code: 'AGENT_OPERATION_LIMIT',
-        message: 'Agent operation exceeded the target limit.',
-      },
-    });
-    expect(describeApplyToMachineError(appError)).toBe(
-      'Agent operation exceeded the target limit.'
-    );
-  });
-});
-
-describe('applyToMachinePrimaryLabel', () => {
-  it('uses the singular form only for one chatroom', () => {
-    expect(applyToMachinePrimaryLabel(1)).toBe('Apply to 1 chatroom');
-    expect(applyToMachinePrimaryLabel(2)).toBe('Apply to 2 chatrooms');
-    expect(applyToMachinePrimaryLabel(12)).toBe('Apply to 12 chatrooms');
-  });
-});
-
-describe('describeApplyToMachinePlanCounts', () => {
-  it('omits every zero part and returns no agent line when no agent changes', () => {
-    expect(describeApplyToMachinePlanCounts(ZERO_COUNTS)).toEqual({
-      changeCount: 0,
-      changeCountsLine: '',
-      agentCountsLine: null,
-    });
-  });
-
-  it('joins the non-zero parts in the fixed order with the agent counts', () => {
+  it('appends the found count while discovering', () => {
     expect(
-      describeApplyToMachinePlanCounts({
-        teamSwitched: 1,
-        agentSettingsUpdated: 2,
-        alreadyMatching: 1,
-        skipped: 1,
-        runningAgentsToStop: 2,
-        runningAgentsToRestart: 1,
+      describeApplyToMachineProgress(
+        run({ status: 'discovering', counts: { ...ZERO_COUNTS, total: 50, pending: 50 } })
+      )
+    ).toBe('Finding chatrooms on this machine… 50 found');
+  });
+
+  it('reports done over total while running', () => {
+    expect(
+      describeApplyToMachineProgress(
+        run({ status: 'running', counts: { ...ZERO_COUNTS, total: 12, pending: 9, changed: 3 } })
+      )
+    ).toBe('Applying to chatrooms… 3 of 12 done');
+  });
+});
+
+describe('applyToMachineProgressValue', () => {
+  it('keeps the bar empty while discovering with max at least one', () => {
+    expect(applyToMachineProgressValue(run({ status: 'discovering' }))).toEqual({
+      value: 0,
+      max: 1,
+    });
+    expect(
+      applyToMachineProgressValue(
+        run({ status: 'discovering', counts: { ...ZERO_COUNTS, total: 12, pending: 12 } })
+      )
+    ).toEqual({ value: 0, max: 12 });
+  });
+
+  it('uses done and total while running', () => {
+    expect(
+      applyToMachineProgressValue(
+        run({ status: 'running', counts: { ...ZERO_COUNTS, total: 12, pending: 9, changed: 3 } })
+      )
+    ).toEqual({ value: 3, max: 12 });
+  });
+});
+
+describe('describeApplyToMachineRunCounts', () => {
+  it('joins the complete counts in fixed order', () => {
+    expect(
+      describeApplyToMachineRunCounts(
+        run({
+          status: 'complete',
+          counts: { total: 3, pending: 0, changed: 2, unchanged: 1, skipped: 0, failed: 0 },
+        })
+      )
+    ).toBe('2 chatrooms changed · 1 already matched');
+  });
+
+  it('appends the not-applied count on a partial cancelled run', () => {
+    expect(
+      describeApplyToMachineRunCounts(
+        run({
+          status: 'cancelled',
+          counts: { total: 3, pending: 2, changed: 1, unchanged: 0, skipped: 0, failed: 0 },
+        })
+      )
+    ).toBe('1 chatroom changed · 2 not applied');
+  });
+
+  it('reports already matched when every target is unchanged', () => {
+    expect(
+      describeApplyToMachineRunCounts(
+        run({
+          status: 'complete',
+          counts: { total: 1, pending: 0, changed: 0, unchanged: 1, skipped: 0, failed: 0 },
+        })
+      )
+    ).toBe('1 already matched');
+  });
+
+  it('reports the empty state for a complete run with no targets', () => {
+    expect(describeApplyToMachineRunCounts(run({ status: 'complete' }))).toBe(
+      'No other active chatrooms use this machine.'
+    );
+  });
+
+  it('reports No chatrooms changed for another terminal status with no targets', () => {
+    expect(describeApplyToMachineRunCounts(run({ status: 'cancelled' }))).toBe(
+      'No chatrooms changed'
+    );
+  });
+
+  it('joins failed and not-applied parts on a complete run with failures', () => {
+    expect(
+      describeApplyToMachineRunCounts(
+        run({
+          status: 'complete',
+          counts: { total: 2, pending: 0, changed: 1, unchanged: 0, skipped: 0, failed: 1 },
+        })
+      )
+    ).toBe('1 chatroom changed · 1 failed');
+  });
+});
+
+describe('describeApplyToMachineTerminal', () => {
+  it('returns null while discovering or running', () => {
+    expect(describeApplyToMachineTerminal(run({ status: 'discovering' }))).toBeNull();
+    expect(describeApplyToMachineTerminal(run({ status: 'running' }))).toBeNull();
+  });
+
+  it('maps a complete run with no failures to a success status', () => {
+    expect(
+      describeApplyToMachineTerminal(
+        run({
+          status: 'complete',
+          counts: { total: 2, pending: 0, changed: 1, unchanged: 1, skipped: 0, failed: 0 },
+        })
+      )
+    ).toEqual({
+      role: 'status',
+      tone: 'success',
+      header: 'Applied to chatrooms on this machine',
+      message: null,
+      countsLine: '1 chatroom changed · 1 already matched',
+    });
+  });
+
+  it('maps a complete run with failures to an error alert', () => {
+    expect(
+      describeApplyToMachineTerminal(
+        run({
+          status: 'complete',
+          counts: { total: 2, pending: 0, changed: 1, unchanged: 0, skipped: 0, failed: 1 },
+        })
+      )
+    ).toMatchObject({
+      role: 'alert',
+      tone: 'error',
+      header: 'Applied to chatrooms on this machine',
+    });
+  });
+
+  it('maps a cancelled run to a neutral status', () => {
+    expect(
+      describeApplyToMachineTerminal(
+        run({
+          status: 'cancelled',
+          counts: { total: 3, pending: 2, changed: 1, unchanged: 0, skipped: 0, failed: 0 },
+        })
+      )
+    ).toEqual({
+      role: 'status',
+      tone: 'neutral',
+      header: 'Apply cancelled',
+      message: null,
+      countsLine: '1 chatroom changed · 2 not applied',
+    });
+  });
+
+  it('maps a stale-source run to an error alert with the stale message', () => {
+    expect(
+      describeApplyToMachineTerminal(
+        run({
+          status: 'stale_source',
+          counts: { total: 3, pending: 2, changed: 1, unchanged: 0, skipped: 0, failed: 0 },
+        })
+      )
+    ).toEqual({
+      role: 'alert',
+      tone: 'error',
+      header: 'Apply stopped',
+      message: 'The current chatroom changed before all chatrooms were updated.',
+      countsLine: '1 chatroom changed · 2 not applied',
+    });
+  });
+
+  it('maps a failed run to an error alert with the failure message', () => {
+    expect(describeApplyToMachineTerminal(run({ status: 'failed' }))).toEqual({
+      role: 'alert',
+      tone: 'error',
+      header: 'Apply failed',
+      message: 'Could not finish applying to all chatrooms.',
+      countsLine: 'No chatrooms changed',
+    });
+  });
+});
+
+describe('describeStopConfirmBody', () => {
+  it('states that changed chatrooms stay changed and pending ones will not change', () => {
+    expect(
+      describeStopConfirmBody(
+        run({
+          counts: { total: 12, pending: 9, changed: 3, unchanged: 0, skipped: 0, failed: 0 },
+        })
+      )
+    ).toBe('Chatrooms that already changed stay changed. 9 chatrooms will not be changed.');
+  });
+
+  it('states that nothing has changed yet with one pending chatroom', () => {
+    expect(
+      describeStopConfirmBody(
+        run({ counts: { total: 1, pending: 1, changed: 0, unchanged: 0, skipped: 0, failed: 0 } })
+      )
+    ).toBe('No chatroom has changed yet. 1 chatroom will not be changed.');
+  });
+
+  it('omits the pending sentence when nothing is pending', () => {
+    expect(
+      describeStopConfirmBody(
+        run({ counts: { total: 1, pending: 0, changed: 1, unchanged: 0, skipped: 0, failed: 0 } })
+      )
+    ).toBe('Chatrooms that already changed stay changed.');
+  });
+});
+
+describe('describeApplyToMachineTargetRow', () => {
+  it('labels a pending job NOT APPLIED with muted text and no reason', () => {
+    expect(
+      describeApplyToMachineTargetRow(
+        job({ status: 'pending', outcome: undefined, reason: 'ignored', failedRoles: [] })
+      )
+    ).toEqual({
+      chatroomId: 'room-alpha',
+      displayName: 'Alpha',
+      label: 'NOT APPLIED',
+      labelClassName: 'text-chatroom-text-muted',
+      failedRoles: [],
+    });
+  });
+
+  it('labels every outcome with its theme token class', () => {
+    const outcomes: [ApplyToMachineTargetOutcome, string, string][] = [
+      ['team_switched', 'TEAM SWITCHED', 'text-chatroom-status-info'],
+      ['updated', 'UPDATED', 'text-chatroom-status-success'],
+      ['restarted', 'RESTARTED', 'text-chatroom-status-info'],
+      ['saved', 'SAVED', 'text-chatroom-status-success'],
+      ['failed', 'FAILED', 'text-chatroom-status-error'],
+      ['skipped', 'SKIPPED', 'text-chatroom-text-muted'],
+      ['unchanged', 'UNCHANGED', 'text-chatroom-text-muted'],
+    ];
+    for (const [outcome, label, cls] of outcomes) {
+      const row = describeApplyToMachineTargetRow(job({ outcome }));
+      expect(row.label).toBe(label);
+      expect(row.labelClassName).toBe(cls);
+    }
+  });
+
+  it('keeps the reason verbatim and uses the error class only for a failed outcome', () => {
+    const failed = describeApplyToMachineTargetRow(
+      job({
+        outcome: 'failed',
+        reason: 'Role could not be saved',
+        failedRoles: [{ role: 'builder', reason: 'This role runs a custom agent' }],
       })
-    ).toEqual({
-      changeCount: 3,
-      changeCountsLine:
-        '1 team switched · 2 agent settings updated · 1 already matching · 1 skipped',
-      agentCountsLine: '2 running agents will stop · 1 running agent will restart',
-    });
-  });
-
-  it('uses the singular forms for one running agent stop and restart', () => {
-    expect(
-      describeApplyToMachinePlanCounts({
-        ...ZERO_COUNTS,
-        teamSwitched: 1,
-        runningAgentsToStop: 1,
-        runningAgentsToRestart: 1,
-      }).agentCountsLine
-    ).toBe('1 running agent will stop · 1 running agent will restart');
-  });
-
-  it('keeps only the agent parts that are non-zero', () => {
-    expect(
-      describeApplyToMachinePlanCounts({ ...ZERO_COUNTS, runningAgentsToRestart: 3 })
-        .agentCountsLine
-    ).toBe('3 running agents will restart');
-  });
-});
-
-describe('describeApplyToMachinePicker', () => {
-  const targets = [
-    { chatroomId: roomId('room-alpha'), displayName: 'Alpha', kind: 'team_switch' as const },
-  ];
-
-  it('disables the option and shows Checking while the plan loads', () => {
-    expect(describeApplyToMachinePicker(undefined, true)).toEqual({
-      optionEnabled: false,
-      statusLine: 'Checking chatrooms…',
-      showNoSavedSettingsNote: false,
-      changeCount: 0,
-    });
-  });
-
-  it('disables the option on an unavailable plan', () => {
-    expect(
-      describeApplyToMachinePicker(
-        plan({
-          unavailable: { code: 'no_team', message: 'Select a team in this chatroom first.' },
-        }),
-        false
-      )
-    ).toEqual({
-      optionEnabled: false,
-      statusLine: 'Checking chatrooms…',
-      showNoSavedSettingsNote: false,
-      changeCount: 0,
-    });
-  });
-
-  it('shows the no-target copy when there are no other active chatrooms', () => {
-    expect(describeApplyToMachinePicker(plan(), false)).toEqual({
-      optionEnabled: false,
-      statusLine: 'No other active chatrooms use this machine.',
-      showNoSavedSettingsNote: false,
-      changeCount: 0,
-    });
-  });
-
-  it('shows the all-matching copy when every target already matches', () => {
-    expect(
-      describeApplyToMachinePicker(
-        plan({ targets, counts: { ...ZERO_COUNTS, alreadyMatching: 1 } }),
-        false
-      )
-    ).toEqual({
-      optionEnabled: false,
-      statusLine: 'Every other active chatroom on this machine already matches this chatroom.',
-      showNoSavedSettingsNote: false,
-      changeCount: 0,
-    });
-  });
-
-  it('enables the option when a team switch or update changes a chatroom', () => {
-    expect(
-      describeApplyToMachinePicker(
-        plan({ targets, counts: { ...ZERO_COUNTS, teamSwitched: 1 } }),
-        false
-      )
-    ).toEqual({
-      optionEnabled: true,
-      statusLine: null,
-      showNoSavedSettingsNote: false,
-      changeCount: 1,
-    });
-  });
-
-  it('adds the no-saved-settings note only for a team switch without saved settings', () => {
-    const noSaved = plan({
-      targets,
-      source: {
-        teamStructureId: 'duo@1',
-        teamName: 'Duo',
-        workspaceLabel: 'host-a:/repo',
-        hasSavedSettings: false,
-      },
-      counts: { ...ZERO_COUNTS, teamSwitched: 1 },
-    });
-    expect(describeApplyToMachinePicker(noSaved, false).showNoSavedSettingsNote).toBe(true);
-
-    // Same teams: only an update changes. The team copy is not partial, so no note.
-    expect(
-      describeApplyToMachinePicker(
-        { ...noSaved, counts: { ...ZERO_COUNTS, agentSettingsUpdated: 1 } },
-        false
-      ).showNoSavedSettingsNote
-    ).toBe(false);
-
-    // Saved settings exist: nothing is partial.
-    expect(
-      describeApplyToMachinePicker(
-        { ...noSaved, source: { ...noSaved.source, hasSavedSettings: true } },
-        false
-      ).showNoSavedSettingsNote
-    ).toBe(false);
-  });
-});
-
-describe('planTargetRows', () => {
-  it('maps every target kind to its label, class, and optional skipped reason', () => {
-    const rows = planTargetRows(
-      plan({
-        targets: [
-          { chatroomId: roomId('room-a'), displayName: 'Alpha', kind: 'team_switch' },
-          { chatroomId: roomId('room-b'), displayName: 'Beta', kind: 'update' },
-          { chatroomId: roomId('room-c'), displayName: 'Gamma', kind: 'unchanged' },
-          {
-            chatroomId: roomId('room-d'),
-            displayName: 'Delta',
-            kind: 'skipped',
-            reason: 'A team switch is still stopping the previous agents',
-          },
-        ],
-      })
     );
-
-    expect(rows).toEqual([
-      {
-        chatroomId: 'room-a',
-        displayName: 'Alpha',
-        label: 'switches team',
-        labelClassName: 'text-chatroom-status-info',
-      },
-      {
-        chatroomId: 'room-b',
-        displayName: 'Beta',
-        label: 'updates agent settings',
-        labelClassName: 'text-chatroom-status-info',
-      },
-      {
-        chatroomId: 'room-c',
-        displayName: 'Gamma',
-        label: 'already matches',
-        labelClassName: 'text-chatroom-text-muted',
-      },
-      {
-        chatroomId: 'room-d',
-        displayName: 'Delta',
-        label: 'skipped',
-        labelClassName: 'text-chatroom-text-muted',
-        reason: 'A team switch is still stopping the previous agents',
-        reasonClassName: 'text-chatroom-status-warning',
-      },
+    expect(failed.reason).toBe('Role could not be saved');
+    expect(failed.reasonClassName).toBe('text-chatroom-status-error');
+    expect(failed.failedRoles).toEqual([
+      { role: 'builder', reason: 'This role runs a custom agent' },
     ]);
+
+    const skipped = describeApplyToMachineTargetRow(
+      job({ outcome: 'skipped', reason: 'Changed before it could be updated — skipped.' })
+    );
+    expect(skipped.reason).toBe('Changed before it could be updated — skipped.');
+    expect(skipped.reasonClassName).toBe('text-chatroom-status-warning');
   });
 });
 
@@ -377,100 +448,10 @@ describe('consequence sentences', () => {
       'In chatrooms already on Duo, a running agent whose harness or model changes restarts. Agents that are not running are saved only.'
     );
   });
-});
 
-describe('describeApplyToMachineSummary', () => {
-  it('joins the non-zero changed, matched, and skipped counts', () => {
-    const view = describeApplyToMachineSummary(
-      complete([
-        { id: 'alpha', outcome: 'team_switched' },
-        { id: 'beta', outcome: 'restarted' },
-        { id: 'gamma', outcome: 'unchanged' },
-        { id: 'delta', outcome: 'skipped', reason: 'Changed while you were reviewing — skipped.' },
-      ])
+  it('keeps the no-saved-settings note text', () => {
+    expect(APPLY_TO_MACHINE_COPY.noSavedSettingsNote).toBe(
+      'This chatroom has no saved agent settings, so only the team will be copied.'
     );
-
-    expect(view.countsLine).toBe('2 chatrooms changed · 1 already matched · 1 skipped');
-    expect(view.hasFailure).toBe(false);
-  });
-
-  it('uses the singular changed form for one chatroom', () => {
-    expect(
-      describeApplyToMachineSummary(complete([{ id: 'alpha', outcome: 'updated' }])).countsLine
-    ).toBe('1 chatroom changed');
-  });
-
-  it('reports No chatrooms changed when the only outcome is a failure', () => {
-    const view = describeApplyToMachineSummary(
-      complete([
-        {
-          id: 'alpha',
-          outcome: 'failed',
-          failedRoles: [{ role: 'planner', reason: 'Model unavailable on this machine' }],
-        },
-      ])
-    );
-
-    expect(view.countsLine).toBe('No chatrooms changed');
-    expect(view.hasFailure).toBe(true);
-  });
-
-  it('treats a changed target with a failed role as a failure', () => {
-    const view = describeApplyToMachineSummary(
-      complete([
-        {
-          id: 'alpha',
-          outcome: 'updated',
-          failedRoles: [{ role: 'builder', reason: 'This role runs a custom agent' }],
-        },
-      ])
-    );
-
-    expect(view.hasFailure).toBe(true);
-    expect(view.countsLine).toBe('1 chatroom changed');
-  });
-
-  it('labels every outcome and uses the theme token per outcome', () => {
-    const outcomes: [ApplyToMachineTargetOutcome, string, string][] = [
-      ['team_switched', 'TEAM SWITCHED', 'text-chatroom-status-info'],
-      ['updated', 'UPDATED', 'text-chatroom-status-success'],
-      ['restarted', 'RESTARTED', 'text-chatroom-status-info'],
-      ['saved', 'SAVED', 'text-chatroom-status-success'],
-      ['failed', 'FAILED', 'text-chatroom-status-error'],
-      ['skipped', 'SKIPPED', 'text-chatroom-text-muted'],
-      ['unchanged', 'UNCHANGED', 'text-chatroom-text-muted'],
-    ];
-    const view = describeApplyToMachineSummary(
-      complete(outcomes.map(([outcome], index) => ({ id: `room-${index}`, outcome })))
-    );
-
-    expect(view.rows.map((row) => row.label)).toEqual(outcomes.map(([, label]) => label));
-    expect(view.rows.map((row) => row.labelClassName)).toEqual(outcomes.map(([, , cls]) => cls));
-  });
-
-  it('keeps the failed-role reasons and the skipped reason verbatim', () => {
-    const view = describeApplyToMachineSummary(
-      complete([
-        {
-          id: 'alpha',
-          outcome: 'failed',
-          reason: 'Role could not be saved',
-          failedRoles: [{ role: 'planner', reason: 'Model unavailable on this machine' }],
-        },
-        {
-          id: 'beta',
-          outcome: 'skipped',
-          reason: 'Changed while you were reviewing — skipped.',
-        },
-      ])
-    );
-
-    expect(view.rows[0]?.reason).toBe('Role could not be saved');
-    expect(view.rows[0]?.reasonClassName).toBe('text-chatroom-status-error');
-    expect(view.rows[0]?.failedRoles).toEqual([
-      { role: 'planner', reason: 'Model unavailable on this machine' },
-    ]);
-    expect(view.rows[1]?.reason).toBe('Changed while you were reviewing — skipped.');
-    expect(view.rows[1]?.reasonClassName).toBe('text-chatroom-status-warning');
   });
 });
