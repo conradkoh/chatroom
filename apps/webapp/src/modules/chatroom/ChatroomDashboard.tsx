@@ -63,6 +63,7 @@ import { PromptModal } from './components/PromptModal';
 import { SavedCommandModal } from './components/SavedCommandModal';
 import { Z_LAYOUT_CHROME, Z_PANEL } from './components/shared/overlayLayers';
 import { TeamSwitchConfirmDialog } from './components/team/TeamSwitchConfirmDialog';
+import { TrioMigrationPromptDialog } from './components/team/TrioMigrationPromptDialog';
 import { TerminalOutputPanel } from './components/TerminalOutputPanel';
 import { ChatroomMessagesPanel } from './components/timeline/ChatroomMessagesPanel';
 import { WorkQueue } from './components/WorkQueue';
@@ -97,6 +98,7 @@ import { useDashboardWorkspaceRefresh } from './hooks/useDashboardWorkspaceRefre
 import { useHandoffGitRefresh } from './hooks/useHandoffGitRefresh';
 import { useStartAllRemoteAgents } from './hooks/useStartAllRemoteAgents';
 import { StartInNewSessionPreferenceProvider } from './hooks/useStartInNewSessionPreference';
+import { useTrioMigrationPrompt } from './hooks/useTrioMigrationPrompt';
 import { useTwoTapConfirm } from './hooks/useTwoTapConfirm';
 import { getLatestAgentConfigByRole } from './lib/latestAgentConfigByRole';
 import type { SavedCommand, SavedCommandScope } from './types/savedCommand';
@@ -108,6 +110,10 @@ import {
   isMessagesComposerVisible,
 } from './utils/selectionPrefillNotice';
 import { isMainSetupMode } from './utils/setupModeGate';
+import {
+  shouldAutoOpenSetupChecklist,
+  shouldShowSetupHeaderButton,
+} from './utils/trioMigrationGate';
 import { AgenticQueryPanel } from './workspace/components/AgenticQueryPanel';
 import { CsvTablePane } from './workspace/components/CsvTablePane';
 import { EditorSplitDropOverlay } from './workspace/components/EditorSplitDropOverlay';
@@ -780,8 +786,9 @@ function ChatroomDashboardContent({
   // Processes panel state — pre-selected command for deep-linking from palette
   const [processesInitialCommand, setProcessesInitialCommand] = useState<string | null>(null);
 
-  // Setup checklist modal state - starts open
-  const [setupModalOpen, setSetupModalOpen] = useState(true);
+  // Setup checklist modal state - opened once after the migration offer settles
+  const [setupModalOpen, setSetupModalOpen] = useState(false);
+  const setupAutoOpenAppliedRef = useRef(false);
 
   // Saved Command modal state
   const [savedCommandModalOpen, setSavedCommandModalOpen] = useState(false);
@@ -1141,6 +1148,7 @@ function ChatroomDashboardContent({
   // Guarded team switch, shared by the picker and Settings → Team. The picker closes
   // before the request; this hook owns busy, confirmation, conflict and the notice.
   const teamSwitch = useChatroomTeamSwitch({ chatroomId });
+  const trioMigration = useTrioMigrationPrompt({ chatroomId });
   const teamTriggerRef = useRef<HTMLButtonElement>(null);
   const [agentActionFeedback, setAgentActionFeedback] = useState<Feedback | null>(null);
 
@@ -1152,6 +1160,13 @@ function ChatroomDashboardContent({
   useEffect(() => {
     if (teamSwitch.feedback) showAgentAction(teamSwitch.feedback);
   }, [teamSwitch.feedback, showAgentAction]);
+
+  // The post-move notice uses the same agent panel slot once the offer settles.
+  useEffect(() => {
+    if (!trioMigration.moveNotice) return;
+    showAgentAction(trioMigration.moveNotice);
+    trioMigration.clearMoveNotice();
+  }, [trioMigration.moveNotice, trioMigration.clearMoveNotice, showAgentAction]);
 
   // Mark chatroom as read mutation (for unread indicators)
   const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
@@ -1817,6 +1832,23 @@ function ChatroomDashboardContent({
       hasHistory: lifecycle?.hasHistory,
     });
 
+  // The migration prompt is the only auto-opened dialog on the first open of an eligible
+  // room. The setup checklist opens once, after the offer settles as ineligible (D14).
+  useEffect(() => {
+    if (setupAutoOpenAppliedRef.current) return;
+    if (isMainStatusLoading) return;
+    if (trioMigration.offerStatus === 'pending') return;
+    setupAutoOpenAppliedRef.current = true;
+    if (
+      shouldAutoOpenSetupChecklist({
+        offerStatus: trioMigration.offerStatus,
+        isSetupMode,
+      })
+    ) {
+      setSetupModalOpen(true);
+    }
+  }, [trioMigration.offerStatus, isSetupMode, isMainStatusLoading]);
+
   // Derive display name
   const displayName = chatroom?.name || teamName || 'Chatroom';
 
@@ -1861,7 +1893,11 @@ function ChatroomDashboardContent({
         right: (
           <div className="flex gap-2 md:gap-3 items-center">
             {/* Setup Button - shown when setup modal is dismissed but still in setup mode */}
-            {isSetupMode && !setupModalOpen && (
+            {shouldShowSetupHeaderButton({
+              offerStatus: trioMigration.offerStatus,
+              isSetupMode,
+              setupModalOpen,
+            }) && (
               <button
                 className="bg-chatroom-status-warning/15 border-2 border-chatroom-status-warning/30 text-chatroom-status-warning w-8 h-8 flex items-center justify-center cursor-pointer transition-all duration-100 hover:bg-chatroom-status-warning/25 hover:border-chatroom-status-warning/50 outline-none focus:outline-none focus-visible:outline-none"
                 onClick={handleOpenSetup}
@@ -1885,6 +1921,7 @@ function ChatroomDashboardContent({
     chatroom,
     chatroomId,
     isSetupMode,
+    trioMigration.offerStatus,
     onBack,
     focusModeEnabled,
     sidebarVisible,
@@ -2223,7 +2260,9 @@ function ChatroomDashboardContent({
                   onClose={handleCloseSettings}
                   chatroomId={chatroomId}
                   currentTeamId={agentPanelData.team.teamId ?? null}
+                  currentTeamName={agentPanelData.team.teamName ?? null}
                   currentTeamRoles={teamRoles}
+                  currentTeamEntryPoint={agentPanelData.team.entryPoint ?? null}
                   initialTab={settingsInitialTab}
                 />
 
@@ -2273,6 +2312,9 @@ function ChatroomDashboardContent({
                   chatroomName={displayName}
                   onRenameChatroom={handleRenameChatroom}
                 />
+
+                {/* First-open Trio to Trio v2 migration prompt. */}
+                <TrioMigrationPromptDialog {...trioMigration.promptProps} />
 
                 {/* Saved Command Modal */}
                 <SavedCommandModal
