@@ -16,6 +16,7 @@ import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { AgentHarness } from '../src/domain/entities/agent';
+import { getTeamStructure } from '../src/domain/entities/team-presets';
 import { APPLY_TO_MACHINE_BUDGET } from '../src/domain/usecase/agent/agent-operation-limits';
 import { TEAM_STOP_PENDING_MESSAGE } from '../src/domain/usecase/agent/apply-agent-config';
 import { APPLY_TO_MACHINE_MESSAGES } from '../src/domain/usecase/agent/apply-to-machine';
@@ -47,6 +48,8 @@ const HARNESS_MODELS = {
 };
 
 const ROLE_DEFAULT_MODEL = 'openai/gpt-4';
+
+const TRIO_ROLES = getTeamStructure({ teamId: 'trio@1' }).roles.map(({ role }) => role);
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -1187,26 +1190,61 @@ describe('apply to machine: limits, token errors, and access', () => {
     await expectConvexErrorCode(applyFor(actor, source, token), 'AGENT_OPERATION_LIMIT');
   });
 
-  test('a target-entry product over 128 pairs throws AGENT_OPERATION_LIMIT from the plan and the apply', async () => {
+  test('the reported 25-target × 10-role shape returns a plan and applies every target', async () => {
+    const actor = await seedActor('reported-shape');
+    const source = await seedRoom(actor, { tag: 'reported-shape-source' });
+    expect(TRIO_ROLES).toHaveLength(10);
+    for (const role of TRIO_ROLES) await saveRole(actor, source, role);
+
+    const targets: RoomSeed[] = [];
+    for (let index = 0; index < 25; index += 1) {
+      targets.push(await seedRoom(actor, { tag: `reported-shape-target-${index}` }));
+    }
+
+    const plan = await planFor(actor, source);
+    expect(plan.unavailable).toBeNull();
+    expect(plan.targets).toHaveLength(25);
+    expect(plan.targets.every((target) => target.kind === 'update')).toBe(true);
+    expect(plan.counts.agentSettingsUpdated).toBe(25);
+
+    const applied = await applyFor(actor, source, plan.token);
+    if (applied.outcome !== 'complete') throw new Error('expected complete');
+    expect(applied.targets).toHaveLength(25);
+    expect(applied.targets.every((target) => target.outcome === 'updated')).toBe(true);
+    for (const target of targets) {
+      for (const role of TRIO_ROLES) {
+        expect((await readSnapshot(target, role))?.model).toBe(ROLE_DEFAULT_MODEL);
+      }
+    }
+  });
+
+  test('a target-entry product over the pair budget throws AGENT_OPERATION_LIMIT from the plan and the apply', async () => {
     const actor = await seedActor('limit-pairs');
     const source = await seedRoom(actor, { tag: 'limit-pairs-source' });
-    for (const role of ['coordinator', 'specifier', 'builder', 'reviewer', 'researcher']) {
-      await saveRole(actor, source, role);
-    }
-    const rooms = await seedRoomsBulk(actor, 'limit-pairs-bulk', 26);
+    const importedRoles = Array.from({ length: 11 }, (_, index) => `role-${index + 1}`);
+    await t.run(async (ctx) => {
+      const active = await ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', source.chatroomId))
+        .first();
+      if (!active) throw new Error('missing active team structure');
+      await ctx.db.patch('chatroom_activeTeamStructures', active._id, {
+        teamStructureId: 'imported@1',
+      });
+      await ctx.db.patch('chatroom_rooms', source.chatroomId, {
+        teamRoles: importedRoles,
+        teamEntryPoint: importedRoles[0],
+      });
+    });
+    for (const role of importedRoles) await saveRole(actor, source, role);
+
+    const rooms = await seedRoomsBulk(actor, 'limit-pairs-bulk', APPLY_TO_MACHINE_BUDGET.targets);
 
     await expectConvexErrorCode(planFor(actor, source), 'AGENT_OPERATION_LIMIT');
 
-    const digest = await applyToMachineSourceDigest({
-      chatroomId: source.chatroomId,
-      workspaceId: source.workspaceId,
-      machineId: actor.machineId,
-      team: { teamStructureId: 'trio@1', updatedAt: 1 },
-      entries: [],
-    });
     const token = encodeApplyToMachineToken({
       v: 1,
-      source: digest,
+      source: 'a'.repeat(64),
       targets: rooms.map((room) => ({
         chatroomId: room.chatroomId,
         workspaceId: room.workspaceId,
@@ -1214,6 +1252,7 @@ describe('apply to machine: limits, token errors, and access', () => {
       })),
     });
     await expectConvexErrorCode(applyFor(actor, source, token), 'AGENT_OPERATION_LIMIT');
+    expect(await readLaunchCommands(actor.machineId, rooms[0]!.chatroomId)).toEqual([]);
   });
 
   test('a malformed token or an invalid id inside a valid token throws VALIDATION_ERROR', async () => {
