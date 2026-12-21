@@ -23,8 +23,10 @@ import { getConvexWsClient } from '../../infrastructure/convex/client.js';
 import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
 import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
+import type { CommandInboundEvent } from '../domain/usecase/handle-command-inbound.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
 import { cleanupLegacyEphemeralCredentials } from '../ephemeral/application/legacy-credentials-cleanup.js';
+import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/handler-slot.js';
 import {
   formatClaudeSdkLoadError,
   resolvePathToClaudeCodeExecutable,
@@ -51,6 +53,8 @@ export interface StartDaemonOptions {
     FleetOwnershipOptions,
     'homeDir' | 'start' | 'stop' | 'intervalMs' | 'stopInFlightTimeoutMs'
   >;
+  /** Composition-root-owned command handler slot; defaults to a new slot. */
+  commandHandlerSlot?: InboundHandlerSlot<CommandInboundEvent>;
 }
 
 /** Records the failing startup phase, then rethrows so the abort still reaches the caller. */
@@ -246,6 +250,9 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     resolveBoundPort(localWeb.port);
     startupProgress.record('local-web', `local web server listening on port ${localWeb.port}`);
 
+    const commandHandlerSlot =
+      options.commandHandlerSlot ?? createInboundHandlerSlot<CommandInboundEvent>();
+
     subscribers = await recordStartupFailure(
       startupProgress,
       'subscribers',
@@ -255,7 +262,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
           wsClient,
           sessionId: asConvexSessionId(init.sessionId),
           machineId: init.machineId,
-          router: createDefaultEventRouterDeps(),
+          router: createDefaultEventRouterDeps(commandHandlerSlot),
+          commandHandlerSlot,
           onAgentStopCommand: (claim) => {
             if (!nativeDelivery)
               throw new Error('native task delivery is not ready; retrying agent.stop command');
@@ -304,6 +312,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       agentLifecycleOutbox: init.agentLifecycleOutbox,
       workspaceStateOutbox: init.workspaceStateOutbox,
       agentProcessManagerService: init.agentProcessManagerService,
+      commandHandlerSlot,
       onNativeDeliveryReady: (manager) => {
         nativeDelivery = manager;
       },

@@ -10,6 +10,7 @@ import type { WorkspaceGitInboundEvent } from '../../../domain/usecase/handle-wo
 import { createDefaultEventRouterDeps } from '../../../entry/default-router-deps.js';
 import { routeInboundEvent } from '../../../entry/event-router.js';
 import { startAllSubscribers } from '../../../entry/subscriber-registry.js';
+import { createInboundHandlerSlot } from '../../../inbound/handler-slot.js';
 
 const GIT_REQUEST_ID = 'git_req_1';
 const SESSION_ID = 'session-test' as SessionId;
@@ -112,6 +113,7 @@ describe('workspace-git v2 subscribers', () => {
       wsClient: mock.wsClient,
       sessionId: SESSION_ID,
       machineId: MACHINE_ID,
+      commandHandlerSlot: createInboundHandlerSlot(),
       router: {
         command: {},
         workspaceGit: {

@@ -42,7 +42,8 @@ function readRepoFile(relPath: string): string {
 describe('subscriber-registry duplicate guard (G4)', () => {
   it('v2 subscriber-registry wires all migrated inbound contexts', () => {
     const registrySource = readRepoFile('src/daemon/entry/subscriber-registry.ts');
-    expect(registrySource).toContain('startMachineCommandInboxSubscriber');
+    expect(registrySource).toContain('startMachineCommandInbox');
+    expect(registrySource).not.toContain('infrastructure/convex/subscribers/machine-command-inbox');
     expect(registrySource).not.toContain('startCommandEventsSubscriber');
     expect(registrySource).not.toContain('getCommandEvents');
     expect(registrySource).toContain('startCommandRunSubscriber');
@@ -85,6 +86,11 @@ describe('subscriber-registry duplicate guard (G4)', () => {
         expect(source, `${relPath} should not call ${name}`).not.toContain(`${name}(`);
       }
     }
+  });
+
+  it('moved command inbox source owns the watchNext query', () => {
+    const source = readRepoFile('src/daemon/inbound/command-inbox/machine-command-inbox.ts');
+    expect(source).toContain('api.daemon.machineCommandInbox.watchNext');
   });
 
   it('task-service does not WS-subscribe the migrated task-status feed', () => {

@@ -10,6 +10,7 @@ import type { FileInboundEvent } from '../../../domain/usecase/handle-file-inbou
 import { createDefaultEventRouterDeps } from '../../../entry/default-router-deps.js';
 import { routeInboundEvent } from '../../../entry/event-router.js';
 import { startAllSubscribers } from '../../../entry/subscriber-registry.js';
+import { createInboundHandlerSlot } from '../../../inbound/handler-slot.js';
 
 const FILE_TREE_REQUEST_ID = 'file_tree_req_1';
 const FILE_CONTENT_REQUEST_ID = 'file_content_req_1';
@@ -182,6 +183,7 @@ describe('file v2 subscribers', () => {
       wsClient,
       sessionId: SESSION_ID,
       machineId: MACHINE_ID,
+      commandHandlerSlot: createInboundHandlerSlot(),
       router: {
         command: {},
         workspaceGit: {},

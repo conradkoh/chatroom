@@ -1,11 +1,19 @@
 import { handleCommandEvent } from '../../domain/usecase/handle-command-event.js';
-import type { HandleCommandInboundDeps } from '../../domain/usecase/handle-command-inbound.js';
-import { dispatchCommandInboundEvent } from '../command-inbound-registry.js';
+import type {
+  CommandInboundEvent,
+  HandleCommandInboundDeps,
+} from '../../domain/usecase/handle-command-inbound.js';
+import type { InboundHandlerSlot } from '../../inbound/handler-slot.js';
 
-export function createCommandRouterDeps(): HandleCommandInboundDeps {
+export function createCommandRouterDeps(
+  commandHandlerSlot: InboundHandlerSlot<CommandInboundEvent>
+): HandleCommandInboundDeps {
   return {
     deliverInbound: async (event) => {
-      await handleCommandEvent({ dispatchInbound: dispatchCommandInboundEvent }, event);
+      await handleCommandEvent(
+        { dispatchInbound: (inbound) => commandHandlerSlot.dispatch(inbound) },
+        event
+      );
     },
   };
 }

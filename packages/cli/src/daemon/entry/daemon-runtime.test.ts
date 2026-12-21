@@ -3,8 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeWorkspaceService } from './testing/index.js';
 import { DEFAULT_WORKSPACE_SYNC_POLICY } from '../services/workspace-service/domain/workspace-sync-policy.js';
 
-const registerCommandInboundHandler = vi.fn();
-const unregisterCommandInboundHandler = vi.fn();
 const registerFileInboundHandler = vi.fn();
 const unregisterFileInboundHandler = vi.fn();
 const registerWorkspaceGitInboundHandler = vi.fn();
@@ -21,10 +19,6 @@ const nativeDelivery = {
   agentTaskState: { clearAll: vi.fn() },
 };
 
-vi.mock('./command-inbound-registry.js', () => ({
-  registerCommandInboundHandler,
-  unregisterCommandInboundHandler,
-}));
 vi.mock('./file-inbound-registry.js', () => ({
   registerFileInboundHandler,
   unregisterFileInboundHandler,
@@ -128,6 +122,12 @@ describe('createDaemonRuntime', () => {
     );
 
     const onNativeDeliveryReady = vi.fn();
+    const commandHandlerSlot = {
+      set: vi.fn(),
+      clear: vi.fn(),
+      dispatch: vi.fn(async () => {}),
+      readiness: { isReady: () => false, onReady: () => () => {} },
+    };
     const runtime = createDaemonRuntime({
       wsClient: { onUpdate: vi.fn() } as never,
       agentLifecycleOutbox: {
@@ -141,22 +141,24 @@ describe('createDaemonRuntime', () => {
         stopProcessing: vi.fn().mockResolvedValue(undefined),
       } as never,
       layers,
+      commandHandlerSlot,
       onNativeDeliveryReady,
     });
 
     const runPromise = runtime.run();
     await new Promise((r) => setTimeout(r, 50));
-    return { runtime, runPromise, workspaceService, onNativeDeliveryReady };
+    return { runtime, runPromise, workspaceService, onNativeDeliveryReady, commandHandlerSlot };
   }
 
   it('registers inbound handlers on run and unregisters on shutdown', async () => {
-    const { runtime, runPromise, workspaceService, onNativeDeliveryReady } = await startRuntime();
+    const { runtime, runPromise, workspaceService, onNativeDeliveryReady, commandHandlerSlot } =
+      await startRuntime();
 
-    expect(registerCommandInboundHandler).toHaveBeenCalled();
+    expect(commandHandlerSlot.set).toHaveBeenCalled();
     expect(registerFileInboundHandler).toHaveBeenCalled();
     expect(registerWorkspaceGitInboundHandler).toHaveBeenCalled();
     expect(onNativeDeliveryReady).toHaveBeenCalledWith(nativeDelivery);
-    expect(registerCommandInboundHandler).toHaveBeenCalledAfter(onNativeDeliveryReady);
+    expect(commandHandlerSlot.set).toHaveBeenCalledAfter(onNativeDeliveryReady);
     expect(startFolderBrowse).toHaveBeenCalledOnce();
     expect(startFolderBrowse).toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: 's1', machineId: 'm1', backend: expect.anything() }),
@@ -173,7 +175,7 @@ describe('createDaemonRuntime', () => {
     const shutdownPromise = runtime.shutdown();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(taskInboxStop).toHaveBeenCalledOnce();
-    expect(unregisterCommandInboundHandler).toHaveBeenCalledBefore(taskInboxStop);
+    expect(commandHandlerSlot.clear).toHaveBeenCalledBefore(taskInboxStop);
     expect(shutdownEffectStarted).not.toHaveBeenCalled();
     resolveTaskInboxStop();
     await shutdownPromise;
@@ -182,7 +184,7 @@ describe('createDaemonRuntime', () => {
     // Monitors stop before the workspace-state outbox is flushed and stopped.
     expect(workspaceService.stopAll).toHaveBeenCalledBefore(workspaceStateOutboxFlush);
     expect(workspaceStateOutboxFlush).toHaveBeenCalledBefore(workspaceStateOutboxStop);
-    expect(unregisterCommandInboundHandler).toHaveBeenCalled();
+    expect(commandHandlerSlot.clear).toHaveBeenCalled();
     expect(unregisterFileInboundHandler).toHaveBeenCalled();
     expect(unregisterWorkspaceGitInboundHandler).toHaveBeenCalled();
     expect(onNativeDeliveryReady).toHaveBeenLastCalledWith(null);
@@ -204,12 +206,12 @@ describe('createDaemonRuntime', () => {
   });
 
   it('refreshes the repository ledger once at boot without delaying startup', async () => {
-    const { runtime, runPromise, workspaceService } = await startRuntime();
+    const { runtime, runPromise, workspaceService, commandHandlerSlot } = await startRuntime();
 
     expect(mockRefresh).toHaveBeenCalledTimes(1);
     expect(mockRefresh).toHaveBeenCalledWith('boot');
     expect(vi.mocked(workspaceService.start)).toHaveBeenCalledBefore(mockRefresh);
-    expect(registerCommandInboundHandler).toHaveBeenCalled();
+    expect(commandHandlerSlot.set).toHaveBeenCalled();
 
     await runtime.shutdown();
     await runPromise;
@@ -218,10 +220,10 @@ describe('createDaemonRuntime', () => {
   it('does not delay startup when the boot refresh never settles', async () => {
     mockRefresh.mockReturnValue(new Promise(() => {}));
 
-    const { runtime, runPromise } = await startRuntime();
+    const { runtime, runPromise, commandHandlerSlot } = await startRuntime();
 
     expect(mockRefresh).toHaveBeenCalledWith('boot');
-    expect(registerCommandInboundHandler).toHaveBeenCalled();
+    expect(commandHandlerSlot.set).toHaveBeenCalled();
 
     await runtime.shutdown();
     await runPromise;
@@ -231,14 +233,14 @@ describe('createDaemonRuntime', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockRefresh.mockRejectedValue(new Error('refresh failed'));
 
-    const { runtime, runPromise } = await startRuntime();
+    const { runtime, runPromise, commandHandlerSlot } = await startRuntime();
 
     await vi.waitFor(() =>
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining('Repository ledger boot refresh failed: refresh failed')
       )
     );
-    expect(registerCommandInboundHandler).toHaveBeenCalled();
+    expect(commandHandlerSlot.set).toHaveBeenCalled();
 
     await runtime.shutdown();
     await runPromise;

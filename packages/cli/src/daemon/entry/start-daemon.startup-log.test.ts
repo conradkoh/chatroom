@@ -9,10 +9,6 @@
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  commandInboundReadiness,
-  unregisterCommandInboundHandler,
-} from './command-inbound-registry.js';
 import type * as OutputStoreModule from './handlers/process/output-store.js';
 import { startDaemon } from './start-daemon.js';
 import { type DaemonStartupPhase } from './startup-progress.js';
@@ -23,7 +19,9 @@ import type * as ConvexClientModule from '../../infrastructure/convex/client.js'
 import type * as LogServerModule from '../../infrastructure/log-server/index.js';
 import type * as MachineModule from '../../infrastructure/machine/index.js';
 import type * as AIGatewayModule from '../ai-gateway/index.js';
+import type { CommandInboundEvent } from '../domain/usecase/handle-command-inbound.js';
 import type * as RefreshCapabilitiesModule from '../domain/usecase/refresh-machine-capabilities.js';
+import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type * as HarnessRegistryModule from '../infrastructure/local/harness/registry.js';
 import type * as ClaudeSdkPackageModule from '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js';
 import type * as HarnessServicesModule from '../infrastructure/local/harness/services/index.js';
@@ -323,6 +321,7 @@ const fleetPorts = { start: mocks.fleetStart, stop: mocks.fleetStop };
 describe('daemon startup progress log', () => {
   let consoleLogSpy: ReturnType<typeof vi.spyOn>;
   let claimReadiness: boolean[];
+  let commandHandlerSlot: InboundHandlerSlot<CommandInboundEvent>;
   /** Process listeners that existed before the test started. */
   let signalListenersBefore: Map<string, Function[]>;
 
@@ -331,6 +330,7 @@ describe('daemon startup progress log', () => {
     mocks.entries.length = 0;
     mocks.unsubscribed.length = 0;
     claimReadiness = [];
+    commandHandlerSlot = createInboundHandlerSlot<CommandInboundEvent>();
     // The runtime adds process-global signal handlers and never removes them.
     signalListenersBefore = new Map(
       DAEMON_SIGNALS.map((signal) => [signal, process.listeners(signal)])
@@ -342,7 +342,7 @@ describe('daemon startup progress log', () => {
     });
     mocks.wsMutation.mockImplementation(async (fn: unknown) => {
       if (endpointIs(fn, api.daemon.machineCommandInbox.claimNextBatch)) {
-        claimReadiness.push(commandInboundReadiness.isReady());
+        claimReadiness.push(commandHandlerSlot.readiness.isReady());
         return [];
       }
       return null;
@@ -361,7 +361,6 @@ describe('daemon startup progress log', () => {
   });
 
   afterEach(() => {
-    unregisterCommandInboundHandler();
     for (const signal of DAEMON_SIGNALS) {
       for (const listener of process.listeners(signal)) {
         if (!signalListenersBefore.get(signal)?.includes(listener)) {
@@ -374,7 +373,7 @@ describe('daemon startup progress log', () => {
   });
 
   it('records one entry per startup phase in order and becomes ready', async () => {
-    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts });
+    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts, commandHandlerSlot });
 
     await vi.waitFor(
       () => {
@@ -454,7 +453,7 @@ describe('daemon startup progress log', () => {
       stop: localWebStop,
     }));
 
-    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts });
+    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts, commandHandlerSlot });
     // The runtime's signal handlers exist by now: startup is inside the
     // agent-config bootstrap step, before command readiness.
     await listLatestEntered;
@@ -480,13 +479,14 @@ describe('daemon startup progress log', () => {
         .filter((entry) => entry.source === DAEMON_STARTUP_LOG_SOURCE)
         .map((entry) => entry.metadata?.phase)
     ).not.toContain('command-ready');
-    expect(commandInboundReadiness.isReady()).toBe(false);
+    expect(commandHandlerSlot.readiness.isReady()).toBe(false);
   });
 
   it('bounds the fleet stop when the first workspace host start attempt never resolves', async () => {
     mocks.fleetStart.mockImplementation(() => new Promise<FleetStartResult>(() => undefined));
     const daemonPromise = startDaemon({
       fleetOwnership: { ...fleetPorts, stopInFlightTimeoutMs: 20 },
+      commandHandlerSlot,
     });
 
     await vi.waitFor(

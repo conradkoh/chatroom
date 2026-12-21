@@ -13,10 +13,6 @@ import {
   evictStaleDedupEntries,
   handleInboundCommandEvent,
 } from './command-dispatch.js';
-import {
-  registerCommandInboundHandler,
-  unregisterCommandInboundHandler,
-} from './command-inbound-registry.js';
 import { DaemonAgentProcessManagerService, DaemonSessionService } from './daemon-services.js';
 import type {
   AgentLifecycleOutboxService,
@@ -46,7 +42,9 @@ import {
 } from './workspace-git-inbound-registry.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
 import type { BoundHarness } from '../domain/entities/bound-harness.js';
+import type { CommandInboundEvent } from '../domain/usecase/handle-command-inbound.js';
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
+import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
 import type {
   AgentWorkManager,
@@ -91,6 +89,8 @@ export type DaemonRuntimeDeps = {
     | AgentLifecycleOutboxService
   >;
   onNativeDeliveryReady?: (nativeDelivery: AgentWorkManager | null) => void;
+  /** Composition-root-owned command handler slot; startup sets the handler and shutdown clears it. */
+  commandHandlerSlot: InboundHandlerSlot<CommandInboundEvent>;
   /** Records timestamped startup phase entries; omitted in tests. */
   startupProgress?: DaemonStartupProgress | undefined;
 };
@@ -163,7 +163,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
 
   const stopWorkers = async (): Promise<void> => {
     // Also clears command readiness: no machine command is claimed until a handler is registered again.
-    unregisterCommandInboundHandler();
+    deps.commandHandlerSlot.clear();
     unregisterFileInboundHandler();
     unregisterWorkspaceGitInboundHandler();
     gitSubscriptionHandle?.stop();
@@ -426,7 +426,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     // register a handler that claims commands nothing will run.
     if (isShuttingDown) return;
 
-    registerCommandInboundHandler(async (event) => {
+    deps.commandHandlerSlot.set(async (event) => {
       evictStaleDedupEntries(dedupTracker);
       if (event.type === 'command.received') {
         const nativeDelivery = taskInboxHandle?.nativeDelivery;

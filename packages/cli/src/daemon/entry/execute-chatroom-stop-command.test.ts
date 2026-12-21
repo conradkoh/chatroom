@@ -13,7 +13,7 @@ import {
   executeClaimedChatroomStopCommand,
 } from './execute-chatroom-stop-command.js';
 import type { Id } from '../../api.js';
-import type { ClaimedStopCommand } from '../infrastructure/convex/subscribers/machine-command-inbox.js';
+import type { ClaimedStopCommand } from '../inbound/command-inbox/machine-command-inbox.js';
 import {
   AgentProcessManager,
   type AgentProcessManagerDeps,
