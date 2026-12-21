@@ -103,7 +103,7 @@ This table records the implementation stack for the north star. Each phase keeps
 | ----- | ----------------------------------------------------------------------------- | ------- |
 | P1    | Unify the inbound contract vocabulary                                         | Done    |
 | P2    | Converge pending-row sources and flatten inbound handlers                     | Done    |
-| P3    | Move the remaining watches into `inbound/`                                    | Pending |
+| P3    | Move the remaining watches into `inbound/`                                    | Done    |
 | P4    | Extract task-service policy to `domain/usecase/`                              | Pending |
 | P5    | Extract agent-process policy and split `AgentProcessManager`                  | Pending |
 | P6    | Extract workspace, config-registry, and gateway policy                        | Pending |

@@ -16,7 +16,7 @@ Use `entry/` when the code wires objects, injects handlers, or owns start/stop o
 | `init-daemon.ts`        | Auth, Convex client, machine registration, harness registry init                                    |
 | `daemon-session.ts`     | Service construction (split from `init-daemon.ts` in P8)                                            |
 | `task-inbox-runtime.ts` | Task inbox startup and active workspace room registration                                           |
-| `inbound-registry.ts`   | Start and stop all inbound sources; receives the command and pending-row handler slots              |
+| `inbound-registry.ts`   | Start and stop all inbound sources; receives the handler slots and the workspace-membership feed    |
 | `publisher-registry.ts` | Route `OutboundEvent` → publishers; append to persistence; fan `harness.stream` to `streamHub`      |
 | `persistence-path.ts`   | Resolve `~/.chatroom/daemon/<machineId>/events.sqlite`                                              |
 | `daemon-services.ts`    | Service instances for the daemon runtime                                                            |
@@ -35,6 +35,14 @@ Command handlers are acked when they return. They run on the machine command cha
 `start-daemon.ts` owns one `InboundHandlerSlot<CommandInboundEvent>` and the pending-row `InboundHandlerSlot<void>` set. It passes both to `startAllInboundSources` and `createDaemonRuntime`. The command inbox source reads `slot.readiness` and calls `slot.dispatch`. The registry wires each pending-row source to its slot; a source does nothing until the runtime sets the slot handler.
 
 The runtime sets the pending-row slot handlers after their drain handles exist, sets the command handler after `onNativeDeliveryReady`, and clears every slot before it stops the task inbox and services. No module-level handler slot exists.
+
+## Inbound feeds and handlers
+
+`init-daemon.ts` builds each inbox feed once and exposes it on `DaemonSessionInit`. The agent-config
+feed goes to `createDaemonRuntime`; the workspace-membership feed goes to `startAllInboundSources`.
+Two sources start in `daemon-runtime.ts`: the log-observer feed and the folder-browse source. The
+runtime builds their handlers in `entry/handlers/process/log-observer-subscription.ts` and
+`entry/folder-browse/start-folder-browse.ts`, then stops both handles on shutdown.
 
 ## Task discovery
 

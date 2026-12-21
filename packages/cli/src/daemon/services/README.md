@@ -49,7 +49,6 @@ Create a service only for a long-lived stateful owner with a lifecycle.
 ## Pending phases
 
 - P2 moves the service imports away from `entry/` types.
-- P3 removes the watches from `agent-config-registry` and `workspace-membership-source`.
 - P4 deletes `task-service/domain/` and the empty `task-service/composition/` folder, and moves the policy to `domain/usecase/`.
 - P5 deletes `agent-process-service/domain/` and moves the policy to `domain/usecase/`.
 - P6 deletes `workspace-service/domain/`, adds `cli-gateway-service/service/`, and moves the policy to `domain/usecase/`.
