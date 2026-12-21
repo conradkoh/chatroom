@@ -534,7 +534,18 @@ describe('getEphemeralEligibility', () => {
       })
     );
 
-    for (const chatroomId of [deletedParentChild, foreignParentChild, parentlessChild]) {
+    // Nesting stays one level, so a child whose stored parent is another
+    // ephemeral row has no main parent.
+    const nestedMain = await seedRoom(session.userId, 'nested-main', 'main');
+    const nestedParent = await seedChild(session.userId, nestedMain, 'nested parent');
+    const nestedChild = await seedChild(session.userId, nestedParent, 'nested child');
+
+    for (const chatroomId of [
+      deletedParentChild,
+      foreignParentChild,
+      parentlessChild,
+      nestedChild,
+    ]) {
       expect(
         await t.query(api.chatrooms.getEphemeralEligibility, {
           sessionId: session.sessionId,
@@ -861,6 +872,11 @@ describe('createEphemeralChatroom', () => {
         type: 'ephemeral',
       })
     );
+
+    // Nesting stays one level: a child of an ephemeral row is refused.
+    const nestedMain = await seedRoom(session.userId, 'orphan-nested-main', 'main');
+    const nestedParent = await seedChild(session.userId, nestedMain, 'nested parent');
+    const nestedChild = await seedChild(session.userId, nestedParent, 'nested child');
     const before = await rowCounts();
 
     await expect(createChild(session, deletedParentChild, 'orphan-deleted')).rejects.toMatchObject({
@@ -870,6 +886,9 @@ describe('createEphemeralChatroom', () => {
       data: { code: 'ACCESS_DENIED' },
     });
     await expect(createChild(session, parentlessChild, 'orphan-parentless')).rejects.toMatchObject({
+      data: { code: 'VALIDATION_ERROR', fields: ['parentChatroomId'] },
+    });
+    await expect(createChild(session, nestedChild, 'orphan-nested')).rejects.toMatchObject({
       data: { code: 'VALIDATION_ERROR', fields: ['parentChatroomId'] },
     });
 
