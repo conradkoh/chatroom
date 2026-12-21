@@ -28,7 +28,7 @@ import {
   agentConfigOverrideForSlot,
   canDeliverTask as decideCanDeliverTask,
   canReconcileRole as decideCanReconcileRole,
-  isDeliveringTask as isActiveTask,
+  isDeliveringTask as decideIsDeliveringTask,
   sessionKeyFor,
   uncoveredNudgeSkipReason as decideUncoveredNudgeSkipReason,
 } from '../../../domain/usecase/decide-task-delivery.js';
@@ -525,14 +525,16 @@ export class AgentWorkManager {
   private canDeliverTask(chatroomId: string, role: string, taskId: string): boolean {
     const stopRequested = this.deps.agentMgr.isStopRequested(chatroomId, role);
     const slot = stopRequested ? undefined : this.deps.agentMgr.getSlot(chatroomId, role);
-    if (!decideCanReconcileRole(stopRequested, slot)) return false;
     const activeTaskId = this.deps.agentTaskState.get({ chatroomId, role })?.taskId;
     return decideCanDeliverTask({ stopRequested, slot, activeTaskId, taskId });
   }
 
   /** True while the role's local delivery state still holds this task. */
   private isDeliveringTask(chatroomId: string, role: string, taskId: string): boolean {
-    return isActiveTask(this.deps.agentTaskState.get({ chatroomId, role })?.taskId, taskId);
+    return decideIsDeliveringTask(
+      this.deps.agentTaskState.get({ chatroomId, role })?.taskId,
+      taskId
+    );
   }
 
   handleAgentSessionLost(event: AgentSessionLostEvent): void {
