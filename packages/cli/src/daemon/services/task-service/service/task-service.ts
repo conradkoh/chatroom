@@ -46,12 +46,18 @@ import {
   type RoleTaskFeedGroup,
 } from '../../../domain/usecase/role-task-feed.js';
 import {
-  decideUncoveredTurnEnd as decideLadderStep,
   withNudgeSent,
-  withSessionRestart,
   type UncoveredTurnDecision,
   type UncoveredTurnLadderEntry,
 } from '../../../domain/usecase/uncovered-turn-ladder.js';
+import {
+  planRetryWarningAfterTurn,
+  planTurnFailure,
+  planUncoveredTurnEnd,
+  redeliveryKey,
+  roleKeyPrefix,
+  roleScopedKeys,
+} from '../../../domain/usecase/task-redelivery-policy.js';
 import { createConvexNativeTaskDeliveryGateway } from '../infrastructure/adapters/convex-native-task-delivery-gateway.js';
 import { createStagedTaskDeliveryReader } from '../infrastructure/adapters/staged-task-delivery-reader.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
@@ -271,7 +277,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   // Reset on fresh task activity (a new task or reassignment in the feed), on
   // user.start, and on explicit recovery. Daemon-authored transitions (release,
   // claim) reset nothing.
-  const RETRY_WARNING_THRESHOLD = 3;
   const turnFailureCounts = new Map<string, number>();
   const uncoveredLadder = new Map<string, UncoveredTurnLadderEntry>();
   const redeliveryExhaustedKeys = new Set<string>();
@@ -292,10 +297,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   // Provider-failure backoff releases still waiting in the agent work manager.
   // Automatic recovery must not release these early; explicit recovery still may.
   const pendingTurnFailureReleases = new Set<string>();
-  const roleKeyPrefix = (chatroomId: string, role: string): string =>
-    `${chatroomId}:${role.toLowerCase()}:`;
-  const redeliveryKey = (chatroomId: string, role: string, taskId: string): string =>
-    `${chatroomId}:${role.toLowerCase()}:${taskId}`;
   const now = deps.now ?? (() => Date.now());
   const backendTaskStatuses = new Map<string, BackendTaskStatusView>();
   const workEvidence = new Map<string, TaskWorkEvidence>();
@@ -319,9 +320,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const clearRoleProgressState = (chatroomId: string, role: string): void => {
     const prefix = roleKeyPrefix(chatroomId, role);
     for (const map of [backendTaskStatuses, workEvidence, taskReadIntentTokens]) {
-      for (const key of [...map.keys()]) {
-        if (key.startsWith(prefix)) map.delete(key);
-      }
+      for (const key of roleScopedKeys(prefix, map.keys())) map.delete(key);
     }
   };
 
@@ -485,19 +484,20 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   };
 
   /**
-   * Clears the warning on a covered or completed turn. A warning this run wrote is
-   * cleared from the map. Otherwise the first such turn for the task in this run sends
-   * one probe clear, in case an earlier run persisted a warning. Fire-and-forget through
-   * the ordered queue; never awaited.
+   * Applies the retry-warning plan for a covered or completed turn. Every write runs
+   * through the ordered queue and is never awaited.
    */
-  const clearRetryWarningAfterTurn = (key: string, taskId: string): void => {
-    if (retryWarnings.has(key)) {
+  const applyRetryWarningAfterTurn = (key: string, taskId: string): void => {
+    const plan = planRetryWarningAfterTurn({
+      hasWrittenWarning: retryWarnings.has(key),
+      hasProbed: warningProbed.has(key),
+    });
+    if (plan === 'skip') return;
+    warningProbed.add(key);
+    if (plan === 'clear') {
       clearRetryWarning(key);
-      warningProbed.add(key);
       return;
     }
-    if (warningProbed.has(key)) return;
-    warningProbed.add(key);
     enqueueRetryWarningWrite(() => clearRetryWarningOnBackend(taskId));
   };
 
@@ -530,22 +530,23 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     taskId: string;
   }): Promise<{ attempts: number; parked: boolean }> => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    if (redeliveryExhaustedKeys.has(key)) {
-      return { attempts: turnFailureCounts.get(key) ?? 0, parked: true };
-    }
+    const plan = planTurnFailure({
+      alreadyParked: redeliveryExhaustedKeys.has(key),
+      failureCount: turnFailureCounts.get(key),
+    });
+    if (plan.parked) return { attempts: plan.attempts, parked: true };
     // Synchronous before any await: concurrent failures for one key get distinct attempts.
-    const attempts = (turnFailureCounts.get(key) ?? 0) + 1;
-    turnFailureCounts.set(key, attempts);
-    if (attempts > RETRY_WARNING_THRESHOLD) {
+    turnFailureCounts.set(key, plan.attempts);
+    if (plan.recordRetryWarning) {
       retryWarnings.set(key, args.taskId);
       enqueueRetryWarningWrite(() => recordRetryWarningOnBackend(args.taskId));
-      if (attempts === RETRY_WARNING_THRESHOLD + 1) {
+      if (plan.warnRetrying) {
         console.warn(
-          `[NativeDelivery:delivery-retrying] chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} attempts=${attempts} — still retrying, backoff capped at 60s`
+          `[NativeDelivery:delivery-retrying] chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} attempts=${plan.attempts} — still retrying, backoff capped at 60s`
         );
       }
     }
-    return { attempts, parked: false };
+    return { attempts: plan.attempts, parked: false };
   };
 
   /**
@@ -562,19 +563,19 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     nudgeUnavailable?: boolean;
   }): Promise<UncoveredTurnDecision> => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    if (redeliveryExhaustedKeys.has(key)) return { action: 'park' };
-    turnFailureCounts.delete(key);
-    clearRetryWarningAfterTurn(key, args.taskId);
-    const entry = uncoveredLadder.get(key);
-    const decision = decideLadderStep(entry, args.sessionKey, {
+    const plan = planUncoveredTurnEnd({
+      alreadyParked: redeliveryExhaustedKeys.has(key),
+      failureCount: turnFailureCounts.get(key),
+      ladderEntry: uncoveredLadder.get(key),
+      sessionKey: args.sessionKey,
       nudgeUnavailable: args.nudgeUnavailable ?? false,
     });
-    if (decision.action === 'restart-session') {
-      uncoveredLadder.set(key, withSessionRestart(entry));
-    } else if (decision.action === 'park') {
-      parkUncoveredTurn(args);
-    }
-    return decision;
+    if (plan.alreadyParked) return { action: plan.action };
+    if (plan.clearFailureCount) turnFailureCounts.delete(key);
+    applyRetryWarningAfterTurn(key, args.taskId);
+    if (plan.nextLadderEntry) uncoveredLadder.set(key, plan.nextLadderEntry);
+    if (plan.parkNow) parkUncoveredTurn(args);
+    return { action: plan.action };
   };
 
   const confirmNudgeSent = (args: {
@@ -592,7 +593,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
     turnFailureCounts.delete(key);
     uncoveredLadder.delete(key);
-    clearRetryWarningAfterTurn(key, args.taskId);
+    applyRetryWarningAfterTurn(key, args.taskId);
   };
 
   const isRedeliveryExhausted = (args: {
@@ -671,23 +672,15 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   /** Clears exhausted/redelivery tracking for a whole role (user-initiated agent restart). */
   const clearRoleRedeliveryTracking = (chatroomId: string, role: string): void => {
     const prefix = roleKeyPrefix(chatroomId, role);
-    for (const key of [...turnFailureCounts.keys()]) {
-      if (key.startsWith(prefix)) turnFailureCounts.delete(key);
+    for (const key of roleScopedKeys(prefix, turnFailureCounts.keys())) turnFailureCounts.delete(key);
+    for (const key of roleScopedKeys(prefix, uncoveredLadder.keys())) uncoveredLadder.delete(key);
+    for (const key of roleScopedKeys(prefix, redeliveryExhaustedKeys)) {
+      redeliveryExhaustedKeys.delete(key);
     }
-    for (const key of [...uncoveredLadder.keys()]) {
-      if (key.startsWith(prefix)) uncoveredLadder.delete(key);
-    }
-    for (const key of [...redeliveryExhaustedKeys]) {
-      if (key.startsWith(prefix)) redeliveryExhaustedKeys.delete(key);
-    }
-    for (const key of [...retryWarnings.keys()]) {
-      if (key.startsWith(prefix)) clearRetryWarning(key);
-    }
-    for (const key of [...warningProbed]) {
-      if (key.startsWith(prefix)) warningProbed.delete(key);
-    }
-    for (const key of [...pendingTurnFailureReleases]) {
-      if (key.startsWith(prefix)) pendingTurnFailureReleases.delete(key);
+    for (const key of roleScopedKeys(prefix, retryWarnings.keys())) clearRetryWarning(key);
+    for (const key of roleScopedKeys(prefix, warningProbed)) warningProbed.delete(key);
+    for (const key of roleScopedKeys(prefix, pendingTurnFailureReleases)) {
+      pendingTurnFailureReleases.delete(key);
     }
   };
 
