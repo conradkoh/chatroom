@@ -192,8 +192,7 @@ function renderAgentsTab(onClose: (...args: unknown[]) => void) {
       isOpen
       onClose={onClose as () => void}
       chatroomId="room-1"
-      currentTeamId={null}
-      currentTeamRoles={[]}
+      currentTeam={{ id: null, name: null, entryPoint: null, roles: [] }}
       initialTab="agents"
     />
   );
@@ -294,8 +293,7 @@ describe('AgentSettingsModal agents apply top favourites', () => {
         isOpen
         onClose={nextOnClose}
         chatroomId="room-1"
-        currentTeamId={null}
-        currentTeamRoles={[]}
+        currentTeam={{ id: null, name: null, entryPoint: null, roles: [] }}
         initialTab="agents"
       />
     );

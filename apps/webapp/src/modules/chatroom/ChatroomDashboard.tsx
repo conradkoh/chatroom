@@ -37,6 +37,7 @@ import {
 import { ActivityBar, type ActivityView } from './components/ActivityBar';
 import { AgentPanel } from './components/AgentPanel';
 import { ThemeToggleButton } from '../theme/ThemeToggleButton';
+import type { CurrentTeamSummary } from './components/AgentSettingsModal';
 import { ChatroomDashboardLoadingShell } from './components/ChatroomDashboardLoadingShell';
 import {
   ChatroomTitleEditor,
@@ -1218,6 +1219,20 @@ function ChatroomDashboardContent({
   // Current team comes exclusively from the active team assignment.
   const teamRoles = agentPanelData.team.teamRoles;
   const teamName = agentPanelData.team.teamName;
+  const currentTeamSummary = useMemo<CurrentTeamSummary>(
+    () => ({
+      id: agentPanelData.team.teamId ?? null,
+      name: agentPanelData.team.teamName ?? null,
+      entryPoint: agentPanelData.team.entryPoint ?? null,
+      roles: teamRoles,
+    }),
+    [
+      agentPanelData.team.teamId,
+      agentPanelData.team.teamName,
+      agentPanelData.team.entryPoint,
+      teamRoles,
+    ]
+  );
 
   const participants = useMemo(() => lifecycle?.participants ?? [], [lifecycle?.participants]);
 
@@ -2259,10 +2274,7 @@ function ChatroomDashboardContent({
                   isOpen={settingsModalOpen}
                   onClose={handleCloseSettings}
                   chatroomId={chatroomId}
-                  currentTeamId={agentPanelData.team.teamId ?? null}
-                  currentTeamName={agentPanelData.team.teamName ?? null}
-                  currentTeamRoles={teamRoles}
-                  currentTeamEntryPoint={agentPanelData.team.entryPoint ?? null}
+                  currentTeam={currentTeamSummary}
                   initialTab={settingsInitialTab}
                 />
 

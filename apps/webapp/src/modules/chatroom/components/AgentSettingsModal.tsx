@@ -65,14 +65,22 @@ import { FileStoragePanel } from '@/modules/chatroom/features/file-attachments/c
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
+/** The chatroom's active team, as the Team tab names it. */
+export interface CurrentTeamSummary {
+  /** Assigned team id; the picker selection falls back to the default when null. */
+  id: string | null;
+  /** Resolved display name, when the backend knows the structure. */
+  name: string | null;
+  /** Resolved entry-point role, when the backend knows the structure. */
+  entryPoint: string | null;
+  roles: string[];
+}
+
 interface AgentSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   chatroomId: string;
-  currentTeamId: string | null;
-  currentTeamName?: string | null;
-  currentTeamRoles: string[];
-  currentTeamEntryPoint?: string | null;
+  currentTeam: CurrentTeamSummary;
   initialTab?: SettingsTab;
 }
 
@@ -189,19 +197,13 @@ const SetupContent = memo(function SetupContent({
  */
 const TeamConfigContent = memo(function TeamConfigContent({
   chatroomId,
-  currentTeamId,
-  currentTeamName,
-  currentTeamRoles,
-  currentTeamEntryPoint,
+  currentTeam,
 }: {
   chatroomId: string;
-  currentTeamId: string | null;
-  currentTeamName?: string | null;
-  currentTeamRoles: string[];
-  currentTeamEntryPoint?: string | null;
+  currentTeam: CurrentTeamSummary;
 }) {
   const { teams, defaultTeamId, getById } = useTeamConfigs();
-  const currentTeamSelection = currentTeamId ?? defaultTeamId;
+  const currentTeamSelection = currentTeam.id ?? defaultTeamId;
   const [selectedTeam, setSelectedTeam] = useState<string>(currentTeamSelection);
   const teamSwitch = useChatroomTeamSwitch({ chatroomId });
   const saveButtonRef = useRef<HTMLButtonElement>(null);
@@ -233,7 +235,7 @@ const TeamConfigContent = memo(function TeamConfigContent({
       </div>
 
       {/* Current Team Info */}
-      {currentTeamRoles.length > 0 && (
+      {currentTeam.roles.length > 0 && (
         <div className="space-y-2">
           <label className="text-[10px] font-bold uppercase tracking-widest text-chatroom-text-muted">
             Current Team
@@ -241,14 +243,14 @@ const TeamConfigContent = memo(function TeamConfigContent({
           <div className="flex items-center gap-2 p-3 bg-chatroom-bg-tertiary border border-chatroom-border">
             <div className="flex-1">
               <div className="text-xs font-bold text-chatroom-text-primary uppercase tracking-widest">
-                {currentTeamName ?? currentTeamId ?? 'Unknown'}
+                {currentTeam.name ?? currentTeam.id ?? 'Unknown'}
               </div>
               <div className="text-[10px] text-chatroom-text-muted">
-                Roles: {currentTeamRoles.join(', ')}
+                Roles: {currentTeam.roles.join(', ')}
               </div>
-              {currentTeamEntryPoint ? (
+              {currentTeam.entryPoint ? (
                 <div className="text-[10px] text-chatroom-text-muted">
-                  Entry point: {currentTeamEntryPoint}
+                  Entry point: {currentTeam.entryPoint}
                 </div>
               ) : null}
             </div>
@@ -881,10 +883,7 @@ export const AgentSettingsModal = memo(function AgentSettingsModal({
   isOpen,
   onClose,
   chatroomId,
-  currentTeamId,
-  currentTeamName,
-  currentTeamRoles,
-  currentTeamEntryPoint,
+  currentTeam,
   initialTab,
 }: AgentSettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? 'setup');
@@ -976,13 +975,7 @@ export const AgentSettingsModal = memo(function AgentSettingsModal({
             <SetupContent chatroomId={chatroomId} onArchiveComplete={onClose} />
           )}
           {activeTab === 'team' && (
-            <TeamConfigContent
-              chatroomId={chatroomId}
-              currentTeamId={currentTeamId}
-              currentTeamName={currentTeamName}
-              currentTeamRoles={currentTeamRoles}
-              currentTeamEntryPoint={currentTeamEntryPoint}
-            />
+            <TeamConfigContent chatroomId={chatroomId} currentTeam={currentTeam} />
           )}
           {activeTab === 'machine' && <MachineContent chatroomId={chatroomId} />}
           {activeTab === 'agents' && <AgentsContent chatroomId={chatroomId} />}

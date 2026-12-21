@@ -3,7 +3,7 @@ import type * as ConvexReact from 'convex/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AgentSettingsModal } from './AgentSettingsModal';
+import { AgentSettingsModal, type CurrentTeamSummary } from './AgentSettingsModal';
 
 const mocks = vi.hoisted(() => ({
   updateTeam: vi.fn(),
@@ -94,23 +94,20 @@ vi.mock('@/components/ui/switch', () => ({
   Switch: () => null,
 }));
 
-function renderTeamTab(
-  currentTeamId = 'trio',
-  overrides: Partial<{
-    currentTeamName: string | null;
-    currentTeamRoles: string[];
-    currentTeamEntryPoint: string | null;
-  }> = {}
-) {
+function renderTeamTab(overrides: Partial<CurrentTeamSummary> = {}) {
+  const currentTeam: CurrentTeamSummary = {
+    id: 'trio',
+    name: null,
+    entryPoint: null,
+    roles: ['coordinator', 'specifier', 'builder'],
+    ...overrides,
+  };
   return render(
     <AgentSettingsModal
       isOpen
       onClose={mocks.onClose}
       chatroomId="room-1"
-      currentTeamId={currentTeamId}
-      currentTeamName={overrides.currentTeamName}
-      currentTeamRoles={overrides.currentTeamRoles ?? ['coordinator', 'specifier', 'builder']}
-      currentTeamEntryPoint={overrides.currentTeamEntryPoint}
+      currentTeam={currentTeam}
       initialTab="team"
     />
   );
@@ -131,11 +128,7 @@ describe('AgentSettingsModal team switch', () => {
   });
 
   it('shows the live Trio name, roles, and entry point while hiding Trio from the picker', () => {
-    renderTeamTab('trio', {
-      currentTeamName: 'Trio',
-      currentTeamRoles: ['coordinator', 'specifier', 'builder'],
-      currentTeamEntryPoint: 'coordinator',
-    });
+    renderTeamTab({ name: 'Trio', entryPoint: 'coordinator' });
 
     expect(screen.getByText('Trio')).toBeInTheDocument();
     expect(screen.getByText('Roles: coordinator, specifier, builder')).toBeInTheDocument();
@@ -149,6 +142,14 @@ describe('AgentSettingsModal team switch', () => {
     expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
   });
 
+  it('falls back to the assigned team id and hides an unknown entry point', () => {
+    renderTeamTab({ name: null, entryPoint: null });
+
+    expect(screen.getByText('trio')).toBeInTheDocument();
+    expect(screen.getByText('Roles: coordinator, specifier, builder')).toBeInTheDocument();
+    expect(screen.queryByText(/Entry point:/)).toBeNull();
+  });
+
   it('saves Trio v2 from the picker on an existing Trio room', async () => {
     mocks.updateTeam.mockResolvedValue({
       outcome: 'switched',
@@ -160,11 +161,7 @@ describe('AgentSettingsModal team switch', () => {
       activeAgentCount: 0,
     });
 
-    renderTeamTab('trio', {
-      currentTeamName: 'Trio',
-      currentTeamRoles: ['coordinator', 'specifier', 'builder'],
-      currentTeamEntryPoint: 'coordinator',
-    });
+    renderTeamTab({ name: 'Trio', entryPoint: 'coordinator' });
 
     fireEvent.click(screen.getByRole('button', { name: /Trio v2/ }));
     const save = screen.getByRole('button', { name: 'Save Changes' });
