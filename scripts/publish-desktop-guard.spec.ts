@@ -24,6 +24,7 @@ type Step = {
   run?: string;
   uses?: string;
   with?: RecordValue;
+  env?: RecordValue;
 };
 type Job = {
   steps: Step[];
@@ -31,7 +32,8 @@ type Job = {
   if?: string;
   runsOn?: unknown;
   permissions?: RecordValue;
-  matrix?: RecordValue[];
+  /** The `strategy.matrix.include` entries, which name each leg of the job. */
+  matrixInclude?: RecordValue[];
 };
 type Concurrency = { group?: string; cancelInProgress?: boolean };
 type Workflow = { jobs: Record<string, Job>; concurrency?: Concurrency; triggers?: RecordValue };
@@ -65,6 +67,7 @@ function readStep(value: unknown): Step {
     run: asString(record.run),
     uses: asString(record.uses),
     with: asRecord(record.with) ?? undefined,
+    env: asRecord(record.env) ?? undefined,
   };
 }
 
@@ -82,7 +85,7 @@ function readJob(value: unknown): Job {
     if: asString(record.if),
     runsOn: record['runs-on'],
     permissions: asRecord(record.permissions) ?? undefined,
-    matrix: include,
+    matrixInclude: include,
   };
 }
 
@@ -152,6 +155,16 @@ function checkVersionStepOf(workflow: Workflow): Step {
   return step;
 }
 
+function releasePublishStepOf(workflow: Workflow): Step {
+  const step = stepsForJob(workflow, RELEASE_JOB).find((candidate) =>
+    (candidate.run ?? '').includes('gh release create')
+  );
+  if (!step) {
+    throw new Error('Expected a release step that runs "gh release create"');
+  }
+  return step;
+}
+
 function parseStepOutputs(outputPath: string): Record<string, string> {
   const lines = readFileSync(outputPath, 'utf8')
     .split('\n')
@@ -193,6 +206,60 @@ function runCheckVersionStep(localVersion: string, existingRefs: string[]): Reco
     }
 
     return parseStepOutputs(outputPath);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+type ReleaseStepResult = {
+  status: number | null;
+  ghCalls: string[];
+  stdout: string;
+};
+
+/**
+ * Runs the release publish step's inline shell in a temp repo against a stub `git` that
+ * reports the given tags and a stub `gh` that records its arguments. The temp repo holds
+ * one packaged artifact so `gh release create release-artifacts/*` expands to a real file.
+ */
+function runReleasePublishStep(localVersion: string, existingRefs: string[]): ReleaseStepResult {
+  const tempDir = mkdtempSync(join(tmpdir(), 'publish-desktop-release-'));
+  try {
+    const artifactDirectory = join(tempDir, 'release-artifacts');
+    mkdirSync(artifactDirectory, { recursive: true });
+    writeFileSync(join(artifactDirectory, `Chatroom-${localVersion}-mac-arm64.dmg`), '');
+    const ghCallsPath = join(tempDir, 'gh-calls.txt');
+    writeFileSync(ghCallsPath, '');
+
+    // The stub prints the refs that match the requested pattern, as `git ls-remote --tags`
+    // does, so the step's `$TAG` lookup sees only its own tag.
+    const refsPath = join(tempDir, 'git-refs.txt');
+    writeFileSync(refsPath, existingRefs.length > 0 ? `${existingRefs.join('\n')}\n` : '');
+    const gitStub = `git() {
+  while IFS= read -r ref; do
+    case "$ref" in
+      $4) printf '%s\\n' "$ref" ;;
+    esac
+  done < "${refsPath}"
+}`;
+    const ghStub = `gh() {
+  printf '%s\\n' "$*" >> "${ghCallsPath}"
+}`;
+    const stubs = [gitStub, ghStub].join('\n');
+    const script = releasePublishStepOf(readWorkflow(RELEASE_WORKFLOW_PATH)).run ?? '';
+    const result = spawnSync('bash', ['-e', '-c', `${stubs}\n${script}`], {
+      cwd: tempDir,
+      encoding: 'utf8',
+      env: { ...process.env, LOCAL_VERSION: localVersion, GITHUB_SHA: 'trigger-sha' },
+    });
+
+    return {
+      status: result.status,
+      ghCalls: readFileSync(ghCallsPath, 'utf8')
+        .split('\n')
+        .filter((line) => line.length > 0),
+      stdout: result.stdout,
+    };
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
@@ -270,7 +337,7 @@ describe('publish-desktop workflow: release trigger and tag guard', () => {
 describe('publish-desktop workflow: platform coverage and fail-closed release', () => {
   it('builds macOS arm64, macOS x64, Linux x64 and Windows x64 on matching runners', () => {
     const build = readWorkflow(RELEASE_WORKFLOW_PATH).jobs[BUILD_JOB];
-    const legs = (build?.matrix ?? []).map((entry) => ({
+    const legs = (build?.matrixInclude ?? []).map((entry) => ({
       name: asString(entry.name),
       os: asString(entry.os),
       platform: asString(entry.platform),
@@ -323,13 +390,15 @@ describe('publish-desktop workflow: platform coverage and fail-closed release', 
   });
 
   it('publishes a GitHub Release tagged desktop-v<version> with contents: write', () => {
-    const release = readWorkflow(RELEASE_WORKFLOW_PATH).jobs[RELEASE_JOB];
-    const publishStep = (release?.steps ?? []).find((step) =>
-      (step.run ?? '').includes('gh release create')
-    );
-    const run = publishStep?.run ?? '';
+    const workflow = readWorkflow(RELEASE_WORKFLOW_PATH);
+    const release = workflow.jobs[RELEASE_JOB];
+    const publishStep = releasePublishStepOf(workflow);
+    const run = publishStep.run ?? '';
 
     expect(release?.permissions).toEqual({ contents: 'write' });
+    expect(publishStep.env?.LOCAL_VERSION).toBe(
+      `\${{ needs.${CHECK_VERSION_JOB}.outputs.local_version }}`
+    );
     expect(run).toContain('TAG="desktop-v$LOCAL_VERSION"');
     expect(run).toContain('gh release create "$TAG" release-artifacts/*');
     expect(run).toMatch(/git ls-remote --tags origin "refs\/tags\/\$TAG"/);
@@ -344,6 +413,26 @@ describe('publish-desktop workflow: platform coverage and fail-closed release', 
     expect(downloadStep?.with?.pattern).toBe('desktop-*');
     expect(downloadStep?.with?.['merge-multiple']).toBe(true);
     expect(downloadStep?.with?.path).toBe('release-artifacts');
+  });
+});
+
+describe('publish-desktop workflow: release publish behaviour', () => {
+  it('skips the release without calling gh when the tag already exists', () => {
+    const result = runReleasePublishStep('1.179.0', ['refs/tags/desktop-v1.179.0']);
+
+    expect(result.status).toBe(0);
+    expect(result.ghCalls).toEqual([]);
+    expect(result.stdout).toContain('desktop-v1.179.0 already exists; skipping release.');
+  });
+
+  it('creates the release with the tag and the downloaded artifacts when no tag exists', () => {
+    const result = runReleasePublishStep('1.179.0', ['refs/tags/desktop-v1.178.0']);
+
+    expect(result.status).toBe(0);
+    expect(result.ghCalls).toHaveLength(1);
+    expect(result.ghCalls[0]).toContain('release create desktop-v1.179.0');
+    expect(result.ghCalls[0]).toContain('release-artifacts/Chatroom-1.179.0-mac-arm64.dmg');
+    expect(result.ghCalls[0]).toContain('--target trigger-sha');
   });
 });
 
@@ -396,7 +485,7 @@ describe('ci workflow: desktop workspace coverage', () => {
 
   it('adds the desktop workspace to the test matrix with its directory', () => {
     const testJob = readWorkflow(CI_WORKFLOW_PATH).jobs.test;
-    const desktopEntry = (testJob?.matrix ?? []).find((entry) => entry.name === 'desktop');
+    const desktopEntry = (testJob?.matrixInclude ?? []).find((entry) => entry.name === 'desktop');
 
     expect(desktopEntry).toEqual({ name: 'desktop', dir: 'apps/desktop', shard: '1/1' });
     const runStep = (testJob?.steps ?? []).find((step) => (step.run ?? '').includes('vitest run'));
