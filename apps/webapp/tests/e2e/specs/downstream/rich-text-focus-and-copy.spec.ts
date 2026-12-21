@@ -134,6 +134,13 @@ async function rightClickAtEnd(locator: Locator) {
   await locator.page().mouse.click(x + width - 2, y + height / 2, { button: 'right' });
 }
 
+async function rightClickAtStart(locator: Locator) {
+  const box = await locator.boundingBox();
+  expect(box, 'link should have a bounding box').toBeTruthy();
+  const { x, y, height } = box!;
+  await locator.page().mouse.click(x + 4, y + height / 2, { button: 'right' });
+}
+
 async function dragInside(locator: Locator) {
   const box = await locator.boundingBox();
   expect(box, 'drag target should have a bounding box').toBeTruthy();
@@ -276,7 +283,8 @@ test.describe('Read-only rich text focus and copy', { tag: [TAG_DOWNSTREAM] }, (
       selection?.addRange(range);
     });
 
-    await rightClickAtEnd(runbookLink(page));
+    // A native right-click outside the selection collapses it, so right-click inside it.
+    await rightClickAtStart(runbookLink(page));
 
     expect(await readSelection(page)).toBe(expected);
   });
@@ -338,7 +346,9 @@ test.describe('Read-only rich text focus and copy', { tag: [TAG_DOWNSTREAM] }, (
     const { chatroomId } = await seedRoom(page);
     await openRoom(page, chatroomId);
 
-    const workspaceLink = page.getByRole('button', { name: 'apps/webapp/src/foo.ts:42' });
+    const workspaceLink = timelineRegion(page).getByRole('button', {
+      name: 'apps/webapp/src/foo.ts:42',
+    });
     await dragInside(workspaceLink);
 
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -396,11 +406,10 @@ test.describe('Read-only rich text focus and copy', { tag: [TAG_DOWNSTREAM] }, (
     await expect(dialog).toBeVisible();
     for (let index = 0; index < 12; index += 1) {
       await page.keyboard.press('Tab');
-      const inside = await page.evaluate(() => {
-        const active = document.activeElement;
-        const dialogElement = document.querySelector('[role="dialog"]');
-        return !!active && !!dialogElement && dialogElement.contains(active);
-      });
+      const inside = await dialog.evaluate(
+        (dialogElement) =>
+          !!document.activeElement && dialogElement.contains(document.activeElement)
+      );
       expect(inside).toBe(true);
     }
   });
@@ -486,7 +495,8 @@ test.describe('Read-only rich text focus and copy', { tag: [TAG_DOWNSTREAM] }, (
     await openTaskModal(page);
 
     const wrapper = page.getByRole('button', { name: 'Edit task content' });
-    await dragInside(wrapper);
+    // Drag the body text, not the wrapper's padding, so the gesture selects text.
+    await dragInside(wrapper.locator('p').first());
 
     const selected = await readSelection(page);
     expect(selected.length).toBeGreaterThan(0);
