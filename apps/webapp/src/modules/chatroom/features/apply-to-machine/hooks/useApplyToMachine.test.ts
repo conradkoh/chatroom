@@ -200,10 +200,4 @@ describe('useApplyToMachine', () => {
     await expect(result.current.apply()).rejects.toThrow('transport');
     expect(result.current.isApplying).toBe(false);
   });
-
-  it('returns reviewAgain as the idle no-op for the re-read plan', () => {
-    const { result } = renderHook(() => useApplyToMachine(TARGET));
-
-    expect(result.current.reviewAgain()).toBeUndefined();
-  });
 });

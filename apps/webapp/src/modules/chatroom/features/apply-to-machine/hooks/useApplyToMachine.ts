@@ -19,8 +19,6 @@ export interface UseApplyToMachineResult {
   unavailableReason: string | null;
   isApplying: boolean;
   apply: () => Promise<ApplyToMachineResult>;
-  /** Return the dialog to the current plan read after a stale-source outcome. */
-  reviewAgain: () => void;
 }
 
 /**
@@ -80,6 +78,5 @@ export function useApplyToMachine(target: ApplyToMachineTarget | null): UseApply
     unavailableReason,
     isApplying,
     apply,
-    reviewAgain: () => undefined,
   };
 }

@@ -74,11 +74,6 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
   if (summaryScopeKey !== scopeKey) {
     setSummaryScopeKey(scopeKey);
     setSummary(null);
-  }
-  // The same scope key clears both summaries.
-  const [applySummaryScopeKey, setApplySummaryScopeKey] = useState(scopeKey);
-  if (applySummaryScopeKey !== scopeKey) {
-    setApplySummaryScopeKey(scopeKey);
     setApplySummary(null);
   }
 
@@ -195,7 +190,6 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
         onClose={() => setApplyDialogOpen(false)}
         onApplyStart={() => setApplySummary(null)}
         onApplied={(result) => setApplySummary(result)}
-        onReviewAgain={applyToMachine.reviewAgain}
         apply={applyToMachine.apply}
       />
     </>

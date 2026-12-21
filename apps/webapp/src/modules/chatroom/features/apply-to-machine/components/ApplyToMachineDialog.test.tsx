@@ -73,7 +73,6 @@ function renderDialog(overrides: DialogOverrides = {}) {
   const onClose = vi.fn();
   const onApplied = vi.fn();
   const onApplyStart = vi.fn();
-  const onReviewAgain = vi.fn();
   const apply = overrides.apply ?? vi.fn(async () => COMPLETE);
 
   function Controlled() {
@@ -92,12 +91,11 @@ function renderDialog(overrides: DialogOverrides = {}) {
       },
       onApplyStart,
       onApplied,
-      onReviewAgain,
       apply,
     };
     return (
       <>
-        <button ref={triggerRef} type="button">
+        <button ref={triggerRef} type="button" onClick={() => setOpen(true)}>
           Open dialog
         </button>
         <ApplyToMachineDialog {...props} />
@@ -106,7 +104,7 @@ function renderDialog(overrides: DialogOverrides = {}) {
   }
 
   const view = render(<Controlled />);
-  return { ...view, onClose, onApplied, onApplyStart, onReviewAgain, apply };
+  return { ...view, onClose, onApplied, onApplyStart, apply };
 }
 
 describe('ApplyToMachineDialog', () => {
@@ -262,7 +260,7 @@ describe('ApplyToMachineDialog', () => {
   });
 
   it('shows the stale-source message and Review again, and returns to the plan on recheck', async () => {
-    const { onApplied, onReviewAgain } = renderDialog({
+    const { onApplied } = renderDialog({
       apply: vi.fn(async () => ({ outcome: 'stale_source' as const })),
     });
 
@@ -278,7 +276,6 @@ describe('ApplyToMachineDialog', () => {
 
     await userEvent.click(screen.getByTestId('apply-to-machine-review-again'));
 
-    expect(onReviewAgain).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('apply-to-machine-stale')).toBeNull();
     expect(screen.getByTestId('apply-to-machine-confirm')).toBeEnabled();
   });
@@ -298,6 +295,23 @@ describe('ApplyToMachineDialog', () => {
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByTestId('apply-to-machine-confirm')).toBeEnabled();
+  });
+
+  it('clears the error on close and shows the idle dialog on reopen', async () => {
+    renderDialog({
+      apply: vi.fn(async () => {
+        throw new Error('transport');
+      }),
+    });
+
+    await userEvent.click(screen.getByTestId('apply-to-machine-confirm'));
+    expect(await screen.findByTestId('apply-to-machine-error')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('apply-to-machine-cancel'));
+    await userEvent.click(screen.getByRole('button', { name: 'Open dialog' }));
+
+    expect(await screen.findByTestId('apply-to-machine-confirm')).toBeEnabled();
+    expect(screen.queryByTestId('apply-to-machine-error')).toBeNull();
   });
 
   it('shows the backend error message for a coded apply failure', async () => {

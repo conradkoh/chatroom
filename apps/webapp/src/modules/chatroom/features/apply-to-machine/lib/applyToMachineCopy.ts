@@ -64,6 +64,7 @@ export function mapApplyToMachineUnavailable(
     return describeError(queryError, { fallback: APPLY_TO_MACHINE_COPY.planErrorFallback }).message;
   }
   if (!unavailable) return null;
+  // A backend code outside the union keeps the backend text.
   return UNAVAILABLE_COPY[unavailable.code] ?? unavailable.message;
 }
 

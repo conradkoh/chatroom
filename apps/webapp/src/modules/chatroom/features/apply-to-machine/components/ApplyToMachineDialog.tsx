@@ -40,7 +40,6 @@ export interface ApplyToMachineDialogProps {
   onClose: () => void;
   onApplyStart: () => void;
   onApplied: (result: Extract<ApplyToMachineResult, { outcome: 'complete' }>) => void;
-  onReviewAgain: () => void;
   /** Runs the confirming mutation with the current plan token. */
   apply: () => Promise<ApplyToMachineResult>;
 }
@@ -211,7 +210,6 @@ export function ApplyToMachineDialog(props: ApplyToMachineDialogProps) {
               onClick={() => {
                 setPhase('idle');
                 setErrorMessage(null);
-                props.onReviewAgain();
               }}
               data-testid="apply-to-machine-review-again"
               className={cn('w-full sm:w-auto', chatroomIndustrialButtonPrimaryClassName)}
