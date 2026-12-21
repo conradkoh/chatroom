@@ -11,8 +11,13 @@ export interface CreateEphemeralChatroomArgs {
   firstMessage?: string;
 }
 
-/** The create call resolves with the new child's id. */
-export interface CreateEphemeralChatroomResult {
+/**
+ * What the create call resolves with: the new child's id.
+ *
+ * The backend result also carries `startRequestId`. The hook needs only the id,
+ * so this port keeps the narrower shape.
+ */
+export interface CreateEphemeralChatroomResponse {
   chatroomId: Id<'chatroom_rooms'>;
 }
 
@@ -28,7 +33,7 @@ export type CreateEphemeralChatroomOutcome =
 interface UseCreateEphemeralChatroomInput {
   parentChatroomId: Id<'chatroom_rooms'>;
   /** The session mutation; injected so the guard can be tested without Convex. */
-  create: (args: CreateEphemeralChatroomArgs) => Promise<CreateEphemeralChatroomResult>;
+  create: (args: CreateEphemeralChatroomArgs) => Promise<CreateEphemeralChatroomResponse>;
   /** Defaults to a fresh UUID per attempt. */
   newIdempotencyKey?: () => string;
 }

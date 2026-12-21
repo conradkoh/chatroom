@@ -58,6 +58,11 @@ export interface NewEphemeralChatroomDialogProps {
   onAfterClose: () => void;
 }
 
+/** Where the dialog goes after a successful create. */
+type AfterCreate =
+  | { destination: 'new-child'; chatroomId: Id<'chatroom_rooms'> }
+  | { destination: 'stay-in-parent' };
+
 // fallow-ignore-next-line complexity
 export function NewEphemeralChatroomDialog({
   parentChatroomId,
@@ -97,15 +102,15 @@ export function NewEphemeralChatroomDialog({
   }, [busy, closeDialog, onAfterClose]);
 
   const handleCreated = useCallback(
-    (openChildChatroomId: Id<'chatroom_rooms'> | null) => {
+    (after: AfterCreate) => {
       // The close block guards every command surface, including this close.
       setContextManagedDialogCloseBlocked(false);
       closeDialog();
-      if (openChildChatroomId === null) {
+      if (after.destination === 'stay-in-parent') {
         onAfterClose();
         return;
       }
-      router.push(`/app/chatroom?id=${openChildChatroomId}`);
+      router.push(`/app/chatroom?id=${after.chatroomId}`);
     },
     [closeDialog, onAfterClose, router]
   );
@@ -137,10 +142,10 @@ interface NewEphemeralChatroomFormProps {
   keyboardInsetPx: number;
   onCancel: () => void;
   /**
-   * Called after a successful create. A non-null id opens the new child
-   * chatroom; `null` keeps the user in the parent chatroom.
+   * Called after a successful create. `new-child` opens the new child
+   * chatroom; `stay-in-parent` keeps the user in the parent chatroom.
    */
-  onCreated: (openChildChatroomId: Id<'chatroom_rooms'> | null) => void;
+  onCreated: (after: AfterCreate) => void;
 }
 
 // fallow-ignore-next-line complexity
@@ -218,7 +223,11 @@ function NewEphemeralChatroomForm({
     // An empty first message opens the new child; a first message keeps the parent open.
     const outcome = await createChild(trimmed === '' ? undefined : trimmed);
     if (outcome.status === 'created') {
-      onCreated(trimmed === '' ? outcome.chatroomId : null);
+      onCreated(
+        trimmed === ''
+          ? { destination: 'new-child', chatroomId: outcome.chatroomId }
+          : { destination: 'stay-in-parent' }
+      );
       return;
     }
     // `dropped` means another submit is still pending, so keep every control locked.

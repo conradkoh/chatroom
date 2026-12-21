@@ -4,14 +4,15 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 
 import type {
   CreateEphemeralChatroomArgs,
-  CreateEphemeralChatroomResult,
+  CreateEphemeralChatroomOutcome,
+  CreateEphemeralChatroomResponse,
 } from './useCreateEphemeralChatroom';
 import { useCreateEphemeralChatroom } from './useCreateEphemeralChatroom';
 
 const PARENT = 'parent-1' as Id<'chatroom_rooms'>;
 const CHILD = 'child-1' as Id<'chatroom_rooms'>;
 
-type Create = (args: CreateEphemeralChatroomArgs) => Promise<CreateEphemeralChatroomResult>;
+type Create = (args: CreateEphemeralChatroomArgs) => Promise<CreateEphemeralChatroomResponse>;
 
 function setup(overrides: { create?: Mock<Create>; newIdempotencyKey?: () => string } = {}) {
   const create = overrides.create ?? vi.fn<Create>().mockResolvedValue({ chatroomId: CHILD });
@@ -31,7 +32,7 @@ describe('useCreateEphemeralChatroom', () => {
   it('returns created with the new child id and sends one create with the parent and a fresh key', async () => {
     const { create, result } = setup({ newIdempotencyKey: () => 'key-1' });
 
-    let outcome: unknown;
+    let outcome: CreateEphemeralChatroomOutcome | undefined;
     await act(async () => {
       outcome = await result.current();
     });
@@ -66,7 +67,7 @@ describe('useCreateEphemeralChatroom', () => {
   });
 
   it('returns dropped and sends no second create while one is pending', async () => {
-    let resolveCreate!: (value: CreateEphemeralChatroomResult) => void;
+    let resolveCreate!: (value: CreateEphemeralChatroomResponse) => void;
     const create = vi.fn<Create>(
       () =>
         new Promise((resolve) => {
@@ -75,8 +76,8 @@ describe('useCreateEphemeralChatroom', () => {
     );
     const { result } = setup({ create });
 
-    let first: unknown;
-    let second: unknown;
+    let first: CreateEphemeralChatroomOutcome | undefined;
+    let second: CreateEphemeralChatroomOutcome | undefined;
     await act(async () => {
       const firstPromise = result.current();
       const secondPromise = result.current();
@@ -115,8 +116,8 @@ describe('useCreateEphemeralChatroom', () => {
       .mockResolvedValueOnce({ chatroomId: CHILD });
     const { result } = setup({ create });
 
-    let first: unknown;
-    let second: unknown;
+    let first: CreateEphemeralChatroomOutcome | undefined;
+    let second: CreateEphemeralChatroomOutcome | undefined;
     await act(async () => {
       first = await result.current();
     });
