@@ -28,7 +28,7 @@ export interface TaskHandoffRepository {
   record(record: TaskHandoffRecord): Promise<void>;
   getLatest(chatroomId: string, role: string): Promise<TaskHandoffRecord | null>;
   /** Every role's latest handoff row for one chatroom, ordered by role. */
-  listForChatroom(chatroomId: string): Promise<TaskHandoffRecord[]>;
+  listForChatroom(chatroomId: string): Promise<readonly TaskHandoffRecord[]>;
   delete(chatroomId: string, role: string): Promise<void>;
   close(): void;
 }

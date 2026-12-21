@@ -3081,3 +3081,49 @@ describe('TaskService.clearRoleHandoff', () => {
     service.stopTaskInbox();
   });
 });
+
+describe('TaskService.listChatroomHandoffs', () => {
+  test('lists only one chatroom handoff rows ordered by role', async () => {
+    const handoffRepository = createInMemoryTaskHandoffRepository();
+    const { service } = recoveryService({ statuses: [], handoffRepository });
+    await handoffRepository.record({
+      chatroomId: 'room-1',
+      role: 'Planner',
+      taskIds: ['task-1'],
+      targetRole: 'builder',
+      handedOffAt: 1,
+    });
+    await handoffRepository.record({
+      chatroomId: 'room-1',
+      role: 'Builder',
+      taskIds: ['task-2'],
+      targetRole: 'user',
+      handedOffAt: 2,
+    });
+    await handoffRepository.record({
+      chatroomId: 'room-2',
+      role: 'Planner',
+      taskIds: ['task-3'],
+      targetRole: 'builder',
+      handedOffAt: 3,
+    });
+
+    await expect(service.listChatroomHandoffs('room-1')).resolves.toEqual([
+      {
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskIds: ['task-2'],
+        targetRole: 'user',
+        handedOffAt: 2,
+      },
+      {
+        chatroomId: 'room-1',
+        role: 'planner',
+        taskIds: ['task-1'],
+        targetRole: 'builder',
+        handedOffAt: 1,
+      },
+    ]);
+    service.stopTaskInbox();
+  });
+});

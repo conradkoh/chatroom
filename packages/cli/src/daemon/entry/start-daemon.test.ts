@@ -8,6 +8,7 @@ import {
 import { createDaemonRuntime } from './daemon-runtime.js';
 import { startDaemon } from './start-daemon.js';
 import type * as LogServerModule from '../../infrastructure/log-server/index.js';
+import type { TaskHandoffRecord } from '../services/task-service/index.js';
 
 const {
   getConvexWsClient,
@@ -608,7 +609,7 @@ describe('startDaemon', () => {
   });
 
   it('shows the stored daemon-local task handoff rows in the chatroom debug payload', async () => {
-    const handoffRow = {
+    const handoffRow: TaskHandoffRecord = {
       chatroomId: 'room-1',
       role: 'planner',
       taskIds: ['task-1'],
@@ -638,7 +639,9 @@ describe('startDaemon', () => {
     expect(payload.localState.taskHandoffs).toEqual([]);
   });
 
-  function mockDebugInit(taskService: Record<string, unknown>): void {
+  function mockDebugInit(taskService: {
+    listChatroomHandoffs: (chatroomId: string) => Promise<readonly TaskHandoffRecord[]>;
+  }): void {
     initDaemon.mockResolvedValue({
       client: {},
       sessionId: 'session-1',
@@ -655,10 +658,12 @@ describe('startDaemon', () => {
   }
 
   function captureDebugState(): (chatroomId: string) => Promise<{
-    localState: { taskHandoffs: unknown };
+    localState: { taskHandoffs: readonly TaskHandoffRecord[] };
   }> {
     const options = startLocalWebServer.mock.calls.at(-1)?.[1] as {
-      debugState: (chatroomId: string) => Promise<{ localState: { taskHandoffs: unknown } }>;
+      debugState: (
+        chatroomId: string
+      ) => Promise<{ localState: { taskHandoffs: readonly TaskHandoffRecord[] } }>;
     };
     return options.debugState;
   }
