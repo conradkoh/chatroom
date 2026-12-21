@@ -20,7 +20,7 @@ packages/cli/src/daemon/
 ├── inbound/                        # Convex inbound sources
 │   ├── contract.ts                 # one inbound vocabulary
 │   ├── handler-slot.ts
-│   ├── core/                       # convex-subscription, notification-channel, snapshot-gate, pending-row-dedup
+│   ├── core/                       # convex-subscription, notification-channel, snapshot-gate, pending-row-dedup, types
 │   ├── state-feed/                 # task-status-feed, agent-config-inbox-feed, workspace-membership-feed, log-observer-feed
 │   ├── command-inbox/              # machine-command-inbox
 │   └── pending-rows/               # git-request, command-run, file-*-request, agentic-query-*, folder-browse
@@ -28,8 +28,8 @@ packages/cli/src/daemon/
 │   ├── task-service/               # index.ts, service/, infrastructure/
 │   ├── agent-process-service/      # index.ts, service/, infrastructure/, composition/
 │   ├── workspace-service/          # index.ts, service/, infrastructure/
-│   ├── chatroom-workspace-configuration-service/
-│   └── cli-gateway-service/        # index.ts, service/
+│   ├── chatroom-workspace-configuration-service/  # index.ts, service/, infrastructure/
+│   └── cli-gateway-service/        # index.ts, service/ (service/ added in P6)
 ├── infrastructure/                 # shared outbound and machine-local adapters
 │   ├── convex/publishers/
 │   ├── persistence/
@@ -44,11 +44,19 @@ packages/cli/src/daemon/
 ├── entry/                          # composition root only
 │   ├── start-daemon.ts
 │   ├── init-daemon.ts
-│   ├── daemon-session.ts
+│   ├── daemon-session.ts           # service construction (split from init-daemon.ts in P8)
 │   ├── daemon-runtime.ts
 │   ├── task-inbox-runtime.ts
-│   ├── inbound-registry.ts
+│   ├── inbound-registry.ts         # start and stop all inbound sources (subscriber-registry.ts until P2)
 │   ├── publisher-registry.ts
+│   ├── daemon-services.ts
+│   ├── daemon-layers.ts
+│   ├── daemon-deps.ts
+│   ├── daemon-types.ts
+│   ├── deps.ts
+│   ├── startup-progress.ts
+│   ├── persistence-path.ts
+│   ├── fleet-ownership.ts
 │   ├── bridge/
 │   └── testing/
 ├── local-web/                      # bounded slice: localhost UI + server
