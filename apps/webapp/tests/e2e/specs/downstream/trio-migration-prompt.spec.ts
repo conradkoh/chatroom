@@ -47,6 +47,24 @@ function prompt(page: Page): Locator {
   return page.getByTestId('trio-migration-prompt');
 }
 
+/**
+ * The dialog content animates in with a `zoom-in-95` scale, so a geometry read during the
+ * entrance returns a scaled box. Settle every animation in the dialog subtree before measuring.
+ * Only `finished` counts as settled.
+ */
+async function waitForPromptSettled(dialog: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      dialog.evaluate(
+        (element) =>
+          element
+            .getAnimations({ subtree: true })
+            .filter((animation) => animation.playState !== 'finished').length
+      )
+    )
+    .toBe(0);
+}
+
 function teamTrigger(page: Page): Locator {
   return page.getByRole('button', { name: /^Chatroom: .*\. Open menu$/ });
 }
@@ -84,7 +102,7 @@ test.describe('Trio migration prompt', { tag: [TAG_DOWNSTREAM] }, () => {
           await expect(dialog.getByText(TITLE)).toBeVisible();
           await expect(dialog.getByText(DESCRIPTION)).toBeVisible();
           await expect(dialog.getByText('Current')).toBeVisible();
-          await expect(dialog.getByText('New')).toBeVisible();
+          await expect(dialog.getByText('New', { exact: true })).toBeVisible();
           await expect(dialog.getByText('Trio', { exact: true })).toBeVisible();
           await expect(dialog.getByText('Trio v2', { exact: true })).toBeVisible();
           await expect(dialog.getByText(CURRENT_ROLES)).toBeVisible();
@@ -207,12 +225,14 @@ test.describe('Trio migration prompt', { tag: [TAG_DOWNSTREAM] }, () => {
         await openSettingsTeamTab(page);
 
         await expect(page.getByText('Current Team')).toBeVisible();
-        await expect(page.getByText('Trio', { exact: true })).toBeVisible();
+        await expect(page.getByRole('dialog').getByText('Trio', { exact: true })).toBeVisible();
         await expect(page.getByText('Entry point: coordinator')).toBeVisible();
 
+        // A team card button joins its name and description with no separator, so the
+        // name prefix has no word boundary after it.
         const selectTeamCardNames = await page
           .locator('[data-slot="fixed-modal-body"] button')
-          .filter({ hasText: /^(Duo|Solo|Trio v2)\b/ })
+          .filter({ hasText: /^(Duo|Solo|Trio v2)/ })
           .evaluateAll((buttons) =>
             buttons.map((button) => button.textContent?.match(/^(Duo|Solo|Trio v2)/)?.[1] ?? '')
           );
@@ -233,6 +253,7 @@ test.describe('Trio migration prompt', { tag: [TAG_DOWNSTREAM] }, () => {
 
       const dialog = prompt(page);
       await expect(dialog).toBeVisible({ timeout: 15_000 });
+      await waitForPromptSettled(dialog);
 
       const dialogBox = await dialog.boundingBox();
       expect(dialogBox).not.toBeNull();

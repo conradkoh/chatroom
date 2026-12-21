@@ -23,9 +23,11 @@ interface CodeProps {
 }
 
 function MarkdownViewerAnchor({ href, children }: AnchorProps) {
+  // A native link drag suppresses text selection. Keep drag-selection working.
   return (
     <a
       href={href}
+      draggable={false}
       className="text-chatroom-accent hover:text-chatroom-accent/80 underline underline-offset-2 decoration-1 hover:decoration-2 transition-all select-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-accent focus-visible:decoration-2 focus-visible:underline-offset-4"
       data-rich-text-link="anchor"
       onContextMenu={handleRichTextContextMenu}
