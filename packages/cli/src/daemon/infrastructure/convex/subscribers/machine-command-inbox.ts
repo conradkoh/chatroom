@@ -11,10 +11,14 @@
  *
  * The inbox is claimed in batches with `claimNextBatch`. A short batch ends the drain loop.
  * An older backend without `claimNextBatch` latches to single `claimNext` calls.
+ *
+ * A claim error schedules a retry after `MACHINE_COMMAND_DRAIN_RETRY_MS`. The retry does not
+ * depend on a watch nudge: a watch result can stay unchanged while the claim fails.
  */
 
 import {
   MACHINE_COMMAND_CLAIM_BATCH_SIZE,
+  MACHINE_COMMAND_DRAIN_RETRY_MS,
   MACHINE_COMMAND_LEASE_RENEWAL_INTERVAL_MS,
 } from '@workspace/backend/config/reliability.js';
 import type { FunctionReturnType } from 'convex/server';
@@ -83,8 +87,18 @@ export function startMachineCommandInboxSubscriber(
   let draining = false;
   let queued = false;
   let stopped = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let machineTail = Promise.resolve();
   const workspaceTails = new Map<string, Promise<void>>();
+
+  const scheduleRetry = (): void => {
+    if (stopped || retryTimer) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      void drain();
+    }, MACHINE_COMMAND_DRAIN_RETRY_MS);
+    retryTimer.unref?.();
+  };
 
   const enqueueClaimed = (claimed: ClaimedMachineCommand): void => {
     const key = getMachineCommandConcurrencyKey(claimed);
@@ -158,6 +172,7 @@ export function startMachineCommandInboxSubscriber(
     }
     if (!readiness.isReady()) return;
     draining = true;
+    let failed = false;
     try {
       do {
         queued = false;
@@ -167,8 +182,12 @@ export function startMachineCommandInboxSubscriber(
           if (step.drained) break;
         }
       } while (queued && !stopped);
+    } catch (error) {
+      console.warn(`[daemon] machine-command-inbox drain failed: ${String(error)}`);
+      failed = true;
     } finally {
       draining = false;
+      if (failed) scheduleRetry();
     }
   };
   const unsub = deps.wsClient.onUpdate(
@@ -185,6 +204,10 @@ export function startMachineCommandInboxSubscriber(
   return {
     async stop() {
       stopped = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
       unsub();
       unsubReady();
     },

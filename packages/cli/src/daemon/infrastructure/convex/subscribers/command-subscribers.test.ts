@@ -1,4 +1,7 @@
-import { MACHINE_COMMAND_CLAIM_BATCH_SIZE } from '@workspace/backend/config/reliability.js';
+import {
+  MACHINE_COMMAND_CLAIM_BATCH_SIZE,
+  MACHINE_COMMAND_DRAIN_RETRY_MS,
+} from '@workspace/backend/config/reliability.js';
 import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
 import type { SessionId } from 'convex-helpers/server/sessions';
@@ -56,9 +59,12 @@ const CLAIM_NEXT_BATCH = api.daemon.machineCommandInbox.claimNextBatch;
 const ACKNOWLEDGE = api.daemon.machineCommandInbox.acknowledge;
 const claimCalls = (mutation: unknown) =>
   callsTo(mutation, CLAIM_NEXT_BATCH) + callsTo(mutation, CLAIM_NEXT);
-function createInboxMockWsClient(options: { missingClaimBatch?: boolean } = {}) {
+function createInboxMockWsClient(
+  options: { missingClaimBatch?: boolean; claimBatchFailures?: number } = {}
+) {
   const callbacks: ((result: unknown) => void)[] = [];
   const claims: unknown[] = [];
+  let claimBatchFailures = options.claimBatchFailures ?? 0;
   const mutation = vi.fn(async (ref: unknown, args?: { limit?: number }) => {
     const name = getFunctionName(ref as never);
     if (name === getFunctionName(CLAIM_NEXT_BATCH)) {
@@ -66,6 +72,10 @@ function createInboxMockWsClient(options: { missingClaimBatch?: boolean } = {}) 
         throw new Error(
           "Could not find public function for 'daemon/machineCommandInbox:claimNextBatch'"
         );
+      }
+      if (claimBatchFailures > 0) {
+        claimBatchFailures -= 1;
+        throw new Error('claimNextBatch failed');
       }
       return claims.splice(0, args?.limit ?? 1);
     }
@@ -357,6 +367,31 @@ describe('machine command inbox subscriber', () => {
     expect(callsTo(mock.mutation, CLAIM_NEXT_BATCH)).toBe(2);
     expect(callsTo(mock.mutation, CLAIM_NEXT)).toBe(0);
     expect(seen).toEqual(ids);
+  });
+
+  it('retries the drain after a claim error with no watch nudge or readiness event', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createInboxMockWsClient({ claimBatchFailures: 1 });
+      mock.queueClaims(CLAIMED);
+      const onClaimed = vi.fn(async () => {});
+      const handle = startMachineCommandInboxSubscriber(
+        { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+        alwaysReady,
+        onClaimed
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onClaimed).not.toHaveBeenCalled();
+      expect(callsTo(mock.mutation, ACKNOWLEDGE)).toBe(0);
+      await vi.advanceTimersByTimeAsync(MACHINE_COMMAND_DRAIN_RETRY_MS - 1);
+      expect(onClaimed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onClaimed).toHaveBeenCalledWith(CLAIMED);
+      expect(callsTo(mock.mutation, ACKNOWLEDGE)).toBe(1);
+      await handle.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('falls back to single claimNext when the backend has no claimNextBatch', async () => {

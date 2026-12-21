@@ -65,6 +65,8 @@ export const MACHINE_COMMAND_CLAIM_BATCH_SIZE = 10;
 /** Upper bound for the `claimNextBatch` limit. */
 export const MACHINE_COMMAND_CLAIM_BATCH_MAX = 50;
 export const MACHINE_COMMAND_LEASE_RENEWAL_INTERVAL_MS = 20_000;
+/** Delay before the daemon retries the machine command drain after a claim error or a handler timeout. */
+export const MACHINE_COMMAND_DRAIN_RETRY_MS = 10_000;
 export const MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS = 5 * 60_000;
 export const MACHINE_COMMAND_LOCAL_ACTION_TTL_MS = 60_000;
 /** Terminal ledger snapshot retention: a completed or failed request and its chunks expire this long after completion. */
