@@ -32,6 +32,7 @@ import {
 } from '../../context/contextManagedDialogsController';
 import { usePendingFileHighlight } from '../../context/PendingFileHighlightContext';
 import { WorkspaceFileLinkProvider } from '../../context/WorkspaceFileLinkContext';
+import { RICH_TEXT_BODY_LABELS } from '../../utils/richTextBodyLabels';
 import { FileContentActionBar } from '../../workspace/components/FileContentActionBar';
 import {
   buildFilePreviewMenuProps,
@@ -466,7 +467,10 @@ const FileContentPanel = memo(function FileContentPanel({
         ) : null}
         {viewMode === 'preview' && filePath && isMarkdownFile(filePath) ? (
           /* Rendered markdown preview */
-          <RichTextBodyRegion label="File preview content" className="flex-1 p-6 overflow-auto">
+          <RichTextBodyRegion
+            label={RICH_TEXT_BODY_LABELS.filePreview}
+            className="flex-1 p-6 overflow-auto"
+          >
             <WorkspaceFileLinkProvider baseFilePath={filePath}>
               <MarkdownRenderer content={contentResult.content} />
             </WorkspaceFileLinkProvider>

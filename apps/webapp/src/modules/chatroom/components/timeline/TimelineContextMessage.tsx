@@ -5,6 +5,7 @@ import { memo, useState } from 'react';
 import Markdown from 'react-markdown';
 
 import type { Message } from '../../types/message';
+import { RICH_TEXT_BODY_LABELS } from '../../utils/richTextBodyLabels';
 import { chatroomRemarkPlugins } from '../chatroomRemarkPlugins';
 import { backlogReviewCompactMarkdownComponents, baseMarkdownComponents } from '../markdown-utils';
 
@@ -86,7 +87,7 @@ export const TimelineContextMessage = memo(function TimelineContextMessage({
           <FixedModalBody>
             {message.content.trim() ? (
               <RichTextBodyRegion
-                label="Content"
+                label={RICH_TEXT_BODY_LABELS.fallback}
                 className="p-4 prose prose-sm dark:prose-invert max-w-none"
               >
                 <Markdown remarkPlugins={chatroomRemarkPlugins} components={baseMarkdownComponents}>

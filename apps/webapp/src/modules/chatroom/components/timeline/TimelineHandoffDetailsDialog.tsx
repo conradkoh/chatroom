@@ -19,7 +19,10 @@ import { formatTimestampFull } from '../../utils/chatroomTimestamp';
 import { getMessageBodyLabel } from '../../utils/messageBodyLabel';
 import { HandoffDocumentChips } from '../documents/HandoffDocumentChips';
 
-import { RichTextBodyFocusScope } from '@/components/markdown-editor/components/RichTextBodyRegion';
+import {
+  RICH_TEXT_BODY_FOCUS_INSET,
+  RichTextBodyFocusScope,
+} from '@/components/markdown-editor/components/RichTextBodyRegion';
 import { handleRichTextRegionKeyDown } from '@/components/markdown-editor/richTextInteraction';
 import {
   Dialog,
@@ -158,7 +161,7 @@ export const TimelineHandoffDetailsDialog = memo(function TimelineHandoffDetails
           aria-label={getMessageBodyLabel(message)}
           data-testid="timeline-handoff-dialog-body"
           onKeyDown={handleRichTextRegionKeyDown}
-          className="px-4 py-3 overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent"
+          className={`px-4 py-3 overscroll-contain ${RICH_TEXT_BODY_FOCUS_INSET}`}
         >
           {!isPlan && message.content.trim() === '' ? (
             <p

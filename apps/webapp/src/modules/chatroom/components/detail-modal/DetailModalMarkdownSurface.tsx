@@ -3,6 +3,7 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 
 import { detailModalMarkdownProseClassNames } from './detailModalMarkdownStyles';
+import type { RichTextBodyLabel } from '../../utils/richTextBodyLabels';
 
 import { RICH_TEXT_BODY_FOCUS_INSET } from '@/components/markdown-editor/components/RichTextBodyRegion';
 import { handleRichTextRegionKeyDown } from '@/components/markdown-editor/richTextInteraction';
@@ -10,9 +11,9 @@ import { cn } from '@/lib/utils';
 
 export interface DetailModalMarkdownSurfaceProps extends HTMLAttributes<HTMLDivElement> {
   /** Exact accessible name for read-only view mode. */
-  bodyLabel: string;
+  bodyLabel: RichTextBodyLabel;
   /** Exact accessible name for click-to-edit view mode. */
-  editLabel?: string;
+  editLabel?: RichTextBodyLabel;
   /** True when a click or Enter/Space enters edit mode. */
   interactive?: boolean;
   proseClassName?: string;

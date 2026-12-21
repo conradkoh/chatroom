@@ -12,6 +12,7 @@ import {
   messageFeedProseClassNames,
   modalMarkdownComponents,
 } from '../../../components/markdown-utils';
+import { RICH_TEXT_BODY_LABELS } from '../../../utils/richTextBodyLabels';
 import { downloadErrorFeedback, useAttachmentDownload } from '../hooks/useAttachmentDownload';
 import { TEXT_PREVIEW_MAX_BYTES, useFileTextContent } from '../hooks/useFileTextContent';
 import { fileExtensionLabel, formatFileSize } from '../lib/formatFileSize';
@@ -204,7 +205,7 @@ function MarkdownPreview(props: TextFileBodyProps) {
       {...props}
       renderText={(text) => (
         <RichTextBodyRegion
-          label="File preview content"
+          label={RICH_TEXT_BODY_LABELS.filePreview}
           className={cn('min-w-0 overflow-x-hidden p-4', messageFeedProseClassNames)}
         >
           <Markdown remarkPlugins={chatroomRemarkPlugins} components={modalMarkdownComponents}>

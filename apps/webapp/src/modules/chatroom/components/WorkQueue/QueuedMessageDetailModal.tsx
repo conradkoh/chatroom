@@ -9,6 +9,7 @@ import Markdown from 'react-markdown';
 
 import { MessageAttachmentChips, countMessageAttachments } from '../../attachments';
 import type { Message } from '../../types/message';
+import { RICH_TEXT_BODY_LABELS } from '../../utils/richTextBodyLabels';
 import { chatroomRemarkPlugins } from '../chatroomRemarkPlugins';
 import {
   DetailModalMarkdownSurface,
@@ -212,8 +213,8 @@ function QueuedMessageDetailForm({
           ) : (
             <DetailModalMarkdownSurface
               data-testid="queued-detail-view-body"
-              bodyLabel="Queued message content"
-              editLabel="Edit queued message content"
+              bodyLabel={RICH_TEXT_BODY_LABELS.queuedMessage}
+              editLabel={RICH_TEXT_BODY_LABELS.editQueuedMessage}
               proseClassName={detailModalRichTextEditorProseClassNames}
               {...createDetailModalEditSurfaceProps(enterEdit)}
             >

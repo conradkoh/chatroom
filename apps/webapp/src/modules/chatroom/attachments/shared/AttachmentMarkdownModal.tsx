@@ -17,6 +17,7 @@ import {
   createDetailModalEditSurfaceProps,
 } from '../../components/detail-modal-shared';
 import { modalMarkdownComponents } from '../../components/markdown-utils';
+import { RICH_TEXT_BODY_LABELS } from '../../utils/richTextBodyLabels';
 
 import { RichTextBodyRegion } from '@/components/markdown-editor/components/RichTextBodyRegion';
 import { reserializeMarkdownBlankLines } from '@/components/markdown-editor/utils/reserializeMarkdownBlankLines';
@@ -131,8 +132,8 @@ export function AttachmentMarkdownModal({
           ) : editable ? (
             <DetailModalMarkdownSurface
               data-testid="attachment-markdown-view-body"
-              bodyLabel="Attachment content"
-              editLabel="Edit attachment content"
+              bodyLabel={RICH_TEXT_BODY_LABELS.attachment}
+              editLabel={RICH_TEXT_BODY_LABELS.editAttachment}
               proseClassName={proseClassName}
               {...createDetailModalEditSurfaceProps(enterEdit)}
             >
@@ -142,7 +143,7 @@ export function AttachmentMarkdownModal({
             </DetailModalMarkdownSurface>
           ) : (
             <RichTextBodyRegion
-              label="Attachment content"
+              label={RICH_TEXT_BODY_LABELS.attachment}
               className={`p-4 min-w-0 overflow-x-hidden ${proseClassName}`}
             >
               <Markdown remarkPlugins={chatroomRemarkPlugins} components={modalMarkdownComponents}>

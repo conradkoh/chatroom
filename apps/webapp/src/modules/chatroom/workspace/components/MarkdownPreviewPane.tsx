@@ -3,6 +3,7 @@
 import { memo, useDeferredValue } from 'react';
 
 import { WorkspaceFileLinkProvider } from '../../context/WorkspaceFileLinkContext';
+import { RICH_TEXT_BODY_LABELS } from '../../utils/richTextBodyLabels';
 import { MarkdownRenderer } from '../file-renderers';
 import { useRequestWorkspaceFileContent } from '../hooks/useRequestWorkspaceFileContent';
 
@@ -24,7 +25,7 @@ function MarkdownPreviewBody({ filePath, markdown }: { filePath: string; markdow
 
   return (
     <RichTextBodyRegion
-      label="Markdown preview content"
+      label={RICH_TEXT_BODY_LABELS.markdownPreview}
       className="flex-1 overflow-auto p-4 [contain:layout_paint_style] isolate"
     >
       <WorkspaceFileLinkProvider baseFilePath={filePath}>

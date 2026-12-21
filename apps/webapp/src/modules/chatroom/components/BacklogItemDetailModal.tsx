@@ -30,6 +30,7 @@ import { RichTextEditor, createDetailModalEditSurfaceProps } from './detail-moda
 import { ErrorBoundary } from './ErrorBoundary';
 import { modalMarkdownComponents } from './markdown-utils';
 import { useAttachments } from '../attachments';
+import { RICH_TEXT_BODY_LABELS } from '../utils/richTextBodyLabels';
 import { EphemeralSetupProgress, ProgressFallback } from './run-in-chatroom/EphemeralSetupProgress';
 import { RUN_SECONDARY_BUTTON } from './run-in-chatroom/runInChatroomButtonStyles';
 import { PICKER_COPY, RUN_ACTION_LABEL, WAITING_COPY } from './run-in-chatroom/runInChatroomCopy';
@@ -455,8 +456,8 @@ function BacklogItemDetailForm({
                   // View mode — read-only markdown; click to edit for backlog status
                   <DetailModalMarkdownSurface
                     data-testid="backlog-detail-view-body"
-                    bodyLabel="Backlog item content"
-                    editLabel="Edit backlog item content"
+                    bodyLabel={RICH_TEXT_BODY_LABELS.backlog}
+                    editLabel={RICH_TEXT_BODY_LABELS.editBacklog}
                     proseClassName={detailModalRichTextEditorProseClassNames}
                     {...(item.status === 'backlog'
                       ? createDetailModalEditSurfaceProps(enterEdit)

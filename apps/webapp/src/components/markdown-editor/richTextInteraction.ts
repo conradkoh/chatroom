@@ -52,25 +52,23 @@ function installDocumentTracking(): void {
   if (trackingInstalled || typeof window === 'undefined') return;
   trackingInstalled = true;
 
-  const handlePointerDown = (event: Event) => {
+  const handlePointerDown = (event: MouseEvent) => {
     expandedLinkSelection = null;
-    const mouse = event as MouseEvent;
-    if (mouse.button !== 0) {
+    if (event.button !== 0) {
       dragState.target = null;
       dragState.moved = false;
       return;
     }
-    dragState.startX = mouse.clientX;
-    dragState.startY = mouse.clientY;
+    dragState.startX = event.clientX;
+    dragState.startY = event.clientY;
     dragState.moved = false;
     dragState.target = event.target;
   };
 
-  const handlePointerMove = (event: Event) => {
+  const handlePointerMove = (event: MouseEvent) => {
     if (!dragState.target) return;
-    const mouse = event as MouseEvent;
     if (
-      Math.hypot(mouse.clientX - dragState.startX, mouse.clientY - dragState.startY) >
+      Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY) >
       DRAG_SELECTION_THRESHOLD_PX
     ) {
       dragState.moved = true;
@@ -99,7 +97,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   if (editableHolder && editableHolder.getAttribute('contenteditable') !== 'false') {
     return true;
   }
-  return (target as HTMLElement).isContentEditable === true;
+  return target instanceof HTMLElement && target.isContentEditable;
 }
 
 /** Resolves the copy target for a link element per the read-only rich-text rules. */
@@ -171,7 +169,7 @@ function installCopyListener(): void {
     const { target } = expandedLinkSelection;
     if (!target) return;
     event.preventDefault();
-    (event as ClipboardEvent).clipboardData?.setData('text/plain', target);
+    event.clipboardData?.setData('text/plain', target);
   });
 }
 

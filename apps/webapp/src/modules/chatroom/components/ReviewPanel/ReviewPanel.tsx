@@ -17,6 +17,7 @@ import React, { useState, useCallback, useMemo, useEffect, useRef, memo } from '
 import Markdown from 'react-markdown';
 
 import { useAttachments } from '../../attachments';
+import { RICH_TEXT_BODY_LABELS } from '../../utils/richTextBodyLabels';
 import { type BacklogItem, getScoringBadge } from '../backlog';
 import { chatroomRemarkPlugins } from '../chatroomRemarkPlugins';
 import { backlogReviewMarkdownComponents, backlogProseClassNames } from '../markdown-utils';
@@ -184,7 +185,7 @@ const ReviewDetail = memo(function ReviewDetail({
 
       {/* Markdown content — scrollable */}
       <RichTextBodyRegion
-        label="Review item content"
+        label={RICH_TEXT_BODY_LABELS.reviewItem}
         className={`flex-1 overflow-y-auto p-6 min-h-0 ${backlogProseClassNames}`}
       >
         <Markdown

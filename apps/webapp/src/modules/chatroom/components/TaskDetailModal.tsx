@@ -22,6 +22,7 @@ import { RichTextEditor, createDetailModalEditSurfaceProps } from './detail-moda
 import { HandoffStructuredContent } from './HandoffStructuredContent';
 import { modalMarkdownComponents, taskDetailProseClassNames } from './markdown-utils';
 import { useAttachments } from '../attachments';
+import { RICH_TEXT_BODY_LABELS } from '../utils/richTextBodyLabels';
 import {
   describeDeliveryFailure,
   isDeliveryFailureVisible,
@@ -261,8 +262,8 @@ function TaskDetailForm({
             ) : (
               <DetailModalMarkdownSurface
                 data-testid="task-detail-view-body"
-                bodyLabel="Task content"
-                editLabel="Edit task content"
+                bodyLabel={RICH_TEXT_BODY_LABELS.task}
+                editLabel={RICH_TEXT_BODY_LABELS.editTask}
                 proseClassName={taskModalProseClassNames}
                 {...(!isProtected
                   ? createDetailModalEditSurfaceProps((coords) => {
