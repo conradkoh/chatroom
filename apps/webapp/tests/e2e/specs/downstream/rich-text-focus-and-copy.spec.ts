@@ -50,7 +50,7 @@ async function seedRoom(page: Page): Promise<SeededRoom> {
   const handoff = await client.mutation(api.messages.handoff, {
     sessionId,
     chatroomId,
-    senderRole: 'coordinator',
+    senderRole: 'planner',
     targetRole: 'product-manager',
     content: 'Publish the rich text document.',
   });
