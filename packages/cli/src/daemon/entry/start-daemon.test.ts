@@ -8,6 +8,7 @@ import {
 import { createDaemonRuntime } from './daemon-runtime.js';
 import { startDaemon } from './start-daemon.js';
 import type * as LogServerModule from '../../infrastructure/log-server/index.js';
+import type { TaskHandoffRecord } from '../services/task-service/index.js';
 
 const {
   getConvexWsClient,
@@ -606,4 +607,64 @@ describe('startDaemon', () => {
       task: expect.objectContaining({ taskId: 'task-next', chatroomId: 'room-1' }),
     });
   });
+
+  it('shows the stored daemon-local task handoff rows in the chatroom debug payload', async () => {
+    const handoffRow: TaskHandoffRecord = {
+      chatroomId: 'room-1',
+      role: 'planner',
+      taskIds: ['task-1'],
+      targetRole: 'builder',
+      handedOffAt: 42,
+    };
+    const listChatroomHandoffs = vi.fn(async () => [handoffRow]);
+    mockDebugInit({ listChatroomHandoffs });
+
+    await startDaemon();
+    const payload = await captureDebugState()('room-1');
+
+    expect(listChatroomHandoffs).toHaveBeenCalledWith('room-1');
+    expect(payload.localState.taskHandoffs).toEqual([handoffRow]);
+  });
+
+  it('reports an empty handoff list when the debug handoff read fails', async () => {
+    mockDebugInit({
+      listChatroomHandoffs: vi.fn(async () => {
+        throw new Error('handoff read failed');
+      }),
+    });
+
+    await startDaemon();
+    const payload = await captureDebugState()('room-1');
+
+    expect(payload.localState.taskHandoffs).toEqual([]);
+  });
+
+  function mockDebugInit(taskService: {
+    listChatroomHandoffs: (chatroomId: string) => Promise<readonly TaskHandoffRecord[]>;
+  }): void {
+    initDaemon.mockResolvedValue({
+      client: {},
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'https://chatroom-cloud.duskfare.com',
+      backend: { mutation: vi.fn(), query: vi.fn(async () => ({})) },
+      taskService: { debugState: vi.fn(() => ({ tasks: [] })), ...taskService },
+      agentProcessManager: { getDebugState: vi.fn(() => null) },
+      agentProcessManagerService: {
+        startProcessing: vi.fn(),
+        stopProcessing: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+  }
+
+  function captureDebugState(): (chatroomId: string) => Promise<{
+    localState: { taskHandoffs: readonly TaskHandoffRecord[] };
+  }> {
+    const options = startLocalWebServer.mock.calls.at(-1)?.[1] as {
+      debugState: (
+        chatroomId: string
+      ) => Promise<{ localState: { taskHandoffs: readonly TaskHandoffRecord[] } }>;
+    };
+    return options.debugState;
+  }
 });
