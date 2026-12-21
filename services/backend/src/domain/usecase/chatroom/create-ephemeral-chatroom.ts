@@ -13,11 +13,8 @@
 import { ConvexError } from 'convex/values';
 
 import { cleanupHostsFor } from './delete-ephemeral-chatroom';
-import {
-  getEphemeralEligibility,
-  getEphemeralSetup,
-  resolveMainParentChatroom,
-} from './ephemeral-eligibility';
+import { getEphemeralEligibility, getEphemeralSetup } from './ephemeral-eligibility';
+import { resolveMainParentChatroom } from './resolve-main-parent-chatroom';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
