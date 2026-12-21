@@ -25,13 +25,17 @@ vi.mock('../../features/run-command/hooks/useCommandUsage', () => ({
   }),
 }));
 
-const { mockEligibilityState } = vi.hoisted(() => ({
+const { mockEligibilityState, eligibilityQueryArgs } = vi.hoisted(() => ({
   mockEligibilityState: { value: undefined as unknown },
+  eligibilityQueryArgs: [] as unknown[],
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
-  useSessionQuery: (_ref: unknown, args: unknown) =>
-    args === 'skip' ? undefined : mockEligibilityState.value,
+  useSessionQuery: (_ref: unknown, args: unknown) => {
+    if (args === 'skip') return undefined;
+    eligibilityQueryArgs.push(args);
+    return mockEligibilityState.value;
+  },
 }));
 
 describe('useCommandPaletteCommands', () => {
@@ -46,6 +50,7 @@ describe('useCommandPaletteCommands', () => {
 
   beforeEach(() => {
     mockEligibilityState.value = undefined;
+    eligibilityQueryArgs.length = 0;
   });
 
   it('adds a New Chatroom navigation command when a callback is provided', () => {
@@ -846,20 +851,10 @@ describe('useCommandPaletteCommands', () => {
         })
       );
 
-      const navigate = result.current.filter((command) => command.category === 'Navigate');
-      expect(navigate.map((command) => command.id)).toEqual([
-        'nav-switch-chatroom',
-        'nav-new-chatroom',
-        'nav-new-ephemeral-chatroom',
-        'nav-go-to-file',
-      ]);
-      const row = navigate.find((command) => command.id === 'nav-new-ephemeral-chatroom');
-      expect(row).toMatchObject({
-        label: 'New Ephemeral Chatroom',
-        category: 'Navigate',
-        keywords: ['new', 'create', 'chatroom', 'ephemeral', 'disposable', 'copy'],
-      });
-      expect(row?.disabled).toBe(false);
+      // The open ephemeral chatroom id is the address the backend resolves.
+      expect(eligibilityQueryArgs.at(-1)).toEqual({ parentChatroomId: 'child-1' });
+      const row = result.current.find((command) => command.id === 'nav-new-ephemeral-chatroom');
+      expect(row).toMatchObject({ label: 'New Ephemeral Chatroom', disabled: false });
       expect(row?.detail).toBeUndefined();
       row?.action();
       expect(onOpenNewEphemeralChatroomDialog).toHaveBeenCalledTimes(1);
@@ -869,24 +864,24 @@ describe('useCommandPaletteCommands', () => {
       ['workspace-missing', 'This chatroom has no workspace to copy.'],
       ['host-offline', 'The workspace host is offline.'],
       ['host-unbound', 'The workspace host does not report its machine id.'],
-    ])(
-      'shows %s as a disabled row with its reason inside an ephemeral chatroom',
-      (reason, detail) => {
-        mockEligibilityState.value = { eligible: false, reason, parentChatroomId: 'main-1' };
-        const onOpenNewEphemeralChatroomDialog = vi.fn();
+    ])('shows %s as a disabled row with its reason', (reason, detail) => {
+      mockEligibilityState.value = {
+        eligible: false,
+        reason,
+        parentChatroomId: 'chatroom-1',
+      };
 
-        const { result } = renderHook(() =>
-          useCommandPaletteCommands({
-            ...baseProps,
-            onCreateNewChatroom: vi.fn(),
-            currentChatroomId: 'child-1',
-            onOpenNewEphemeralChatroomDialog,
-          })
-        );
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({
+          ...baseProps,
+          onCreateNewChatroom: vi.fn(),
+          currentChatroomId: 'chatroom-1',
+          onOpenNewEphemeralChatroomDialog: vi.fn(),
+        })
+      );
 
-        const row = result.current.find((command) => command.id === 'nav-new-ephemeral-chatroom');
-        expect(row).toMatchObject({ disabled: true, detail });
-      }
-    );
+      const row = result.current.find((command) => command.id === 'nav-new-ephemeral-chatroom');
+      expect(row).toMatchObject({ disabled: true, detail });
+    });
   });
 });

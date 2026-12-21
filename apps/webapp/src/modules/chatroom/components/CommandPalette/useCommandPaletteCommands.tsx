@@ -193,6 +193,7 @@ export function useCommandPaletteCommands({
   // it. An owned ephemeral chatroom id resolves to its main parent in the query.
   const eligibility: EphemeralEligibility | undefined = useSessionQuery(
     api.chatrooms.getEphemeralEligibility,
+    // currentChatroomId is the route string; the query argument is the table id.
     currentChatroomId ? { parentChatroomId: currentChatroomId as Id<'chatroom_rooms'> } : 'skip'
   );
 
