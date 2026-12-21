@@ -172,11 +172,12 @@ These cases skip migrations and still start the watcher:
 `version` field in every tracked manifest together.
 
 The set is defined by `pnpm-workspace.yaml` (`apps/*`, `services/*`, `packages/*`)
-plus the root manifest. Currently that is seven files, and it is exactly what
+plus the root manifest. Currently that is eight files, and it is exactly what
 `git ls-files '*package.json'` returns:
 
 ```
 package.json                             # root — chatroom
+apps/desktop/package.json                # @workspace/desktop
 apps/local/package.json                  # @workspace/local
 apps/webapp/package.json                 # @workspace/webapp
 packages/antigravity-bridge/package.json # @workspace/antigravity-bridge (private)
@@ -196,7 +197,7 @@ Nothing else needs updating. `pnpm-lock.yaml` does not record workspace versions
 Verify before committing — this must print exactly **one** line:
 
 ```bash
-# All seven manifests in sync?
+# All eight manifests in sync?
 git ls-files '*package.json' | xargs grep -h '^  "version":' | sort -u
 ```
 
