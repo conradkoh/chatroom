@@ -1,0 +1,37 @@
+import { ArrowUpRight, Server } from 'lucide-react';
+
+import { SHELL_COPY } from '../../shared/shell-contract';
+
+type Props = { daemonUrl: string; onOpenDaemonUi: () => void };
+
+export function MachineLauncher({ daemonUrl, onOpenDaemonUi }: Props) {
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-xl px-4 py-6">
+        <div className="mb-4 border-b-2 border-chatroom-border pb-3">
+          <h1 className="text-sm font-bold uppercase tracking-wider text-chatroom-text-primary">
+            {SHELL_COPY.launcherTitle}
+          </h1>
+          <p className="mt-1 text-xs text-chatroom-text-muted">{SHELL_COPY.launcherDescription}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenDaemonUi}
+          className="group flex min-h-[88px] w-full cursor-pointer items-center gap-3 rounded-none border-2 border-chatroom-border bg-chatroom-bg-secondary p-4 text-left outline-none transition-colors hover:border-chatroom-border-strong hover:bg-chatroom-bg-hover focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <Server className="size-5 shrink-0 text-chatroom-text-muted" aria-hidden="true" />
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="text-xs font-bold uppercase tracking-wider text-chatroom-text-primary">
+              {SHELL_COPY.daemonEntryTitle}
+            </span>
+            <span className="truncate font-mono text-xs text-chatroom-text-muted">{daemonUrl}</span>
+            <span className="text-xs text-chatroom-text-secondary">
+              {SHELL_COPY.daemonEntryDescription}
+            </span>
+          </span>
+          <ArrowUpRight className="size-4 shrink-0 text-chatroom-text-muted" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
