@@ -108,6 +108,21 @@ describe('startAllInboundSources: handler rejections', () => {
     }
   });
 
+  it('stays silent for a pending-row nudge while its slot is unset', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { wsClient, pushPendingFileTreeRequest } = createWsClient();
+    const pendingRowSlots = createPendingRowHandlerSlots();
+
+    const registry = startAllInboundSources(deps(wsClient, pendingRowSlots));
+    pushPendingFileTreeRequest([
+      { _id: 'req-1', workingDir: '/workspace/a', force: false, updatedAt: 1 },
+    ]);
+    await tick();
+
+    expect(warnSpy).not.toHaveBeenCalled();
+    await registry.stopAll();
+  });
+
   it('routes a pending git request to the injected git-request slot handler', async () => {
     const { wsClient, pushMembership, pushPendingGitRequest } = createWsClient();
     const pendingRowSlots = createPendingRowHandlerSlots();

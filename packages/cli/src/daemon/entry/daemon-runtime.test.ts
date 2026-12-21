@@ -52,8 +52,16 @@ vi.mock('../../commands/machine/pid.js', () => ({
 
 const mockRefresh = vi.hoisted(() => vi.fn());
 const mockGetRepositoryLedgerService = vi.hoisted(() => vi.fn());
+const mockDrainAgenticQueryMessages = vi.hoisted(() => vi.fn(async () => {}));
+const mockProcessAgenticQuerySessions = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('./repository-ledger-runtime.js', () => ({
   getRepositoryLedgerService: mockGetRepositoryLedgerService,
+}));
+vi.mock('./agentic-query/prompt-drain.js', () => ({
+  drainPendingAgenticQueryMessages: mockDrainAgenticQueryMessages,
+}));
+vi.mock('./agentic-query/session-processor.js', () => ({
+  processPendingAgenticQuerySessions: mockProcessAgenticQuerySessions,
 }));
 vi.mock('../../events/lifecycle/on-daemon-shutdown.js', async () => {
   const { Effect } = await import('effect');
@@ -222,6 +230,41 @@ describe('createDaemonRuntime', () => {
     expect(onNativeDeliveryReady).toHaveBeenLastCalledWith(null);
     expect(folderBrowseStop).toHaveBeenCalledOnce();
     expect(shutdownEffectStarted).toHaveBeenCalledOnce();
+  });
+
+  it('drains agentic-query sessions before prompts, and prompts alone on a prompt nudge', async () => {
+    const { runtime, runPromise, pendingRowSlots } = await startRuntime();
+    const order: string[] = [];
+    mockProcessAgenticQuerySessions.mockImplementationOnce(async () => {
+      order.push('process');
+    });
+    mockDrainAgenticQueryMessages.mockImplementationOnce(async () => {
+      order.push('drain');
+    });
+
+    const sessionHandler = pendingRowSlots.agenticQuerySession.set.mock
+      .calls[0]?.[0] as () => Promise<void>;
+    const promptHandler = pendingRowSlots.agenticQueryPrompt.set.mock
+      .calls[0]?.[0] as () => Promise<void>;
+    await sessionHandler();
+
+    expect(order).toEqual(['process', 'drain']);
+    expect(mockProcessAgenticQuerySessions).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 's1', machineId: 'm1' }),
+      expect.objectContaining({
+        sessionRepository: expect.anything(),
+        journalFactory: expect.anything(),
+      })
+    );
+
+    mockProcessAgenticQuerySessions.mockClear();
+    mockDrainAgenticQueryMessages.mockClear();
+    await promptHandler();
+
+    expect(mockProcessAgenticQuerySessions).not.toHaveBeenCalled();
+    expect(mockDrainAgenticQueryMessages).toHaveBeenCalledTimes(1);
+    await runtime.shutdown();
+    await runPromise;
   });
 
   it('starts the liveness sweep before the workspace service and stops it before the monitors', async () => {
