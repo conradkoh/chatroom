@@ -210,4 +210,12 @@ describe('clearChatroomAgentPids', () => {
 
     expect(fs.writeFile).not.toHaveBeenCalled();
   });
+
+  it('does not write when no state file exists', async () => {
+    mockState.readError = Object.assign(new Error('missing'), { code: 'ENOENT' as const });
+
+    await clearChatroomAgentPids('machine-abc', 'room-1');
+
+    expect(fs.writeFile).not.toHaveBeenCalled();
+  });
 });
