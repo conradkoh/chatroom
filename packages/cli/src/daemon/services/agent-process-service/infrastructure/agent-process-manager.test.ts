@@ -61,16 +61,36 @@ const LAUNCH_BINDING: LaunchBinding = {
 
 function createLivenessAwareProcessKill() {
   const deadPids = new Set<number>();
+  const unkillablePids = new Set<number>();
   const kill = vi.fn((pid: number, signal?: number | string) => {
+    // A negative pid addresses the process group, so the group's signal kills its member pid.
+    const target = Math.abs(pid);
     if (signal === 0) {
-      if (deadPids.has(pid)) throw new Error('ESRCH');
+      if (deadPids.has(target)) throw new Error('ESRCH');
       return;
     }
-    if (signal === 'SIGTERM' || signal === 'SIGKILL') deadPids.add(pid);
+    if (unkillablePids.has(target)) return;
+    if (signal === 'SIGTERM' || signal === 'SIGKILL') deadPids.add(target);
   });
   const markAlive = (pid: number) => deadPids.delete(pid);
   const markDead = (pid: number) => deadPids.add(pid);
-  return { kill: Object.assign(kill, { markAlive, markDead }), markAlive, markDead };
+  /** Model a process that ignores SIGTERM and SIGKILL, so it survives a force-kill. */
+  const markUnkillable = (pid: number) => unkillablePids.add(pid);
+  return {
+    kill: Object.assign(kill, { markAlive, markDead, markUnkillable }),
+    markAlive,
+    markDead,
+    markUnkillable,
+  };
+}
+
+/** Marks the fake process for `pid` as one that survives every kill signal. */
+function markUnkillable(deps: AgentProcessManagerDeps, pid: number): void {
+  (
+    deps.processes.kill as typeof deps.processes.kill & {
+      markUnkillable: (pid: number) => void;
+    }
+  ).markUnkillable(pid);
 }
 
 function createMockService() {
@@ -363,6 +383,7 @@ describe('AgentProcessManager', () => {
     await manager.ensureRunning(createOpts());
     const service = deps.agentServices.get('opencode-sdk')!;
     vi.mocked(service.stop).mockRejectedValueOnce(new Error('harness stop failed'));
+    markUnkillable(deps, PID);
     await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID });
     expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({ state: 'stopping', pid: PID });
 
@@ -1202,6 +1223,7 @@ describe('AgentProcessManager', () => {
       await manager.ensureRunning(createOpts());
       const service = deps.agentServices.get('opencode-sdk')!;
       (service.stop as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('stop failed'));
+      markUnkillable(deps, PID);
       await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID });
       (deps.backend.mutation as ReturnType<typeof vi.fn>).mockRejectedValue(
         new Error('network down')
@@ -1260,6 +1282,7 @@ describe('AgentProcessManager', () => {
       await manager.ensureRunning(createOpts());
       const service = deps.agentServices.get('opencode-sdk')!;
       (service.stop as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('stop failed'));
+      markUnkillable(deps, PID);
       await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID });
       (deps.spawning.shouldAllowSpawn as ReturnType<typeof vi.fn>).mockImplementationOnce(() => {
         throw new Error('limiter fault');
@@ -1915,17 +1938,6 @@ describe('AgentProcessManager', () => {
     test('a harness stop that never resolves is force-killed after STOPPING_TIMEOUT_MS and releases the tail', async () => {
       vi.useFakeTimers();
       try {
-        const deadPids = new Set<number>();
-        const kill = vi.fn((pid: number, signal?: number | string) => {
-          if (signal === 0) {
-            if (deadPids.has(pid)) throw new Error('ESRCH');
-            return;
-          }
-          if (signal === 'SIGKILL') deadPids.add(Math.abs(pid));
-        });
-        deps = createDeps({ processes: { kill } });
-        manager = new AgentProcessManager(deps);
-
         await manager.ensureRunning(createOpts());
         const service = deps.agentServices.get('opencode-sdk')!;
         (service.stop as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
@@ -1946,7 +1958,10 @@ describe('AgentProcessManager', () => {
         await expect(serialized).resolves.toEqual({ success: true });
         await expect(manager.whenTurnEndsIdle()).resolves.toBeUndefined();
 
-        expect(kill).toHaveBeenCalledWith(-PID, 'SIGKILL');
+        expect(deps.processes.kill).toHaveBeenCalledWith(-PID, 'SIGTERM');
+        expect(deps.lifecycleOutbox.enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'exited', pid: PID })
+        );
         const slot = manager.getSlot(CHATROOM_ID, ROLE);
         expect(slot?.state).toBe('idle');
         expect(slot?.pid).toBeUndefined();
