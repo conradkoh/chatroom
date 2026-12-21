@@ -39,5 +39,5 @@ Stateless orchestration and pure policy. One orchestration per file. Ports are c
 ## Pending phases
 
 - P2 deletes the pass-through inbound handlers. The real use cases keep their own files.
-- P7 and P8 move the feature orchestration out of `entry/` into this layer.
+- P8 moves the remaining feature orchestration out of `entry/` into this layer.
 - P9 replaces the remaining adapter, `local-web/`, `node:*`, and backend imports with ports and local types.

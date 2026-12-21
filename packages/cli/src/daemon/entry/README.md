@@ -74,5 +74,4 @@ Startup order stays: inbound sources → task inbox → workspace service → ag
 
 ## Pending phases
 
-- P7 moves `command-dispatch.ts`, `command-event-types.ts`, `execute-chatroom-stop-command.ts`, and the dead `events/` folder out of `entry/`.
 - P8 moves `models-refresh.ts`, `restart-orchestrator.ts`, `handlers/process/`, the helpers in `daemon-types.ts` and `daemon-utils.ts`, and the module-level runtime singletons out of `entry/`. It splits `daemon-session.ts` from `init-daemon.ts`, and removes the remaining `entry/` imports from `services/` and `infrastructure/`.

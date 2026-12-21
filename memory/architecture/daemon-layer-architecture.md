@@ -107,7 +107,7 @@ This table records the implementation stack for the north star. Each phase keeps
 | P4    | Extract task-service policy to `domain/usecase/`                              | Done    |
 | P5    | Extract agent-process policy and split `AgentProcessManager`                  | Done    |
 | P6    | Extract workspace, config-registry, and gateway policy                        | Done    |
-| P7    | Slim `entry/`: command dispatch, stop orchestration, and dead events          | Pending |
+| P7    | Slim `entry/`: command dispatch, stop orchestration, and dead events          | Done    |
 | P8    | Slim `entry/`: models refresh, restart, process I/O, shared types, init split | Pending |
 | P9    | Domain purity, architecture guard, and convention docs                        | Pending |
 
@@ -119,4 +119,4 @@ The mechanical check is `packages/cli/src/daemon/architecture/layer-boundaries.t
 - [Daemon outbox delivery](/architecture/daemon-outbox-delivery.md) — outbox acknowledgement and recovery.
 - [Bandwidth at rest](/architecture/bandwidth-at-rest-scaling.md) — one watch per Convex query.
 - [Task-state ownership migration](/architecture/task-state-ownership-migration.md) — daemon owns task-state decisions.
-- [Agent stop golden path](/architecture/agent-stop-golden-path.md) — the stop path stays unchanged when `execute-chatroom-stop-command.ts` moves to `domain/usecase/` in P7.
+- [Agent stop golden path](/architecture/agent-stop-golden-path.md) — the stop path stays unchanged now that `execute-chatroom-stop-command.ts` lives in `domain/usecase/`.

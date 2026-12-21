@@ -108,7 +108,7 @@ applies the same partition to lifecycle commands:
 
 For `daemon.gitClone` the dedup has two levels:
 
-1. [command-dispatch.ts](../../packages/cli/src/daemon/entry/command-dispatch.ts) skips an event id it
+1. [handle-machine-command.ts](../../packages/cli/src/daemon/domain/usecase/handle-machine-command.ts) skips an event id it
    has already seen.
 2. The job runner in
    [run-git-clone-job.ts](../../packages/cli/src/daemon/domain/usecase/run-git-clone-job.ts) returns
@@ -166,7 +166,7 @@ behind a slow command.
 
 The native dialog is retired end to end. `daemon.pickFolder` maps to a no-op dispatch that logs and
 acknowledges the event, and nothing enqueues it. The dispatch entry
-([command-dispatch.ts](../../packages/cli/src/daemon/entry/command-dispatch.ts)), the payload
+([handle-machine-command.ts](../../packages/cli/src/daemon/domain/usecase/handle-machine-command.ts)), the payload
 literal in
 [machine-command.ts](../../services/backend/src/domain/entities/machine-command.ts), the event-type
 label and the deprecated `chatroom_folderPickerRequests` table remain. They are kept so historical
