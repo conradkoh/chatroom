@@ -48,6 +48,7 @@ export async function buildAgentConfigTarget(
 ): Promise<AgentConfigTarget> {
   const previous = await getLastSentLaunchRequestForRole(ctx, {
     chatroomId: input.chatroomId,
+    teamStructureId: input.teamStructureId,
     role: input.role,
     workspaceId: input.workspace._id,
     workspace: input.workspace,

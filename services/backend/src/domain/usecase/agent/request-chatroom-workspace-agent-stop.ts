@@ -25,6 +25,40 @@ function slotKey(role: string, machineId: string, workingDir: string): string {
   return `${role.trim().toLowerCase()}|${machineId}|${normalizeWorkingDir(workingDir)}`;
 }
 
+/** True when a status row holds a live or still-pid process the switch must stop. */
+function isLiveSwitchRow(row: Doc<'chatroom_agentRoleStatusReadModel'>): boolean {
+  const live = LIVE_ROLES.has(row.status);
+  const pidOutsideStopping = row.observedPid !== undefined && row.status !== 'stopping';
+  return live || pidOutsideStopping;
+}
+
+/** The physical slot key of one status row, resolving its workspace when it has one. */
+// fallow-ignore-next-line complexity
+function liveSlotKey(
+  row: Doc<'chatroom_agentRoleStatusReadModel'>,
+  workspacesById: ReadonlyMap<Id<'chatroom_workspaces'>, Doc<'chatroom_workspaces'>>
+): string {
+  const workspace = row.workspaceId === undefined ? undefined : workspacesById.get(row.workspaceId);
+  return slotKey(
+    row.role,
+    workspace?.machineId ?? row.machineId ?? '',
+    workspace?.workingDir ?? row.workingDir ?? ''
+  );
+}
+
+/** Distinct physical slots with a live or still-pid process in the room's status rows. */
+export function liveSwitchSlotKeys(
+  statusRows: readonly Doc<'chatroom_agentRoleStatusReadModel'>[],
+  workspacesById: ReadonlyMap<Id<'chatroom_workspaces'>, Doc<'chatroom_workspaces'>>
+): Set<string> {
+  const slots = new Set<string>();
+  for (const row of statusRows) {
+    if (!isLiveSwitchRow(row)) continue;
+    slots.add(liveSlotKey(row, workspacesById));
+  }
+  return slots;
+}
+
 // fallow-ignore-next-line complexity
 function addObservedMachineIds(
   target: Set<string>,
@@ -127,23 +161,8 @@ export async function planChatroomTeamSwitchStop(
   // the switch must stop. Only qualifying slots are counted; idle snapshots are
   // not agents, and a status row plus a queued start for the same physical slot
   // count once.
-  let hadRunningOrStarting = false;
-  const slots = new Set<string>();
-  for (const row of statusRows) {
-    const live = LIVE_ROLES.has(row.status);
-    const pidOutsideStopping = row.observedPid !== undefined && row.status !== 'stopping';
-    if (!live && !pidOutsideStopping) continue;
-    hadRunningOrStarting = true;
-    const workspace =
-      row.workspaceId === undefined ? undefined : workspaceById.get(row.workspaceId);
-    slots.add(
-      slotKey(
-        row.role,
-        workspace?.machineId ?? row.machineId ?? '',
-        workspace?.workingDir ?? row.workingDir ?? ''
-      )
-    );
-  }
+  const slots = liveSwitchSlotKeys(statusRows, workspaceById);
+  let hadRunningOrStarting = slots.size > 0;
 
   // Pending/processing start or restart commands that are still live also count
   // as "starting" for the confirmation decision. The running total bounds all

@@ -26,6 +26,7 @@ import {
   applyAgentConfig,
   blockedRestartReason,
   isTargetRunningFromRows,
+  TEAM_STOP_PENDING_MESSAGE,
   type ApplyAgentConfigResult,
 } from './apply-agent-config';
 import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
@@ -468,7 +469,7 @@ export async function applyTopAgentFavorites(
     }
     if (args.mode === 'start') {
       if (stopPending) {
-        fail(reason('team_stop_pending', 'A team switch is still stopping the previous agents'));
+        fail(reason('team_stop_pending', TEAM_STOP_PENDING_MESSAGE));
         continue;
       }
       if (
