@@ -22,7 +22,16 @@ describe('shouldShowSetupHeaderButton', () => {
   test.each([
     { offerStatus: 'pending' as const, isSetupMode: true, setupModalOpen: false, expected: false },
     { offerStatus: 'pending' as const, isSetupMode: false, setupModalOpen: true, expected: false },
+    { offerStatus: 'pending' as const, isSetupMode: true, setupModalOpen: true, expected: false },
+    { offerStatus: 'pending' as const, isSetupMode: false, setupModalOpen: false, expected: false },
     { offerStatus: 'eligible' as const, isSetupMode: true, setupModalOpen: true, expected: false },
+    { offerStatus: 'eligible' as const, isSetupMode: false, setupModalOpen: true, expected: false },
+    {
+      offerStatus: 'ineligible' as const,
+      isSetupMode: false,
+      setupModalOpen: true,
+      expected: false,
+    },
     {
       offerStatus: 'ineligible' as const,
       isSetupMode: true,

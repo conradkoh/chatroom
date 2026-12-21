@@ -155,11 +155,16 @@ describe('TrioMigrationPromptDialog', () => {
     expect(screen.getByTestId('trio-migration-move')).toHaveTextContent('Move to Trio v2');
   });
 
-  it('ignores Escape and Close while locked', () => {
+  it('ignores Escape and the disabled Close control while locked', () => {
     const props = makeProps({ locked: true });
     render(<TrioMigrationPromptDialog {...props} />);
 
     fireEvent.keyDown(screen.getByTestId('trio-migration-prompt'), { key: 'Escape' });
+    expect(props.onClose).not.toHaveBeenCalled();
+
+    const close = screen.getByTestId('trio-migration-close');
+    expect(close).toBeDisabled();
+    fireEvent.click(close);
     expect(props.onClose).not.toHaveBeenCalled();
   });
 
