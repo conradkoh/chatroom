@@ -1,12 +1,12 @@
 /**
  * Daemon Handler Effect Tests (Phase D2)
  *
- * Tests for the Effect twins of the orphan-tracker handlers:
+ * Tests for the orphan process tracking effects:
  *   reapOrphanedProcessGroupsEffect, forceKillAllTrackedProcessGroupsEffect,
  *   clearTrackedPidsEffect.
  *
- * Orphan-tracker effects have no service dependencies. The command-run cases
- * moved to `domain/usecase/handle-command-run.test.ts`.
+ * Orphan process effects have no service dependencies. The command-run cases
+ * live in `domain/usecase/handle-command-run.test.ts`.
  */
 
 import { Effect } from 'effect';
