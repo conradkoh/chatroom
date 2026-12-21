@@ -38,7 +38,6 @@ This is the only home for pure policy in the daemon. Keep one domain layer at `d
 
 ## Pending phases
 
-- P4 moves `services/task-service/domain/` into `domain/usecase/`.
 - P5 moves `services/agent-process-service/domain/`, `domain/native-integration/spawn-policy.ts`, and `infrastructure/local/harness/services/spawn-prompt.ts` into this layer, and deletes `domain/native-integration/`.
 - P6 moves `services/workspace-service/domain/` into `domain/usecase/`.
 - P9 removes the remaining `infrastructure/`, `local-web/`, `node:*`, and backend imports from `domain/`.

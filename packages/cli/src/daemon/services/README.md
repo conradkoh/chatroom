@@ -11,7 +11,7 @@ Long-lived stateful owners. One folder per service. A service owns state, resour
 | `infrastructure/` | Required only when the service has its own adapter                                     |
 | `composition/`    | For `agent-process-service` only. It assembles the service from internal components    |
 
-`cli-gateway-service` has no `service/` folder yet. P6 adds it. The empty `task-service/composition/` folder goes away in P4.
+`cli-gateway-service` has no `service/` folder yet. P6 adds it.
 
 ## When to create a service
 
@@ -49,7 +49,6 @@ Create a service only for a long-lived stateful owner with a lifecycle.
 ## Pending phases
 
 - P2 moves the service imports away from `entry/` types.
-- P4 deletes `task-service/domain/` and the empty `task-service/composition/` folder, and moves the policy to `domain/usecase/`.
 - P5 deletes `agent-process-service/domain/` and moves the policy to `domain/usecase/`.
 - P6 deletes `workspace-service/domain/`, adds `cli-gateway-service/service/`, and moves the policy to `domain/usecase/`.
 - P8 removes the remaining `entry/` imports from the services.
