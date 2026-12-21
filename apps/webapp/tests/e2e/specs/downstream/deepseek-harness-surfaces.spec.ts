@@ -168,8 +168,9 @@ async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>): Promise<v
 async function openAgenticConfigModal(page: Page) {
   const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
   await page.keyboard.press(`${modifier}+Shift+F`);
-  await expect(page.getByTestId('agentic-query-config-bar')).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Configure' }).click();
+  const bar = page.getByTestId('agentic-query-config-bar');
+  await expect(bar).toBeVisible({ timeout: 15_000 });
+  await bar.getByRole('button', { name: 'Configure' }).click();
   const modal = page.getByTestId('agentic-query-config-modal');
   await expect(modal).toBeVisible();
   return modal;
