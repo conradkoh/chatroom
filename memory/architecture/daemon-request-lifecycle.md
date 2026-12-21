@@ -82,7 +82,7 @@ blob.
 
 The rule is stated in [the daemon entry README](../../packages/cli/src/daemon/entry/README.md). The
 machine command inbox sets the ordering
-([machine-command-inbox.ts](../../packages/cli/src/daemon/infrastructure/convex/subscribers/machine-command-inbox.ts)).
+([machine-command-inbox.ts](../../packages/cli/src/daemon/inbound/command-inbox/machine-command-inbox.ts)).
 
 - Agent commands serialize per chatroom, role and working directory. They also wait for the
   machine-wide tail.
