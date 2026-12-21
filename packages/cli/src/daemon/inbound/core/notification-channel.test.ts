@@ -40,7 +40,7 @@ describe('createNotificationChannel', () => {
       channel.publish('snapshot');
       expect(after).toHaveBeenCalledWith('snapshot');
       expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining('[sync:task-status] listener failed: listener boom')
+        expect.stringContaining('[inbound:task-status] listener failed: listener boom')
       );
     } finally {
       warn.mockRestore();

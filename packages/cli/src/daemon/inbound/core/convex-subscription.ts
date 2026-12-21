@@ -1,8 +1,9 @@
 import type { ConvexClient } from 'convex/browser';
 import type { FunctionReference } from 'convex/server';
 
+import type { InboundSourceHandle } from '../contract.js';
 import { createSnapshotGate } from './snapshot-gate.js';
-import type { ConvexPayloadParser, SyncStopHandle } from './types.js';
+import type { ConvexPayloadParser } from './types.js';
 
 export interface ConvexSubscriptionDef<TPayload> {
   /** Stable label for logs and tests, for example `task-status`. */
@@ -28,13 +29,13 @@ export interface StartConvexSubscriptionOptions<TPayload> {
 
 export function startConvexSubscription<TPayload>(
   options: StartConvexSubscriptionOptions<TPayload>
-): SyncStopHandle {
+): InboundSourceHandle {
   const { wsClient, def, onPayload } = options;
   const warn =
     options.onError ??
     ((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
-      console.warn(`[sync:${def.name}] subscription error: ${message}`);
+      console.warn(`[inbound:${def.name}] subscription error: ${message}`);
     });
   const gate = def.snapshotKey ? createSnapshotGate(def.snapshotKey) : undefined;
   let stopped = false;

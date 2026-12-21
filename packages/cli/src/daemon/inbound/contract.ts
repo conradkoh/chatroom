@@ -1,5 +1,4 @@
 import type { ConvexClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
 /** Use-case equivalent: one flat handler with its dependencies injected. */
 export type InboundHandler<TInput> = (input: TInput) => void | Promise<void>;
@@ -9,6 +8,9 @@ export type StateFeedHandler<TState> = (state: TState) => void;
 
 /** Command handlers are awaited; a rejection leaves the claim unacknowledged. */
 export type CommandHandler<TCommand> = (command: TCommand) => Promise<void>;
+
+/** Pending-row handlers are drained by a source and take no transport arguments. */
+export type PendingRowHandler = () => Promise<void>;
 
 /** Server-equivalent handle: stops one running source. */
 export interface InboundSourceHandle {
@@ -25,6 +27,6 @@ export interface InboundReadiness {
 /** Common Convex source dependencies: the WebSocket client and machine session identity. */
 export interface InboundSourceDeps {
   wsClient: ConvexClient;
-  sessionId: SessionId;
+  sessionId: string;
   machineId: string;
 }
