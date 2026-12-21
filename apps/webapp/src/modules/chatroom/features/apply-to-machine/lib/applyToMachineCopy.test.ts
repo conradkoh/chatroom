@@ -75,7 +75,7 @@ describe('APPLY_TO_MACHINE_COPY', () => {
       dialogTeamLabel: 'Team',
       dialogWorkspaceLabel: 'Workspace',
       dialogRunNote:
-        'Every other active chatroom on this machine is updated one at a time in the background. You can cancel it while it runs.',
+        'Every other active chatroom on this machine is updated in the background, several at a time. You can cancel it while it runs.',
       confirmLabel: 'Apply to chatrooms on this machine',
       starting: 'Starting…',
       cancel: 'Cancel',
@@ -355,30 +355,24 @@ describe('describeApplyToMachineTerminal', () => {
 });
 
 describe('describeStopConfirmBody', () => {
-  it('states that changed chatrooms stay changed and pending ones will not change', () => {
-    expect(
-      describeStopConfirmBody(
-        run({
-          counts: { total: 12, pending: 9, changed: 3, unchanged: 0, skipped: 0, failed: 0 },
-        })
-      )
-    ).toBe('Chatrooms that already changed stay changed. 9 chatrooms will not be changed.');
+  it('states that changed chatrooms stay changed and stopping prevents more updates', () => {
+    const body = describeStopConfirmBody(
+      run({ counts: { total: 12, pending: 9, changed: 3, unchanged: 0, skipped: 0, failed: 0 } })
+    );
+    expect(body).toBe(
+      'Chatrooms that already changed stay changed. Stopping prevents more chatrooms from being updated.'
+    );
+    expect(body).not.toMatch(/\\d/);
   });
 
-  it('states that nothing has changed yet with one pending chatroom', () => {
-    expect(
-      describeStopConfirmBody(
-        run({ counts: { total: 1, pending: 1, changed: 0, unchanged: 0, skipped: 0, failed: 0 } })
-      )
-    ).toBe('No chatroom has changed yet. 1 chatroom will not be changed.');
-  });
-
-  it('omits the pending sentence when nothing is pending', () => {
-    expect(
-      describeStopConfirmBody(
-        run({ counts: { total: 1, pending: 0, changed: 1, unchanged: 0, skipped: 0, failed: 0 } })
-      )
-    ).toBe('Chatrooms that already changed stay changed.');
+  it('states that nothing has changed yet and stopping prevents more updates', () => {
+    const body = describeStopConfirmBody(
+      run({ counts: { total: 1, pending: 1, changed: 0, unchanged: 0, skipped: 0, failed: 0 } })
+    );
+    expect(body).toBe(
+      'No chatroom has changed yet. Stopping prevents more chatrooms from being updated.'
+    );
+    expect(body).not.toMatch(/\\d/);
   });
 });
 

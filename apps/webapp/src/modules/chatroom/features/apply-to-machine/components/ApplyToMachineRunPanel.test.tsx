@@ -192,7 +192,7 @@ describe('ApplyToMachineRunPanel', () => {
       expect(confirm).toHaveAttribute('role', 'alertdialog');
       expect(screen.getByText('Stop applying?')).toBeInTheDocument();
       expect(screen.getByTestId('apply-to-machine-stop-body')).toHaveTextContent(
-        'No chatroom has changed yet.'
+        'No chatroom has changed yet. Stopping prevents more chatrooms from being updated.'
       );
       await waitFor(() => expect(screen.getByTestId('apply-to-machine-stop-keep')).toHaveFocus());
       expect(cancelRun).not.toHaveBeenCalled();
@@ -291,7 +291,7 @@ describe('ApplyToMachineRunPanel', () => {
       await userEvent.click(screen.getByTestId('apply-to-machine-cancel-run'));
 
       expect(screen.getByTestId('apply-to-machine-stop-body')).toHaveTextContent(
-        'Chatrooms that already changed stay changed. 9 chatrooms will not be changed.'
+        'Chatrooms that already changed stay changed. Stopping prevents more chatrooms from being updated.'
       );
     });
   });

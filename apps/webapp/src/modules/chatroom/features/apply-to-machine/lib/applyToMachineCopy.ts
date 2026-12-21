@@ -29,7 +29,7 @@ export const APPLY_TO_MACHINE_COPY = {
   dialogTeamLabel: 'Team',
   dialogWorkspaceLabel: 'Workspace',
   dialogRunNote:
-    'Every other active chatroom on this machine is updated one at a time in the background. You can cancel it while it runs.',
+    'Every other active chatroom on this machine is updated in the background, several at a time. You can cancel it while it runs.',
   confirmLabel: 'Apply to chatrooms on this machine',
   starting: 'Starting…',
   cancel: 'Cancel',
@@ -171,8 +171,7 @@ export function describeStopConfirmBody(run: ApplyToMachineRun): string {
     run.counts.changed > 0
       ? 'Chatrooms that already changed stay changed.'
       : 'No chatroom has changed yet.';
-  if (run.counts.pending <= 0) return first;
-  return `${first} ${plural(run.counts.pending, 'chatroom', 'chatrooms')} will not be changed.`;
+  return `${first} Stopping prevents more chatrooms from being updated.`;
 }
 
 export function switchConsequence(teamName: string): string {

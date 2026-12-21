@@ -41,7 +41,7 @@ const SWITCH_CONSEQUENCE =
 const SAME_TEAM_CONSEQUENCE =
   'In chatrooms already on Duo, a running agent whose harness or model changes restarts. Agents that are not running are saved only.';
 const RUN_NOTE =
-  'Every other active chatroom on this machine is updated one at a time in the background. You can cancel it while it runs.';
+  'Every other active chatroom on this machine is updated in the background, several at a time. You can cancel it while it runs.';
 const CONFIRM_LABEL = 'Apply to chatrooms on this machine';
 const SOURCE_WORKSPACE_LABEL = `${HOSTNAME}:/e2e/apply-to-machine/source`;
 
