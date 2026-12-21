@@ -41,6 +41,7 @@ export function createMockDaemonDeps(overrides?: Partial<DaemonDeps>): DaemonDep
     },
     machine: {
       clearAgentPid: vi.fn(),
+      clearChatroomAgentPids: vi.fn(),
       persistAgentPid: vi.fn(),
       listAgentEntries: vi.fn().mockResolvedValue([]),
       persistEventCursor: vi.fn(),

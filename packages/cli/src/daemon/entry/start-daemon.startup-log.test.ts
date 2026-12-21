@@ -209,6 +209,7 @@ vi.mock('../../infrastructure/machine/index.js', async (importOriginal) => {
     })),
     loadMachineConfig: vi.fn(async () => machineConfig),
     clearAgentPid: vi.fn(),
+    clearChatroomAgentPids: vi.fn(),
     persistAgentPid: vi.fn(),
     listAgentEntries: vi.fn(async () => []),
     persistEventCursor: vi.fn(),

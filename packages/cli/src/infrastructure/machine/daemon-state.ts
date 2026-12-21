@@ -362,6 +362,30 @@ export async function clearAgentPid(
 }
 
 /**
+ * Remove every persisted agent entry for one chatroom.
+ *
+ * Called after a room-wide stop succeeds. Entries for other chatrooms stay.
+ */
+export async function clearChatroomAgentPids(machineId: string, chatroomId: string): Promise<void> {
+  await serializeMachineWrite(machineId, async () => {
+    const state = await loadDaemonState(machineId, { failureMode: 'strict' });
+    if (!state) return;
+
+    let changed = false;
+    const prefix = `${chatroomId}/`;
+    for (const key of Object.keys(state.agents)) {
+      if (!key.startsWith(prefix)) continue;
+      delete state.agents[key];
+      changed = true;
+    }
+    if (!changed) return;
+
+    state.updatedAt = new Date().toISOString();
+    await saveDaemonState(state);
+  });
+}
+
+/**
  * List all agent entries from the daemon state file.
  *
  * Returns an array of { chatroomId, role, entry } for iteration during
