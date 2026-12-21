@@ -81,6 +81,19 @@ export function SettingsSurface({ saved, onSave, onClose }: Props) {
     inputs.current[field]?.focus();
   });
 
+  // Listen on document so Escape closes the surface from any focus target. After Save, the
+  // disabled Save button drops focus to <body>, and a root-level handler never sees the keydown.
+  useEffect(() => {
+    if (saving) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [saving, onClose]);
+
   const updateField = (key: FieldKey, value: string) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
     if (saveState.status === 'saved' || saveState.status === 'failed') {
@@ -176,15 +189,7 @@ export function SettingsSurface({ saved, onSave, onClose }: Props) {
   })();
 
   return (
-    <div
-      className="h-full overflow-y-auto"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && !saving) {
-          event.preventDefault();
-          onClose();
-        }
-      }}
-    >
+    <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-xl px-4 py-6">
         <div className="mb-6 border-b-2 border-chatroom-border pb-3">
           <h1 className="text-sm font-bold uppercase tracking-wider text-chatroom-text-primary">

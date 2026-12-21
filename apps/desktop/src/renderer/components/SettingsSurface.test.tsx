@@ -119,7 +119,8 @@ describe('SettingsSurface', () => {
           resolveSave = resolve;
         })
     );
-    renderSurface({ onSave });
+    const onClose = vi.fn();
+    renderSurface({ onSave, onClose });
 
     fireEvent.change(chatroomInput(), { target: { value: 'http://localhost:4000' } });
     fireEvent.click(saveButton());
@@ -132,6 +133,8 @@ describe('SettingsSurface', () => {
     expect(daemonInput()).toBeDisabled();
 
     fireEvent.keyDown(chatroomInput(), { key: 'Escape' });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
 
     resolveSave({
       ok: true,
@@ -233,5 +236,41 @@ describe('SettingsSurface', () => {
 
     fireEvent.click(screen.getByRole('button', { name: SHELL_COPY.close }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes on Escape when save disables the Save button and focus falls to document.body', async () => {
+    const onSave = vi.fn<OnSave>(async (values) => ({ ok: true, settings: values }));
+    const onClose = vi.fn();
+    renderSurface({ onSave, onClose });
+
+    fireEvent.change(chatroomInput(), { target: { value: 'http://localhost:4000' } });
+    // A mouse click on Save focuses the button; a disabled button drops focus to document.body.
+    saveButton().focus();
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(screen.getByText(SHELL_COPY.saved)).toBeInTheDocument());
+    expect(saveButton()).toBeDisabled();
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on Escape from an element outside the surface root', () => {
+    const onClose = vi.fn();
+    const onSave = vi.fn<OnSave>(async (values) => ({ ok: true, settings: values }));
+    render(
+      <>
+        <button type="button">Outside</button>
+        <SettingsSurface saved={SAVED} onSave={onSave} onClose={onClose} />
+      </>
+    );
+    const outside = screen.getByRole('button', { name: 'Outside' });
+
+    fireEvent.keyDown(outside, { key: 'Escape' });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
