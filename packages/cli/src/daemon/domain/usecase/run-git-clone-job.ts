@@ -14,6 +14,7 @@ import {
   type GitCloneProgress,
 } from '../../../infrastructure/local-actions/git-clone.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
+import { formatTimestamp } from '../entities/format-timestamp.js';
 
 export type GitCloneResultReport =
   | { status: 'completed'; clonedPath: string }
@@ -35,11 +36,6 @@ const GIT_CLONE_PROGRESS_MIN_INTERVAL_MS = 1500;
 const GIT_CLONE_KEEPALIVE_MS = 30_000;
 /** Wait before each result-report retry. One initial attempt plus one retry per entry. */
 const RESULT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000];
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
-}
 
 function warn(message: string): void {
   console.warn(`[${formatTimestamp()}] ⚠️  ${message}`);

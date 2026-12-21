@@ -25,6 +25,7 @@ import type {
 } from '../../../infrastructure/local-actions/search-browse-entries.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
 import type { PendingFolderBrowse } from '../entities/folder-browse-request.js';
+import { formatTimestamp } from '../entities/format-timestamp.js';
 
 export type FolderBrowseReportResult = ListBrowseDirectoryResult | SearchBrowseEntriesResult;
 
@@ -58,12 +59,6 @@ const DEFAULT_CONCURRENCY = 2;
 const DEFAULT_REPORT_RETRY_DELAY_MS = 1_000;
 /** One initial attempt plus one retry. */
 const REPORT_ATTEMPTS = 2;
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-// fallow-ignore-next-line code-duplication
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
-}
 
 function warn(message: string): void {
   console.warn(`[${formatTimestamp()}] ⚠️  ${message}`);

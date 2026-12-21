@@ -3,6 +3,7 @@
  */
 
 import { getErrorMessage } from '../../../utils/convex-error.js';
+import { formatTimestamp } from '../entities/format-timestamp.js';
 
 export interface MachineBackupUploadPort {
   serveUpload(input: { requestId: string; filename: string }): unknown;
@@ -17,11 +18,6 @@ export interface UploadMachineBackupDeps {
 export interface UploadMachineBackupEvent {
   requestId: string;
   filename: string;
-}
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
 }
 
 export function uploadMachineBackup(

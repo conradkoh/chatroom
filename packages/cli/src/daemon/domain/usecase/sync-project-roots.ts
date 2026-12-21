@@ -4,6 +4,7 @@
  */
 
 import { getErrorMessage } from '../../../utils/convex-error.js';
+import { formatTimestamp } from '../entities/format-timestamp.js';
 
 export interface RepositoryLedgerRefreshPort {
   refresh(reason: 'roots-changed'): Promise<unknown>;
@@ -13,11 +14,6 @@ export interface SyncProjectRootsDeps {
   /** Resolved per call because the ledger service is created on first use. */
   ledger(): RepositoryLedgerRefreshPort;
   warn?: ((message: string) => void) | undefined;
-}
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
 }
 
 export function syncProjectRoots(deps: SyncProjectRootsDeps): void {

@@ -10,6 +10,7 @@ import {
   type StartGitCloneOutcome,
 } from './run-git-clone-job.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
+import { formatTimestamp } from '../entities/format-timestamp.js';
 
 export interface GitCloneJobRunnerPort {
   start(
@@ -29,11 +30,6 @@ export interface StartGitCloneJobEvent {
   requestId: string;
   repoUrl: string;
   targetPath: string;
-}
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
 }
 
 /**

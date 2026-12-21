@@ -5,6 +5,7 @@
 
 import { refreshWorkspace, type RefreshWorkspaceDeps } from './refresh-workspace.js';
 import type { ClaimedLocalAction } from '../entities/claimed-machine-command.js';
+import { formatTimestamp } from '../entities/format-timestamp.js';
 
 export type LocalActionOutcome = { success: true } | { success: false; error: string };
 
@@ -35,11 +36,6 @@ const GIT_PUSH_ACTIONS: ReadonlySet<string> = new Set([
   'git-sync',
   'git-discard-all',
 ]);
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
-}
 
 // fallow-ignore-next-line complexity
 export async function executeLocalAction(

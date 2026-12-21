@@ -26,6 +26,7 @@ import type {
   RepositoryLedgerStore,
   StoredLedger,
 } from '../../infrastructure/local/repository-ledger-store.js';
+import { formatTimestamp } from '../entities/format-timestamp.js';
 
 export type RepositoryLedgerRefreshReason = 'boot' | 'roots-changed' | 'manual';
 
@@ -110,12 +111,6 @@ export interface RepositoryLedgerService {
 interface RefreshState {
   running: Promise<RepositoryLedgerRefreshOutcome> | null;
   dirty: boolean;
-}
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-// fallow-ignore-next-line code-duplication
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
 }
 
 function warn(message: string): void {

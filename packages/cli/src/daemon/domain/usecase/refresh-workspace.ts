@@ -4,6 +4,7 @@
  */
 
 import { getErrorMessage } from '../../../utils/convex-error.js';
+import { formatTimestamp } from '../entities/format-timestamp.js';
 
 export type WorkspaceRefreshReason = 'command' | 'local-action';
 
@@ -14,11 +15,6 @@ export interface WorkspaceRefreshPort {
 export interface RefreshWorkspaceDeps {
   workspace: WorkspaceRefreshPort;
   warn?: ((message: string) => void) | undefined;
-}
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
 }
 
 export async function refreshWorkspace(
