@@ -460,6 +460,7 @@ describe('TaskService feed consumption', () => {
     const repository = {
       record: vi.fn(),
       getLatest: vi.fn().mockResolvedValue(null),
+      listForChatroom: vi.fn().mockResolvedValue([]),
       delete: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(),
     };
@@ -511,6 +512,7 @@ describe('TaskService feed consumption', () => {
     const repository = {
       record: vi.fn(),
       getLatest: vi.fn().mockResolvedValue({ taskIds: ['task-covered'] }),
+      listForChatroom: vi.fn().mockResolvedValue([]),
       delete: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(),
     };
@@ -582,6 +584,7 @@ describe('TaskService feed consumption', () => {
     const repository = {
       record: vi.fn(),
       getLatest: vi.fn().mockResolvedValue({ taskIds: ['covered'] }),
+      listForChatroom: vi.fn().mockResolvedValue([]),
       delete: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(),
     };

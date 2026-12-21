@@ -27,6 +27,8 @@ export interface TaskHandoffRecord {
 export interface TaskHandoffRepository {
   record(record: TaskHandoffRecord): Promise<void>;
   getLatest(chatroomId: string, role: string): Promise<TaskHandoffRecord | null>;
+  /** Every role's latest handoff row for one chatroom, ordered by role. */
+  listForChatroom(chatroomId: string): Promise<TaskHandoffRecord[]>;
   delete(chatroomId: string, role: string): Promise<void>;
   close(): void;
 }
@@ -101,6 +103,14 @@ export function createTaskHandoffRepository(dbPath: string): TaskHandoffReposito
         .get(chatroomId, normalizeRole(role)) as HandoffRow | undefined;
       return row ? mapRow(row) : null;
     },
+    async listForChatroom(chatroomId) {
+      const rows = db
+        .prepare(
+          'SELECT chatroom_id, role, task_ids_json, next_task_id, target_role, handed_off_at FROM task_handoffs WHERE chatroom_id = ? ORDER BY role'
+        )
+        .all(chatroomId) as HandoffRow[];
+      return rows.map(mapRow);
+    },
     async delete(chatroomId, role) {
       db.prepare('DELETE FROM task_handoffs WHERE chatroom_id = ? AND role = ?').run(
         chatroomId,
@@ -126,6 +136,11 @@ export function createInMemoryTaskHandoffRepository(): TaskHandoffRepository {
     },
     async getLatest(chatroomId, role) {
       return records.get(`${chatroomId}:${normalizeRole(role)}`) ?? null;
+    },
+    async listForChatroom(chatroomId) {
+      return [...records.values()]
+        .filter((record) => record.chatroomId === chatroomId)
+        .sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0));
     },
     async delete(chatroomId, role) {
       records.delete(`${chatroomId}:${normalizeRole(role)}`);

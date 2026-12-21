@@ -155,6 +155,8 @@ export interface TaskService extends TaskDeliveryOperations {
    */
   notifyHandoffCommitted(args: { task: AssignedTask }): Promise<HandoffWakeOutcome>;
   getLatestHandoff(chatroomId: string, role: string): Promise<TaskHandoffRecord | null>;
+  /** Lists the durable latest-handoff rows this daemon stores for one chatroom. */
+  listChatroomHandoffs(chatroomId: string): Promise<readonly TaskHandoffRecord[]>;
   /** Deletes the role's durable latest-handoff row for one chatroom. */
   clearRoleHandoff(args: { chatroomId: string; role: string }): Promise<void>;
   /** Releases authoritative machine-owned in-flight tasks after agent loss. */
@@ -1052,6 +1054,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       return { status: 'skipped', reason: confirmation.skipReason ?? 'not_delivered' };
     },
     getLatestHandoff: (chatroomId, role) => handoffRepository.getLatest(chatroomId, role),
+    listChatroomHandoffs: (chatroomId) => handoffRepository.listForChatroom(chatroomId),
     clearRoleHandoff: ({ chatroomId, role }) => handoffRepository.delete(chatroomId, role),
     clearRoleDeliveryState: ({ chatroomId, role, mode }) => {
       if (mode === 'explicit') clearRoleRedeliveryTracking(chatroomId, role);
