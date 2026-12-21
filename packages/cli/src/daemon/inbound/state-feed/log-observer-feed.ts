@@ -1,3 +1,6 @@
+// Each state feed spells out its own channel, snapshot gate, and watch: the inbound rules
+// forbid hiding that wiring in shared code (see inbound/README.md).
+// fallow-ignore-file code-duplication
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { z } from 'zod';
 
@@ -37,7 +40,7 @@ const observedRunRowSchema = z.object({
 });
 
 /** Rejects malformed rows; `startConvexSubscription` logs the throw and publishes nothing. */
-export function parseObservedRunsSnapshot(raw: unknown): readonly ObservedRun[] {
+function parseObservedRunsSnapshot(raw: unknown): readonly ObservedRun[] {
   return z
     .array(observedRunRowSchema)
     .parse(raw)
@@ -48,7 +51,7 @@ export function parseObservedRunsSnapshot(raw: unknown): readonly ObservedRun[] 
 }
 
 /** Whole-feed snapshot identity. An identical consecutive run set is not re-notified. */
-export function observedRunsSnapshotKey(runs: readonly ObservedRun[]): string {
+function observedRunsSnapshotKey(runs: readonly ObservedRun[]): string {
   return JSON.stringify(runs);
 }
 

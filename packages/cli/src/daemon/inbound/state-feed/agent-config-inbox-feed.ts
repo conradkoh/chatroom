@@ -1,3 +1,6 @@
+// Each state feed spells out its own channel, snapshot gate, and watch: the inbound rules
+// forbid hiding that wiring in shared code (see inbound/README.md).
+// fallow-ignore-file code-duplication
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { api } from '../../../api.js';
@@ -28,12 +31,12 @@ export interface AgentConfigInboxFeed {
 }
 
 /** Rejects malformed rows; `startConvexSubscription` logs the throw and publishes nothing. */
-export function parseAgentConfigInboxSnapshot(raw: unknown): readonly AgentConfigInboxEvent[] {
+function parseAgentConfigInboxSnapshot(raw: unknown): readonly AgentConfigInboxEvent[] {
   return mapAgentConfigInboxRows(raw);
 }
 
 /** Whole-feed snapshot identity. An identical consecutive inbox snapshot is not re-notified. */
-export function agentConfigInboxSnapshotKey(events: readonly AgentConfigInboxEvent[]): string {
+function agentConfigInboxSnapshotKey(events: readonly AgentConfigInboxEvent[]): string {
   return JSON.stringify(events);
 }
 

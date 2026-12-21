@@ -2,7 +2,7 @@ import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { parsePendingRows, startFolderBrowseSubscriber } from './folder-browse.js';
+import { startFolderBrowseSubscriber } from './folder-browse.js';
 import { api } from '../../../api.js';
 import type { InboundSourceDeps } from '../contract.js';
 
@@ -146,10 +146,5 @@ describe('startFolderBrowseSubscriber', () => {
 
     handle.stop();
     expect(client.unsubscribe).toHaveBeenCalledOnce();
-  });
-
-  it('parsePendingRows returns null for a non-array payload', () => {
-    expect(parsePendingRows(null)).toBeNull();
-    expect(parsePendingRows([])).toEqual([]);
   });
 });

@@ -1,3 +1,6 @@
+// Each state feed spells out its own channel, snapshot gate, and watch: the inbound rules
+// forbid hiding that wiring in shared code (see inbound/README.md).
+// fallow-ignore-file code-duplication
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { z } from 'zod';
 
@@ -33,7 +36,7 @@ const workingDirsSchema = z.array(z.string());
  * The whole snapshot is ignored, not the bad element, so one malformed entry cannot silently
  * remove a monitored directory.
  */
-export function parseWorkingDirs(payload: unknown): readonly string[] | null {
+function parseWorkingDirs(payload: unknown): readonly string[] | null {
   const parsed = workingDirsSchema.safeParse(payload);
   if (!parsed.success) {
     console.warn(
@@ -45,8 +48,23 @@ export function parseWorkingDirs(payload: unknown): readonly string[] | null {
 }
 
 /** Whole-feed snapshot identity. An identical consecutive membership snapshot is not re-notified. */
-export function workspaceMembershipSnapshotKey(workingDirs: readonly string[]): string {
+function workspaceMembershipSnapshotKey(workingDirs: readonly string[]): string {
   return JSON.stringify(workingDirs);
+}
+
+/** Delivers the remembered membership to a listener that joins after the first snapshot. */
+function deliverLastSnapshot(
+  listener: StateFeedHandler<WorkspaceMembershipFeedNotification>,
+  workingDirs: readonly string[] | undefined
+): void {
+  if (workingDirs === undefined) return;
+  try {
+    listener({ kind: 'snapshot', workingDirs });
+  } catch (error) {
+    console.warn(
+      `[inbound:workspace-membership] listener failed: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
 }
 
 export function createWorkspaceMembershipFeed(deps: InboundSourceDeps): WorkspaceMembershipFeed {
@@ -63,19 +81,19 @@ export function createWorkspaceMembershipFeed(deps: InboundSourceDeps): Workspac
   let subscription: InboundSourceHandle | undefined;
   let lastWorkingDirs: readonly string[] | undefined;
 
+  /** Stops the watch when the last listener leaves and forgets the remembered snapshot. */
+  const stopWatchWhenUnused = (): void => {
+    if (channel.listenerCount() > 0) return;
+    subscription?.stop();
+    subscription = undefined;
+    lastWorkingDirs = undefined;
+  };
+
   return {
     subscribe(listener) {
       const unsubscribe = channel.subscribe(listener);
-      if (lastWorkingDirs !== undefined) {
-        // The watch is already running: hand over the current membership at once.
-        try {
-          listener({ kind: 'snapshot', workingDirs: lastWorkingDirs });
-        } catch (error) {
-          console.warn(
-            `[inbound:workspace-membership] listener failed: ${error instanceof Error ? error.message : String(error)}`
-          );
-        }
-      }
+      // The watch is already running: hand over the current membership at once.
+      deliverLastSnapshot(listener, lastWorkingDirs);
       if (!subscription) {
         subscription = startConvexSubscription({
           wsClient: deps.wsClient,
@@ -91,11 +109,7 @@ export function createWorkspaceMembershipFeed(deps: InboundSourceDeps): Workspac
         if (!active) return;
         active = false;
         unsubscribe();
-        if (channel.listenerCount() === 0) {
-          subscription?.stop();
-          subscription = undefined;
-          lastWorkingDirs = undefined;
-        }
+        stopWatchWhenUnused();
       };
     },
   };

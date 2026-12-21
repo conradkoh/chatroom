@@ -48,7 +48,7 @@ export type FolderBrowsePendingHandler = (rows: readonly PendingFolderBrowseRow[
  * skipped, so the other rows are still served. Null means the payload is not an array, so the
  * caller keeps the previous snapshot and nothing in flight is dropped.
  */
-export function parsePendingRows(payload: unknown): PendingFolderBrowseRow[] | null {
+function parsePendingRows(payload: unknown): PendingFolderBrowseRow[] | null {
   if (!Array.isArray(payload)) return null;
   const rows: PendingFolderBrowseRow[] = [];
   for (const item of payload) {
