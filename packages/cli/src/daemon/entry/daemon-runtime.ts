@@ -28,7 +28,6 @@ import type {
   DaemonAgentProcessManagerCommandService,
   DaemonAgentProcessManagerServiceShape,
 } from './daemon-services.js';
-import { formatTimestamp } from '../../utils/format-timestamp.js';
 import { drainPendingFileContentRequests } from './files/file-content-subscription.js';
 import {
   startFileTreeSubscriptionEffect,
@@ -39,6 +38,7 @@ import { startFolderBrowse } from './folder-browse/start-folder-browse.js';
 import { forceKillAllTrackedProcessGroupsEffect } from './handlers/orphan-tracker.js';
 import { handlePing } from './handlers/ping.js';
 import type { PendingRowHandlerSlots } from './inbound-registry.js';
+import type { DaemonStartupPhase, DaemonStartupProgress } from './startup-progress.js';
 import { startTaskInboxEffect } from './task-inbox-runtime.js';
 import {
   startGitRequestSubscriptionEffect,
@@ -51,6 +51,9 @@ import { executeLocalAction } from '../../infrastructure/local-actions/index.js'
 import { ConvexAgenticQueryOutputRepository } from '../../infrastructure/repos/convex-agentic-query-output-repository.js';
 import { ConvexAgenticQueryRunRepository } from '../../infrastructure/repos/convex-agentic-query-run-repository.js';
 import { BufferedJournalFactory } from '../../infrastructure/repos/journal-factory.js';
+import { getErrorMessage } from '../../utils/convex-error.js';
+import { formatTimestamp } from '../../utils/format-timestamp.js';
+import type { BoundHarness } from '../domain/entities/bound-harness.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import {
   createCommandRunDispatcher,
@@ -59,11 +62,11 @@ import {
   type CommandRunDeps,
 } from '../domain/usecase/handle-command-run.js';
 import { createMachineCommandHandler } from '../domain/usecase/handle-machine-command.js';
+import { createMachineBackupService } from '../domain/usecase/machine-backup-service.js';
 import {
   createObservedRunsState,
   observeCommandRuns,
 } from '../domain/usecase/observe-command-runs.js';
-import { createMachineBackupService } from '../domain/usecase/machine-backup-service.js';
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
 import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
 import { createRepositoryLedgerService } from '../domain/usecase/repository-ledger-service.js';
@@ -73,14 +76,11 @@ import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-in
 import { createLogObserverFeed } from '../inbound/state-feed/log-observer-feed.js';
 import { ProcessManager } from '../infrastructure/local/process/manager.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
+import type { WorkspaceStateOutboxRegistry } from '../infrastructure/outbox/workspace-state-outbox.js';
 import type {
   AgentWorkManager,
   AgentProcessManagerService,
 } from '../services/service-interfaces.js';
-import type { DaemonStartupPhase, DaemonStartupProgress } from './startup-progress.js';
-import { getErrorMessage } from '../../utils/convex-error.js';
-import type { BoundHarness } from '../domain/entities/bound-harness.js';
-import type { WorkspaceStateOutboxRegistry } from '../infrastructure/outbox/workspace-state-outbox.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   type WorkspaceService,
@@ -373,13 +373,11 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     // Fire-and-forget: the local ledger refresh must never delay startup or the heartbeat.
     yield* Effect.sync(() => {
       try {
-        void repositoryLedger
-          .refresh('boot')
-          .catch((error: unknown) => {
-            console.warn(
-              `[${formatTimestamp()}] ⚠️  Repository ledger boot refresh failed: ${getErrorMessage(error)}`
-            );
-          });
+        void repositoryLedger.refresh('boot').catch((error: unknown) => {
+          console.warn(
+            `[${formatTimestamp()}] ⚠️  Repository ledger boot refresh failed: ${getErrorMessage(error)}`
+          );
+        });
       } catch (error) {
         console.warn(
           `[${formatTimestamp()}] ⚠️  Repository ledger boot refresh failed: ${getErrorMessage(error)}`

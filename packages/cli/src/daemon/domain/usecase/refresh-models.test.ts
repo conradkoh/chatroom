@@ -10,17 +10,17 @@
 import { Effect } from 'effect';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { daemonSessionToLayers } from '../../entry/daemon-layers.js';
-import type { DaemonSessionInit } from '../../entry/daemon-types.js';
 import {
   applyCatalogOverlay,
   fetchHarnessCatalog,
   refreshModelsEffect,
   startBackgroundModelDiscoveryEffect,
 } from './refresh-models.js';
-import { createHarnessCatalogPort } from '../../entry/bridge/models-refresh-bridge.js';
-import { createMockDaemonSessionInit } from '../../entry/testing/index.js';
 import type * as MachineModule from '../../../infrastructure/machine/index.js';
+import { createHarnessCatalogPort } from '../../entry/bridge/models-refresh-bridge.js';
+import { daemonSessionToLayers } from '../../entry/daemon-layers.js';
+import type { DaemonSessionInit } from '../../entry/daemon-types.js';
+import { createMockDaemonSessionInit } from '../../entry/testing/index.js';
 import type { RemoteAgentService } from '../../infrastructure/local/harness/services/remote-agent-service.js';
 
 vi.mock('../../../api.js', () => ({

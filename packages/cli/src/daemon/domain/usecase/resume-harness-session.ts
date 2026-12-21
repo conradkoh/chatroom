@@ -17,7 +17,7 @@ export interface ResumeSessionDeps {
   readonly harness: BoundHarness;
   readonly journalFactory: JournalFactory;
   readonly chunkExtractor: (event: DirectHarnessSessionEvent) => ExtractedChunk | null;
-  readonly nowFn?:( () => number) | undefined;
+  readonly nowFn?: (() => number) | undefined;
 }
 
 // ─── Input / Result ───────────────────────────────────────────────────────────

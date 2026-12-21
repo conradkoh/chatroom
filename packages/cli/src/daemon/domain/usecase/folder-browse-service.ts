@@ -24,8 +24,8 @@ import type {
   SearchBrowseEntriesResult,
 } from '../../../infrastructure/local-actions/search-browse-entries.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
-import type { PendingFolderBrowse } from '../entities/folder-browse-request.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
+import type { PendingFolderBrowse } from '../entities/folder-browse-request.js';
 
 export type FolderBrowseReportResult = ListBrowseDirectoryResult | SearchBrowseEntriesResult;
 

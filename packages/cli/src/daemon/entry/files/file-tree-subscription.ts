@@ -11,9 +11,9 @@ import { Effect } from 'effect';
 import { api } from '../../../api.js';
 import { enqueueFileTreeSync } from '../../../infrastructure/services/workspace/workspace-sync-queue.js';
 import { getErrorMessage, isFileTreeSyncDisabledError } from '../../../utils/convex-error.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 import { normalizeWorkingDirForLookup } from '../../domain/entities/workspace.js';
 import { DaemonSessionService, type DaemonSessionServiceShape } from '../daemon-services.js';
-import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 type FileTreeHost = DaemonSessionServiceShape['workspaceService']['fileTree'];
 

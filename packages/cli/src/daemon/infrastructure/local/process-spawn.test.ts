@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createProcessSpawnPort } from './process-spawn.js';
 import { spawnCommandProcess } from './process/spawner.js';
+import { createProcessSpawnPort } from './process-spawn.js';
 
 describe('createProcessSpawnPort', () => {
   it('exposes spawnCommandProcess from the process host', () => {

@@ -121,25 +121,27 @@ export const onDaemonShutdownEffect = (
     // Kill all running command processes before stopping agents.
     yield* Effect.promise(() => ports.shutdownAllCommands());
 
-  // Give any in-progress agent turn time to end gracefully.
-  yield* Effect.race(
-    agentPm.whenTurnEndsIdle(),
-    Effect.sleep(SCOPE_TARGET_STOP_TIMEOUT_MS).pipe(
-      Effect.tap(() => Effect.sync(() => console.log('[shutdown] idle wait timed out, proceeding')))
-    )
-  );
+    // Give any in-progress agent turn time to end gracefully.
+    yield* Effect.race(
+      agentPm.whenTurnEndsIdle(),
+      Effect.sleep(SCOPE_TARGET_STOP_TIMEOUT_MS).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => console.log('[shutdown] idle wait timed out, proceeding'))
+        )
+      )
+    );
 
-  const activeAgents = agentPm.listActive();
-  const { failed } = yield* stopActiveAgents(agentPm, activeAgents);
-  yield* recoverTasksAfterStops(session, failed);
+    const activeAgents = agentPm.listActive();
+    const { failed } = yield* stopActiveAgents(agentPm, activeAgents);
+    yield* recoverTasksAfterStops(session, failed);
 
-  // Mark daemon offline (best-effort).
-  yield* Effect.promise(() =>
-    session.backend
-      .mutation(api.machines.markDaemonOffline, {
-        sessionId: session.sessionId,
-        machineId: session.machineId,
-      })
-      .catch(() => {})
-  );
+    // Mark daemon offline (best-effort).
+    yield* Effect.promise(() =>
+      session.backend
+        .mutation(api.machines.markDaemonOffline, {
+          sessionId: session.sessionId,
+          machineId: session.machineId,
+        })
+        .catch(() => {})
+    );
   });

@@ -63,9 +63,7 @@ export function createHarnessCatalogPort(
 }
 
 /** Backend capability operations over the daemon session. */
-function createCapabilitiesBackendPort(
-  init: DaemonSessionInit
-): ModelCapabilitiesBackendPort {
+function createCapabilitiesBackendPort(init: DaemonSessionInit): ModelCapabilitiesBackendPort {
   return {
     ensureMachineRegistered: async () => {
       const config = await ensureMachineRegistered();

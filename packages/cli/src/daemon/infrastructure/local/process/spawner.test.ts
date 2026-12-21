@@ -38,7 +38,6 @@ vi.mock('./output-store.js', () => ({
   MAX_TAIL_LINES_V2: 50,
 }));
 
-
 type MutationFn = (endpoint: any, args: any) => Promise<any>;
 
 const observedRunsStub: RunObservationPort = {

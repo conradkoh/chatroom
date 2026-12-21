@@ -11,10 +11,10 @@ import { api } from '../../../api.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
 import { listBrowseDirectory } from '../../../infrastructure/local-actions/list-browse-directory.js';
 import { searchBrowseEntries } from '../../../infrastructure/local-actions/search-browse-entries.js';
+import { asConvexSessionId } from '../../../utils/session-id.js';
 import { createFolderBrowseService } from '../../domain/usecase/folder-browse-service.js';
 import type { InboundSourceDeps } from '../../inbound/contract.js';
 import { startFolderBrowseSubscriber } from '../../inbound/pending-rows/folder-browse.js';
-import { asConvexSessionId } from '../../../utils/session-id.js';
 
 /** Session identity, backend port, and WebSocket client needed by startFolderBrowse. */
 export interface FolderBrowseSession extends InboundSourceDeps {

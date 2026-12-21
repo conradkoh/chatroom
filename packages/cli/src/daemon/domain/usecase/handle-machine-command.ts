@@ -28,6 +28,7 @@ import {
 } from './start-git-clone-job.js';
 import { syncProjectRoots, type SyncProjectRootsDeps } from './sync-project-roots.js';
 import { uploadMachineBackup, type UploadMachineBackupDeps } from './upload-machine-backup.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 import type {
   ClaimedMachineCommand,
   CommandInboundEvent,
@@ -36,7 +37,6 @@ import {
   isDaemonCommandEventType,
   type DaemonCommandEventType,
 } from '../entities/command-event-types.js';
-import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 /** One claimed command, flattened for dispatch. `_id` holds the inbox row id. */
 type CommandEvent = { _id: string } & ClaimedMachineCommand;

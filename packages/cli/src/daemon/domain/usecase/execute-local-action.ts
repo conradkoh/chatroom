@@ -4,8 +4,8 @@
  */
 
 import { refreshWorkspace, type RefreshWorkspaceDeps } from './refresh-workspace.js';
-import type { ClaimedLocalAction } from '../entities/claimed-machine-command.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
+import type { ClaimedLocalAction } from '../entities/claimed-machine-command.js';
 
 export type LocalActionOutcome = { success: true } | { success: false; error: string };
 

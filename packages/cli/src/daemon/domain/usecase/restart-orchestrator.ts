@@ -7,19 +7,13 @@
  * composition root so concurrent restarts of one role do not race.
  */
 
-import { isTeamAgentRole } from '../entities/execution-kind.js';
-import { getErrorMessage } from '../../../utils/convex-error.js';
 import type { NativeDeliveryPort } from './request-restart-agent.js';
+import { getErrorMessage } from '../../../utils/convex-error.js';
+import { isTeamAgentRole } from '../entities/execution-kind.js';
 
 /** Phases one restart reports, in order. */
 export type RestartPhase =
-  | 'reset'
-  | 'spawn'
-  | 'await_session'
-  | 'ready'
-  | 'deliver'
-  | 'completed'
-  | 'failed';
+  'reset' | 'spawn' | 'await_session' | 'ready' | 'deliver' | 'completed' | 'failed';
 
 export interface RestartOrchestratorEvent {
   chatroomId: string;

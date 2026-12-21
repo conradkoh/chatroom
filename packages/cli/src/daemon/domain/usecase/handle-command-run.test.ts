@@ -33,13 +33,13 @@ import {
 import { createObservedRunsState } from './observe-command-runs.js';
 import type { api, Id } from '../../../api.js';
 import { createCommandRunDeps } from '../../entry/bridge/command-run-bridge.js';
+import { startCommandRunSubscriber } from '../../inbound/pending-rows/command-run.js';
 import { ProcessManager } from '../../infrastructure/local/process/manager.js';
 import {
   deriveTerminalStatus,
   SIGTERM_GRACE_PERIOD_MS,
   SOFT_TIMEOUT_MS,
 } from '../../infrastructure/local/process/state.js';
-import { startCommandRunSubscriber } from '../../inbound/pending-rows/command-run.js';
 
 // ---------------------------------------------------------------------------
 // Module mocks — must be declared before any imports that use them
@@ -51,7 +51,7 @@ vi.mock('node:child_process', () => ({
 
 // The orphan pid registry writes the real machine pids file; tests keep it untouched.
 vi.mock('../../services/service-interfaces.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../services/service-interfaces.js')>()),
+  ...((await importOriginal()) as Record<string, unknown>),
   trackChildPid: vi.fn(),
   untrackChildPid: vi.fn(),
   clearTrackedPids: vi.fn(),

@@ -26,7 +26,10 @@ import {
 } from '../../../../testing/antigravity-sidecar-fixture.js';
 import type { AgentLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
 import { createSpawnPrompt } from '../../../domain/entities/spawn-prompt.js';
-import { createRestartOrchestratorInFlight, runRestartOrchestrator } from '../../../domain/usecase/restart-orchestrator.js';
+import {
+  createRestartOrchestratorInFlight,
+  runRestartOrchestrator,
+} from '../../../domain/usecase/restart-orchestrator.js';
 import { createRestartOrchestratorDeps } from '../../../entry/bridge/restart-orchestrator-bridge.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';

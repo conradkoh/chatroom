@@ -7,11 +7,12 @@
  * composition root builds that port once and shares it across manual and background cycles.
  */
 
-import { Context, Effect, Ref, Semaphore } from 'effect';
+import type { Semaphore } from 'effect';
+import { Context, Effect, Ref } from 'effect';
 
-import { harnessCapabilitiesFingerprint } from '../entities/harness-capabilities-fingerprint.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
+import { harnessCapabilitiesFingerprint } from '../entities/harness-capabilities-fingerprint.js';
 
 /** Outcome of a single `refreshModels` invocation (periodic tick or manual refresh). */
 export type RefreshModelsOutcome =
@@ -337,7 +338,11 @@ const pushModelsSnapshotMutationEffect = (
   nextHarnessFingerprint: string,
   ctxConfig: ModelRefreshConfig,
   options?: { logPrefix?: string | undefined }
-): Effect.Effect<Extract<PushModelsSnapshotOutcome, { kind: 'pushed' }>, unknown, ModelRefreshEnv> =>
+): Effect.Effect<
+  Extract<PushModelsSnapshotOutcome, { kind: 'pushed' }>,
+  unknown,
+  ModelRefreshEnv
+> =>
   Effect.gen(function* () {
     const env = yield* ModelRefreshEnv;
 
@@ -575,7 +580,13 @@ const discoverAndPushHarnessModelsEffect = (
 
     yield* commitModelsSnapshotEffect(
       (current) =>
-        nextSnapshotAfterHarness(current, harness, result, catalog, env.localDiscoveryOnlyHarnesses),
+        nextSnapshotAfterHarness(
+          current,
+          harness,
+          result,
+          catalog,
+          env.localDiscoveryOnlyHarnesses
+        ),
       { logPrefix: `${harness} models updated` }
     );
   });

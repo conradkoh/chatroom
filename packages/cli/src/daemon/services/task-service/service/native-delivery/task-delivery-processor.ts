@@ -15,9 +15,9 @@ import {
   type DeliveryPass,
 } from './native-task-delivery-coordinator.js';
 import type { TaskDeliveryService } from './task-delivery-service.js';
+import type { AgentHarness } from '../../../../../infrastructure/machine/types.js';
 import { TaskAssigneeType } from '../../../../domain/entities/assigned-task.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
-import type { AgentHarness } from '../../../../../infrastructure/machine/types.js';
 import type {
   AgentConfigEntry,
   AgentConfigRegistry,

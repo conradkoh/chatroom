@@ -9,7 +9,6 @@
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type * as OutputStoreModule from '../infrastructure/local/process/output-store.js';
 import { startDaemon } from './start-daemon.js';
 import { type DaemonStartupPhase } from './startup-progress.js';
 import { api } from '../../api.js';
@@ -25,6 +24,7 @@ import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/ha
 import type * as HarnessRegistryModule from '../infrastructure/local/harness/registry.js';
 import type * as ClaudeSdkPackageModule from '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js';
 import type * as HarnessServicesModule from '../infrastructure/local/harness/services/index.js';
+import type * as OutputStoreModule from '../infrastructure/local/process/output-store.js';
 
 const DAEMON_STARTUP_LOG_SOURCE = 'daemon.startup';
 

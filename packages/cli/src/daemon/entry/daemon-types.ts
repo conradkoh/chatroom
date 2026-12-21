@@ -9,9 +9,9 @@ import type {
 import type { ConvexHttpClient } from 'convex/browser';
 
 import type { MachineStateOps, SpawningOps } from './daemon-deps.js';
-import type { SessionId } from '../../utils/session-id.js';
 import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
+import type { SessionId } from '../../utils/session-id.js';
 import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
 import type { WorkspaceMembershipFeed } from '../inbound/state-feed/workspace-membership-feed.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';

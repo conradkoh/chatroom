@@ -1,5 +1,5 @@
-import type { SessionId } from '../../utils/session-id.js';
 import type { BackendOps } from '../../infrastructure/deps/index.js';
+import type { SessionId } from '../../utils/session-id.js';
 import type { AgentLifecycleFact } from '../domain/entities/agent-lifecycle-fact.js';
 import {
   agentLifecycleKey,

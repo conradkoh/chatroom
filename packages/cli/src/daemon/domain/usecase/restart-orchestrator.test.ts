@@ -5,11 +5,11 @@ import {
   createRestartOrchestratorInFlight,
   runRestartOrchestrator,
 } from './restart-orchestrator.js';
-import { createRestartOrchestratorDeps } from '../../entry/bridge/restart-orchestrator-bridge.js';
 import type {
   EnsureRunningOpts,
   StopOpts,
 } from '../../../infrastructure/services/agent-lifecycle/agent-lifecycle-types.js';
+import { createRestartOrchestratorDeps } from '../../entry/bridge/restart-orchestrator-bridge.js';
 
 vi.mock('../../../api.js', () => ({
   api: {
@@ -141,7 +141,8 @@ function createMockDeps(overrides?: {
 
 describe('runRestartOrchestrator', () => {
   test('success path emits ordered phases and completes once', async () => {
-    const { deps, auditLog, calls, serializedStartAgent, backendMock, nativeDelivery } = createMockDeps();
+    const { deps, auditLog, calls, serializedStartAgent, backendMock, nativeDelivery } =
+      createMockDeps();
 
     await runRestartOrchestrator(deps as any, {
       chatroomId: 'test-chatroom',
@@ -182,9 +183,7 @@ describe('runRestartOrchestrator', () => {
     // The backend stop runs after the local role stop and before the spawn, so
     // the released task is pending when the new agent reconciles.
     const backendStopOrder = backendMock.mutation.mock.invocationCallOrder[0];
-    expect(backendStopOrder).toBeGreaterThan(
-      nativeDelivery.stopRole.mock.invocationCallOrder[0]
-    );
+    expect(backendStopOrder).toBeGreaterThan(nativeDelivery.stopRole.mock.invocationCallOrder[0]);
     expect(backendStopOrder).toBeLessThan(serializedStartAgent.mock.invocationCallOrder[0]);
 
     const phaseEvents = auditLog.filter((event) => event.type === 'agent.restartPhase');

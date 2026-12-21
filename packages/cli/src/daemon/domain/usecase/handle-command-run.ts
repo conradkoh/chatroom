@@ -138,11 +138,7 @@ function buildCommandKey(machineId: string, workingDir: string, commandName: str
   return `${machineId}|${workingDir}|${commandName}`;
 }
 
-async function reportRunFailed(
-  deps: CommandRunDeps,
-  runId: string,
-  reason: string
-): Promise<void> {
+async function reportRunFailed(deps: CommandRunDeps, runId: string, reason: string): Promise<void> {
   const { warn } = loggersOf(deps);
   try {
     await deps.backend.updateRunStatus({ runId, status: 'failed' });
@@ -188,7 +184,9 @@ async function rowIsAlreadyTerminal(
     }
     return false;
   } catch (err) {
-    warn(`[${formatTimestamp()}] ⚠️ Failed to check run status before spawn: ${getErrorMessage(err)}`);
+    warn(
+      `[${formatTimestamp()}] ⚠️ Failed to check run status before spawn: ${getErrorMessage(err)}`
+    );
     return false;
   }
 }
@@ -213,10 +211,7 @@ async function replacePriorRun(
  * Validates the working directory. Returns false after reporting the run as failed, so the caller
  * must not spawn.
  */
-async function workingDirIsValid(
-  deps: CommandRunDeps,
-  event: CommandRunEvent
-): Promise<boolean> {
+async function workingDirIsValid(deps: CommandRunDeps, event: CommandRunEvent): Promise<boolean> {
   const { error } = loggersOf(deps);
   if (!event.workingDir.startsWith('/')) {
     error(
@@ -265,7 +260,9 @@ export async function runOnCommandRun(deps: CommandRunDeps, event: CommandRunEve
   try {
     await deps.backend.updateRunStatus({ runId, status: 'running', pid: tracked.pid });
   } catch (err) {
-    warn(`[${formatTimestamp()}] ⚠️ Failed to update run status to running: ${getErrorMessage(err)}`);
+    warn(
+      `[${formatTimestamp()}] ⚠️ Failed to update run status to running: ${getErrorMessage(err)}`
+    );
   }
 }
 
@@ -317,7 +314,8 @@ export async function shutdownAllCommands(deps: CommandRunDeps): Promise<void> {
   if (process.size === 0) return;
 
   const { log, warn } = loggersOf(deps);
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const sleep =
+    deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
   log(`[${formatTimestamp()}] Shutting down ${process.size} running command(s)...`);
 
@@ -389,9 +387,7 @@ export function createCommandRunDispatcher(deps: CommandRunDeps): CommandRunDisp
       script: run.script,
       runId: id,
     }).catch((error: unknown) => {
-      warn(
-        `[${formatTimestamp()}] ⚠️ Imperative command.run failed: ${getErrorMessage(error)}`
-      );
+      warn(`[${formatTimestamp()}] ⚠️ Imperative command.run failed: ${getErrorMessage(error)}`);
     });
   };
 
@@ -401,9 +397,7 @@ export function createCommandRunDispatcher(deps: CommandRunDeps): CommandRunDisp
     dispatchedStop.add(id);
     log(`[${formatTimestamp()}] ⚡ Imperative command.stop: (${id})`);
     void runOnCommandStop(deps, { runId: id }).catch((error: unknown) => {
-      warn(
-        `[${formatTimestamp()}] ⚠️ Imperative command.stop failed: ${getErrorMessage(error)}`
-      );
+      warn(`[${formatTimestamp()}] ⚠️ Imperative command.stop failed: ${getErrorMessage(error)}`);
     });
   };
 

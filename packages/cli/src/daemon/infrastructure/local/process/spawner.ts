@@ -17,8 +17,8 @@ import { api } from '../../../../api.js';
 import { buildChatroomSpawnEnv } from '../../../../infrastructure/convex/spawn-env.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import { getErrorMessage } from '../../../../utils/convex-error.js';
-import type { SessionId } from '../../../../utils/session-id.js';
 import { formatTimestamp } from '../../../../utils/format-timestamp.js';
+import type { SessionId } from '../../../../utils/session-id.js';
 
 /** Observed-run state the process host reads while it flushes command logs. */
 export interface RunObservationPort {

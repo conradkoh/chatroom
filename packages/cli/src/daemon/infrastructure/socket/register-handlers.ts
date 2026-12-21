@@ -13,6 +13,7 @@ import {
 import { api } from '../../../api.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
 import type { EventStreamEntry } from '../../../infrastructure/log-server/log-store.js';
+import { asConvexSessionId } from '../../../utils/session-id.js';
 import type { AIGatewayRuntime } from '../../ai-gateway/index.js';
 import { registerAIGatewaySocketHandlers } from '../../ai-gateway/index.js';
 import type { SocketAck } from '../../domain/entities/socket-ack.js';
@@ -25,7 +26,6 @@ import { createLogHistoryUseCase } from '../../domain/usecase/log-history.js';
 import { createLogSourcesUseCase } from '../../domain/usecase/log-sources.js';
 import { createSubscribeEventStreamUseCase } from '../../domain/usecase/subscribe-event-stream.js';
 import { createSubscribeLogStreamUseCase } from '../../domain/usecase/subscribe-log-stream.js';
-import { asConvexSessionId } from '../../../utils/session-id.js';
 import type { EventStreamHub } from '../../local-web/server/event-stream-hub.js';
 import type { LogStreamEvent, LogStreamHub } from '../../local-web/server/log-stream-hub.js';
 import type { HarnessStreamEvent, StreamHub } from '../../local-web/server/stream-hub.js';

@@ -29,13 +29,16 @@ import {
 } from './workspace-service.js';
 import { api, type Id } from '../../../../api.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
+import type { SessionId } from '../../../../utils/session-id.js';
 import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
-import type { WorkspaceStateUnit , WorkspaceStateKind } from '../../../domain/entities/workspace-state-unit.js';
+import type {
+  WorkspaceStateUnit,
+  WorkspaceStateKind,
+} from '../../../domain/entities/workspace-state-unit.js';
 import {
   resolveWorkspaceSyncPolicy,
   type WorkspaceSyncPolicy,
 } from '../../../domain/usecase/workspace-sync-policy.js';
-import type { SessionId } from '../../../../utils/session-id.js';
 import type {
   WorkspaceMembershipFeed,
   WorkspaceMembershipFeedNotification,

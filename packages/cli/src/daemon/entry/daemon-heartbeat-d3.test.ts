@@ -12,10 +12,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { daemonSessionToLayers } from './daemon-layers.js';
 import type { DaemonSessionService } from './daemon-services.js';
-import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
 import type { DaemonSessionInit } from './daemon-types.js';
 import { createMockDaemonSessionInit } from './testing/index.js';
 import { createMockDaemonDeps } from './testing/mock-daemon-deps.js';
+import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
 
 // ---------------------------------------------------------------------------
 // Module mocks

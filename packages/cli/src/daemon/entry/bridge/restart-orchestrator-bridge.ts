@@ -16,13 +16,13 @@ import {
 
 import { api, type Id } from '../../../api.js';
 import type { AgentHarness } from '../../../infrastructure/machine/types.js';
-import { logDaemonAuditEvent } from '../../infrastructure/event-stream/daemon-event-emitter.js';
 import type { NativeDeliveryPort } from '../../domain/usecase/request-restart-agent.js';
 import type {
   RestartOrchestratorDeps,
   RestartOrchestratorInFlight,
   RestartStartAgentInput,
 } from '../../domain/usecase/restart-orchestrator.js';
+import { logDaemonAuditEvent } from '../../infrastructure/event-stream/daemon-event-emitter.js';
 import type { AgentProcessManagerService } from '../../services/service-interfaces.js';
 import type {
   DaemonAgentProcessManagerServiceShape,

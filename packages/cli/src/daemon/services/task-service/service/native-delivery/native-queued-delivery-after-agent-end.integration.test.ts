@@ -23,9 +23,12 @@ import {
 import { withTestTaskService } from './test-task-service.js';
 import { api } from '../../../../../api.js';
 import type { AssignedTaskWithContent } from '../../../../domain/entities/assigned-task.js';
-import type { DaemonAgentProcessManagerServiceShape } from '../../../../entry/daemon-services.js';
-import { createRestartOrchestratorInFlight, runRestartOrchestrator } from '../../../../domain/usecase/restart-orchestrator.js';
+import {
+  createRestartOrchestratorInFlight,
+  runRestartOrchestrator,
+} from '../../../../domain/usecase/restart-orchestrator.js';
 import { createRestartOrchestratorDeps } from '../../../../entry/bridge/restart-orchestrator-bridge.js';
+import type { DaemonAgentProcessManagerServiceShape } from '../../../../entry/daemon-services.js';
 import { TaskInboxState } from '../../../../infrastructure/inbox/task-inbox-state.js';
 import {
   AgentWorkManager,

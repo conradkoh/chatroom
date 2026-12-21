@@ -241,4 +241,3 @@ describe('discoverModelsForHarness', () => {
     expect(mockService.listModels).not.toHaveBeenCalled();
   });
 });
-

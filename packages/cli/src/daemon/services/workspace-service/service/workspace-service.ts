@@ -18,8 +18,8 @@ import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   type WorkspaceSyncPolicy,
 } from '../../../domain/usecase/workspace-sync-policy.js';
-import type { DaemonSessionIdentity } from '../../../infrastructure/session-identity.js';
 import type { WorkspaceMembershipFeed } from '../../../inbound/state-feed/workspace-membership-feed.js';
+import type { DaemonSessionIdentity } from '../../../infrastructure/session-identity.js';
 import {
   collectLocalUnits,
   type LocalCollectResult,

@@ -16,6 +16,13 @@ import {
   buildAgentStatusFact,
   type AgentLifecycleFact,
 } from '../../../domain/entities/agent-lifecycle-fact.js';
+import type {
+  AgentProcessSlotView,
+  AgentSessionLostHandler,
+  AgentStartedHandler,
+  AgentTurnEndedHandler,
+  AgentTurnProgressHandler,
+} from '../../../domain/entities/agent-process.js';
 import { AGENT_SLOT_STATE } from '../../../domain/entities/agent-slot.js';
 import type { AgentStopReason } from '../../../domain/entities/agent-stop.js';
 import {
@@ -47,15 +54,8 @@ import {
   type TurnFailureReleaseKey,
 } from '../../../domain/usecase/turn-failure-backoff.js';
 import { buildUncoveredTurnNudgePrompt } from '../../../domain/usecase/uncovered-turn-nudge.js';
-import type {
-  AgentProcessSlotView,
-  AgentSessionLostHandler,
-  AgentStartedHandler,
-  AgentTurnEndedHandler,
-  AgentTurnProgressHandler,
-} from '../../../domain/entities/agent-process.js';
-import type { AcceptedDeliveryObservation } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { TaskInboxStateReader } from '../../../infrastructure/inbox/task-inbox-state.js';
+import type { AcceptedDeliveryObservation } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type {
   AgentConfigEntry,
   AgentConfigRegistry,

@@ -7,7 +7,12 @@
 
 import { killProcess, killTrackedProcess } from './killer.js';
 import type { ProcessManager } from './manager.js';
-import { spawnCommandProcess, type OrphanPidPort, type RunObservationPort, type SpawnDeps } from './spawner.js';
+import {
+  spawnCommandProcess,
+  type OrphanPidPort,
+  type RunObservationPort,
+  type SpawnDeps,
+} from './spawner.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import type { SessionId } from '../../../../utils/session-id.js';
 

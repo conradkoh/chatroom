@@ -27,7 +27,7 @@ vi.mock('node:child_process', () => ({
 
 // The orphan pid registry writes the real machine pids file; tests keep it untouched.
 vi.mock('../../services/service-interfaces.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../services/service-interfaces.js')>()),
+  ...((await importOriginal()) as Record<string, unknown>),
   trackChildPid: vi.fn(),
   untrackChildPid: vi.fn(),
   clearTrackedPids: vi.fn(),
@@ -174,7 +174,9 @@ describe('processActionableRuns', () => {
     await FLUSH();
 
     expect(
-      backendMock.mutation.mock.calls.filter((c) => (c[1] as { status?: string })?.status === 'running')
+      backendMock.mutation.mock.calls.filter(
+        (c) => (c[1] as { status?: string })?.status === 'running'
+      )
     ).toHaveLength(1);
 
     dispatcher.processActionableRuns({
@@ -186,7 +188,9 @@ describe('processActionableRuns', () => {
     await FLUSH();
 
     expect(
-      backendMock.mutation.mock.calls.filter((c) => (c[1] as { status?: string })?.status === 'running')
+      backendMock.mutation.mock.calls.filter(
+        (c) => (c[1] as { status?: string })?.status === 'running'
+      )
     ).toHaveLength(2);
   });
 

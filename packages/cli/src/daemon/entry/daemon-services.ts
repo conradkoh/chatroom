@@ -12,11 +12,11 @@ import { Context, Effect, Layer } from 'effect';
 import { enqueueAgentLifecycleFact } from './agent-lifecycle-outbox-runtime.js';
 import type { MachineStateOps, SpawningOps } from './daemon-deps.js';
 import type { ConvexClient } from './daemon-types.js';
-import type { SessionId } from '../../utils/session-id.js';
 import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
 import type { AgentStateReadOptions } from '../../infrastructure/machine/daemon-state.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
 import type { TryConsumeResult } from '../../infrastructure/services/harness-spawning/index.js';
+import type { SessionId } from '../../utils/session-id.js';
 import type { AgentLifecycleFact } from '../domain/entities/agent-lifecycle-fact.js';
 import type {
   AcceptedDeliveryObservation,

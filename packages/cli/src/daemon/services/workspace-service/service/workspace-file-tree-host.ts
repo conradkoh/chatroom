@@ -14,9 +14,8 @@ import {
   type WorkspaceFileTreeCoordinator,
 } from '../../../../infrastructure/services/workspace/workspace-file-tree-coordinator.js';
 import { getErrorMessage, isFileTreeSyncDisabledError } from '../../../../utils/convex-error.js';
-import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
-import type { DaemonSessionIdentity } from '../../../infrastructure/session-identity.js';
 import { formatTimestamp } from '../../../../utils/format-timestamp.js';
+import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
 import {
   createWorkspaceFileTreeCheckpointOutboxRegistry,
   createWorkspaceFileTreeDeltaOutboxRegistry,
@@ -25,6 +24,7 @@ import {
 } from '../../../infrastructure/outbox/index.js';
 import { createWorkspaceFileTreeCheckpointSend } from '../../../infrastructure/outbox/workspace-file-tree-checkpoint-send.js';
 import { createWorkspaceFileTreeDeltaSend } from '../../../infrastructure/outbox/workspace-file-tree-delta-send.js';
+import type { DaemonSessionIdentity } from '../../../infrastructure/session-identity.js';
 
 type FileTreeSession = DaemonSessionIdentity;
 

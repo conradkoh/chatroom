@@ -1,11 +1,11 @@
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
+import type { SessionId } from '../../../utils/session-id.js';
 import type { BoundHarness } from '../../domain/entities/bound-harness.js';
 import type {
   SessionRepository,
   JournalFactory,
   SessionHandle,
 } from '../../domain/usecase/open-harness-session.js';
-import type { SessionId } from '../../../utils/session-id.js';
 
 export type HarnessWorkerSession = {
   readonly sessionId: SessionId;

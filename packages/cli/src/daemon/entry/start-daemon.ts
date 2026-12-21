@@ -1,7 +1,6 @@
 import { createStartBackgroundCapabilitiesDiscoveryDeps } from './bridge/capabilities-bridge.js';
 import { daemonSessionToLayers } from './daemon-layers.js';
 import { createDaemonRuntime } from './daemon-runtime.js';
-import { asConvexSessionId } from '../../utils/session-id.js';
 import { createDaemonDeps } from './deps.js';
 import { createFleetOwnership } from './fleet-ownership.js';
 import type { FleetOwnershipOptions } from './fleet-ownership.js';
@@ -20,6 +19,7 @@ import { isDaemonRunning } from '../../commands/machine/pid.js';
 import { getConvexWsClient } from '../../infrastructure/convex/client.js';
 import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
+import { asConvexSessionId } from '../../utils/session-id.js';
 import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import { executeClaimedChatroomStopCommand } from '../domain/usecase/execute-chatroom-stop-command.js';

@@ -21,12 +21,12 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel.js';
 
 import type { ScanResult } from '../../../infrastructure/local-actions/scan-repositories.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 import type {
   LedgerEntry,
   RepositoryLedgerStore,
   StoredLedger,
 } from '../../infrastructure/local/repository-ledger-store.js';
-import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 export type RepositoryLedgerRefreshReason = 'boot' | 'roots-changed' | 'manual';
 

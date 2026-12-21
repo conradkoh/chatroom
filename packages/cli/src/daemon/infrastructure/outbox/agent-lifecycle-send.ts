@@ -122,9 +122,7 @@ function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
  * materialized from the persisted queue row; it travels as a top-level mutation
  * argument so the inner fact wire shape stays unchanged.
  */
-export function createAgentLifecycleSend(
-  session: DaemonSessionIdentity
-) {
+export function createAgentLifecycleSend(session: DaemonSessionIdentity) {
   return async (
     fact: DecodedAgentLifecycleFact,
     order?: LifecycleOutboxOrder | undefined

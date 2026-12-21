@@ -26,6 +26,8 @@ import type { Context } from 'effect';
 import { api } from '../../../api.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
+import type { SessionId } from '../../../utils/session-id.js';
 import * as gitReader from '../../infrastructure/git/git-reader.js';
 import type { GitPrAction } from '../../infrastructure/git/request-types.js';
 import { isGitContentAvailable } from '../../infrastructure/git/result-predicates.js';
@@ -33,8 +35,6 @@ import { runGh } from '../../infrastructure/git/run-command.js';
 import { COMMITS_PER_PAGE } from '../../infrastructure/git/types.js';
 import type { WorkspaceService } from '../../services/workspace-service/index.js';
 import { DaemonSessionService, type DaemonSessionServiceShape } from '../daemon-services.js';
-import type { SessionId } from '../../../utils/session-id.js';
-import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 /** Timeout for PR action execAsync calls (60s) — prevents indefinite hangs. */
 const EXEC_TIMEOUT_MS = 60_000;
