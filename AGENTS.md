@@ -129,6 +129,17 @@ Builtin role lifecycle and team membership belong in shared role metadata; promp
 - **Friction**: Good defaults with few props beat many mandatory props
 - **Testing**: Simple functions are easier to test than complex classes
 
+### Daemon layers (packages/cli/src/daemon)
+
+- domain/entities: pure types; no I/O, no daemon layer imports.
+- domain/usecase: stateless orchestration and pure policy; ports co-located; entities only.
+- inbound/: one Convex source per file; owns watch, delivery policy, normalization; calls one injected handler.
+- services/: long-lived stateful owners. No domain/ subfolder; pure policy goes to domain/usecase.
+- infrastructure/: shared outbound and machine-local adapters; no policy.
+- entry/: composition root only; no feature logic.
+- Never add wsClient.onUpdate outside inbound/. Never add module-level handler slots.
+- See packages/cli/src/daemon/README.md.
+
 ### Error handling
 
 - Backend throws expected failures with `new ConvexError({ code, message, fields? })` and a code from `services/backend/config/errorCodes.ts`; `services/backend/tests/unit/error-codes-registry.spec.ts` enforces it.
