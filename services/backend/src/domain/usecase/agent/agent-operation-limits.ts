@@ -27,6 +27,18 @@ export const AGENT_OPERATION_BUDGET = {
   commands: 512,
 } as const;
 
+/** Budgets for one apply-to-machine plan or apply. */
+export const APPLY_TO_MACHINE_BUDGET = {
+  /** Active workspace rows read from the source machine while enumerating candidates. */
+  workspaceScan: 1000,
+  /** Target chatrooms one plan or apply may include. */
+  targets: 32,
+  /** Target × copied-entry pairs across all targets. */
+  pairs: AGENT_OPERATION_BUDGET.pairs,
+  /** Role-status rows read across all targets. */
+  statusRows: AGENT_OPERATION_BUDGET.statusRows,
+} as const;
+
 /** Typed, expected "too much work for one transaction" outcome. */
 export function operationLimitError(what: string): ConvexError<BackendError> {
   return new ConvexError<BackendError>({
