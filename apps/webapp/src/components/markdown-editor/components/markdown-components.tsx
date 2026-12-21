@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Components } from 'react-markdown';
 
+import { handleAnchorSelectionClickGuard, handleRichTextContextMenu } from '../richTextInteraction';
 import { isEmptyParagraphChildren } from '../utils/emptyParagraph';
 
 interface HeadingProps {
@@ -19,6 +20,20 @@ interface AnchorProps {
 interface CodeProps {
   children?: ReactNode;
   className?: string;
+}
+
+function MarkdownViewerAnchor({ href, children }: AnchorProps) {
+  return (
+    <a
+      href={href}
+      className="text-chatroom-accent hover:text-chatroom-accent/80 underline underline-offset-2 decoration-1 hover:decoration-2 transition-all select-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-accent focus-visible:decoration-2 focus-visible:underline-offset-4"
+      data-rich-text-link="anchor"
+      onContextMenu={handleRichTextContextMenu}
+      onClick={handleAnchorSelectionClickGuard}
+    >
+      {children}
+    </a>
+  );
 }
 
 export const markdownComponents: Components = {
@@ -99,14 +114,7 @@ export const markdownComponents: Components = {
       {children}
     </pre>
   ),
-  a: ({ href, children }: AnchorProps) => (
-    <a
-      href={href}
-      className="text-chatroom-accent hover:text-chatroom-accent/80 underline underline-offset-2 decoration-1 hover:decoration-2 transition-all"
-    >
-      {children}
-    </a>
-  ),
+  a: MarkdownViewerAnchor,
   hr: () => <hr className="my-8 border-0 border-t border-chatroom-border" />,
   table: ({ children }: ContentProps) => (
     <div className="my-4 overflow-x-auto rounded-none border border-chatroom-border">

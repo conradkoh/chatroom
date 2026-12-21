@@ -25,6 +25,8 @@ export type MarkdownEditorProps = {
 export type MarkdownViewerProps = {
   markdown: string;
   className?: string;
+  /** Defaults to true. Pass false when an outer click-to-edit wrapper owns the body stop. */
+  focusable?: boolean;
 };
 
 export type EditableMarkdownProps = {
