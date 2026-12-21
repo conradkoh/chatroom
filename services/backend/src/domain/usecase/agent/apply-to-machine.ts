@@ -87,6 +87,7 @@ export interface ApplyToMachineUnavailable {
 
 export type ApplyToMachinePlanTargetKind = 'team_switch' | 'update' | 'unchanged' | 'skipped';
 
+/** Mirrors the preset-apply outcome vocabulary the webapp derives its labels from. */
 export type ApplyToMachineTargetOutcome =
   'team_switched' | 'updated' | 'restarted' | 'saved' | 'failed' | 'skipped' | 'unchanged';
 
