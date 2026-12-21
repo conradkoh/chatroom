@@ -1244,6 +1244,62 @@ describe('apply to machine: limits, token errors, and access', () => {
     await expectConvexErrorCode(applyFor(actor, source, invalidIdToken), 'VALIDATION_ERROR');
   });
 
+  test("a token that names another user's chatroom skips it without revealing its name", async () => {
+    const actor = await seedActor('foreign-target');
+    const source = await seedRoom(actor, { tag: 'foreign-target-source' });
+    await saveRole(actor, source, 'coordinator');
+
+    const other = await seedActor('foreign-target-other');
+    const otherUserChatroom = await t.mutation(api.chatrooms.create, {
+      sessionId: other.sessionId,
+      teamStructureId: 'duo@1',
+    });
+    await t.mutation(api.chatrooms.rename, {
+      sessionId: other.sessionId,
+      chatroomId: otherUserChatroom,
+      name: 'Other user secret room',
+    });
+    const otherUserWorkspace = await t.run((ctx) =>
+      ctx.db.insert('chatroom_workspaces', {
+        chatroomId: otherUserChatroom,
+        machineId: actor.machineId,
+        workingDir: '/repo/foreign-target-other',
+        hostname: 'test-host',
+        registeredAt: Date.now(),
+        registeredBy: 'coordinator',
+      })
+    );
+
+    const plan = await planFor(actor, source);
+    expect(plan.targets).toEqual([]);
+    const decoded = decodeApplyToMachineToken(plan.token);
+    if (!decoded) throw new Error('expected a decodable plan token');
+
+    const forgedToken = encodeApplyToMachineToken({
+      v: 1,
+      source: decoded.source,
+      targets: [{ chatroomId: otherUserChatroom, workspaceId: otherUserWorkspace, team: null }],
+    });
+
+    const applied = await applyFor(actor, source, forgedToken);
+    if (applied.outcome !== 'complete') throw new Error('expected complete');
+
+    const foreignResult = targetById(applied.targets, otherUserChatroom);
+    expect(foreignResult.outcome).toBe('skipped');
+    expect(foreignResult.reason).toBe(APPLY_TO_MACHINE_MESSAGES.staleTargetReason);
+    expect(foreignResult.displayName).toBe(otherUserChatroom);
+    expect(foreignResult.displayName).not.toBe('Other user secret room');
+
+    // The foreign chatroom is unchanged: team stays duo@1 and no trio snapshot is written.
+    expect((await readActiveTeam(otherUserChatroom))?.teamStructureId).toBe('duo@1');
+    const foreignRoom = {
+      chatroomId: otherUserChatroom,
+      workspaceId: otherUserWorkspace,
+      workingDir: '/repo/foreign-target-other',
+    };
+    expect(await readSnapshot(foreignRoom, 'coordinator')).toBeNull();
+  });
+
   test('a session that does not own the source chatroom gets ACCESS_DENIED', async () => {
     const actor = await seedActor('access-owner');
     const source = await seedRoom(actor, { tag: 'access-owner-source' });

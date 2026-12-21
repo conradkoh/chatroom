@@ -882,7 +882,8 @@ async function planApplyTarget(
   context: ApplySourceContext
 ): Promise<PlannedTarget> {
   const room = await ctx.db.get('chatroom_rooms', tokenTarget.chatroomId);
-  if (!room) {
+  if (!room || !isEligibleTokenTarget(room, context)) {
+    // Never reveal a foreign room name or team name: label ineligible targets by id.
     return skippedTarget(
       tokenTarget.chatroomId,
       tokenTarget.chatroomId,
@@ -898,13 +899,6 @@ async function planApplyTarget(
     sourceTeamName: context.sourceTeamName,
   });
 
-  if (!isEligibleTokenTarget(room, context)) {
-    return skippedTarget(
-      tokenTarget.chatroomId,
-      displayName,
-      APPLY_TO_MACHINE_MESSAGES.staleTargetReason
-    );
-  }
   const workspace = await reviewedTargetWorkspace(ctx, tokenTarget, context);
   if (!workspace || !teamTokenEquals(currentTeam, tokenTarget.team)) {
     return skippedTarget(
