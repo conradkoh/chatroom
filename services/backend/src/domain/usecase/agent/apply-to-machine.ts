@@ -609,7 +609,6 @@ export async function getApplyToMachinePlan(
 
 interface DecodedTokenTarget {
   chatroomId: Id<'chatroom_rooms'>;
-  rawChatroomId: string;
   workspaceId: Id<'chatroom_workspaces'>;
   team: AssignmentToken | null;
 }
@@ -881,7 +880,7 @@ async function planApplyTarget(
   if (!room) {
     return skippedTarget(
       tokenTarget.chatroomId,
-      tokenTarget.rawChatroomId,
+      tokenTarget.chatroomId,
       APPLY_TO_MACHINE_MESSAGES.staleTargetReason
     );
   }
@@ -889,7 +888,7 @@ async function planApplyTarget(
   const currentTeam = toAssignmentToken(activeTeam);
   const displayName = displayNameFor({
     room,
-    chatroomId: tokenTarget.rawChatroomId,
+    chatroomId: tokenTarget.chatroomId,
     activeTeamStructureId: activeTeam?.teamStructureId ?? null,
     sourceTeamName: context.sourceTeamName,
   });
@@ -1055,7 +1054,6 @@ export async function applyToMachine(
   }
   const decodedTargets: DecodedTokenTarget[] = payload.targets.map((target) => ({
     chatroomId: requireTokenId(ctx, 'chatroom_rooms', target.chatroomId),
-    rawChatroomId: target.chatroomId,
     workspaceId: requireTokenId(ctx, 'chatroom_workspaces', target.workspaceId),
     team: target.team,
   }));
