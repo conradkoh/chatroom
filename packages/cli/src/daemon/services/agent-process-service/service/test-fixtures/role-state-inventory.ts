@@ -399,6 +399,13 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
     reset: 'resetRole',
     reason: 'invalidateRole bumps and clears the idle role epoch',
   },
+  {
+    service: 'AgentWorkManager',
+    file: DELIVERY_QUEUE,
+    holder: 'timer',
+    reset: 'survives',
+    reason: LOCAL_TIMER_HANDLE,
+  },
 
   // ─── RoleDeliveryState ────────────────────────────────────────────────────
   {
