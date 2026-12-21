@@ -189,6 +189,20 @@ describe('ListingEphemeralChildren', () => {
     expect(actions).not.toHaveClass('h-11');
   });
 
+  it.each(['card', 'table'] as const)(
+    'gives the %s ephemeral row the resting background tint',
+    (surface) => {
+      sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+        listedChild('chr_child_a', { phase: 'ready' }),
+      ];
+      renderChildren(vi.fn(), PARENT_ID, surface);
+
+      const rowBox = screen.getByTestId('ephemeral-child-row').firstElementChild as HTMLElement;
+      expect(rowBox).toHaveClass('bg-chatroom-bg-ephemeral');
+      expect(rowBox).not.toHaveClass('bg-chatroom-bg-hover');
+    }
+  );
+
   it.each([
     {
       surface: 'card' as const,

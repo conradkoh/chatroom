@@ -161,7 +161,7 @@ describe('EphemeralChildRow', () => {
         data-testid="ephemeral-child-row"
       >
         <div
-          class="group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border border-l-2 border-l-transparent"
+          class="group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border border-l-2 border-l-transparent bg-chatroom-bg-ephemeral"
         >
           <span
             aria-hidden="true"
@@ -217,7 +217,7 @@ describe('EphemeralChildRow', () => {
         data-testid="ephemeral-child-row"
       >
         <div
-          class="group/child flex min-h-11 items-center gap-2 px-3 py-2"
+          class="group/child flex min-h-11 items-center gap-2 px-3 py-2 bg-chatroom-bg-ephemeral"
         >
           <span
             aria-hidden="true"
@@ -994,6 +994,26 @@ describe('EphemeralChildRow', () => {
     );
   });
 
+  it('replaces the resting ephemeral tint when the nested row is active', () => {
+    renderRow({ phase: 'ready' }, { status: status(), activeChatroomId: 'child-1' });
+
+    expect(row().firstElementChild).not.toHaveClass('bg-chatroom-bg-ephemeral');
+  });
+
+  it('gives a resting nested row the ephemeral background instead of the hover background', () => {
+    renderRow({ phase: 'ready' }, { status: status() });
+
+    expect(row().firstElementChild).toHaveClass('bg-chatroom-bg-ephemeral', 'border-l-transparent');
+    expect(row().firstElementChild).not.toHaveClass('bg-chatroom-bg-hover');
+  });
+
+  it('gives a listing row the ephemeral background', () => {
+    renderRow({ phase: 'ready' }, { status: status(), density: 'listing' });
+
+    expect(row().firstElementChild).toHaveClass('bg-chatroom-bg-ephemeral');
+    expect(row().firstElementChild).not.toHaveClass('bg-chatroom-bg-hover');
+  });
+
   it('keeps the panel row unchanged when its child is open', () => {
     renderRow(
       { phase: 'ready' },
@@ -1001,6 +1021,7 @@ describe('EphemeralChildRow', () => {
     );
 
     expect(row().firstElementChild).not.toHaveClass('bg-chatroom-bg-hover');
+    expect(row().firstElementChild).not.toHaveClass('bg-chatroom-bg-ephemeral');
     expect(row().firstElementChild).not.toHaveClass('border-l-2');
   });
 
