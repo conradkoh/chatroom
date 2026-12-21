@@ -143,6 +143,7 @@ export type AgentWorkManagerTaskService = Pick<
   | 'loadAssignedTaskForAction'
   | 'getLatestHandoff'
   | 'handleAgentTurnProgress'
+  | 'getTaskWorkEvidence'
 >;
 
 export interface AgentWorkManagerDependencies {

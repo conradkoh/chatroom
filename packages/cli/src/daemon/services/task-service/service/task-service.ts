@@ -11,10 +11,12 @@ import {
   type TaskServiceDebugState,
   type TaskServiceRoleStateCounts,
 } from './task-service-debug-state.js';
+import { createInProgressTaskReconciliationWatcher } from './watchers/in-progress-task-reconciliation-watcher.js';
 import { createPendingTaskReconciliationWatcher } from './watchers/pending-task-reconciliation-watcher.js';
 import {
   createTaskReadDiscrepancyWatcher,
   decideTaskReadDiscrepancy,
+  isTaskWorkEvidenceFresh,
   TASK_READ_DISCREPANCY_THRESHOLD_MS,
   TASK_WORK_EVIDENCE_FRESHNESS_MS,
   type BackendTaskStatusView,
@@ -77,6 +79,11 @@ export type TaskServiceNotification =
   | {
       /** Safety-net wakeup for a task whose task-record status is still pending. */
       readonly kind: 'periodic-reconcile';
+      readonly task: AssignedTask;
+    }
+  | {
+      /** Periodic re-check for an in_progress task with no fresh work evidence. */
+      readonly kind: 'in-progress-recheck';
       readonly task: AssignedTask;
     }
   | {
@@ -194,6 +201,16 @@ export interface TaskService extends TaskDeliveryOperations {
     taskId: string;
     isFirstForTurn?: boolean | undefined;
   }): Promise<void>;
+  /**
+   * Latest daemon-local work evidence for one task, or undefined when no turn
+   * progress was observed. The in-progress re-check uses it to skip a task
+   * whose evidence is still fresh.
+   */
+  getTaskWorkEvidence(args: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+  }): TaskWorkEvidence | undefined;
 }
 
 export interface TaskLifecycleOutboxPort {
@@ -622,6 +639,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   }): void => {
     taskInboxState.remove(chatroomId, role, taskId, now());
     pendingTaskReconciliationWatcher.clear(chatroomId, role, taskId);
+    inProgressTaskReconciliationWatcher.clear(chatroomId, role, taskId);
     clearRedeliveryTrackingForTask(chatroomId, role, taskId);
     clearTaskProgressTracking({ chatroomId, role, taskId });
     snapshots.evict({ chatroomId, role, taskId });
@@ -654,6 +672,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     }
     clearWorkEvidenceAndToken(key);
     const currentTask = taskInboxState.getForRole(args.chatroomId, args.role, args.taskId);
+    inProgressTaskReconciliationWatcher.clear(args.chatroomId, args.role, args.taskId);
     if (options.watchPending === false) {
       pendingTaskReconciliationWatcher.clear(args.chatroomId, args.role, args.taskId);
     } else if (currentTask?.status === 'pending') {
@@ -795,6 +814,11 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       // The task completed or was deleted: drop its role state and warnings.
       departedActiveTasks.push(task);
       pendingTaskReconciliationWatcher.clear(task.chatroomId, task.agentConfig.role, task.taskId);
+      inProgressTaskReconciliationWatcher.clear(
+        task.chatroomId,
+        task.agentConfig.role,
+        task.taskId
+      );
       clearRedeliveryTrackingForTask(task.chatroomId, task.agentConfig.role, task.taskId);
       snapshots.evict({
         chatroomId: task.chatroomId,
@@ -871,6 +895,15 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       } else {
         pendingTaskReconciliationWatcher.clear(task.chatroomId, task.agentConfig.role, task.taskId);
       }
+      if (task.status === 'in_progress') {
+        inProgressTaskReconciliationWatcher.watch(task);
+      } else {
+        inProgressTaskReconciliationWatcher.clear(
+          task.chatroomId,
+          task.agentConfig.role,
+          task.taskId
+        );
+      }
     }
     for (const changed of changedGroups) {
       void notify({
@@ -890,6 +923,17 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     taskState: taskInboxState,
     notify,
     isStopped: () => inboxStopped,
+  });
+
+  const inProgressTaskReconciliationWatcher = createInProgressTaskReconciliationWatcher({
+    taskState: taskInboxState,
+    notify,
+    isStopped: () => inboxStopped,
+    shouldRecheck: (task, at) => {
+      const key = redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId);
+      if (redeliveryExhaustedKeys.has(key)) return false;
+      return !isTaskWorkEvidenceFresh(workEvidence.get(key), at);
+    },
   });
 
   const taskReadDiscrepancyWatcher = createTaskReadDiscrepancyWatcher({
@@ -976,6 +1020,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       stopTaskStatusWatch?.();
       stopTaskStatusWatch = undefined;
       pendingTaskReconciliationWatcher.stop();
+      inProgressTaskReconciliationWatcher.stop();
       taskReadDiscrepancyWatcher.stop();
       backendTaskStatuses.clear();
       workEvidence.clear();
@@ -1055,6 +1100,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       clearRoleProgressState(chatroomId, role);
       feedGroups.delete(roleTaskFeedKey(chatroomId, role));
       pendingTaskReconciliationWatcher.clearRole(chatroomId, role);
+      inProgressTaskReconciliationWatcher.clearRole(chatroomId, role);
       taskReadDiscrepancyWatcher.clearRole(chatroomId, role);
       snapshots.evictRole({ chatroomId, role });
     },
@@ -1074,6 +1120,11 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           pendingTaskReconciliationWatcher.watch(task);
         } else {
           pendingTaskReconciliationWatcher.clear(chatroomId, task.agentConfig.role, task.taskId);
+        }
+        if (task.status === 'in_progress') {
+          inProgressTaskReconciliationWatcher.watch(task);
+        } else {
+          inProgressTaskReconciliationWatcher.clear(chatroomId, task.agentConfig.role, task.taskId);
         }
       }
       return roleTasks;
@@ -1217,6 +1268,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         taskId,
         ...(expectedRevision !== undefined ? { expectedRevision } : {}),
       }),
+    getTaskWorkEvidence: ({ chatroomId, role, taskId }) =>
+      workEvidence.get(redeliveryKey(chatroomId, role, taskId)),
     handleAgentTurnProgress: async ({ chatroomId, role, taskId, isFirstForTurn = true }) => {
       const at = now();
       recordWorkEvidence({ chatroomId, role, taskId, at });
