@@ -28,7 +28,7 @@ This is the only home for pure policy in the daemon. Keep one domain layer at `d
 - `usecase/` may import `domain/entities/` and type-only `@workspace/shared/domain/*`.
 - Do not import `inbound/`, `infrastructure/`, `services/`, `entry/`, or any bounded slice.
 - Do not import `@workspace/backend`, `api.js`, `convex/*`, or `node:*`.
-- `domain/native-integration/` is not a separate domain layer. P5 moves `spawn-policy.ts` into `domain/usecase/` and deletes the folder.
+- Keep native-integration policy in `usecase/` and its value objects in `entities/`. Do not add a `domain/native-integration/` folder.
 
 ## Naming
 
@@ -38,6 +38,5 @@ This is the only home for pure policy in the daemon. Keep one domain layer at `d
 
 ## Pending phases
 
-- P5 moves `services/agent-process-service/domain/`, `domain/native-integration/spawn-policy.ts`, and `infrastructure/local/harness/services/spawn-prompt.ts` into this layer, and deletes `domain/native-integration/`.
 - P6 moves `services/workspace-service/domain/` into `domain/usecase/`.
 - P9 removes the remaining `infrastructure/`, `local-web/`, `node:*`, and backend imports from `domain/`.
