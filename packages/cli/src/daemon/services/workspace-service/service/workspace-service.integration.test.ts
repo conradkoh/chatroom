@@ -29,6 +29,7 @@ import {
 } from './workspace-service.js';
 import { api, type Id } from '../../../../api.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
+import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
 import type { SessionId } from '../../../entry/daemon-types.js';
 import type {
   WorkspaceMembershipFeed,
@@ -42,7 +43,6 @@ import {
   type WorkspaceStateOutboxRegistry,
 } from '../../../infrastructure/outbox/index.js';
 import type { WorkspaceStateKind } from '../../../infrastructure/outbox/workspace-state-outbox.js';
-import type { AgentWorkspacePresence } from '../../agent-process-service/domain/entities/agent-process.js';
 import {
   AgentProcessManager,
   type AgentProcessManagerDeps,

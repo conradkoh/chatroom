@@ -1,10 +1,7 @@
 import type { AgentHarness } from '@workspace/backend/src/domain/entities/agent.js';
 import { isNativeHarness } from '@workspace/backend/src/domain/entities/harness/types.js';
 
-import {
-  createSpawnPrompt,
-  type SpawnPrompt,
-} from '../../infrastructure/local/harness/services/spawn-prompt.js';
+import { createSpawnPrompt, type SpawnPrompt } from '../entities/spawn-prompt.js';
 
 export interface NativeSpawnPolicy {
   deferInitialTurn: boolean;

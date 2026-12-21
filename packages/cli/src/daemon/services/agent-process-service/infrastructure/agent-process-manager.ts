@@ -68,6 +68,18 @@ import {
   type AgentExitAuditArgs,
   type AgentLifecycleFact,
 } from '../../../domain/entities/agent-lifecycle-fact.js';
+import type {
+  AgentPresenceChangedHandler,
+  AgentProcessSlotState,
+  AgentSessionLostEvent,
+  AgentSessionLostHandler,
+  AgentStartedHandler,
+  AgentTurnEndedEvent,
+  AgentTurnEndedHandler,
+  AgentTurnProgressEvent,
+  AgentTurnProgressHandler,
+  AgentWorkspacePresence,
+} from '../../../domain/entities/agent-process.js';
 import {
   AGENT_SLOT_STATE,
   AGENT_START_DISPOSITION,
@@ -81,12 +93,17 @@ import type {
 } from '../../../domain/entities/agent-stop.js';
 import { resolveStopReason } from '../../../domain/entities/stop-reason.js';
 import type { StopReason } from '../../../domain/entities/stop-reason.js';
-import { resolveNativeSpawnPolicy } from '../../../domain/native-integration/spawn-policy.js';
 import { appendRecentLogLine } from '../../../domain/usecase/append-recent-log-line.js';
 import {
   classifyProviderErrorFromLogs,
   hasHarnessOutputStalled,
 } from '../../../domain/usecase/classify-provider-error.js';
+import {
+  defaultNativeTurnPhase,
+  setNativeTurnPhase,
+  type NativeTurnPhase,
+} from '../../../domain/usecase/native-turn-phase.js';
+import { resolveNativeSpawnPolicy } from '../../../domain/usecase/resolve-native-spawn-policy.js';
 import { logDaemonAuditEvent } from '../../../infrastructure/event-stream/daemon-event-emitter.js';
 import {
   emitNativeWaitingAfterSpawn,
@@ -102,23 +119,6 @@ import type {
 } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { TurnCompletionResult } from '../../../infrastructure/local/harness/services/turn-completion.js';
 import type { AgentLifecycleOutboxResult } from '../../../infrastructure/outbox/agent-lifecycle-outbox.js';
-import type {
-  AgentPresenceChangedHandler,
-  AgentProcessSlotState,
-  AgentSessionLostEvent,
-  AgentSessionLostHandler,
-  AgentStartedHandler,
-  AgentTurnEndedEvent,
-  AgentTurnEndedHandler,
-  AgentTurnProgressEvent,
-  AgentTurnProgressHandler,
-  AgentWorkspacePresence,
-} from '../domain/entities/agent-process.js';
-import {
-  defaultNativeTurnPhase,
-  setNativeTurnPhase,
-  type NativeTurnPhase,
-} from '../domain/usecase/native-turn-phase.js';
 import type { AgentStartProbe } from '../service/ports/agent-process-lifecycle.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -230,7 +230,7 @@ export type {
   AgentSessionLostHandler,
   AgentStartedHandler,
   AgentTurnEndedHandler,
-} from '../domain/entities/agent-process.js';
+} from '../../../domain/entities/agent-process.js';
 
 /** One launch's frozen capture identity. Never serialized; contains no prompt text. */
 interface LaunchObservation {

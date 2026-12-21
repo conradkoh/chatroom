@@ -1,7 +1,7 @@
-import { AGENT_SLOT_STATE, type AgentSlotState } from '../../../../domain/entities/agent-slot.js';
-import type { NativeTurnPhase } from '../../../../domain/entities/native-turn-phase.js';
+import { AGENT_SLOT_STATE, type AgentSlotState } from '../entities/agent-slot.js';
+import type { NativeTurnPhase } from '../entities/native-turn-phase.js';
 
-export type { NativeTurnPhase } from '../../../../domain/entities/native-turn-phase.js';
+export type { NativeTurnPhase } from '../entities/native-turn-phase.js';
 
 /** Minimal slot capability needed by native turn lifecycle operations. */
 export interface NativeTurnSlot {

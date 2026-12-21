@@ -8,11 +8,11 @@ import {
   type WorkspaceService,
   type WorkspaceServiceDeps,
 } from './workspace-service.js';
+import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
 import type {
   WorkspaceMembershipFeed,
   WorkspaceMembershipFeedNotification,
 } from '../../../inbound/state-feed/workspace-membership-feed.js';
-import type { AgentWorkspacePresence } from '../../agent-process-service/domain/entities/agent-process.js';
 import {
   LOCAL_KINDS,
   type LocalKind,

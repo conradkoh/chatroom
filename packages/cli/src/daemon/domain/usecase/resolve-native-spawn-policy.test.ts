@@ -4,7 +4,7 @@ import {
 } from '@workspace/backend/src/domain/entities/agent.js';
 import { describe, expect, test } from 'vitest';
 
-import { resolveNativeSpawnPolicy } from './spawn-policy.js';
+import { resolveNativeSpawnPolicy } from './resolve-native-spawn-policy.js';
 
 describe('resolveNativeSpawnPolicy', () => {
   test.each(AGENT_HARNESSES)(

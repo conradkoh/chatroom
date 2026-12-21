@@ -4,7 +4,7 @@ import type { DeliveryBlockReason } from './native-delivery-reason.js';
 import { isDeliverableTaskStatus } from '../entities/assigned-task.js';
 import type { AssignedTask } from '../entities/assigned-task.js';
 
-export { isNativeHarness } from '../native-integration/index.js';
+export { isNativeHarness } from '@workspace/backend/src/domain/entities/harness/types.js';
 
 /**
  * Readiness inputs for native delivery gating.
