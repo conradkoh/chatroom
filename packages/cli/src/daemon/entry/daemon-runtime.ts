@@ -35,7 +35,6 @@ import {
 } from './files/file-tree-subscription.js';
 import { drainPendingFileWriteRequests } from './files/file-write-subscription.js';
 import { startFolderBrowse } from './folder-browse/start-folder-browse.js';
-import { forceKillAllTrackedProcessGroupsEffect } from './handlers/orphan-tracker.js';
 import { handlePing } from './handlers/ping.js';
 import type { PendingRowHandlerSlots } from './inbound-registry.js';
 import type { DaemonStartupPhase, DaemonStartupProgress } from './startup-progress.js';
@@ -77,9 +76,10 @@ import { createLogObserverFeed } from '../inbound/state-feed/log-observer-feed.j
 import { ProcessManager } from '../infrastructure/local/process/manager.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
 import type { WorkspaceStateOutboxRegistry } from '../infrastructure/outbox/workspace-state-outbox.js';
-import type {
-  AgentWorkManager,
-  AgentProcessManagerService,
+import {
+  forceKillAllTrackedProcessGroupsEffect,
+  type AgentWorkManager,
+  type AgentProcessManagerService,
 } from '../services/service-interfaces.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,

@@ -15,7 +15,6 @@ import {
   reapOrphanCommandRunsEffect,
 } from './handlers/daemon-restart-cleanup.js';
 import { logStartupEffect } from './handlers/daemon-startup-log.js';
-import { reapOrphanedProcessGroupsEffect } from './handlers/orphan-tracker.js';
 import type { DaemonStartupProgress } from './startup-progress.js';
 import { api } from '../../api.js';
 import { formatIdentityRotationNotice } from '../../commands/machine/identity-change-notice.js';
@@ -43,6 +42,7 @@ import { initHarnessRegistry } from '../infrastructure/local/harness/registry.js
 import { getAllHarnesses } from '../infrastructure/local/harness/services/index.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 import { cleanOrphanTempFiles } from '../infrastructure/local/process/output-store.js';
+import { reapOrphanedProcessGroupsEffect } from '../services/service-interfaces.js';
 
 // ─── Private Helpers ────────────────────────────────────────────────────────
 

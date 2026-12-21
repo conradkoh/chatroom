@@ -224,9 +224,10 @@ vi.mock('./agent-lifecycle-outbox-runtime.js', () => ({
   enqueueAgentLifecycleFact: vi.fn(),
 }));
 
-vi.mock('./handlers/orphan-tracker.js', async () => {
+vi.mock('../services/service-interfaces.js', async (importOriginal) => {
   const { Effect } = await import('effect');
   return {
+    ...(await importOriginal<object>()),
     reapOrphanedProcessGroupsEffect: Effect.succeed({ reaped: 0, checked: 0 }),
     forceKillAllTrackedProcessGroupsEffect: Effect.void,
     clearTrackedPidsEffect: Effect.void,
@@ -264,10 +265,11 @@ vi.mock('./task-handoff-repository-path.js', async () => {
   };
 });
 
-vi.mock('./repository-ledger-runtime.js', () => ({
-  getRepositoryLedgerService: vi.fn(() => ({
+vi.mock('../domain/usecase/repository-ledger-service.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createRepositoryLedgerService: () => ({
     refresh: vi.fn(async () => ({ kind: 'noop' })),
-  })),
+  }),
 }));
 
 vi.mock('../../events/lifecycle/on-daemon-shutdown.js', async () => {

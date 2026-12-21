@@ -131,10 +131,11 @@ vi.mock('./agent-lifecycle-outbox-runtime.js', () => ({
   enqueueAgentLifecycleFact: vi.fn(),
 }));
 
-vi.mock('./handlers/orphan-tracker.js', async () => {
+vi.mock('../services/service-interfaces.js', async (importOriginal) => {
   const { Effect } = await import('effect');
   return {
-    reapOrphanedProcessGroups: vi.fn().mockResolvedValue({ reaped: 0, checked: 0 }), // keep — harmless
+    ...(await importOriginal<object>()),
+    reapOrphanedProcessGroups: vi.fn().mockResolvedValue({ reaped: 0, checked: 0 }),
     reapOrphanedProcessGroupsEffect: Effect.succeed({ reaped: 0, checked: 0 }),
     trackChildPid: vi.fn(),
     untrackChildPid: vi.fn(),
@@ -156,11 +157,11 @@ vi.mock('../infrastructure/local/harness/services/opencode-sdk/index.js', () => 
   };
 });
 
-vi.mock('./utils.js', () => ({
+vi.mock('../../utils/format-timestamp.js', () => ({
   formatTimestamp: vi.fn().mockReturnValue('2026-01-01 00:00:00'),
 }));
 
-vi.mock('./handlers/process/output-store.js', () => ({
+vi.mock('../infrastructure/local/process/output-store.js', () => ({
   cleanOrphanTempFiles: vi.fn().mockResolvedValue(0),
 }));
 

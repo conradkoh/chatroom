@@ -16,7 +16,7 @@ import {
   clearTrackedPidsEffect,
   forceKillAllTrackedProcessGroupsEffect,
   reapOrphanedProcessGroupsEffect,
-} from './orphan-tracker.js';
+} from '../../services/service-interfaces.js';
 
 // ---------------------------------------------------------------------------
 // Module mocks — keep the orphan pid file out of the real machine state
