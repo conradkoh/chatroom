@@ -16,10 +16,10 @@ import {
 } from '../../../infrastructure/services/workspace/transport/blob-snapshot-publish.js';
 import { publishShardedSnapshot } from '../../../infrastructure/services/workspace/transport/sharded-snapshot-publish.js';
 import { isFileTreeSyncDisabledError } from '../../../utils/convex-error.js';
-import type { DaemonSessionServiceShape } from '../../entry/daemon-services.js';
+import type { DaemonSessionIdentity } from '../session-identity.js';
 
 /** Only the fields this adapter reads, so the service-owned host can call it without a cycle. */
-type FileTreeSendSession = Pick<DaemonSessionServiceShape, 'sessionId' | 'machineId' | 'backend'>;
+type FileTreeSendSession = DaemonSessionIdentity;
 
 type FileTreeCheckpointSnapshot = { strategyId: 'blob' | 'sharded'; snapshotId: string };
 function needsMoreCheckpointPrune(result: PublishCheckpointResult): boolean {

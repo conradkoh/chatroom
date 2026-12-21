@@ -18,7 +18,7 @@ import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   type WorkspaceSyncPolicy,
 } from '../../../domain/usecase/workspace-sync-policy.js';
-import type { DaemonSessionServiceShape } from '../../../entry/daemon-services.js';
+import type { DaemonSessionIdentity } from '../../../infrastructure/session-identity.js';
 import type { WorkspaceMembershipFeed } from '../../../inbound/state-feed/workspace-membership-feed.js';
 import {
   collectLocalUnits,
@@ -52,7 +52,7 @@ export type WorkspaceAgentPresenceSource = {
 };
 
 /** The daemon session identity that file-tree sync acts for. */
-type FileTreeSessionDeps = Pick<DaemonSessionServiceShape, 'sessionId' | 'machineId' | 'backend'>;
+type FileTreeSessionDeps = DaemonSessionIdentity;
 
 type OptionalDeps = Omit<
   WorkspaceServiceDeps,

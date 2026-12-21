@@ -6,7 +6,7 @@ import type { AgentLifecycleDeliveryResult } from './agent-lifecycle-outbox.js';
 import type { LifecycleOutboxOrder } from './outbox-order.js';
 import { api, type Id } from '../../../api.js';
 import type { DecodedAgentLifecycleFact } from '../../domain/entities/agent-lifecycle-fact.js';
-import type { DaemonSessionServiceShape } from '../../entry/daemon-services.js';
+import type { DaemonSessionIdentity } from '../session-identity.js';
 
 type ProjectAgentLifecycleFactArgs = FunctionArgs<typeof api.machines.projectAgentLifecycleFact>;
 type RecordAgentActivityHeartbeatArgs = FunctionArgs<
@@ -123,7 +123,7 @@ function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
  * argument so the inner fact wire shape stays unchanged.
  */
 export function createAgentLifecycleSend(
-  session: Pick<DaemonSessionServiceShape, 'sessionId' | 'machineId' | 'backend'>
+  session: DaemonSessionIdentity
 ) {
   return async (
     fact: DecodedAgentLifecycleFact,
