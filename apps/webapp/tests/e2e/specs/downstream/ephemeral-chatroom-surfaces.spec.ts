@@ -179,10 +179,6 @@ async function closePalette(page: Page): Promise<void> {
   await expect(page.getByPlaceholder('Type a command...')).toBeHidden();
 }
 
-function childRow(page: Page, phase: keyof typeof CHILD_NAMES) {
-  return page.locator(`[data-testid="ephemeral-child-row"][data-phase="${phase}"]`);
-}
-
 async function expectReadyControls(ready: Locator) {
   await expect(ready.getByTestId('ephemeral-child-state')).toHaveCount(0);
   await expect(ready.getByTestId('ephemeral-child-dot')).toHaveClass(/bg-chatroom-status-info/);
@@ -468,11 +464,15 @@ for (const viewport of VIEWPORTS) {
       // The palette row opens the New Ephemeral Chatroom dialog; an empty first message is allowed.
       await expect(page.getByRole('button', { name: 'Create Chatroom' })).toBeVisible();
       await page.getByRole('button', { name: 'Create Chatroom' }).click();
-      // The sidebar is mounted but CSS-hidden below the lg breakpoint.
-      await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(1, { timeout: 15_000 });
-      if (viewport.name === 'desktop') {
-        await expect(childRow(page, 'preparing')).toBeVisible();
-      }
+      // An empty first message closes the dialog and opens the new child chatroom.
+      await expect(page).toHaveURL(/\/app\/chatroom\?id=[^&]+/, { timeout: 15_000 });
+      const childId = new URL(page.url()).searchParams.get('id');
+      expect(childId).toBeTruthy();
+      expect(childId).not.toBe(room.parentChatroomId);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const setupHeader = page.getByTestId('ephemeral-setup-header');
+      await expect(setupHeader).toBeVisible({ timeout: 15_000 });
+      await expect(setupHeader).toHaveAttribute('data-phase', 'preparing');
       await expectNoHorizontalScroll(page);
     });
   });

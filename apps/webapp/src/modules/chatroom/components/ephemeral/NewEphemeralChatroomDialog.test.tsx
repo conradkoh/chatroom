@@ -6,7 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CREATE_FAILED_COPY, NEW_EPHEMERAL_CHATROOM_DIALOG } from './ephemeralCopy';
 import { NewEphemeralChatroomDialog } from './NewEphemeralChatroomDialog';
-import type { CreateEphemeralChatroomArgs } from './useCreateEphemeralChatroom';
+import type {
+  CreateEphemeralChatroomArgs,
+  CreateEphemeralChatroomResult,
+} from './useCreateEphemeralChatroom';
 import { CommandDialogProvider } from '../../context/CommandDialogContext';
 import {
   getActiveContextManagedDialog,
@@ -16,13 +19,15 @@ import {
 import type { useWorkspaceFileUpload } from '../../workspace/hooks/useWorkspaceFileUpload';
 
 const PARENT_ID = 'parent-1' as Id<'chatroom_rooms'>;
+const CHILD_ID = 'child-1' as Id<'chatroom_rooms'>;
 
-type Create = (args: CreateEphemeralChatroomArgs) => Promise<unknown>;
+type Create = (args: CreateEphemeralChatroomArgs) => Promise<CreateEphemeralChatroomResult>;
 type UploadFile = ReturnType<typeof useWorkspaceFileUpload>['uploadFile'];
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn<Create>(),
   uploadFile: vi.fn<UploadFile>(),
+  push: vi.fn(),
   isDesktop: true,
   keyboardInsetPx: 0,
   // Every test sets the eligibility it needs in `beforeEach`.
@@ -63,7 +68,10 @@ vi.mock('@/hooks/useMobileKeyboard', () => ({
   useVisualViewportOffsetTop: () => 0,
 }));
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/app/chatroom' }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/app/chatroom',
+  useRouter: () => ({ push: mocks.push }),
+}));
 
 vi.mock('../composer/SketchDialog', () => ({
   SketchDialog: ({ open, onSave }: { open: boolean; onSave: (file: File) => void }) =>
@@ -152,7 +160,8 @@ describe('NewEphemeralChatroomDialog', () => {
     mocks.keyboardInsetPx = 0;
     mocks.eligibility = ELIGIBLE;
     mocks.create.mockReset();
-    mocks.create.mockResolvedValue({ chatroomId: 'child-1', startRequestId: 'request-1' });
+    mocks.create.mockResolvedValue({ chatroomId: CHILD_ID });
+    mocks.push.mockReset();
     mocks.uploadFile.mockReset();
     mocks.uploadFile.mockResolvedValue(undefined);
   });
@@ -243,11 +252,12 @@ describe('NewEphemeralChatroomDialog', () => {
       firstMessage: 'Review the diff',
     });
     await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
+    expect(mocks.push).not.toHaveBeenCalled();
     expect(getActiveContextManagedDialog()).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'First message' })).toBeNull();
   });
 
-  it('creates with no firstMessage when the text is empty and no upload exists', async () => {
+  it('creates with no firstMessage and opens the new child when the text is empty', async () => {
     const user = userEvent.setup();
     const { onAfterClose } = renderOpenDialog();
 
@@ -257,10 +267,14 @@ describe('NewEphemeralChatroomDialog', () => {
     const args = mocks.create.mock.calls[0]?.[0];
     expect(args).toEqual({ parentChatroomId: PARENT_ID, idempotencyKey: expect.any(String) });
     expect(args).not.toHaveProperty('firstMessage');
-    await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/app/chatroom?id=${CHILD_ID}`));
+    expect(getActiveContextManagedDialog()).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'First message' })).toBeNull();
+    // The parent composer focus request belongs to the stay-in-parent path only.
+    expect(onAfterClose).not.toHaveBeenCalled();
   });
 
-  it('creates with no firstMessage when the text is only whitespace', async () => {
+  it('creates with no firstMessage and opens the new child when the text is only whitespace', async () => {
     const user = userEvent.setup();
     renderOpenDialog();
 
@@ -271,11 +285,12 @@ describe('NewEphemeralChatroomDialog', () => {
     const args = mocks.create.mock.calls[0]?.[0];
     expect(args).toEqual({ parentChatroomId: PARENT_ID, idempotencyKey: expect.any(String) });
     expect(args).not.toHaveProperty('firstMessage');
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/app/chatroom?id=${CHILD_ID}`));
   });
 
   it('locks every control and ignores close requests while a create is in flight', async () => {
     const user = userEvent.setup();
-    const pending = deferred<unknown>();
+    const pending = deferred<CreateEphemeralChatroomResult>();
     mocks.create.mockImplementation(() => pending.promise);
     const { onAfterClose } = renderOpenDialog();
 
@@ -311,15 +326,16 @@ describe('NewEphemeralChatroomDialog', () => {
     expect(getActiveContextManagedDialog()).toBe('new-ephemeral-chatroom');
 
     await act(async () => {
-      pending.resolve({ chatroomId: 'child-1' });
+      pending.resolve({ chatroomId: CHILD_ID });
     });
     await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
+    expect(mocks.push).not.toHaveBeenCalled();
     expect(screen.queryByRole('textbox', { name: 'First message' })).toBeNull();
   });
 
   it('stays locked when a second submit runs before the first create settles', async () => {
     const user = userEvent.setup();
-    const pending = deferred<unknown>();
+    const pending = deferred<CreateEphemeralChatroomResult>();
     mocks.create.mockImplementation(() => pending.promise);
     const { onAfterClose } = renderOpenDialog();
 
@@ -347,14 +363,17 @@ describe('NewEphemeralChatroomDialog', () => {
     expect(onAfterClose).not.toHaveBeenCalled();
 
     await act(async () => {
-      pending.resolve({ chatroomId: 'child-1' });
+      pending.resolve({ chatroomId: CHILD_ID });
     });
     await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   it('shows one inline error on failure, keeps the text, and retries with a new key', async () => {
     const user = userEvent.setup();
-    mocks.create.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+    mocks.create
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ chatroomId: CHILD_ID });
     const { onAfterClose } = renderOpenDialog();
 
     const textarea = getTextarea();
@@ -375,6 +394,7 @@ describe('NewEphemeralChatroomDialog', () => {
     const secondKey = mocks.create.mock.calls[1]?.[0].idempotencyKey;
     expect(secondKey).not.toBe(firstKey);
     await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   it.each(['Cancel', 'Escape', 'Close', 'backdrop'] as const)(
@@ -498,7 +518,7 @@ describe('NewEphemeralChatroomDialog', () => {
     expect(mocks.uploadFile.mock.calls[0]?.[3]).toEqual({ uploadKind: 'chatAttachment' });
   });
 
-  it('calls onAfterClose once on cancel and once on a successful create', async () => {
+  it('calls onAfterClose on cancel and opens the new child on an empty create', async () => {
     const user = userEvent.setup();
     const onAfterClose = vi.fn();
     renderOpenDialog({ onAfterClose });
@@ -506,11 +526,14 @@ describe('NewEphemeralChatroomDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(getActiveContextManagedDialog()).toBeNull());
     expect(onAfterClose).toHaveBeenCalledTimes(1);
+    expect(mocks.push).not.toHaveBeenCalled();
 
     act(() => openContextManagedDialog('new-ephemeral-chatroom'));
     await user.click(screen.getByRole('button', { name: 'Create Chatroom' }));
 
-    await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/app/chatroom?id=${CHILD_ID}`));
     expect(mocks.create).toHaveBeenCalledTimes(1);
+    expect(onAfterClose).toHaveBeenCalledTimes(1);
+    expect(getActiveContextManagedDialog()).toBeNull();
   });
 });
