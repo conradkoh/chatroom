@@ -14,6 +14,7 @@ import { startFileTreeReleaseRequestSubscriber } from '../inbound/pending-rows/f
 import { startFileTreeRequestSubscriber } from '../inbound/pending-rows/file-tree-request.js';
 import { startFileWriteRequestSubscriber } from '../inbound/pending-rows/file-write-request.js';
 import { startGitRequestSubscriber } from '../inbound/pending-rows/git-request.js';
+import type { WorkspaceMembershipFeed } from '../inbound/state-feed/workspace-membership-feed.js';
 
 /** Composition-root-owned slots for the pending-row drain handlers the runtime sets later. */
 export interface PendingRowHandlerSlots {
@@ -39,6 +40,8 @@ export function createPendingRowHandlerSlots(): PendingRowHandlerSlots {
 }
 
 export type InboundRegistryDeps = InboundSourceDeps & {
+  /** Registered working dirs, shared with `WorkspaceService`; one watch serves both. */
+  workspaceMembershipFeed: WorkspaceMembershipFeed;
   commandHandlerSlot: InboundHandlerSlot<CommandInboundEvent>;
   pendingRowSlots: PendingRowHandlerSlots;
   onAgentStopCommand?: ((command: ClaimedStopCommand) => Promise<void>) | undefined;
@@ -64,6 +67,7 @@ function drainFromSlot(name: string, slot: InboundHandlerSlot<void>): PendingRow
 export function startAllInboundSources(deps: InboundRegistryDeps): InboundRegistryHandle {
   const gitRequest = startGitRequestSubscriber(
     deps,
+    deps.workspaceMembershipFeed,
     drainFromSlot('git-request', deps.pendingRowSlots.gitRequest)
   );
 

@@ -1,15 +1,15 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { api } from '../../../api.js';
-import { createWorkspaceMembershipSource } from '../../services/workspace-service/infrastructure/workspace-membership-source.js';
 import type { InboundSourceDeps, InboundSourceHandle, PendingRowHandler } from '../contract.js';
 import { pendingConvexId, type PendingRowWithId } from '../core/pending-row-dedup.js';
+import type { WorkspaceMembershipFeed } from '../state-feed/workspace-membership-feed.js';
 
 /**
  * Watches pending git diff/commit requests per registered workspace.
  *
- * Membership comes from the registered-directory subscription, the same query the WorkspaceService
- * uses. Each registered directory gets one child watch on its pending requests. A membership change
+ * Membership comes from the workspace-membership feed, the same watch the WorkspaceService uses.
+ * Each registered directory gets one child watch on its pending requests. A membership change
  * adds or removes watches without restarting the subscriber, so a workspace is watched whether or not
  * it was observed at daemon startup. A request in one workspace never invalidates another workspace's
  * watch. The first membership snapshot also triggers one machine-wide drain, which serves any requests
@@ -17,6 +17,7 @@ import { pendingConvexId, type PendingRowWithId } from '../core/pending-row-dedu
  */
 export function startGitRequestSubscriber(
   deps: InboundSourceDeps,
+  membershipFeed: WorkspaceMembershipFeed,
   onDrain: PendingRowHandler
 ): InboundSourceHandle {
   const seen = new Set<string>();
@@ -65,14 +66,9 @@ export function startGitRequestSubscriber(
     for (const workingDir of workingDirs) watchWorkspace(workingDir);
   };
 
-  const membership = createWorkspaceMembershipSource({
-    wsClient: deps.wsClient,
-    sessionId,
-    machineId: deps.machineId,
-  });
-  unsubscribeMembership = membership.subscribe((workingDirs) => {
+  unsubscribeMembership = membershipFeed.subscribe((notification) => {
     if (stopped) return;
-    reconcileWatchers(new Set(workingDirs));
+    reconcileWatchers(new Set(notification.workingDirs));
     if (!startupDrainSent) {
       startupDrainSent = true;
       void onDrain();

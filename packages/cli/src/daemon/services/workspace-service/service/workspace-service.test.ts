@@ -8,6 +8,10 @@ import {
   type WorkspaceService,
   type WorkspaceServiceDeps,
 } from './workspace-service.js';
+import type {
+  WorkspaceMembershipFeed,
+  WorkspaceMembershipFeedNotification,
+} from '../../../inbound/state-feed/workspace-membership-feed.js';
 import type { AgentWorkspacePresence } from '../../agent-process-service/domain/entities/agent-process.js';
 import {
   LOCAL_KINDS,
@@ -23,7 +27,6 @@ import {
 import type { LocalCollectResult } from '../infrastructure/local-unit-collector.js';
 import type { RemoteCollectResult } from '../infrastructure/remote-unit-collector.js';
 import type { ProbeSnapshot, WorkspaceGitProbe } from '../infrastructure/workspace-git-probe.js';
-import type { WorkspaceMembershipSource } from '../infrastructure/workspace-membership-source.js';
 
 /**
  * Ordered record of the stop path. The monitor and queue mocks below are passthroughs that only
@@ -130,23 +133,23 @@ function snapshotOf(repo: FakeRepo): ProbeSnapshot {
 
 /** Sets the member directories. Throws when the service is not subscribed. */
 function fakeMembership() {
-  let onWorkingDirs: ((workingDirs: readonly string[]) => void) | null = null;
+  let onSnapshot: ((notification: WorkspaceMembershipFeedNotification) => void) | null = null;
   const unsubscribe = vi.fn(() => {
     stopOrder.push('unsubscribe');
-    onWorkingDirs = null;
+    onSnapshot = null;
   });
-  const source: WorkspaceMembershipSource = {
-    subscribe: vi.fn((cb: (workingDirs: readonly string[]) => void) => {
-      onWorkingDirs = cb;
+  const feed: WorkspaceMembershipFeed = {
+    subscribe: vi.fn((listener) => {
+      onSnapshot = listener;
       return unsubscribe;
     }),
   };
   return {
-    source,
+    feed,
     unsubscribe,
     set(workingDirs: readonly string[]) {
-      if (onWorkingDirs === null) throw new Error('membership source is not subscribed');
-      onWorkingDirs(workingDirs);
+      if (onSnapshot === null) throw new Error('membership feed is not subscribed');
+      onSnapshot({ kind: 'snapshot', workingDirs });
     },
   };
 }
@@ -226,7 +229,7 @@ function setup(overrides?: DeepPartial<WorkspaceSyncPolicy>) {
   );
 
   const service: WorkspaceService = createWorkspaceService({
-    membershipSource: membership.source,
+    membershipFeed: membership.feed,
     agentPresence: presence.source,
     outbox,
     policy,
@@ -621,7 +624,7 @@ describe('createWorkspaceService', () => {
     h.service.start();
     h.service.start();
 
-    expect(h.membership.source.subscribe).toHaveBeenCalledTimes(1);
+    expect(h.membership.feed.subscribe).toHaveBeenCalledTimes(1);
     expect(h.presence.source.subscribe).toHaveBeenCalledTimes(1);
   });
 
