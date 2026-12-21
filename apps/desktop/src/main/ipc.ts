@@ -8,6 +8,12 @@ import type { ModuleId, SaveSettingsResponse, ShellState } from '../shared/shell
 type SaveSettingsPayload = { chatroomUrl?: unknown; daemonUrl?: unknown };
 type SettingsOpenPayload = { open?: unknown };
 
+/** Replaces any earlier handler on the channel, then registers the new one. */
+function handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void {
+  ipcMain.removeHandler(channel);
+  ipcMain.handle(channel, listener);
+}
+
 function isModuleId(value: unknown): value is ModuleId {
   return value === 'chatroom' || value === 'machine';
 }
@@ -27,32 +33,36 @@ export function createShellStateBroadcast(
   };
 }
 
-/** Registers every shell IPC channel and forwards valid payloads to the controller. */
+/**
+ * Registers every shell IPC channel and forwards valid payloads to the controller.
+ * A new window (macOS re-activate) builds a new controller, so each channel replaces
+ * its earlier handler instead of failing on a second registration.
+ */
 export function registerShellIpc(controller: ShellController): void {
-  ipcMain.handle(IPC.getState, () => controller.getState());
+  handle(IPC.getState, () => controller.getState());
 
-  ipcMain.handle(IPC.setModule, async (_event, module: unknown) => {
+  handle(IPC.setModule, async (_event, module) => {
     if (!isModuleId(module)) return;
     await controller.setModule(module);
   });
 
-  ipcMain.handle(IPC.setSettingsOpen, async (_event, payload: unknown) => {
+  handle(IPC.setSettingsOpen, async (_event, payload) => {
     const open = (payload as SettingsOpenPayload | null)?.open;
     if (typeof open !== 'boolean') return;
     await controller.setSettingsOpen(open);
   });
 
-  ipcMain.handle(IPC.saveSettings, (_event, payload: unknown): Promise<SaveSettingsResponse> => {
+  handle(IPC.saveSettings, (_event, payload): Promise<SaveSettingsResponse> => {
     const { chatroomUrl, daemonUrl } = (payload ?? {}) as SaveSettingsPayload;
     if (typeof chatroomUrl !== 'string') return Promise.resolve(invalidField('chatroomUrl'));
     if (typeof daemonUrl !== 'string') return Promise.resolve(invalidField('daemonUrl'));
     return controller.saveSettings({ chatroomUrl, daemonUrl });
   });
 
-  ipcMain.handle(IPC.retryModule, async (_event, module: unknown) => {
+  handle(IPC.retryModule, async (_event, module) => {
     if (!isModuleId(module)) return;
     await controller.retryModule(module);
   });
 
-  ipcMain.handle(IPC.openMachineEntry, () => controller.openMachineEntry());
+  handle(IPC.openMachineEntry, () => controller.openMachineEntry());
 }
