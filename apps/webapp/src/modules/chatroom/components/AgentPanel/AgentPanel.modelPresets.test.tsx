@@ -23,10 +23,16 @@ vi.mock('convex/react', async (importOriginal) => {
   const actual = await importOriginal<typeof ConvexReact>();
   return {
     ...actual,
-    useQueries: (queries: { list?: unknown; plan?: unknown }) => ({
-      list: queries.list ? mocks.list : undefined,
-      plan: queries.plan ? mocks.plan : undefined,
-    }),
+    useQueries: (queries: Record<string, { query?: unknown } | undefined>) => {
+      const result: Record<string, unknown> = {};
+      for (const [key, entry] of Object.entries(queries)) {
+        if (!entry) continue;
+        if (entry.query === 'agentModelPresets:listAgentModelPresets') result[key] = mocks.list;
+        else if (entry.query === 'agentModelPresets:getAgentModelPresetApplyPlan')
+          result[key] = mocks.plan;
+      }
+      return result;
+    },
   };
 });
 
@@ -38,6 +44,10 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       writeAgentModelPreset: 'agentModelPresets:writeAgentModelPreset',
       applyAgentModelPreset: 'agentModelPresets:applyAgentModelPreset',
       deleteAgentModelPreset: 'agentModelPresets:deleteAgentModelPreset',
+    },
+    applyToMachine: {
+      getApplyToMachinePlan: 'applyToMachine:getApplyToMachinePlan',
+      applyToMachine: 'applyToMachine:applyToMachine',
     },
   },
 }));
