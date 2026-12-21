@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { HostDeps } from '../deps.js';
-import { workspaceDirForChatroom } from '../paths.js';
+import { workspacesDir } from '../paths.js';
 import type { ClaimedDelete, DeleteRequestClient } from './delete-request-client.js';
 import { executeDeleteRequest } from './execute-delete-request.js';
 
@@ -38,32 +38,35 @@ describe('executeDeleteRequest', () => {
     home = await mkdtemp(join(tmpdir(), 'delete-request-'));
     client = new RecordingClient();
     deps = { homeDir: home, convexUrl: BACKEND };
-    const dir = workspaceDirForChatroom('chatroom-1', home, BACKEND);
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, 'file.txt'), 'copied\n');
+    const root = workspacesDir(home, BACKEND);
+    for (const name of ['chatroom-1', 'project-chatroom-1', 'project-chatroom-2']) {
+      const dir = join(root, name);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'file.txt'), 'copied\n');
+    }
   });
 
   afterEach(async () => {
     await rm(home, { recursive: true, force: true });
   });
 
-  it('removes the copied folder before acknowledging', async () => {
+  it('removes the prefixed and legacy folders and leaves other chatrooms', async () => {
     await executeDeleteRequest({
       claimed: { chatroomId: CHATROOM_ID, attemptCount: 1 },
       deps,
       client,
     });
 
-    await expect(stat(workspaceDirForChatroom('chatroom-1', home, BACKEND))).rejects.toBeTruthy();
+    const root = workspacesDir(home, BACKEND);
+    await expect(stat(join(root, 'chatroom-1'))).rejects.toBeTruthy();
+    await expect(stat(join(root, 'project-chatroom-1'))).rejects.toBeTruthy();
+    expect(await stat(join(root, 'project-chatroom-2'))).toBeTruthy();
     expect(client.acknowledged).toEqual([CHATROOM_ID]);
     expect(client.failures).toEqual([]);
   });
 
-  it('treats a missing folder as already gone and still acknowledges', async () => {
-    await rm(workspaceDirForChatroom('chatroom-1', home, BACKEND), {
-      recursive: true,
-      force: true,
-    });
+  it('treats a missing workspaces root as already gone and still acknowledges', async () => {
+    await rm(workspacesDir(home, BACKEND), { recursive: true, force: true });
     await executeDeleteRequest({
       claimed: { chatroomId: CHATROOM_ID, attemptCount: 1 },
       deps,

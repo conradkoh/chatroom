@@ -100,7 +100,7 @@ describe('host-only setup writes no credential files', () => {
       },
     });
 
-    const copiedFile = join(workspaceDirForChatroom(CHATROOM_ID, home, SCOPE), 'app.txt');
+    const copiedFile = join(workspaceDirForChatroom(CHATROOM_ID, source, home, SCOPE), 'app.txt');
     expect(await readFile(copiedFile, 'utf8')).toBe('hello\n');
     await expect(stat(join(fleetDir(home, SCOPE), 'state.json'))).resolves.toBeTruthy();
 
