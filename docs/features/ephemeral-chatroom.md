@@ -26,9 +26,10 @@ attachments, paste, and drop. Submit with empty text and no attachments
 creates the child with no first message, as before. Submit with text passes
 `firstMessage` to the create call. From a main chatroom, the child's parent is
 that chatroom. From an ephemeral chatroom, the child is a sibling under the
-main parent. On success the dialog closes, focus returns to the composer, and
-the user stays in the current chatroom. Cancel and Escape discard the text and
-the upload rows.
+main parent. On success the dialog closes. With no first message, the browser
+opens the new child at `/app/chatroom?id=<chatroomId>`. With a first message,
+focus returns to the composer and the user stays in the current chatroom.
+Cancel and Escape discard the text and the upload rows.
 
 ## The chatroom row
 
