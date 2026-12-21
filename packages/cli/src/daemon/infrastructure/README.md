@@ -8,19 +8,19 @@ Use `infrastructure/` when the code adapts an external system or the local machi
 
 ## Belongs here
 
-| Subfolder             | Role                                             |
-| --------------------- | ------------------------------------------------ |
-| `convex/publishers/`  | Outbound: `OutboundEvent` → Convex mutations     |
-| `persistence/`        | SQLite write sink + outbox                       |
-| `outbox/`             | Outbox adapters and wire schemas                 |
-| `inbox/`              | Local inbox persistence                          |
-| `repository/`         | Repository adapters                              |
-| `local/harness/`      | Harness SDK adapters                             |
-| `local/process/`      | Process spawn, kill, output store, and state     |
-| `git/`                | Machine-local git reader and probes              |
-| `event-stream/`       | Event-stream adapters                            |
-| `socket/`             | Socket helpers                                   |
-| `session-identity.ts` | Session identity port the outbound adapters read |
+| Subfolder             | Role                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------ |
+| `convex/publishers/`  | Outbound: `OutboundEvent` → Convex mutations                                               |
+| `persistence/`        | SQLite write sink + outbox                                                                 |
+| `outbox/`             | Outbox adapters and the agent lifecycle wire schema                                        |
+| `inbox/`              | Local inbox persistence                                                                    |
+| `repository/`         | Repository adapters                                                                        |
+| `local/harness/`      | Harness SDK adapters, activity emitter, provider error classification, and gateway routing |
+| `local/process/`      | Process spawn, kill, output store, state, and orphan process tracking                      |
+| `git/`                | Machine-local git reader and probes                                                        |
+| `event-stream/`       | Event-stream adapters                                                                      |
+| `socket/`             | Socket helpers                                                                             |
+| `session-identity.ts` | Session identity port the outbound adapters read                                           |
 
 ## Does not belong here
 
@@ -45,7 +45,3 @@ Use `infrastructure/` when the code adapts an external system or the local machi
 Convex → inbound/ → injected handler → domain/usecase/
 usecase/ → OutboundEvent → entry/publisher-registry → publishers/ → Convex
 ```
-
-## Pending phases
-
-- P9 adds `infrastructure/outbox/agent-lifecycle-fact-schema.ts` and a compile-time compatibility check.

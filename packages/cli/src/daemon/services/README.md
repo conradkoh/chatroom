@@ -45,7 +45,3 @@ Create a service only for a long-lived stateful owner with a lifecycle.
 
 - May import `domain/`, `inbound/` port and notification types, and `infrastructure/`.
 - Must not import `entry/`, `local-web/`, `ai-gateway/`, or `ephemeral/`.
-
-## Pending phases
-
-- None.

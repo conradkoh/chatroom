@@ -3,7 +3,7 @@ type: best-practice
 title: Daemon layer architecture
 description: North-star layers, ownership routing, dependency rules, and phase status for packages/cli/src/daemon. It defines one home for entities, use cases, inbound sources, services, adapters, and composition.
 tags: [daemon, cli, architecture, layers, dependency-rules]
-status: draft
+status: stable
 ---
 
 # Daemon layer architecture
@@ -14,6 +14,8 @@ status: draft
 
 ```text
 packages/cli/src/daemon/
+├── architecture/
+│   └── layer-boundaries.test.ts    # dependency table and layer-rule guard
 ├── domain/
 │   ├── entities/                   # pure types, unions, pure helpers
 │   └── usecase/                    # stateless orchestration + pure policy; ports co-located
@@ -46,6 +48,7 @@ packages/cli/src/daemon/
 │   ├── init-daemon.ts
 │   ├── daemon-session.ts           # service construction
 │   ├── daemon-runtime.ts
+│   ├── socket-handlers.ts          # local-web socket event wiring
 │   ├── task-inbox-runtime.ts
 │   ├── inbound-registry.ts         # start and stop all inbound sources
 │   ├── publisher-registry.ts
@@ -81,17 +84,17 @@ Create a service only for a long-lived stateful owner with a lifecycle. A statel
 
 ## Dependency table
 
-| Layer              | May import                                                                                                                                                 | Must not import                                                                          |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `domain/entities/` | `domain/entities/`, type-only `@workspace/shared/domain/*`                                                                                                 | any daemon layer, `@workspace/backend`, `api.js`, `convex/*`, `node:*`                   |
-| `domain/usecase/`  | `domain/entities/`, type-only `@workspace/shared/domain/*`                                                                                                 | `inbound/`, `infrastructure/`, `services/`, `entry/`, slices, Convex, `api.js`, `node:*` |
-| `inbound/`         | `domain/entities/`, Convex transport (`api.js`, `convex/*`), `packages/cli/src/infrastructure/mappers/`                                                    | `domain/usecase/`, `infrastructure/`, `services/`, `entry/`, slices                      |
-| `infrastructure/`  | `domain/entities/` (types only), Convex transport, Node I/O libraries                                                                                      | `domain/usecase/`, `inbound/`, `services/`, `entry/`, slices                             |
-| `services/`        | `domain/`, `inbound/` port and notification types, `infrastructure/`                                                                                       | `entry/`, slices                                                                         |
-| `entry/`           | `domain/`, `inbound/`, `infrastructure/`, `services/`, slice entry points                                                                                  | —                                                                                        |
-| `local-web/`       | `entry/` (stream hub), `infrastructure/` (persistence, repository, socket), `services/cli-gateway-service` (type), `ai-gateway` (type), `domain/entities/` | —                                                                                        |
-| `ai-gateway/`      | own slice, `domain/entities/`, selected `infrastructure/` adapters                                                                                         | `services/`, `entry/`, `inbound/`                                                        |
-| `ephemeral/`       | own slice, `packages/cli/src/infrastructure/`, `api.js`                                                                                                    | core layers                                                                              |
+| Layer              | May import                                                                                                                                                                  | Must not import                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `domain/entities/` | `domain/entities/`, `@workspace/shared/domain/*`                                                                                                                            | any daemon layer, `@workspace/backend`, `api.js`, `convex/*`, `node:*`                   |
+| `domain/usecase/`  | `domain/entities/`, `@workspace/shared/domain/*`, `effect` (pure), CLI `utils/` helpers                                                                                     | `inbound/`, `infrastructure/`, `services/`, `entry/`, slices, Convex, `api.js`, `node:*` |
+| `inbound/`         | `domain/entities/` (types only), Convex transport (`api.js`, `convex/*`), `packages/cli/src/infrastructure/mappers/`                                                        | `domain/usecase/`, `infrastructure/`, `services/`, `entry/`, slices                      |
+| `infrastructure/`  | `domain/entities/` (types only), Convex transport, Node I/O libraries                                                                                                       | `domain/usecase/`, `inbound/`, `services/`, `entry/`, slices                             |
+| `services/`        | `domain/`, `inbound/` port and notification types, `infrastructure/`                                                                                                        | `entry/`, slices                                                                         |
+| `entry/`           | `domain/`, `inbound/`, `infrastructure/`, `services/`, slice entry points                                                                                                   | —                                                                                        |
+| `local-web/`       | `entry/` (stream hub, socket handlers), `infrastructure/` (persistence, repository, socket), `services/cli-gateway-service` (type), `ai-gateway` (type), `domain/entities/` | —                                                                                        |
+| `ai-gateway/`      | own slice, `domain/entities/`, selected `infrastructure/` adapters                                                                                                          | `services/`, `entry/`, `inbound/`                                                        |
+| `ephemeral/`       | own slice, `packages/cli/src/infrastructure/`, `api.js`                                                                                                                     | core layers                                                                              |
 
 Core layers must not import `local-web/`, `ai-gateway/`, or `ephemeral/`. Only `entry/` constructs and starts slices.
 
@@ -99,19 +102,19 @@ Core layers must not import `local-web/`, `ai-gateway/`, or `ephemeral/`. Only `
 
 This table records the implementation stack for the north star. Each phase keeps behavior unchanged and deletes its old path.
 
-| Phase | Scope                                                                         | Status  |
-| ----- | ----------------------------------------------------------------------------- | ------- |
-| P1    | Unify the inbound contract vocabulary                                         | Done    |
-| P2    | Converge pending-row sources and flatten inbound handlers                     | Done    |
-| P3    | Move the remaining watches into `inbound/`                                    | Done    |
-| P4    | Extract task-service policy to `domain/usecase/`                              | Done    |
-| P5    | Extract agent-process policy and split `AgentProcessManager`                  | Done    |
-| P6    | Extract workspace, config-registry, and gateway policy                        | Done    |
-| P7    | Slim `entry/`: command dispatch, stop orchestration, and dead events          | Done    |
-| P8    | Slim `entry/`: models refresh, restart, process I/O, shared types, init split | Done    |
-| P9    | Domain purity, architecture guard, and convention docs                        | Pending |
+| Phase | Scope                                                                         | Status |
+| ----- | ----------------------------------------------------------------------------- | ------ |
+| P1    | Unify the inbound contract vocabulary                                         | Done   |
+| P2    | Converge pending-row sources and flatten inbound handlers                     | Done   |
+| P3    | Move the remaining watches into `inbound/`                                    | Done   |
+| P4    | Extract task-service policy to `domain/usecase/`                              | Done   |
+| P5    | Extract agent-process policy and split `AgentProcessManager`                  | Done   |
+| P6    | Extract workspace, config-registry, and gateway policy                        | Done   |
+| P7    | Slim `entry/`: command dispatch, stop orchestration, and dead events          | Done   |
+| P8    | Slim `entry/`: models refresh, restart, process I/O, shared types, init split | Done   |
+| P9    | Domain purity, architecture guard, and convention docs                        | Done   |
 
-The mechanical check is `packages/cli/src/daemon/architecture/layer-boundaries.test.ts`. P9 adds the guard test. Earlier phases add each assertion as the phase makes it true.
+The mechanical check is `packages/cli/src/daemon/architecture/layer-boundaries.test.ts`. It asserts the dependency table and layer rules for every production file under `daemon/`.
 
 ## Related records
 

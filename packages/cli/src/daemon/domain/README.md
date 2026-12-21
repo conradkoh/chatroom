@@ -24,8 +24,8 @@ This is the only home for pure policy in the daemon. Keep one domain layer at `d
 
 ## Dependency rules
 
-- `entities/` may import `domain/entities/` and type-only `@workspace/shared/domain/*`.
-- `usecase/` may import `domain/entities/` and type-only `@workspace/shared/domain/*`.
+- `entities/` may import `domain/entities/` and `@workspace/shared/domain/*`.
+- `usecase/` may import `domain/entities/`, `@workspace/shared/domain/*`, the pure `effect` library, and CLI `utils/` helpers.
 - Do not import `inbound/`, `infrastructure/`, `services/`, `entry/`, or any bounded slice.
 - Do not import `@workspace/backend`, `api.js`, `convex/*`, or `node:*`.
 - Keep native-integration policy in `usecase/` and its value objects in `entities/`. Do not add a `domain/native-integration/` folder.
@@ -35,7 +35,3 @@ This is the only home for pure policy in the daemon. Keep one domain layer at `d
 - Files: `kebab-case.ts`
 - Types: `PascalCase`; no `I` prefix
 - Use case functions: `camelCase` verb phrases (`deliverAssignedTask`, `openHarnessSession`)
-
-## Pending phases
-
-- P9 removes the remaining `infrastructure/`, `local-web/`, `node:*`, and backend imports from `domain/`.

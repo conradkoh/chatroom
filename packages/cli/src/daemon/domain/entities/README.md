@@ -15,13 +15,14 @@ Pure data types, unions, value objects, and pure helpers. No side effects.
 | Orchestration, ports | `domain/usecase/`                                 |
 | Convex DTO mapping   | `infrastructure/convex/publishers/` or `inbound/` |
 | Persistence schemas  | `infrastructure/persistence/`                     |
-| Backend wire schemas | `infrastructure/` (P9)                            |
+| Backend wire schemas | `infrastructure/outbox/`                          |
 
 ## Dependency rules
 
-- May import `domain/entities/` and type-only `@workspace/shared/domain/*`.
+- May import `domain/entities/` and `@workspace/shared/domain/*`.
 - Do not import any daemon layer outside `domain/`.
 - Do not import `@workspace/backend`, `api.js`, `convex/*`, or `node:*`.
+- Shared pure reader and record shapes (`LogHistoryReader`, `HarnessStreamReader`, `FileStat`) live here so adapters can implement them without importing `domain/usecase/`.
 
 ## Outbound events
 
@@ -39,8 +40,3 @@ Pure data types, unions, value objects, and pure helpers. No side effects.
 
 Daemon domain entities are the SSOT for CLI daemon types. They must not import from
 `@workspace/backend`, `infrastructure/`, `entry/`, or `convex`.
-
-## Pending phases
-
-- P3 adds the state-feed notification types.
-- P9 moves `agent-lifecycle-fact-schema.ts` to `infrastructure/outbox/` and keeps local pure `AgentLifecycleFact`, `AgentStopReason`, and `StopReason` types here.

@@ -13,6 +13,7 @@ Use `entry/` when the code wires objects, injects handlers, or owns start/stop o
 | `start-daemon.ts`       | **`startDaemon`** — composition root (persistence, local-web, inbound sources, daemon runtime)      |
 | `startup-progress.ts`   | **`createDaemonStartupProgress`** — one timestamped entry per startup phase, plus command readiness |
 | `daemon-runtime.ts`     | Heartbeat, worker init, handler slots, shutdown and signals                                         |
+| `socket-handlers.ts`    | Socket event registration and handler wiring for the local-web server                               |
 | `init-daemon.ts`        | Auth, Convex client, machine registration, harness registry init                                    |
 | `daemon-session.ts`     | Service construction: session services, feeds, and outboxes                                         |
 | `task-inbox-runtime.ts` | Task inbox startup and active workspace room registration                                           |

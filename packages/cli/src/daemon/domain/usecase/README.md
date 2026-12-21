@@ -21,25 +21,26 @@ Stateless orchestration and pure policy. One orchestration per file. Ports are c
 
 ## Dependency rules
 
-- May import `domain/entities/` and type-only `@workspace/shared/domain/*`.
+- May import `domain/entities/`, `@workspace/shared/domain/*`, the pure `effect` library, and CLI `utils/` helpers.
 - Do not import `inbound/`, `infrastructure/`, `services/`, `entry/`, or any bounded slice.
 - Do not import Convex, `api.js`, `@workspace/backend`, or `node:*`.
 
 ## Port co-location (direct-harness slice)
 
-| Port                                                               | daemon home                      |
-| ------------------------------------------------------------------ | -------------------------------- |
-| `SessionRepository`                                                | `open-harness-session.ts`        |
-| `OutputRepository`                                                 | `open-harness-session.ts`        |
-| `OutputChunk`                                                      | `open-harness-session.ts`        |
-| `JournalFactory`                                                   | `open-harness-session.ts`        |
-| `SessionJournal`                                                   | `open-harness-session.ts`        |
-| `CapabilitiesPublisher`                                            | `update-harness-capabilities.ts` |
-| `ModelRefreshEnv`                                                  | `refresh-models.ts`              |
-| `CommandRunBackendPort`, `CommandRunProcessPort`                   | `handle-command-run.ts`          |
-| `ObservedRunsFeedPort`, `ObservedRunsState`                        | `observe-command-runs.ts`        |
-| `RestartLifecyclePort`, `RestartAuditPort`, `RestartRoleStatePort` | `restart-orchestrator.ts`        |
+| Port                                                               | daemon home                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------------ |
+| `SessionRepository`                                                | `open-harness-session.ts`                              |
+| `OutputRepository`                                                 | `open-harness-session.ts`                              |
+| `OutputChunk`                                                      | `open-harness-session.ts`                              |
+| `JournalFactory`                                                   | `open-harness-session.ts`                              |
+| `SessionJournal`                                                   | `open-harness-session.ts`                              |
+| `CapabilitiesPublisher`                                            | `update-harness-capabilities.ts`                       |
+| `ModelRefreshEnv`                                                  | `refresh-models.ts`                                    |
+| `CommandRunBackendPort`, `CommandRunProcessPort`                   | `handle-command-run.ts`                                |
+| `ObservedRunsFeedPort`, `ObservedRunsState`                        | `observe-command-runs.ts`                              |
+| `RestartLifecyclePort`, `RestartAuditPort`, `RestartRoleStatePort` | `restart-orchestrator.ts`                              |
+| `EventStreamSubscriberPort`, `LogStreamSubscriberPort`             | `subscribe-event-stream.ts`, `subscribe-log-stream.ts` |
+| `GitCloneRunnerPort`                                               | `run-git-clone-job.ts`                                 |
+| `MachineBackupPorts`                                               | `machine-backup-service.ts`                            |
 
-## Pending phases
-
-- P9 replaces the remaining adapter, `local-web/`, `node:*`, and backend imports with ports and local types.
+Shared pure reader and record shapes (`LogHistoryReader`, `HarnessStreamReader`, `FileStat`, `DirFile`) live in `domain/entities/` so adapters can implement them without importing `domain/usecase/`.

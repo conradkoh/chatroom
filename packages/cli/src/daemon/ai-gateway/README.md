@@ -31,7 +31,7 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 
 ## DeepSeek Harness provider declaration
 
-- The gateway owns the DeepSeek model definitions in `harness/deepseek-routing.ts`. The initial definition is `deepseek-v4.1-flash` (`DeepSeek V4.1 Flash`) with reasoning levels `off`, `low`, `high`, and `max`. DeepSeek availability never reads the OpenCode or Pi catalogs and needs no OpenCode or Pi installation.
+- The gateway owns the DeepSeek model definitions in `infrastructure/local/harness/gateway-routing/deepseek-routing.ts`. The initial definition is `deepseek-v4.1-flash` (`DeepSeek V4.1 Flash`) with reasoning levels `off`, `low`, `high`, and `max`. DeepSeek availability never reads the OpenCode or Pi catalogs and needs no OpenCode or Pi installation.
 - At start the runtime writes the daemon-managed patch layer `~/.chatroom/daemon/<machineId>/ai-gateway/deepseek-gateway.patch.yml` while DeepSeek definitions are non-empty. The file uses mode `0600` and its directory mode `0700` with an atomic temp-file write and rename. Empty or failed DeepSeek definitions log a warning, do not fail gateway start, and remove a stale patch file best-effort.
 - The patch inserts one `@deepseek-ai/dsh-llm-pi-ai/provider` row (`id: llm-pi-ai-chatroom-gateway`) so user routes stay intact. Its config sets `provider: chatroom-local-ai-gateway`, `api: openai-completions`, `baseURL: <loopback>/v1`, `apiKeyEnv: CHATROOM_LOCAL_AI_GATEWAY_API_KEY`, `compat.thinkingFormat: deepseek`, the `x-chatroom-gateway-token: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN` header expression, and the gateway-owned model list. The file holds the env expression only; the token value never appears in the patch file, process arguments, logs, errors, or snapshots.
 - A gateway-route DeepSeek child receives `--patch <path>` plus `CHATROOM_LOCAL_AI_GATEWAY_TOKEN` (the current per-start token) and `CHATROOM_LOCAL_AI_GATEWAY_API_KEY` (the non-secret value `chatroom-local-ai-gateway`; the proxy replaces `authorization` with the stored connection key) only while active routing exists with non-empty DeepSeek definitions and a published patch path. A `deepseek-official` child gets neither the patch nor the gateway env vars.
@@ -99,6 +99,8 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 ## Entry
 
 `index.ts` is the public slice entry. It exports the runtime factory, shared types (including `GATEWAY_PROVIDER_ID` and traffic types), socket handler registration, the OpenCode env helper (`applyActiveOpencodeGatewayEnv`), the Pi runtime options helper (`getActivePiModelRuntimeOptions`), the saved-selection pre-check (`assertGatewayModelSelection`), active routing and availability accessors (`setActiveAIGatewayRouting`, `getActiveAIGatewayRouting`, `getActiveAIGatewayOpencodeModels`, `getActiveAIGatewayDeepseekModels`, `getActiveAIGatewayDeepseekPatchPath`, `setActiveAIGatewayAvailability`, `getActiveAIGatewayAvailability`), and the DeepSeek gateway env constants (`DEEPSEEK_GATEWAY_TOKEN_ENV`, `DEEPSEEK_GATEWAY_API_KEY_ENV`, `DEEPSEEK_GATEWAY_API_KEY_VALUE`).
+
+The shared routing helpers live in `../infrastructure/local/harness/gateway-routing/`. Harness adapters and the gateway runtime both import them there, so the slice depends on infrastructure and infrastructure does not import the slice.
 
 ## Boundaries
 
