@@ -509,9 +509,11 @@ test.describe('Read-only rich text focus and copy', { tag: [TAG_DOWNSTREAM] }, (
 
     await dragInside(runbookLink(page));
     const selected = await readSelection(page);
-    const pageBox = await page.locator('[data-testid="timeline-user-message"]').boundingBox();
-    expect(pageBox).toBeTruthy();
-    await page.mouse.click(pageBox!.x + 4, pageBox!.y + pageBox!.height - 4, {
+    expect(selected.length).toBeGreaterThan(0);
+    // Blank space inside the read-only body, below the paragraph block.
+    const bodyBox = await timelineRegion(page).boundingBox();
+    expect(bodyBox).toBeTruthy();
+    await page.mouse.click(bodyBox!.x + 4, bodyBox!.y + bodyBox!.height - 4, {
       button: 'right',
     });
 
