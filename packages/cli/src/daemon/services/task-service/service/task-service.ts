@@ -614,23 +614,11 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     return result;
   };
 
-  /** Drops the local role state of one task that left the active read model. */
-  const forgetCompletedTask = (task: AssignedTask): void => {
-    const { chatroomId, taskId } = task;
-    const role = task.agentConfig.role;
-    pendingTaskReconciliationWatcher.clear(chatroomId, role, taskId);
-    inProgressTaskReconciliationWatcher.clear(chatroomId, role, taskId);
-    clearRedeliveryTrackingForTask(chatroomId, role, taskId);
-    clearTaskProgressTracking({ chatroomId, role, taskId });
-    snapshots.evict({ chatroomId, role, taskId });
-  };
-
   /**
    * Completes one task in the local durable store and queues its `completed`
    * projection fact. A task with no local row queues no fact.
    */
   const completeTask = (args: { chatroomId: string; role: string; taskId: string }): boolean => {
-    const task = taskInboxState.getForRole(args.chatroomId, args.role, args.taskId);
     const outcome = taskStateRepository.completeTaskLocally({
       chatroomId: args.chatroomId,
       role: args.role,
@@ -639,7 +627,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     });
     if (outcome.kind !== 'completed') return false;
     projectionPublisher.schedule();
-    if (task !== null) forgetCompletedTask(task);
+    // The completed row is already gone from the store; drop its role state.
+    forgetStaleTask(args);
     return true;
   };
 
