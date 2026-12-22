@@ -10,6 +10,9 @@
  * The cursor and the applied prefix are bound to one stream incarnation. A
  * missing, unbound, or malformed cursor, an identity mismatch, or a same-
  * identity rewind clears the stream-fed applier state and replays from zero.
+ *
+ * A rejected sync (apply, prepare, reset, or read failure) holds the cursor
+ * and retries with capped exponential backoff until success or `stop()`.
  */
 
 import { z } from 'zod';
@@ -74,6 +77,8 @@ export interface MachineActionStream {
 
 const MACHINE_ACTION_STREAM_PAGE_SIZE = 100;
 const ACK_RETRY_DELAY_MS = 1_000;
+const SYNC_RETRY_BASE_DELAY_MS = 1_000;
+const SYNC_RETRY_MAX_DELAY_MS = 60_000;
 const CURSOR_INBOX_TYPE = 'machine-action-stream';
 /** Head re-reads after a page identity change before yielding to the next wake. */
 const MAX_REOBSERVE_ATTEMPTS = 3;
@@ -149,6 +154,9 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
   /** Highest cursor the backend confirmed; a fresh start reads it from `getHead`. */
   let acknowledgedSeq = 0;
   let ackRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  let syncRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  let syncRetryDelayMs = SYNC_RETRY_BASE_DELAY_MS;
+  let syncFailureCount = 0;
   let ackInFlight = false;
   let ackAgain = false;
   let prepared = false;
@@ -190,6 +198,24 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     }, ACK_RETRY_DELAY_MS);
     timer.unref?.();
     ackRetryTimer = timer;
+  };
+
+  const clearSyncRetry = (): void => {
+    if (syncRetryTimer !== undefined) clearTimeout(syncRetryTimer);
+    syncRetryTimer = undefined;
+  };
+
+  /** Schedules one retry of the held sync after the current backoff delay. */
+  const scheduleSyncRetry = (): void => {
+    if (stopped || syncRetryTimer !== undefined) return;
+    const delay = syncRetryDelayMs;
+    syncRetryDelayMs = Math.min(syncRetryDelayMs * 2, SYNC_RETRY_MAX_DELAY_MS);
+    const timer = setTimeout(() => {
+      syncRetryTimer = undefined;
+      void enqueueSync();
+    }, delay);
+    timer.unref?.();
+    syncRetryTimer = timer;
   };
 
   const recordAcknowledged = (acknowledged: number): void => {
@@ -337,12 +363,23 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     await acknowledgeCursor();
   };
 
-  /** Queues one sync behind the in-flight one; a failure never breaks the chain. */
+  /** Queues one sync behind the in-flight one; a failure schedules a capped-backoff retry. */
   const enqueueSync = (): Promise<void> => {
     syncChain = syncChain
       .then(() => (stopped ? undefined : syncOnce()))
+      .then(() => {
+        clearSyncRetry();
+        syncRetryDelayMs = SYNC_RETRY_BASE_DELAY_MS;
+        syncFailureCount = 0;
+      })
       .catch((error) => {
-        console.error('[MachineActionStream] sync failed:', error);
+        if (stopped) return;
+        syncFailureCount += 1;
+        console.error(
+          `[MachineActionStream] sync failed at seq ${cursor + 1} (attempt ${syncFailureCount}); retrying in ${syncRetryDelayMs}ms:`,
+          error
+        );
+        scheduleSyncRetry();
       });
     return syncChain;
   };
@@ -370,6 +407,9 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
       stopFeed?.();
       stopFeed = undefined;
       clearAckRetry();
+      clearSyncRetry();
+      syncRetryDelayMs = SYNC_RETRY_BASE_DELAY_MS;
+      syncFailureCount = 0;
     },
     appliedSeq: () => cursor,
   };
