@@ -3,18 +3,22 @@
  * Replaces legacy startCommandLoopEffect (G6).
  */
 
-import { DAEMON_HEARTBEAT_INTERVAL_MS } from '@workspace/backend/config/reliability.js';
+import {
+  AGENT_REQUEST_DEADLINE_MS,
+  DAEMON_HEARTBEAT_INTERVAL_MS,
+} from '@workspace/backend/config/reliability.js';
 import type { ConvexClient } from 'convex/browser';
-import { Effect, type Layer } from 'effect';
+import { Effect, Layer } from 'effect';
 
 import { drainPendingAgenticQueryMessages } from './agentic-query/prompt-drain.js';
 import { processPendingAgenticQuerySessions } from './agentic-query/session-processor.js';
 import type { AgenticQuerySubscriptionSession } from './agentic-query/types.js';
 import {
-  createDedupTracker,
-  evictStaleDedupEntries,
-  handleInboundCommandEvent,
-} from './command-dispatch.js';
+  createRequestStartAgentDeps,
+  createRestartAgentDeps,
+} from './bridge/agent-control-bridge.js';
+import { createRefreshCapabilitiesCommandDeps } from './bridge/capabilities-bridge.js';
+import { createGitCloneJobDeps } from './bridge/git-clone-bridge.js';
 import { DaemonAgentProcessManagerService, DaemonSessionService } from './daemon-services.js';
 import type {
   AgentLifecycleOutboxService,
@@ -32,19 +36,24 @@ import { drainPendingFileWriteRequests } from './files/file-write-subscription.j
 import { startFolderBrowse } from './folder-browse/start-folder-browse.js';
 import { forceKillAllCommands } from './handlers/command-runner.js';
 import { forceKillAllTrackedProcessGroupsEffect } from './handlers/orphan-tracker.js';
+import { handlePing } from './handlers/ping.js';
+import { drainActionableCommandRuns } from './handlers/process/command-run-subscription.js';
+import { processManager } from './handlers/process/manager.js';
 import type { PendingRowHandlerSlots } from './inbound-registry.js';
 import { startTaskInboxEffect } from './task-inbox-runtime.js';
 import {
   startGitRequestSubscriptionEffect,
   type GitSubscriptionHandle,
 } from './workspace-git/git-subscription.js';
-import { api } from '../../api.js';
+import { api, type Id } from '../../api.js';
 import { releaseLock } from '../../commands/machine/pid.js';
 import { onDaemonShutdownEffect } from '../../events/lifecycle/on-daemon-shutdown.js';
+import { executeLocalAction } from '../../infrastructure/local-actions/index.js';
 import { ConvexAgenticQueryOutputRepository } from '../../infrastructure/repos/convex-agentic-query-output-repository.js';
 import { ConvexAgenticQueryRunRepository } from '../../infrastructure/repos/convex-agentic-query-run-repository.js';
 import { BufferedJournalFactory } from '../../infrastructure/repos/journal-factory.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
+import { createMachineCommandHandler } from '../domain/usecase/handle-machine-command.js';
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
@@ -54,8 +63,8 @@ import type {
   AgentWorkManager,
   AgentProcessManagerService,
 } from '../services/service-interfaces.js';
-import { drainActionableCommandRuns } from './handlers/process/command-run-subscription.js';
 import { startLogObserverSubscription } from './handlers/process/log-observer-sync.js';
+import { getMachineBackupService } from './machine-backup-runtime.js';
 import { getRepositoryLedgerService } from './repository-ledger-runtime.js';
 import type { DaemonStartupPhase, DaemonStartupProgress } from './startup-progress.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
@@ -247,12 +256,6 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
 
   const startRuntimeEffect = Effect.gen(function* () {
     const session = yield* DaemonSessionService;
-    const effectContext = yield* Effect.context<
-      | DaemonSessionService
-      | DaemonAgentProcessManagerService
-      | DaemonAgentProcessManagerCommandService
-      | DaemonMutableStateService
-    >();
 
     let heartbeatCount = 0;
     heartbeatTimer = setInterval(() => {
@@ -430,31 +433,64 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       await drainPendingAgenticQueryMessages(agenticQuerySession, agenticQueryDeps);
     });
 
-    const dedupTracker = createDedupTracker();
+    const capabilitiesContext = yield* Effect.context<
+      DaemonSessionService | DaemonMutableStateService
+    >();
+    const machineCommandHandler = createMachineCommandHandler({
+      dedupWindowMs: AGENT_REQUEST_DEADLINE_MS,
+      getNativeDelivery: () => taskInboxHandle?.nativeDelivery ?? null,
+      drainCommandRuns: () => drainActionableCommandRuns(session, commandRunContext),
+      evictStalePendingStops: () => processManager.evictStalePendingStops(),
+      requestStartAgent: createRequestStartAgentDeps(session, deps.agentProcessManagerService),
+      createRequestRestartAgentDeps: (nativeDelivery) =>
+        createRestartAgentDeps(
+          agentProcessManager,
+          session,
+          deps.agentProcessManagerService,
+          nativeDelivery
+        ),
+      ping: { machineId: session.machineId, logEvent: session.logEvent, respond: handlePing },
+      workspace: session.workspaceService,
+      localAction: { localAction: { execute: executeLocalAction } },
+      gitClone: { createJobDeps: (requestId) => createGitCloneJobDeps(session, requestId) },
+      projectRoots: { ledger: () => getRepositoryLedgerService(session) },
+      repositoryLedger: {
+        ledger: () => ({
+          serveSnapshot: (input) =>
+            getRepositoryLedgerService(session).serveSnapshot({
+              requestId: input.requestId as Id<'chatroom_repositoryLedgerRequests'>,
+              rescan: input.rescan,
+            }),
+        }),
+      },
+      machineBackups: {
+        service: () => ({
+          serveInventory: (input) =>
+            getMachineBackupService(session).serveInventory({
+              requestId: input.requestId as Id<'chatroom_machineBackupRequests'>,
+            }),
+        }),
+      },
+      uploadMachineBackup: {
+        service: () => ({
+          serveUpload: (input) =>
+            getMachineBackupService(session).serveUpload({
+              requestId: input.requestId as Id<'chatroom_machineBackupRequests'>,
+              filename: input.filename,
+            }),
+        }),
+      },
+      capabilities: createRefreshCapabilitiesCommandDeps(
+        Layer.succeedContext(capabilitiesContext),
+        session
+      ),
+    });
 
     // Command readiness ends here: a stop that started during startup must not
     // register a handler that claims commands nothing will run.
     if (isShuttingDown) return;
 
-    deps.commandHandlerSlot.set(async (event) => {
-      evictStaleDedupEntries(dedupTracker);
-      if (event.type === 'command.received') {
-        const nativeDelivery = taskInboxHandle?.nativeDelivery;
-        if (!nativeDelivery) {
-          // Throw, not return: a returned handler lets the subscriber acknowledge a command that never ran.
-          throw new Error('command received before task inbox started');
-        }
-        await handleInboundCommandEvent(
-          event.commandId,
-          dedupTracker,
-          effectContext,
-          event.claimedCommand,
-          nativeDelivery
-        );
-      } else {
-        await drainActionableCommandRuns(session, commandRunContext);
-      }
-    });
+    deps.commandHandlerSlot.set(machineCommandHandler);
 
     console.log(`\nListening for commands...`);
     console.log(`Press Ctrl+C to stop\n`);

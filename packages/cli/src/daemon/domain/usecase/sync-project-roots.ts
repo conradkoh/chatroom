@@ -1,0 +1,29 @@
+/**
+ * `daemon.syncProjectRoots` command — start a coalesced repository ledger refresh without
+ * stalling the command chain.
+ */
+
+import { getErrorMessage } from '../../../utils/convex-error.js';
+import { formatTimestamp } from '../entities/format-timestamp.js';
+
+export interface RepositoryLedgerRefreshPort {
+  refresh(reason: 'roots-changed'): Promise<unknown>;
+}
+
+export interface SyncProjectRootsDeps {
+  /** Resolved per call because the ledger service is created on first use. */
+  ledger(): RepositoryLedgerRefreshPort;
+  warn?: ((message: string) => void) | undefined;
+}
+
+export function syncProjectRoots(deps: SyncProjectRootsDeps): void {
+  const warn = deps.warn ?? console.warn;
+  const warnFailed = (error: unknown) =>
+    warn(`[${formatTimestamp()}] ⚠️  Repository ledger refresh failed: ${getErrorMessage(error)}`);
+  // Not awaited: the inbox serializes command work, and a scan must never stall the chain.
+  try {
+    void deps.ledger().refresh('roots-changed').catch(warnFailed);
+  } catch (error) {
+    warnFailed(error);
+  }
+}

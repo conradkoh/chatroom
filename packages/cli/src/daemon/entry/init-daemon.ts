@@ -22,8 +22,6 @@ import { formatTimestamp } from './daemon-utils.js';
 import { reapOrphanedProcessGroupsEffect } from './handlers/orphan-tracker.js';
 import { resolveTaskHandoffRepositoryPath } from './task-handoff-repository-path.js';
 import { api } from '../../api.js';
-import { DaemonEventBus } from './events/event-bus.js';
-import { registerEventListenersEffect } from './events/register-listeners.js';
 import {
   clearStaleSpawnedPidsEffect,
   reapOrphanCommandRunsEffect,
@@ -659,7 +657,6 @@ function assembleDaemonSessionInit(args: {
     workspaceService,
     workspaceMembershipFeed,
     workspaceStateOutbox,
-    events: new DaemonEventBus(),
     agentServices,
     lastPushedModels: Object.keys(cachedModels).length > 0 ? cachedModels : null,
     lastPushedHarnessFingerprint: harnessCapabilitiesFingerprint(
@@ -915,7 +912,6 @@ export const initDaemonEffect: Effect.Effect<DaemonSessionInit, unknown, never> 
       deps: createDefaultDeps(),
     });
 
-    yield* registerEventListenersEffect().pipe(Effect.provide(daemonSessionToLayers(init)));
     yield* logStartupEffect(cachedModels).pipe(Effect.provide(daemonSessionToLayers(init)));
     init.agentProcessManagerService.startProcessing();
     yield* cleanPreviousDaemonStateEffect(init);

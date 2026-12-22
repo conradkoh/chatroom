@@ -18,8 +18,10 @@ import { executeChatroomStopCommand } from './execute-chatroom-stop-command.js';
 import {
   AgentProcessManager,
   buildStopTargetDescriptor,
+  createChatroomScopeBarrier,
+  isProcessAliveStrict,
   runRoleScopedStop,
-} from '../services/agent-process-service/index.js';
+} from '../../services/agent-process-service/index.js';
 
 const ROOM = 'room-1';
 const SLOT_WORKING_DIR = '/Users/me/project/';
@@ -145,6 +147,10 @@ function setup(
       return { released: 0, cancelledCommands: 0 };
     }),
   };
+  const liveness = {
+    isAlive: (pid: number) =>
+      isProcessAliveStrict(apm.getConfirmedStopAdapterDeps().processes.kill, pid),
+  };
   return {
     alive,
     apm,
@@ -163,6 +169,8 @@ function setup(
         nativeDelivery,
         taskService,
         agentStop,
+        barrier: createChatroomScopeBarrier(),
+        liveness,
       }),
     runTeamSwitch: (commandId = 'command-1') =>
       executeChatroomStopCommand({
@@ -171,6 +179,8 @@ function setup(
         nativeDelivery,
         taskService,
         agentStop,
+        barrier: createChatroomScopeBarrier(),
+        liveness,
       }),
   };
 }
@@ -475,6 +485,11 @@ describe('executeChatroomStopCommand working-directory matching', () => {
         nativeDelivery,
         taskService,
         agentStop,
+        barrier: createChatroomScopeBarrier(),
+        liveness: {
+          isAlive: (pid: number) =>
+            isProcessAliveStrict(apm.getConfirmedStopAdapterDeps().processes.kill, pid),
+        },
       });
 
     await expect(run()).rejects.toThrow('verification read failed');

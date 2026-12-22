@@ -43,5 +43,4 @@ Daemon domain entities are the SSOT for CLI daemon types. They must not import f
 ## Pending phases
 
 - P3 adds the state-feed notification types.
-- P7 adds `command-event-types.ts` from `entry/`.
 - P9 moves `agent-lifecycle-fact-schema.ts` to `infrastructure/outbox/` and keeps local pure `AgentLifecycleFact`, `AgentStopReason`, and `StopReason` types here.

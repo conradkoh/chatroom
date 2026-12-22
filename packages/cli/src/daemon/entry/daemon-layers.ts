@@ -35,7 +35,7 @@ import { ProcessServiceLive } from '../../infrastructure/services/process.js';
  *   - DaemonAgentProcessManagerService wrapping init.agentProcessManager
  *   - DaemonMutableStateService  wrapping mutable state in Effect.Ref
  *   - WorkspaceService carried on DaemonSessionService (sole owner of workspace sync)
- *   - DaemonSessionService  carrying sessionId, machineId, config, agentServices, events
+ *   - DaemonSessionService  carrying sessionId, machineId, config, agentServices
  */
 export function daemonSessionToLayers(init: DaemonSessionInit) {
   return Layer.mergeAll(
@@ -64,7 +64,6 @@ export function daemonSessionToLayers(init: DaemonSessionInit) {
       backend: init.backend,
       fs: init.fs,
       agentServices: init.agentServices,
-      events: init.events,
       logger: init.logger,
       lastPushedModels: init.lastPushedModels,
       lastPushedHarnessFingerprint: init.lastPushedHarnessFingerprint,

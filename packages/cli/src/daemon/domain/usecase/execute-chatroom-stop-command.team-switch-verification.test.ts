@@ -13,18 +13,20 @@ import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/age
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { executeClaimedChatroomStopCommand } from './execute-chatroom-stop-command.js';
-import type { Id } from '../../api.js';
-import type { ClaimedStopCommand } from '../domain/entities/claimed-machine-command.js';
-import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
+import type { Id } from '../../../api.js';
+import type { RemoteAgentService } from '../../infrastructure/local/harness/services/remote-agent-service.js';
 import {
   AgentProcessManager,
   type AgentProcessManagerDeps,
   type AgentWorkManager,
+  createChatroomScopeBarrier,
   isChatroomStopScopeActive,
+  isProcessAliveStrict,
   resetChatroomScopeBarrierForTests,
   runRoleScopedStop,
-} from '../services/agent-process-service/index.js';
-import type { TaskService } from '../services/service-interfaces.js';
+} from '../../services/agent-process-service/index.js';
+import type { TaskService } from '../../services/service-interfaces.js';
+import type { ClaimedStopCommand } from '../entities/claimed-machine-command.js';
 
 const ROOM = 'room-1';
 const ROOM_ID = ROOM as Id<'chatroom_rooms'>;
@@ -213,6 +215,11 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
         nativeDelivery,
         taskService,
         agentStop,
+        barrier: createChatroomScopeBarrier(),
+        liveness: {
+          isAlive: (pid: number) =>
+            isProcessAliveStrict(apm.getConfirmedStopAdapterDeps().processes.kill, pid),
+        },
         localState,
       }),
   };

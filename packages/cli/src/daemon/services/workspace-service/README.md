@@ -130,7 +130,7 @@ backend reflects the death. A stop whose harness call never resolves is cleared 
 2. **Probe fingerprint change.** The probe runs every `probeIntervalMs` while active. `diffProbeSnapshots`
    maps the change to local kinds. A HEAD move recomputes every local kind. An upstream move or a
    HEAD move also triggers a remote poll.
-3. **`refresh`** from `daemon.gitRefresh` (`packages/cli/src/daemon/entry/command-dispatch.ts`). It clears all hashes,
+3. **`refresh`** from `daemon.gitRefresh` (`packages/cli/src/daemon/domain/usecase/handle-machine-command.ts`). It clears all hashes,
    recomputes every local kind, and schedules a remote poll.
 4. **GIT_PUSH local actions** (`git-pull`, `git-push`, `git-sync`, `git-discard-all`) that succeed.
    These call `refresh` with reason `local-action`.
@@ -141,7 +141,7 @@ Registered working directories from the Convex subscription decide membership. A
 activity. A membership add and an idle → active change each run a full recompute (see Activity). At most one remote poll is in flight across all workspaces. Each
 workspace has its own timer, so scheduling one never delays another (`service/remote-poll-queue.ts`).
 
-`refresh` failures are handled at the call site: `packages/cli/src/daemon/entry/command-dispatch.ts` logs them and the command
+`refresh` failures are handled at the call site: `packages/cli/src/daemon/domain/usecase/refresh-workspace.ts` logs them and the command
 still completes. The monitor's serial chain logs its own internal errors (I6).
 
 ## Root file-tree read

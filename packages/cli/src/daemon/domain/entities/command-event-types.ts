@@ -1,5 +1,4 @@
-// fallow-ignore-next-line unused-export
-export const DAEMON_COMMAND_EVENT_TYPES = [
+const DAEMON_COMMAND_EVENT_TYPES = [
   'agent.requestStart',
   'agent.restart',
   'daemon.ping',
