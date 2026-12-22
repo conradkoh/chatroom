@@ -17,6 +17,7 @@ import {
 import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
 
 const PROJECTION_ENDPOINT = getFunctionName(api.daemon.taskProjection.apply);
+const RELEASE_MUTATION = getFunctionName(api.tasks.releaseTaskAfterTurnFailure);
 
 function statusRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -84,7 +85,7 @@ function summaryLine(lines: readonly string[]): string {
 function releaseMutationCalls(mutation: ReturnType<typeof vi.fn>): string[] {
   return mutation.mock.calls
     .map(([fn]) => getFunctionName(fn as never))
-    .filter((name) => name === 'tasks:releaseTaskAfterTurnFailure');
+    .filter((name) => name === RELEASE_MUTATION);
 }
 
 describe('triage: explicit recovery skip accounting', () => {

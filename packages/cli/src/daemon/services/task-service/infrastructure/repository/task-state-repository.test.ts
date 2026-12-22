@@ -433,45 +433,49 @@ describe('TaskStateRepository', () => {
   test.each(adapters)(
     '%s releases an in-flight task locally and queues one pending projection',
     (_name, make) => {
-      const repository = make();
-      repository.upsert(task('task-1', 'builder', { status: 'acknowledged', updatedAt: 100 }));
+      for (const status of ['acknowledged', 'in_progress'] as const) {
+        const repository = make();
+        repository.upsert(
+          task('task-1', 'builder', { status, assignedTo: 'Builder', updatedAt: 100 })
+        );
 
-      const outcome = repository.releaseTaskLocally({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        occurredAt: 50,
-      });
+        const outcome = repository.releaseTaskLocally({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 50,
+        });
 
-      expect(outcome).toMatchObject({
-        kind: 'released',
-        updatedAt: 101,
-        projection: {
-          machineId: 'machine-1',
+        expect(outcome).toMatchObject({
+          kind: 'released',
+          updatedAt: 101,
+          projection: {
+            machineId: 'machine-1',
+            taskId: 'task-1',
+            status: 'pending',
+            occurredAt: 101,
+            assignedTo: 'Builder',
+          },
+        });
+        expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+          status: 'pending',
+          assignedTo: 'Builder',
+          updatedAt: 101,
+        });
+        const pending = repository.listPendingProjections();
+        expect(pending).toHaveLength(1);
+        expect(pending[0]).toMatchObject({
           taskId: 'task-1',
           status: 'pending',
           occurredAt: 101,
-          assignedTo: 'builder',
-        },
-      });
-      expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
-        status: 'pending',
-        assignedTo: 'builder',
-        updatedAt: 101,
-      });
-      const pending = repository.listPendingProjections();
-      expect(pending).toHaveLength(1);
-      expect(pending[0]).toMatchObject({
-        taskId: 'task-1',
-        status: 'pending',
-        occurredAt: 101,
-        assignedTo: 'builder',
-        order: { sequence: 1 },
-      });
-      // The pending fact carries no attempt timestamps: Convex clears them.
-      expect(pending[0]).not.toHaveProperty('acknowledgedAt');
-      expect(pending[0]).not.toHaveProperty('startedAt');
-      repository.close();
+          assignedTo: 'Builder',
+          order: { sequence: 1 },
+        });
+        // The pending fact carries no attempt timestamps: Convex clears them.
+        expect(pending[0]).not.toHaveProperty('acknowledgedAt');
+        expect(pending[0]).not.toHaveProperty('startedAt');
+        repository.close();
+      }
     }
   );
 
@@ -497,6 +501,23 @@ describe('TaskStateRepository', () => {
           occurredAt: 200,
         })
       ).toEqual({ kind: 'already-pending', updatedAt: 100 });
+      // A task in another chatroom or role is outside the release scope.
+      expect(
+        repository.releaseTaskLocally({
+          chatroomId: 'room-2',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'missing' });
+      expect(
+        repository.releaseTaskLocally({
+          chatroomId: 'room-1',
+          role: 'planner',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'missing' });
       expect(repository.listPendingProjections()).toEqual([]);
       repository.close();
     }

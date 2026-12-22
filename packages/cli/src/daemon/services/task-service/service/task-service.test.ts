@@ -360,11 +360,9 @@ describe('TaskService.recoverInFlightTasks', () => {
 });
 
 describe('TaskService.releaseTaskAfterTurnFailure', () => {
-  function releaseService(
-    options: { task?: ReturnType<typeof activeTask>; now?: () => number } = {}
-  ) {
+  function releaseService(options: { now?: () => number } = {}) {
     const repository = createInMemoryTaskStateRepository();
-    repository.upsert(options.task ?? activeTask());
+    repository.upsert(activeTask());
     const { mutation, facts } = projectionBackend();
     const service = createTaskService({
       sessionId: 'session-1',
@@ -414,20 +412,23 @@ describe('TaskService.releaseTaskAfterTurnFailure', () => {
     service.stopTaskInbox();
   });
 
-  test('a release of an already pending task queues no second projection', async () => {
-    const { service, facts } = releaseService({
-      task: activeTask({ taskId: 'task-1', status: 'pending', updatedAt: 5_000 }),
-    });
+  test('a repeat release of the same task queues no second projection', async () => {
+    const { service, facts } = releaseService({ now: () => 9_000 });
+    const args = { chatroomId: 'room-1', role: 'builder', taskId: 'task-1' };
 
-    await expect(
-      service.releaseTaskAfterTurnFailure({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-      })
-    ).resolves.toEqual({ released: false, status: 'pending', updatedAt: 5_000 });
+    await expect(service.releaseTaskAfterTurnFailure(args)).resolves.toEqual({
+      released: true,
+      status: 'pending',
+      updatedAt: 9_000,
+    });
+    await expect(service.releaseTaskAfterTurnFailure(args)).resolves.toEqual({
+      released: false,
+      status: 'pending',
+      updatedAt: 9_000,
+    });
     await service.flushTaskProjections();
-    expect(facts).toEqual([]);
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({ taskId: 'task-1', status: 'pending', occurredAt: 9_000 });
     service.stopTaskInbox();
   });
 

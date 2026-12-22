@@ -118,6 +118,20 @@ describe('onDaemonShutdownEffect', () => {
     expect(session.backend.mutation).toHaveBeenCalledTimes(1);
   });
 
+  test('flushes queued projections even when task recovery fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const recover = vi.fn().mockRejectedValue(new Error('store closed'));
+    const flush = vi.fn().mockResolvedValue(undefined);
+    const { effect } = runShutdown({ recover, flush });
+
+    await expect(effect).resolves.toBeUndefined();
+
+    expect(warn.mock.calls.flat().join(' ')).toContain(
+      'Failed to recover in-flight tasks on shutdown: store closed'
+    );
+    expect(flush).toHaveBeenCalledOnce();
+  });
+
   test('skips all recovery when a stop throws', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const stop = vi.fn().mockReturnValue(Effect.fail(new Error('process unavailable')));

@@ -103,15 +103,7 @@ function createHarness(
         return { results: batch.map(() => 'applied') };
       }
       if (args.eventId === 'event-a-deleted') throw new Error('ack write failed');
-      return {
-        cleared: true,
-        recorded: true,
-        marked: true,
-        processed: true,
-        released: true,
-        status: 'pending',
-        updatedAt: 3000,
-      };
+      return { cleared: true, recorded: true, marked: true, processed: true };
     }),
     query: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
       const name = getFunctionName(fn as never);
@@ -533,7 +525,7 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
     await taskService.flushTaskProjections();
     expect(
       harness.backend.mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))
-    ).not.toContain(getFunctionName(api.tasks.releaseTaskAfterTurnFailure as never));
+    ).not.toContain(getFunctionName(api.tasks.releaseTaskAfterTurnFailure));
     const pendingFacts = harness.projectionFacts.filter(
       (fact) => fact.status === 'pending' && fact.taskId === 'task-a-inflight'
     );
@@ -705,7 +697,7 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
     ).toHaveLength(1);
     expect(
       harness.backend.mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))
-    ).not.toContain(getFunctionName(api.tasks.releaseTaskAfterTurnFailure as never));
+    ).not.toContain(getFunctionName(api.tasks.releaseTaskAfterTurnFailure));
     expect(harness.stoppedRoles).toEqual([ROLE_A]);
     // Role B is unchanged by role A's automatic stop.
     expect(snapshotRole(harness, ROLE_B)).toEqual(seededB);
