@@ -6,7 +6,7 @@
 import { stat } from 'node:fs/promises';
 
 import { BACKEND_ERROR_CODES } from '@workspace/backend/config/errorCodes.js';
-import type { ConvexHttpClient } from 'convex/browser';
+import type { ConvexClient, ConvexHttpClient } from 'convex/browser';
 import { Cause, Effect, Ref, Schedule, Duration } from 'effect';
 
 import {
@@ -60,6 +60,11 @@ import {
 import { formatAuthLoginCommand } from '../../utils/cli-command-formatting.js';
 import { getConvexErrorCode, getErrorMessage } from '../../utils/convex-error.js';
 import { isNetworkError, formatConnectivityError } from '../../utils/error-formatting.js';
+import { createAgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
+import {
+  createWorkspaceMembershipFeed,
+  type WorkspaceMembershipFeed,
+} from '../inbound/state-feed/workspace-membership-feed.js';
 import { initHarnessRegistry } from '../infrastructure/local/harness/registry.js';
 import { getAllHarnesses } from '../infrastructure/local/harness/services/index.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
@@ -81,10 +86,8 @@ import {
 } from '../services/service-interfaces.js';
 import { createTaskHandoffRepository } from '../services/task-service/index.js';
 import {
-  createWorkspaceMembershipSource,
   createWorkspaceService,
   DEFAULT_WORKSPACE_SYNC_POLICY,
-  type ConvexWsClientLike,
   type WorkspaceAgentPresenceSource,
   type WorkspaceService,
   type WorkspaceServiceOutbox,
@@ -495,11 +498,12 @@ function warnOnRejection(label: string, pending: Promise<unknown>): void {
 }
 
 /**
- * Builds the workspace-state outbox and the WorkspaceService that feeds it. Membership subscribes
- * on `wsClient`, the same singleton the runtime uses. Activity comes from the agent process manager.
+ * Builds the workspace-state outbox and the WorkspaceService that feeds it. Membership comes from
+ * the shared feed the daemon composition also hands to the git-request source. Activity comes from
+ * the agent process manager.
  */
 function createWorkspaceSync(args: {
-  wsClient: ConvexWsClientLike;
+  membershipFeed: WorkspaceMembershipFeed;
   sessionId: SessionId;
   machineId: string;
   backend: DaemonDeps['backend'];
@@ -508,7 +512,7 @@ function createWorkspaceSync(args: {
     'listWorkspacePresences' | 'subscribeAgentPresenceChanged'
   >;
 }): { workspaceService: WorkspaceService; workspaceStateOutbox: WorkspaceStateOutboxRegistry } {
-  const { wsClient, sessionId, machineId, backend, agentProcessManager } = args;
+  const { membershipFeed, sessionId, machineId, backend, agentProcessManager } = args;
   const { outbox: outboxPolicy } = DEFAULT_WORKSPACE_SYNC_POLICY;
   const workspaceStateOutbox = createWorkspaceStateOutboxRegistry(
     machineId,
@@ -535,11 +539,7 @@ function createWorkspaceSync(args: {
     },
   };
   const workspaceService = createWorkspaceService({
-    membershipSource: createWorkspaceMembershipSource({
-      wsClient,
-      sessionId: asConvexSessionId(sessionId),
-      machineId,
-    }),
+    membershipFeed,
     agentPresence: {
       list: () => agentProcessManager.listWorkspacePresences(),
       subscribe: (onChange) => agentProcessManager.subscribeAgentPresenceChanged(onChange),
@@ -554,7 +554,7 @@ function createWorkspaceSync(args: {
 
 function assembleDaemonSessionInit(args: {
   client: ConvexHttpClient;
-  wsClient: ConvexWsClientLike;
+  wsClient: ConvexClient;
   typedSessionId: SessionId;
   machineId: string;
   config: MachineConfig;
@@ -607,6 +607,16 @@ function assembleDaemonSessionInit(args: {
     machineId,
     backend: deps.backend,
   });
+  const agentConfigInboxFeed = createAgentConfigInboxFeed({
+    wsClient,
+    sessionId: typedSessionId,
+    machineId,
+  });
+  const workspaceMembershipFeed = createWorkspaceMembershipFeed({
+    wsClient,
+    sessionId: typedSessionId,
+    machineId,
+  });
   const snapshots = createInMemoryTaskDeliverySnapshotStore();
   const taskService = createTaskService({
     sessionId: typedSessionId,
@@ -622,7 +632,7 @@ function assembleDaemonSessionInit(args: {
     },
   });
   const { workspaceService, workspaceStateOutbox } = createWorkspaceSync({
-    wsClient,
+    membershipFeed: workspaceMembershipFeed,
     sessionId: typedSessionId,
     machineId,
     backend: deps.backend,
@@ -644,8 +654,10 @@ function assembleDaemonSessionInit(args: {
     taskService,
     snapshots,
     agentConfigRegistry,
+    agentConfigInboxFeed,
     agentLifecycleOutbox,
     workspaceService,
+    workspaceMembershipFeed,
     workspaceStateOutbox,
     events: new DaemonEventBus(),
     agentServices,

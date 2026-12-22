@@ -190,6 +190,8 @@ describe('startDaemon', () => {
       sessionId: 'session-1',
       machineId: 'machine-1',
       convexUrl: 'https://chatroom-cloud.duskfare.com',
+      agentConfigInboxFeed: { subscribe: vi.fn(() => () => undefined) },
+      workspaceMembershipFeed: { subscribe: vi.fn(() => () => undefined) },
       agentProcessManagerService: {
         startProcessing: vi.fn(),
         stopProcessing: vi.fn().mockResolvedValue(undefined),
@@ -258,6 +260,7 @@ describe('startDaemon', () => {
     expect(startAllInboundSources).toHaveBeenCalledWith(
       expect.objectContaining({
         wsClient: expect.objectContaining({ onUpdate: expect.any(Function) }),
+        workspaceMembershipFeed: expect.objectContaining({ subscribe: expect.any(Function) }),
         sessionId: 'session-1',
         machineId: 'machine-1',
         commandHandlerSlot: slot,
@@ -275,6 +278,12 @@ describe('startDaemon', () => {
     const startArgs = vi.mocked(startAllInboundSources).mock.calls[0]?.[0];
     const runtimeArgs = vi.mocked(createDaemonRuntime).mock.calls[0]?.[0];
     expect(runtimeArgs?.pendingRowSlots).toBe(startArgs?.pendingRowSlots);
+    expect(runtimeArgs?.agentConfigInboxFeed).toBe(
+      (await initDaemon.mock.results[0]?.value)?.agentConfigInboxFeed
+    );
+    expect(startArgs?.workspaceMembershipFeed).toBe(
+      (await initDaemon.mock.results[0]?.value)?.workspaceMembershipFeed
+    );
   });
 
   it('cleans up subscribers, local web, and persistence on exit', async () => {

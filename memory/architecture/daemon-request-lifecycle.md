@@ -141,13 +141,15 @@ behind a slow command.
   `getSearchResult` reads the one current search result; never history.
 - The daemon side is `startFolderBrowse`
   ([start-folder-browse.ts](../../packages/cli/src/daemon/entry/folder-browse/start-folder-browse.ts)):
-  it subscribes with `folderBrowse.daemonPending`, runs one directory listing or one subtree search
-  per pending row through the `list-browse-directory` and `search-browse-entries` local actions,
-  and reports with `reportListing`. The pending row's `request` field (`listing` or `search`)
-  selects the action, and a row that does not match the row contract is logged and skipped. It
-  keeps no durable queue: at most one request per browse runs at a time. A
-  newer request waits behind it and replaces any older queued one. It recovers after a restart
-  because the pending rows are re-delivered.
+  it builds the handler and starts the inbound source
+  ([folder-browse.ts](../../packages/cli/src/daemon/inbound/pending-rows/folder-browse.ts)), which
+  subscribes with `folderBrowse.daemonPending`. The handler runs one directory listing or one
+  subtree search per pending row through the `list-browse-directory` and `search-browse-entries`
+  local actions, and reports with `reportListing`. The pending row's `request` field (`listing` or
+  `search`) selects the action, and a row that does not match the row contract is logged and
+  skipped. It keeps no durable queue: at most one request per browse runs at a time. A newer
+  request waits behind it and replaces any older queued one. It recovers after a restart because
+  the pending rows are re-delivered.
 - An idle session expires 10 minutes after `open`, the last `navigate`, or the last `search`
   (`FOLDER_BROWSE_IDLE_TTL_MS`). `folderBrowse.cleanupExpiredFolderBrowseSessions` runs every five
   minutes, deletes 100 sessions per run with their listings and search rows, and reschedules itself

@@ -128,7 +128,7 @@ Core layers (`domain`, `inbound`, `infrastructure`, `services`) must not import 
 
 ## Convention enforcement
 
-- `architecture/layer-boundaries.test.ts` (planned, P9) scans the daemon sources. It asserts the dependency table above, the `wsClient.onUpdate` scope, the module-level slot rule, and the absence of `services/*/domain/`.
+- `architecture/layer-boundaries.test.ts` (planned, P9) scans the daemon sources. It asserts the dependency table above, the watch scope rule (watches live only in `inbound/`), the module-level slot rule, and the absence of `services/*/domain/`.
 - `entry/inbound-registry.duplicate-guard.test.ts` asserts one watch per Convex query.
 - Run `pnpm typecheck`, `pnpm test`, `pnpm lint:fix`, and `pnpm format:fix` for every change.
 

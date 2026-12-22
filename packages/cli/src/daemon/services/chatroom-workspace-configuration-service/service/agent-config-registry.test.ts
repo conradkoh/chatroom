@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { createAgentConfigRegistry } from './agent-config-registry.js';
 import { api } from '../../../../api.js';
+import { createAgentConfigInboxFeed } from '../../../inbound/state-feed/agent-config-inbox-feed.js';
 
 interface Row {
   _id: string;
@@ -281,12 +282,50 @@ describe('AgentConfigRegistry', () => {
         return () => {};
       },
     };
+    const feed = createAgentConfigInboxFeed({
+      wsClient: wsClient as never,
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+    });
 
-    await registry.start(wsClient as never);
+    await registry.start(feed);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
     expect(registry.get('room-1', 'builder', '/repo/b')).toMatchObject({ model: 'model-b' });
     registry.stop();
+  });
+
+  test('stop() detaches the feed, so a later snapshot is not applied', async () => {
+    const harness = createBackend({ latest: [] });
+    const registry = createRegistry(harness.backend);
+    const watchers: ((rows: Row[]) => void)[] = [];
+    const unsubscribe = vi.fn();
+    const wsClient = {
+      onUpdate: (_query: unknown, _args: unknown, onData: (rows: Row[]) => void) => {
+        watchers.push(onData);
+        return unsubscribe;
+      },
+    };
+    const feed = createAgentConfigInboxFeed({
+      wsClient: wsClient as never,
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+    });
+
+    await registry.start(feed);
+    watchers[0]?.([row({ _id: 'a', _creationTime: 100, workingDir: '/repo/a', model: 'model-a' })]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
+
+    registry.stop();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+
+    // The stopped watch must not reach the registry.
+    watchers[0]?.([row({ _id: 'b', _creationTime: 200, workingDir: '/repo/b', model: 'model-b' })]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(registry.get('room-1', 'builder', '/repo/b')).toBeUndefined();
+    // Only the snapshot taken before stop() was applied and acked.
+    expect(harness.processed).toEqual(['a']);
   });
 });

@@ -10,6 +10,7 @@ import {
 import { api } from '../../api.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/handler-slot.js';
+import { createWorkspaceMembershipFeed } from '../inbound/state-feed/workspace-membership-feed.js';
 
 const CLAIM = {
   commandId: 'cmd-start',
@@ -54,6 +55,11 @@ function deps(
 ): InboundRegistryDeps {
   return {
     wsClient,
+    workspaceMembershipFeed: createWorkspaceMembershipFeed({
+      wsClient,
+      sessionId: 'session-test',
+      machineId: 'machine-test',
+    }),
     sessionId: 'session-test',
     machineId: 'machine-test',
     commandHandlerSlot,

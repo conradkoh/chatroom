@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { startGitRequestSubscriber } from './git-request.js';
 import { api } from '../../../api.js';
+import { createWorkspaceMembershipFeed } from '../state-feed/workspace-membership-feed.js';
 
 const SESSION_ID = 'session-git-request';
 const MACHINE_ID = 'machine-git-request';
@@ -70,8 +71,14 @@ function fakeClient() {
 
 function startWith(client: ReturnType<typeof fakeClient>) {
   const onDrain = vi.fn(async () => {});
+  const membershipFeed = createWorkspaceMembershipFeed({
+    wsClient: client.wsClient,
+    sessionId: SESSION_ID,
+    machineId: MACHINE_ID,
+  });
   const handle = startGitRequestSubscriber(
     { wsClient: client.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+    membershipFeed,
     onDrain
   );
   return { handle, onDrain };

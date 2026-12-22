@@ -10,6 +10,7 @@ import {
 } from './inbound-registry.js';
 import { api } from '../../api.js';
 import { createInboundHandlerSlot } from '../inbound/handler-slot.js';
+import { createWorkspaceMembershipFeed } from '../inbound/state-feed/workspace-membership-feed.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -67,6 +68,11 @@ function deps(
 ): InboundRegistryDeps {
   return {
     wsClient,
+    workspaceMembershipFeed: createWorkspaceMembershipFeed({
+      wsClient,
+      sessionId: 'session-test',
+      machineId: 'machine-test',
+    }),
     sessionId: 'session-test',
     machineId: 'machine-test',
     commandHandlerSlot: createInboundHandlerSlot(),

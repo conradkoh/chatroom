@@ -260,6 +260,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       () =>
         startAllInboundSources({
           wsClient,
+          workspaceMembershipFeed: init.workspaceMembershipFeed,
           sessionId: init.sessionId,
           machineId: init.machineId,
           commandHandlerSlot,
@@ -308,6 +309,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
 
     runtime = createDaemonRuntime({
       wsClient,
+      agentConfigInboxFeed: init.agentConfigInboxFeed,
       layers,
       agentLifecycleOutbox: init.agentLifecycleOutbox,
       workspaceStateOutbox: init.workspaceStateOutbox,
