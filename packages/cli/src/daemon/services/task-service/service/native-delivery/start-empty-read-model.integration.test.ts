@@ -53,12 +53,15 @@ function createHarness(
   const getTaskPresenceName = getFunctionName(api.daemon.taskStatus.getTaskPresence);
   const assignedTaskName = getFunctionName(api.machines.getAssignedTaskForAction);
   const deliveryPromptName = getFunctionName(api.messages.getTaskDeliveryPrompt);
+  const taskProjectionApplyName = getFunctionName(api.daemon.taskProjection.apply);
   const mutations: { name: string; args: Record<string, unknown> }[] = [];
   const queries: { name: string; args: Record<string, unknown> }[] = [];
   const stopAgent = vi.fn(async () => ({ success: true }));
   const backend = {
     mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
-      mutations.push({ name: getFunctionName(fn as never), args });
+      const name = getFunctionName(fn as never);
+      mutations.push({ name, args });
+      if (name === taskProjectionApplyName) return { results: ['applied'] };
       return {
         cleared: true,
         recorded: true,
@@ -151,6 +154,7 @@ function createHarness(
     feed,
     prompts,
     mutations,
+    taskProjectionApplyName,
     queries,
     stopAgent,
     listActiveQueries: () => queries.filter((query) => query.name === listActiveName),
@@ -205,9 +209,21 @@ describe('agent start rehydrates the role before reconciling', () => {
       await harness.taskService.startTaskInbox();
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
 
+      // The daemon claims locally; the backend sees one acknowledged projection fact.
       expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
-        { taskId: TASK_ID, status: 'pending' },
+        { taskId: TASK_ID, status: 'acknowledged' },
       ]);
+      await vi.waitFor(() =>
+        expect(
+          harness.mutations.filter((mutation) => mutation.name === harness.taskProjectionApplyName)
+        ).toEqual([
+          expect.objectContaining({
+            args: expect.objectContaining({
+              facts: [expect.objectContaining({ taskId: TASK_ID, status: 'acknowledged' })],
+            }),
+          }),
+        ])
+      );
       expect(harness.prompts[0]).toContain('DELIVERY OUTPUT');
     } finally {
       harness.dispose();
@@ -227,12 +243,13 @@ describe('agent start rehydrates the role before reconciling', () => {
       harness.taskChangeFeed.pushStatuses([created]);
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
       expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
-        { taskId: TASK_ID, status: 'pending' },
+        { taskId: TASK_ID, status: 'acknowledged' },
       ]);
-      const claimsAfterFirst = harness.mutations.filter(
-        (mutation) => mutation.name === getFunctionName(api.tasks.claimTask)
-      ).length;
-      expect(claimsAfterFirst).toBe(1);
+      await vi.waitFor(() =>
+        expect(
+          harness.mutations.filter((mutation) => mutation.name === harness.taskProjectionApplyName)
+        ).toHaveLength(1)
+      );
 
       // A duplicate emit for the active delivery must not inject again.
       harness.taskChangeFeed.pushStatuses([created]);
@@ -245,10 +262,11 @@ describe('agent start rehydrates the role before reconciling', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(harness.prompts).toHaveLength(1);
       expect(
-        harness.mutations.filter(
-          (mutation) => mutation.name === getFunctionName(api.tasks.claimTask)
-        )
+        harness.mutations.filter((mutation) => mutation.name === harness.taskProjectionApplyName)
       ).toHaveLength(1);
+      expect(
+        harness.mutations.filter((mutation) => mutation.name === 'tasks:claimTask')
+      ).toHaveLength(0);
     } finally {
       harness.dispose();
       log.mockRestore();

@@ -58,6 +58,11 @@ export interface NativeInjectorDeps extends NativeDeliverySessionHandles {
   ) => Promise<T>;
   lifecycleOutbox?: { enqueue: (fact: AgentLifecycleFact) => Promise<unknown> } | undefined;
   convexUrl?: string | undefined;
+  /**
+   * Claims one task in the daemon's durable task store and queues its
+   * projection fact. Throws when the task is no longer in the store.
+   */
+  claimTask: (args: { chatroomId: string; role: string; taskId: string }) => void;
   taskGateway: NativeTaskDeliveryGateway;
   /** Optional staged prompt source around `taskGateway`; absent uses the gateway directly. */
   deliveryReader?: NativeDeliveryPromptSource | undefined;
@@ -158,14 +163,8 @@ function claimTaskForDelivery(
     ensureCurrent(deps);
     const { chatroomId, taskId, agentConfig } = task;
     const { role } = agentConfig;
-    const claimResult = yield* Effect.tryPromise({
-      try: () =>
-        deps.taskGateway.claimPendingTask({
-          sessionId: deps.sessionId,
-          chatroomId,
-          role,
-          taskId,
-        }),
+    const claimResult = yield* Effect.try({
+      try: () => deps.claimTask({ chatroomId, role, taskId: taskId as string }),
       catch: (err) => err,
     }).pipe(Effect.result);
     ensureCurrent(deps);
@@ -533,9 +532,12 @@ export function runNativeInjectionEffect(
     const outcome = yield* Effect.result(
       Effect.gen(function* () {
         ensureCurrent(deps);
+        // The cold-session stop runs before the local claim (plan V1): stopping
+        // the old slot can never undo a claim the daemon already recorded.
+        const session = yield* resolveHarnessSessionForInject(task, deps, initialHarnessSessionId);
+        ensureCurrent(deps);
         yield* claimTaskForDelivery(task, deps);
         ensureCurrent(deps);
-        const session = yield* resolveHarnessSessionForInject(task, deps, initialHarnessSessionId);
         yield* injectNativeTaskPrompt(
           task,
           deps,

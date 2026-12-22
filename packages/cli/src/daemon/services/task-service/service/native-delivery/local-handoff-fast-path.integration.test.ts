@@ -57,7 +57,7 @@ function createHarness(options: {
 }) {
   const snapshots = createInMemoryTaskDeliverySnapshotStore();
   const now = Date.now();
-  let taskDoc = targetTaskDoc(now);
+  const taskDoc = targetTaskDoc(now);
   const order: string[] = [];
   let injectedPrompt = '';
   let resumeCalls = 0;
@@ -108,14 +108,9 @@ function createHarness(options: {
             : {}),
         };
       }
-      if (name === endpoint(api.tasks.claimTask)) {
-        claimCalls += 1;
-        order.push('claim');
-        // Match the backend claim transition: pending becomes acknowledged with a new revision.
-        if (taskDoc.status === 'pending') {
-          taskDoc = { ...taskDoc, status: 'acknowledged', updatedAt: now + 2 };
-        }
-        return undefined;
+      if (name === endpoint(api.daemon.taskProjection.apply)) {
+        // The daemon owns the claim: it claims locally and publishes one status fact.
+        return { results: ['applied'] };
       }
       if (name === endpoint(api.taskDeliveryReceipts.record)) {
         receiptCalls += 1;
@@ -155,6 +150,12 @@ function createHarness(options: {
     handoffRepository: createInMemoryTaskHandoffRepository(),
     snapshots,
     lifecycleOutbox: { enqueue: vi.fn(async () => ({ success: true })) },
+  });
+  const claimTaskForDelivery = taskService.claimTaskForDelivery.bind(taskService);
+  vi.spyOn(taskService, 'claimTaskForDelivery').mockImplementation((args) => {
+    claimCalls += 1;
+    order.push('claim');
+    claimTaskForDelivery(args);
   });
   const taskServiceForWorkManager = options.loadBarrier
     ? {

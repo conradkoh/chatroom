@@ -59,6 +59,7 @@ function createDeps(runSerializedForAgent: NativeInjectorDeps['runSerializedForA
     logEvent,
     backend,
     taskGateway: createConvexNativeTaskDeliveryGateway(backend),
+    claimTask: vi.fn(),
     audit: createDaemonAuditPort(logEvent),
     agentMgr: {
       resumeTurnForSlot: vi.fn().mockResolvedValue(undefined),
