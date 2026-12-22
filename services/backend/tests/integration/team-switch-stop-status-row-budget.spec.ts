@@ -148,8 +148,19 @@ describe('team switch stop completion status-row budget', () => {
     }
   );
 
-  test('throws AGENT_OPERATION_LIMIT when the switched room itself exceeds the status-row budget', async () => {
-    const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-room');
+  test('completes when the switched room itself has 512 status rows', async () => {
+    const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-room-512');
+    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+    await seedFillerStatusRows(chatroomId, machineId, 512);
+
+    const completed = await completeStop(sessionId, machineId, chatroomId, stopId);
+
+    expect(completed.skipped).toBeFalsy();
+    expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
+  });
+
+  test('throws AGENT_OPERATION_LIMIT when the switched room itself has 513 status rows', async () => {
+    const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-room-513');
     const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
     await seedFillerStatusRows(chatroomId, machineId, 513);
 
