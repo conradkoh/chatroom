@@ -750,6 +750,32 @@ describe('TaskStateRepository', () => {
     }
   );
 
+  test.each(adapters)(
+    '%s tombstones the old role key when a team-switch reassignment moves the task',
+    (_name, make) => {
+      const repository = make();
+      repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+
+      const outcome = repository.reassignTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        assignedTo: 'planner',
+        occurredAt: 200,
+      });
+
+      expect(outcome).toMatchObject({ kind: 'reassigned', updatedAt: 200 });
+      expect(repository.upsert(task('task-1', 'builder', { updatedAt: 199 }))).toBe('tombstoned');
+      expect(repository.upsert(task('task-1', 'builder', { updatedAt: 200 }))).toBe('tombstoned');
+      expect(repository.listForRole('room-1', 'builder')).toEqual([]);
+      expect(repository.getForRole('room-1', 'planner', 'task-1')).toMatchObject({
+        status: 'pending',
+        assignedTo: 'planner',
+      });
+      repository.close();
+    }
+  );
+
   test('SQLite rejects a stored projection row that is not valid JSON', () => {
     const path = tempDbPath();
     createTaskStateRepository(path).close();

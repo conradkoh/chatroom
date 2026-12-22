@@ -536,6 +536,8 @@ export function createTaskStateRepositoryFromStorage(
       agentConfig: { ...task.agentConfig, role: targetRole },
     };
     if (storedRole !== targetRole) {
+      // Tombstone the old role key so a stale feed row cannot resurrect it.
+      writeTombstoneFloor(taskKeyOf(task), occurredAt);
       storage.deleteTask(task.taskId, task.agentConfig.role);
     }
     storage.putTask(nextTask);
