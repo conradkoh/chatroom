@@ -93,8 +93,15 @@ function createHarness(
   const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
   const assignedTaskForActionName = getFunctionName(api.machines.getAssignedTaskForAction);
 
+  const projectionEndpoint = getFunctionName(api.daemon.taskProjection.apply);
+  const projectionFacts: Record<string, unknown>[] = [];
   const backend = {
-    mutation: vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
+    mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+      if (getFunctionName(fn as never) === projectionEndpoint) {
+        const batch = (args.facts as Record<string, unknown>[]) ?? [];
+        projectionFacts.push(...batch);
+        return { results: batch.map(() => 'applied') };
+      }
       if (args.eventId === 'event-a-deleted') throw new Error('ack write failed');
       return {
         cleared: true,
@@ -207,6 +214,7 @@ function createHarness(
     handoffRepository,
     feedStatuses,
     backend,
+    projectionFacts,
     taskService,
     manager,
     processState,
@@ -522,10 +530,20 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       chatroomId: CHATROOM,
       role: ROLE_A,
     });
-    expect(harness.backend.mutation).toHaveBeenCalledWith(
-      api.tasks.releaseTaskAfterTurnFailure,
-      expect.objectContaining({ chatroomId: CHATROOM, role: ROLE_A, taskId: 'task-a-inflight' })
+    await taskService.flushTaskProjections();
+    expect(
+      harness.backend.mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))
+    ).not.toContain(getFunctionName(api.tasks.releaseTaskAfterTurnFailure as never));
+    const pendingFacts = harness.projectionFacts.filter(
+      (fact) => fact.status === 'pending' && fact.taskId === 'task-a-inflight'
     );
+    expect(pendingFacts).toHaveLength(1);
+    expect(pendingFacts[0]).toMatchObject({
+      machineId: MACHINE,
+      taskId: 'task-a-inflight',
+      status: 'pending',
+      assignedTo: ROLE_A,
+    });
 
     // Role B is unchanged by role A's stop.
     expect(snapshotRole(harness, ROLE_B)).toEqual(seededB);
@@ -679,6 +697,15 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
     });
     expect(processScopeSnapshot(harness, ROLE_A)).toEqual(CLEAN_PROCESS_SCOPE);
     expect(readModelStatuses(harness, ROLE_A)).toEqual(['task-a-inflight:pending']);
+    await taskService.flushTaskProjections();
+    expect(
+      harness.projectionFacts.filter(
+        (fact) => fact.status === 'pending' && fact.taskId === 'task-a-inflight'
+      )
+    ).toHaveLength(1);
+    expect(
+      harness.backend.mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))
+    ).not.toContain(getFunctionName(api.tasks.releaseTaskAfterTurnFailure as never));
     expect(harness.stoppedRoles).toEqual([ROLE_A]);
     // Role B is unchanged by role A's automatic stop.
     expect(snapshotRole(harness, ROLE_B)).toEqual(seededB);
@@ -710,7 +737,9 @@ describe('AgentWorkManager.stopRole stop then start', () => {
         chatroomId: CHATROOM,
         status: 'pending',
         assignedTo: ROLE_A,
-        updatedAt: 3000,
+        // The backend row lags the local release revision (2_500) until the
+        // pending projection lands.
+        updatedAt: 2_400,
         createdAt: 1000,
         agentConfig: { role: ROLE_A, machineId: MACHINE },
         taskContent: 'Task for role',
@@ -731,6 +760,12 @@ describe('AgentWorkManager.stopRole stop then start', () => {
     ).resolves.toEqual({ released: 1 });
     await settleTicks();
     expect(readModelStatuses(harness, ROLE_A)).toEqual(['task-a-inflight:pending']);
+    await taskService.flushTaskProjections();
+    expect(
+      harness.projectionFacts.filter(
+        (fact) => fact.status === 'pending' && fact.taskId === 'task-a-inflight'
+      )
+    ).toHaveLength(1);
 
     const delivered: string[] = [];
     const internals = manager as unknown as {

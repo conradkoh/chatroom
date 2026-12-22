@@ -20,6 +20,10 @@ export interface TaskDeliveryExpectedRevision {
  * Both interfaces extend this contract so the method shapes live in one place.
  */
 export interface TaskDeliveryOperations {
+  /**
+   * Releases one in-flight task to `pending` in the durable local task store
+   * and queues its `pending` projection fact. This makes no backend call.
+   */
   releaseTaskAfterTurnFailure(args: { chatroomId: string; role: string; taskId: string }): Promise<{
     released: boolean;
     status: AssignedTask['status'];

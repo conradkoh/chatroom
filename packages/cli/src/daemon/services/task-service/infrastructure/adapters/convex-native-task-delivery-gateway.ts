@@ -10,7 +10,6 @@ import {
   parseActiveTaskFeed,
   parseAssignedTaskView,
 } from '../../../../../infrastructure/mappers/map-assigned-task-view.js';
-import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
 import {
   TASK_PROJECTION_APPLY_RESULTS,
   type TaskProjectionApplyResult,
@@ -102,12 +101,6 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
       }
       return parsed.data.results;
     },
-    releaseTaskAfterTurnFailure: (args) =>
-      backend.mutation(api.tasks.releaseTaskAfterTurnFailure, args) as Promise<{
-        released: boolean;
-        status: AssignedTask['status'];
-        updatedAt: number;
-      }>,
     loadDeliveryPrompt: (args) =>
       backend.query(api.messages.getTaskDeliveryPrompt, args) as Promise<{
         fullCliOutput: string;

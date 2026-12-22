@@ -818,7 +818,7 @@ export class AgentWorkManager {
   }
 
   /**
-   * A failed backend release is accounted like another provider failure. It never
+   * A failed local release is accounted like another provider failure. It never
    * parks; a task is parked only by the uncovered-turn ladder. Nothing is left
    * without a timer.
    */

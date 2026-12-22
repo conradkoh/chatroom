@@ -5,7 +5,10 @@ import { createTaskService } from './task-service.js';
 import { createTaskChangeFeed } from './test-fixtures/task-change-feed.js';
 import { api } from '../../../../api.js';
 import { TaskAssigneeType } from '../../../domain/entities/assigned-task.js';
-import { createInMemoryTaskStateRepository } from '../../../infrastructure/inbox/task-state-repository.js';
+import {
+  createInMemoryTaskStateRepository,
+  type TaskStateRepository,
+} from '../../../infrastructure/inbox/task-state-repository.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
 
@@ -54,26 +57,47 @@ function activeTask(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const PROJECTION_ENDPOINT = getFunctionName(api.daemon.taskProjection.apply);
+const RELEASE_MUTATION = getFunctionName(api.tasks.releaseTaskAfterTurnFailure);
+
+/** Backend double that records projection facts and accepts every fact. */
+function projectionBackend() {
+  const facts: Record<string, unknown>[] = [];
+  const mutation = vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+    if (getFunctionName(fn as never) === PROJECTION_ENDPOINT) {
+      const batch = (args.facts as Record<string, unknown>[]) ?? [];
+      facts.push(...batch);
+      return { results: batch.map(() => 'applied') };
+    }
+    return { cleared: true, recorded: true, marked: true, processed: true };
+  });
+  return { mutation, facts };
+}
+
 function recoveryService(
   {
     statuses,
-    mutation = vi.fn(async () => ({ released: true, status: 'pending', updatedAt: 3_000 })),
     query = vi.fn(async () => []),
     handoffRepository = createInMemoryTaskHandoffRepository(),
     seedStore = true,
+    wrapRepository,
+    now,
   }: {
     statuses: readonly ReturnType<typeof activeTask>[];
-    mutation?: ReturnType<typeof vi.fn>;
     query?: ReturnType<typeof vi.fn>;
     handoffRepository?:
       ReturnType<typeof createInMemoryTaskHandoffRepository> | Record<string, unknown>;
     seedStore?: boolean;
+    wrapRepository?: (repository: TaskStateRepository) => TaskStateRepository;
+    now?: () => number;
   } = { statuses: [] }
 ) {
-  const taskStateRepository = createInMemoryTaskStateRepository();
+  const baseRepository = createInMemoryTaskStateRepository();
   if (seedStore) {
-    for (const status of statuses) taskStateRepository.upsert(status);
+    for (const status of statuses) baseRepository.upsert(status);
   }
+  const taskStateRepository = wrapRepository ? wrapRepository(baseRepository) : baseRepository;
+  const { mutation, facts } = projectionBackend();
   const service = createTaskService({
     sessionId: 'session-1',
     machineId: 'machine-1',
@@ -82,13 +106,14 @@ function recoveryService(
     handoffRepository: handoffRepository as never,
     taskStateRepository,
     backend: { mutation: mutation as never, query: query as never },
+    ...(now ? { now } : {}),
   });
-  return { service, mutation, query, handoffRepository };
+  return { service, mutation, query, handoffRepository, facts, repository: taskStateRepository };
 }
 
 describe('TaskService.recoverInFlightTasks', () => {
   test('reads the stored prefix scoped to the recovered chatroom and role', async () => {
-    const { service, query, mutation } = recoveryService({
+    const { service, query, mutation, facts } = recoveryService({
       statuses: [
         activeTask({ taskId: 'task-1' }),
         activeTask({ taskId: 'task-other-room', chatroomId: 'room-2' }),
@@ -100,19 +125,33 @@ describe('TaskService.recoverInFlightTasks', () => {
     ).resolves.toEqual({ released: 1, skipped: 0 });
 
     expect(query).not.toHaveBeenCalled();
-    expect(mutation).toHaveBeenCalledWith(
-      api.tasks.releaseTaskAfterTurnFailure,
-      expect.objectContaining({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })
+    expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+      { taskId: 'task-1', status: 'pending' },
+    ]);
+    expect(service.taskInboxState.listForRole('room-2', 'builder')).toMatchObject([
+      { taskId: 'task-other-room', status: 'in_progress' },
+    ]);
+    await service.flushTaskProjections();
+    expect(facts).toEqual([
+      expect.objectContaining({
+        machineId: 'machine-1',
+        taskId: 'task-1',
+        status: 'pending',
+        assignedTo: 'builder',
+      }),
+    ]);
+    expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))).not.toContain(
+      RELEASE_MUTATION
     );
     service.stopTaskInbox();
   });
 
-  test('releases acknowledged and in-progress tasks from the local store without a backend read', async () => {
+  test('releases acknowledged and in-progress tasks in the local store without a backend read', async () => {
     const statuses = [
       activeTask({ taskId: 'acknowledged', status: 'acknowledged' }),
       activeTask({ taskId: 'in-progress', status: 'in_progress' }),
     ];
-    const { service, query, mutation } = recoveryService({ statuses });
+    const { service, query, mutation, facts } = recoveryService({ statuses });
 
     await expect(service.recoverInFlightTasks({ mode: 'automatic' })).resolves.toEqual({
       released: 2,
@@ -120,31 +159,25 @@ describe('TaskService.recoverInFlightTasks', () => {
     });
 
     expect(query).not.toHaveBeenCalled();
-    expect(mutation.mock.calls).toEqual([
-      [
-        api.tasks.releaseTaskAfterTurnFailure,
-        {
-          sessionId: 'session-1',
-          chatroomId: 'room-1',
-          role: 'builder',
-          taskId: 'acknowledged',
-        },
-      ],
-      [
-        api.tasks.releaseTaskAfterTurnFailure,
-        {
-          sessionId: 'session-1',
-          chatroomId: 'room-1',
-          role: 'builder',
-          taskId: 'in-progress',
-        },
-      ],
+    expect(
+      service
+        .listAllTasks()
+        .map((task) => `${task.taskId}:${task.status}`)
+        .sort()
+    ).toEqual(['acknowledged:pending', 'in-progress:pending']);
+    await service.flushTaskProjections();
+    expect(facts.map((fact) => `${String(fact.taskId)}:${String(fact.status)}`).sort()).toEqual([
+      'acknowledged:pending',
+      'in-progress:pending',
     ]);
+    expect(
+      mutation.mock.calls.every(([fn]) => getFunctionName(fn as never) === PROJECTION_ENDPOINT)
+    ).toBe(true);
     service.stopTaskInbox();
   });
 
   test('filters statuses outside the machine, selected room, selected role, and in-flight states', async () => {
-    const { service, mutation } = recoveryService({
+    const { service, mutation, facts } = recoveryService({
       statuses: [
         activeTask({ taskId: 'pending', status: 'pending' }),
         activeTask({ taskId: 'pending-again', status: 'pending' }),
@@ -170,11 +203,12 @@ describe('TaskService.recoverInFlightTasks', () => {
     await expect(
       service.recoverInFlightTasks({ chatroomId: 'room-1', role: 'builder', mode: 'automatic' })
     ).resolves.toEqual({ released: 1, skipped: 4 });
-    expect(mutation).toHaveBeenCalledTimes(1);
-    expect(mutation).toHaveBeenCalledWith(
-      api.tasks.releaseTaskAfterTurnFailure,
-      expect.objectContaining({ taskId: 'selected' })
-    );
+    await service.flushTaskProjections();
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({ taskId: 'selected', status: 'pending' });
+    expect(
+      mutation.mock.calls.every(([fn]) => getFunctionName(fn as never) === PROJECTION_ENDPOINT)
+    ).toBe(true);
     service.stopTaskInbox();
   });
 
@@ -184,7 +218,7 @@ describe('TaskService.recoverInFlightTasks', () => {
       close: vi.fn(),
       record: vi.fn(),
     };
-    const { service, mutation } = recoveryService({
+    const { service, facts } = recoveryService({
       statuses: [
         activeTask({ taskId: 'covered' }),
         activeTask({ taskId: 'exhausted' }),
@@ -200,13 +234,15 @@ describe('TaskService.recoverInFlightTasks', () => {
       skipped: 2,
     });
     expect(repository.getLatest).toHaveBeenCalledTimes(1);
+    await service.flushTaskProjections();
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({ taskId: 'eligible', status: 'pending' });
     expect(
-      mutation.mock.calls.filter(([, args]) => (args as { taskId?: string }).taskId === 'eligible')
-    ).toHaveLength(1);
-    expect(mutation).toHaveBeenCalledWith(
-      api.tasks.releaseTaskAfterTurnFailure,
-      expect.objectContaining({ taskId: 'eligible' })
-    );
+      service.taskInboxState
+        .listForRole('room-1', 'builder')
+        .map((task) => `${task.taskId}:${task.status}`)
+        .sort()
+    ).toEqual(['covered:in_progress', 'eligible:pending', 'exhausted:in_progress']);
     service.stopTaskInbox();
   });
 
@@ -216,7 +252,7 @@ describe('TaskService.recoverInFlightTasks', () => {
       close: vi.fn(),
       record: vi.fn(),
     };
-    const { service, mutation } = recoveryService({
+    const { service, facts } = recoveryService({
       statuses: [activeTask({ taskId: 'covered' })],
       handoffRepository: repository,
     });
@@ -229,32 +265,49 @@ describe('TaskService.recoverInFlightTasks', () => {
     ).resolves.toEqual({ released: 1, skipped: 0 });
     expect(service.isRedeliveryExhausted(exhaustedArgs)).toBe(false);
     expect(repository.getLatest).not.toHaveBeenCalled();
-    expect(mutation).toHaveBeenCalledWith(
-      api.tasks.releaseTaskAfterTurnFailure,
-      expect.objectContaining({ taskId: 'covered' })
-    );
+    await service.flushTaskProjections();
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({ taskId: 'covered', status: 'pending' });
     service.stopTaskInbox();
   });
 
-  test('a newer local timestamp is not regressed by an older release response', async () => {
-    const { service, mutation } = recoveryService({
+  test('a release revision is newer than the local row and drives the pending projection', async () => {
+    const { service, facts } = recoveryService({
       statuses: [activeTask({ status: 'in_progress', updatedAt: 4_000 })],
-      mutation: vi.fn(async () => ({ released: true, status: 'pending', updatedAt: 3_000 })),
+      now: () => 1_000,
     });
+
     await service.recoverInFlightTasks({ chatroomId: 'room-1', role: 'builder', mode: 'explicit' });
-    expect(mutation).toHaveBeenCalledTimes(1);
+
     expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
-      { taskId: 'task-1', status: 'in_progress', updatedAt: 4_000 },
+      { taskId: 'task-1', status: 'pending', updatedAt: 4_001 },
     ]);
+    await service.flushTaskProjections();
+    expect(facts[0]).toMatchObject({
+      taskId: 'task-1',
+      status: 'pending',
+      occurredAt: 4_001,
+      assignedTo: 'builder',
+    });
     service.stopTaskInbox();
   });
 
   test('a release failure rejects and the retry releases the stored task', async () => {
-    const mutation = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('release failed'))
-      .mockResolvedValueOnce({ released: true, status: 'pending', updatedAt: 3_000 });
-    const { service, query } = recoveryService({ statuses: [activeTask()], mutation });
+    let fail = true;
+    const { service, query, mutation, facts } = recoveryService({
+      statuses: [activeTask()],
+      wrapRepository: (repository) => ({
+        ...repository,
+        releaseTaskLocally: (input) => {
+          if (fail) {
+            fail = false;
+            throw new Error('release failed');
+          }
+          return repository.releaseTaskLocally(input);
+        },
+      }),
+    });
+
     await expect(service.recoverInFlightTasks({ mode: 'automatic' })).rejects.toThrow(
       'release failed'
     );
@@ -263,18 +316,31 @@ describe('TaskService.recoverInFlightTasks', () => {
       skipped: 0,
     });
     expect(query).not.toHaveBeenCalled();
-    expect(mutation).toHaveBeenCalledTimes(2);
+    await service.flushTaskProjections();
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({ taskId: 'task-1', status: 'pending' });
+    expect(
+      mutation.mock.calls.every(([fn]) => getFunctionName(fn as never) === PROJECTION_ENDPOINT)
+    ).toBe(true);
     service.stopTaskInbox();
   });
 
   test('partial release failure rejects and retry skips the task already released in the store', async () => {
+    let failed = false;
     const statuses = [activeTask({ taskId: 'first' }), activeTask({ taskId: 'second' })];
-    const mutation = vi
-      .fn()
-      .mockResolvedValueOnce({ released: true, status: 'pending', updatedAt: 3_000 })
-      .mockRejectedValueOnce(new Error('release failed'))
-      .mockResolvedValueOnce({ released: true, status: 'pending', updatedAt: 4_000 });
-    const { service, query } = recoveryService({ statuses, mutation });
+    const { service, query, mutation, facts } = recoveryService({
+      statuses,
+      wrapRepository: (repository) => ({
+        ...repository,
+        releaseTaskLocally: (input) => {
+          if (input.taskId === 'second' && !failed) {
+            failed = true;
+            throw new Error('release failed');
+          }
+          return repository.releaseTaskLocally(input);
+        },
+      }),
+    });
 
     await expect(service.recoverInFlightTasks({ mode: 'automatic' })).rejects.toThrow(
       'release failed'
@@ -284,13 +350,99 @@ describe('TaskService.recoverInFlightTasks', () => {
       skipped: 1,
     });
     expect(query).not.toHaveBeenCalled();
+    await service.flushTaskProjections();
+    expect(facts.map((fact) => fact.taskId).sort()).toEqual(['first', 'second']);
     expect(
-      mutation.mock.calls.map(([fn, args]) => [fn, (args as { taskId: string }).taskId])
-    ).toEqual([
-      [api.tasks.releaseTaskAfterTurnFailure, 'first'],
-      [api.tasks.releaseTaskAfterTurnFailure, 'second'],
-      [api.tasks.releaseTaskAfterTurnFailure, 'second'],
+      mutation.mock.calls.every(([fn]) => getFunctionName(fn as never) === PROJECTION_ENDPOINT)
+    ).toBe(true);
+    service.stopTaskInbox();
+  });
+});
+
+describe('TaskService.releaseTaskAfterTurnFailure', () => {
+  function releaseService(
+    options: { task?: ReturnType<typeof activeTask>; now?: () => number } = {}
+  ) {
+    const repository = createInMemoryTaskStateRepository();
+    repository.upsert(options.task ?? activeTask());
+    const { mutation, facts } = projectionBackend();
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      taskStateRepository: repository,
+      backend: { mutation: mutation as never, query: vi.fn(async () => []) as never },
+      ...(options.now ? { now: options.now } : {}),
+    });
+    return { service, mutation, facts };
+  }
+
+  test('releases a failed turn locally, keeps attempt metadata, and projects pending once', async () => {
+    const { service, mutation, facts } = releaseService({ now: () => 9_000 });
+    const args = { chatroomId: 'room-1', role: 'builder', taskId: 'task-1' };
+    await service.recordTurnFailure(args);
+    await service.recordTurnFailure(args);
+
+    await expect(service.releaseTaskAfterTurnFailure(args)).resolves.toEqual({
+      released: true,
+      status: 'pending',
+      updatedAt: 9_000,
+    });
+
+    expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+      { taskId: 'task-1', status: 'pending', updatedAt: 9_000 },
     ]);
+    await service.flushTaskProjections();
+    expect(facts).toEqual([
+      expect.objectContaining({
+        machineId: 'machine-1',
+        taskId: 'task-1',
+        status: 'pending',
+        occurredAt: 9_000,
+        assignedTo: 'builder',
+      }),
+    ]);
+    expect(facts[0]).not.toHaveProperty('acknowledgedAt');
+    expect(facts[0]).not.toHaveProperty('startedAt');
+    expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))).not.toContain(
+      RELEASE_MUTATION
+    );
+    // The durable attempt counter survives the release.
+    await expect(service.recordTurnFailure(args)).resolves.toEqual({ attempts: 3, parked: false });
+    service.stopTaskInbox();
+  });
+
+  test('a release of an already pending task queues no second projection', async () => {
+    const { service, facts } = releaseService({
+      task: activeTask({ taskId: 'task-1', status: 'pending', updatedAt: 5_000 }),
+    });
+
+    await expect(
+      service.releaseTaskAfterTurnFailure({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      })
+    ).resolves.toEqual({ released: false, status: 'pending', updatedAt: 5_000 });
+    await service.flushTaskProjections();
+    expect(facts).toEqual([]);
+    service.stopTaskInbox();
+  });
+
+  test('a release of a task missing from the local store throws without a projection', async () => {
+    const { service, facts } = releaseService();
+
+    await expect(
+      service.releaseTaskAfterTurnFailure({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'missing',
+      })
+    ).rejects.toThrow('task is not in the local task store');
+    await service.flushTaskProjections();
+    expect(facts).toEqual([]);
     service.stopTaskInbox();
   });
 });
@@ -428,16 +580,12 @@ describe('TaskService feed consumption', () => {
     service.stopTaskInbox();
   });
 
-  test('bootstrap recovery releases authoritative acknowledged and in-progress tasks', async () => {
+  test('bootstrap recovery releases authoritative acknowledged and in-progress tasks locally', async () => {
     const tasks = [
       activeTask({ taskId: 'task-acknowledged', status: 'acknowledged' }),
       activeTask({ taskId: 'task-in-progress', status: 'in_progress' }),
     ];
-    const mutation = vi.fn().mockResolvedValue({
-      released: true,
-      status: 'pending',
-      updatedAt: 3_000,
-    });
+    const { mutation, facts } = projectionBackend();
     const repository = {
       record: vi.fn(),
       getLatest: vi.fn().mockResolvedValue(null),
@@ -465,15 +613,18 @@ describe('TaskService feed consumption', () => {
     await service.startTaskInbox();
 
     expect(repository.getLatest).toHaveBeenCalledWith('room-1', 'builder');
-    expect(
-      mutation.mock.calls
-        .filter(([, args]) => typeof args === 'object' && args !== null && 'role' in args)
-        .map(([, args]) => (args as { taskId: string }).taskId)
-    ).toEqual(['task-acknowledged', 'task-in-progress']);
     expect(service.listTasksForRole('room-1', 'builder').map((task) => task.status)).toEqual([
       'pending',
       'pending',
     ]);
+    await service.flushTaskProjections();
+    expect(facts.map((fact) => `${String(fact.taskId)}:${String(fact.status)}`).sort()).toEqual([
+      'task-acknowledged:pending',
+      'task-in-progress:pending',
+    ]);
+    expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))).not.toContain(
+      RELEASE_MUTATION
+    );
     service.stopTaskInbox();
   });
 
@@ -556,16 +707,14 @@ describe('TaskService feed consumption', () => {
 
   test('bootstrap recovery keeps handoff-covered and V2 exhausted tasks parked', async () => {
     const tasks = [activeTask({ taskId: 'covered' }), activeTask({ taskId: 'exhausted' })];
-    const mutation = vi.fn().mockResolvedValue({ recorded: true });
     const repository = {
       record: vi.fn(),
       getLatest: vi.fn().mockResolvedValue({ taskIds: ['covered'] }),
       delete: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(),
     };
-    const { service } = recoveryService({
+    const { service, facts } = recoveryService({
       statuses: tasks,
-      mutation,
       handoffRepository: repository,
     });
     const exhaustedArgs = { chatroomId: 'room-1', role: 'builder', taskId: 'exhausted' };
@@ -574,11 +723,14 @@ describe('TaskService feed consumption', () => {
     await service.startTaskInbox();
 
     expect(repository.getLatest).toHaveBeenCalledWith('room-1', 'builder');
+    await service.flushTaskProjections();
+    expect(facts).toEqual([]);
     expect(
-      mutation.mock.calls.filter(
-        ([, args]) => typeof args === 'object' && args !== null && 'role' in args
-      )
-    ).toHaveLength(0);
+      service
+        .listTasksForRole('room-1', 'builder')
+        .map((task) => `${task.taskId}:${task.status}`)
+        .sort()
+    ).toEqual(['covered:in_progress', 'exhausted:in_progress']);
     service.stopTaskInbox();
   });
 
@@ -603,58 +755,74 @@ describe('TaskService feed consumption', () => {
     }
   });
 
-  test('bootstrap recovery retries a transient release failure and cancels retry on stop', async () => {
+  test('bootstrap recovery backs off after a local release failure and cancels retry on stop', async () => {
     vi.useFakeTimers();
     try {
       const task = activeTask({ taskId: 'release-retry', status: 'in_progress' });
       const query = vi.fn().mockResolvedValueOnce([task]).mockResolvedValue([]);
-      const mutation = vi
-        .fn()
-        .mockRejectedValueOnce(new Error('temporary release failure'))
-        .mockResolvedValue({ released: true, status: 'pending', updatedAt: 3_000 });
-      const { service } = recoveryService({ statuses: [], query, mutation, seedStore: false });
+      let releaseCalls = 0;
+      const { service, facts } = recoveryService({
+        statuses: [],
+        query,
+        seedStore: false,
+        wrapRepository: (repository) => ({
+          ...repository,
+          releaseTaskLocally: () => {
+            releaseCalls += 1;
+            throw new Error('temporary release failure');
+          },
+        }),
+      });
 
       await service.startTaskInbox();
-      expect(mutation).toHaveBeenCalledTimes(1);
+      expect(releaseCalls).toBe(1);
       expect(query).toHaveBeenCalledTimes(1);
       service.stopTaskInbox();
 
       await vi.advanceTimersByTimeAsync(30_000);
-      expect(mutation).toHaveBeenCalledTimes(1);
+      expect(releaseCalls).toBe(1);
+      expect(facts).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('a task change joins an in-flight bootstrap retry', async () => {
+  test('a task change after a bootstrap failure releases the stored task once', async () => {
     vi.useFakeTimers();
     try {
       const task = activeTask({ taskId: 'task-1', status: 'in_progress' });
-      let resolveRetry: ((value: unknown) => void) | undefined;
-      const mutation = vi
-        .fn()
-        .mockRejectedValueOnce(new Error('temporary release failure'))
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              resolveRetry = resolve;
-            })
-        );
       const query = vi.fn().mockResolvedValueOnce([task]).mockResolvedValue([]);
-      const { service } = recoveryService({ statuses: [], query, mutation, seedStore: false });
+      let releaseCalls = 0;
+      const { service, facts } = recoveryService({
+        statuses: [],
+        query,
+        seedStore: false,
+        wrapRepository: (repository) => ({
+          ...repository,
+          releaseTaskLocally: (input) => {
+            releaseCalls += 1;
+            if (releaseCalls === 1) throw new Error('temporary release failure');
+            return repository.releaseTaskLocally(input);
+          },
+        }),
+      });
 
       await service.startTaskInbox();
-      expect(mutation).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(1_000);
-      expect(mutation).toHaveBeenCalledTimes(2);
+      expect(releaseCalls).toBe(1);
 
       createTaskChangeFeed(service).pushStatuses([{ ...task, updatedAt: 3_000 }]);
-      await Promise.resolve();
-      // The change joined the in-flight recovery instead of starting a second one.
-      expect(mutation).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(releaseCalls).toBe(2);
+      expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+        { taskId: 'task-1', status: 'pending' },
+      ]);
+      await service.flushTaskProjections();
+      expect(facts).toHaveLength(1);
+      expect(facts[0]).toMatchObject({ taskId: 'task-1', status: 'pending' });
 
-      resolveRetry?.({ released: true, status: 'pending', updatedAt: 4_000 });
-      await Promise.resolve();
+      // The earlier retry timer finds recovery already complete and does no work.
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(releaseCalls).toBe(2);
       service.stopTaskInbox();
     } finally {
       vi.useRealTimers();
@@ -1583,6 +1751,8 @@ describe('TaskService turn-progress confirmation', () => {
       .mockResolvedValueOnce([inProgress]) // automatic recovery status feed
       .mockResolvedValueOnce([]); // bootstrap pending events
     const service = trackerService(mutation, query);
+    (service.taskInboxState as unknown as { upsert(tasks: unknown[]): void }).upsert([inProgress]);
+    await parkUncoveredTurn(service, { chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
 
     await service.startTaskInbox();
 
@@ -1633,6 +1803,8 @@ describe('TaskService turn-progress confirmation', () => {
       .mockResolvedValueOnce([]); // bootstrap pending events
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const service = trackerService(mutation, query);
+    (service.taskInboxState as unknown as { upsert(tasks: unknown[]): void }).upsert([inProgress]);
+    await parkUncoveredTurn(service, { chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
 
     try {
       await service.startTaskInbox();
