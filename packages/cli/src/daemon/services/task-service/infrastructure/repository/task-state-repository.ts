@@ -2,14 +2,16 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { assignedTaskRowSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
 import { z } from 'zod';
 
+import { mapAssignedTask } from '../../../../../infrastructure/mappers/map-assigned-task-view.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
+import type { UncoveredTurnLadderEntry } from '../../../../domain/entities/uncovered-turn-ladder.js';
 import {
   createTaskStateRepositoryFromStorage,
   normalizeTaskRole,
   type TaskActiveMarker,
-  type TaskAttemptLadderEntry,
   type TaskAttemptRecord,
   type TaskStateRepository,
   type TaskStateStorage,
@@ -32,14 +34,29 @@ type MarkerRow = {
 };
 type MetaRow = { value: string };
 
-const ladderEntrySchema: z.ZodType<TaskAttemptLadderEntry> = z.object({
+const ladderEntrySchema: z.ZodType<UncoveredTurnLadderEntry> = z.object({
   nudgedSessionKey: z.string().optional(),
   sessionRestarts: z.number().int().nonnegative(),
 });
 
-function parseLadderEntry(json: string | null): TaskAttemptLadderEntry | undefined {
+function parseStoredJson(json: string, field: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    throw new Error(`Invalid task state ${field}`);
+  }
+}
+
+/** Parses one stored task row through the canonical task contract. */
+function parseTask(row: TaskJsonRow): AssignedTask {
+  const parsed = assignedTaskRowSchema.safeParse(parseStoredJson(row.task_json, 'task_json'));
+  if (!parsed.success) throw new Error('Invalid task state task_json');
+  return mapAssignedTask(parsed.data);
+}
+
+function parseLadderEntry(json: string | null): UncoveredTurnLadderEntry | undefined {
   if (json === null) return undefined;
-  const parsed = ladderEntrySchema.safeParse(JSON.parse(json));
+  const parsed = ladderEntrySchema.safeParse(parseStoredJson(json, 'ladder_json'));
   if (!parsed.success) throw new Error('Invalid task state ladder_json');
   return parsed.data;
 }
@@ -82,7 +99,7 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
   `);
   let closed = false;
 
-  const mapTask = (row: TaskJsonRow): AssignedTask => JSON.parse(row.task_json) as AssignedTask;
+  const mapTask = parseTask;
   const mapAttempt = (row: AttemptRow): TaskAttemptRecord => ({
     failures: row.failures,
     ...(row.ladder_json === null ? {} : { ladder: parseLadderEntry(row.ladder_json) }),

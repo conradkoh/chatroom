@@ -8,19 +8,14 @@
  * state from `task-state.sqlite`.
  */
 import type { AssignedTask } from '../../domain/entities/assigned-task.js';
+import type { UncoveredTurnLadderEntry } from '../../domain/entities/uncovered-turn-ladder.js';
 
 export type TaskStateApplicationResult = 'applied' | 'stale' | 'tombstoned';
-
-/** Durable ladder step for one task's uncovered-turn streak. */
-export interface TaskAttemptLadderEntry {
-  readonly nudgedSessionKey?: string | undefined;
-  readonly sessionRestarts: number;
-}
 
 /** Durable per-task attempt state. Every field survives a daemon restart. */
 export interface TaskAttemptRecord {
   readonly failures: number;
-  readonly ladder?: TaskAttemptLadderEntry | undefined;
+  readonly ladder?: UncoveredTurnLadderEntry | undefined;
   readonly parked: boolean;
 }
 
@@ -68,8 +63,8 @@ export interface TaskStateRepository {
   recordFailedTurn(taskKey: string): number;
   failureCount(taskKey: string): number | undefined;
   clearFailureCount(taskKey: string): void;
-  ladderEntry(taskKey: string): TaskAttemptLadderEntry | undefined;
-  setLadderEntry(taskKey: string, entry: TaskAttemptLadderEntry): void;
+  ladderEntry(taskKey: string): UncoveredTurnLadderEntry | undefined;
+  setLadderEntry(taskKey: string, entry: UncoveredTurnLadderEntry): void;
   clearLadderEntry(taskKey: string): void;
   isRedeliveryExhausted(taskKey: string): boolean;
   markRedeliveryExhausted(taskKey: string): void;

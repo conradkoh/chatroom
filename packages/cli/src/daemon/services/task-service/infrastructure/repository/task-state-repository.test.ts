@@ -1,6 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, test } from 'vitest';
 
@@ -78,9 +79,6 @@ describe('TaskStateRepository', () => {
       updatedAt: 200,
     });
     expect(repository.markStatus('room-1', 'builder', 'task-1', 'pending', 200)).toBe(true);
-
-    repository.upsert(task('task-2', 'builder', { status: 'completed' as never, updatedAt: 100 }));
-    expect(repository.markStatus('room-1', 'builder', 'task-2', 'pending', 100)).toBe(false);
     repository.close();
   });
 
@@ -216,5 +214,54 @@ describe('TaskStateRepository', () => {
       startedAt: 7,
     });
     second.close();
+  });
+
+  test('SQLite rejects a stored task row that matches no task contract', () => {
+    const path = tempDbPath();
+    createTaskStateRepository(path).close();
+    const db = new DatabaseSync(path);
+    db.prepare(
+      'INSERT INTO task_state_tasks (task_id, role, chatroom_id, task_json) VALUES (?, ?, ?, ?)'
+    ).run('task-bad', 'builder', 'room-1', '{"taskId":"task-bad"}');
+    db.close();
+
+    const repository = createTaskStateRepository(path);
+    expect(() => repository.listAll()).toThrow('Invalid task state task_json');
+    repository.close();
+  });
+
+  test('SQLite rejects a stored task row with a terminal status', () => {
+    const path = tempDbPath();
+    createTaskStateRepository(path).close();
+    const db = new DatabaseSync(path);
+    db.prepare(
+      'INSERT INTO task_state_tasks (task_id, role, chatroom_id, task_json) VALUES (?, ?, ?, ?)'
+    ).run(
+      'task-completed',
+      'builder',
+      'room-1',
+      JSON.stringify(task('task-completed', 'builder', { status: 'completed' as never }))
+    );
+    db.close();
+
+    const repository = createTaskStateRepository(path);
+    expect(() => repository.listAll()).toThrow('Invalid task state task_json');
+    repository.close();
+  });
+
+  test('SQLite rejects a stored ladder row that is not valid JSON', () => {
+    const path = tempDbPath();
+    createTaskStateRepository(path).close();
+    const db = new DatabaseSync(path);
+    db.prepare(
+      'INSERT INTO task_state_attempts (task_key, failures, ladder_json, parked) VALUES (?, ?, ?, ?)'
+    ).run('room-1:builder:task-bad', 1, '{not json', 0);
+    db.close();
+
+    const repository = createTaskStateRepository(path);
+    expect(() => repository.failureCount('room-1:builder:task-bad')).toThrow(
+      'Invalid task state ladder_json'
+    );
+    repository.close();
   });
 });

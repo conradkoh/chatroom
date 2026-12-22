@@ -1,12 +1,11 @@
-import type { TaskStateRepository } from '../../../../../../infrastructure/inbox/task-state-repository.js';
+import type {
+  TaskActiveMarker,
+  TaskStateRepository,
+} from '../../../../../../infrastructure/inbox/task-state-repository.js';
 import type { ActiveTaskState } from '../entities/active-task-state.js';
 import type { ActiveTaskStateStore } from '../interfaces/active-task-state-store.js';
 
-function toActiveTaskState(marker: {
-  chatroomId: string;
-  role: string;
-  taskId: string;
-}): ActiveTaskState {
+function toActiveTaskState(marker: TaskActiveMarker): ActiveTaskState {
   return { chatroomId: marker.chatroomId, role: marker.role, taskId: marker.taskId };
 }
 
