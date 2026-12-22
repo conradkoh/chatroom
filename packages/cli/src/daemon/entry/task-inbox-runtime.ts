@@ -49,9 +49,9 @@ export const startTaskInboxEffect = (
         query: (fn, args) => session.backend.query(fn, args),
       },
     };
-    const agentTaskState = session.taskStateRepository
-      ? createAgentTaskStateService(createDurableActiveTaskStateStore(session.taskStateRepository))
-      : createAgentTaskStateService();
+    const agentTaskState = createAgentTaskStateService(
+      createDurableActiveTaskStateStore(session.taskStateRepository)
+    );
     const nativeDelivery = new AgentWorkManager({
       configurationService: session.agentConfigRegistry,
       agentMgr,
@@ -90,7 +90,7 @@ export const startTaskInboxEffect = (
         session.taskService.stopTaskInbox();
         await nativeDelivery.disposeAndDrain();
         nativeDelivery.agentTaskState.clearAll();
-        session.taskStateRepository?.close();
+        session.taskStateRepository.close();
       },
     };
   });

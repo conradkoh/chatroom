@@ -267,7 +267,7 @@ export interface DaemonSessionServiceShape {
   /** Shared in-memory delivery snapshots staged by the CLI gateway. */
   snapshots?: TaskDeliverySnapshotStore | undefined;
   /** Durable task state shared by the task service and the active-task marker store. */
-  taskStateRepository?: TaskStateRepository | undefined;
+  taskStateRepository: TaskStateRepository;
   /** Daemon-local agent config read model fed by the machine action stream. */
   agentConfigRegistry: AgentConfigRegistry;
   /** One durable machine action cursor and the ordered apply loop for every stream kind. */
