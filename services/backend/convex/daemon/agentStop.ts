@@ -1,7 +1,8 @@
 /**
  * Daemon-callable stop endpoints. The daemon calls `stopRole` after its own
- * role-scoped stop sequence succeeds so queued starts and in-flight task state
- * reset on the backend too.
+ * role-scoped stop sequence succeeds so queued legacy commands cancel on the
+ * backend. Task status stays daemon-owned: the daemon releases local tasks
+ * and projects `pending`, so this mutation changes no task status.
  */
 
 import { v } from 'convex/values';
