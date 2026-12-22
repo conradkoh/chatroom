@@ -4,8 +4,9 @@
  * A real switch is a lifecycle operation: it records a durable room-wide stop
  * for every registered owner machine, activates the target team with a
  * monotonic assignment token, purges departed-role projections, marks retained
- * live rows as stopping, and reroutes in-flight tasks to the new entry point.
- * It deliberately starts nothing: the new team waits for an explicit start.
+ * live rows as stopping, and queues a `team_switch` action so each daemon
+ * reassigns its in-flight tasks to the new entry point. It deliberately starts
+ * nothing: the new team waits for an explicit start.
  *
  * The physical stop completes later, on an authenticated daemon shutdown fact.
  * While that marked stop is outstanding, starts, restart authorization and task
@@ -222,12 +223,7 @@ export async function updateTeam(
     }
   }
 
-  // 6. In-flight task reassignment is daemon-owned: the `team_switch` action
-  //    in step 3 carries the new entry point and each daemon reassigns its own
-  //    tasks, projecting the new assignee. No daemon nudge: the switch itself
-  //    must not start anything.
-
-  // 7. Copy mapped Trio favourites into empty Trio v2 scopes and record the
+  // 6. Copy mapped Trio favourites into empty Trio v2 scopes and record the
   //    owner's one-time answer. The transaction keeps the switch atomic with
   //    the copy: any throw rolls every write back.
   if (isTrioToTrioV2Switch) {

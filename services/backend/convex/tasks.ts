@@ -841,8 +841,7 @@ export const checkQueueHealth = query({
     // Only existence is needed, so the indexed lookup uses .first().
     const hasQueuedTasks = firstQueuedMessage !== null;
     // needsPromotion is a UI hint for the manual promote button only.
-    // Do not wire daemon idle detection to auto-call promoteNextTask — duplicate
-    // promotion paths cause race conditions with handoff-to-user.
+    // The daemon owns automatic promotion after terminal transitions.
     // Agent readiness remains diagnostic; explicit manual recovery uses occupancy only.
     const needsPromotion = needsManualQueuePromotion({
       hasActiveTask,

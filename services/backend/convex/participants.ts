@@ -32,9 +32,10 @@ async function getParticipantByChatroomRole(
 }
 
 /** Upserts a chatroom participant record.
- * Emits agent.waiting and enables queue promotion only when action is 'get-next-task:started',
+ * Emits agent.waiting when action is 'get-next-task:started',
  * which is sent AFTER the WebSocket subscription is established (not before).
  * Use 'get-next-task:connecting' for the initial registration before the subscription is ready.
+ * Queue promotion is daemon-owned; a join writes no task.
  */
 export const join = mutation({
   args: {
@@ -144,9 +145,6 @@ export const join = mutation({
         ...(args.agentType ? { agentType: args.agentType } : {}),
       });
     }
-
-    // Queue promotion is daemon-owned: the daemon requests promotion after a
-    // local terminal transition when its durable store holds no active task.
 
     if (args.action === NATIVE_WAITING_ACTION) {
       const activeTask = await findActiveAssignedTaskForRole(ctx, {

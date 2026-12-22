@@ -467,6 +467,10 @@ type HandoffResult = {
    */
   completedTaskIds: Id<'chatroom_tasks'>[];
   newTaskId: Id<'chatroom_tasks'> | null;
+  /**
+   * Always null: queue promotion is daemon-owned. Kept so older CLI callers
+   * read the same shape.
+   */
   promotedTaskId: Id<'chatroom_tasks'> | null;
   supportsNativeIntegration: boolean;
   attachmentsDiscarded: boolean;
@@ -939,7 +943,6 @@ export async function runHandoffHandler(
   // Queue promotion is daemon-owned too: after the local completion the daemon
   // requests promotion when its durable store shows no active task in the room.
   const completedTaskIds: Id<'chatroom_tasks'>[] = [];
-  const promotedTaskId: Id<'chatroom_tasks'> | null = null;
 
   const handoffContent = args.content;
 
@@ -1079,7 +1082,7 @@ export async function runHandoffHandler(
     messageId,
     completedTaskIds,
     newTaskId,
-    promotedTaskId,
+    promotedTaskId: null,
     supportsNativeIntegration,
     attachmentsDiscarded: false,
     ...(targetDelivery !== undefined ? { targetDelivery } : {}),

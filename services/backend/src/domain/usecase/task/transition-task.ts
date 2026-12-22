@@ -130,8 +130,7 @@ export async function transitionTask(
     await writeTaskStatusSignals(ctx, transitionedTask, {
       source: options?.source,
     });
-    // The change stream mirrors every transition, including a team-switch
-    // reassignment that skips the active-header inbox sync.
+    // The change stream mirrors every task transition.
     await writeMachineTaskChange(ctx, {
       previous: taskBeforeTransition,
       next: transitionedTask,
