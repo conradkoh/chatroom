@@ -6,8 +6,11 @@
  * equivalent deltas and applies them through the real task-change applier, so
  * suites that reason in snapshots still exercise the stream seam.
  */
-import { createTaskChangeStreamApplier, type TaskChangeStreamHandler } from '../../../../inbound/action-stream/task-change-stream-applier.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
+import {
+  createTaskChangeStreamApplier,
+  type TaskChangeStreamHandler,
+} from '../../../../inbound/action-stream/task-change-stream-applier.js';
 
 type TaskSnapshotService = TaskChangeStreamHandler & {
   listAllTasks(): readonly AssignedTask[];
