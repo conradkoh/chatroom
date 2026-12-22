@@ -15,6 +15,7 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
+import type { ConvexClient } from 'convex/browser';
 import type { FunctionReturnType } from 'convex/server';
 import { Effect } from 'effect';
 import type { Context } from 'effect';
@@ -32,19 +33,18 @@ import {
 } from './handlers/command-runner.js';
 import type { CommandRunnerDeps } from './handlers/command-runner.js';
 import type { api, Id } from '../../api.js';
-import { processManager } from './handlers/process/manager.js';
-import type { ConvexSubscriberDeps } from '../infrastructure/convex/subscriber-deps.js';
 import {
   _resetCommandRunSubscriptionStateForTest,
   drainActionableCommandRuns,
 } from './handlers/process/command-run-subscription.js';
+import { processManager } from './handlers/process/manager.js';
 import {
   deriveTerminalStatus,
   SIGTERM_GRACE_PERIOD_MS,
   SOFT_TIMEOUT_MS,
 } from './handlers/process/state.js';
 import { createFakeWorkspaceService } from './testing/index.js';
-import { startCommandRunSubscriber } from '../infrastructure/convex/subscribers/command-run.js';
+import { startCommandRunSubscriber } from '../inbound/pending-rows/command-run.js';
 
 // ---------------------------------------------------------------------------
 // Module mocks — must be declared before any imports that use them
@@ -620,7 +620,7 @@ describe('process-group kill (real process tree)', () => {
         update = callback;
         return unsubscribe;
       }),
-    } as unknown as ConvexSubscriberDeps['wsClient'];
+    } as unknown as ConvexClient;
     const mutation = vi.fn(async (_reference: unknown, _args: { status?: string }) => undefined);
     const query = vi.fn(async (reference: unknown) =>
       reference === 'mock-listActionableCommandRuns' ? actionable : { status: 'pending' }
@@ -644,14 +644,9 @@ describe('process-group kill (real process tree)', () => {
     } as unknown as DaemonSessionServiceShape;
     const effectContext = makeEffectContext(session);
     const subscriber = startCommandRunSubscriber(
-      {
-        wsClient,
-        sessionId: session.sessionId as ConvexSubscriberDeps['sessionId'],
-        machineId: session.machineId,
-      },
-      (event) => {
-        if (event.type === 'command-run.updated')
-          void drainActionableCommandRuns(session, effectContext);
+      { wsClient, sessionId: session.sessionId, machineId: session.machineId },
+      () => {
+        void drainActionableCommandRuns(session, effectContext);
       }
     );
 

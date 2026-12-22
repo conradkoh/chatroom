@@ -3,10 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeWorkspaceService } from './testing/index.js';
 import { DEFAULT_WORKSPACE_SYNC_POLICY } from '../services/workspace-service/domain/workspace-sync-policy.js';
 
-const registerFileInboundHandler = vi.fn();
-const unregisterFileInboundHandler = vi.fn();
-const registerWorkspaceGitInboundHandler = vi.fn();
-const unregisterWorkspaceGitInboundHandler = vi.fn();
 const drainPendingFileTreeReleaseRequests = vi.fn().mockResolvedValue(undefined);
 const taskInboxStop = vi.fn();
 const workspaceStateOutboxFlush = vi.fn().mockResolvedValue(undefined);
@@ -19,14 +15,6 @@ const nativeDelivery = {
   agentTaskState: { clearAll: vi.fn() },
 };
 
-vi.mock('./file-inbound-registry.js', () => ({
-  registerFileInboundHandler,
-  unregisterFileInboundHandler,
-}));
-vi.mock('./workspace-git-inbound-registry.js', () => ({
-  registerWorkspaceGitInboundHandler,
-  unregisterWorkspaceGitInboundHandler,
-}));
 vi.mock('./task-inbox-runtime.js', async () => {
   const { Effect } = await import('effect');
   return {
@@ -64,13 +52,43 @@ vi.mock('../../commands/machine/pid.js', () => ({
 
 const mockRefresh = vi.hoisted(() => vi.fn());
 const mockGetRepositoryLedgerService = vi.hoisted(() => vi.fn());
+const mockDrainAgenticQueryMessages = vi.hoisted(() => vi.fn(async () => {}));
+const mockProcessAgenticQuerySessions = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('./repository-ledger-runtime.js', () => ({
   getRepositoryLedgerService: mockGetRepositoryLedgerService,
+}));
+vi.mock('./agentic-query/prompt-drain.js', () => ({
+  drainPendingAgenticQueryMessages: mockDrainAgenticQueryMessages,
+}));
+vi.mock('./agentic-query/session-processor.js', () => ({
+  processPendingAgenticQuerySessions: mockProcessAgenticQuerySessions,
 }));
 vi.mock('../../events/lifecycle/on-daemon-shutdown.js', async () => {
   const { Effect } = await import('effect');
   return { onDaemonShutdownEffect: Effect.sync(shutdownEffectStarted) };
 });
+
+/** Fake composition-root slot; the runtime tests assert the set and clear calls only. */
+function createFakeSlot() {
+  return {
+    set: vi.fn(),
+    clear: vi.fn(),
+    dispatch: vi.fn(async () => {}),
+    readiness: { isReady: () => false, onReady: () => () => {} },
+  };
+}
+
+function createPendingRowSlotsFixture() {
+  return {
+    gitRequest: createFakeSlot(),
+    fileTreeRequest: createFakeSlot(),
+    fileTreeRelease: createFakeSlot(),
+    fileContentRequest: createFakeSlot(),
+    fileWriteRequest: createFakeSlot(),
+    agenticQuerySession: createFakeSlot(),
+    agenticQueryPrompt: createFakeSlot(),
+  };
+}
 
 describe('createDaemonRuntime', () => {
   beforeEach(() => {
@@ -122,12 +140,8 @@ describe('createDaemonRuntime', () => {
     );
 
     const onNativeDeliveryReady = vi.fn();
-    const commandHandlerSlot = {
-      set: vi.fn(),
-      clear: vi.fn(),
-      dispatch: vi.fn(async () => {}),
-      readiness: { isReady: () => false, onReady: () => () => {} },
-    };
+    const commandHandlerSlot = createFakeSlot();
+    const pendingRowSlots = createPendingRowSlotsFixture();
     const runtime = createDaemonRuntime({
       wsClient: { onUpdate: vi.fn() } as never,
       agentLifecycleOutbox: {
@@ -142,21 +156,40 @@ describe('createDaemonRuntime', () => {
       } as never,
       layers,
       commandHandlerSlot,
+      pendingRowSlots,
       onNativeDeliveryReady,
     });
 
     const runPromise = runtime.run();
     await new Promise((r) => setTimeout(r, 50));
-    return { runtime, runPromise, workspaceService, onNativeDeliveryReady, commandHandlerSlot };
+    return {
+      runtime,
+      runPromise,
+      workspaceService,
+      onNativeDeliveryReady,
+      commandHandlerSlot,
+      pendingRowSlots,
+    };
   }
 
-  it('registers inbound handlers on run and unregisters on shutdown', async () => {
-    const { runtime, runPromise, workspaceService, onNativeDeliveryReady, commandHandlerSlot } =
-      await startRuntime();
+  it('sets pending-row and command handlers on run and clears them on shutdown', async () => {
+    const {
+      runtime,
+      runPromise,
+      workspaceService,
+      onNativeDeliveryReady,
+      commandHandlerSlot,
+      pendingRowSlots,
+    } = await startRuntime();
 
     expect(commandHandlerSlot.set).toHaveBeenCalled();
-    expect(registerFileInboundHandler).toHaveBeenCalled();
-    expect(registerWorkspaceGitInboundHandler).toHaveBeenCalled();
+    expect(pendingRowSlots.fileTreeRequest.set).toHaveBeenCalled();
+    expect(pendingRowSlots.fileTreeRelease.set).toHaveBeenCalled();
+    expect(pendingRowSlots.fileContentRequest.set).toHaveBeenCalled();
+    expect(pendingRowSlots.fileWriteRequest.set).toHaveBeenCalled();
+    expect(pendingRowSlots.gitRequest.set).toHaveBeenCalled();
+    expect(pendingRowSlots.agenticQuerySession.set).toHaveBeenCalled();
+    expect(pendingRowSlots.agenticQueryPrompt.set).toHaveBeenCalled();
     expect(onNativeDeliveryReady).toHaveBeenCalledWith(nativeDelivery);
     expect(commandHandlerSlot.set).toHaveBeenCalledAfter(onNativeDeliveryReady);
     expect(startFolderBrowse).toHaveBeenCalledOnce();
@@ -164,7 +197,9 @@ describe('createDaemonRuntime', () => {
       expect.objectContaining({ sessionId: 's1', machineId: 'm1', backend: expect.anything() }),
       expect.anything()
     );
-    expect(registerFileInboundHandler).toHaveBeenCalledBefore(drainPendingFileTreeReleaseRequests);
+    expect(pendingRowSlots.fileTreeRelease.set).toHaveBeenCalledBefore(
+      drainPendingFileTreeReleaseRequests
+    );
     expect(drainPendingFileTreeReleaseRequests).toHaveBeenCalledTimes(1);
     expect(workspaceService.start).toHaveBeenCalledTimes(1);
 
@@ -185,11 +220,51 @@ describe('createDaemonRuntime', () => {
     expect(workspaceService.stopAll).toHaveBeenCalledBefore(workspaceStateOutboxFlush);
     expect(workspaceStateOutboxFlush).toHaveBeenCalledBefore(workspaceStateOutboxStop);
     expect(commandHandlerSlot.clear).toHaveBeenCalled();
-    expect(unregisterFileInboundHandler).toHaveBeenCalled();
-    expect(unregisterWorkspaceGitInboundHandler).toHaveBeenCalled();
+    expect(pendingRowSlots.fileTreeRequest.clear).toHaveBeenCalled();
+    expect(pendingRowSlots.gitRequest.clear).toHaveBeenCalled();
+    expect(pendingRowSlots.fileTreeRelease.clear).toHaveBeenCalled();
+    expect(pendingRowSlots.fileContentRequest.clear).toHaveBeenCalled();
+    expect(pendingRowSlots.fileWriteRequest.clear).toHaveBeenCalled();
+    expect(pendingRowSlots.agenticQuerySession.clear).toHaveBeenCalled();
+    expect(pendingRowSlots.agenticQueryPrompt.clear).toHaveBeenCalled();
     expect(onNativeDeliveryReady).toHaveBeenLastCalledWith(null);
     expect(folderBrowseStop).toHaveBeenCalledOnce();
     expect(shutdownEffectStarted).toHaveBeenCalledOnce();
+  });
+
+  it('drains agentic-query sessions before prompts, and prompts alone on a prompt nudge', async () => {
+    const { runtime, runPromise, pendingRowSlots } = await startRuntime();
+    const order: string[] = [];
+    mockProcessAgenticQuerySessions.mockImplementationOnce(async () => {
+      order.push('process');
+    });
+    mockDrainAgenticQueryMessages.mockImplementationOnce(async () => {
+      order.push('drain');
+    });
+
+    const sessionHandler = pendingRowSlots.agenticQuerySession.set.mock
+      .calls[0]?.[0] as () => Promise<void>;
+    const promptHandler = pendingRowSlots.agenticQueryPrompt.set.mock
+      .calls[0]?.[0] as () => Promise<void>;
+    await sessionHandler();
+
+    expect(order).toEqual(['process', 'drain']);
+    expect(mockProcessAgenticQuerySessions).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 's1', machineId: 'm1' }),
+      expect.objectContaining({
+        sessionRepository: expect.anything(),
+        journalFactory: expect.anything(),
+      })
+    );
+
+    mockProcessAgenticQuerySessions.mockClear();
+    mockDrainAgenticQueryMessages.mockClear();
+    await promptHandler();
+
+    expect(mockProcessAgenticQuerySessions).not.toHaveBeenCalled();
+    expect(mockDrainAgenticQueryMessages).toHaveBeenCalledTimes(1);
+    await runtime.shutdown();
+    await runPromise;
   });
 
   it('starts the liveness sweep before the workspace service and stops it before the monitors', async () => {

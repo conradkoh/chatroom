@@ -2,11 +2,11 @@ import { createStartBackgroundCapabilitiesDiscoveryDeps } from './bridge/capabil
 import { daemonSessionToLayers } from './daemon-layers.js';
 import { createDaemonRuntime } from './daemon-runtime.js';
 import { asConvexSessionId } from './daemon-types.js';
-import { createDefaultEventRouterDeps } from './default-router-deps.js';
 import { createDaemonDeps } from './deps.js';
 import { executeClaimedChatroomStopCommand } from './execute-chatroom-stop-command.js';
 import { createFleetOwnership } from './fleet-ownership.js';
 import type { FleetOwnershipOptions } from './fleet-ownership.js';
+import { createPendingRowHandlerSlots, startAllInboundSources } from './inbound-registry.js';
 import { initDaemon } from './init-daemon.js';
 import { resolvePersistenceDbPath } from './persistence-path.js';
 import { resolveLocalHandoffWake } from './resolve-local-handoff-wake.js';
@@ -16,14 +16,13 @@ import {
   type DaemonStartupPhase,
   type DaemonStartupProgress,
 } from './startup-progress.js';
-import { startAllSubscribers } from './subscriber-registry.js';
 import { api, type Id } from '../../api.js';
 import { isDaemonRunning } from '../../commands/machine/pid.js';
 import { getConvexWsClient } from '../../infrastructure/convex/client.js';
 import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
 import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
-import type { CommandInboundEvent } from '../domain/usecase/handle-command-inbound.js';
+import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
 import { cleanupLegacyEphemeralCredentials } from '../ephemeral/application/legacy-credentials-cleanup.js';
 import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/handler-slot.js';
@@ -120,7 +119,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
 
   let persistence: ReturnType<typeof createPersistenceStore> | undefined;
   let localWeb: Awaited<ReturnType<typeof startLocalWebServer>> | undefined;
-  let subscribers: ReturnType<typeof startAllSubscribers> | undefined;
+  let inboundSources: ReturnType<typeof startAllInboundSources> | undefined;
   let runtime: ReturnType<typeof createDaemonRuntime> | undefined;
   let fleet: ReturnType<typeof createFleetOwnership> | undefined;
 
@@ -252,18 +251,19 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
 
     const commandHandlerSlot =
       options.commandHandlerSlot ?? createInboundHandlerSlot<CommandInboundEvent>();
+    const pendingRowSlots = createPendingRowHandlerSlots();
 
-    subscribers = await recordStartupFailure(
+    inboundSources = await recordStartupFailure(
       startupProgress,
       'subscribers',
       'subscribers failed to start',
       () =>
-        startAllSubscribers({
+        startAllInboundSources({
           wsClient,
-          sessionId: asConvexSessionId(init.sessionId),
+          sessionId: init.sessionId,
           machineId: init.machineId,
-          router: createDefaultEventRouterDeps(commandHandlerSlot),
           commandHandlerSlot,
+          pendingRowSlots,
           onAgentStopCommand: (claim) => {
             if (!nativeDelivery)
               throw new Error('native task delivery is not ready; retrying agent.stop command');
@@ -313,6 +313,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       workspaceStateOutbox: init.workspaceStateOutbox,
       agentProcessManagerService: init.agentProcessManagerService,
       commandHandlerSlot,
+      pendingRowSlots,
       onNativeDeliveryReady: (manager) => {
         nativeDelivery = manager;
       },
@@ -357,7 +358,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
         );
       }
     }
-    if (subscribers) await subscribers.stopAll();
+    if (inboundSources) await inboundSources.stopAll();
     setActiveAIGatewayRouting(undefined);
     try {
       await aiGateway.stop();

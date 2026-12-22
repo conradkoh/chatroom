@@ -47,6 +47,5 @@ usecase/ → OutboundEvent → entry/publisher-registry → publishers/ → Conv
 
 ## Pending phases
 
-- P2 deletes `infrastructure/convex/subscribers/` and `infrastructure/convex/subscriber-deps.ts`. Their content moves to `inbound/pending-rows/`.
 - P8 adds `infrastructure/local/process/` and removes the `entry/` imports from the adapters.
 - P9 adds `infrastructure/outbox/agent-lifecycle-fact-schema.ts` and a compile-time compatibility check.

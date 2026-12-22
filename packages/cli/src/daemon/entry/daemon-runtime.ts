@@ -7,7 +7,9 @@ import { DAEMON_HEARTBEAT_INTERVAL_MS } from '@workspace/backend/config/reliabil
 import type { ConvexClient } from 'convex/browser';
 import { Effect, type Layer } from 'effect';
 
-import { startAgenticQuerySubscriptions } from './agentic-query/start-subscriptions.js';
+import { drainPendingAgenticQueryMessages } from './agentic-query/prompt-drain.js';
+import { processPendingAgenticQuerySessions } from './agentic-query/session-processor.js';
+import type { AgenticQuerySubscriptionSession } from './agentic-query/types.js';
 import {
   createDedupTracker,
   evictStaleDedupEntries,
@@ -21,10 +23,6 @@ import type {
   DaemonMutableStateService,
 } from './daemon-services.js';
 import { formatTimestamp } from './daemon-utils.js';
-import {
-  registerFileInboundHandler,
-  unregisterFileInboundHandler,
-} from './file-inbound-registry.js';
 import { drainPendingFileContentRequests } from './files/file-content-subscription.js';
 import {
   startFileTreeSubscriptionEffect,
@@ -34,15 +32,19 @@ import { drainPendingFileWriteRequests } from './files/file-write-subscription.j
 import { startFolderBrowse } from './folder-browse/start-folder-browse.js';
 import { forceKillAllCommands } from './handlers/command-runner.js';
 import { forceKillAllTrackedProcessGroupsEffect } from './handlers/orphan-tracker.js';
-import { getRepositoryLedgerService } from './repository-ledger-runtime.js';
-import type { DaemonStartupPhase, DaemonStartupProgress } from './startup-progress.js';
+import type { PendingRowHandlerSlots } from './inbound-registry.js';
+import { startTaskInboxEffect } from './task-inbox-runtime.js';
 import {
-  registerWorkspaceGitInboundHandler,
-  unregisterWorkspaceGitInboundHandler,
-} from './workspace-git-inbound-registry.js';
-import { getErrorMessage } from '../../utils/convex-error.js';
-import type { BoundHarness } from '../domain/entities/bound-harness.js';
-import type { CommandInboundEvent } from '../domain/usecase/handle-command-inbound.js';
+  startGitRequestSubscriptionEffect,
+  type GitSubscriptionHandle,
+} from './workspace-git/git-subscription.js';
+import { api } from '../../api.js';
+import { releaseLock } from '../../commands/machine/pid.js';
+import { onDaemonShutdownEffect } from '../../events/lifecycle/on-daemon-shutdown.js';
+import { ConvexAgenticQueryOutputRepository } from '../../infrastructure/repos/convex-agentic-query-output-repository.js';
+import { ConvexAgenticQueryRunRepository } from '../../infrastructure/repos/convex-agentic-query-run-repository.js';
+import { BufferedJournalFactory } from '../../infrastructure/repos/journal-factory.js';
+import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
@@ -52,14 +54,10 @@ import type {
 } from '../services/service-interfaces.js';
 import { drainActionableCommandRuns } from './handlers/process/command-run-subscription.js';
 import { startLogObserverSubscription } from './handlers/process/log-observer-sync.js';
-import { startTaskInboxEffect } from './task-inbox-runtime.js';
-import {
-  startGitRequestSubscriptionEffect,
-  type GitSubscriptionHandle,
-} from './workspace-git/git-subscription.js';
-import { api } from '../../api.js';
-import { releaseLock } from '../../commands/machine/pid.js';
-import { onDaemonShutdownEffect } from '../../events/lifecycle/on-daemon-shutdown.js';
+import { getRepositoryLedgerService } from './repository-ledger-runtime.js';
+import type { DaemonStartupPhase, DaemonStartupProgress } from './startup-progress.js';
+import { getErrorMessage } from '../../utils/convex-error.js';
+import type { BoundHarness } from '../domain/entities/bound-harness.js';
 import type { WorkspaceStateOutboxRegistry } from '../infrastructure/outbox/workspace-state-outbox.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
@@ -91,6 +89,8 @@ export type DaemonRuntimeDeps = {
   onNativeDeliveryReady?: (nativeDelivery: AgentWorkManager | null) => void;
   /** Composition-root-owned command handler slot; startup sets the handler and shutdown clears it. */
   commandHandlerSlot: InboundHandlerSlot<CommandInboundEvent>;
+  /** Composition-root-owned pending-row slots; the runtime sets and clears their drain handlers. */
+  pendingRowSlots: PendingRowHandlerSlots;
   /** Records timestamped startup phase entries; omitted in tests. */
   startupProgress?: DaemonStartupProgress | undefined;
 };
@@ -120,7 +120,6 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
   let livenessSweepOwner: DaemonAgentProcessManagerServiceShape | null = null;
   let logObserverSubscriptionHandle: ReturnType<typeof startLogObserverSubscription> | null = null;
   let folderBrowseHandle: { stop: () => void } | null = null;
-  let agenticQueryWorkerHandle: ReturnType<typeof startAgenticQuerySubscriptions> | null = null;
   let taskInboxHandle: { stop: () => Promise<void>; nativeDelivery: AgentWorkManager } | null =
     null;
   let agentConfigRegistryHandle: { stop: () => void } | null = null;
@@ -164,13 +163,11 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
   const stopWorkers = async (): Promise<void> => {
     // Also clears command readiness: no machine command is claimed until a handler is registered again.
     deps.commandHandlerSlot.clear();
-    unregisterFileInboundHandler();
-    unregisterWorkspaceGitInboundHandler();
+    for (const slot of Object.values(deps.pendingRowSlots)) slot.clear();
     gitSubscriptionHandle?.stop();
     agentConfigRegistryHandle?.stop();
     logObserverSubscriptionHandle?.stop();
     folderBrowseHandle?.stop();
-    agenticQueryWorkerHandle?.stop();
     deps.onNativeDeliveryReady?.(null);
     await taskInboxHandle?.stop();
     livenessSweepOwner?.stopLivenessSweep();
@@ -282,23 +279,14 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     const gitHandle = gitSubscriptionHandle;
     const fileTreeHandle = fileTreeSubscriptionHandle;
 
-    // fallow-ignore-next-line complexity
-    registerFileInboundHandler(async (event) => {
-      switch (event.type) {
-        case 'file-tree.request':
-          if (fileTreeHandle) await fileTreeHandle.drainPendingFileTreeRequests();
-          break;
-        case 'file-tree.release':
-          if (fileTreeHandle) await fileTreeHandle.drainPendingFileTreeReleaseRequests();
-          break;
-        case 'file-content.request':
-          await drainPendingFileContentRequests(session);
-          break;
-        case 'file-write.request':
-          await drainPendingFileWriteRequests(session);
-          break;
-      }
+    deps.pendingRowSlots.fileTreeRequest.set(async () => {
+      if (fileTreeHandle) await fileTreeHandle.drainPendingFileTreeRequests();
     });
+    deps.pendingRowSlots.fileTreeRelease.set(async () => {
+      if (fileTreeHandle) await fileTreeHandle.drainPendingFileTreeReleaseRequests();
+    });
+    deps.pendingRowSlots.fileContentRequest.set(() => drainPendingFileContentRequests(session));
+    deps.pendingRowSlots.fileWriteRequest.set(() => drainPendingFileWriteRequests(session));
 
     void fileTreeHandle.drainPendingFileTreeReleaseRequests().catch((err: unknown) => {
       console.warn(
@@ -306,12 +294,8 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       );
     });
 
-    registerWorkspaceGitInboundHandler(async (event) => {
-      switch (event.type) {
-        case 'git.request':
-          if (gitHandle) await gitHandle.drainPendingGitRequests();
-          break;
-      }
+    deps.pendingRowSlots.gitRequest.set(async () => {
+      if (gitHandle) await gitHandle.drainPendingGitRequests();
     });
 
     let taskInboxError: unknown;
@@ -409,16 +393,33 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
 
     const commandRunContext = yield* Effect.context<DaemonSessionService>();
 
-    agenticQueryWorkerHandle = startAgenticQuerySubscriptions(
-      {
-        sessionId: session.sessionId,
-        machineId: session.machineId,
-        backend: session.backend,
-        convexUrl: session.convexUrl,
-      },
+    const agenticQuerySession: AgenticQuerySubscriptionSession = {
+      sessionId: session.sessionId,
+      machineId: session.machineId,
+      backend: session.backend,
+      convexUrl: session.convexUrl,
+    };
+    const agenticQueryDeps = {
       activeSessions,
-      harnesses
+      harnesses,
+      sessionRepository: new ConvexAgenticQueryRunRepository({
+        backend: session.backend,
+        sessionId: session.sessionId,
+      }),
+      journalFactory: new BufferedJournalFactory({
+        outputRepository: new ConvexAgenticQueryOutputRepository({
+          backend: session.backend,
+          sessionId: session.sessionId,
+        }),
+      }),
+    };
+    deps.pendingRowSlots.agenticQueryPrompt.set(() =>
+      drainPendingAgenticQueryMessages(agenticQuerySession, agenticQueryDeps)
     );
+    deps.pendingRowSlots.agenticQuerySession.set(async () => {
+      await processPendingAgenticQuerySessions(agenticQuerySession, agenticQueryDeps);
+      await drainPendingAgenticQueryMessages(agenticQuerySession, agenticQueryDeps);
+    });
 
     const dedupTracker = createDedupTracker();
 

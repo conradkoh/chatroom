@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDaemonRuntime } from './daemon-runtime.js';
+import type * as InboundRegistryModule from './inbound-registry.js';
 import { startDaemon } from './start-daemon.js';
 import type * as LogServerModule from '../../infrastructure/log-server/index.js';
-import type { CommandInboundEvent } from '../domain/usecase/handle-command-inbound.js';
+import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import { createInboundHandlerSlot } from '../inbound/handler-slot.js';
 
 const {
   getConvexWsClient,
   getConvexUrl,
   initDaemon,
-  startAllSubscribers,
+  startAllInboundSources,
   startLocalWebServer,
   ingestChatroomEvent,
   createPersistenceStore,
@@ -37,7 +38,7 @@ const {
     getConvexWsClient: vi.fn(),
     getConvexUrl: vi.fn(),
     initDaemon: vi.fn(),
-    startAllSubscribers: vi.fn(),
+    startAllInboundSources: vi.fn(),
     startLocalWebServer: vi.fn(),
     ingestChatroomEvent: vi.fn(async () => undefined),
     createPersistenceStore: vi.fn(),
@@ -119,9 +120,10 @@ vi.mock('./daemon-layers.js', async () => {
   };
 });
 
-vi.mock('./subscriber-registry.js', () => ({
-  startAllSubscribers,
-}));
+vi.mock('./inbound-registry.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof InboundRegistryModule>();
+  return { ...actual, startAllInboundSources };
+});
 
 vi.mock('../local-web/server/create-local-web-server.js', () => ({
   startLocalWebServer,
@@ -227,7 +229,7 @@ describe('startDaemon', () => {
       stop: localWebStop,
     });
 
-    startAllSubscribers.mockReturnValue({ stopAll });
+    startAllInboundSources.mockReturnValue({ stopAll });
   });
 
   afterEach(() => {
@@ -253,28 +255,26 @@ describe('startDaemon', () => {
     await startDaemon({ commandHandlerSlot: slot });
 
     expect(getConvexWsClient).toHaveBeenCalledOnce();
-    expect(startAllSubscribers).toHaveBeenCalledWith(
+    expect(startAllInboundSources).toHaveBeenCalledWith(
       expect.objectContaining({
         wsClient: expect.objectContaining({ onUpdate: expect.any(Function) }),
         sessionId: 'session-1',
         machineId: 'machine-1',
         commandHandlerSlot: slot,
-        router: expect.objectContaining({
-          command: expect.objectContaining({
-            deliverInbound: expect.any(Function),
-          }),
-          workspaceGit: expect.objectContaining({
-            deliverInbound: expect.any(Function),
-          }),
-          file: expect.objectContaining({
-            deliverInbound: expect.any(Function),
-          }),
-          agenticQuery: expect.objectContaining({
-            deliverInbound: expect.any(Function),
-          }),
+        pendingRowSlots: expect.objectContaining({
+          gitRequest: expect.objectContaining({ set: expect.any(Function) }),
+          fileTreeRequest: expect.objectContaining({ set: expect.any(Function) }),
+          fileTreeRelease: expect.objectContaining({ set: expect.any(Function) }),
+          fileContentRequest: expect.objectContaining({ set: expect.any(Function) }),
+          fileWriteRequest: expect.objectContaining({ set: expect.any(Function) }),
+          agenticQuerySession: expect.objectContaining({ set: expect.any(Function) }),
+          agenticQueryPrompt: expect.objectContaining({ set: expect.any(Function) }),
         }),
       })
     );
+    const startArgs = vi.mocked(startAllInboundSources).mock.calls[0]?.[0];
+    const runtimeArgs = vi.mocked(createDaemonRuntime).mock.calls[0]?.[0];
+    expect(runtimeArgs?.pendingRowSlots).toBe(startArgs?.pendingRowSlots);
   });
 
   it('cleans up subscribers, local web, and persistence on exit', async () => {
@@ -481,7 +481,7 @@ describe('startDaemon', () => {
     try {
       await expect(startDaemon()).resolves.toBeUndefined();
       expect(startLocalWebServer).toHaveBeenCalledOnce();
-      expect(startAllSubscribers).toHaveBeenCalledOnce();
+      expect(startAllInboundSources).toHaveBeenCalledOnce();
       expect(setActiveAIGatewayRouting).toHaveBeenCalledWith(undefined);
       expect(
         setActiveAIGatewayRouting.mock.calls.some(
@@ -510,7 +510,7 @@ describe('startDaemon', () => {
 
     expect(aiGatewayStop).toHaveBeenCalledOnce();
     expect(setActiveAIGatewayRouting).toHaveBeenLastCalledWith(undefined);
-    expect(startAllSubscribers).not.toHaveBeenCalled();
+    expect(startAllInboundSources).not.toHaveBeenCalled();
     expect(localWebStop).not.toHaveBeenCalled();
     expect(persistenceClose).toHaveBeenCalledOnce();
     expect(recordedStartupEntries).toContainEqual(

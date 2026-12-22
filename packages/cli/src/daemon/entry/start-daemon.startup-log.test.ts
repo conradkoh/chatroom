@@ -19,7 +19,7 @@ import type * as ConvexClientModule from '../../infrastructure/convex/client.js'
 import type * as LogServerModule from '../../infrastructure/log-server/index.js';
 import type * as MachineModule from '../../infrastructure/machine/index.js';
 import type * as AIGatewayModule from '../ai-gateway/index.js';
-import type { CommandInboundEvent } from '../domain/usecase/handle-command-inbound.js';
+import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import type * as RefreshCapabilitiesModule from '../domain/usecase/refresh-machine-capabilities.js';
 import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type * as HarnessRegistryModule from '../infrastructure/local/harness/registry.js';

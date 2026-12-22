@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { executeClaimedChatroomStopCommand } from './execute-chatroom-stop-command.js';
 import type { Id } from '../../api.js';
-import type { ClaimedStopCommand } from '../inbound/command-inbox/machine-command-inbox.js';
+import type { ClaimedStopCommand } from '../domain/entities/claimed-machine-command.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 import {
   AgentProcessManager,

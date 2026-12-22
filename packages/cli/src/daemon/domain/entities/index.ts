@@ -1,6 +1,7 @@
 export * from './agent-slot.js';
 export * from './assigned-task.js';
 export * from './bound-harness.js';
+export * from './claimed-machine-command.js';
 export * from './direct-harness-session.js';
 export * from './execution-kind.js';
 export * from './file-content-request.js';
@@ -10,7 +11,6 @@ export * from './git-request.js';
 export * from './harness-session-id-pair.js';
 export * from './harness-session.js';
 export * from './harness-shared-types.js';
-export * from './inbound-event.js';
 export * from './machine-capabilities.js';
 export * from './machine-command.js';
 export * from './native-turn.js';
