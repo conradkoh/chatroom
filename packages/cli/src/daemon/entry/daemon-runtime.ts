@@ -212,6 +212,10 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       DEFAULT_WORKSPACE_SYNC_POLICY.outbox.shutdownFlushTimeoutMs
     );
     await deps.workspaceStateOutbox.stopAll().catch(() => undefined);
+    // Cancel armed turn-failure backoff timers and clear their pending-release
+    // markers before the shutdown effect releases in-flight tasks. Keep the
+    // task store and projection publisher open for that effect.
+    taskInboxHandle?.nativeDelivery.dispose();
   };
 
   // fallow-ignore-next-line complexity
@@ -249,8 +253,8 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       PROCESS_KILL_TIMEOUT_MS
     );
 
-    // The task store and projection publisher stay open until the shutdown
-    // effect releases in-flight tasks and flushes their pending projection facts.
+    // The shutdown effect released in-flight tasks and flushed their pending
+    // projection facts while the store and publisher were open. Stop them now.
     await taskInboxHandle?.stop();
 
     // Shutdown stops enqueue lifecycle facts; keep the outbox alive until that

@@ -1,11 +1,13 @@
 /**
- * Failed turn → local release → daemon restart → bootstrap recovery.
+ * Failed turn → local release → daemon restart → bootstrap recovery, and a
+ * daemon shutdown during a turn-failure backoff.
  *
  * Runs the real AgentWorkManager and TaskService over a durable SQLite task
  * store. A provider-failed turn releases the task locally after its backoff
  * and projects `pending`. After the daemon exits with another in-flight task
  * still in the store, the next boot recovers it through the local bootstrap
- * sweep. No backend release mutation runs in either path.
+ * sweep. A shutdown fences native delivery first, so recovery releases a task
+ * whose backoff timer was still armed. No backend release mutation runs.
  */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -73,6 +75,28 @@ function createBackend() {
     }),
   };
   return { backend, queryCalls, mutationCalls, releaseCalls, projectionFacts, listActiveName };
+}
+
+/** A provider-failed turn event for one running slot. */
+function failedTurnEvent(turnId: string) {
+  return {
+    chatroomId: CHATROOM,
+    role: ROLE,
+    pid: 101,
+    harness: CONFIG.agentHarness,
+    slot: {
+      state: 'running',
+      harnessSessionId: 'sess-1',
+      nativeTurnPhase: 'turn_in_flight',
+    },
+    eventId: `event-${turnId}`,
+    completion: {
+      turnId,
+      status: 'failed',
+      source: 'provider.transport',
+      error: 'rate limit exceeded',
+    },
+  } as never;
 }
 
 function createWorkManager(args: {
@@ -155,24 +179,7 @@ describe('daemon task failure release and restart recovery', () => {
     });
 
     vi.useFakeTimers();
-    await manager.handleAgentTurnEnded({
-      chatroomId: CHATROOM,
-      role: ROLE,
-      pid: 101,
-      harness: CONFIG.agentHarness,
-      slot: {
-        state: 'running',
-        harnessSessionId: 'sess-1',
-        nativeTurnPhase: 'turn_in_flight',
-      },
-      eventId: 'event-1',
-      completion: {
-        turnId: 'turn-1',
-        status: 'failed',
-        source: 'provider.transport',
-        error: 'rate limit exceeded',
-      },
-    } as never);
+    await manager.handleAgentTurnEnded(failedTurnEvent('turn-1'));
     expect(first.service.taskInboxState.getForRole(CHATROOM, ROLE, 'task-1')?.status).toBe(
       'in_progress'
     );
@@ -233,6 +240,57 @@ describe('daemon task failure release and restart recovery', () => {
 
     second.service.stopTaskInbox();
     secondRepository.close();
+    logs.mockRestore();
+    errors.mockRestore();
+  });
+
+  test('a shutdown during a turn-failure backoff releases the waiting task locally', async () => {
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const path = join(mkdtempSync(join(tmpdir(), 'task-failure-backoff-')), 'task-state.sqlite');
+    const repository = createTaskStateRepository(path);
+    repository.replace([task('task-3')]);
+    const backend = createBackend();
+    const { service, agentTaskState } = openTaskService(repository, backend.backend);
+    agentTaskState.start({ chatroomId: CHATROOM, role: ROLE, taskId: 'task-3' });
+    const manager = createWorkManager({
+      taskService: service,
+      agentTaskState,
+      backend: backend.backend,
+    });
+
+    vi.useFakeTimers();
+    await manager.handleAgentTurnEnded(failedTurnEvent('turn-1'));
+    expect(service.taskInboxState.getForRole(CHATROOM, ROLE, 'task-3')?.status).toBe('in_progress');
+
+    // The shutdown fence disposes native delivery before the shutdown effect
+    // runs automatic recovery. The armed backoff timer is cancelled and its
+    // pending-release marker is cleared, so recovery releases the task.
+    manager.dispose();
+    await expect(service.recoverInFlightTasks({ mode: 'automatic' })).resolves.toEqual({
+      released: 1,
+      skipped: 0,
+    });
+    await service.flushTaskProjections();
+
+    expect(repository.failureCount(`${CHATROOM}:${ROLE}:task-3`)).toBe(1);
+    expect(service.taskInboxState.getForRole(CHATROOM, ROLE, 'task-3')?.status).toBe('pending');
+    expect(backend.projectionFacts).toEqual([
+      expect.objectContaining({
+        machineId: MACHINE,
+        taskId: 'task-3',
+        status: 'pending',
+        assignedTo: ROLE,
+      }),
+    ]);
+    expect(backend.releaseCalls).toEqual([]);
+    expect(backend.mutationCalls).not.toContain(
+      getFunctionName(api.tasks.releaseTaskAfterTurnFailure)
+    );
+
+    vi.useRealTimers();
+    service.stopTaskInbox();
+    repository.close();
     logs.mockRestore();
     errors.mockRestore();
   });
