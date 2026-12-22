@@ -225,6 +225,7 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   byMachine('chatroom_connectionCloseRequests', 'by_machineId'),
   byMachine('chatroom_machineObservedWorkspaceViews', 'by_machineId'),
   byMachine('chatroom_machineFileTreeReleaseHeads', 'by_machineId'),
+  byMachine('chatroom_machineActionSeqHeads', 'by_machineId'),
 
   // Per-user favorites and model presets scoped to a machine.
   byMachine('chatroom_searchConfigFavorites', 'by_user_machine', 1, true),
