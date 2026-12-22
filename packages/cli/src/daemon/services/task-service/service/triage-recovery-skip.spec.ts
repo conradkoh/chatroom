@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createTaskService } from './task-service.js';
 import { api } from '../../../../api.js';
-import type { TaskInboxState } from '../../../infrastructure/inbox/task-inbox-state.js';
+import { createInMemoryTaskStateRepository } from '../../../infrastructure/inbox/task-state-repository.js';
 import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
 
 function statusRow(overrides: Record<string, unknown> = {}) {
@@ -30,19 +30,21 @@ function serviceWithStatuses(
   mutation = vi.fn(async () => ({ released: true, status: 'pending', updatedAt: 3_000 }))
 ) {
   const query = vi.fn(async () => []);
+  const taskStateRepository = createInMemoryTaskStateRepository();
+  for (const status of statuses) taskStateRepository.upsert(status);
   const service = createTaskService({
     sessionId: 'session-1',
     machineId: 'machine-1',
     convexUrl: 'http://test:3210',
     configurationService: { get: () => undefined } as never,
     handoffRepository: createInMemoryTaskHandoffRepository() as never,
+    taskStateRepository,
     backend: {
       mutation: mutation as never,
       query: query as never,
     },
     lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
-  (service.taskInboxState as unknown as TaskInboxState).upsert(statuses);
   return { service, mutation, query };
 }
 

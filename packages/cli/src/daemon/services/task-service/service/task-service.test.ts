@@ -5,7 +5,7 @@ import { createTaskService } from './task-service.js';
 import { createTaskChangeFeed } from './test-fixtures/task-change-feed.js';
 import { api } from '../../../../api.js';
 import { TaskAssigneeType } from '../../../domain/entities/assigned-task.js';
-import type { TaskInboxState } from '../../../infrastructure/inbox/task-inbox-state.js';
+import { createInMemoryTaskStateRepository } from '../../../infrastructure/inbox/task-state-repository.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
 
@@ -70,18 +70,20 @@ function recoveryService(
     seedStore?: boolean;
   } = { statuses: [] }
 ) {
+  const taskStateRepository = createInMemoryTaskStateRepository();
+  if (seedStore) {
+    for (const status of statuses) taskStateRepository.upsert(status);
+  }
   const service = createTaskService({
     sessionId: 'session-1',
     machineId: 'machine-1',
     convexUrl: 'http://test:3210',
     configurationService: { get: () => undefined } as never,
     handoffRepository: handoffRepository as never,
+    taskStateRepository,
     backend: { mutation: mutation as never, query: query as never },
     lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
-  if (seedStore && statuses.length > 0) {
-    (service.taskInboxState as unknown as TaskInboxState).upsert(statuses as never);
-  }
   return { service, mutation, query, handoffRepository };
 }
 
