@@ -5,10 +5,19 @@ import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi } from 'vitest';
 
-import { createAgentConfigRegistry } from './agent-config-registry.js';
+import { createAgentConfigRegistry, type AgentConfigRegistry } from './agent-config-registry.js';
+import { createAgentConfigStreamApplier } from './agent-config-stream-applier.js';
 import { api } from '../../../../api.js';
-import { createAgentConfigInboxFeed } from '../../../inbound/state-feed/agent-config-inbox-feed.js';
-import { createInboxStateStore } from '../../../infrastructure/inbox/index.js';
+import { createConvexMachineActionStreamGateway } from '../../../inbound/action-stream/convex-machine-action-stream-gateway.js';
+import { createMachineActionStreamFeed } from '../../../inbound/action-stream/machine-action-stream-feed.js';
+import {
+  createMachineActionStream,
+  type MachineActionStream,
+} from '../../../inbound/action-stream/machine-action-stream.js';
+import {
+  createInboxStateStore,
+  type InboxStateStore,
+} from '../../../infrastructure/inbox/index.js';
 
 interface Row {
   _id: string;
@@ -48,12 +57,14 @@ function slotKeyOf(row: Row): string {
 }
 
 /**
- * Transport fake at the gateway port. Each query/mutation is matched by the
- * generated API reference so the registry's real wiring is exercised. The fake
- * holds the same row list the backend holds, so a cursor ack updates status.
+ * Transport fake at the Convex port. Each query/mutation is matched by the
+ * generated API reference so the registry and consumer wiring is exercised.
+ * The fake holds the same row list the backend holds, so an acknowledgement
+ * updates row status and the acknowledged cursor.
  */
-function createBackend(seed: { rows?: Row[] } = {}) {
+function createBackend(seed: { rows?: Row[]; acknowledgedSeq?: number } = {}) {
   const rows = seed.rows ?? [];
+  let acknowledgedSeq = seed.acknowledgedSeq ?? 0;
   const processedEventIds: string[] = [];
   const appliedCursors: number[] = [];
   const afterSeqRequests: number[] = [];
@@ -78,6 +89,15 @@ function createBackend(seed: { rows?: Row[] } = {}) {
   const bySeqAsc = (list: readonly Row[]): Row[] =>
     [...list].sort((a, b) => (a.seq ?? -1) - (b.seq ?? -1));
 
+  const streamEntries = (source: readonly Row[]) =>
+    bySeqAsc(source)
+      .filter((candidate) => candidate.seq !== undefined)
+      .map((candidate) => ({
+        seq: candidate.seq,
+        kind: 'agent_config' as const,
+        event: candidate,
+      }));
+
   const backend = {
     query: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
       const name = getFunctionName(fn as never);
@@ -86,25 +106,31 @@ function createBackend(seed: { rows?: Row[] } = {}) {
       if (name === getFunctionName(api.daemon.agentConfigInbox.listPending)) {
         return bySeqAsc(rows.filter((candidate) => candidate.status === 'pending'));
       }
-      if (name === getFunctionName(api.daemon.agentConfigInbox.getHead)) return maxSeq();
-      if (name === getFunctionName(api.daemon.agentConfigInbox.listAfterSeq)) {
+      if (name === getFunctionName(api.daemon.machineActionStream.getHead)) {
+        return { seq: maxSeq(), acknowledgedSeq };
+      }
+      if (name === getFunctionName(api.daemon.machineActionStream.listAfterSeq)) {
         const afterSeq = Number(args.afterSeq);
         afterSeqRequests.push(afterSeq);
-        if (listAfterSeqOverride) return listAfterSeqOverride;
-        return bySeqAsc(
+        if (listAfterSeqOverride) {
+          const replayed = streamEntries(listAfterSeqOverride);
+          return { entries: replayed, hasMore: false };
+        }
+        const entries = streamEntries(
           rows.filter((candidate) => candidate.seq !== undefined && candidate.seq > afterSeq)
         );
+        return { entries, hasMore: false };
       }
       throw new Error(`unexpected query ${name}`);
     }),
     mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
       const name = getFunctionName(fn as never);
-      if (name === getFunctionName(api.daemon.agentConfigInbox.acknowledgeApplied)) {
+      if (name === getFunctionName(api.daemon.machineActionStream.acknowledge)) {
         onAckStarted?.();
         if (ackGate) await ackGate;
         const appliedSeq = Number(args.appliedSeq);
         appliedCursors.push(appliedSeq);
-        let processed = 0;
+        acknowledgedSeq = Math.max(acknowledgedSeq, appliedSeq);
         for (const candidate of rows) {
           if (
             candidate.status === 'pending' &&
@@ -112,10 +138,9 @@ function createBackend(seed: { rows?: Row[] } = {}) {
             candidate.seq <= appliedSeq
           ) {
             candidate.status = 'processed';
-            processed += 1;
           }
         }
-        return { processed };
+        return { acknowledgedSeq };
       }
       if (name === getFunctionName(api.daemon.agentConfigInbox.markProcessed)) {
         const eventId = String(args.eventId);
@@ -136,7 +161,10 @@ function createBackend(seed: { rows?: Row[] } = {}) {
     addRows: (added: Row[]) => {
       rows.push(...added);
     },
-    /** Forces the next cursor reads to return these rows, simulating a replay. */
+    setAcknowledgedSeq: (value: number) => {
+      acknowledgedSeq = value;
+    },
+    /** Forces the next stream reads to return these entries, simulating a replay. */
     setListAfterSeqOverride: (replay: Row[] | undefined) => {
       listAfterSeqOverride = replay;
     },
@@ -164,23 +192,39 @@ function createTestStore(dbPath = tempDbPath()) {
   return createInboxStateStore(dbPath);
 }
 
-function createRegistry(harness: ReturnType<typeof createBackend>, store = createTestStore()) {
-  return createAgentConfigRegistry({
+interface Session {
+  registry: AgentConfigRegistry;
+  stream: MachineActionStream;
+}
+
+/** Wires the registry and its stream consumer over the same durable store. */
+function createSession(
+  harness: ReturnType<typeof createBackend>,
+  store: InboxStateStore = createTestStore()
+): Session {
+  const registry = createAgentConfigRegistry({
     sessionId: 'session-1',
     machineId: 'machine-1',
     backend: harness.backend,
     store,
   });
+  const stream = createMachineActionStream({
+    machineId: 'machine-1',
+    gateway: createConvexMachineActionStreamGateway(harness.backend, 'session-1', 'machine-1'),
+    store,
+    applier: createAgentConfigStreamApplier(registry),
+  });
+  return { registry, stream };
 }
 
-/** Live-watch stub: the test decides when a pending snapshot is delivered. */
+/** Live-watch stub: the test decides when a head notification is delivered. */
 function createWatchStub() {
-  let push: ((rows: Row[]) => void) | undefined;
+  let push: ((head: { seq: number; acknowledgedSeq: number }) => void) | undefined;
   const wsClient = {
     onUpdate: (
       _query: unknown,
       _args: unknown,
-      onData: (rows: Row[]) => void,
+      onData: (head: { seq: number; acknowledgedSeq: number }) => void,
       _onError?: (error: unknown) => void
     ) => {
       push = onData;
@@ -189,21 +233,21 @@ function createWatchStub() {
       };
     },
   };
-  const feed = createAgentConfigInboxFeed({
+  const feed = createMachineActionStreamFeed({
     wsClient: wsClient as never,
     sessionId: 'session-1',
     machineId: 'machine-1',
   });
   return {
     feed,
-    fire: (rows: Row[]) => push?.(rows),
+    fire: (head: { seq: number; acknowledgedSeq: number }) => push?.(head),
   };
 }
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('AgentConfigRegistry', () => {
-  test('seeds pre-stream processed rows into the applied prefix and keeps the newest role slot', async () => {
+describe('AgentConfigRegistry on the machine action stream', () => {
+  test('seeds pre-stream processed rows into the applied map and keeps the newest role slot', async () => {
     const harness = createBackend({
       rows: [
         row({
@@ -222,9 +266,9 @@ describe('AgentConfigRegistry', () => {
         }),
       ],
     });
-    const registry = createRegistry(harness);
+    const { registry, stream } = createSession(harness);
 
-    await registry.start();
+    await stream.start();
 
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
     expect(registry.get('room-1', 'builder', '/repo/b')).toMatchObject({ model: 'model-b' });
@@ -233,11 +277,11 @@ describe('AgentConfigRegistry', () => {
     // Processed legacy rows are already acknowledged: the seed acks nothing.
     expect(harness.processedEventIds).toEqual([]);
     expect(harness.appliedCursors).toEqual([]);
-    expect(registry.state?.('room-1', 'builder', '/repo/a')).toBe('ready');
-    expect(registry.state?.('room-1', 'builder', '/repo/missing')).toBe('absent');
+    expect(registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
+    expect(registry.state('room-1', 'builder', '/repo/missing')).toBe('absent');
   });
 
-  test('a legacy pending row is seeded and acknowledged once, then the durable prefix replaces it', async () => {
+  test('a legacy pending row is seeded and acknowledged once, then the durable map replaces it', async () => {
     const dbPath = tempDbPath();
     const pendingLegacy = row({
       _id: 'legacy-pending',
@@ -247,26 +291,34 @@ describe('AgentConfigRegistry', () => {
       status: 'pending',
     });
     const first = createBackend({ rows: [pendingLegacy] });
-    const firstRegistry = createRegistry(first, createTestStore(dbPath));
+    const firstStore = createTestStore(dbPath);
+    const firstSession = createSession(first, firstStore);
 
-    await firstRegistry.start();
+    await firstSession.stream.start();
 
-    expect(firstRegistry.get('room-1', 'builder', '/repo/a')).toMatchObject({
+    expect(firstSession.registry.get('room-1', 'builder', '/repo/a')).toMatchObject({
       model: 'legacy-model',
     });
     expect(first.processedEventIds).toEqual(['legacy-pending']);
-    firstRegistry.stop();
+    firstSession.stream.stop();
+    firstStore.close();
 
-    // A restart from the durable prefix re-seeds nothing and re-acks nothing.
+    // A restart from the durable map re-seeds nothing and re-acks nothing.
     const second = createBackend({ rows: [pendingLegacy] });
-    const secondRegistry = createRegistry(second, createTestStore(dbPath));
-    await secondRegistry.start();
+    const secondStore = createTestStore(dbPath);
+    const secondSession = createSession(second, secondStore);
+    try {
+      await secondSession.stream.start();
 
-    expect(secondRegistry.get('room-1', 'builder', '/repo/a')).toMatchObject({
-      model: 'legacy-model',
-    });
-    expect(second.processedEventIds).toEqual([]);
-    expect(secondRegistry.state?.('room-1', 'builder', '/repo/a')).toBe('ready');
+      expect(secondSession.registry.get('room-1', 'builder', '/repo/a')).toMatchObject({
+        model: 'legacy-model',
+      });
+      expect(second.processedEventIds).toEqual([]);
+      expect(secondSession.registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
+    } finally {
+      secondSession.stream.stop();
+      secondStore.close();
+    }
   });
 
   test('applies stream entries in seq order and reports ready when the cursor reaches the head', async () => {
@@ -276,18 +328,18 @@ describe('AgentConfigRegistry', () => {
         row({ _id: 'p2', _creationTime: 200, seq: 2, workingDir: '/repo/b', model: 'model-b' }),
       ],
     });
-    const registry = createRegistry(harness);
+    const { registry, stream } = createSession(harness);
 
-    await registry.start();
+    await stream.start();
 
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
     expect(registry.get('room-1', 'builder', '/repo/b')).toMatchObject({ model: 'model-b' });
     expect(registry.get('room-1', 'builder')).toMatchObject({ model: 'model-b' });
     // One cursor acknowledgement for the whole applied prefix.
     expect(harness.appliedCursors).toEqual([2]);
-    expect(registry.state?.('room-1', 'builder', '/repo/a')).toBe('ready');
-    expect(registry.state?.('room-1', 'builder', '/repo/b')).toBe('ready');
-    expect(registry.state?.('room-1', 'builder', '/repo/missing')).toBe('absent');
+    expect(registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
+    expect(registry.state('room-1', 'builder', '/repo/b')).toBe('ready');
+    expect(registry.state('room-1', 'builder', '/repo/missing')).toBe('absent');
   });
 
   test('stream order, not creation time, moves the role-only pointer', async () => {
@@ -304,9 +356,9 @@ describe('AgentConfigRegistry', () => {
         row({ _id: 'p2', _creationTime: 100, seq: 2, workingDir: '/repo/a', model: 'model-a' }),
       ],
     });
-    const registry = createRegistry(harness);
+    const { registry, stream } = createSession(harness);
 
-    await registry.start();
+    await stream.start();
 
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
     expect(registry.get('room-1', 'builder', '/repo/b')).toMatchObject({ model: 'model-b' });
@@ -315,12 +367,12 @@ describe('AgentConfigRegistry', () => {
 
   test('a queued event behind an in-flight acknowledgement reports syncing, never absent', async () => {
     const harness = createBackend();
-    const registry = createRegistry(harness);
+    const { registry, stream } = createSession(harness);
     const watch = createWatchStub();
-    await registry.start(watch.feed);
+    await stream.start(watch.feed);
 
     // Boot sync completes at head zero: an unconfigured slot is known absent.
-    expect(registry.state?.('room-1', 'builder')).toBe('absent');
+    expect(registry.state('room-1', 'builder')).toBe('absent');
 
     let ackStarted!: () => void;
     const ackStartedPromise = new Promise<void>((resolve) => {
@@ -335,12 +387,12 @@ describe('AgentConfigRegistry', () => {
       workingDir: '/repo/a',
     });
     harness.addRows([firstRoomEvent]);
-    watch.fire([firstRoomEvent]);
+    watch.fire({ seq: 1, acknowledgedSeq: 0 });
     await ackStartedPromise;
 
     // The first room's event is applied and persisted; its cursor ack is in flight.
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-default' });
-    expect(registry.state?.('room-1', 'builder', '/repo/a')).toBe('ready');
+    expect(registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
 
     // A saved config for another room arrives while the chain is busy. Its
     // stream event is queued, but its sync has not run yet.
@@ -352,22 +404,22 @@ describe('AgentConfigRegistry', () => {
       workingDir: '/repo/b',
     });
     harness.addRows([secondRoomEvent]);
-    watch.fire([firstRoomEvent, secondRoomEvent]);
+    watch.fire({ seq: 2, acknowledgedSeq: 0 });
     await tick();
 
     // The slot has a saved config waiting to apply: report `syncing` (a wait),
     // never `absent` (no agent config).
-    expect(registry.state?.('room-2', 'builder', '/repo/b')).toBe('syncing');
-    expect(registry.state?.('room-2', 'builder')).toBe('syncing');
+    expect(registry.state('room-2', 'builder', '/repo/b')).toBe('syncing');
+    expect(registry.state('room-2', 'builder')).toBe('syncing');
 
     harness.releaseAcks();
     await tick();
     await tick();
 
     expect(registry.get('room-2', 'builder', '/repo/b')).toMatchObject({ model: 'model-default' });
-    expect(registry.state?.('room-2', 'builder')).toBe('ready');
-    expect(registry.state?.('room-3', 'builder')).toBe('absent');
-    registry.stop();
+    expect(registry.state('room-2', 'builder')).toBe('ready');
+    expect(registry.state('room-3', 'builder')).toBe('absent');
+    stream.stop();
   });
 
   test('a duplicate or replayed event at or below the cursor is a no-op', async () => {
@@ -376,12 +428,12 @@ describe('AgentConfigRegistry', () => {
       row({ _id: 'p2', _creationTime: 200, seq: 2, workingDir: '/repo/b', model: 'model-b' }),
     ];
     const harness = createBackend({ rows: applied });
-    const registry = createRegistry(harness);
+    const { registry, stream } = createSession(harness);
     const watch = createWatchStub();
-    await registry.start(watch.feed);
+    await stream.start(watch.feed);
     expect(harness.appliedCursors).toEqual([2]);
 
-    // The next snapshot replays the two applied entries plus a new third one.
+    // The next read replays the two applied entries plus a new third one.
     const third = row({
       _id: 'p3',
       _creationTime: 300,
@@ -399,7 +451,7 @@ describe('AgentConfigRegistry', () => {
     harness.addRows([third]);
     harness.setListAfterSeqOverride([replayed, ...applied, third]);
 
-    watch.fire([third]);
+    watch.fire({ seq: 3, acknowledgedSeq: 2 });
     await tick();
     await tick();
 
@@ -407,7 +459,7 @@ describe('AgentConfigRegistry', () => {
     expect(harness.afterSeqRequests).toContain(2);
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
     expect(registry.get('room-1', 'builder', '/repo/c')).toMatchObject({ model: 'model-c' });
-    registry.stop();
+    stream.stop();
   });
 
   test('a gap in seq waits and never skips ahead', async () => {
@@ -417,16 +469,16 @@ describe('AgentConfigRegistry', () => {
         row({ _id: 'p3', _creationTime: 300, seq: 3, workingDir: '/repo/c', model: 'model-c' }),
       ],
     });
-    const registry = createRegistry(harness);
+    const { registry, stream } = createSession(harness);
     const watch = createWatchStub();
-    await registry.start(watch.feed);
+    await stream.start(watch.feed);
 
     // Seq 2 is missing: the prefix stops at 1 and the head keeps the slot syncing.
     expect(harness.appliedCursors).toEqual([1]);
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
     expect(registry.get('room-1', 'builder', '/repo/c')).toBeUndefined();
-    expect(registry.state?.('room-1', 'builder', '/repo/c')).toBe('syncing');
-    expect(registry.state?.('room-1', 'builder', '/repo/missing')).toBe('syncing');
+    expect(registry.state('room-1', 'builder', '/repo/c')).toBe('syncing');
+    expect(registry.state('room-1', 'builder', '/repo/missing')).toBe('syncing');
 
     // The missing position arrives: the gap closes and the whole prefix applies.
     const missing = row({
@@ -437,18 +489,18 @@ describe('AgentConfigRegistry', () => {
       model: 'model-b',
     });
     harness.addRows([missing]);
-    watch.fire([missing]);
+    watch.fire({ seq: 3, acknowledgedSeq: 1 });
     await tick();
     await tick();
 
     expect(harness.appliedCursors).toEqual([1, 3]);
     expect(registry.get('room-1', 'builder', '/repo/c')).toMatchObject({ model: 'model-c' });
-    expect(registry.state?.('room-1', 'builder', '/repo/c')).toBe('ready');
-    expect(registry.state?.('room-1', 'builder', '/repo/missing')).toBe('absent');
-    registry.stop();
+    expect(registry.state('room-1', 'builder', '/repo/c')).toBe('ready');
+    expect(registry.state('room-1', 'builder', '/repo/missing')).toBe('absent');
+    stream.stop();
   });
 
-  test('a restart restores appliedSeq and configurations from inboxes.sqlite without re-acknowledging', async () => {
+  test('a restart restores the cursor and configurations from inboxes.sqlite without re-acknowledging', async () => {
     const dbPath = tempDbPath();
     const seeded = createBackend({
       rows: [
@@ -457,13 +509,13 @@ describe('AgentConfigRegistry', () => {
       ],
     });
     const firstStore = createTestStore(dbPath);
-    const first = createRegistry(seeded, firstStore);
-    await first.start();
+    const first = createSession(seeded, firstStore);
+    await first.stream.start();
     expect(seeded.appliedCursors).toEqual([2]);
-    first.stop();
+    first.stream.stop();
     firstStore.close();
 
-    // A new registry instance reads the applied prefix from the same SQLite file.
+    // A new process reads the cursor and configurations from the same SQLite file.
     const restarted = createBackend({
       rows: [
         row({
@@ -483,21 +535,26 @@ describe('AgentConfigRegistry', () => {
           status: 'processed',
         }),
       ],
+      acknowledgedSeq: 2,
     });
     const secondStore = createTestStore(dbPath);
-    const second = createRegistry(restarted, secondStore);
+    const second = createSession(restarted, secondStore);
     try {
-      await second.start();
+      await second.stream.start();
 
-      expect(second.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
-      expect(second.get('room-1', 'builder', '/repo/b')).toMatchObject({ model: 'model-b' });
-      expect(second.state?.('room-1', 'builder', '/repo/b')).toBe('ready');
-      expect(second.state?.('room-1', 'builder', '/repo/missing')).toBe('absent');
+      expect(second.registry.get('room-1', 'builder', '/repo/a')).toMatchObject({
+        model: 'model-a',
+      });
+      expect(second.registry.get('room-1', 'builder', '/repo/b')).toMatchObject({
+        model: 'model-b',
+      });
+      expect(second.registry.state('room-1', 'builder', '/repo/b')).toBe('ready');
+      expect(second.registry.state('room-1', 'builder', '/repo/missing')).toBe('absent');
       // No re-acknowledgement and no re-apply at or below the restored cursor.
       expect(restarted.appliedCursors).toEqual([]);
       expect(restarted.afterSeqRequests).toEqual([2]);
     } finally {
-      second.stop();
+      second.stream.stop();
       secondStore.close();
     }
   });
@@ -519,12 +576,12 @@ describe('AgentConfigRegistry', () => {
             failedOnce = true;
             throw new Error('network blip');
           }
-          return (await originalMutation?.(fn, args)) as { processed: number };
+          return (await originalMutation?.(fn, args)) as { acknowledgedSeq: number };
         }
       );
-      const registry = createRegistry(harness);
+      const { registry, stream } = createSession(harness);
 
-      const startPromise = registry.start();
+      const startPromise = stream.start();
       await vi.advanceTimersByTimeAsync(0);
       expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
       expect(harness.appliedCursors).toEqual([]);
@@ -533,34 +590,36 @@ describe('AgentConfigRegistry', () => {
       await startPromise;
 
       expect(harness.appliedCursors).toEqual([1]);
-      expect(registry.state?.('room-1', 'builder', '/repo/a')).toBe('ready');
+      expect(registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
       expect(warnSpy).toHaveBeenCalled();
+      stream.stop();
     } finally {
       warnSpy.mockRestore();
       vi.useRealTimers();
     }
   });
 
-  test('a repeat pending snapshot makes no new acknowledgement', async () => {
+  test('a repeat head makes no new acknowledgement', async () => {
     const harness = createBackend();
-    const registry = createRegistry(harness);
+    const { stream } = createSession(harness);
     const watch = createWatchStub();
-    await registry.start(watch.feed);
+    await stream.start(watch.feed);
 
     const first = row({ _id: 'a', _creationTime: 100, seq: 1, workingDir: '/repo/a' });
     harness.addRows([first]);
-    watch.fire([first]);
+    watch.fire({ seq: 1, acknowledgedSeq: 0 });
     await tick();
     await tick();
     expect(harness.appliedCursors).toEqual([1]);
 
-    // The same snapshot arrives again: the cursor already reached the head.
-    watch.fire([first]);
+    // The same head arrives again, then the acknowledged head: neither re-acks.
+    watch.fire({ seq: 1, acknowledgedSeq: 0 });
+    watch.fire({ seq: 1, acknowledgedSeq: 1 });
     await tick();
     await tick();
 
     expect(harness.appliedCursors).toEqual([1]);
-    registry.stop();
+    stream.stop();
   });
 
   test('a foreign-machine entry advances the cursor but shapes no slot', async () => {
@@ -577,12 +636,12 @@ describe('AgentConfigRegistry', () => {
           }),
         ],
       });
-      const registry = createRegistry(harness);
+      const { registry, stream } = createSession(harness);
 
-      await registry.start();
+      await stream.start();
 
       expect(harness.appliedCursors).toEqual([1]);
-      expect(registry.state?.('room-1', 'builder', '/repo/a')).toBe('absent');
+      expect(registry.state('room-1', 'builder', '/repo/a')).toBe('absent');
       expect(registry.get('room-1', 'builder', '/repo/a')).toBeUndefined();
       expect(warnSpy).toHaveBeenCalled();
     } finally {
@@ -590,36 +649,40 @@ describe('AgentConfigRegistry', () => {
     }
   });
 
-  test('stop() detaches the feed, so a later snapshot is not applied', async () => {
+  test('stop() detaches the feed, so a later head is not applied', async () => {
     const harness = createBackend();
-    const registry = createRegistry(harness);
-    const watchers: ((rows: Row[]) => void)[] = [];
+    const { registry, stream } = createSession(harness);
+    const watchers: ((head: { seq: number; acknowledgedSeq: number }) => void)[] = [];
     const unsubscribe = vi.fn();
     const wsClient = {
-      onUpdate: (_query: unknown, _args: unknown, onData: (rows: Row[]) => void) => {
+      onUpdate: (
+        _query: unknown,
+        _args: unknown,
+        onData: (head: { seq: number; acknowledgedSeq: number }) => void
+      ) => {
         watchers.push(onData);
         return unsubscribe;
       },
     };
-    const feed = createAgentConfigInboxFeed({
+    const feed = createMachineActionStreamFeed({
       wsClient: wsClient as never,
       sessionId: 'session-1',
       machineId: 'machine-1',
     });
 
-    await registry.start(feed);
+    await stream.start(feed);
     const first = row({ _id: 'a', _creationTime: 100, seq: 1, workingDir: '/repo/a' });
     harness.addRows([first]);
-    watchers[0]?.([first]);
+    watchers[0]?.({ seq: 1, acknowledgedSeq: 0 });
     await tick();
     await tick();
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-default' });
     expect(harness.appliedCursors).toEqual([1]);
 
-    registry.stop();
+    stream.stop();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
 
-    // The stopped watch must not reach the registry.
+    // The stopped watch must not reach the stream consumer.
     const second = row({
       _id: 'b',
       _creationTime: 200,
@@ -628,18 +691,18 @@ describe('AgentConfigRegistry', () => {
       model: 'model-b',
     });
     harness.addRows([second]);
-    watchers[0]?.([second]);
+    watchers[0]?.({ seq: 2, acknowledgedSeq: 1 });
     await tick();
     await tick();
     expect(registry.get('room-1', 'builder', '/repo/b')).toBeUndefined();
     expect(harness.appliedCursors).toEqual([1]);
   });
 
-  test('a malformed durable prefix is dropped and rebuilt from the stream', async () => {
+  test('a malformed durable map is dropped and rebuilt from the stream', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const store = createTestStore();
     try {
-      // A malformed persisted shape cannot be trusted as an applied prefix.
+      // A malformed persisted shape cannot be trusted as an applied map.
       store.save(
         { inboxType: 'agent-config', scopeKey: 'machine-1' },
         {
@@ -653,15 +716,16 @@ describe('AgentConfigRegistry', () => {
           row({ _id: 'p1', _creationTime: 100, seq: 1, workingDir: '/repo/a', model: 'model-a' }),
         ],
       });
-      const registry = createRegistry(harness, store);
+      const { registry, stream } = createSession(harness, store);
 
-      await registry.start();
+      await stream.start();
 
       expect(warnSpy).toHaveBeenCalled();
       expect(harness.afterSeqRequests).toEqual([0]);
       expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
-      expect(registry.state?.('room-1', 'builder', '/repo/a')).toBe('ready');
+      expect(registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
       expect(harness.appliedCursors).toEqual([1]);
+      stream.stop();
     } finally {
       warnSpy.mockRestore();
       store.close();
@@ -679,14 +743,14 @@ describe('AgentConfigRegistry', () => {
       })
     );
     const harness = createBackend({ rows: streamRows });
-    const registry = createRegistry(harness);
+    const { registry, stream } = createSession(harness);
 
-    await registry.start();
+    await stream.start();
 
     expect(harness.appliedCursors).toEqual([40]);
     expect(harness.rows.every((candidate) => candidate.status === 'processed')).toBe(true);
-    expect(registry.state?.('room-1', 'builder', '/repo/0')).toBe('ready');
-    expect(registry.state?.('room-1', 'builder', '/repo/39')).toBe('ready');
-    expect(registry.state?.('room-1', 'builder', '/repo/missing')).toBe('absent');
+    expect(registry.state('room-1', 'builder', '/repo/0')).toBe('ready');
+    expect(registry.state('room-1', 'builder', '/repo/39')).toBe('ready');
+    expect(registry.state('room-1', 'builder', '/repo/missing')).toBe('absent');
   });
 });

@@ -6,7 +6,10 @@ import { getFunctionName } from 'convex/server';
 import { describe, expect, test } from 'vitest';
 
 import { createAgentConfigRegistry } from './agent-config-registry.js';
+import { createAgentConfigStreamApplier } from './agent-config-stream-applier.js';
 import { api } from '../../../../api.js';
+import { createConvexMachineActionStreamGateway } from '../../../inbound/action-stream/convex-machine-action-stream-gateway.js';
+import { createMachineActionStream } from '../../../inbound/action-stream/machine-action-stream.js';
 import { createInboxStateStore } from '../../../infrastructure/inbox/index.js';
 
 const ACK_DELAY_MS = 10;
@@ -26,28 +29,34 @@ describe('AgentConfigRegistry boot acknowledgement cost', () => {
     const store = createInboxStateStore(tempDbPath());
     store.save(
       { inboxType: 'agent-config', scopeKey: 'machine-1' },
-      { appliedSeq: APPLIED_SEQ, configs: {}, latestSlotKeyByRole: {} }
+      { configs: {}, latestSlotKeyByRole: {} }
+    );
+    store.save(
+      { inboxType: 'machine-action-stream', scopeKey: 'machine-1' },
+      { appliedSeq: APPLIED_SEQ }
     );
     const acknowledged: unknown[] = [];
     const afterSeqRequests: number[] = [];
     const backend = {
       query: async (fn: unknown, args: Record<string, unknown>) => {
         const name = getFunctionName(fn as never);
-        if (name === getFunctionName(api.daemon.agentConfigInbox.getHead)) return APPLIED_SEQ;
-        if (name === getFunctionName(api.daemon.agentConfigInbox.listAfterSeq)) {
+        if (name === getFunctionName(api.daemon.machineActionStream.getHead)) {
+          return { seq: APPLIED_SEQ, acknowledgedSeq: APPLIED_SEQ };
+        }
+        if (name === getFunctionName(api.daemon.machineActionStream.listAfterSeq)) {
           afterSeqRequests.push(Number(args.afterSeq));
-          return [];
+          return { entries: [], hasMore: false };
         }
         throw new Error(`unexpected query ${name}`);
       },
       mutation: async (fn: unknown, args: Record<string, unknown>) => {
         if (
           getFunctionName(fn as never) ===
-          getFunctionName(api.daemon.agentConfigInbox.acknowledgeApplied)
+          getFunctionName(api.daemon.machineActionStream.acknowledge)
         ) {
           acknowledged.push(args.appliedSeq);
           await sleep(ACK_DELAY_MS);
-          return { processed: 0 };
+          return { acknowledgedSeq: Number(args.appliedSeq) };
         }
         throw new Error('unexpected mutation');
       },
@@ -58,17 +67,24 @@ describe('AgentConfigRegistry boot acknowledgement cost', () => {
       backend,
       store,
     });
+    const stream = createMachineActionStream({
+      machineId: 'machine-1',
+      gateway: createConvexMachineActionStreamGateway(backend, 'session-1', 'machine-1'),
+      store,
+      applier: createAgentConfigStreamApplier(registry),
+    });
 
     const startedAt = Date.now();
-    await registry.start();
+    await stream.start();
     const elapsedMs = Date.now() - startedAt;
 
-    // The cursor is at the head: nothing applies and the backend is not re-acked.
+    // The cursor is at the acknowledged head: nothing applies and nothing is re-acked.
     expect(acknowledged).toEqual([]);
     expect(afterSeqRequests).toEqual([APPLIED_SEQ]);
     // One round trip per already-applied entry would cost APPLIED_SEQ * ACK_DELAY_MS.
     expect(elapsedMs).toBeLessThan(ACK_DELAY_MS * 4);
     expect(registry.state?.('room-1', 'builder')).toBe('absent');
+    stream.stop();
     store.close();
   });
 });

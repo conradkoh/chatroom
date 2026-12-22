@@ -66,7 +66,12 @@ export function createMockDaemonSessionInit(
       stopAll: async () => undefined,
     } as never,
     agentServices: new Map(),
-    agentConfigInboxFeed: { subscribe: vi.fn(() => () => undefined) },
+    machineActionStream: {
+      start: vi.fn(async () => undefined),
+      stop: vi.fn(),
+      appliedSeq: vi.fn(() => 0),
+    },
+    machineActionStreamFeed: { subscribe: vi.fn(() => () => undefined) },
     workspaceService: createFakeWorkspaceService(),
     workspaceMembershipFeed: { subscribe: vi.fn(() => () => undefined) },
     workspaceStateOutbox: {

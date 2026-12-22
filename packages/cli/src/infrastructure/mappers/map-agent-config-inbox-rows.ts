@@ -40,7 +40,7 @@ function toEvent<T extends { _id: string; processedAt?: number | undefined }>(ro
 const agentConfigInboxEventSchema = agentConfigInboxRowSchema.transform(toEvent);
 
 /** A stream entry: a row that carries its per-machine `seq` position. */
-const agentConfigStreamEventSchema = agentConfigInboxRowSchema
+export const agentConfigStreamEventSchema = agentConfigInboxRowSchema
   .extend({ seq: z.number() })
   .transform(toEvent);
 
@@ -57,9 +57,4 @@ export type AgentConfigStreamEvent = z.infer<typeof agentConfigStreamEventSchema
  */
 export function mapAgentConfigInboxRows(rows: unknown): AgentConfigInboxEvent[] {
   return z.array(agentConfigInboxEventSchema).parse(rows);
-}
-
-/** Parses cursor-query rows into ordered stream events; a row without `seq` throws. */
-export function mapAgentConfigStreamRows(rows: unknown): AgentConfigStreamEvent[] {
-  return z.array(agentConfigStreamEventSchema).parse(rows);
 }

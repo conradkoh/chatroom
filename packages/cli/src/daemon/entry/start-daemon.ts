@@ -321,7 +321,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
 
     runtime = createDaemonRuntime({
       wsClient,
-      agentConfigInboxFeed: init.agentConfigInboxFeed,
+      machineActionStreamFeed: init.machineActionStreamFeed,
       layers,
       agentLifecycleOutbox: init.agentLifecycleOutbox,
       workspaceStateOutbox: init.workspaceStateOutbox,

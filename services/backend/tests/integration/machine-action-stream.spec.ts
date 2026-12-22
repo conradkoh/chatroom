@@ -99,7 +99,12 @@ describe('machineActionStream queries', () => {
       limit: 50,
     });
     expect(
-      afterZero.entries.map((entry) => [entry.seq, entry.kind, entry.event.model, entry.event.status])
+      afterZero.entries.map((entry) => [
+        entry.seq,
+        entry.kind,
+        entry.event.model,
+        entry.event.status,
+      ])
     ).toEqual([
       [1, 'agent_config', 'model-a', 'processed'],
       [2, 'agent_config', 'model-b', 'processed'],
@@ -200,9 +205,9 @@ describe('machineActionStream queries', () => {
       })
     ).toEqual({ acknowledgedSeq: 2 });
 
-    expect(
-      await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId })
-    ).toEqual({ seq: 3, acknowledgedSeq: 2 });
+    expect(await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId })).toEqual(
+      { seq: 3, acknowledgedSeq: 2 }
+    );
 
     const legacy = await t.run((ctx) => ctx.db.get('chatroomWorkspaceAgentConfigInbox', legacyId));
     expect(legacy?.status).toBe('pending');

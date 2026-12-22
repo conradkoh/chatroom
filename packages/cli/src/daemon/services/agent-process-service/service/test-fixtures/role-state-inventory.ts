@@ -14,7 +14,7 @@ export type RoleStateService =
   | 'AgentProcessManager'
   | 'RoleDeliveryState'
   | 'TaskHandoffRepository'
-  | 'AgentConfigRegistry';
+  | 'MachineActionStream';
 
 export type RoleStateReset =
   'clearRoleDeliveryState' | 'resetRole' | 'apm.reset' | 'resetDeliveryState' | 'survives';
@@ -45,8 +45,7 @@ export const OWNED_STATE_FILES = {
     'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-stop.ts',
   taskHandoffRepository:
     'packages/cli/src/daemon/services/task-service/infrastructure/repository/task-handoff-repository.ts',
-  agentConfigRegistry:
-    'packages/cli/src/daemon/services/chatroom-workspace-configuration-service/service/agent-config-registry.ts',
+  machineActionStream: 'packages/cli/src/daemon/inbound/action-stream/machine-action-stream.ts',
 } as const;
 
 export type OwnedStateFile = (typeof OWNED_STATE_FILES)[keyof typeof OWNED_STATE_FILES];
@@ -121,7 +120,7 @@ const SLOT_REGISTRY = OWNED_STATE_FILES.agentSlotRegistry;
 const PROCESS_EXIT = OWNED_STATE_FILES.agentProcessExit;
 const PROCESS_STOP = OWNED_STATE_FILES.agentProcessStop;
 const HANDOFF_REPOSITORY = OWNED_STATE_FILES.taskHandoffRepository;
-const CONFIG_REGISTRY = OWNED_STATE_FILES.agentConfigRegistry;
+const MACHINE_ACTION_STREAM = OWNED_STATE_FILES.machineActionStream;
 
 const LOCAL_TEMPORARY = 'local temporary within one call';
 const REGISTERED_LISTENERS = 'daemon-scoped listener set, not role-scoped';
@@ -588,36 +587,36 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
     reason: 'coverage evidence (in-memory repository)',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
-    holder: 'appliedState',
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
+    holder: 'cursor',
     reset: 'survives',
-    reason: 'durable applied prefix and cursor in inboxes.sqlite; rehydrated at boot',
+    reason: 'durable machine action cursor in inboxes.sqlite; rehydrated at boot',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
-    holder: 'headSeq',
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
+    holder: 'knownHeadSeq',
     reset: 'survives',
-    reason: 'stream head cursor; re-read on every sync',
+    reason: 'stream head position; re-read on every sync',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
-    holder: 'acknowledgedCursor',
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
+    holder: 'acknowledgedSeq',
     reset: 'survives',
-    reason: 'acknowledgement retry guard; restarts at the restored cursor',
+    reason: 'backend-confirmed cursor; re-read from getHead on boot',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
     holder: 'ackRetryTimer',
     reset: 'survives',
-    reason: 'config cursor acknowledgement retry, cleared on stop',
+    reason: 'cursor acknowledgement retry, cleared on stop',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
     holder: 'timer',
     reset: 'survives',
     reason: LOCAL_TIMER_HANDLE,
