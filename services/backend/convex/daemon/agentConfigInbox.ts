@@ -8,8 +8,9 @@ import { mutation, query } from '../_generated/server';
 import { requireMachineOwner } from '../auth/cli/machineAccess';
 
 /**
- * Pending configuration events in stream order. Kept for older daemons and the
- * inbox watch; the cursor sync uses `listAfterSeq` and `getHead`.
+ * Pending configuration events, numbered rows in stream order with pre-`seq`
+ * rows first. Kept for older daemons and the inbox watch; the cursor sync
+ * uses `listAfterSeq` and `getHead`.
  */
 export const listPending = query({
   args: { ...SessionIdArg, machineId: v.string() },
@@ -60,7 +61,13 @@ export const getHead = query({
   },
 });
 
-/** Marks every pending configuration event at or below one applied cursor as processed. */
+/**
+ * Marks every numbered pending configuration event at or below one applied
+ * cursor as processed. Rows written before `seq` existed have no position;
+ * the index holds them with an undefined `seq`, which every `lte` bound
+ * matches, so this skips them. The daemon's legacy seed acknowledges a
+ * pre-`seq` row with `markProcessed` instead.
+ */
 export const acknowledgeApplied = mutation({
   args: { ...SessionIdArg, machineId: v.string(), appliedSeq: v.number() },
   handler: async (ctx, args) => {
@@ -72,14 +79,17 @@ export const acknowledgeApplied = mutation({
         q.eq('machineId', args.machineId).eq('status', pending).lte('seq', args.appliedSeq)
       )
       .collect();
+    const applicable = rows.filter(
+      (row) => typeof row.seq === 'number' && row.seq <= args.appliedSeq
+    );
     const processedAt = Date.now();
-    for (const row of rows) {
+    for (const row of applicable) {
       await ctx.db.patch('chatroomWorkspaceAgentConfigInbox', row._id, {
         status: WorkspaceAgentConfigInboxStatus.Processed,
         processedAt,
       });
     }
-    return { processed: rows.length };
+    return { processed: applicable.length };
   },
 });
 

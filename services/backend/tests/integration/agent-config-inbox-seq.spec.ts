@@ -106,9 +106,23 @@ describe('agentConfigInbox cursor queries', () => {
     expect(afterTwo.map((row) => row.seq)).toEqual([3]);
   });
 
-  test('listPending returns pending entries in seq order and never a legacy row after its cursor', async () => {
+  test('listPending returns pending entries in seq order, with pre-seq rows still visible', async () => {
     const { sessionId, chatroomId, machineId } = await seed('pending-order');
 
+    // A legacy row written before `seq` existed has no stream position.
+    await t.run((ctx) =>
+      ctx.db.insert('chatroomWorkspaceAgentConfigInbox', {
+        machineId,
+        chatroomId,
+        role: 'builder',
+        agentType: 'remote',
+        agentHarness: 'opencode-sdk',
+        model: 'legacy-model',
+        workingDir: '/repo/legacy',
+        status: 'pending',
+        createdAt: 1,
+      })
+    );
     await writeConfig(chatroomId, machineId, 'model-a');
     await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
     await t.mutation(api.daemon.agentConfigInbox.acknowledgeApplied, {
@@ -121,11 +135,31 @@ describe('agentConfigInbox cursor queries', () => {
       sessionId,
       machineId,
     });
-    expect(pending.map((row) => row.seq)).toEqual([2]);
+    // Undefined `seq` sorts before every number in the index, so the legacy
+    // row stays in the pending list ahead of the numbered stream rows.
+    expect(pending.map((row) => [row.seq, row.model])).toEqual([
+      [undefined, 'legacy-model'],
+      [2, 'model-b'],
+    ]);
   });
 
-  test('acknowledgeApplied marks pending rows at or below the cursor and is idempotent', async () => {
+  test('acknowledgeApplied marks numbered pending rows at or below the cursor and is idempotent', async () => {
     const { sessionId, chatroomId, machineId } = await seed('ack');
+    // A legacy pending row sits in the same index with an undefined `seq`,
+    // which an `lte` bound alone would also match.
+    const legacyId = await t.run((ctx) =>
+      ctx.db.insert('chatroomWorkspaceAgentConfigInbox', {
+        machineId,
+        chatroomId,
+        role: 'builder',
+        agentType: 'remote',
+        agentHarness: 'opencode-sdk',
+        model: 'legacy-model',
+        workingDir: '/repo/legacy',
+        status: 'pending',
+        createdAt: 1,
+      })
+    );
     await writeConfig(chatroomId, machineId, 'model-a');
     await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
     await writeConfig(chatroomId, machineId, 'model-c', '/repo/c');
@@ -144,10 +178,13 @@ describe('agentConfigInbox cursor queries', () => {
     });
     expect(second).toEqual({ processed: 0 });
 
+    const legacy = await t.run((ctx) => ctx.db.get('chatroomWorkspaceAgentConfigInbox', legacyId));
+    expect(legacy?.status).toBe('pending');
+
     const remaining = await t.query(api.daemon.agentConfigInbox.listPending, {
       sessionId,
       machineId,
     });
-    expect(remaining.map((row) => row.seq)).toEqual([3]);
+    expect(remaining.map((row) => row.seq)).toEqual([undefined, 3]);
   });
 });
