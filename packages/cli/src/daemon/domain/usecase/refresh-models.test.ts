@@ -10,19 +10,20 @@
 import { Effect } from 'effect';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { daemonSessionToLayers } from './daemon-layers.js';
-import type { DaemonSessionInit } from './daemon-types.js';
 import {
   applyCatalogOverlay,
   fetchHarnessCatalog,
   refreshModelsEffect,
   startBackgroundModelDiscoveryEffect,
-} from './models-refresh.js';
-import { createMockDaemonSessionInit } from './testing/index.js';
-import type * as MachineModule from '../../infrastructure/machine/index.js';
-import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
+} from './refresh-models.js';
+import type * as MachineModule from '../../../infrastructure/machine/index.js';
+import { createHarnessCatalogPort } from '../../entry/bridge/models-refresh-bridge.js';
+import { daemonSessionToLayers } from '../../entry/daemon-layers.js';
+import type { DaemonSessionInit } from '../../entry/daemon-types.js';
+import { createMockDaemonSessionInit } from '../../entry/testing/index.js';
+import type { RemoteAgentService } from '../../infrastructure/local/harness/services/remote-agent-service.js';
 
-vi.mock('../../api.js', () => ({
+vi.mock('../../../api.js', () => ({
   api: {
     machines: { refreshCapabilities: 'mock-refreshCapabilities' },
     harnesses: {
@@ -32,7 +33,7 @@ vi.mock('../../api.js', () => ({
   },
 }));
 
-vi.mock('../../infrastructure/machine/index.js', async (importOriginal) => ({
+vi.mock('../../../infrastructure/machine/index.js', async (importOriginal) => ({
   ...(await importOriginal<typeof MachineModule>()),
   ensureMachineRegistered: vi.fn().mockResolvedValue({
     machineId: 'test-machine-id',
@@ -180,7 +181,7 @@ describe('fetchHarnessCatalog', () => {
   it('fetches the Claude catalog only — no Codex query', async () => {
     const client = clientWith([['anthropic/claude-sonnet-5-5']]);
 
-    const catalog = await fetchHarnessCatalog(client, SESSION_ID);
+    const catalog = await fetchHarnessCatalog(createHarnessCatalogPort(client, SESSION_ID));
 
     expect(catalog).toEqual({ 'claude-sdk': ['anthropic/claude-sonnet-5-5'] });
     expect(client.query).toHaveBeenCalledTimes(1);
@@ -192,7 +193,7 @@ describe('fetchHarnessCatalog', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const client = clientWith([new Error('backend down')]);
 
-    const catalog = await fetchHarnessCatalog(client, SESSION_ID);
+    const catalog = await fetchHarnessCatalog(createHarnessCatalogPort(client, SESSION_ID));
 
     expect(catalog).toEqual({});
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('claude-sdk'));
@@ -200,13 +201,20 @@ describe('fetchHarnessCatalog', () => {
 });
 
 describe('applyCatalogOverlay', () => {
+  /** The local-discovery-only harness set the refresh composition supplies. */
+  const localDiscoveryOnly = new Set(['codex-sdk']);
+
   it('replaces Claude and leaves non-catalog harnesses untouched', () => {
     const discovered: Record<string, string[]> = {
       'claude-sdk': [],
       'cursor-sdk': ['cursor/c1'],
     };
 
-    applyCatalogOverlay(discovered, { 'claude-sdk': ['anthropic/claude-sonnet-5-5'] });
+    applyCatalogOverlay(
+      discovered,
+      { 'claude-sdk': ['anthropic/claude-sonnet-5-5'] },
+      localDiscoveryOnly
+    );
 
     expect(discovered).toEqual({
       'claude-sdk': ['anthropic/claude-sonnet-5-5'],
@@ -217,12 +225,16 @@ describe('applyCatalogOverlay', () => {
   it('never lets a supplied Codex entry replace local discovery', () => {
     const stale: Record<string, string[]> = { 'codex-sdk': ['openai/gpt-6.1-sol'] };
     expect(
-      applyCatalogOverlay({ 'codex-sdk': DISCOVERED_CODEX_MODELS }, stale)['codex-sdk']
+      applyCatalogOverlay({ 'codex-sdk': DISCOVERED_CODEX_MODELS }, stale, localDiscoveryOnly)[
+        'codex-sdk'
+      ]
     ).toEqual(DISCOVERED_CODEX_MODELS);
 
     const empty: Record<string, string[]> = { 'codex-sdk': [] };
     expect(
-      applyCatalogOverlay({ 'codex-sdk': DISCOVERED_CODEX_MODELS }, empty)['codex-sdk']
+      applyCatalogOverlay({ 'codex-sdk': DISCOVERED_CODEX_MODELS }, empty, localDiscoveryOnly)[
+        'codex-sdk'
+      ]
     ).toEqual(DISCOVERED_CODEX_MODELS);
   });
 });

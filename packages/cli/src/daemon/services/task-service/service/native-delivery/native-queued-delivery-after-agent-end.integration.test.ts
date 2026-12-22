@@ -23,8 +23,12 @@ import {
 import { withTestTaskService } from './test-task-service.js';
 import { api } from '../../../../../api.js';
 import type { AssignedTaskWithContent } from '../../../../domain/entities/assigned-task.js';
+import {
+  createRestartOrchestratorInFlight,
+  runRestartOrchestrator,
+} from '../../../../domain/usecase/restart-orchestrator.js';
+import { createRestartOrchestratorDeps } from '../../../../entry/bridge/restart-orchestrator-bridge.js';
 import type { DaemonAgentProcessManagerServiceShape } from '../../../../entry/daemon-services.js';
-import { runRestartOrchestrator } from '../../../../entry/restart-orchestrator.js';
 import { TaskInboxState } from '../../../../infrastructure/inbox/task-inbox-state.js';
 import {
   AgentWorkManager,
@@ -741,7 +745,7 @@ describe('native queued delivery after agent_end', () => {
     expect(resumeTurnForSlot).not.toHaveBeenCalled();
 
     await runRestartOrchestrator(
-      {
+      createRestartOrchestratorDeps({
         session,
         agentMgr: { getSlot: () => slot.current, isProcessPidAlive: () => true } as never,
         runSerializedForAgent: async (
@@ -771,7 +775,8 @@ describe('native queued delivery after agent_end', () => {
             { signal: new AbortController().signal }
           ),
         nativeDelivery: workManager,
-      } as never,
+        inFlight: createRestartOrchestratorInFlight(),
+      } as never),
       {
         chatroomId,
         role,
@@ -975,7 +980,7 @@ describe('native queued delivery after agent_end', () => {
     };
 
     await runRestartOrchestrator(
-      {
+      createRestartOrchestratorDeps({
         session,
         agentMgr: { getSlot: () => slot.current, isProcessPidAlive: () => true } as never,
         runSerializedForAgent: async (
@@ -998,7 +1003,8 @@ describe('native queued delivery after agent_end', () => {
             { signal: new AbortController().signal }
           ),
         nativeDelivery: workManager,
-      } as never,
+        inFlight: createRestartOrchestratorInFlight(),
+      } as never),
       {
         chatroomId,
         role,

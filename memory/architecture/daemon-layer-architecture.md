@@ -44,7 +44,7 @@ packages/cli/src/daemon/
 ├── entry/                          # composition root only
 │   ├── start-daemon.ts
 │   ├── init-daemon.ts
-│   ├── daemon-session.ts           # service construction (split from init-daemon.ts in P8)
+│   ├── daemon-session.ts           # service construction
 │   ├── daemon-runtime.ts
 │   ├── task-inbox-runtime.ts
 │   ├── inbound-registry.ts         # start and stop all inbound sources
@@ -108,7 +108,7 @@ This table records the implementation stack for the north star. Each phase keeps
 | P5    | Extract agent-process policy and split `AgentProcessManager`                  | Done    |
 | P6    | Extract workspace, config-registry, and gateway policy                        | Done    |
 | P7    | Slim `entry/`: command dispatch, stop orchestration, and dead events          | Done    |
-| P8    | Slim `entry/`: models refresh, restart, process I/O, shared types, init split | Pending |
+| P8    | Slim `entry/`: models refresh, restart, process I/O, shared types, init split | Done    |
 | P9    | Domain purity, architecture guard, and convention docs                        | Pending |
 
 The mechanical check is `packages/cli/src/daemon/architecture/layer-boundaries.test.ts`. P9 adds the guard test. Earlier phases add each assertion as the phase makes it true.

@@ -26,7 +26,11 @@ import {
 } from '../../../../testing/antigravity-sidecar-fixture.js';
 import type { AgentLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
 import { createSpawnPrompt } from '../../../domain/entities/spawn-prompt.js';
-import { runRestartOrchestrator } from '../../../entry/restart-orchestrator.js';
+import {
+  createRestartOrchestratorInFlight,
+  runRestartOrchestrator,
+} from '../../../domain/usecase/restart-orchestrator.js';
+import { createRestartOrchestratorDeps } from '../../../entry/bridge/restart-orchestrator-bridge.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
 import { DeepseekSdkAgentService } from '../../../infrastructure/local/harness/services/deepseek-sdk/index.js';
@@ -2981,7 +2985,7 @@ describe('restart orchestration with the real manager', () => {
     tracking = true;
 
     const restartLog: Record<string, unknown>[] = [];
-    const restartDeps = {
+    const restartDeps = createRestartOrchestratorDeps({
       session: {
         sessionId: 'test-session',
         machineId,
@@ -2993,11 +2997,11 @@ describe('restart orchestration with the real manager', () => {
           mutation: vi.fn(async () => ({ success: true })),
           query: vi.fn(async () => ({ tasks: [] })),
         },
-      },
+      } as never,
       agentMgr: {
         getSlot: manager.getSlot.bind(manager),
         isProcessPidAlive: (pid: number) => manager.isProcessPidAlive(pid),
-      },
+      } as never,
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
@@ -3011,7 +3015,7 @@ describe('restart orchestration with the real manager', () => {
           } as never,
           { signal: new AbortController().signal } as never
         )
-      ),
+      ) as never,
       nativeDelivery: {
         stopRole: vi.fn(async ({ chatroomId, role }: { chatroomId: string; role: string }) => {
           const result = await manager.stop({ chatroomId, role, reason: 'user.restart' });
@@ -3020,7 +3024,8 @@ describe('restart orchestration with the real manager', () => {
         }),
         reconcileAfterAgentRestart: vi.fn(async () => []),
       },
-    };
+      inFlight: createRestartOrchestratorInFlight(),
+    });
     return {
       baseDeps,
       events,

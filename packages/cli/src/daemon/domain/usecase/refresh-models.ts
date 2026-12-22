@@ -1,23 +1,18 @@
 /**
- * Model Refresh — re-discovers harness models and pushes capability updates to
+ * Model refresh — re-discovers harness models and pushes capability updates to
  * the backend when the set has changed.
+ *
+ * The orchestrator reads one `ModelRefreshEnv` port: the machine config, the local harness model
+ * sources, the server catalog, the local-discovery set, and the capability backend. The composition
+ * root builds that port once and shares it across manual and background cycles.
  */
 
-import type { CatalogBackedHarness } from '@workspace/backend/src/domain/entities/harness/model-catalog.js';
-import { LOCAL_DISCOVERY_ONLY_HARNESSES } from '@workspace/backend/src/domain/entities/harness/model-catalog.js';
-import type { ConvexHttpClient } from 'convex/browser';
-import type { FunctionReference } from 'convex/server';
-import { Effect, Ref } from 'effect';
+import type { Semaphore } from 'effect';
+import { Context, Effect, Ref } from 'effect';
 
-import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
-import { DaemonMutableStateService, DaemonSessionService } from './daemon-services.js';
-import { formatTimestamp } from './daemon-utils.js';
-import { discoverModels, discoverModelsForHarness } from './init-daemon.js';
-import { api } from '../../api.js';
-import { ensureMachineRegistered } from '../../infrastructure/machine/index.js';
-import type { MachineConfig } from '../../infrastructure/machine/types.js';
-import { getErrorMessage } from '../../utils/convex-error.js';
-import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
+import { getErrorMessage } from '../../../utils/convex-error.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
+import { harnessCapabilitiesFingerprint } from '../entities/harness-capabilities-fingerprint.js';
 
 /** Outcome of a single `refreshModels` invocation (periodic tick or manual refresh). */
 export type RefreshModelsOutcome =
@@ -34,6 +29,178 @@ export type RefreshModelsOutcome =
     }
   | { kind: 'failed'; message: string };
 
+// ─── Ports ───────────────────────────────────────────────────────────────────
+
+/** One harness's local model source. */
+export interface HarnessModelSource {
+  isInstalled(): Promise<boolean>;
+  listModels(): Promise<string[]>;
+}
+
+/** Machine capability fields the refresh cycle reads and updates in place. */
+export interface ModelRefreshConfig {
+  availableHarnesses: string[];
+  harnessVersions: Record<string, unknown>;
+}
+
+/** Server model catalog queries for the harnesses that have a catalog endpoint. */
+export interface HarnessCatalogPort {
+  /** Catalog-backed harness ids whose endpoint exists in this build. */
+  harnesses(): readonly string[];
+  /** Runs one model-list query for one catalog-backed harness. */
+  queryModels(harness: string): Promise<string[]>;
+}
+
+/** Backend capability operations the refresh cycle reads and writes. */
+export interface ModelCapabilitiesBackendPort {
+  /** Re-registers the machine and returns its fresh capability fields. */
+  ensureMachineRegistered(): Promise<{
+    availableHarnesses: string[];
+    harnessVersions: Record<string, unknown>;
+  }>;
+  /** Pushes the capability snapshot; returns the post-write-policy counts when reported. */
+  refreshCapabilities(args: {
+    availableHarnesses: string[];
+    harnessVersions: Record<string, unknown>;
+    availableModels: Record<string, string[]>;
+  }): Promise<{ modelCounts?: Record<string, number> | undefined } | null | undefined>;
+}
+
+/** Shared per-session refresh state: the last pushed snapshot and the two locks. */
+export interface ModelRefreshState {
+  lastPushedModels: Ref.Ref<Record<string, string[]> | null>;
+  lastPushedHarnessFingerprint: Ref.Ref<string | null>;
+  /** Held for one complete discovery cycle; acquisition order is cycle lock then push lock. */
+  modelsRefreshLock: Semaphore.Semaphore;
+  /** Held for every read → merge → push → commit of the model snapshot. */
+  modelsPushLock: Semaphore.Semaphore;
+}
+
+/** Everything one model refresh cycle reads. Built once by the composition root. */
+export interface ModelRefreshEnvShape {
+  /** Machine config the cycle reads; mutated in place after registration. */
+  config: ModelRefreshConfig | null;
+  /** Installed harness model sources keyed by harness id. */
+  agentServices: ReadonlyMap<string, HarnessModelSource>;
+  /** Harness ids whose models come only from local discovery; a catalog must never replace them. */
+  localDiscoveryOnlyHarnesses: ReadonlySet<string>;
+  /** Server catalog queries for the catalog-backed harnesses. */
+  catalog: HarnessCatalogPort;
+  /** Backend capability operations. */
+  machine: ModelCapabilitiesBackendPort;
+  /** Per-session refresh state. */
+  state: ModelRefreshState;
+}
+
+export class ModelRefreshEnv extends Context.Service<ModelRefreshEnv, ModelRefreshEnvShape>()(
+  'ModelRefreshEnv'
+) {}
+
+// ─── Local discovery ────────────────────────────────────────────────────────
+
+/**
+ * Discover available models from a single harness.
+ * Returns installed=false when the harness is not present on the machine.
+ */
+export async function discoverModelsForHarness(
+  harness: string,
+  service: HarnessModelSource
+): Promise<{ harness: string; models: string[]; installed: boolean }> {
+  const installed = await service.isInstalled();
+  if (!installed) {
+    return { harness, models: [], installed: false };
+  }
+
+  try {
+    const models = await service.listModels();
+    return { harness, models, installed: true };
+  } catch (reason) {
+    console.warn(
+      JSON.stringify({
+        event: 'discover-models-error',
+        harness,
+        reason: getErrorMessage(reason),
+      })
+    );
+    return { harness, models: [], installed: true };
+  }
+}
+
+/**
+ * Discover available models from all installed remote agent services.
+ * Non-critical: returns empty record on failure per harness.
+ */
+export async function discoverModels(
+  agentServices: ReadonlyMap<string, HarnessModelSource>
+): Promise<Record<string, string[]>> {
+  const results = await Promise.all(
+    Array.from(agentServices.entries()).map(([harness, service]) =>
+      discoverModelsForHarness(harness, service)
+    )
+  );
+
+  const discovered: Record<string, string[]> = {};
+  for (const result of results) {
+    if (result.installed) {
+      discovered[result.harness] = result.models;
+    }
+  }
+  return discovered;
+}
+
+// ─── Server model catalog ────────────────────────────────────────────────────
+
+/**
+ * Fetch the server model catalog — one query per catalog-backed harness, run
+ * concurrently. A failed query skips that harness so a backend hiccup never
+ * blocks discovery; the harness then keeps its locally discovered result.
+ */
+// fallow-ignore-next-line unused-export
+export async function fetchHarnessCatalog(
+  catalog: HarnessCatalogPort
+): Promise<Record<string, string[]>> {
+  const entries = await Promise.all(
+    catalog.harnesses().map(async (harness) => {
+      try {
+        return [harness, await catalog.queryModels(harness)] as const;
+      } catch (error) {
+        console.warn(
+          `[${formatTimestamp()}] ⚠️  Server model catalog fetch failed for ${harness}: ${getErrorMessage(error)}`
+        );
+        return undefined;
+      }
+    })
+  );
+  return Object.fromEntries(
+    entries.filter((entry): entry is readonly [string, string[]] => entry !== undefined)
+  );
+}
+
+/**
+ * Overlay the server catalog onto locally discovered models: for catalog-backed
+ * harnesses the server list (which can grow new variants without a CLI release)
+ * replaces the local result. Harnesses that discover locally are never
+ * overridden, whatever the supplied catalog contains.
+ */
+// fallow-ignore-next-line unused-export
+export function applyCatalogOverlay(
+  discovered: Record<string, string[]>,
+  catalog: Record<string, string[]>,
+  localDiscoveryOnly: ReadonlySet<string>
+): Record<string, string[]> {
+  for (const [harness, models] of Object.entries(catalog)) {
+    if (localDiscoveryOnly.has(harness)) continue;
+    discovered[harness] = models;
+  }
+  return discovered;
+}
+
+/** Reported when an installed local-discovery harness returns no models. */
+const CODEX_EMPTY_DISCOVERY_MESSAGE =
+  'Codex model discovery returned no visible models. Check the local Codex login and daemon logs, then refresh again.';
+
+// ─── Diff helpers ────────────────────────────────────────────────────────────
+
 /** Per-harness diff between two model snapshots. */
 interface ModelDiff {
   /** Models present in `next` but not in `previous`, grouped by harness. */
@@ -47,96 +214,6 @@ interface ModelDiff {
 /** Whether a per-harness model map has at least one harness entry. */
 function hasEntries(map: Record<string, string[]>): boolean {
   return Object.keys(map).length > 0;
-}
-
-/**
- * Harnesses whose model list is discovered on the machine, with no server
- * catalog fallback: a supplied catalog entry must never replace their local
- * result, and an empty local result is a failed read rather than an
- * authoritative empty list.
- *
- * Seeded from the shared backend domain constant so the daemon's overlays and
- * the backend write policy can never disagree about which harnesses those are.
- */
-const LOCAL_DISCOVERY_ONLY: ReadonlySet<string> = new Set(LOCAL_DISCOVERY_ONLY_HARNESSES);
-
-/** Reported when an installed local-discovery harness returns no models. */
-const CODEX_EMPTY_DISCOVERY_MESSAGE =
-  'Codex model discovery returned no visible models. Check the local Codex login and daemon logs, then refresh again.';
-
-// ─── Server model catalog ────────────────────────────────────────────────────
-
-/** A `listModels` catalog endpoint as invoked by the daemon (plain-string session id). */
-type CatalogListModelsQuery = FunctionReference<'query', 'public', { sessionId: string }, string[]>;
-
-/**
- * Endpoints for the server-curated harnesses. Claude is the only one left:
- * Codex models come from the machine's own Codex catalog
- * (`codex-sdk-model-catalog.ts`), so there is no Codex endpoint to fetch.
- *
- * Resolved lazily: `api` may be partially mocked in tests, and accessing a
- * missing module at import time would crash the daemon entry module. The
- * generated refs carry convex-helpers' branded session args; the daemon passes
- * plain strings (server validators are `v.string()`), so the refs are narrowed
- * to the daemon's calling convention here.
- */
-function getCatalogEndpoints(): Record<
-  CatalogBackedHarness,
-  { listModels: CatalogListModelsQuery } | undefined
-> {
-  const harnesses = api.harnesses;
-  return {
-    'claude-sdk': harnesses?.claudeSdk,
-  } as unknown as Record<CatalogBackedHarness, { listModels: CatalogListModelsQuery } | undefined>;
-}
-
-/**
- * Fetch the server model catalog — one query per catalog-backed harness, run
- * concurrently. A failed query skips that harness so a backend hiccup never
- * blocks discovery; the harness then keeps its locally discovered result.
- */
-// fallow-ignore-next-line unused-export
-export async function fetchHarnessCatalog(
-  client: Pick<ConvexHttpClient, 'query'>,
-  sessionId: string
-): Promise<Record<string, string[]>> {
-  const endpoints = getCatalogEndpoints();
-  const entries = await Promise.all(
-    (Object.keys(endpoints) as CatalogBackedHarness[]).map(async (harness) => {
-      const endpoint = endpoints[harness]?.listModels;
-      // Missing endpoint (partially mocked api) — same catch-and-skip as query failures.
-      if (!endpoint) return undefined;
-      try {
-        return [harness, await client.query(endpoint, { sessionId })] as const;
-      } catch (error) {
-        console.warn(
-          `[${formatTimestamp()}] ⚠️  Server model catalog fetch failed for ${harness}: ${getErrorMessage(error)}`
-        );
-        return undefined;
-      }
-    })
-  );
-  return Object.fromEntries(
-    entries.filter((entry): entry is [CatalogBackedHarness, string[]] => entry !== undefined)
-  );
-}
-
-/**
- * Overlay the server catalog onto locally discovered models: for catalog-backed
- * harnesses the server list (which can grow new variants without a CLI release)
- * replaces the local result. Harnesses that discover locally are never
- * overridden, whatever the supplied catalog contains.
- */
-// fallow-ignore-next-line unused-export
-export function applyCatalogOverlay(
-  discovered: Record<string, string[]>,
-  catalog: Record<string, string[]>
-): Record<string, string[]> {
-  for (const [harness, models] of Object.entries(catalog)) {
-    if (LOCAL_DISCOVERY_ONLY.has(harness)) continue;
-    discovered[harness] = models;
-  }
-  return discovered;
 }
 
 /** Set difference `a \ b` over model id lists, preserving the order of `a`. */
@@ -171,10 +248,6 @@ function perHarnessDifference(
  * Compute the per-harness diff between the previously pushed model snapshot
  * and the freshly discovered set. A `null` previous snapshot is treated as
  * an empty record (everything is "added"), which forces an initial push.
- *
- * "Added" = present now but not previously; "removed" = present previously but
- * not now. A harness appearing in only one snapshot is fully attributed to the
- * corresponding side, so a brand-new harness shows up entirely under `added`.
  */
 function diffModels(
   previous: Record<string, string[]> | null,
@@ -258,26 +331,23 @@ const pushModelsSnapshotMutationEffect = (
   models: Record<string, string[]>,
   modelDiff: ModelDiff,
   nextHarnessFingerprint: string,
-  ctxConfig: MachineConfig,
+  ctxConfig: ModelRefreshConfig,
   options?: { logPrefix?: string | undefined }
 ): Effect.Effect<
   Extract<PushModelsSnapshotOutcome, { kind: 'pushed' }>,
   unknown,
-  DaemonSessionService
+  ModelRefreshEnv
 > =>
   Effect.gen(function* () {
-    const session = yield* DaemonSessionService;
+    const env = yield* ModelRefreshEnv;
 
     const result = yield* Effect.tryPromise({
-      try: async () => {
-        return (await session.backend.mutation(api.machines.refreshCapabilities, {
-          sessionId: session.sessionId,
-          machineId: session.machineId,
+      try: async () =>
+        env.machine.refreshCapabilities({
           availableHarnesses: ctxConfig.availableHarnesses,
           harnessVersions: ctxConfig.harnessVersions,
           availableModels: models,
-        })) as { modelCounts?: Record<string, number> | undefined } | null | undefined;
-      },
+        }),
       catch: (e) => e,
     });
 
@@ -298,25 +368,21 @@ const pushModelsSnapshotMutationEffect = (
 const pushModelsSnapshotIfChangedEffect = (
   models: Record<string, string[]>,
   options?: { logPrefix?: string | undefined }
-): Effect.Effect<
-  PushModelsSnapshotOutcome,
-  never,
-  DaemonSessionService | DaemonMutableStateService
-> =>
+): Effect.Effect<PushModelsSnapshotOutcome, never, ModelRefreshEnv> =>
   Effect.gen(function* () {
-    const session = yield* DaemonSessionService;
-    const mutable = yield* DaemonMutableStateService;
+    const env = yield* ModelRefreshEnv;
+    const { state } = env;
 
-    if (!session.config) {
+    if (!env.config) {
       return { kind: 'skipped_no_changes' } satisfies PushModelsSnapshotOutcome;
     }
 
-    const lastPushedModels = yield* Ref.get(mutable.lastPushedModels);
-    const lastPushedHarnessFingerprint = yield* Ref.get(mutable.lastPushedHarnessFingerprint);
+    const lastPushedModels = yield* Ref.get(state.lastPushedModels);
+    const lastPushedHarnessFingerprint = yield* Ref.get(state.lastPushedHarnessFingerprint);
     const modelDiff = diffModels(lastPushedModels, models);
     const nextHarnessFingerprint = harnessCapabilitiesFingerprint(
-      session.config.availableHarnesses,
-      session.config.harnessVersions as Record<string, unknown>
+      env.config.availableHarnesses,
+      env.config.harnessVersions
     );
 
     if (
@@ -330,7 +396,7 @@ const pushModelsSnapshotIfChangedEffect = (
       models,
       modelDiff,
       nextHarnessFingerprint,
-      session.config,
+      env.config,
       options
     );
     return outcome;
@@ -354,21 +420,18 @@ const pushModelsSnapshotIfChangedEffect = (
 const commitModelsSnapshotEffect = (
   buildNext: (current: Record<string, string[]> | null) => Record<string, string[]>,
   options?: { logPrefix?: string | undefined }
-): Effect.Effect<
-  PushModelsSnapshotOutcome,
-  never,
-  DaemonSessionService | DaemonMutableStateService
-> =>
+): Effect.Effect<PushModelsSnapshotOutcome, never, ModelRefreshEnv> =>
   Effect.gen(function* () {
-    const mutable = yield* DaemonMutableStateService;
-    return yield* mutable.modelsPushLock.withPermits(1)(
+    const env = yield* ModelRefreshEnv;
+    const { state } = env;
+    return yield* state.modelsPushLock.withPermits(1)(
       Effect.gen(function* () {
-        const next = buildNext(yield* Ref.get(mutable.lastPushedModels));
+        const next = buildNext(yield* Ref.get(state.lastPushedModels));
         const outcome = yield* pushModelsSnapshotIfChangedEffect(next, options);
         if (outcome.kind === 'pushed') {
-          yield* Ref.set(mutable.lastPushedModels, outcome.snapshot.lastPushedModels);
+          yield* Ref.set(state.lastPushedModels, outcome.snapshot.lastPushedModels);
           yield* Ref.set(
-            mutable.lastPushedHarnessFingerprint,
+            state.lastPushedHarnessFingerprint,
             outcome.snapshot.lastPushedHarnessFingerprint
           );
         }
@@ -384,26 +447,24 @@ const commitModelsSnapshotEffect = (
  * one by `commitModelsSnapshotEffect` (lock order: cycle lock → push lock).
  */
 const withModelsRefreshCycleLock = <A, E>(
-  effect: Effect.Effect<A, E, DaemonSessionService | DaemonMutableStateService>
-): Effect.Effect<A, E, DaemonSessionService | DaemonMutableStateService> =>
+  effect: Effect.Effect<A, E, ModelRefreshEnv>
+): Effect.Effect<A, E, ModelRefreshEnv> =>
   Effect.gen(function* () {
-    const mutable = yield* DaemonMutableStateService;
-    return yield* mutable.modelsRefreshLock.withPermits(1)(effect);
+    const { state } = yield* ModelRefreshEnv;
+    return yield* state.modelsRefreshLock.withPermits(1)(effect);
   });
 
 /** One manual refresh cycle: catalog fetch → discovery → policy → commit. */
 const refreshModelsCycleEffect = (
-  ctxConfig: MachineConfig
-): Effect.Effect<RefreshModelsOutcome, never, DaemonSessionService | DaemonMutableStateService> =>
+  ctxConfig: ModelRefreshConfig
+): Effect.Effect<RefreshModelsOutcome, never, ModelRefreshEnv> =>
   Effect.gen(function* () {
-    const session = yield* DaemonSessionService;
+    const env = yield* ModelRefreshEnv;
 
     const outcome = yield* Effect.gen(function* () {
-      const catalog = yield* Effect.promise(() =>
-        fetchHarnessCatalog(session.client, session.sessionId)
-      );
+      const catalog = yield* Effect.promise(() => fetchHarnessCatalog(env.catalog));
       const models = yield* Effect.tryPromise({
-        try: async () => discoverModels(session.agentServices),
+        try: async () => discoverModels(env.agentServices),
         catch: (e) => e,
       });
 
@@ -411,16 +472,16 @@ const refreshModelsCycleEffect = (
       // the whole refresh before anything is registered or pushed, so the prior
       // committed snapshot survives; the existing catch below reports this.
       const emptyLocalDiscovery = Object.entries(models).some(
-        ([harness, list]) => LOCAL_DISCOVERY_ONLY.has(harness) && list.length === 0
+        ([harness, list]) => env.localDiscoveryOnlyHarnesses.has(harness) && list.length === 0
       );
       if (emptyLocalDiscovery) {
         return yield* Effect.fail(new Error(CODEX_EMPTY_DISCOVERY_MESSAGE));
       }
 
-      applyCatalogOverlay(models, catalog);
+      applyCatalogOverlay(models, catalog, env.localDiscoveryOnlyHarnesses);
 
       const freshConfig = yield* Effect.tryPromise({
-        try: async () => ensureMachineRegistered(),
+        try: async () => env.machine.ensureMachineRegistered(),
         catch: (e) => e,
       });
       ctxConfig.availableHarnesses = freshConfig.availableHarnesses;
@@ -453,20 +514,17 @@ const refreshModelsCycleEffect = (
   });
 
 /** Re-discover models and push capability updates when the set has changed. */
-export const refreshModelsEffect: Effect.Effect<
-  RefreshModelsOutcome,
-  never,
-  DaemonSessionService | DaemonMutableStateService
-> = Effect.gen(function* () {
-  const session = yield* DaemonSessionService;
+export const refreshModelsEffect: Effect.Effect<RefreshModelsOutcome, never, ModelRefreshEnv> =
+  Effect.gen(function* () {
+    const env = yield* ModelRefreshEnv;
 
-  // No config: nothing to discover, and no reason to hold the cycle lock.
-  if (!session.config) {
-    return { kind: 'noop' } satisfies RefreshModelsOutcome;
-  }
+    // No config: nothing to discover, and no reason to hold the cycle lock.
+    if (!env.config) {
+      return { kind: 'noop' } satisfies RefreshModelsOutcome;
+    }
 
-  return yield* withModelsRefreshCycleLock(refreshModelsCycleEffect(session.config));
-});
+    return yield* withModelsRefreshCycleLock(refreshModelsCycleEffect(env.config));
+  });
 
 /**
  * Merge one harness's discovery result into the previous snapshot, applying
@@ -477,14 +535,15 @@ function nextSnapshotAfterHarness(
   current: Record<string, string[]> | null,
   harness: string,
   result: { installed: boolean; models: string[] },
-  catalog: Record<string, string[]>
+  catalog: Record<string, string[]>,
+  localDiscoveryOnly: ReadonlySet<string>
 ): Record<string, string[]> {
   const next = { ...(current ?? {}) };
   if (!result.installed) {
     delete next[harness];
     return next;
   }
-  next[harness] = LOCAL_DISCOVERY_ONLY.has(harness)
+  next[harness] = localDiscoveryOnly.has(harness)
     ? result.models
     : (catalog[harness] ?? result.models);
   return next;
@@ -492,17 +551,22 @@ function nextSnapshotAfterHarness(
 
 const discoverAndPushHarnessModelsEffect = (
   harness: string,
-  service: RemoteAgentService,
+  service: HarnessModelSource,
   catalog: Record<string, string[]>
-): Effect.Effect<void, never, DaemonSessionService | DaemonMutableStateService> =>
+): Effect.Effect<void, never, ModelRefreshEnv> =>
   Effect.gen(function* () {
+    const env = yield* ModelRefreshEnv;
     // Discovery runs outside the push lock — but inside the cycle lock — so harnesses still discover concurrently.
     const result = yield* Effect.promise(() => discoverModelsForHarness(harness, service));
 
     // An installed local-discovery harness that reports no models is a failed
     // read (expired login, unsupported command), not an authoritative empty
     // list: keep the previously reported entry and let other harnesses commit.
-    if (result.installed && result.models.length === 0 && LOCAL_DISCOVERY_ONLY.has(harness)) {
+    if (
+      result.installed &&
+      result.models.length === 0 &&
+      env.localDiscoveryOnlyHarnesses.has(harness)
+    ) {
       console.warn(
         `[${formatTimestamp()}] ⚠️  ${harness} model discovery returned no visible models — keeping the previous model list`
       );
@@ -510,7 +574,14 @@ const discoverAndPushHarnessModelsEffect = (
     }
 
     yield* commitModelsSnapshotEffect(
-      (current) => nextSnapshotAfterHarness(current, harness, result, catalog),
+      (current) =>
+        nextSnapshotAfterHarness(
+          current,
+          harness,
+          result,
+          catalog,
+          env.localDiscoveryOnlyHarnesses
+        ),
       { logPrefix: `${harness} models updated` }
     );
   });
@@ -519,37 +590,30 @@ const discoverAndPushHarnessModelsEffect = (
  * One background cycle: catalog fetch → concurrent per-harness discovery and
  * commits — all while the shared refresh-cycle lock is held.
  */
-const backgroundDiscoveryCycleEffect: Effect.Effect<
-  void,
-  never,
-  DaemonSessionService | DaemonMutableStateService
-> = Effect.gen(function* () {
-  const session = yield* DaemonSessionService;
+const backgroundDiscoveryCycleEffect: Effect.Effect<void, never, ModelRefreshEnv> = Effect.gen(
+  function* () {
+    const env = yield* ModelRefreshEnv;
 
-  const catalog = yield* Effect.promise(() =>
-    fetchHarnessCatalog(session.client, session.sessionId)
-  );
+    const catalog = yield* Effect.promise(() => fetchHarnessCatalog(env.catalog));
 
-  yield* Effect.forEach(
-    Array.from(session.agentServices.entries()),
-    ([harness, service]) => discoverAndPushHarnessModelsEffect(harness, service, catalog),
-    { concurrency: 'unbounded' }
-  );
-});
+    yield* Effect.forEach(
+      Array.from(env.agentServices.entries()),
+      ([harness, service]) => discoverAndPushHarnessModelsEffect(harness, service, catalog),
+      { concurrency: 'unbounded' }
+    );
+  }
+);
 
 /**
  * Discover models for each harness in parallel and push updates independently
  * as each harness completes. Preserves cached models for harnesses that have not
  * finished discovery yet.
  */
-export const startBackgroundModelDiscoveryEffect: Effect.Effect<
-  void,
-  never,
-  DaemonSessionService | DaemonMutableStateService
-> = Effect.gen(function* () {
-  const session = yield* DaemonSessionService;
+export const startBackgroundModelDiscoveryEffect: Effect.Effect<void, never, ModelRefreshEnv> =
+  Effect.gen(function* () {
+    const env = yield* ModelRefreshEnv;
 
-  if (!session.config) return;
+    if (!env.config) return;
 
-  yield* withModelsRefreshCycleLock(backgroundDiscoveryCycleEffect);
-});
+    yield* withModelsRefreshCycleLock(backgroundDiscoveryCycleEffect);
+  });

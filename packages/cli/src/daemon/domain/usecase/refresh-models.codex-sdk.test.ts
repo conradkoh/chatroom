@@ -20,14 +20,14 @@
 import { Effect } from 'effect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { daemonSessionToLayers } from './daemon-layers.js';
-import type { DaemonSessionInit } from './daemon-types.js';
-import { refreshModelsEffect } from './models-refresh.js';
-import { createMockDaemonSessionInit } from './testing/index.js';
-import type * as MachineModule from '../../infrastructure/machine/index.js';
-import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
+import { refreshModelsEffect } from './refresh-models.js';
+import type * as MachineModule from '../../../infrastructure/machine/index.js';
+import { daemonSessionToLayers } from '../../entry/daemon-layers.js';
+import type { DaemonSessionInit } from '../../entry/daemon-types.js';
+import { createMockDaemonSessionInit } from '../../entry/testing/index.js';
+import type { RemoteAgentService } from '../../infrastructure/local/harness/services/remote-agent-service.js';
 
-vi.mock('../../api.js', () => ({
+vi.mock('../../../api.js', () => ({
   api: {
     machines: { refreshCapabilities: 'mock-refreshCapabilities' },
     harnesses: {
@@ -37,7 +37,7 @@ vi.mock('../../api.js', () => ({
   },
 }));
 
-vi.mock('../../infrastructure/machine/index.js', async (importOriginal) => ({
+vi.mock('../../../infrastructure/machine/index.js', async (importOriginal) => ({
   ...(await importOriginal<typeof MachineModule>()),
   ensureMachineRegistered: vi.fn().mockResolvedValue({
     machineId: 'test-machine-id',

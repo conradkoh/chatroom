@@ -14,7 +14,7 @@ import {
   type GitCloneProgress,
 } from '../../../infrastructure/local-actions/git-clone.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
-import { formatTimestamp } from '../entities/format-timestamp.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 export type GitCloneResultReport =
   | { status: 'completed'; clonedPath: string }

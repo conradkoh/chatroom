@@ -3,7 +3,7 @@
  */
 
 import { getErrorMessage } from '../../../utils/convex-error.js';
-import { formatTimestamp } from '../entities/format-timestamp.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 export interface MachineBackupInventoryPort {
   serveInventory(input: { requestId: string }): unknown;

@@ -7,12 +7,12 @@
 import { Layer } from 'effect';
 
 import { enqueueAgentLifecycleFact } from './agent-lifecycle-outbox-runtime.js';
+import { createModelRefreshEnv } from './bridge/models-refresh-bridge.js';
 import {
   DaemonAgentProcessManagerServiceLive,
   DaemonAgentProcessManagerCommandServiceLive,
   DaemonMachineServiceLive,
   AgentLifecycleOutboxServiceLive,
-  DaemonMutableStateServiceLive,
   DaemonSessionService,
   DaemonSpawningServiceLive,
 } from './daemon-services.js';
@@ -21,6 +21,7 @@ import { BackendServiceLive } from '../../infrastructure/services/backend.js';
 import { ClockServiceLive } from '../../infrastructure/services/clock.js';
 import { FsServiceLive } from '../../infrastructure/services/fs.js';
 import { ProcessServiceLive } from '../../infrastructure/services/process.js';
+import { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
 
 /**
  * Build all daemon Effect service layers from flat bootstrap data.
@@ -33,7 +34,7 @@ import { ProcessServiceLive } from '../../infrastructure/services/process.js';
  *   - DaemonMachineService wrapping init.machine
  *   - DaemonSpawningService wrapping init.spawning
  *   - DaemonAgentProcessManagerService wrapping init.agentProcessManager
- *   - DaemonMutableStateService  wrapping mutable state in Effect.Ref
+ *   - ModelRefreshEnv          model-refresh state, catalog, and capability ports
  *   - WorkspaceService carried on DaemonSessionService (sole owner of workspace sync)
  *   - DaemonSessionService  carrying sessionId, machineId, config, agentServices
  */
@@ -51,10 +52,7 @@ export function daemonSessionToLayers(init: DaemonSessionInit) {
     DaemonSpawningServiceLive(init.spawning),
     DaemonAgentProcessManagerServiceLive(init.agentProcessManager, init.agentProcessManagerService),
     DaemonAgentProcessManagerCommandServiceLive(init.agentProcessManagerService),
-    DaemonMutableStateServiceLive({
-      lastPushedModels: init.lastPushedModels,
-      lastPushedHarnessFingerprint: init.lastPushedHarnessFingerprint,
-    }),
+    Layer.succeed(ModelRefreshEnv, createModelRefreshEnv(init)),
     Layer.succeed(DaemonSessionService, {
       sessionId: init.sessionId,
       machineId: init.machineId,

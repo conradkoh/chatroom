@@ -4,8 +4,8 @@ import type { WorkspaceStateSendResult } from './workspace-state-outbox.js';
 import { decodeWorkspaceStateKey } from './workspace-state-outbox.js';
 import { api } from '../../../api.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
+import { asConvexSessionId, type SessionId } from '../../../utils/session-id.js';
 import type { WorkspaceStateUnit } from '../../domain/entities/workspace-state-unit.js';
-import { asConvexSessionId, type SessionId } from '../../entry/daemon-types.js';
 
 type WorkspaceStateSendDeps = {
   sessionId: SessionId;

@@ -11,22 +11,15 @@ import type {
   RefreshMachineCapabilitiesDeps,
   StartBackgroundCapabilitiesDiscoveryDeps,
 } from '../../domain/usecase/refresh-machine-capabilities.js';
-import type {
-  DaemonMutableStateService,
-  DaemonSessionService,
-  DaemonSessionServiceShape,
-} from '../daemon-services.js';
 import {
   refreshModelsEffect,
   startBackgroundModelDiscoveryEffect,
+  type ModelRefreshEnv,
   type RefreshModelsOutcome,
-} from '../models-refresh.js';
+} from '../../domain/usecase/refresh-models.js';
+import type { DaemonSessionServiceShape } from '../daemon-services.js';
 
-type CapabilitiesEffectLayer = Layer.Layer<
-  DaemonSessionService | DaemonMutableStateService,
-  never,
-  never
->;
+type CapabilitiesEffectLayer = Layer.Layer<ModelRefreshEnv, never, never>;
 
 function mapOutcome(outcome: RefreshModelsOutcome): RefreshMachineCapabilitiesOutcome {
   switch (outcome.kind) {

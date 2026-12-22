@@ -16,7 +16,7 @@ export function createDaemonDeps(
     backend?: BackendOps | undefined;
     sessionId?: string | undefined;
     machineId?: string | undefined;
-    logEvent?:( (event: Record<string, unknown>) => Promise<void>) | undefined;
+    logEvent?: ((event: Record<string, unknown>) => Promise<void>) | undefined;
   } = {}
 ): DaemonDeps {
   const streamHub = opts.streamHub ?? createStreamHub();

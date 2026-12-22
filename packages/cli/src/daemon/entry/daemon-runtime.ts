@@ -18,15 +18,16 @@ import {
   createRestartAgentDeps,
 } from './bridge/agent-control-bridge.js';
 import { createRefreshCapabilitiesCommandDeps } from './bridge/capabilities-bridge.js';
+import { createCommandRunDeps } from './bridge/command-run-bridge.js';
 import { createGitCloneJobDeps } from './bridge/git-clone-bridge.js';
+import { createMachineBackupPorts } from './bridge/machine-backup-bridge.js';
+import { createRepositoryLedgerPorts } from './bridge/repository-ledger-bridge.js';
 import { DaemonAgentProcessManagerService, DaemonSessionService } from './daemon-services.js';
 import type {
   AgentLifecycleOutboxService,
   DaemonAgentProcessManagerCommandService,
   DaemonAgentProcessManagerServiceShape,
-  DaemonMutableStateService,
 } from './daemon-services.js';
-import { formatTimestamp } from './daemon-utils.js';
 import { drainPendingFileContentRequests } from './files/file-content-subscription.js';
 import {
   startFileTreeSubscriptionEffect,
@@ -34,12 +35,9 @@ import {
 } from './files/file-tree-subscription.js';
 import { drainPendingFileWriteRequests } from './files/file-write-subscription.js';
 import { startFolderBrowse } from './folder-browse/start-folder-browse.js';
-import { forceKillAllCommands } from './handlers/command-runner.js';
-import { forceKillAllTrackedProcessGroupsEffect } from './handlers/orphan-tracker.js';
 import { handlePing } from './handlers/ping.js';
-import { drainActionableCommandRuns } from './handlers/process/command-run-subscription.js';
-import { processManager } from './handlers/process/manager.js';
 import type { PendingRowHandlerSlots } from './inbound-registry.js';
+import type { DaemonStartupPhase, DaemonStartupProgress } from './startup-progress.js';
 import { startTaskInboxEffect } from './task-inbox-runtime.js';
 import {
   startGitRequestSubscriptionEffect,
@@ -52,24 +50,37 @@ import { executeLocalAction } from '../../infrastructure/local-actions/index.js'
 import { ConvexAgenticQueryOutputRepository } from '../../infrastructure/repos/convex-agentic-query-output-repository.js';
 import { ConvexAgenticQueryRunRepository } from '../../infrastructure/repos/convex-agentic-query-run-repository.js';
 import { BufferedJournalFactory } from '../../infrastructure/repos/journal-factory.js';
+import { getErrorMessage } from '../../utils/convex-error.js';
+import { formatTimestamp } from '../../utils/format-timestamp.js';
+import type { BoundHarness } from '../domain/entities/bound-harness.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
+import {
+  createCommandRunDispatcher,
+  forceKillAllCommands,
+  shutdownAllCommands,
+  type CommandRunDeps,
+} from '../domain/usecase/handle-command-run.js';
 import { createMachineCommandHandler } from '../domain/usecase/handle-machine-command.js';
+import { createMachineBackupService } from '../domain/usecase/machine-backup-service.js';
+import {
+  createObservedRunsState,
+  observeCommandRuns,
+} from '../domain/usecase/observe-command-runs.js';
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
+import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
+import { createRepositoryLedgerService } from '../domain/usecase/repository-ledger-service.js';
+import { createRestartOrchestratorInFlight } from '../domain/usecase/restart-orchestrator.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
 import { createLogObserverFeed } from '../inbound/state-feed/log-observer-feed.js';
+import { ProcessManager } from '../infrastructure/local/process/manager.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
-import type {
-  AgentWorkManager,
-  AgentProcessManagerService,
-} from '../services/service-interfaces.js';
-import { startLogObserverSubscription } from './handlers/process/log-observer-sync.js';
-import { getMachineBackupService } from './machine-backup-runtime.js';
-import { getRepositoryLedgerService } from './repository-ledger-runtime.js';
-import type { DaemonStartupPhase, DaemonStartupProgress } from './startup-progress.js';
-import { getErrorMessage } from '../../utils/convex-error.js';
-import type { BoundHarness } from '../domain/entities/bound-harness.js';
 import type { WorkspaceStateOutboxRegistry } from '../infrastructure/outbox/workspace-state-outbox.js';
+import {
+  forceKillAllTrackedProcessGroupsEffect,
+  type AgentWorkManager,
+  type AgentProcessManagerService,
+} from '../services/service-interfaces.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   type WorkspaceService,
@@ -96,7 +107,7 @@ export type DaemonRuntimeDeps = {
     | DaemonSessionService
     | DaemonAgentProcessManagerService
     | DaemonAgentProcessManagerCommandService
-    | DaemonMutableStateService
+    | ModelRefreshEnv
     | AgentLifecycleOutboxService
   >;
   onNativeDeliveryReady?: (nativeDelivery: AgentWorkManager | null) => void;
@@ -131,13 +142,19 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
   let workspaceServiceHandle: WorkspaceService | null = null;
   /** Owns the liveness sweep; started with the workspace service and stopped before it. */
   let livenessSweepOwner: DaemonAgentProcessManagerServiceShape | null = null;
-  let logObserverSubscriptionHandle: ReturnType<typeof startLogObserverSubscription> | null = null;
+  let logObserverSubscriptionHandle: ReturnType<typeof observeCommandRuns> | null = null;
   let folderBrowseHandle: { stop: () => void } | null = null;
   let taskInboxHandle: { stop: () => Promise<void>; nativeDelivery: AgentWorkManager } | null =
     null;
   let agentConfigRegistryHandle: { stop: () => void } | null = null;
   const activeSessions = new Map<string, SessionHandle>();
   const harnesses = new Map<string, BoundHarness>();
+  /** The one tracked command-process registry for this runtime; started command runs live here. */
+  const processManager = new ProcessManager();
+  /** Observed command runs the process host reads while it flushes logs. */
+  const observedRuns = createObservedRunsState();
+  /** Built once the session is available; the force-exit path needs it loaded early. */
+  let commandRuns: CommandRunDeps | null = null;
 
   let signalCount = 0;
   let isShuttingDown = false;
@@ -146,7 +163,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
 
   const forceExit = (code: number): never => {
     try {
-      forceKillAllCommands();
+      if (commandRuns) forceKillAllCommands(commandRuns.process);
     } catch {
       // best-effort
     }
@@ -217,9 +234,12 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
             | DaemonSessionService
             | DaemonAgentProcessManagerService
             | DaemonAgentProcessManagerCommandService
-            | DaemonMutableStateService
           >();
-          yield* onDaemonShutdownEffect.pipe(Effect.provideContext(effectContext));
+          yield* onDaemonShutdownEffect({
+            shutdownAllCommands: async () => {
+              if (commandRuns) await shutdownAllCommands(commandRuns);
+            },
+          }).pipe(Effect.provideContext(effectContext));
         }).pipe(Effect.provide(deps.layers))
       ),
       PROCESS_KILL_TIMEOUT_MS
@@ -256,6 +276,13 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
 
   const startRuntimeEffect = Effect.gen(function* () {
     const session = yield* DaemonSessionService;
+    // One command-run wiring per runtime: the dispatcher, the force-exit path, and the machine
+    // command handler share the same process manager and observed-run state.
+    commandRuns = createCommandRunDeps({ session, processManager, observedRuns });
+    const commandRunDispatcher = createCommandRunDispatcher(commandRuns);
+    const repositoryLedger = createRepositoryLedgerService(createRepositoryLedgerPorts(session));
+    const machineBackup = createMachineBackupService(createMachineBackupPorts(session));
+    const restartInFlight = createRestartOrchestratorInFlight();
 
     let heartbeatCount = 0;
     heartbeatTimer = setInterval(() => {
@@ -346,13 +373,11 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     // Fire-and-forget: the local ledger refresh must never delay startup or the heartbeat.
     yield* Effect.sync(() => {
       try {
-        void getRepositoryLedgerService(session)
-          .refresh('boot')
-          .catch((error: unknown) => {
-            console.warn(
-              `[${formatTimestamp()}] ⚠️  Repository ledger boot refresh failed: ${getErrorMessage(error)}`
-            );
-          });
+        void repositoryLedger.refresh('boot').catch((error: unknown) => {
+          console.warn(
+            `[${formatTimestamp()}] ⚠️  Repository ledger boot refresh failed: ${getErrorMessage(error)}`
+          );
+        });
       } catch (error) {
         console.warn(
           `[${formatTimestamp()}] ⚠️  Repository ledger boot refresh failed: ${getErrorMessage(error)}`
@@ -388,7 +413,8 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     // Shutdown stops workers once, so do not install workers after that pass.
     if (isShuttingDown) return;
 
-    logObserverSubscriptionHandle = startLogObserverSubscription(
+    logObserverSubscriptionHandle = observeCommandRuns(
+      observedRuns,
       createLogObserverFeed({
         wsClient: deps.wsClient,
         sessionId: session.sessionId,
@@ -402,8 +428,6 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       machineId: session.machineId,
       backend: session.backend,
     });
-
-    const commandRunContext = yield* Effect.context<DaemonSessionService>();
 
     const agenticQuerySession: AgenticQuerySubscriptionSession = {
       sessionId: session.sessionId,
@@ -433,13 +457,11 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       await drainPendingAgenticQueryMessages(agenticQuerySession, agenticQueryDeps);
     });
 
-    const capabilitiesContext = yield* Effect.context<
-      DaemonSessionService | DaemonMutableStateService
-    >();
+    const capabilitiesContext = yield* Effect.context<ModelRefreshEnv>();
     const machineCommandHandler = createMachineCommandHandler({
       dedupWindowMs: AGENT_REQUEST_DEADLINE_MS,
       getNativeDelivery: () => taskInboxHandle?.nativeDelivery ?? null,
-      drainCommandRuns: () => drainActionableCommandRuns(session, commandRunContext),
+      drainCommandRuns: () => commandRunDispatcher.drainActionableRuns(),
       evictStalePendingStops: () => processManager.evictStalePendingStops(),
       requestStartAgent: createRequestStartAgentDeps(session, deps.agentProcessManagerService),
       createRequestRestartAgentDeps: (nativeDelivery) =>
@@ -447,17 +469,18 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
           agentProcessManager,
           session,
           deps.agentProcessManagerService,
-          nativeDelivery
+          nativeDelivery,
+          restartInFlight
         ),
       ping: { machineId: session.machineId, logEvent: session.logEvent, respond: handlePing },
       workspace: session.workspaceService,
       localAction: { localAction: { execute: executeLocalAction } },
       gitClone: { createJobDeps: (requestId) => createGitCloneJobDeps(session, requestId) },
-      projectRoots: { ledger: () => getRepositoryLedgerService(session) },
+      projectRoots: { ledger: () => repositoryLedger },
       repositoryLedger: {
         ledger: () => ({
           serveSnapshot: (input) =>
-            getRepositoryLedgerService(session).serveSnapshot({
+            repositoryLedger.serveSnapshot({
               requestId: input.requestId as Id<'chatroom_repositoryLedgerRequests'>,
               rescan: input.rescan,
             }),
@@ -466,7 +489,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       machineBackups: {
         service: () => ({
           serveInventory: (input) =>
-            getMachineBackupService(session).serveInventory({
+            machineBackup.serveInventory({
               requestId: input.requestId as Id<'chatroom_machineBackupRequests'>,
             }),
         }),
@@ -474,7 +497,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       uploadMachineBackup: {
         service: () => ({
           serveUpload: (input) =>
-            getMachineBackupService(session).serveUpload({
+            machineBackup.serveUpload({
               requestId: input.requestId as Id<'chatroom_machineBackupRequests'>,
               filename: input.filename,
             }),

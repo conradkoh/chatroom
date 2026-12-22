@@ -16,6 +16,13 @@ import {
   buildAgentStatusFact,
   type AgentLifecycleFact,
 } from '../../../domain/entities/agent-lifecycle-fact.js';
+import type {
+  AgentProcessSlotView,
+  AgentSessionLostHandler,
+  AgentStartedHandler,
+  AgentTurnEndedHandler,
+  AgentTurnProgressHandler,
+} from '../../../domain/entities/agent-process.js';
 import { AGENT_SLOT_STATE } from '../../../domain/entities/agent-slot.js';
 import type { AgentStopReason } from '../../../domain/entities/agent-stop.js';
 import {
@@ -47,8 +54,8 @@ import {
   type TurnFailureReleaseKey,
 } from '../../../domain/usecase/turn-failure-backoff.js';
 import { buildUncoveredTurnNudgePrompt } from '../../../domain/usecase/uncovered-turn-nudge.js';
-import type { DaemonAgentProcessManagerServiceShape } from '../../../entry/daemon-services.js';
 import type { TaskInboxStateReader } from '../../../infrastructure/inbox/task-inbox-state.js';
+import type { AcceptedDeliveryObservation } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type {
   AgentConfigEntry,
   AgentConfigRegistry,
@@ -153,10 +160,29 @@ export type AgentWorkManagerTaskService = Pick<
   | 'getTaskWorkEvidence'
 >;
 
+/** Process-manager facts the work manager reads and subscribes to for one role. */
+export interface WorkManagerAgentProcessPort {
+  /** Synchronous slot lookup — returns undefined when the slot has no entry. */
+  getSlot(chatroomId: string, role: string, workingDir?: string): AgentProcessSlotView | undefined;
+  isStopRequested(chatroomId: string, role: string): boolean;
+  /** Waits until any in-progress agent turn ends and the manager becomes idle. */
+  resumeTurnForSlot(args: {
+    chatroomId: string;
+    role: string;
+    prompt: string;
+    workingDir?: string | undefined;
+    onAcceptedDelivery?: ((observation: AcceptedDeliveryObservation) => void) | undefined;
+  }): Effect.Effect<void>;
+  subscribeAgentTurnEnded(handler: AgentTurnEndedHandler): () => void;
+  subscribeAgentStarted(handler: AgentStartedHandler): () => void;
+  subscribeAgentSessionLost(handler: AgentSessionLostHandler): () => void;
+  subscribeAgentTurnProgress(handler: AgentTurnProgressHandler): () => void;
+}
+
 export interface AgentWorkManagerDependencies {
   /** Workspace configuration source for delivery-time agent runtime config. */
   readonly configurationService: AgentConfigRegistry;
-  readonly agentMgr: DaemonAgentProcessManagerServiceShape;
+  readonly agentMgr: WorkManagerAgentProcessPort;
   readonly runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'];
   readonly acquireNativeDeliverySlot: AgentProcessManagerService['acquireNativeDeliverySlot'];
   readonly sessionDeps: NativeDeliverySessionHandles & { convexUrl: string };

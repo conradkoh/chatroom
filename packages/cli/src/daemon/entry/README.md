@@ -14,7 +14,7 @@ Use `entry/` when the code wires objects, injects handlers, or owns start/stop o
 | `startup-progress.ts`   | **`createDaemonStartupProgress`** — one timestamped entry per startup phase, plus command readiness |
 | `daemon-runtime.ts`     | Heartbeat, worker init, handler slots, shutdown and signals                                         |
 | `init-daemon.ts`        | Auth, Convex client, machine registration, harness registry init                                    |
-| `daemon-session.ts`     | Service construction (split from `init-daemon.ts` in P8)                                            |
+| `daemon-session.ts`     | Service construction: session services, feeds, and outboxes                                         |
 | `task-inbox-runtime.ts` | Task inbox startup and active workspace room registration                                           |
 | `inbound-registry.ts`   | Start and stop all inbound sources; receives the handler slots and the workspace-membership feed    |
 | `publisher-registry.ts` | Route `OutboundEvent` → publishers; append to persistence; fan `harness.stream` to `streamHub`      |
@@ -22,7 +22,8 @@ Use `entry/` when the code wires objects, injects handlers, or owns start/stop o
 | `daemon-services.ts`    | Service instances for the daemon runtime                                                            |
 | `daemon-layers.ts`      | Layer construction                                                                                  |
 | `daemon-deps.ts`        | Dependency interfaces for daemon command handlers                                                   |
-| `daemon-types.ts`       | Shared daemon types; the session helpers move to `packages/cli/src/utils/session-id.ts` in P8       |
+| `daemon-types.ts`       | Shared daemon types (session init, command types)                                                   |
+| `handlers/`             | Runtime glue that stays in `entry/`: ping, startup log, restart cleanup                             |
 | `deps.ts`               | Dependency bag for use cases (publishers, persistence, streamHub)                                   |
 | `fleet-ownership.ts`    | Main-daemon ownership of the workspace-host daemon: adopt, restart, and stop it                     |
 | `bridge/`               | Composition adapters only. Argument mapping, no logic                                               |
@@ -38,11 +39,20 @@ The runtime sets the pending-row slot handlers after their drain handles exist, 
 
 ## Inbound feeds and handlers
 
-`init-daemon.ts` builds each inbox feed once and exposes it on `DaemonSessionInit`. The agent-config
+`daemon-session.ts` builds each inbox feed once and exposes it on `DaemonSessionInit`. The agent-config
 feed goes to `createDaemonRuntime`; the workspace-membership feed goes to `startAllInboundSources`.
 Two sources start in `daemon-runtime.ts`: the log-observer feed and the folder-browse source. The
-runtime builds their handlers in `entry/handlers/process/log-observer-subscription.ts` and
+runtime applies observed-run snapshots with `observeCommandRuns` from
+`domain/usecase/observe-command-runs.ts` and builds the folder-browse handler in
 `entry/folder-browse/start-folder-browse.ts`, then stops both handles on shutdown.
+
+## Command runs and restarts
+
+`createDaemonRuntime` owns the one `ProcessManager` and the one observed-run state for the session.
+`entry/bridge/command-run-bridge.ts` builds the command-run deps over them, and the runtime passes the
+same deps to `createCommandRunDispatcher`, the force-exit path, and the shutdown path. The runtime also
+creates one repository ledger service, one machine backup service, and one restart in-flight registry.
+No service or process singleton sits at module level.
 
 ## Task discovery
 
@@ -71,7 +81,3 @@ Startup order stays: inbound sources → task inbox → workspace service → ag
 - May import `domain/`, `inbound/`, `infrastructure/`, `services/`, and slice entry points.
 - Only `entry/` constructs and starts slices.
 - Core layers must not import `entry/`.
-
-## Pending phases
-
-- P8 moves `models-refresh.ts`, `restart-orchestrator.ts`, `handlers/process/`, the helpers in `daemon-types.ts` and `daemon-utils.ts`, and the module-level runtime singletons out of `entry/`. It splits `daemon-session.ts` from `init-daemon.ts`, and removes the remaining `entry/` imports from `services/` and `infrastructure/`.

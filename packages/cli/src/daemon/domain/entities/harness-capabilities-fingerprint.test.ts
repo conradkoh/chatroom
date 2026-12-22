@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
+import { harnessCapabilitiesFingerprint } from './harness-capabilities-fingerprint.js';
 
 const HARNESSES = ['claude-sdk', 'opencode-sdk'];
 const VERSIONS = { 'claude-sdk': { version: '0.3.293', major: 0 } };

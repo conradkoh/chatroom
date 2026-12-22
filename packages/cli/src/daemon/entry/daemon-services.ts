@@ -7,15 +7,16 @@
  *   → infrastructure/services/
  */
 
-import { Context, Effect, Layer, Ref, Semaphore } from 'effect';
+import { Context, Effect, Layer } from 'effect';
 
 import { enqueueAgentLifecycleFact } from './agent-lifecycle-outbox-runtime.js';
 import type { MachineStateOps, SpawningOps } from './daemon-deps.js';
-import type { ConvexClient, SessionId } from './daemon-types.js';
+import type { ConvexClient } from './daemon-types.js';
 import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
 import type { AgentStateReadOptions } from '../../infrastructure/machine/daemon-state.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
 import type { TryConsumeResult } from '../../infrastructure/services/harness-spawning/index.js';
+import type { SessionId } from '../../utils/session-id.js';
 import type { AgentLifecycleFact } from '../domain/entities/agent-lifecycle-fact.js';
 import type {
   AcceptedDeliveryObservation,
@@ -296,56 +297,3 @@ export class DaemonSessionService extends Context.Service<
   DaemonSessionService,
   DaemonSessionServiceShape
 >()('DaemonSessionService') {}
-
-// ─── DaemonMutableStateService (E5 — Ref for mutable state) ──────────────────
-
-/**
- * Ref.Ref-backed mutable state previously held as shared references on
- * DaemonSessionService. Migrating consumers incrementally (E5-2+).
- */
-export interface DaemonMutableStateServiceShape {
-  lastPushedModels: Ref.Ref<Record<string, string[]> | null>;
-  lastPushedHarnessFingerprint: Ref.Ref<string | null>;
-  /**
-   * Single-permit lock held for one complete model-discovery cycle:
-   * catalog fetch → discovery → commit(s). Two cycles must not read sources at
-   * the same time, or a slower older cycle could publish over a newer one.
-   * Harnesses still discover concurrently *inside* a cycle.
-   *
-   * Acquisition order is always this cycle lock first, then `modelsPushLock`.
-   * Nothing outside these cycles acquires `modelsPushLock`, so the order is
-   * never inverted, and no per-harness commit reacquires the cycle lock.
-   */
-  modelsRefreshLock: Semaphore.Semaphore;
-  /**
-   * Single-permit lock held for every read → merge → push → commit of the
-   * model snapshot. The backend replaces the whole availableModels map on each
-   * push, so two pushes built from the same snapshot would drop each other's
-   * harness updates.
-   */
-  modelsPushLock: Semaphore.Semaphore;
-}
-
-export class DaemonMutableStateService extends Context.Service<
-  DaemonMutableStateService,
-  DaemonMutableStateServiceShape
->()('DaemonMutableStateService') {}
-
-/**
- * Build DaemonMutableStateService layer from initial values.
- *
- * The state is created once, here, not on each layer build: every program
- * provided with the returned layer (background model discovery and the daemon
- * runtime that handles manual refresh) shares the same Refs and lock.
- */
-export function DaemonMutableStateServiceLive(init: {
-  lastPushedModels: Record<string, string[]> | null;
-  lastPushedHarnessFingerprint: string | null;
-}): Layer.Layer<DaemonMutableStateService> {
-  return Layer.succeed(DaemonMutableStateService, {
-    lastPushedModels: Ref.makeUnsafe(init.lastPushedModels),
-    lastPushedHarnessFingerprint: Ref.makeUnsafe(init.lastPushedHarnessFingerprint),
-    modelsRefreshLock: Semaphore.makeUnsafe(1),
-    modelsPushLock: Semaphore.makeUnsafe(1),
-  });
-}

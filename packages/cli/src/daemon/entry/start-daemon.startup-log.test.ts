@@ -9,7 +9,6 @@
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type * as OutputStoreModule from './handlers/process/output-store.js';
 import { startDaemon } from './start-daemon.js';
 import { type DaemonStartupPhase } from './startup-progress.js';
 import { api } from '../../api.js';
@@ -25,6 +24,7 @@ import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/ha
 import type * as HarnessRegistryModule from '../infrastructure/local/harness/registry.js';
 import type * as ClaudeSdkPackageModule from '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js';
 import type * as HarnessServicesModule from '../infrastructure/local/harness/services/index.js';
+import type * as OutputStoreModule from '../infrastructure/local/process/output-store.js';
 
 const DAEMON_STARTUP_LOG_SOURCE = 'daemon.startup';
 
@@ -224,9 +224,10 @@ vi.mock('./agent-lifecycle-outbox-runtime.js', () => ({
   enqueueAgentLifecycleFact: vi.fn(),
 }));
 
-vi.mock('./handlers/orphan-tracker.js', async () => {
+vi.mock('../services/service-interfaces.js', async (importOriginal) => {
   const { Effect } = await import('effect');
   return {
+    ...(await importOriginal<object>()),
     reapOrphanedProcessGroupsEffect: Effect.succeed({ reaped: 0, checked: 0 }),
     forceKillAllTrackedProcessGroupsEffect: Effect.void,
     clearTrackedPidsEffect: Effect.void,
@@ -239,7 +240,7 @@ vi.mock('./handlers/orphan-tracker.js', async () => {
   };
 });
 
-vi.mock('./handlers/process/output-store.js', async (importOriginal) => {
+vi.mock('../infrastructure/local/process/output-store.js', async (importOriginal) => {
   const actual = await importOriginal<typeof OutputStoreModule>();
   return { ...actual, cleanOrphanTempFiles: vi.fn(async () => 0) };
 });
@@ -264,15 +265,16 @@ vi.mock('./task-handoff-repository-path.js', async () => {
   };
 });
 
-vi.mock('./repository-ledger-runtime.js', () => ({
-  getRepositoryLedgerService: vi.fn(() => ({
+vi.mock('../domain/usecase/repository-ledger-service.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createRepositoryLedgerService: () => ({
     refresh: vi.fn(async () => ({ kind: 'noop' })),
-  })),
+  }),
 }));
 
 vi.mock('../../events/lifecycle/on-daemon-shutdown.js', async () => {
   const { Effect } = await import('effect');
-  return { onDaemonShutdownEffect: Effect.void };
+  return { onDaemonShutdownEffect: () => Effect.void };
 });
 
 function endpointIs(fn: unknown, reference: unknown): boolean {

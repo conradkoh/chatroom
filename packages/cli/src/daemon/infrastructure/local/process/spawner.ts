@@ -3,8 +3,7 @@ import { spawn } from 'node:child_process';
 import { encodeOutput } from '@workspace/backend/src/output-encoding.js';
 
 import { killProcess } from './killer.js';
-import { consumePendingFullSync, isRunLogObserved } from './log-observer-sync.js';
-import { processManager } from './manager.js';
+import type { ProcessManager } from './manager.js';
 import { createOutputStore, ensureTempDir, MAX_TAIL_LINES_V2 } from './output-store.js';
 import {
   OUTPUT_FLUSH_INTERVAL_MS,
@@ -18,9 +17,22 @@ import { api } from '../../../../api.js';
 import { buildChatroomSpawnEnv } from '../../../../infrastructure/convex/spawn-env.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import { getErrorMessage } from '../../../../utils/convex-error.js';
-import type { SessionId } from '../../daemon-types.js';
-import { formatTimestamp } from '../../daemon-utils.js';
-import { trackChildPid, untrackChildPid } from '../orphan-tracker.js';
+import { formatTimestamp } from '../../../../utils/format-timestamp.js';
+import type { SessionId } from '../../../../utils/session-id.js';
+
+/** Observed-run state the process host reads while it flushes command logs. */
+export interface RunObservationPort {
+  /** True when log tail flushes must sync this run. */
+  isRunLogObserved(runId: string): boolean;
+  /** Consumes the one-shot request to flush the full output of a run. */
+  consumePendingFullSync(runId: string): boolean;
+}
+
+/** Orphan pid registry the process host adds its child pids to. */
+export interface OrphanPidPort {
+  track(pid: number): void;
+  untrack(pid: number): void;
+}
 
 let tempDirReady = false;
 
@@ -35,10 +47,16 @@ export type SpawnDeps = {
   machineId: string;
   backend: BackendOps;
   convexUrl: string;
+  /** Tracked command process registry this host writes to. */
+  processManager: ProcessManager;
+  /** Observed-run state: gates log tail flushes and one-shot full output syncs. */
+  observedRuns: RunObservationPort;
+  /** Orphan pid registry the host adds its child pids to. */
+  orphanPids: OrphanPidPort;
 };
 
 async function flushTailV2(deps: SpawnDeps, tracked: RunningProcess, force = false): Promise<void> {
-  if (!force && !isRunLogObserved(tracked.runId)) return;
+  if (!force && !deps.observedRuns.isRunLogObserved(tracked.runId)) return;
 
   const tail = await tracked.store.getLastNLines(MAX_TAIL_LINES_V2);
   if (tail.content.length === 0) return;
@@ -111,7 +129,7 @@ async function flushFinalChunks(
 ): Promise<void> {
   await flushTailV2(deps, tracked, true); // final flush: always sync the tail, even if unobserved
 
-  const pendingFull = consumePendingFullSync(tracked.runId);
+  const pendingFull = deps.observedRuns.consumePendingFullSync(tracked.runId);
   if (pendingFull) {
     await appendFullOutputChunks(deps, tracked, runId);
     return;
@@ -137,7 +155,7 @@ export async function syncFullOutputOnRequest(
   tracked: RunningProcess,
   runId: string
 ): Promise<void> {
-  if (!consumePendingFullSync(tracked.runId)) return;
+  if (!deps.observedRuns.consumePendingFullSync(tracked.runId)) return;
 
   await appendFullOutputChunks(deps, tracked, runId);
 
@@ -156,8 +174,8 @@ export async function syncFullOutputOnRequest(
 
 // fallow-ignore-next-line unused-export
 export async function pollPendingFullOutputSyncs(deps: SpawnDeps): Promise<void> {
-  for (const [runId, tracked] of processManager.getAll()) {
-    if (consumePendingFullSync(runId)) {
+  for (const [runId, tracked] of deps.processManager.getAll()) {
+    if (deps.observedRuns.consumePendingFullSync(runId)) {
       await syncFullOutputOnRequest(deps, tracked, runId);
     }
   }
@@ -205,17 +223,17 @@ export async function spawnCommandProcess(
   };
   tracked.flushTimer.unref?.();
 
-  processManager.register(runIdStr, commandKey, tracked);
+  deps.processManager.register(runIdStr, commandKey, tracked);
 
   if (child.pid != null) {
-    trackChildPid(child.pid);
+    deps.orphanPids.track(child.pid);
   }
 
   const softTimeoutTimer = setTimeout(async () => {
     console.log(
       `[${formatTimestamp()}] ⏰ Command soft timeout (24h): ${commandName} (runId: ${runIdStr})`
     );
-    const currentTracked = processManager.get(runIdStr);
+    const currentTracked = deps.processManager.get(runIdStr);
     if (!currentTracked) return;
 
     currentTracked.terminationIntent = 'killed';
@@ -236,7 +254,7 @@ export async function spawnCommandProcess(
 
     killProcess(child, 'SIGTERM');
     setTimeout(() => {
-      if (!processManager.has(runIdStr)) return;
+      if (!deps.processManager.has(runIdStr)) return;
       console.log(`[${formatTimestamp()}] 🔪 Force-killing timed-out process: ${runIdStr}`);
       killProcess(child, 'SIGKILL');
     }, SIGTERM_GRACE_PERIOD_MS);
@@ -257,12 +275,12 @@ export async function spawnCommandProcess(
     if (tracked.softTimeoutTimer) clearTimeout(tracked.softTimeoutTimer);
 
     if (tracked.process.pid != null) {
-      untrackChildPid(tracked.process.pid);
+      deps.orphanPids.untrack(tracked.process.pid);
     }
 
     await flushFinalChunks(deps, tracked, runId);
     await tracked.store.destroy();
-    processManager.unregister(runIdStr, commandKey);
+    deps.processManager.unregister(runIdStr, commandKey);
 
     const status = deriveTerminalStatus(code, signal, tracked.terminationIntent);
 

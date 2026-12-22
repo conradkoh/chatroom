@@ -10,7 +10,7 @@ import {
   type StartGitCloneOutcome,
 } from './run-git-clone-job.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
-import { formatTimestamp } from '../entities/format-timestamp.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 export interface GitCloneJobRunnerPort {
   start(

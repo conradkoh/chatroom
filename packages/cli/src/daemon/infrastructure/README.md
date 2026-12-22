@@ -8,18 +8,19 @@ Use `infrastructure/` when the code adapts an external system or the local machi
 
 ## Belongs here
 
-| Subfolder            | Role                                              |
-| -------------------- | ------------------------------------------------- |
-| `convex/publishers/` | Outbound: `OutboundEvent` → Convex mutations      |
-| `persistence/`       | SQLite write sink + outbox                        |
-| `outbox/`            | Outbox adapters and wire schemas                  |
-| `inbox/`             | Local inbox persistence                           |
-| `repository/`        | Repository adapters                               |
-| `local/harness/`     | Harness SDK adapters                              |
-| `local/process/`     | Process spawn, kill, output store, and state (P8) |
-| `git/`               | Machine-local git reader and probes               |
-| `event-stream/`      | Event-stream adapters                             |
-| `socket/`            | Socket helpers                                    |
+| Subfolder             | Role                                             |
+| --------------------- | ------------------------------------------------ |
+| `convex/publishers/`  | Outbound: `OutboundEvent` → Convex mutations     |
+| `persistence/`        | SQLite write sink + outbox                       |
+| `outbox/`             | Outbox adapters and wire schemas                 |
+| `inbox/`              | Local inbox persistence                          |
+| `repository/`         | Repository adapters                              |
+| `local/harness/`      | Harness SDK adapters                             |
+| `local/process/`      | Process spawn, kill, output store, and state     |
+| `git/`                | Machine-local git reader and probes              |
+| `event-stream/`       | Event-stream adapters                            |
+| `socket/`             | Socket helpers                                   |
+| `session-identity.ts` | Session identity port the outbound adapters read |
 
 ## Does not belong here
 
@@ -47,5 +48,4 @@ usecase/ → OutboundEvent → entry/publisher-registry → publishers/ → Conv
 
 ## Pending phases
 
-- P8 adds `infrastructure/local/process/` and removes the `entry/` imports from the adapters.
 - P9 adds `infrastructure/outbox/agent-lifecycle-fact-schema.ts` and a compile-time compatibility check.

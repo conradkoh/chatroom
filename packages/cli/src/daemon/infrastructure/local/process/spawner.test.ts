@@ -2,10 +2,11 @@ import { spawn } from 'node:child_process';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ProcessManager } from './manager.js';
 import { createOutputStore, ensureTempDir } from './output-store.js';
-import type { SpawnDeps } from './spawner.js';
+import type { RunObservationPort, SpawnDeps } from './spawner.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
-import type { SessionId } from '../../daemon-types.js';
+import type { SessionId } from '../../../../utils/session-id.js';
 
 vi.mock('../../../../api.js', () => ({
   api: {
@@ -37,12 +38,12 @@ vi.mock('./output-store.js', () => ({
   MAX_TAIL_LINES_V2: 50,
 }));
 
-vi.mock('./log-observer-sync.js', () => ({
+type MutationFn = (endpoint: any, args: any) => Promise<any>;
+
+const observedRunsStub: RunObservationPort = {
   isRunLogObserved: vi.fn(() => true),
   consumePendingFullSync: vi.fn(() => false),
-}));
-
-type MutationFn = (endpoint: any, args: any) => Promise<any>;
+};
 
 function createSpawnDeps(mutationImpl?: MutationFn): SpawnDeps {
   return {
@@ -55,6 +56,9 @@ function createSpawnDeps(mutationImpl?: MutationFn): SpawnDeps {
         : vi.fn().mockResolvedValue(undefined),
       query: vi.fn().mockResolvedValue(undefined),
     } as BackendOps,
+    processManager: new ProcessManager(),
+    observedRuns: observedRunsStub,
+    orphanPids: { track: vi.fn(), untrack: vi.fn() },
   };
 }
 
@@ -174,9 +178,8 @@ describe('spawnCommandProcess — new output flow', () => {
     const fullContent = 'a'.repeat(50 * 1024);
     mockStore._setContent(fullContent);
 
-    const { isRunLogObserved, consumePendingFullSync } = await import('./log-observer-sync.js');
-    vi.mocked(isRunLogObserved).mockReturnValue(true);
-    vi.mocked(consumePendingFullSync).mockReturnValue(false);
+    vi.mocked(observedRunsStub.isRunLogObserved).mockReturnValue(true);
+    vi.mocked(observedRunsStub.consumePendingFullSync).mockReturnValue(false);
 
     const { spawnCommandProcess } = await import('./spawner.js');
     await spawnCommandProcess(
@@ -202,9 +205,8 @@ describe('spawnCommandProcess — new output flow', () => {
     vi.mocked(spawn).mockReturnValue(fakeChild as any);
 
     // Simulate a command nobody is currently watching.
-    const { isRunLogObserved, consumePendingFullSync } = await import('./log-observer-sync.js');
-    vi.mocked(isRunLogObserved).mockReturnValue(false);
-    vi.mocked(consumePendingFullSync).mockReturnValue(false);
+    vi.mocked(observedRunsStub.isRunLogObserved).mockReturnValue(false);
+    vi.mocked(observedRunsStub.consumePendingFullSync).mockReturnValue(false);
 
     const { spawnCommandProcess } = await import('./spawner.js');
     await spawnCommandProcess(
@@ -234,8 +236,7 @@ describe('spawnCommandProcess — new output flow', () => {
     const fullContent = 'hello final output';
     mockStore._setContent(fullContent);
 
-    const { consumePendingFullSync } = await import('./log-observer-sync.js');
-    vi.mocked(consumePendingFullSync).mockReturnValue(true);
+    vi.mocked(observedRunsStub.consumePendingFullSync).mockReturnValue(true);
 
     const { spawnCommandProcess } = await import('./spawner.js');
     await spawnCommandProcess(

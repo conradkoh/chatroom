@@ -33,8 +33,9 @@ function runShutdown({
     whenTurnEndsIdle: () => Effect.succeed(undefined),
     stop,
   };
+  const shutdownAllCommands = vi.fn().mockResolvedValue(undefined);
   const effect = Effect.runPromise(
-    onDaemonShutdownEffect.pipe(
+    onDaemonShutdownEffect({ shutdownAllCommands }).pipe(
       Effect.provide(
         Layer.merge(
           Layer.succeed(DaemonAgentProcessManagerService, agentPm as never),
@@ -43,7 +44,7 @@ function runShutdown({
       )
     )
   );
-  return { effect, stop, recover, session };
+  return { effect, stop, recover, session, shutdownAllCommands };
 }
 
 describe('onDaemonShutdownEffect', () => {

@@ -40,8 +40,9 @@ vi.mock('./files/file-tree-subscription.js', async () => {
       }),
   };
 });
-vi.mock('./handlers/process/log-observer-sync.js', () => ({
-  startLogObserverSubscription: () => ({ stop: vi.fn() }),
+vi.mock('../domain/usecase/observe-command-runs.js', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  observeCommandRuns: () => ({ stop: vi.fn() }),
 }));
 const folderBrowseStop = vi.fn();
 const startFolderBrowse = vi.fn(() => ({ stop: folderBrowseStop }));
@@ -54,8 +55,9 @@ const mockRefresh = vi.hoisted(() => vi.fn());
 const mockGetRepositoryLedgerService = vi.hoisted(() => vi.fn());
 const mockDrainAgenticQueryMessages = vi.hoisted(() => vi.fn(async () => {}));
 const mockProcessAgenticQuerySessions = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('./repository-ledger-runtime.js', () => ({
-  getRepositoryLedgerService: mockGetRepositoryLedgerService,
+vi.mock('../domain/usecase/repository-ledger-service.js', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  createRepositoryLedgerService: () => mockGetRepositoryLedgerService(),
 }));
 vi.mock('./agentic-query/prompt-drain.js', () => ({
   drainPendingAgenticQueryMessages: mockDrainAgenticQueryMessages,
@@ -65,7 +67,7 @@ vi.mock('./agentic-query/session-processor.js', () => ({
 }));
 vi.mock('../../events/lifecycle/on-daemon-shutdown.js', async () => {
   const { Effect } = await import('effect');
-  return { onDaemonShutdownEffect: Effect.sync(shutdownEffectStarted) };
+  return { onDaemonShutdownEffect: () => Effect.sync(shutdownEffectStarted) };
 });
 
 /** Fake composition-root slot; the runtime tests assert the set and clear calls only. */
@@ -107,10 +109,10 @@ describe('createDaemonRuntime', () => {
     const {
       AgentLifecycleOutboxService,
       DaemonSessionService,
-      DaemonMutableStateService,
       DaemonAgentProcessManagerCommandService,
       DaemonAgentProcessManagerService,
     } = await import('./daemon-services.js');
+    const { ModelRefreshEnv } = await import('../domain/usecase/refresh-models.js');
     const { createDaemonRuntime } = await import('./daemon-runtime.js');
 
     const workspaceService = createFakeWorkspaceService();
@@ -125,7 +127,7 @@ describe('createDaemonRuntime', () => {
 
     const layers = Layer.mergeAll(
       Layer.succeed(DaemonSessionService, session as never),
-      Layer.succeed(DaemonMutableStateService, {} as never),
+      Layer.succeed(ModelRefreshEnv, {} as never),
       Layer.succeed(DaemonAgentProcessManagerService, {
         startLivenessSweep: livenessSweepStart,
         stopLivenessSweep: livenessSweepStop,
