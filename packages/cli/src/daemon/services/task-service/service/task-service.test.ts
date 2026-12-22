@@ -82,7 +82,6 @@ function recoveryService(
     handoffRepository: handoffRepository as never,
     taskStateRepository,
     backend: { mutation: mutation as never, query: query as never },
-    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
   return { service, mutation, query, handoffRepository };
 }
@@ -364,7 +363,6 @@ describe('TaskService.loadAssignedTaskForAction', () => {
         resumeTurnForSlot: vi.fn(),
         runSerializedForAgent: vi.fn(),
       } as never,
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
     } as never);
 
     await expect(
@@ -406,7 +404,6 @@ describe('TaskService feed consumption', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: {
         mutation: vi.fn().mockResolvedValue({ processed: true }),
         query: vi
@@ -453,7 +450,6 @@ describe('TaskService feed consumption', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: repository,
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: {
         mutation,
         // The startup snapshot and the automatic recovery read both see the
@@ -504,7 +500,6 @@ describe('TaskService feed consumption', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: repository,
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: {
         mutation,
         query: vi
@@ -548,7 +543,6 @@ describe('TaskService feed consumption', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation: vi.fn(async () => ({ processed: true })), query },
     });
 
@@ -680,7 +674,6 @@ describe('TaskService feed consumption', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation, query } as never,
     });
     const notifications: unknown[] = [];
@@ -723,7 +716,6 @@ describe('TaskService feed consumption', () => {
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
       backend: { mutation, query },
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
     } as never);
 
     await service.startTaskInbox();
@@ -766,7 +758,6 @@ describe('TaskService feed consumption', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation, query },
     });
     const notifications: unknown[] = [];
@@ -817,7 +808,6 @@ describe('TaskService feed consumption', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation: vi.fn(async () => ({ processed: true })), query },
     });
     const notifications: { kind: string; role?: string; tasks?: readonly unknown[] }[] = [];
@@ -851,7 +841,6 @@ describe('TaskService feed consumption', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation: vi.fn(async () => ({ processed: true })), query },
     });
     const notifications: unknown[] = [];
@@ -879,7 +868,6 @@ function trackerService(
   mutation: ReturnType<typeof vi.fn>,
   query?: ReturnType<typeof vi.fn>,
   options: {
-    lifecycleOutbox?: { enqueue: (fact: unknown) => Promise<unknown> };
     now?: () => number;
   } = {}
 ) {
@@ -890,7 +878,6 @@ function trackerService(
     configurationService: { get: () => undefined } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
     backend: { mutation, query: query ?? vi.fn().mockResolvedValue([]) },
-    lifecycleOutbox: options.lifecycleOutbox ?? { enqueue: vi.fn(async () => undefined) },
     ...(options.now ? { now: options.now } : {}),
   } as never);
 }
@@ -1668,595 +1655,27 @@ describe('TaskService turn-progress confirmation', () => {
   });
 });
 
-describe('TaskService durable task-read intent and discrepancy detection', () => {
+describe('TaskService local task start on turn progress', () => {
   const acknowledged = activeTask({ status: 'acknowledged', updatedAt: 2_000 });
+  const PROJECTION_ENDPOINT = getFunctionName(api.daemon.taskProjection.apply);
 
-  function setLocalTasks(
-    service: ReturnType<typeof createTaskService>,
-    tasks: readonly unknown[]
-  ): void {
-    (service.taskInboxState as unknown as { replace(tasks: readonly unknown[]): void }).replace(
-      tasks
-    );
-  }
-
-  function statusPusher(service: ReturnType<typeof createTaskService>) {
-    const feed = createTaskChangeFeed(service);
-    return (rows: readonly unknown[]) => feed.pushStatuses(rows as never);
-  }
-
-  test.each(['pending', 'missing'] as const)(
-    'enqueues a task_read fact from first progress when local state is %s and backend is acknowledged',
-    async (localState) => {
-      const clock = 5_000;
-      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-      const mutation = vi.fn(async (_fn: unknown, _args?: unknown) => ({
-        processed: true,
-        marked: true,
-        cleared: true,
-      }));
-      const query = vi.fn().mockResolvedValue([]);
-      const service = trackerService(mutation, query, {
-        lifecycleOutbox: { enqueue },
-        now: () => clock,
-      });
-      await service.startTaskInbox();
-      createTaskChangeFeed(service).pushStatuses([acknowledged]);
-      setLocalTasks(
-        service,
-        localState === 'pending' ? [{ ...acknowledged, status: 'pending' }] : []
-      );
-      mutation.mockClear();
-
-      await service.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-      });
-
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      expect(enqueue).toHaveBeenCalledWith({
-        kind: 'task_read',
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        expectedStatus: 'acknowledged',
-        expectedUpdatedAt: 2_000,
-        reason: 'turn_progress',
-        revisionKey:
-          'task_read:chatroomId=room-1:role=builder:taskId=task-1:expectedStatus=acknowledged:expectedUpdatedAt=2000:reason=turn_progress:emittedAt=5000',
-        emittedAt: 5_000,
-      });
-      const names = mutation.mock.calls.map(([fn]) => getFunctionName(fn as never));
-      expect(names).not.toContain(getFunctionName(api.tasks.readTask as never));
-      expect(names).toEqual([
-        getFunctionName(api.taskDeliveryReceipts.markStarted as never),
-        getFunctionName(api.daemon.taskStatus.clearDeliveryFailure as never),
-      ]);
-      service.stopTaskInbox();
-    }
-  );
-
-  test('logs a warning and leaves the revision unclaimed when local enqueue fails', async () => {
-    vi.useFakeTimers();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      let clock = 5_000;
-      const enqueue = vi
-        .fn()
-        .mockRejectedValueOnce(new Error('disk full'))
-        .mockResolvedValue({ success: true });
-      const mutation = vi.fn(async (_fn: unknown, _args?: unknown) => ({
-        processed: true,
-        marked: true,
-        cleared: true,
-      }));
-      const query = vi.fn().mockResolvedValue([]);
-      const service = trackerService(mutation, query, {
-        lifecycleOutbox: { enqueue },
-        now: () => clock,
-      });
-      await service.startTaskInbox();
-      createTaskChangeFeed(service).pushStatuses([acknowledged]);
-      setLocalTasks(service, [{ ...acknowledged, status: 'pending' }]);
-      mutation.mockClear();
-
-      await expect(
-        service.handleAgentTurnProgress({
-          chatroomId: 'room-1',
-          role: 'builder',
-          taskId: 'task-1',
-        })
-      ).resolves.toBeUndefined();
-
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('task-read intent enqueue failed'));
-      expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))).toEqual([
-        getFunctionName(api.taskDeliveryReceipts.markStarted as never),
-        getFunctionName(api.daemon.taskStatus.clearDeliveryFailure as never),
-      ]);
-
-      clock = 35_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(2);
-      expect(enqueue.mock.calls[1]?.[0]).toMatchObject({
-        kind: 'task_read',
-        reason: 'discrepancy',
-        expectedStatus: 'acknowledged',
-        expectedUpdatedAt: 2_000,
-        emittedAt: 35_000,
-      });
-
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(2);
-      service.stopTaskInbox();
-    } finally {
-      warn.mockRestore();
-      vi.useRealTimers();
-    }
-  });
-
-  test('enqueues a discrepancy intent at 30 s and clears intent state on in_progress', async () => {
-    vi.useFakeTimers();
-    try {
-      let clock = 5_000;
-      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-      const mutation = vi.fn(async (_fn: unknown, _args?: unknown) => ({
-        processed: true,
-        marked: true,
-        cleared: true,
-      }));
-      const query = vi.fn().mockResolvedValue([]);
-      const service = trackerService(mutation, query, {
-        lifecycleOutbox: { enqueue },
-        now: () => clock,
-      });
-      await service.startTaskInbox();
-      const pushStatuses = statusPusher(service);
-      pushStatuses([acknowledged]);
-      const progress = (isFirstForTurn: boolean) =>
-        service.handleAgentTurnProgress({
-          chatroomId: 'room-1',
-          role: 'builder',
-          taskId: 'task-1',
-          isFirstForTurn,
-        });
-
-      await progress(false);
-      expect(enqueue).not.toHaveBeenCalled();
-      clock = 15_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      clock = 25_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(enqueue).not.toHaveBeenCalled();
-
-      clock = 35_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      expect(enqueue.mock.calls[0]?.[0]).toMatchObject({
-        kind: 'task_read',
-        expectedStatus: 'acknowledged',
-        expectedUpdatedAt: 2_000,
-        reason: 'discrepancy',
-        emittedAt: 35_000,
-      });
-
-      clock = 45_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(1);
-
-      pushStatuses([activeTask({ status: 'in_progress', updatedAt: 3_000 })]);
-      clock = 80_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(1);
-
-      await progress(false);
-      clock = 115_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      service.stopTaskInbox();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('enqueues a new fact when the backend revision changes', async () => {
-    vi.useFakeTimers();
-    try {
-      let clock = 5_000;
-      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-      const query = vi.fn().mockResolvedValue([]);
-      const service = trackerService(
-        vi.fn(async () => ({ processed: true })),
-        query,
-        {
-          lifecycleOutbox: { enqueue },
-          now: () => clock,
-        }
-      );
-      await service.startTaskInbox();
-      const pushStatuses = statusPusher(service);
-      pushStatuses([acknowledged]);
-      await service.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: false,
-      });
-
-      clock = 35_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      expect(enqueue.mock.calls[0]?.[0]).toMatchObject({ expectedUpdatedAt: 2_000 });
-
-      pushStatuses([activeTask({ status: 'acknowledged', updatedAt: 3_000 })]);
-      clock = 45_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(2);
-      expect(enqueue.mock.calls[1]?.[0]).toMatchObject({
-        expectedStatus: 'acknowledged',
-        expectedUpdatedAt: 3_000,
-        reason: 'discrepancy',
-      });
-
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(2);
-      service.stopTaskInbox();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('ignores a stale feed snapshot and keeps the newer backend revision token', async () => {
-    vi.useFakeTimers();
-    try {
-      let clock = 5_000;
-      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-      const query = vi.fn().mockResolvedValue([]);
-      const service = trackerService(
-        vi.fn(async () => ({ processed: true })),
-        query,
-        { lifecycleOutbox: { enqueue }, now: () => clock }
-      );
-      await service.startTaskInbox();
-      const pushStatuses = statusPusher(service);
-      pushStatuses([acknowledged]);
-      await service.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: false,
-      });
-
-      clock = 35_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      expect(enqueue.mock.calls[0]?.[0]).toMatchObject({
-        expectedStatus: 'acknowledged',
-        expectedUpdatedAt: 2_000,
-        reason: 'discrepancy',
-      });
-
-      pushStatuses([activeTask({ status: 'pending', updatedAt: 1_000 })]);
-      await vi.advanceTimersByTimeAsync(0);
-      await Promise.resolve();
-      clock = 45_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      service.stopTaskInbox();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('ignores an older listActive snapshot after a newer feed revision', async () => {
-    vi.useFakeTimers();
-    try {
-      let clock = 5_000;
-      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-      const query = vi.fn().mockResolvedValue([]);
-      const service = trackerService(
-        vi.fn(async () => ({ processed: true })),
-        query,
-        { lifecycleOutbox: { enqueue }, now: () => clock }
-      );
-      await service.startTaskInbox();
-      const pushStatuses = statusPusher(service);
-      pushStatuses([acknowledged]);
-      pushStatuses([activeTask({ status: 'acknowledged', updatedAt: 4_000 })]);
-      await vi.advanceTimersByTimeAsync(0);
-      await Promise.resolve();
-
-      await service.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: false,
-      });
-      clock = 35_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      expect(enqueue.mock.calls[0]?.[0]).toMatchObject({
-        expectedStatus: 'acknowledged',
-        expectedUpdatedAt: 4_000,
-        reason: 'discrepancy',
-      });
-
-      pushStatuses([activeTask({ status: 'acknowledged', updatedAt: 2_000 })]);
-      clock = 45_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      service.stopTaskInbox();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('re-adopting a task from the feed clears evidence and allows a new fact on the next first progress', async () => {
-    vi.useFakeTimers();
-    try {
-      let clock = 5_000;
-      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-      const mutation = vi.fn(async (_fn: unknown, _args?: unknown) => ({
-        processed: true,
-        cleared: true,
-        marked: true,
-      }));
-      const query = vi.fn().mockResolvedValue([]);
-      const service = trackerService(mutation, query, {
-        lifecycleOutbox: { enqueue },
-        now: () => clock,
-      });
-      await service.startTaskInbox();
-      const pushStatuses = statusPusher(service);
-      pushStatuses([acknowledged]);
-      await service.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: false,
-      });
-      clock = 35_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(1);
-
-      // The task leaves the feed, then returns with a new revision as a fresh adoption.
-      pushStatuses([]);
-      await vi.advanceTimersByTimeAsync(0);
-      await Promise.resolve();
-      pushStatuses([activeTask({ status: 'acknowledged', updatedAt: 4_000 })]);
-      await vi.advanceTimersByTimeAsync(0);
-      await Promise.resolve();
-      clock = 45_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).toHaveBeenCalledTimes(1);
-
-      await service.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: true,
-      });
-      expect(enqueue).toHaveBeenCalledTimes(2);
-      expect(enqueue.mock.calls[1]?.[0]).toMatchObject({
-        expectedStatus: 'acknowledged',
-        expectedUpdatedAt: 4_000,
-        reason: 'turn_progress',
-      });
-      service.stopTaskInbox();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('drops stale evidence without enqueuing an intent', async () => {
-    vi.useFakeTimers();
-    try {
-      let clock = 5_000;
-      const enqueue = vi.fn(async () => ({ success: true }));
-      const query = vi.fn().mockResolvedValueOnce([acknowledged]).mockResolvedValueOnce([]);
-      const service = trackerService(
-        vi.fn(async () => ({ processed: true })),
-        query,
-        {
-          lifecycleOutbox: { enqueue },
-          now: () => clock,
-        }
-      );
-      await service.startTaskInbox();
-      await service.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: false,
-      });
-
-      clock = 70_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).not.toHaveBeenCalled();
-
-      clock = 100_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).not.toHaveBeenCalled();
-      service.stopTaskInbox();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('does not enqueue without backend status or after a snapshot removes the task', async () => {
-    vi.useFakeTimers();
-    try {
-      let clock = 5_000;
-      const enqueue = vi.fn(async () => ({ success: true }));
-      const missingStatusService = trackerService(
-        vi.fn(async () => ({ processed: true })),
-        vi.fn(async () => []),
-        { lifecycleOutbox: { enqueue }, now: () => clock }
-      );
-      await missingStatusService.startTaskInbox();
-      await missingStatusService.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: false,
-      });
-      clock = 35_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).not.toHaveBeenCalled();
-      missingStatusService.stopTaskInbox();
-
-      clock = 5_000;
-      const query = vi.fn().mockResolvedValueOnce([acknowledged]).mockResolvedValueOnce([]);
-      const removedService = trackerService(
-        vi.fn(async () => ({ processed: true })),
-        query,
-        {
-          lifecycleOutbox: { enqueue },
-          now: () => clock,
-        }
-      );
-      await removedService.startTaskInbox();
-      const pushStatuses = statusPusher(removedService);
-      await removedService.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: false,
-      });
-      pushStatuses([]);
-      clock = 35_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).not.toHaveBeenCalled();
-      removedService.stopTaskInbox();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('a task leaving the feed removes backend status and work evidence', async () => {
-    vi.useFakeTimers();
-    try {
-      let clock = 5_000;
-      const enqueue = vi.fn(async () => ({ success: true }));
-      const mutation = vi.fn(async () => ({ processed: true, cleared: true, marked: true }));
-      const query = vi.fn().mockResolvedValueOnce([acknowledged]).mockResolvedValueOnce([]);
-      const service = trackerService(mutation, query, {
-        lifecycleOutbox: { enqueue },
-        now: () => clock,
-      });
-      await service.startTaskInbox();
-      const pushStatuses = statusPusher(service);
-      await service.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: false,
-      });
-
-      pushStatuses([]);
-      await vi.advanceTimersByTimeAsync(0);
-      await Promise.resolve();
-
-      clock = 35_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).not.toHaveBeenCalled();
-      service.stopTaskInbox();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('first progress with backend in_progress enqueues no fact and marks receipt and clear once', async () => {
-    vi.useFakeTimers();
-    try {
-      let clock = 5_000;
-      const inProgress = activeTask({ status: 'in_progress', updatedAt: 2_000 });
-      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-      const mutation = vi.fn(async (_fn: unknown, _args?: unknown) => ({
-        released: false,
-        status: 'in_progress',
-        updatedAt: 2_000,
-        processed: true,
-        marked: true,
-        cleared: true,
-      }));
-      const query = vi
-        .fn()
-        .mockResolvedValueOnce([inProgress])
-        .mockResolvedValueOnce([inProgress])
-        .mockResolvedValueOnce([]);
-      const service = trackerService(mutation, query, {
-        lifecycleOutbox: { enqueue },
-        now: () => clock,
-      });
-      await service.startTaskInbox();
-      mutation.mockClear();
-
-      await service.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: true,
-      });
-      await service.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: false,
-      });
-
-      expect(enqueue).not.toHaveBeenCalled();
-      expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))).toEqual([
-        getFunctionName(api.taskDeliveryReceipts.markStarted as never),
-        getFunctionName(api.daemon.taskStatus.clearDeliveryFailure as never),
-      ]);
-
-      clock = 40_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.resolve();
-      expect(enqueue).not.toHaveBeenCalled();
-      service.stopTaskInbox();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('does not optimistically mark local task state in_progress on enqueue success', async () => {
-    const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-    const mutation = vi.fn(async (_fn: unknown, _args?: unknown) => ({
-      processed: true,
-      marked: true,
-      cleared: true,
-    }));
-    const query = vi.fn().mockResolvedValue([]);
-    const service = trackerService(mutation, query, {
-      lifecycleOutbox: { enqueue },
-      now: () => 5_000,
+  function projectionFacts() {
+    const facts: Record<string, unknown>[] = [];
+    const mutation = vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+      if (getFunctionName(fn as never) === PROJECTION_ENDPOINT) {
+        facts.push(...((args.facts as Record<string, unknown>[]) ?? []));
+        return { results: ['applied'] };
+      }
+      return { marked: true, cleared: true };
     });
+    return { mutation, facts };
+  }
+
+  test('first turn progress starts the task locally and projects in_progress once with startedAt', async () => {
+    const { mutation, facts } = projectionFacts();
+    const service = trackerService(mutation, vi.fn().mockResolvedValue([]), { now: () => 5_000 });
     await service.startTaskInbox();
     createTaskChangeFeed(service).pushStatuses([acknowledged]);
-    setLocalTasks(service, [{ ...acknowledged, status: 'pending' }]);
 
     await service.handleAgentTurnProgress({
       chatroomId: 'room-1',
@@ -2264,151 +1683,129 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
       taskId: 'task-1',
     });
 
-    expect(enqueue).toHaveBeenCalledTimes(1);
     expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
-      { taskId: 'task-1', status: 'pending' },
+      { status: 'in_progress', updatedAt: 5_000 },
+    ]);
+    await vi.waitFor(() => expect(facts).toHaveLength(1));
+    expect(facts[0]).toMatchObject({
+      machineId: 'machine-1',
+      taskId: 'task-1',
+      status: 'in_progress',
+      occurredAt: 5_000,
+      assignedTo: 'builder',
+      startedAt: 5_000,
+    });
+    const names = mutation.mock.calls.map(([fn]) => getFunctionName(fn as never));
+    expect(names).not.toContain(getFunctionName(api.tasks.readTask as never));
+    expect([...names].sort()).toEqual(
+      [
+        PROJECTION_ENDPOINT,
+        getFunctionName(api.taskDeliveryReceipts.markStarted as never),
+        getFunctionName(api.daemon.taskStatus.clearDeliveryFailure as never),
+      ].sort()
+    );
+    service.stopTaskInbox();
+  });
+
+  test('a duplicate first-progress start queues no second projection fact', async () => {
+    const { mutation, facts } = projectionFacts();
+    const service = trackerService(mutation, vi.fn().mockResolvedValue([]), { now: () => 5_000 });
+    await service.startTaskInbox();
+    createTaskChangeFeed(service).pushStatuses([acknowledged]);
+
+    await service.handleAgentTurnProgress({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+    });
+    await service.handleAgentTurnProgress({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+    });
+
+    await vi.waitFor(() => expect(facts).toHaveLength(1));
+    expect(service.startTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toEqual({
+      kind: 'already-started',
+    });
+    await Promise.resolve();
+    expect(facts).toHaveLength(1);
+    service.stopTaskInbox();
+  });
+
+  test('first progress on a task missing from the local store queues no projection', async () => {
+    const { mutation, facts } = projectionFacts();
+    const service = trackerService(mutation, vi.fn().mockResolvedValue([]), { now: () => 5_000 });
+    await service.startTaskInbox();
+
+    await expect(
+      service.handleAgentTurnProgress({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      })
+    ).resolves.toBeUndefined();
+
+    expect(service.startTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toEqual({
+      kind: 'missing',
+    });
+    await Promise.resolve();
+    expect(facts).toEqual([]);
+    const names = mutation.mock.calls.map(([fn]) => getFunctionName(fn as never));
+    expect(names).not.toContain(getFunctionName(api.tasks.readTask as never));
+    service.stopTaskInbox();
+  });
+
+  test('a start of a pending task projects in_progress with startedAt', async () => {
+    const { mutation, facts } = projectionFacts();
+    const service = trackerService(mutation, vi.fn().mockResolvedValue([]), { now: () => 7_000 });
+    await service.startTaskInbox();
+    createTaskChangeFeed(service).pushStatuses([
+      activeTask({ status: 'pending', updatedAt: 2_000 }),
+    ]);
+
+    const outcome = service.startTask({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+    });
+
+    expect(outcome.kind).toBe('started');
+    await vi.waitFor(() => expect(facts).toHaveLength(1));
+    expect(facts[0]).toMatchObject({
+      taskId: 'task-1',
+      status: 'in_progress',
+      occurredAt: 7_000,
+      startedAt: 7_000,
+    });
+    expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+      { status: 'in_progress', updatedAt: 7_000 },
     ]);
     service.stopTaskInbox();
   });
 
-  async function startAcknowledgedWithEvidence(args: {
-    clock: { value: number };
-    enqueue: (fact: unknown) => Promise<unknown>;
-    mutation?: ReturnType<typeof vi.fn>;
-  }) {
-    const query = vi.fn().mockResolvedValueOnce([acknowledged]);
-    const service = trackerService(
-      args.mutation ?? vi.fn(async () => ({ processed: true, marked: true, cleared: true })),
-      query,
-      { lifecycleOutbox: { enqueue: args.enqueue }, now: () => args.clock.value }
-    );
+  test('non-first progress records work evidence without starting the task', async () => {
+    const { mutation, facts } = projectionFacts();
+    const service = trackerService(mutation, vi.fn().mockResolvedValue([]), { now: () => 5_000 });
     await service.startTaskInbox();
+    createTaskChangeFeed(service).pushStatuses([acknowledged]);
+
     await service.handleAgentTurnProgress({
       chatroomId: 'room-1',
       role: 'builder',
       taskId: 'task-1',
       isFirstForTurn: false,
     });
-    return service;
-  }
 
-  test('release clears work evidence and allows a new fact on later progress', async () => {
-    vi.useFakeTimers();
-    let service: ReturnType<typeof createTaskService> | undefined;
-    try {
-      const clock = { value: 5_000 };
-      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-      const mutation = vi.fn(async (_fn: unknown, _args?: unknown) => ({
-        released: true,
-        status: 'pending',
-        updatedAt: 3_000,
-        processed: true,
-        marked: true,
-        cleared: true,
-      }));
-      service = await startAcknowledgedWithEvidence({ clock, enqueue, mutation });
-
-      clock.value = 10_000;
-      await service.releaseTaskAfterTurnFailure({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-      });
-
-      clock.value = 45_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(enqueue).not.toHaveBeenCalled();
-
-      clock.value = 50_000;
-      await service.handleAgentTurnProgress({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        isFirstForTurn: true,
-      });
-
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      expect(enqueue.mock.calls[0]?.[0]).toMatchObject({
-        kind: 'task_read',
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-        expectedStatus: 'pending',
-        expectedUpdatedAt: 3_000,
-        reason: 'turn_progress',
-        emittedAt: 50_000,
-      });
-    } finally {
-      service?.stopTaskInbox();
-      vi.useRealTimers();
-    }
-  });
-
-  test('recordHandoffOutcome clears work evidence for the handed-off task', async () => {
-    vi.useFakeTimers();
-    let service: ReturnType<typeof createTaskService> | undefined;
-    try {
-      const clock = { value: 5_000 };
-      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-      service = await startAcknowledgedWithEvidence({ clock, enqueue });
-
-      await service.recordHandoffOutcome({
-        chatroomId: 'room-1',
-        role: 'builder',
-        targetRole: 'planner',
-        taskIds: ['task-1'],
-      });
-
-      clock.value = 45_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(enqueue).not.toHaveBeenCalled();
-    } finally {
-      service?.stopTaskInbox();
-      vi.useRealTimers();
-    }
-  });
-
-  test('forgetStaleTask clears work evidence for the removed task', async () => {
-    vi.useFakeTimers();
-    let service: ReturnType<typeof createTaskService> | undefined;
-    try {
-      const clock = { value: 5_000 };
-      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-      service = await startAcknowledgedWithEvidence({ clock, enqueue });
-
-      service.forgetStaleTask({
-        chatroomId: 'room-1',
-        role: 'builder',
-        taskId: 'task-1',
-      });
-
-      clock.value = 45_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(enqueue).not.toHaveBeenCalled();
-    } finally {
-      service?.stopTaskInbox();
-      vi.useRealTimers();
-    }
-  });
-
-  test('stopTaskInbox clears work evidence and enqueues no fact after the threshold', async () => {
-    vi.useFakeTimers();
-    let service: ReturnType<typeof createTaskService> | undefined;
-    try {
-      const clock = { value: 5_000 };
-      const enqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-      service = await startAcknowledgedWithEvidence({ clock, enqueue });
-
-      service.stopTaskInbox();
-      service = undefined;
-
-      clock.value = 45_000;
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(enqueue).not.toHaveBeenCalled();
-    } finally {
-      service?.stopTaskInbox();
-      vi.useRealTimers();
-    }
+    expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+      { status: 'acknowledged' },
+    ]);
+    expect(
+      service.getTaskWorkEvidence({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })
+    ).toMatchObject({ firstEvidenceAt: 5_000, lastEvidenceAt: 5_000 });
+    await Promise.resolve();
+    expect(facts).toEqual([]);
+    service.stopTaskInbox();
   });
 });
 
@@ -2439,7 +1836,6 @@ describe('TaskService delivery snapshot eviction', () => {
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
       snapshots,
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation: vi.fn(), query: vi.fn().mockResolvedValue([]) },
     } as never);
     const key = { chatroomId: 'room-1', role: 'builder', taskId: 'task-stale' };
@@ -2471,7 +1867,6 @@ describe('TaskService delivery snapshot eviction', () => {
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
       snapshots,
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: {
         mutation: vi.fn().mockResolvedValue({ processed: true, cleared: true }),
         query: vi.fn().mockResolvedValueOnce([feedTask]).mockResolvedValue([]),
@@ -2506,7 +1901,6 @@ describe('TaskService delivery snapshot eviction', () => {
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
       snapshots,
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: {
         mutation: vi.fn().mockResolvedValue({ processed: true, cleared: true }),
         query: vi.fn().mockResolvedValueOnce([feedTask]).mockResolvedValue([]),
@@ -2535,7 +1929,6 @@ describe('TaskService.notifyHandoffCommitted', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation, query } as never,
     });
     const notifications: unknown[] = [];
@@ -2563,7 +1956,6 @@ describe('TaskService.notifyHandoffCommitted', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation: vi.fn(), query: vi.fn(async () => []) } as never,
     });
     service.subscribe(() => ({ skipReason: 'role_not_active' }));
@@ -2583,7 +1975,6 @@ describe('TaskService.notifyHandoffCommitted', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation: vi.fn(), query: vi.fn(async () => []) } as never,
     });
     service.subscribe(() => ({ deliveredTaskIds: ['other-task'] }));
@@ -2603,7 +1994,6 @@ describe('TaskService.notifyHandoffCommitted', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation: vi.fn(), query: vi.fn(async () => []) } as never,
     });
     const listener = vi.fn();
@@ -2627,9 +2017,7 @@ describe('TaskService.clearRoleDeliveryState', () => {
     retryWarnings: 0,
     warningProbed: 0,
     pendingTurnFailureReleases: 0,
-    backendTaskStatuses: 0,
     workEvidence: 0,
-    taskReadIntentTokens: 0,
     feedRoleSignatures: 0,
     pendingTaskReconciliationTimers: 0,
     stagedSnapshots: 0,
@@ -2667,7 +2055,6 @@ describe('TaskService.clearRoleDeliveryState', () => {
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
       snapshots,
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation, query } as never,
     });
     return { service, snapshots };
@@ -2724,9 +2111,7 @@ describe('TaskService.clearRoleDeliveryState', () => {
       retryWarnings: 1,
       warningProbed: 1,
       pendingTurnFailureReleases: 1,
-      backendTaskStatuses: 1,
       workEvidence: 1,
-      taskReadIntentTokens: 1,
       feedRoleSignatures: 1,
       pendingTaskReconciliationTimers: 1,
       stagedSnapshots: 1,
@@ -2773,9 +2158,7 @@ describe('TaskService.clearRoleDeliveryState', () => {
       retryWarnings: 1,
       warningProbed: 1,
       pendingTurnFailureReleases: 1,
-      backendTaskStatuses: 0,
       workEvidence: 0,
-      taskReadIntentTokens: 0,
       pendingTaskReconciliationTimers: 0,
       stagedSnapshots: 0,
     });
@@ -2801,7 +2184,6 @@ describe('TaskService.rehydrateRoleTasks', () => {
       convexUrl: 'http://test:3210',
       configurationService: { get: () => undefined } as never,
       handoffRepository: createInMemoryTaskHandoffRepository(),
-      lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
       backend: { mutation: vi.fn(async () => ({ processed: true })), query },
     });
     return service;

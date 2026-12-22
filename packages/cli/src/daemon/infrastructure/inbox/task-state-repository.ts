@@ -50,6 +50,12 @@ export type LocalTaskClaimOutcome =
   | { readonly kind: 'already-claimed' }
   | { readonly kind: 'claimed'; readonly projection: TaskProjectionFact };
 
+/** Outcome of one local start written in the durable store. */
+export type LocalTaskStartOutcome =
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'already-started' }
+  | { readonly kind: 'started'; readonly projection: TaskProjectionFact };
+
 /** Persisted draft parsed at the storage boundary: one fact without its order. */
 type TaskProjectionDraft = Omit<TaskProjectionFact, 'order'>;
 
@@ -125,6 +131,18 @@ export interface TaskStateRepository {
     taskId: string;
     occurredAt: number;
   }): LocalTaskClaimOutcome;
+  /**
+   * Starts one task for delivery in the local store (acknowledged → in_progress)
+   * and queues its projection fact in the same durable write. Returns `missing`
+   * when no task matches the chatroom and role, and `already-started` when the
+   * task is already in_progress.
+   */
+  startTaskLocally(input: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    occurredAt: number;
+  }): LocalTaskStartOutcome;
   /** Pending projection facts in durable order, oldest first. */
   listPendingProjections(): readonly TaskProjectionFact[];
   /** Removes one projection fact once the backend reports a terminal result. */
@@ -306,6 +324,13 @@ export function createTaskStateRepositoryFromStorage(
     return task.chatroomId === input.chatroomId ? task : null;
   };
 
+  /** Queues one projection draft in the durable outbox and returns the ordered fact. */
+  const queueProjectionDraft = (draft: TaskProjectionDraft): TaskProjectionFact => {
+    const journalId = storage.readProjectionJournalId();
+    const sequence = storage.enqueueProjection(JSON.stringify(draft));
+    return { ...draft, order: { journalId, sequence } };
+  };
+
   const claimTaskLocally = (input: {
     chatroomId: string;
     role: string;
@@ -324,17 +349,44 @@ export function createTaskStateRepositoryFromStorage(
       assignedTo,
       updatedAt: occurredAt,
     });
-    const journalId = storage.readProjectionJournalId();
-    const draft: TaskProjectionDraft = {
+    const projection = queueProjectionDraft({
       machineId: task.agentConfig.machineId,
       taskId: task.taskId,
       status: 'acknowledged',
       occurredAt,
       assignedTo,
       acknowledgedAt: occurredAt,
-    };
-    const sequence = storage.enqueueProjection(JSON.stringify(draft));
-    return { kind: 'claimed', projection: { ...draft, order: { journalId, sequence } } };
+    });
+    return { kind: 'claimed', projection };
+  };
+
+  const startTaskLocally = (input: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    occurredAt: number;
+  }): LocalTaskStartOutcome => {
+    const task = findLocalTask(input);
+    if (task === null) return { kind: 'missing' };
+    if (task.status === 'in_progress') return { kind: 'already-started' };
+    // The start revision must be newer than the row it replaces.
+    const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
+    const assignedTo = task.assignedTo ?? input.role;
+    storage.putTask({
+      ...task,
+      status: 'in_progress',
+      assignedTo,
+      updatedAt: occurredAt,
+    });
+    const projection = queueProjectionDraft({
+      machineId: task.agentConfig.machineId,
+      taskId: task.taskId,
+      status: 'in_progress',
+      occurredAt,
+      assignedTo,
+      startedAt: occurredAt,
+    });
+    return { kind: 'started', projection };
   };
 
   const listPendingProjections = (): readonly TaskProjectionFact[] => {
@@ -411,6 +463,7 @@ export function createTaskStateRepositoryFromStorage(
     remove,
     markStatus,
     claimTaskLocally,
+    startTaskLocally,
     listPendingProjections,
     acknowledgeProjection,
 

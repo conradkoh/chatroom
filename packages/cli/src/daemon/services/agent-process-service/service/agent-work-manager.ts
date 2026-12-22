@@ -39,7 +39,7 @@ import {
   sessionKeyFor,
   uncoveredNudgeSkipReason as decideUncoveredNudgeSkipReason,
 } from '../../../domain/usecase/decide-task-delivery.js';
-import { isTaskWorkEvidenceFresh } from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
+import { isTaskWorkEvidenceFresh } from '../../../domain/usecase/task-work-evidence.js';
 import {
   explainNativeDeliveryBlock,
   isNativeHarness,

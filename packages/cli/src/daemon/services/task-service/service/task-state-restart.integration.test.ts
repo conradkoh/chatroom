@@ -70,7 +70,6 @@ function createDaemonTaskStore(path: string, backend: ReturnType<typeof createBa
     handoffRepository: createInMemoryTaskHandoffRepository(),
     taskStateRepository: repository,
     backend: backend.backend as never,
-    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
   return { repository, agentTaskState, service };
 }

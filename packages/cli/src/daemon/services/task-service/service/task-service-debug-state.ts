@@ -22,9 +22,7 @@ export interface TaskServiceRoleStateCounts {
   readonly retryWarnings: number;
   readonly warningProbed: number;
   readonly pendingTurnFailureReleases: number;
-  readonly backendTaskStatuses: number;
   readonly workEvidence: number;
-  readonly taskReadIntentTokens: number;
   readonly feedRoleSignatures: number;
   readonly pendingTaskReconciliationTimers: number;
   readonly stagedSnapshots: number;
