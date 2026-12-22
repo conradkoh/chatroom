@@ -158,7 +158,8 @@ export function seedLegacyConfig(
 
 /**
  * Derives the synced-view state of one slot. Absence is known only when the
- * cursor reached the stream head; an unknown head cannot prove absence.
+ * bound cursor reached the bound stream's head; an unknown head cannot prove
+ * absence.
  */
 export function configStateForSlot(
   state: AppliedAgentConfigState,

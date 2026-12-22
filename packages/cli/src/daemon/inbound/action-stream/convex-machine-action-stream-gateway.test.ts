@@ -23,11 +23,11 @@ function configRow(overrides: Record<string, unknown> = {}) {
 }
 
 describe('createConvexMachineActionStreamGateway', () => {
-  test('reads the head, lists entries after the cursor, and acknowledges the cursor', async () => {
+  test('reads the bound stream identity, lists entries after the cursor, and acknowledges the bound identity', async () => {
     const query = vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
       const name = getFunctionName(fn as never);
       if (name === getFunctionName(api.daemon.machineActionStream.getHead)) {
-        return { seq: 3, acknowledgedSeq: 1 };
+        return { streamId: 'stream-1', seq: 3, acknowledgedSeq: 1 };
       }
       if (name === getFunctionName(api.daemon.machineActionStream.listAfterSeq)) {
         expect(args).toEqual({
@@ -37,6 +37,7 @@ describe('createConvexMachineActionStreamGateway', () => {
           limit: 10,
         });
         return {
+          streamId: 'stream-1',
           entries: [{ seq: 2, kind: 'agent_config', event: configRow({ seq: 2 }) }],
           hasMore: false,
         };
@@ -47,8 +48,13 @@ describe('createConvexMachineActionStreamGateway', () => {
       expect(getFunctionName(fn as never)).toBe(
         getFunctionName(api.daemon.machineActionStream.acknowledge)
       );
-      expect(args).toEqual({ sessionId: 'session-1', machineId: 'machine-1', appliedSeq: 2 });
-      return { acknowledgedSeq: 2 };
+      expect(args).toEqual({
+        sessionId: 'session-1',
+        machineId: 'machine-1',
+        streamId: 'stream-1',
+        appliedSeq: 2,
+      });
+      return { streamId: 'stream-1', acknowledgedSeq: 2 };
     });
     const gateway = createConvexMachineActionStreamGateway(
       { query, mutation },
@@ -56,8 +62,13 @@ describe('createConvexMachineActionStreamGateway', () => {
       'machine-1'
     );
 
-    await expect(gateway.getHead()).resolves.toEqual({ seq: 3, acknowledgedSeq: 1 });
+    await expect(gateway.getHead()).resolves.toEqual({
+      streamId: 'stream-1',
+      seq: 3,
+      acknowledgedSeq: 1,
+    });
     const page = await gateway.listAfterSeq(1, 10);
+    expect(page.streamId).toBe('stream-1');
     expect(page.entries).toEqual([
       {
         seq: 2,
@@ -77,7 +88,40 @@ describe('createConvexMachineActionStreamGateway', () => {
       },
     ]);
     expect(page.hasMore).toBe(false);
-    await expect(gateway.acknowledge(2)).resolves.toEqual({ acknowledgedSeq: 2 });
+    await expect(gateway.acknowledge('stream-1', 2)).resolves.toEqual({
+      streamId: 'stream-1',
+      acknowledgedSeq: 2,
+    });
+  });
+
+  test('sends a null stream identity when the machine has no stream head yet', async () => {
+    const mutation = vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
+      expect(args).toEqual({
+        sessionId: 'session-1',
+        machineId: 'machine-1',
+        streamId: null,
+        appliedSeq: 0,
+      });
+      return { streamId: null, acknowledgedSeq: 0 };
+    });
+    const gateway = createConvexMachineActionStreamGateway(
+      {
+        query: vi.fn(async () => ({ streamId: null, seq: 0, acknowledgedSeq: 0 })),
+        mutation,
+      },
+      'session-1',
+      'machine-1'
+    );
+
+    await expect(gateway.getHead()).resolves.toEqual({
+      streamId: null,
+      seq: 0,
+      acknowledgedSeq: 0,
+    });
+    await expect(gateway.acknowledge(null, 0)).resolves.toEqual({
+      streamId: null,
+      acknowledgedSeq: 0,
+    });
   });
 
   test('rejects a malformed head payload instead of reading it as zero', async () => {
@@ -96,20 +140,21 @@ describe('createConvexMachineActionStreamGateway', () => {
   test('rejects a malformed acknowledge payload', async () => {
     const gateway = createConvexMachineActionStreamGateway(
       {
-        query: vi.fn(async () => ({ seq: 0, acknowledgedSeq: 0 })),
+        query: vi.fn(async () => ({ streamId: null, seq: 0, acknowledgedSeq: 0 })),
         mutation: vi.fn(async () => ({ acknowledgedSeq: 'yes' })),
       },
       'session-1',
       'machine-1'
     );
 
-    await expect(gateway.acknowledge(2)).rejects.toThrow();
+    await expect(gateway.acknowledge(null, 0)).rejects.toThrow();
   });
 
   test('rejects an unknown entry kind instead of skipping it', async () => {
     const gateway = createConvexMachineActionStreamGateway(
       {
         query: vi.fn(async () => ({
+          streamId: 'stream-1',
           entries: [{ seq: 1, kind: 'agent_command', event: {} }],
           hasMore: false,
         })),

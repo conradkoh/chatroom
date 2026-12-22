@@ -62,11 +62,13 @@ function slotKeyOf(row: Row): string {
  * The fake holds the same row list the backend holds, so an acknowledgement
  * updates row status and the acknowledged cursor.
  */
-function createBackend(seed: { rows?: Row[]; acknowledgedSeq?: number } = {}) {
+function createBackend(seed: { rows?: Row[]; acknowledgedSeq?: number; streamId?: string } = {}) {
   const rows = seed.rows ?? [];
+  let streamId = seed.streamId ?? 'stream-1';
   let acknowledgedSeq = seed.acknowledgedSeq ?? 0;
   const processedEventIds: string[] = [];
   const appliedCursors: number[] = [];
+  const ackStreamIds: (string | null)[] = [];
   const afterSeqRequests: number[] = [];
   let listAfterSeqOverride: Row[] | undefined;
   let ackGate: Promise<void> | undefined;
@@ -107,19 +109,19 @@ function createBackend(seed: { rows?: Row[]; acknowledgedSeq?: number } = {}) {
         return bySeqAsc(rows.filter((candidate) => candidate.status === 'pending'));
       }
       if (name === getFunctionName(api.daemon.machineActionStream.getHead)) {
-        return { seq: maxSeq(), acknowledgedSeq };
+        return { streamId, seq: maxSeq(), acknowledgedSeq };
       }
       if (name === getFunctionName(api.daemon.machineActionStream.listAfterSeq)) {
         const afterSeq = Number(args.afterSeq);
         afterSeqRequests.push(afterSeq);
         if (listAfterSeqOverride) {
           const replayed = streamEntries(listAfterSeqOverride);
-          return { entries: replayed, hasMore: false };
+          return { streamId, entries: replayed, hasMore: false };
         }
         const entries = streamEntries(
           rows.filter((candidate) => candidate.seq !== undefined && candidate.seq > afterSeq)
         );
-        return { entries, hasMore: false };
+        return { streamId, entries, hasMore: false };
       }
       throw new Error(`unexpected query ${name}`);
     }),
@@ -128,6 +130,12 @@ function createBackend(seed: { rows?: Row[]; acknowledgedSeq?: number } = {}) {
       if (name === getFunctionName(api.daemon.machineActionStream.acknowledge)) {
         onAckStarted?.();
         if (ackGate) await ackGate;
+        const requestedStreamId = typeof args.streamId === 'string' ? args.streamId : null;
+        ackStreamIds.push(requestedStreamId);
+        if (requestedStreamId !== streamId) {
+          // Another stream incarnation: change nothing and return the current identity.
+          return { streamId, acknowledgedSeq };
+        }
         const appliedSeq = Number(args.appliedSeq);
         appliedCursors.push(appliedSeq);
         acknowledgedSeq = Math.max(acknowledgedSeq, appliedSeq);
@@ -140,7 +148,7 @@ function createBackend(seed: { rows?: Row[]; acknowledgedSeq?: number } = {}) {
             candidate.status = 'processed';
           }
         }
-        return { acknowledgedSeq };
+        return { streamId, acknowledgedSeq };
       }
       if (name === getFunctionName(api.daemon.agentConfigInbox.markProcessed)) {
         const eventId = String(args.eventId);
@@ -157,12 +165,20 @@ function createBackend(seed: { rows?: Row[]; acknowledgedSeq?: number } = {}) {
     rows,
     processedEventIds,
     appliedCursors,
+    ackStreamIds,
     afterSeqRequests,
     addRows: (added: Row[]) => {
       rows.push(...added);
     },
     setAcknowledgedSeq: (value: number) => {
       acknowledgedSeq = value;
+    },
+    /** Replaces the backend with a new stream incarnation at seq zero. */
+    replaceStream: (nextStreamId: string, nextRows: Row[]) => {
+      streamId = nextStreamId;
+      rows.length = 0;
+      rows.push(...nextRows);
+      acknowledgedSeq = 0;
     },
     /** Forces the next stream reads to return these entries, simulating a replay. */
     setListAfterSeqOverride: (replay: Row[] | undefined) => {
@@ -217,14 +233,17 @@ function createSession(
   return { registry, stream };
 }
 
+/** Head payload delivered to the stream consumer by a live watch. */
+type Head = { streamId: string | null; seq: number; acknowledgedSeq: number };
+
 /** Live-watch stub: the test decides when a head notification is delivered. */
 function createWatchStub() {
-  let push: ((head: { seq: number; acknowledgedSeq: number }) => void) | undefined;
+  let push: ((head: Head) => void) | undefined;
   const wsClient = {
     onUpdate: (
       _query: unknown,
       _args: unknown,
-      onData: (head: { seq: number; acknowledgedSeq: number }) => void,
+      onData: (head: Head) => void,
       _onError?: (error: unknown) => void
     ) => {
       push = onData;
@@ -240,7 +259,7 @@ function createWatchStub() {
   });
   return {
     feed,
-    fire: (head: { seq: number; acknowledgedSeq: number }) => push?.(head),
+    fire: (head: Head) => push?.(head),
   };
 }
 
@@ -387,7 +406,7 @@ describe('AgentConfigRegistry on the machine action stream', () => {
       workingDir: '/repo/a',
     });
     harness.addRows([firstRoomEvent]);
-    watch.fire({ seq: 1, acknowledgedSeq: 0 });
+    watch.fire({ streamId: 'stream-1', seq: 1, acknowledgedSeq: 0 });
     await ackStartedPromise;
 
     // The first room's event is applied and persisted; its cursor ack is in flight.
@@ -404,7 +423,7 @@ describe('AgentConfigRegistry on the machine action stream', () => {
       workingDir: '/repo/b',
     });
     harness.addRows([secondRoomEvent]);
-    watch.fire({ seq: 2, acknowledgedSeq: 0 });
+    watch.fire({ streamId: 'stream-1', seq: 2, acknowledgedSeq: 0 });
     await tick();
 
     // The slot has a saved config waiting to apply: report `syncing` (a wait),
@@ -451,7 +470,7 @@ describe('AgentConfigRegistry on the machine action stream', () => {
     harness.addRows([third]);
     harness.setListAfterSeqOverride([replayed, ...applied, third]);
 
-    watch.fire({ seq: 3, acknowledgedSeq: 2 });
+    watch.fire({ streamId: 'stream-1', seq: 3, acknowledgedSeq: 2 });
     await tick();
     await tick();
 
@@ -489,7 +508,7 @@ describe('AgentConfigRegistry on the machine action stream', () => {
       model: 'model-b',
     });
     harness.addRows([missing]);
-    watch.fire({ seq: 3, acknowledgedSeq: 1 });
+    watch.fire({ streamId: 'stream-1', seq: 3, acknowledgedSeq: 1 });
     await tick();
     await tick();
 
@@ -576,7 +595,10 @@ describe('AgentConfigRegistry on the machine action stream', () => {
             failedOnce = true;
             throw new Error('network blip');
           }
-          return (await originalMutation?.(fn, args)) as { acknowledgedSeq: number };
+          return (await originalMutation?.(fn, args)) as {
+            streamId: string;
+            acknowledgedSeq: number;
+          };
         }
       );
       const { registry, stream } = createSession(harness);
@@ -607,14 +629,14 @@ describe('AgentConfigRegistry on the machine action stream', () => {
 
     const first = row({ _id: 'a', _creationTime: 100, seq: 1, workingDir: '/repo/a' });
     harness.addRows([first]);
-    watch.fire({ seq: 1, acknowledgedSeq: 0 });
+    watch.fire({ streamId: 'stream-1', seq: 1, acknowledgedSeq: 0 });
     await tick();
     await tick();
     expect(harness.appliedCursors).toEqual([1]);
 
     // The same head arrives again, then the acknowledged head: neither re-acks.
-    watch.fire({ seq: 1, acknowledgedSeq: 0 });
-    watch.fire({ seq: 1, acknowledgedSeq: 1 });
+    watch.fire({ streamId: 'stream-1', seq: 1, acknowledgedSeq: 0 });
+    watch.fire({ streamId: 'stream-1', seq: 1, acknowledgedSeq: 1 });
     await tick();
     await tick();
 
@@ -652,14 +674,10 @@ describe('AgentConfigRegistry on the machine action stream', () => {
   test('stop() detaches the feed, so a later head is not applied', async () => {
     const harness = createBackend();
     const { registry, stream } = createSession(harness);
-    const watchers: ((head: { seq: number; acknowledgedSeq: number }) => void)[] = [];
+    const watchers: ((head: Head) => void)[] = [];
     const unsubscribe = vi.fn();
     const wsClient = {
-      onUpdate: (
-        _query: unknown,
-        _args: unknown,
-        onData: (head: { seq: number; acknowledgedSeq: number }) => void
-      ) => {
+      onUpdate: (_query: unknown, _args: unknown, onData: (head: Head) => void) => {
         watchers.push(onData);
         return unsubscribe;
       },
@@ -673,7 +691,7 @@ describe('AgentConfigRegistry on the machine action stream', () => {
     await stream.start(feed);
     const first = row({ _id: 'a', _creationTime: 100, seq: 1, workingDir: '/repo/a' });
     harness.addRows([first]);
-    watchers[0]?.({ seq: 1, acknowledgedSeq: 0 });
+    watchers[0]?.({ streamId: 'stream-1', seq: 1, acknowledgedSeq: 0 });
     await tick();
     await tick();
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-default' });
@@ -691,7 +709,7 @@ describe('AgentConfigRegistry on the machine action stream', () => {
       model: 'model-b',
     });
     harness.addRows([second]);
-    watchers[0]?.({ seq: 2, acknowledgedSeq: 1 });
+    watchers[0]?.({ streamId: 'stream-1', seq: 2, acknowledgedSeq: 1 });
     await tick();
     await tick();
     expect(registry.get('room-1', 'builder', '/repo/b')).toBeUndefined();
@@ -752,5 +770,198 @@ describe('AgentConfigRegistry on the machine action stream', () => {
     expect(registry.state('room-1', 'builder', '/repo/0')).toBe('ready');
     expect(registry.state('room-1', 'builder', '/repo/39')).toBe('ready');
     expect(registry.state('room-1', 'builder', '/repo/missing')).toBe('absent');
+  });
+
+  test('identity change clears the stale configuration and reports syncing until replay reaches the new head', async () => {
+    const dbPath = tempDbPath();
+    const firstBackend = createBackend({
+      rows: [
+        row({ _id: 'p1', _creationTime: 100, seq: 1, workingDir: '/repo/a', model: 'model-a' }),
+        row({ _id: 'p2', _creationTime: 200, seq: 2, workingDir: '/repo/b', model: 'model-b' }),
+      ],
+    });
+    const firstStore = createTestStore(dbPath);
+    const first = createSession(firstBackend, firstStore);
+    await first.stream.start();
+    expect(first.registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
+    expect(first.registry.state('room-1', 'builder', '/repo/b')).toBe('ready');
+    expect(firstBackend.appliedCursors).toEqual([2]);
+    first.stream.stop();
+    firstStore.close();
+
+    // The backend is replaced: new stream identity, seq restarts, and a gap
+    // keeps replay from reaching the new head yet.
+    const replaced = createBackend({
+      streamId: 'stream-2',
+      rows: [
+        row({ _id: 'q1', _creationTime: 10, seq: 1, workingDir: '/repo/c', model: 'model-c' }),
+        row({ _id: 'q3', _creationTime: 30, seq: 3, workingDir: '/repo/d', model: 'model-d' }),
+      ],
+    });
+    const secondStore = createTestStore(dbPath);
+    const second = createSession(replaced, secondStore);
+    const watch = createWatchStub();
+    try {
+      await second.stream.start(watch.feed);
+
+      // The stale map is cleared: old slots report syncing, never ready or absent.
+      expect(second.registry.get('room-1', 'builder', '/repo/a')).toBeUndefined();
+      expect(second.registry.state('room-1', 'builder', '/repo/a')).toBe('syncing');
+      expect(second.registry.state('room-1', 'builder', '/repo/b')).toBe('syncing');
+      expect(second.registry.state('room-1', 'builder', '/repo/missing')).toBe('syncing');
+      expect(second.registry.state('room-1', 'builder', '/repo/c')).toBe('ready');
+      expect(replaced.ackStreamIds).toEqual(['stream-2']);
+
+      // The gap closes and replay reaches the new head: ready and absent follow the rebound prefix.
+      replaced.addRows([
+        row({ _id: 'q2', _creationTime: 20, seq: 2, workingDir: '/repo/e', model: 'model-e' }),
+      ]);
+      watch.fire({ streamId: 'stream-2', seq: 3, acknowledgedSeq: 1 });
+      await tick();
+      await tick();
+
+      expect(second.registry.get('room-1', 'builder', '/repo/c')).toMatchObject({
+        model: 'model-c',
+      });
+      expect(second.registry.get('room-1', 'builder', '/repo/d')).toMatchObject({
+        model: 'model-d',
+      });
+      expect(second.registry.get('room-1', 'builder', '/repo/e')).toMatchObject({
+        model: 'model-e',
+      });
+      expect(second.registry.state('room-1', 'builder', '/repo/c')).toBe('ready');
+      expect(second.registry.state('room-1', 'builder', '/repo/d')).toBe('ready');
+      expect(second.registry.state('room-1', 'builder', '/repo/e')).toBe('ready');
+      expect(second.registry.state('room-1', 'builder', '/repo/a')).toBe('absent');
+      expect(second.registry.state('room-1', 'builder', '/repo/missing')).toBe('absent');
+      expect(replaced.ackStreamIds).toEqual(['stream-2', 'stream-2']);
+      expect(replaced.appliedCursors).toEqual([1, 3]);
+    } finally {
+      second.stream.stop();
+      secondStore.close();
+    }
+  });
+
+  test('a same-identity rewind resets and replays the rebound prefix', async () => {
+    const dbPath = tempDbPath();
+    const firstBackend = createBackend({
+      rows: [
+        row({ _id: 'p1', _creationTime: 100, seq: 1, workingDir: '/repo/a', model: 'model-a' }),
+        row({ _id: 'p2', _creationTime: 200, seq: 2, workingDir: '/repo/b', model: 'model-b' }),
+      ],
+    });
+    const firstStore = createTestStore(dbPath);
+    const first = createSession(firstBackend, firstStore);
+    await first.stream.start();
+    expect(first.registry.state('room-1', 'builder', '/repo/b')).toBe('ready');
+    first.stream.stop();
+    firstStore.close();
+
+    // Same stream identity, but the backend rewound: head.seq (1) is behind the cursor (2).
+    const rewound = createBackend({
+      streamId: 'stream-1',
+      rows: [
+        row({ _id: 'p1', _creationTime: 100, seq: 1, workingDir: '/repo/a', model: 'model-z' }),
+      ],
+    });
+    const secondStore = createTestStore(dbPath);
+    const second = createSession(rewound, secondStore);
+    try {
+      await second.stream.start();
+
+      expect(second.registry.get('room-1', 'builder', '/repo/a')).toMatchObject({
+        model: 'model-z',
+      });
+      expect(second.registry.get('room-1', 'builder', '/repo/b')).toBeUndefined();
+      expect(second.registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
+      expect(second.registry.state('room-1', 'builder', '/repo/b')).toBe('absent');
+      expect(rewound.appliedCursors).toEqual([1]);
+      expect(rewound.ackStreamIds).toEqual(['stream-1']);
+    } finally {
+      second.stream.stop();
+      secondStore.close();
+    }
+  });
+
+  test('reset to an empty backend yields absent for uncovered slots and no stale ready', async () => {
+    const dbPath = tempDbPath();
+    const firstBackend = createBackend({
+      rows: [
+        row({ _id: 'p1', _creationTime: 100, seq: 1, workingDir: '/repo/a', model: 'model-a' }),
+      ],
+    });
+    const firstStore = createTestStore(dbPath);
+    const first = createSession(firstBackend, firstStore);
+    await first.stream.start();
+    expect(first.registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
+    first.stream.stop();
+    firstStore.close();
+
+    const empty = createBackend({ streamId: 'stream-empty', rows: [] });
+    const secondStore = createTestStore(dbPath);
+    const second = createSession(empty, secondStore);
+    try {
+      await second.stream.start();
+
+      expect(second.registry.get('room-1', 'builder', '/repo/a')).toBeUndefined();
+      expect(second.registry.state('room-1', 'builder', '/repo/a')).toBe('absent');
+      expect(second.registry.state('room-1', 'builder', '/repo/missing')).toBe('absent');
+      expect(empty.appliedCursors).toEqual([]);
+    } finally {
+      second.stream.stop();
+      secondStore.close();
+    }
+  });
+
+  test('reset clears the durable map and reports syncing until the new head is observed', async () => {
+    const harness = createBackend({
+      rows: [
+        row({ _id: 'p1', _creationTime: 100, seq: 1, workingDir: '/repo/a', model: 'model-a' }),
+      ],
+    });
+    const store = createTestStore();
+    const { registry, stream } = createSession(harness, store);
+    try {
+      await stream.start();
+      expect(registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
+
+      registry.reset();
+
+      expect(registry.get('room-1', 'builder', '/repo/a')).toBeUndefined();
+      expect(registry.state('room-1', 'builder', '/repo/a')).toBe('syncing');
+      expect(registry.state('room-1', 'builder', '/repo/missing')).toBe('syncing');
+
+      // Replay in the rebound stream restores ready; a reached head makes the rest absent.
+      registry.applyStreamEvent({
+        eventId: 'q1',
+        seq: 1,
+        _creationTime: 200,
+        machineId: 'machine-1',
+        chatroomId: 'room-1',
+        role: 'builder',
+        agentType: 'remote',
+        agentHarness: 'opencode-sdk',
+        model: 'model-new',
+        workingDir: '/repo/new',
+      });
+      registry.updateSyncPosition({ appliedSeq: 1, headSeq: 1 });
+
+      expect(registry.get('room-1', 'builder', '/repo/new')).toMatchObject({ model: 'model-new' });
+      expect(registry.state('room-1', 'builder', '/repo/new')).toBe('ready');
+      expect(registry.state('room-1', 'builder', '/repo/a')).toBe('absent');
+
+      // The cleared map is durable: a fresh registry over the same store keeps no stale slot.
+      const fresh = createAgentConfigRegistry({
+        sessionId: 'session-1',
+        machineId: 'machine-1',
+        backend: harness.backend,
+        store,
+      });
+      expect(fresh.get('room-1', 'builder', '/repo/a')).toBeUndefined();
+      expect(fresh.state('room-1', 'builder', '/repo/a')).toBe('syncing');
+    } finally {
+      stream.stop();
+      store.close();
+    }
   });
 });

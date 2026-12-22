@@ -13,7 +13,7 @@ import { createMachineActionStream } from './machine-action-stream.js';
 
 const cliPackageRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
-const HEAD = { seq: 4, acknowledgedSeq: 2 };
+const HEAD = { streamId: 'stream-1', seq: 4, acknowledgedSeq: 2 };
 
 type WatchCall = {
   query: unknown;
@@ -82,7 +82,9 @@ describe('createMachineActionStreamFeed', () => {
       const listener = vi.fn();
       feed.subscribe(listener);
 
-      watches[0]!.onValue({ seq: 'not-a-number', acknowledgedSeq: 0 });
+      watches[0]!.onValue({ streamId: 'stream-1', seq: 'not-a-number', acknowledgedSeq: 0 });
+      watches[0]!.onValue({ seq: 4, acknowledgedSeq: 2 });
+      watches[0]!.onValue({ streamId: '', seq: 4, acknowledgedSeq: 2 });
 
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('subscription error'));
       expect(listener).not.toHaveBeenCalled();
@@ -101,8 +103,22 @@ describe('createMachineActionStreamFeed', () => {
     watches[0]!.onValue(HEAD);
     expect(listener).toHaveBeenCalledTimes(1);
 
-    watches[0]!.onValue({ seq: 5, acknowledgedSeq: 2 });
+    watches[0]!.onValue({ ...HEAD, seq: 5 });
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('notifies when the stream identity changes at the same seq and acknowledgedSeq', () => {
+    const { wsClient, watches } = createFakeWsClient();
+    const feed = feedFor(wsClient);
+    const listener = vi.fn();
+    feed.subscribe(listener);
+
+    watches[0]!.onValue(HEAD);
+    const replaced = { ...HEAD, streamId: 'stream-2' };
+    watches[0]!.onValue(replaced);
+
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenLastCalledWith(replaced);
   });
 
   it('shares one watch across listeners, stops at zero, and starts a new watch later', () => {
@@ -151,15 +167,17 @@ describe('createMachineActionStreamFeed', () => {
     const stream = createMachineActionStream({
       machineId: 'machine-1',
       gateway: {
-        getHead: async () => ({ seq: 0, acknowledgedSeq: 0 }),
+        getHead: async () => ({ streamId: 'stream-1', seq: 0, acknowledgedSeq: 0 }),
         listAfterSeq: async () => ({
+          streamId: 'stream-1',
           entries: [] as { seq: number; kind: string }[],
           hasMore: false,
         }),
-        acknowledge: async () => ({ acknowledgedSeq: 0 }),
+        acknowledge: async () => ({ streamId: 'stream-1', acknowledgedSeq: 0 }),
       },
       store: { get: () => null, save: () => undefined },
       applier: {
+        reset: () => undefined,
         apply: async (entry) => {
           applied.push(entry.seq);
         },

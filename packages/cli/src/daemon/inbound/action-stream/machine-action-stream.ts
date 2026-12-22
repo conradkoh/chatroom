@@ -6,6 +6,10 @@
  * gap waits, and an entry at or below the cursor is a no-op. The applier
  * persists its service state before the cursor advances, and the cursor is
  * persisted before the backend acknowledgement.
+ *
+ * The cursor and the applied prefix are bound to one stream incarnation. A
+ * missing, unbound, or malformed cursor, an identity mismatch, or a same-
+ * identity rewind clears the stream-fed applier state and replays from zero.
  */
 
 import { z } from 'zod';
@@ -13,32 +17,31 @@ import { z } from 'zod';
 import type { MachineActionStreamFeed } from './machine-action-stream-feed.js';
 import type {
   MachineActionSeq,
+  MachineActionStreamAck,
+  MachineActionStreamEntryLike,
   MachineActionStreamHead,
+  MachineActionStreamPage,
   MachineSyncCursor,
   MachineSyncPosition,
-  MachineActionStreamEntryLike,
 } from '../../domain/entities/machine-action-stream.js';
 import type { Unsubscribe } from '../core/types.js';
 
-/** One page of stream entries after the cursor. */
-export interface MachineActionStreamPage<TEntry extends MachineActionStreamEntryLike> {
-  readonly entries: readonly TEntry[];
-  readonly hasMore: boolean;
-}
-
-/** External backend reads and the monotonic acknowledgement. */
+/** External backend reads and the identity-bound acknowledgement. */
 export interface MachineActionStreamGateway<TEntry extends MachineActionStreamEntryLike> {
   getHead(): Promise<MachineActionStreamHead>;
   listAfterSeq(afterSeq: MachineActionSeq, limit: number): Promise<MachineActionStreamPage<TEntry>>;
   acknowledge(
+    streamId: string | null,
     appliedSeq: MachineActionSeq
-  ): Promise<{ readonly acknowledgedSeq: MachineActionSeq }>;
+  ): Promise<MachineActionStreamAck>;
 }
 
 /** Routes one stream entry to the handler for its kind. */
 export interface MachineActionApplier<TEntry extends MachineActionStreamEntryLike> {
   /** Optional one-time preparation before the first sync (for example a legacy prefix seed). */
   prepare?(): Promise<void>;
+  /** Clears stream-fed state. Must clear in-memory state synchronously before any await. */
+  reset(): Promise<void> | void;
   /** Applies one entry. The cursor advances only after this resolves. */
   apply(entry: TEntry): Promise<void>;
   /** Reports the applied cursor and the last observed head. */
@@ -72,8 +75,12 @@ export interface MachineActionStream {
 const MACHINE_ACTION_STREAM_PAGE_SIZE = 100;
 const ACK_RETRY_DELAY_MS = 1_000;
 const CURSOR_INBOX_TYPE = 'machine-action-stream';
+/** Head re-reads after a page identity change before yielding to the next wake. */
+const MAX_REOBSERVE_ATTEMPTS = 3;
 
+/** Durable cursor record: the bound stream identity and the last applied position. */
 const cursorSchema: z.ZodType<MachineSyncCursor> = z.object({
+  streamId: z.string().min(1).nullable(),
   appliedSeq: z.number().int().nonnegative(),
 });
 
@@ -86,24 +93,45 @@ interface PageApplyOutcome {
 /** Result of trying to apply one stream entry. */
 type EntryOutcome = 'applied' | 'skip' | 'gap' | 'stopped';
 
+/** Outcome of draining pages for one sync attempt. */
+type DrainOutcome = 'complete' | 'reobserve' | 'abort';
+
 /** A page ends the sync when it was partial, stalled, or stopped at a gap. */
 function shouldStopPaging(outcome: PageApplyOutcome, hasMore: boolean): boolean {
   return !hasMore || !outcome.appliedAny || outcome.reachedGap;
 }
 
-/** Restores the durable cursor; a malformed record resets to zero and replays the stream. */
+/**
+ * True when the observed stream cannot continue the bound cursor: no durable
+ * identity is bound, the identity changed, or the same stream rewound.
+ */
+function needsReset(
+  boundStreamId: string | null | undefined,
+  cursor: MachineActionSeq,
+  observed: Pick<MachineActionStreamHead, 'streamId' | 'seq'>
+): boolean {
+  if (boundStreamId === undefined) return true;
+  if (boundStreamId !== observed.streamId) return true;
+  return observed.seq < cursor;
+}
+
+/**
+ * Restores the durable cursor bound to a stream incarnation. A missing record
+ * (fresh machine), an unbound record without `streamId`, or a malformed record
+ * returns null so the consumer resets and replays from zero.
+ */
 function loadCursor(
   store: MachineSyncCursorStore,
   key: { inboxType: string; scopeKey: string }
-): MachineSyncCursor {
+): MachineSyncCursor | null {
   const record = store.get(key);
-  if (record === null) return { appliedSeq: 0 };
+  if (record === null) return null;
   const parsed = cursorSchema.safeParse(record.state);
   if (!parsed.success) {
     console.warn(
-      `[MachineActionStream] ignoring malformed durable cursor: ${parsed.error.message}`
+      `[MachineActionStream] ignoring unbound or malformed durable cursor: ${parsed.error.message}`
     );
-    return { appliedSeq: 0 };
+    return null;
   }
   return parsed.data;
 }
@@ -113,7 +141,10 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
 ): MachineActionStream {
   const cursorKey = { inboxType: CURSOR_INBOX_TYPE, scopeKey: deps.machineId };
   const pageSize = deps.pageSize ?? MACHINE_ACTION_STREAM_PAGE_SIZE;
-  let cursor = loadCursor(deps.store, cursorKey).appliedSeq;
+  const restored = loadCursor(deps.store, cursorKey);
+  let cursor = restored?.appliedSeq ?? 0;
+  /** Bound stream incarnation; undefined means no durable identity is bound yet. */
+  let boundStreamId: string | null | undefined = restored?.streamId;
   let knownHeadSeq: number | undefined;
   /** Highest cursor the backend confirmed; a fresh start reads it from `getHead`. */
   let acknowledgedSeq = 0;
@@ -129,7 +160,11 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     deps.applier.updateSyncPosition?.({ appliedSeq: cursor, headSeq: knownHeadSeq });
   };
 
-  /** Raises the known stream head and acknowledged cursor; neither moves backwards. */
+  /**
+   * Raises the known stream head and acknowledged cursor; neither moves
+   * backwards. After a reset clears both, this rebases them from the observed
+   * head instead of carrying the old maxima.
+   */
   const observeHead = (head: MachineActionStreamHead): void => {
     if (knownHeadSeq === undefined || head.seq > knownHeadSeq) knownHeadSeq = head.seq;
     if (head.acknowledgedSeq > acknowledgedSeq) acknowledgedSeq = head.acknowledgedSeq;
@@ -142,7 +177,10 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
   };
 
   const canScheduleAckRetry = (): boolean =>
-    !stopped && ackRetryTimer === undefined && cursor > acknowledgedSeq;
+    !stopped &&
+    boundStreamId !== undefined &&
+    ackRetryTimer === undefined &&
+    cursor > acknowledgedSeq;
 
   const scheduleAckRetry = (): void => {
     if (!canScheduleAckRetry()) return;
@@ -165,19 +203,56 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     void acknowledgeCursor();
   };
 
-  /** Tells the backend which cursor is applied, retrying until it confirms. */
+  /**
+   * Clears the stream-fed applier state and binds a new stream incarnation at
+   * cursor zero. The in-memory cursor and reported position reset before any
+   * await, so reads report `syncing` instead of a stale `ready` or `absent`.
+   * The consumer stays unbound until the reset and its persistence succeed, so a
+   * failed reset applies and acknowledges nothing.
+   */
+  const resetTo = async (observed: MachineActionStreamHead): Promise<void> => {
+    boundStreamId = undefined;
+    cursor = 0;
+    knownHeadSeq = undefined;
+    acknowledgedSeq = 0;
+    prepared = false;
+    clearAckRetry();
+    // The applier clears its in-memory state synchronously before any await.
+    reportPosition();
+    await deps.applier.reset();
+    deps.store.save(cursorKey, { streamId: observed.streamId, appliedSeq: 0 });
+    boundStreamId = observed.streamId;
+    observeHead(observed);
+  };
+
+  /** Persists the bound cursor after an entry applies; an unbound cursor is never persisted. */
+  const persistCursor = (): void => {
+    if (boundStreamId === undefined) return;
+    deps.store.save(cursorKey, { streamId: boundStreamId, appliedSeq: cursor });
+  };
+
+  /** Tells the backend which bound cursor is applied, retrying until it confirms. */
   const acknowledgeCursor = async (): Promise<void> => {
     if (ackInFlight) {
       ackAgain = true;
       return;
     }
-    if (cursor <= acknowledgedSeq) {
+    if (boundStreamId === undefined || cursor <= acknowledgedSeq) {
       clearAckRetry();
       return;
     }
+    const acknowledgedStreamId = boundStreamId;
     ackInFlight = true;
     try {
-      recordAcknowledged((await deps.gateway.acknowledge(cursor)).acknowledgedSeq);
+      const ack = await deps.gateway.acknowledge(acknowledgedStreamId, cursor);
+      if (ack.streamId !== acknowledgedStreamId || boundStreamId !== acknowledgedStreamId) {
+        // The stream incarnation changed: record no progress, and mark the
+        // cursor unbound so the next sync resets and replays the new stream.
+        if (boundStreamId === acknowledgedStreamId) boundStreamId = undefined;
+        clearAckRetry();
+        return;
+      }
+      recordAcknowledged(ack.acknowledgedSeq);
     } catch (error) {
       console.warn('[MachineActionStream] cursor acknowledgement failed:', error);
       scheduleAckRetry();
@@ -208,32 +283,56 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     if (entry.seq !== cursor + 1) return 'gap'; // wait for the missing position
     await deps.applier.apply(entry);
     cursor = entry.seq;
-    deps.store.save(cursorKey, { appliedSeq: cursor });
+    persistCursor();
     reportPosition();
     return 'applied';
   };
 
-  /** Fetches and applies one page; true ends the sync loop. */
-  const syncPageOnce = async (): Promise<boolean> => {
-    if (stopped) return true;
-    const page = await deps.gateway.listAfterSeq(cursor, pageSize);
-    if (page.entries.length === 0) return true;
-    const outcome = await applyPage(page);
-    return shouldStopPaging(outcome, page.hasMore);
+  /**
+   * Reads and applies pages until the prefix stops. A page from another stream
+   * incarnation ends the attempt before any entry applies; a null identity with
+   * entries is malformed and stops without apply or acknowledgement.
+   */
+  const drainPages = async (): Promise<DrainOutcome> => {
+    for (;;) {
+      if (stopped) return 'complete';
+      const page = await deps.gateway.listAfterSeq(cursor, pageSize);
+      if (boundStreamId === undefined || page.streamId !== boundStreamId) return 'reobserve';
+      if (page.streamId === null && page.entries.length > 0) {
+        console.warn(
+          '[MachineActionStream] page returned entries without a stream identity; stopping sync'
+        );
+        return 'abort';
+      }
+      if (page.entries.length === 0) return 'complete';
+      const outcome = await applyPage(page);
+      if (shouldStopPaging(outcome, page.hasMore)) return 'complete';
+    }
   };
 
   /**
-   * One sync: prepare the applier (one-time legacy seed), read the head and
-   * the entries after the cursor, apply the contiguous prefix, persist the
-   * cursor after each entry, then acknowledge the cursor. A gap stops the
-   * prefix where it is.
+   * One sync: read the head and reset when the cursor is unbound, the identity
+   * changed, or the same stream rewound. Then prepare the applier (one-time
+   * legacy seed), apply the contiguous prefix, persist the cursor after each
+   * entry, and acknowledge the bound cursor. A page with a changed identity
+   * sends the sync back to read the head again. A gap stops the prefix where it
+   * is.
    */
   const syncOnce = async (): Promise<void> => {
-    await prepareOnce();
-    observeHead(await deps.gateway.getHead());
+    let reobservations = 0;
     for (;;) {
-      const finished = await syncPageOnce();
-      if (finished) break;
+      const head = await deps.gateway.getHead();
+      if (needsReset(boundStreamId, cursor, head)) {
+        await resetTo(head);
+      } else {
+        observeHead(head);
+      }
+      await prepareOnce();
+      const outcome = await drainPages();
+      if (outcome === 'complete') break;
+      if (outcome === 'abort') return;
+      reobservations += 1;
+      if (reobservations > MAX_REOBSERVE_ATTEMPTS) return;
     }
     await acknowledgeCursor();
   };
@@ -260,8 +359,9 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
       await enqueueSync();
       if (stopped || !feed) return;
       stopFeed = feed.subscribe((head) => {
-        // A head notification proves the stream is ahead before the sync runs.
-        observeHead(head);
+        // A head for a changed or rewound stream must not raise the position;
+        // the queued sync resets instead.
+        if (!needsReset(boundStreamId, cursor, head)) observeHead(head);
         void enqueueSync();
       });
     },

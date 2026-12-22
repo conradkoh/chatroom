@@ -22,6 +22,9 @@ import { createInboxStateStore } from '../../infrastructure/inbox/index.js';
 /** One test entry kind; a second kind proves the shared cursor orders every kind. */
 type TestEntry = { seq: number; kind: 'fake_a' | 'fake_b'; tag: string };
 
+const STREAM_A = 'stream-a';
+const STREAM_B = 'stream-b';
+
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 function entry(seq: number, kind: TestEntry['kind'] = 'fake_a', tag = `tag-${seq}`): TestEntry {
@@ -32,10 +35,11 @@ function maxSeq(entries: readonly TestEntry[]): number {
   return entries.reduce((max, candidate) => Math.max(max, candidate.seq), 0);
 }
 
-/** Fake backend port: owns the head, the entries, and the acknowledged cursor. */
+/** Fake backend port: owns the head identity, the entries, and the acknowledged cursor. */
 function createGateway(initial: { entries?: TestEntry[]; head?: MachineActionStreamHead } = {}) {
   const entries: TestEntry[] = [...(initial.entries ?? [])];
   let head: MachineActionStreamHead = initial.head ?? {
+    streamId: STREAM_A,
     seq: maxSeq(entries),
     acknowledgedSeq: 0,
   };
@@ -43,7 +47,9 @@ function createGateway(initial: { entries?: TestEntry[]; head?: MachineActionStr
   let ackGate: Promise<void> | undefined;
   let releaseAckGate: () => void = () => undefined;
   let onAckStarted: (() => void) | undefined;
+  let ackStreamIdOverride: string | null | undefined;
   const acks: number[] = [];
+  const ackStreamIds: (string | null)[] = [];
   const listRequests: { afterSeq: number; limit: number }[] = [];
 
   const gateway: MachineActionStreamGateway<TestEntry> = {
@@ -52,19 +58,37 @@ function createGateway(initial: { entries?: TestEntry[]; head?: MachineActionStr
       listRequests.push({ afterSeq, limit });
       if (listOverride !== undefined) {
         const replayed = [...listOverride].sort((a, b) => a.seq - b.seq);
-        return { entries: replayed.slice(0, limit), hasMore: replayed.length > limit };
+        return {
+          streamId: head.streamId,
+          entries: replayed.slice(0, limit),
+          hasMore: replayed.length > limit,
+        };
       }
       const after = entries
         .filter((candidate) => candidate.seq > afterSeq)
         .sort((a, b) => a.seq - b.seq);
-      return { entries: after.slice(0, limit), hasMore: after.length > limit };
+      return {
+        streamId: head.streamId,
+        entries: after.slice(0, limit),
+        hasMore: after.length > limit,
+      };
     },
-    acknowledge: async (appliedSeq) => {
+    acknowledge: async (streamId, appliedSeq) => {
       onAckStarted?.();
       if (ackGate) await ackGate;
+      ackStreamIds.push(streamId);
       acks.push(appliedSeq);
+      if (ackStreamIdOverride !== undefined) {
+        // Backend identity changed: change nothing and return the current identity.
+        const response = { streamId: ackStreamIdOverride, acknowledgedSeq: head.acknowledgedSeq };
+        ackStreamIdOverride = undefined;
+        return response;
+      }
+      if (streamId !== head.streamId) {
+        return { streamId: head.streamId, acknowledgedSeq: head.acknowledgedSeq };
+      }
       head = { ...head, acknowledgedSeq: Math.max(head.acknowledgedSeq, appliedSeq) };
-      return { acknowledgedSeq: head.acknowledgedSeq };
+      return { streamId: head.streamId, acknowledgedSeq: head.acknowledgedSeq };
     },
   };
 
@@ -72,12 +96,17 @@ function createGateway(initial: { entries?: TestEntry[]; head?: MachineActionStr
     gateway,
     entries,
     acks,
+    ackStreamIds,
     listRequests,
+    head: () => ({ ...head }),
     setHead(next: MachineActionStreamHead) {
       head = next;
     },
     raiseHead(seq: number) {
       head = { ...head, seq: Math.max(head.seq, seq) };
+    },
+    setStreamId(streamId: string | null) {
+      head = { ...head, streamId };
     },
     addEntries(...added: TestEntry[]) {
       entries.push(...added);
@@ -85,6 +114,10 @@ function createGateway(initial: { entries?: TestEntry[]; head?: MachineActionStr
     /** Forces the next list reads to return these entries, simulating a replay. */
     setListOverride(replay: TestEntry[] | undefined) {
       listOverride = replay;
+    },
+    /** Makes the next acknowledgement response report another stream identity. */
+    respondAckWithStream(streamId: string | null) {
+      ackStreamIdOverride = streamId;
     },
     /** Holds every acknowledgement in flight and signals when one starts. */
     blockAcks(started: () => void) {
@@ -116,18 +149,29 @@ function createMemoryStore(initial?: MachineSyncCursor, ops: string[] = []) {
 
 interface RecordedApplier extends MachineActionApplier<TestEntry> {
   readonly applied: number[];
+  readonly appliedTags: string[];
   readonly positions: MachineSyncPosition[];
+  resets(): number;
 }
 
 function createApplier(ops: string[] = []): RecordedApplier {
   const applied: number[] = [];
+  const appliedTags: string[] = [];
   const positions: MachineSyncPosition[] = [];
+  let resetCount = 0;
   return {
     applied,
+    appliedTags,
     positions,
+    resets: () => resetCount,
+    reset: () => {
+      resetCount += 1;
+      ops.push('reset');
+    },
     apply: async (candidate) => {
       ops.push(`apply:${candidate.seq}`);
       applied.push(candidate.seq);
+      appliedTags.push(candidate.tag);
     },
     updateSyncPosition: (position) => {
       positions.push(position);
@@ -185,11 +229,22 @@ describe('createMachineActionStream', () => {
     await stream.start();
 
     expect(applier.applied).toEqual([1, 2, 3]);
-    // Service state persists through the applier, the cursor persists after it,
+    // A fresh machine binds the observed stream identity at cursor zero, then
+    // service state persists through the applier, the cursor persists after it,
     // and the acknowledgement runs only after the full prefix is durable.
-    expect(memory.ops).toEqual(['apply:1', 'save:1', 'apply:2', 'save:2', 'apply:3', 'save:3']);
+    expect(memory.ops).toEqual([
+      'reset',
+      'save:0',
+      'apply:1',
+      'save:1',
+      'apply:2',
+      'save:2',
+      'apply:3',
+      'save:3',
+    ]);
     expect(harness.acks).toEqual([3]);
-    expect(memory.current()).toEqual({ appliedSeq: 3 });
+    expect(harness.ackStreamIds).toEqual([STREAM_A]);
+    expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 3 });
     expect(stream.appliedSeq()).toBe(3);
     expect(applier.positions.at(-1)).toEqual({ appliedSeq: 3, headSeq: 3 });
   });
@@ -210,7 +265,7 @@ describe('createMachineActionStream', () => {
     // The missing position arrives: the gap closes and the whole prefix applies.
     harness.entries.push(entry(2));
     harness.raiseHead(3);
-    feed.fire({ seq: 3, acknowledgedSeq: 1 });
+    feed.fire({ streamId: STREAM_A, seq: 3, acknowledgedSeq: 1 });
     await tick();
     await tick();
 
@@ -235,7 +290,7 @@ describe('createMachineActionStream', () => {
     harness.addEntries(entry(3));
     harness.setListOverride([entry(1, 'fake_b', 'replay'), entry(2), entry(3)]);
     harness.raiseHead(3);
-    feed.fire({ seq: 3, acknowledgedSeq: 2 });
+    feed.fire({ streamId: STREAM_A, seq: 3, acknowledgedSeq: 2 });
     await tick();
     await tick();
 
@@ -257,10 +312,10 @@ describe('createMachineActionStream', () => {
     firstStream.stop();
     firstStore.close();
 
-    // A new process reads the cursor back from SQLite and finds the stream at the head.
+    // A new process reads the bound cursor back from SQLite and finds the stream at the head.
     const restarted = createGateway({
       entries: [entry(1), entry(2)],
-      head: { seq: 2, acknowledgedSeq: 2 },
+      head: { streamId: STREAM_A, seq: 2, acknowledgedSeq: 2 },
     });
     const restartedStore = createInboxStateStore(dbPath);
     const restartedApplier = createApplier();
@@ -269,6 +324,7 @@ describe('createMachineActionStream', () => {
       await restartedStream.start();
 
       expect(restartedApplier.applied).toEqual([]);
+      expect(restartedApplier.resets()).toBe(0);
       expect(restarted.acks).toEqual([]);
       expect(restarted.listRequests).toEqual([{ afterSeq: 2, limit: 100 }]);
       expect(restartedStream.appliedSeq()).toBe(2);
@@ -281,9 +337,9 @@ describe('createMachineActionStream', () => {
   test('a restart with a cursor ahead of the acknowledged position re-acknowledges once', async () => {
     const harness = createGateway({
       entries: [entry(1), entry(2)],
-      head: { seq: 2, acknowledgedSeq: 1 },
+      head: { streamId: STREAM_A, seq: 2, acknowledgedSeq: 1 },
     });
-    const memory = createMemoryStore({ appliedSeq: 2 });
+    const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 2 });
     const applier = createApplier();
     const stream = streamFor(harness, memory.store, applier);
 
@@ -291,6 +347,7 @@ describe('createMachineActionStream', () => {
 
     expect(applier.applied).toEqual([]);
     expect(harness.acks).toEqual([2]);
+    expect(harness.ackStreamIds).toEqual([STREAM_A]);
     stream.stop();
   });
 
@@ -301,12 +358,12 @@ describe('createMachineActionStream', () => {
       const harness = createGateway({ entries: [entry(1)] });
       const originalAck = harness.gateway.acknowledge;
       let failedOnce = false;
-      harness.gateway.acknowledge = async (appliedSeq) => {
+      harness.gateway.acknowledge = async (streamId, appliedSeq) => {
         if (!failedOnce) {
           failedOnce = true;
           throw new Error('network blip');
         }
-        return originalAck(appliedSeq);
+        return originalAck(streamId, appliedSeq);
       };
       const memory = createMemoryStore();
       const applier = createApplier();
@@ -340,6 +397,7 @@ describe('createMachineActionStream', () => {
       gateway: harness.gateway,
       store: memory.store,
       applier: {
+        reset: () => undefined,
         apply: async (candidate) => {
           dispatched.push(`${candidate.kind}:${candidate.tag}`);
         },
@@ -350,7 +408,7 @@ describe('createMachineActionStream', () => {
 
     expect(dispatched).toEqual(['fake_a:first', 'fake_b:second']);
     expect(harness.acks).toEqual([2]);
-    expect(memory.current()).toEqual({ appliedSeq: 2 });
+    expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 2 });
   });
 
   test('a gap in the second kind blocks the first kind: per-kind cursors are impossible', async () => {
@@ -363,6 +421,7 @@ describe('createMachineActionStream', () => {
       gateway: harness.gateway,
       store: memory.store,
       applier: {
+        reset: () => undefined,
         apply: async (candidate) => {
           dispatched.push(`${candidate.kind}:${candidate.seq}`);
         },
@@ -376,7 +435,7 @@ describe('createMachineActionStream', () => {
 
     harness.entries.push(entry(2, 'fake_b'));
     harness.raiseHead(3);
-    feed.fire({ seq: 3, acknowledgedSeq: 1 });
+    feed.fire({ streamId: STREAM_A, seq: 3, acknowledgedSeq: 1 });
     await tick();
     await tick();
 
@@ -403,7 +462,7 @@ describe('createMachineActionStream', () => {
 
     harness.addEntries(entry(1));
     harness.raiseHead(1);
-    feed.fire({ seq: 1, acknowledgedSeq: 0 });
+    feed.fire({ streamId: STREAM_A, seq: 1, acknowledgedSeq: 0 });
     await ackStartedPromise;
 
     // Seq 1 is applied and persisted; its cursor acknowledgement is in flight.
@@ -413,7 +472,7 @@ describe('createMachineActionStream', () => {
     // A head at seq 2 arrives while the chain is busy: report syncing at once.
     harness.addEntries(entry(2));
     harness.raiseHead(2);
-    feed.fire({ seq: 2, acknowledgedSeq: 0 });
+    feed.fire({ streamId: STREAM_A, seq: 2, acknowledgedSeq: 0 });
     expect(applier.positions.at(-1)).toEqual({ appliedSeq: 1, headSeq: 2 });
 
     harness.releaseAcks();
@@ -435,13 +494,13 @@ describe('createMachineActionStream', () => {
 
     harness.addEntries(entry(1));
     harness.raiseHead(1);
-    feed.fire({ seq: 1, acknowledgedSeq: 0 });
+    feed.fire({ streamId: STREAM_A, seq: 1, acknowledgedSeq: 0 });
     await tick();
     await tick();
     expect(harness.acks).toEqual([1]);
 
     // The same head arrives again: the cursor already reached it.
-    feed.fire({ seq: 1, acknowledgedSeq: 1 });
+    feed.fire({ streamId: STREAM_A, seq: 1, acknowledgedSeq: 1 });
     await tick();
     await tick();
 
@@ -459,7 +518,7 @@ describe('createMachineActionStream', () => {
 
     harness.addEntries(entry(1));
     harness.raiseHead(1);
-    feed.fire({ seq: 1, acknowledgedSeq: 0 });
+    feed.fire({ streamId: STREAM_A, seq: 1, acknowledgedSeq: 0 });
     await tick();
     await tick();
     expect(applier.applied).toEqual([1]);
@@ -469,14 +528,145 @@ describe('createMachineActionStream', () => {
 
     harness.addEntries(entry(2));
     harness.raiseHead(2);
-    feed.fire({ seq: 2, acknowledgedSeq: 1 });
+    feed.fire({ streamId: STREAM_A, seq: 2, acknowledgedSeq: 1 });
     await tick();
     await tick();
     expect(applier.applied).toEqual([1]);
     expect(harness.acks).toEqual([1]);
   });
 
-  test('a malformed durable cursor resets to zero and replays the stream', async () => {
+  test('pages through a stream larger than one page with one cursor acknowledgement', async () => {
+    const entries = Array.from({ length: 5 }, (_, index) => entry(index + 1));
+    const harness = createGateway({ entries });
+    const memory = createMemoryStore();
+    const applier = createApplier();
+    const stream = streamFor(harness, memory.store, applier, 2);
+
+    await stream.start();
+
+    expect(applier.applied).toEqual([1, 2, 3, 4, 5]);
+    expect(harness.acks).toEqual([5]);
+    expect(harness.listRequests.map((request) => request.afterSeq)).toEqual([0, 2, 4]);
+    stream.stop();
+  });
+});
+
+describe('machine action stream incarnation', () => {
+  test('a different stream identity resets the applier and replays the new stream from zero', async () => {
+    // Entries 1 and 2 of the new stream use the same seq values as the old one.
+    const harness = createGateway({
+      entries: [entry(1), entry(2)],
+      head: { streamId: STREAM_B, seq: 2, acknowledgedSeq: 0 },
+    });
+    const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 2 });
+    const applier = createApplier();
+    const stream = streamFor(harness, memory.store, applier);
+
+    await stream.start();
+
+    expect(applier.resets()).toBe(1);
+    expect(applier.applied).toEqual([1, 2]);
+    expect(harness.acks).toEqual([2]);
+    expect(harness.ackStreamIds).toEqual([STREAM_B]);
+    expect(memory.current()).toEqual({ streamId: STREAM_B, appliedSeq: 2 });
+    // Reads see syncing after the reset, before replay reaches the new head.
+    expect(applier.positions).toContainEqual({ appliedSeq: 0, headSeq: undefined });
+    expect(applier.positions.at(-1)).toEqual({ appliedSeq: 2, headSeq: 2 });
+    stream.stop();
+  });
+
+  test('a new stream at or past the old cursor applies entries 1 through N', async () => {
+    // Numeric-only guard would compare head.seq (5) against appliedSeq (5) and skip replay.
+    const harness = createGateway({
+      entries: [entry(1), entry(2), entry(3), entry(4), entry(5)],
+      head: { streamId: STREAM_B, seq: 5, acknowledgedSeq: 0 },
+    });
+    const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 5 });
+    const applier = createApplier();
+    const stream = streamFor(harness, memory.store, applier);
+
+    await stream.start();
+
+    expect(applier.resets()).toBe(1);
+    expect(applier.applied).toEqual([1, 2, 3, 4, 5]);
+    expect(harness.acks).toEqual([5]);
+    expect(harness.ackStreamIds).toEqual([STREAM_B]);
+    expect(memory.current()).toEqual({ streamId: STREAM_B, appliedSeq: 5 });
+    stream.stop();
+  });
+
+  test('a same-identity rewind resets the applier and replays', async () => {
+    const harness = createGateway({
+      entries: [entry(1), entry(2)],
+      head: { streamId: STREAM_A, seq: 2, acknowledgedSeq: 0 },
+    });
+    const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 5 });
+    const applier = createApplier();
+    const stream = streamFor(harness, memory.store, applier);
+
+    await stream.start();
+
+    expect(applier.resets()).toBe(1);
+    expect(applier.applied).toEqual([1, 2]);
+    expect(harness.acks).toEqual([2]);
+    expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 2 });
+    stream.stop();
+  });
+
+  test('reset to an empty stream clears the prefix and reports the empty bound head', async () => {
+    const harness = createGateway({
+      entries: [],
+      head: { streamId: null, seq: 0, acknowledgedSeq: 0 },
+    });
+    const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 2 });
+    const applier = createApplier();
+    const stream = streamFor(harness, memory.store, applier);
+
+    await stream.start();
+
+    expect(applier.resets()).toBe(1);
+    expect(applier.applied).toEqual([]);
+    expect(harness.acks).toEqual([]);
+    expect(memory.current()).toEqual({ streamId: null, appliedSeq: 0 });
+    expect(applier.positions).toContainEqual({ appliedSeq: 0, headSeq: undefined });
+    expect(applier.positions.at(-1)).toEqual({ appliedSeq: 0, headSeq: 0 });
+    stream.stop();
+  });
+
+  test('an unbound legacy cursor record resets the applier and replays', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const saves: MachineSyncCursor[] = [];
+      const legacyStore: MachineSyncCursorStore = {
+        get: () => ({ state: { appliedSeq: 5 } }),
+        save: (_key, state) => {
+          saves.push(state);
+        },
+      };
+      const harness = createGateway({
+        entries: [entry(1), entry(2)],
+        head: { streamId: STREAM_A, seq: 2, acknowledgedSeq: 0 },
+      });
+      const applier = createApplier();
+      const stream = streamFor(harness, legacyStore, applier);
+
+      await stream.start();
+
+      expect(warnSpy).toHaveBeenCalled();
+      expect(applier.resets()).toBe(1);
+      expect(applier.applied).toEqual([1, 2]);
+      expect(saves).toEqual([
+        { streamId: STREAM_A, appliedSeq: 0 },
+        { streamId: STREAM_A, appliedSeq: 1 },
+        { streamId: STREAM_A, appliedSeq: 2 },
+      ]);
+      stream.stop();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('a malformed durable cursor resets the applier and replays the stream', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const memoryOps: string[] = [];
     const brokenStore: MachineSyncCursorStore = {
@@ -493,8 +683,9 @@ describe('createMachineActionStream', () => {
       await stream.start();
 
       expect(warnSpy).toHaveBeenCalled();
+      expect(applier.resets()).toBe(1);
       expect(applier.applied).toEqual([1, 2]);
-      expect(memoryOps).toEqual(['save:1', 'save:2']);
+      expect(memoryOps).toEqual(['save:0', 'save:1', 'save:2']);
       expect(harness.listRequests[0]).toEqual({ afterSeq: 0, limit: 100 });
       stream.stop();
     } finally {
@@ -502,18 +693,190 @@ describe('createMachineActionStream', () => {
     }
   });
 
-  test('pages through a stream larger than one page with one cursor acknowledgement', async () => {
-    const entries = Array.from({ length: 5 }, (_, index) => entry(index + 1));
-    const harness = createGateway({ entries });
-    const memory = createMemoryStore();
+  test('a page from another stream resets before applying any of its entries', async () => {
+    const harness = createGateway({
+      entries: [entry(1, 'fake_a', 'fresh')],
+      head: { streamId: STREAM_A, seq: 0, acknowledgedSeq: 0 },
+    });
+    const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 0 });
     const applier = createApplier();
-    const stream = streamFor(harness, memory.store, applier, 2);
+    const originalList = harness.gateway.listAfterSeq;
+    let listCalls = 0;
+    harness.gateway.listAfterSeq = async (afterSeq, limit) => {
+      listCalls += 1;
+      if (listCalls === 1) {
+        // The backend stream was replaced between getHead and listAfterSeq.
+        harness.setStreamId(STREAM_B);
+        harness.raiseHead(1);
+        return {
+          streamId: STREAM_B,
+          entries: [entry(1, 'fake_a', 'stale')],
+          hasMore: false,
+        };
+      }
+      return originalList(afterSeq, limit);
+    };
+    const stream = streamFor(harness, memory.store, applier);
 
     await stream.start();
 
-    expect(applier.applied).toEqual([1, 2, 3, 4, 5]);
-    expect(harness.acks).toEqual([5]);
-    expect(harness.listRequests.map((request) => request.afterSeq)).toEqual([0, 2, 4]);
+    expect(applier.resets()).toBe(1);
+    expect(applier.appliedTags).toEqual(['fresh']);
+    expect(harness.acks).toEqual([1]);
+    expect(harness.ackStreamIds).toEqual([STREAM_B]);
+    expect(memory.current()).toEqual({ streamId: STREAM_B, appliedSeq: 1 });
+    stream.stop();
+  });
+
+  test('an acknowledgement response with another identity records no progress and resets on the next sync', async () => {
+    const harness = createGateway({
+      entries: [entry(1), entry(2)],
+      head: { streamId: STREAM_A, seq: 2, acknowledgedSeq: 0 },
+    });
+    const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 2 });
+    const applier = createApplier();
+    const feed = createFeedStub();
+    const stream = streamFor(harness, memory.store, applier);
+    // The stream was replaced after the entries applied: the ack returns stream-b.
+    harness.respondAckWithStream(STREAM_B);
+    await stream.start(feed.feed);
+
+    // No replay and no reset happened during the first sync.
+    expect(applier.resets()).toBe(0);
+    expect(applier.applied).toEqual([]);
+    expect(harness.ackStreamIds).toEqual([STREAM_A]);
+
+    // The next sync sees the new identity and resets instead of carrying progress.
+    harness.setStreamId(STREAM_B);
+    harness.setHead({ streamId: STREAM_B, seq: 2, acknowledgedSeq: 0 });
+    feed.fire({ streamId: STREAM_B, seq: 2, acknowledgedSeq: 0 });
+    await tick();
+    await tick();
+
+    expect(applier.resets()).toBe(1);
+    expect(applier.applied).toEqual([1, 2]);
+    expect(harness.ackStreamIds).toEqual([STREAM_A, STREAM_B]);
+    expect(memory.current()).toEqual({ streamId: STREAM_B, appliedSeq: 2 });
+    stream.stop();
+  });
+
+  test('reset rebases knownHeadSeq and acknowledgedSeq from the observed head', async () => {
+    const harness = createGateway({
+      entries: [entry(1), entry(2)],
+      head: { streamId: STREAM_B, seq: 2, acknowledgedSeq: 1 },
+    });
+    const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 5 });
+    const applier = createApplier();
+    const stream = streamFor(harness, memory.store, applier);
+
+    await stream.start();
+
+    // The old head maximum (5) is not carried into the rebound stream.
+    expect(applier.positions.some((position) => position.headSeq === 5)).toBe(false);
+    expect(applier.positions).toContainEqual({ appliedSeq: 0, headSeq: 2 });
+    expect(applier.positions.at(-1)).toEqual({ appliedSeq: 2, headSeq: 2 });
+    // The old acknowledged maximum (5) is not carried: the cursor re-acknowledges.
+    expect(harness.acks).toEqual([2]);
+    expect(memory.current()).toEqual({ streamId: STREAM_B, appliedSeq: 2 });
+    stream.stop();
+  });
+
+  test('a reset failure stops the sync without applying entries or acknowledging', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway({
+        entries: [entry(1), entry(2)],
+        head: { streamId: STREAM_B, seq: 2, acknowledgedSeq: 0 },
+      });
+      const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 2 });
+      const applier = createApplier();
+      applier.reset = async () => {
+        throw new Error('cannot reset');
+      };
+      const stream = streamFor(harness, memory.store, applier);
+
+      await stream.start();
+
+      expect(applier.applied).toEqual([]);
+      expect(harness.acks).toEqual([]);
+      expect(harness.listRequests).toEqual([]);
+      // The durable cursor stays untouched, and reads report syncing.
+      expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 2 });
+      expect(applier.positions.at(-1)).toEqual({ appliedSeq: 0, headSeq: undefined });
+      expect(errorSpy).toHaveBeenCalled();
+      stream.stop();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  test('a null stream identity with entries stops the sync without apply or acknowledgement', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway({
+        entries: [],
+        head: { streamId: null, seq: 0, acknowledgedSeq: 0 },
+      });
+      harness.setListOverride([entry(1)]);
+      const memory = createMemoryStore({ streamId: null, appliedSeq: 0 });
+      const applier = createApplier();
+      const stream = streamFor(harness, memory.store, applier);
+
+      await stream.start();
+
+      expect(warnSpy).toHaveBeenCalled();
+      expect(applier.applied).toEqual([]);
+      expect(harness.acks).toEqual([]);
+      expect(memory.current()).toEqual({ streamId: null, appliedSeq: 0 });
+      stream.stop();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('a head for another stream must not raise the reported position before the reset', async () => {
+    const harness = createGateway({
+      entries: [entry(1), entry(2)],
+      head: { streamId: STREAM_A, seq: 2, acknowledgedSeq: 2 },
+    });
+    const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 2 });
+    const applier = createApplier();
+    const feed = createFeedStub();
+    const stream = streamFor(harness, memory.store, applier);
+    await stream.start(feed.feed);
+    const positionsBefore = applier.positions.length;
+    let ackStarted!: () => void;
+    const ackStartedPromise = new Promise<void>((resolve) => {
+      ackStarted = resolve;
+    });
+    harness.blockAcks(ackStarted);
+
+    // A newer head for the same bound stream applies and holds its ack in flight.
+    harness.addEntries(entry(3));
+    harness.raiseHead(3);
+    feed.fire({ streamId: STREAM_A, seq: 3, acknowledgedSeq: 2 });
+    await ackStartedPromise;
+    expect(applier.applied).toEqual([3]);
+
+    // The backend is replaced while the ack is in flight. The new head must not
+    // raise the old position; the queued sync resets instead.
+    harness.setStreamId(STREAM_B);
+    harness.setHead({ streamId: STREAM_B, seq: 1, acknowledgedSeq: 0 });
+    harness.setListOverride([entry(1, 'fake_a', 'new-stream')]);
+    feed.fire({ streamId: STREAM_B, seq: 1, acknowledgedSeq: 0 });
+    expect(
+      applier.positions
+        .slice(positionsBefore)
+        .some((position) => position.headSeq === 1 && position.appliedSeq === 3)
+    ).toBe(false);
+
+    harness.releaseAcks();
+    await tick();
+    await tick();
+
+    expect(applier.resets()).toBe(1);
+    expect(applier.appliedTags.at(-1)).toBe('new-stream');
+    expect(memory.current()).toEqual({ streamId: STREAM_B, appliedSeq: 1 });
     stream.stop();
   });
 });

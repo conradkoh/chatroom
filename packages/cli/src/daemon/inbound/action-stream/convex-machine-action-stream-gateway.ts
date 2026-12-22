@@ -1,7 +1,4 @@
-import type {
-  MachineActionStreamGateway,
-  MachineActionStreamPage,
-} from './machine-action-stream.js';
+import type { MachineActionStreamGateway } from './machine-action-stream.js';
 import { api } from '../../../api.js';
 import {
   mapMachineActionStreamAck,
@@ -9,8 +6,10 @@ import {
   mapMachineActionStreamPage,
 } from '../../../infrastructure/mappers/map-machine-action-stream.js';
 import type {
+  MachineActionStreamAck,
   MachineActionStreamEntry,
   MachineActionStreamHead,
+  MachineActionStreamPage,
 } from '../../domain/entities/machine-action-stream.js';
 
 /** Transport-agnostic Convex handle; matches how the stream consumer is tested. */
@@ -42,11 +41,12 @@ export function createConvexMachineActionStreamGateway(
           limit,
         })
       ),
-    acknowledge: async (appliedSeq) =>
+    acknowledge: async (streamId, appliedSeq): Promise<MachineActionStreamAck> =>
       mapMachineActionStreamAck(
         await backend.mutation(api.daemon.machineActionStream.acknowledge, {
           sessionId,
           machineId,
+          streamId,
           appliedSeq,
         })
       ),

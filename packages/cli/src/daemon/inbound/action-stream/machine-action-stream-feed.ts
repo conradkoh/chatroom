@@ -25,7 +25,7 @@ export interface MachineActionStreamFeed {
 
 /** Head identity: an identical consecutive head is not re-notified. */
 function headSnapshotKey(head: MachineActionStreamHead): string {
-  return `${head.seq}:${head.acknowledgedSeq}`;
+  return `${head.streamId ?? 'none'}:${head.seq}:${head.acknowledgedSeq}`;
 }
 
 export function createMachineActionStreamFeed(deps: InboundSourceDeps): MachineActionStreamFeed {

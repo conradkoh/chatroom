@@ -47,14 +47,30 @@ export interface MachineActionStreamEntryLike {
   readonly kind: string;
 }
 
-/** Stream head: the last allocated position and the last acknowledged one. */
+/** Stream head: the stream identity, the last allocated position, and the last acknowledged one. */
 export interface MachineActionStreamHead {
+  /** Opaque stream incarnation identity: the head row `_id`, or null when no head row exists. */
+  readonly streamId: string | null;
   readonly seq: MachineActionSeq;
   readonly acknowledgedSeq: MachineActionSeq;
 }
 
-/** Durable cursor in `inboxes.sqlite`: the last applied stream position. */
+/** One page of stream entries after the cursor, bound to one stream incarnation. */
+export interface MachineActionStreamPage<TEntry extends MachineActionStreamEntryLike> {
+  readonly streamId: string | null;
+  readonly entries: readonly TEntry[];
+  readonly hasMore: boolean;
+}
+
+/** Result of acknowledging a cursor: the current stream identity and acknowledged position. */
+export interface MachineActionStreamAck {
+  readonly streamId: string | null;
+  readonly acknowledgedSeq: MachineActionSeq;
+}
+
+/** Durable cursor in `inboxes.sqlite`: the bound stream identity and the last applied position. */
 export interface MachineSyncCursor {
+  readonly streamId: string | null;
   readonly appliedSeq: MachineActionSeq;
 }
 

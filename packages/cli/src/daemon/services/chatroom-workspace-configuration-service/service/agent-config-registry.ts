@@ -90,6 +90,11 @@ export interface AgentConfigRegistry {
    */
   applyStreamEvent(event: AgentConfigStreamEvent): void;
   /**
+   * Clears the stream-fed applied configuration map and requests the legacy
+   * seed again for the rebound stream. Runs synchronously before any await.
+   */
+  reset(): void;
+  /**
    * Records the stream position `state()` derives from: the applied cursor and
    * the last observed head.
    */
@@ -118,8 +123,9 @@ export interface AgentConfigRegistry {
  *
  * `state()` answers from the applied map and the stream position: a queued
  * event after the cursor reads `syncing` (a wait), never `absent`. `absent`
- * means the cursor reached the head and no applied configuration covers the
- * slot.
+ * means the bound cursor reached the bound stream's head and no applied
+ * configuration covers the slot. A reset clears the durable map so a stale
+ * slot cannot read `ready` or `absent`.
  */
 export function createAgentConfigRegistry(
   deps: AgentConfigRegistryDependencies
@@ -205,6 +211,12 @@ export function createAgentConfigRegistry(
       if (next === appliedState) return;
       deps.store.save(stateKey, next);
       appliedState = next;
+    },
+    reset: () => {
+      appliedState = EMPTY_APPLIED_AGENT_CONFIG_STATE;
+      syncPosition = { appliedSeq: 0, headSeq: undefined };
+      deps.store.save(stateKey, appliedState);
+      needsLegacySeed = true;
     },
     updateSyncPosition: (position) => {
       syncPosition = position;

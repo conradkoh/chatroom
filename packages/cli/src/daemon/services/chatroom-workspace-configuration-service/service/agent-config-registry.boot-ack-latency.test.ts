@@ -33,7 +33,7 @@ describe('AgentConfigRegistry boot acknowledgement cost', () => {
     );
     store.save(
       { inboxType: 'machine-action-stream', scopeKey: 'machine-1' },
-      { appliedSeq: APPLIED_SEQ }
+      { streamId: 'stream-1', appliedSeq: APPLIED_SEQ }
     );
     const acknowledged: unknown[] = [];
     const afterSeqRequests: number[] = [];
@@ -41,11 +41,11 @@ describe('AgentConfigRegistry boot acknowledgement cost', () => {
       query: async (fn: unknown, args: Record<string, unknown>) => {
         const name = getFunctionName(fn as never);
         if (name === getFunctionName(api.daemon.machineActionStream.getHead)) {
-          return { seq: APPLIED_SEQ, acknowledgedSeq: APPLIED_SEQ };
+          return { streamId: 'stream-1', seq: APPLIED_SEQ, acknowledgedSeq: APPLIED_SEQ };
         }
         if (name === getFunctionName(api.daemon.machineActionStream.listAfterSeq)) {
           afterSeqRequests.push(Number(args.afterSeq));
-          return { entries: [], hasMore: false };
+          return { streamId: 'stream-1', entries: [], hasMore: false };
         }
         throw new Error(`unexpected query ${name}`);
       },
@@ -54,9 +54,10 @@ describe('AgentConfigRegistry boot acknowledgement cost', () => {
           getFunctionName(fn as never) ===
           getFunctionName(api.daemon.machineActionStream.acknowledge)
         ) {
+          expect(args.streamId).toBe('stream-1');
           acknowledged.push(args.appliedSeq);
           await sleep(ACK_DELAY_MS);
-          return { acknowledgedSeq: Number(args.appliedSeq) };
+          return { streamId: 'stream-1', acknowledgedSeq: Number(args.appliedSeq) };
         }
         throw new Error('unexpected mutation');
       },

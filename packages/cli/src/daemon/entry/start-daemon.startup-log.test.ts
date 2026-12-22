@@ -287,6 +287,12 @@ function defaultHttpQuery(fn: unknown): unknown {
   }
   if (endpointIs(fn, api.machines.getMachineModels)) return { availableModels: {} };
   if (endpointIs(fn, api.machineProjectRoots.list)) return { roots: [] };
+  if (endpointIs(fn, api.daemon.machineActionStream.getHead)) {
+    return { streamId: null, seq: 0, acknowledgedSeq: 0 };
+  }
+  if (endpointIs(fn, api.daemon.machineActionStream.listAfterSeq)) {
+    return { streamId: null, entries: [], hasMore: false };
+  }
   return [];
 }
 
@@ -295,6 +301,9 @@ function setupHttpBackend(): void {
   mocks.httpMutation.mockImplementation(async (fn: unknown) => {
     if (endpointIs(fn, api.commands.reapOrphansForDaemonRestart)) return { reapedCount: 0 };
     if (endpointIs(fn, api.daemon.agentConfigInbox.markProcessed)) return { processed: true };
+    if (endpointIs(fn, api.daemon.machineActionStream.acknowledge)) {
+      return { streamId: null, acknowledgedSeq: 0 };
+    }
     return undefined;
   });
 }

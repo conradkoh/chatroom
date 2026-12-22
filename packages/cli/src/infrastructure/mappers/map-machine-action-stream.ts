@@ -3,17 +3,23 @@ import { z } from 'zod';
 import { agentConfigStreamEventSchema } from './map-agent-config-inbox-rows.js';
 import type {
   AgentConfigStreamEntry,
+  MachineActionStreamAck,
   MachineActionStreamEntry,
   MachineActionStreamHead,
-  MachineActionSeq,
+  MachineActionStreamPage,
 } from '../../daemon/domain/entities/machine-action-stream.js';
 
+/** Opaque stream identity: the head row `_id`, or null when no head row exists. */
+const streamIdSchema = z.string().min(1).nullable();
+
 const headSchema = z.strictObject({
+  streamId: streamIdSchema,
   seq: z.number().int().nonnegative(),
   acknowledgedSeq: z.number().int().nonnegative(),
 });
 
 const acknowledgeSchema = z.strictObject({
+  streamId: streamIdSchema,
   acknowledgedSeq: z.number().int().nonnegative(),
 });
 
@@ -29,6 +35,7 @@ const entryEnvelopeSchema = z.strictObject({
 });
 
 const pageSchema = z.strictObject({
+  streamId: streamIdSchema,
   entries: z.array(entryEnvelopeSchema),
   hasMore: z.boolean(),
 });
@@ -65,9 +72,7 @@ export function mapMachineActionStreamHead(raw: unknown): MachineActionStreamHea
 }
 
 /** Parses the `machineActionStream.acknowledge` response. */
-export function mapMachineActionStreamAck(raw: unknown): {
-  readonly acknowledgedSeq: MachineActionSeq;
-} {
+export function mapMachineActionStreamAck(raw: unknown): MachineActionStreamAck {
   return acknowledgeSchema.parse(raw);
 }
 
@@ -75,12 +80,12 @@ export function mapMachineActionStreamAck(raw: unknown): {
  * Parses one `machineActionStream.listAfterSeq` page. A malformed entry or an
  * unknown kind throws so the cursor stays where it is.
  */
-export function mapMachineActionStreamPage(raw: unknown): {
-  readonly entries: readonly MachineActionStreamEntry[];
-  readonly hasMore: boolean;
-} {
+export function mapMachineActionStreamPage(
+  raw: unknown
+): MachineActionStreamPage<MachineActionStreamEntry> {
   const page = pageSchema.parse(raw);
   return {
+    streamId: page.streamId,
     entries: page.entries.map(toConfigEntry),
     hasMore: page.hasMore,
   };

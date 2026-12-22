@@ -14,6 +14,7 @@ export function createAgentConfigStreamApplier(
 ): MachineActionApplier<AgentConfigStreamEntry> {
   return {
     prepare: () => registry.seedLegacy(),
+    reset: () => registry.reset(),
     apply: async (entry) => {
       registry.applyStreamEvent(entry.event);
     },
