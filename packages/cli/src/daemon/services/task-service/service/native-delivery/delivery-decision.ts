@@ -32,6 +32,11 @@ export type DeliveryDecisionContext = {
   activeTaskId: string | undefined;
   /** Configuration resolved from ChatroomWorkspaceConfigurationService. */
   agentConfig: AgentConfigEntry | undefined;
+  /**
+   * Configuration state at the applied prefix. `absent` means known-absent:
+   * the sync cursor reached the stream head and no configuration covers the slot.
+   * `syncing` means the cursor is still behind the head: a wait, not a failure.
+   */
   configState: 'ready' | 'syncing' | 'absent';
   isNativeHarness: (harness: string) => boolean;
   explainNativeDeliveryBlock: (task: AssignedTask) => DeliveryBlockReason | null;
