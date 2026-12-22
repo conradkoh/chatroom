@@ -7,13 +7,7 @@
  * mutation.
  */
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
-
-/** Outcome of one daemon-side promotion request. */
-export interface PromotionRequestOutcome {
-  readonly requested: boolean;
-  readonly promoted?: boolean | undefined;
-  readonly reason?: string | undefined;
-}
+import type { PromotionRequestOutcome } from '../entities/promotion-request-outcome.js';
 
 /** Task-service surface the promotion action uses. */
 export interface TaskPromoteCommandDeps {
@@ -34,6 +28,6 @@ export async function promoteTaskCommand(
   const outcome = await deps.requestPromotion({ chatroomId: event.chatroomId });
   const log = deps.log ?? console.log;
   log(
-    `[${formatTimestamp()}] task_promote chatroom=${event.chatroomId} requested=${outcome.requested} promoted=${outcome.promoted === true} reason=${outcome.reason ?? 'none'}`
+    `[${formatTimestamp()}] task_promote chatroom=${event.chatroomId} requested=${outcome.requested} promoted=${outcome.requested ? outcome.promoted : false} reason=${outcome.reason}`
   );
 }

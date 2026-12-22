@@ -15,6 +15,7 @@ import { createInProgressTaskReconciliationWatcher } from './watchers/in-progres
 import { createPendingTaskReconciliationWatcher } from './watchers/pending-task-reconciliation-watcher.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import type { TaskChangeStreamEntry } from '../../../domain/entities/machine-action-stream.js';
+import type { PromotionRequestOutcome } from '../../../domain/entities/promotion-request-outcome.js';
 import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
 import { applyTaskChangeToSnapshot } from '../../../domain/usecase/apply-task-change.js';
 import {
@@ -125,11 +126,6 @@ export type TaskServiceDeliveryConfirmation = {
 export type TaskServiceListener = (
   notification: TaskServiceNotification
 ) => Promise<TaskServiceDeliveryConfirmation | void> | TaskServiceDeliveryConfirmation | void;
-
-/** Outcome of one daemon-side promotion request for a room. */
-export type PromotionRequestOutcome =
-  | { readonly requested: false; readonly reason: 'active_task_exists' }
-  | { readonly requested: true; readonly promoted: boolean; readonly reason: string };
 
 export interface TaskService extends TaskDeliveryOperations {
   /** Seeds an empty durable store from the legacy snapshot query, then starts recovery. */

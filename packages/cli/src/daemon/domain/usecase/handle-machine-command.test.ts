@@ -17,6 +17,7 @@ import type {
   ClaimedMachineCommand,
   CommandInboundEvent,
 } from '../entities/claimed-machine-command.js';
+import type { PromotionRequestOutcome } from '../entities/promotion-request-outcome.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -58,7 +59,7 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
   const drainCommandRuns = vi.fn(async () => undefined);
   const evictStalePendingStops = vi.fn();
   const completeTask = vi.fn(() => true);
-  const requestPromotion = vi.fn(async () => ({
+  const requestPromotion = vi.fn(async (): Promise<PromotionRequestOutcome> => ({
     requested: true,
     promoted: true,
     reason: 'success',
