@@ -72,6 +72,53 @@ describe('createAgentLifecycleSend', () => {
     });
   });
 
+  it('sends a marked shutdown completion with its reported stopped targets', async () => {
+    const mutation = vi.fn().mockResolvedValue({ success: true });
+    const session = { sessionId: 'session', machineId: 'machine', backend: { mutation } } as never;
+    const fact = {
+      kind: 'chatroom_shutdown_complete',
+      chatroomId: 'room',
+      commandId: 'command-1',
+      stopProof: 'verified-targets',
+      stoppedTargets: [{ role: 'builder', workingDir: '/tmp/test' }, { role: 'reviewer' }],
+      revisionKey: 'shutdown:command-1',
+      emittedAt: 3_000,
+    } satisfies AgentLifecycleFact;
+
+    await createAgentLifecycleSend(session)(fact);
+
+    const sent = mutation.mock.calls[0]?.[1] as {
+      fact: { stoppedTargets?: Record<string, unknown>[] };
+    };
+    expect(sent.fact).toEqual({
+      kind: 'chatroom_shutdown_complete',
+      chatroomId: 'room',
+      commandId: 'command-1',
+      stopProof: 'verified-targets',
+      stoppedTargets: [{ role: 'builder', workingDir: '/tmp/test' }, { role: 'reviewer' }],
+      revisionKey: 'shutdown:command-1',
+      emittedAt: 3_000,
+    });
+    expect(sent.fact.stoppedTargets?.[1]).not.toHaveProperty('workingDir');
+  });
+
+  it('omits stoppedTargets when a shutdown completion reports no scope', async () => {
+    const mutation = vi.fn().mockResolvedValue({ success: true });
+    const session = { sessionId: 'session', machineId: 'machine', backend: { mutation } } as never;
+    const fact = {
+      kind: 'chatroom_shutdown_complete',
+      chatroomId: 'room',
+      commandId: 'command-1',
+      revisionKey: 'shutdown:command-1',
+      emittedAt: 3_000,
+    } satisfies AgentLifecycleFact;
+
+    await createAgentLifecycleSend(session)(fact);
+
+    const sent = mutation.mock.calls[0]?.[1] as { fact: Record<string, unknown> };
+    expect(sent.fact).not.toHaveProperty('stoppedTargets');
+  });
+
   it('sends non-activity facts through projectAgentLifecycleFact', async () => {
     const mutation = vi.fn().mockResolvedValue({ skipped: false });
     const session = { sessionId: 'session', machineId: 'machine', backend: { mutation } } as never;

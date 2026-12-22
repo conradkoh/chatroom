@@ -73,6 +73,25 @@ describe('agent lifecycle fact decode', () => {
     expect(normalizeAgentLifecycleFact(raw)).toEqual(raw);
   });
 
+  it.each([
+    {
+      label: 'an unknown field on a stopped target',
+      stoppedTargets: [{ role: 'builder', pid: 42 }],
+    },
+    { label: 'a non-string stopped target role', stoppedTargets: [{ role: 42 }] },
+  ])('rejects a marked shutdown completion with $label', ({ stoppedTargets }) => {
+    const raw = {
+      kind: 'chatroom_shutdown_complete',
+      chatroomId: 'room',
+      commandId: 'command-1',
+      stopProof: 'verified-targets',
+      stoppedTargets,
+      revisionKey: 'shutdown:command-1',
+      emittedAt: 3_000,
+    };
+    expect(() => normalizeAgentLifecycleFact(raw)).toThrow();
+  });
+
   it('accepts an exited fact with pid 0 for a no-process stop', () => {
     const raw = {
       kind: 'exited',

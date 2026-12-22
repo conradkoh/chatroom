@@ -352,6 +352,26 @@ describe('executeChatroomStopCommand marked team-switch verification', () => {
     expect(stoppedTargetsOf(state.lifecycleEnqueue)).toEqual([{ role: 'reviewer' }]);
   });
 
+  it('reports a stop-intent slot with no process as a stopped target', async () => {
+    const state = setup();
+    state.apm.markStopIntent(ROOM, 'reviewer', 'user.stop', undefined, '/tmp/reviewer');
+
+    await state.run();
+
+    expect(stoppedTargetsOf(state.lifecycleEnqueue)).toEqual([
+      { role: 'reviewer', workingDir: '/tmp/reviewer' },
+    ]);
+  });
+
+  it('drops the user role and a blank role from the reported targets', async () => {
+    const state = setup({ taskRoles: ['user', '  '] });
+    state.apm.markStopIntent(ROOM, 'user', 'user.stop', undefined, '/tmp/user');
+
+    await state.run();
+
+    expect(stoppedTargetsOf(state.lifecycleEnqueue)).toEqual([]);
+  });
+
   it.each([
     ['a different marker room', { teamSwitchChatroomId: 'other-room' as Id<'chatroom_rooms'> }],
     ['a populated role', { role: 'builder' }],

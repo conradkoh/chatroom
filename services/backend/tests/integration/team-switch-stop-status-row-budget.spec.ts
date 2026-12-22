@@ -246,6 +246,49 @@ describe('team switch stop completion with reported targets', () => {
     expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
   });
 
+  test('leaves a reported target row owned by another machine unchanged', async () => {
+    const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets-machine');
+    // `trio@1` retains `builder`, so its seeded row survives the switch.
+    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId, 'trio@1');
+    const foreignRow = await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId: 'other-machine',
+      observedPid: 505,
+    });
+
+    const completed = await completeStop(sessionId, machineId, chatroomId, stopId, [
+      { role: 'builder' },
+    ]);
+
+    expect(completed.skipped).toBeFalsy();
+    // Only the `builder` row seeded on the marker machine matches.
+    expect(completed.reconciledRoleCount).toBe(1);
+    const foreign = await t.run((ctx) =>
+      ctx.db.get('chatroom_agentRoleStatusReadModel', foreignRow)
+    );
+    expect(foreign?.status).toBe('working');
+    expect(foreign?.observedPid).toBe(505);
+  });
+
+  test('throws AGENT_OPERATION_LIMIT when the reported targets together hold 601 status rows', async () => {
+    const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets-sum');
+    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+    // 301 `builder` rows (1 seeded by setup) plus 300 `reviewer` rows: each role
+    // stays under the per-query limit, so only the accumulated budget catches it.
+    await seedOfflineStatusRowsForRole(chatroomId, machineId, 'builder', 300);
+    await seedOfflineStatusRowsForRole(chatroomId, machineId, 'reviewer', 300);
+
+    await expect(
+      completeStop(sessionId, machineId, chatroomId, stopId, [
+        { role: 'builder' },
+        { role: 'reviewer' },
+      ])
+    ).rejects.toMatchObject({ data: { code: 'AGENT_OPERATION_LIMIT' } });
+    expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
+  });
+
   test('throws AGENT_OPERATION_LIMIT when one reported target role has 513 status rows', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets-513');
     const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
