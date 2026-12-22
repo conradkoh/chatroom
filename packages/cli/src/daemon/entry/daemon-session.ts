@@ -37,6 +37,7 @@ import {
   createWorkspaceMembershipFeed,
   type WorkspaceMembershipFeed,
 } from '../inbound/state-feed/workspace-membership-feed.js';
+import { createInboxStateStore, resolveInboxDbPath } from '../infrastructure/inbox/index.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 import {
   createWorkspaceStateOutboxRegistry,
@@ -225,6 +226,7 @@ export function assembleDaemonSessionInit(args: {
     sessionId: typedSessionId,
     machineId,
     backend: deps.backend,
+    store: createInboxStateStore(resolveInboxDbPath(machineId)),
   });
   const agentConfigInboxFeed = createAgentConfigInboxFeed({
     wsClient,

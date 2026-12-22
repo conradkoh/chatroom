@@ -1,10 +1,10 @@
 /**
  * Agent-config inbox reconcile policy for the workspace configuration service.
  *
- * The service keeps the config map, the pending ack set, ack timers, and the
- * reconcile chain. This module holds the pure decisions: config keys, event
- * acceptance, slot supersession, the role-only pointer, the pending batch, the
- * ack worker count, and the ack-retry guards.
+ * The service owns the durable applied state, the stream head, the ack timer,
+ * and the sync chain. This module holds the pure decisions: config keys, event
+ * acceptance, the applied prefix, slot state derivation, and the ack-retry
+ * guard.
  */
 
 /** Runtime config for one `(chatroomId, role)` agent, resolved by the daemon. */
@@ -15,11 +15,17 @@ export interface AgentConfigEntry {
 }
 
 /**
- * One agent config inbox event the reconcile policy reads. The adapter supplies
- * the decoded row; the policy depends only on these fields.
+ * Synced-view answer for one slot. `ready` means the applied prefix covers the
+ * slot; `syncing` means the cursor is behind the stream head; `absent` means
+ * the cursor reached the head and no applied configuration covers the slot.
  */
-export interface AgentConfigReconcileEvent {
-  readonly eventId: string;
+export type AgentConfigState = 'ready' | 'syncing' | 'absent';
+
+/**
+ * Fields every configuration event shapes local state with. The adapter
+ * supplies the decoded row; the policy depends only on these fields.
+ */
+export interface AgentConfigEventFields {
   readonly _creationTime: number;
   readonly machineId: string;
   readonly chatroomId: string;
@@ -30,8 +36,33 @@ export interface AgentConfigReconcileEvent {
   readonly workingDir: string;
 }
 
-/** Maximum pending events acknowledged in parallel. */
-const ACK_CONCURRENCY = 8;
+/** One configuration stream entry. `seq` places it in the per-machine stream order. */
+export interface AgentConfigReconcileEvent extends AgentConfigEventFields {
+  readonly eventId: string;
+  readonly seq: number;
+}
+
+/** One applied slot configuration and the stream position that wrote it. */
+export interface AppliedSlotConfig extends AgentConfigEntry {
+  readonly seq: number;
+}
+
+/**
+ * Durable applied configuration prefix, stored in `inboxes.sqlite`. Decisions
+ * read this state only: `appliedSeq` is the last applied stream position.
+ */
+export interface AppliedAgentConfigState {
+  readonly appliedSeq: number;
+  readonly configs: Readonly<Record<string, AppliedSlotConfig>>;
+  readonly latestSlotKeyByRole: Readonly<Record<string, string>>;
+}
+
+/** The prefix before any event: cursor at zero, no configuration. */
+export const EMPTY_APPLIED_AGENT_CONFIG_STATE: AppliedAgentConfigState = {
+  appliedSeq: 0,
+  configs: {},
+  latestSlotKeyByRole: {},
+};
 
 /** Directory identity ignores surrounding whitespace and trailing slashes. */
 function normalizeConfigDir(value: string): string {
@@ -39,7 +70,7 @@ function normalizeConfigDir(value: string): string {
 }
 
 /** Roles are case-insensitive across the daemon; keys normalize to lowercase. */
-export function configRoleKey(chatroomId: string, role: string): string {
+function configRoleKey(chatroomId: string, role: string): string {
   return `${chatroomId}:${role.toLowerCase()}`;
 }
 
@@ -48,23 +79,23 @@ export function configRoleKey(chatroomId: string, role: string): string {
  * role in two directories with different configs, and neither may overwrite
  * the other's cached entry.
  */
-export function configEntryKey(chatroomId: string, role: string, workingDir: string): string {
+function configEntryKey(chatroomId: string, role: string, workingDir: string): string {
   return `${configRoleKey(chatroomId, role)}:${normalizeConfigDir(workingDir)}`;
 }
 
 /** Slot key for a read: an explicit directory, or the newest slot of the role. */
 export function configSlotKey(
-  latestSlotKeyByRole: ReadonlyMap<string, string>,
+  latestSlotKeyByRole: Readonly<Record<string, string>>,
   chatroomId: string,
   role: string,
   workingDir: string | undefined
 ): string | undefined {
   return workingDir === undefined
-    ? latestSlotKeyByRole.get(configRoleKey(chatroomId, role))
+    ? latestSlotKeyByRole[configRoleKey(chatroomId, role)]
     : configEntryKey(chatroomId, role, workingDir);
 }
 
-/** Why an event must not shape local state; the service logs it and still acks. */
+/** Why an event must not shape local state; the service logs it and still applies its seq. */
 export type AgentConfigEventRejection = 'foreign-machine' | 'non-remote';
 
 /**
@@ -72,7 +103,7 @@ export type AgentConfigEventRejection = 'foreign-machine' | 'non-remote';
  * state. A foreign machine wins over a non-remote agent type.
  */
 export function selectAgentConfigEventRejection(
-  event: Pick<AgentConfigReconcileEvent, 'machineId' | 'agentType'>,
+  event: Pick<AgentConfigEventFields, 'machineId' | 'agentType'>,
   machineId: string
 ): AgentConfigEventRejection | undefined {
   if (event.machineId !== machineId) return 'foreign-machine';
@@ -80,52 +111,94 @@ export function selectAgentConfigEventRejection(
   return undefined;
 }
 
-/** True when the event is newer than the slot revision already applied. */
-export function supersedesSlotEvent(
-  latestEventTime: number | undefined,
-  eventTime: number
-): boolean {
-  return (latestEventTime ?? -Infinity) < eventTime;
-}
-
-/** True when an applied event also moves the role-only pointer to its slot. */
-export function advancesRolePointer(eventTime: number, roleSlotTime: number | undefined): boolean {
-  return eventTime > (roleSlotTime ?? -Infinity);
-}
-
-/** Config entry value one event writes into the config map. */
-export function toAgentConfigEntry(event: AgentConfigReconcileEvent): AgentConfigEntry {
+/** Config entry value one event writes into the applied state. */
+function toAgentConfigEntry(event: AgentConfigEventFields): AgentConfigEntry {
   return { agentHarness: event.agentHarness, model: event.model, workingDir: event.workingDir };
 }
 
-/** One pending event and the slot and role keys it holds pending. */
-export interface AgentConfigBatchEntry<
-  TEvent extends AgentConfigReconcileEvent = AgentConfigReconcileEvent,
-> {
-  readonly event: TEvent;
-  readonly eventId: string;
-  readonly configKey: string;
-  readonly roleKey: string;
+/**
+ * The next stream position after the cursor, or undefined when the stream
+ * holds a gap. A gap waits: the cursor never skips ahead of a missing position.
+ */
+export function nextApplicableSeq(
+  state: AppliedAgentConfigState,
+  events: readonly AgentConfigReconcileEvent[]
+): number | undefined {
+  const next = state.appliedSeq + 1;
+  return events.some((event) => event.seq === next) ? next : undefined;
 }
 
 /**
- * Pending marks for one batch applied in `createdAt` order: every event is
- * marked pending before acknowledgement starts.
+ * Upserts one accepted event's slot configuration and moves the role-only
+ * pointer to its slot. A rejected event shapes no configuration.
  */
-export function planAgentConfigBatch<TEvent extends AgentConfigReconcileEvent>(
-  events: readonly TEvent[]
-): readonly AgentConfigBatchEntry<TEvent>[] {
-  return events.map((event) => ({
-    event,
-    eventId: event.eventId,
-    configKey: configEntryKey(event.chatroomId, event.role, event.workingDir),
-    roleKey: configRoleKey(event.chatroomId, event.role),
-  }));
+function upsertSlotConfig(
+  state: AppliedAgentConfigState,
+  event: AgentConfigEventFields,
+  rejection: AgentConfigEventRejection | undefined,
+  seq: number
+): AppliedAgentConfigState {
+  if (rejection !== undefined) return state;
+  const key = configEntryKey(event.chatroomId, event.role, event.workingDir);
+  return {
+    appliedSeq: state.appliedSeq,
+    configs: {
+      ...state.configs,
+      [key]: { ...toAgentConfigEntry(event), seq },
+    },
+    latestSlotKeyByRole: {
+      ...state.latestSlotKeyByRole,
+      [configRoleKey(event.chatroomId, event.role)]: key,
+    },
+  };
 }
 
-/** Pending events acknowledged in parallel for a batch of `pendingCount`. */
-export function ackWorkerCount(pendingCount: number): number {
-  return Math.min(ACK_CONCURRENCY, pendingCount);
+/**
+ * Applies one stream event and advances the cursor to its `seq`. The caller
+ * applies only the event at `appliedSeq + 1`; a repeated or older event is
+ * never passed here.
+ */
+export function applyConfigEvent(
+  state: AppliedAgentConfigState,
+  event: AgentConfigReconcileEvent,
+  rejection: AgentConfigEventRejection | undefined
+): AppliedAgentConfigState {
+  return { ...upsertSlotConfig(state, event, rejection, event.seq), appliedSeq: event.seq };
+}
+
+/**
+ * Seeds an event written before the stream existed. It takes no stream
+ * position: the cursor stays where it is.
+ */
+export function seedLegacyConfig(
+  state: AppliedAgentConfigState,
+  event: AgentConfigEventFields,
+  rejection: AgentConfigEventRejection | undefined
+): AppliedAgentConfigState {
+  return upsertSlotConfig(state, event, rejection, 0);
+}
+
+/**
+ * Derives the synced-view state of one slot. Absence is known only when the
+ * cursor reached the stream head; an unknown head cannot prove absence.
+ */
+export function configStateForSlot(
+  state: AppliedAgentConfigState,
+  headSeq: number | undefined,
+  slotKey: string | undefined
+): AgentConfigState {
+  if (isSlotCovered(state, slotKey)) return 'ready';
+  return cursorReachedHead(state.appliedSeq, headSeq) ? 'absent' : 'syncing';
+}
+
+/** True when an applied configuration covers the slot. */
+function isSlotCovered(state: AppliedAgentConfigState, slotKey: string | undefined): boolean {
+  return slotKey !== undefined && state.configs[slotKey] !== undefined;
+}
+
+/** True only at a known head: an unknown head cannot prove absence. */
+function cursorReachedHead(appliedSeq: number, headSeq: number | undefined): boolean {
+  return headSeq !== undefined && appliedSeq >= headSeq;
 }
 
 /** True when the service can schedule an acknowledgement retry timer. */
