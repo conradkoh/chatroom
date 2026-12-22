@@ -385,6 +385,37 @@ describe('createMachineCommandHandler', () => {
     );
   });
 
+  it('re-dispatches a stream command after a startup throw once native delivery is ready', async () => {
+    let nativeDelivery: typeof NATIVE_DELIVERY | null = null;
+    const { handler, spies } = createHandler({ getNativeDelivery: () => nativeDelivery });
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-stream-start-retry',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'agent.requestStart' as const,
+        requestId: 'req-stream-start-retry',
+        chatroomId: 'room-1',
+        role: 'builder',
+        agentHarness: 'claude-sdk',
+        model: 'gpt-4',
+        workingDir: '/work',
+        reason: 'user.start',
+        wantResume: true,
+      },
+    };
+
+    await expect(handler(event)).rejects.toThrow('command received before task inbox started');
+    expect(spies.startAgent).not.toHaveBeenCalled();
+
+    nativeDelivery = NATIVE_DELIVERY;
+    await handler(event);
+
+    expect(spies.startAgent).toHaveBeenCalledTimes(1);
+  });
+
   it('forwards agent.restart to the restart use case with the ready native delivery', async () => {
     const { handler, spies } = createHandler();
     const event = {
