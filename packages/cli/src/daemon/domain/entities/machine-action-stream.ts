@@ -50,7 +50,7 @@ export type AgentStopStreamCommand = Extract<ClaimedCommandPayload, { type: 'age
 /** Command payload delivered on the machine action stream: start, restart, stop, or task completion. */
 export type AgentCommandStreamCommand = AgentStreamCommandPayload | AgentStopStreamCommand;
 
-/** One start, restart, or stop command on the machine action stream. */
+/** One start, restart, task-completion, or stop command on the machine action stream. */
 export interface AgentCommandStreamEntry {
   readonly seq: MachineActionSeq;
   readonly kind: 'agent_command';

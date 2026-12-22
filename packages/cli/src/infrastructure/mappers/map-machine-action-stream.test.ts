@@ -312,6 +312,45 @@ describe('mapMachineActionStreamPage', () => {
     ]);
   });
 
+  test('maps a task_complete command entry to the daemon contract', () => {
+    const mapped = mapMachineActionStreamPage(
+      page({
+        hasMore: false,
+        entries: [
+          {
+            seq: 11,
+            kind: 'agent_command',
+            commandId: 'cmd-4',
+            deadline: 10_000,
+            timestamp: 1_000,
+            command: {
+              type: 'task_complete',
+              chatroomId: 'room-1',
+              role: 'builder',
+              taskId: 'task-1',
+            },
+          },
+        ],
+      })
+    );
+
+    expect(mapped.entries).toEqual([
+      {
+        seq: 11,
+        kind: 'agent_command',
+        commandId: 'cmd-4',
+        deadline: 10_000,
+        timestamp: 1_000,
+        command: {
+          type: 'task_complete',
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'task-1',
+        },
+      },
+    ]);
+  });
+
   test('rejects a command entry with an unknown command type or missing id', () => {
     const commandEntry = {
       seq: 8,
@@ -322,6 +361,18 @@ describe('mapMachineActionStreamPage', () => {
       command: { type: 'agent.unknown', chatroomId: 'room-1' },
     };
     expect(() => mapMachineActionStreamPage(page({ entries: [commandEntry] }))).toThrow();
+    expect(() =>
+      mapMachineActionStreamPage(
+        page({
+          entries: [
+            {
+              ...commandEntry,
+              command: { type: 'task_complete', chatroomId: 'room-1', role: 'builder' },
+            },
+          ],
+        })
+      )
+    ).toThrow();
     const { commandId: _commandId, ...withoutId } = {
       ...commandEntry,
       command: { type: 'agent.stop', chatroomId: 'room-1' },

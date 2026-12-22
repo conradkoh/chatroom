@@ -38,7 +38,7 @@ const configEntryEnvelopeSchema = z.strictObject({
   event: z.unknown(),
 });
 
-/** Wire payload of one start or restart command. */
+/** Wire payload of one start command. */
 const startPayloadSchema = z.strictObject({
   type: z.literal('agent.requestStart'),
   requestId: z.string(),
@@ -51,6 +51,7 @@ const startPayloadSchema = z.strictObject({
   wantResume: z.boolean(),
 });
 
+/** Wire payload of one restart command. */
 const restartPayloadSchema = z.strictObject({
   type: z.literal('agent.restart'),
   requestId: z.string(),
@@ -63,6 +64,15 @@ const restartPayloadSchema = z.strictObject({
   wantResume: z.boolean(),
 });
 
+/** Wire payload of one task-completion command. */
+const taskCompletePayloadSchema = z.strictObject({
+  type: z.literal('task_complete'),
+  chatroomId: z.string(),
+  role: z.string(),
+  taskId: z.string(),
+});
+
+/** Wire payload of one stop command. */
 const stopPayloadSchema = z.strictObject({
   type: z.literal('agent.stop'),
   chatroomId: z.string(),
@@ -75,10 +85,11 @@ const stopPayloadSchema = z.strictObject({
 const commandPayloadSchema = z.discriminatedUnion('type', [
   startPayloadSchema,
   restartPayloadSchema,
+  taskCompletePayloadSchema,
   stopPayloadSchema,
 ]);
 
-/** Wire envelope of one start, restart, or stop command entry. */
+/** Wire envelope of one start, restart, task-completion, or stop command entry. */
 const commandEntryEnvelopeSchema = z.strictObject({
   seq: z.number().int().nonnegative(),
   kind: z.literal('agent_command'),
