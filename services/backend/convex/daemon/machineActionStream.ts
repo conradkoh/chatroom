@@ -142,7 +142,9 @@ function isAppliedNumberedRow(seq: number | undefined, acknowledgedSeq: number):
 /**
  * Deletes ordinary numbered command rows the daemon confirmed applied. A
  * marked team-switch stop row stays until its completion fact deletes it, so
- * the barrier cannot be released by a cursor acknowledgement.
+ * the barrier cannot be released by a cursor acknowledgement. Unnumbered legacy
+ * rows sort before every number in the index, so the scan starts above zero and
+ * they cannot consume the delete budget.
  */
 async function deleteAppliedOrdinaryCommands(
   ctx: MutationCtx,
@@ -152,7 +154,9 @@ async function deleteAppliedOrdinaryCommands(
   if (acknowledgedSeq <= 0) return;
   const rows = await ctx.db
     .query('chatroom_machineCommandInbox')
-    .withIndex('by_machine_seq', (q) => q.eq('machineId', machineId).lte('seq', acknowledgedSeq))
+    .withIndex('by_machine_seq', (q) =>
+      q.eq('machineId', machineId).gt('seq', 0).lte('seq', acknowledgedSeq)
+    )
     .take(MAX_APPLIED_COMMAND_DELETES);
   for (const row of rows) {
     if (!isAppliedNumberedRow(row.seq, acknowledgedSeq)) continue;

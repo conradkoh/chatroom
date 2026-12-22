@@ -548,6 +548,51 @@ describe('machineActionStream queries', () => {
     expect(await t.run((ctx) => ctx.db.get(legacyId))).not.toBeNull();
   });
 
+  test('acknowledge prunes numbered commands within the budget despite 500 legacy rows', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('ack-budget');
+    // Undefined `seq` sorts before every number in the index, so this legacy
+    // block would fill the bounded scan if the scan had no positive lower bound.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 500; i++) {
+        await ctx.db.insert('chatroom_machineCommandInbox', {
+          machineId,
+          command: { type: 'daemon.ping' },
+          createdAt: i + 1,
+          deadline: Number.MAX_SAFE_INTEGER,
+          attemptCount: 0,
+          status: 'pending',
+        });
+      }
+    });
+    const startId = await t.run((ctx) =>
+      enqueueMachineCommand(ctx, {
+        machineId,
+        command: {
+          type: 'agent.requestStart',
+          requestId: 'stream-budget-start',
+          chatroomId,
+          role: 'builder',
+          agentHarness: 'opencode-sdk',
+          model: 'model-a',
+          workingDir: '/repo/a',
+          reason: 'user.start',
+          wantResume: false,
+        },
+      })
+    );
+    const head = await getHead(sessionId, machineId);
+    expect(head.seq).toBe(1);
+
+    await t.mutation(api.daemon.machineActionStream.acknowledge, {
+      sessionId,
+      machineId,
+      streamId: head.streamId,
+      appliedSeq: 1,
+    });
+
+    expect(await t.run((ctx) => ctx.db.get(startId))).toBeNull();
+  });
+
   test('two machines have different stream identities', async () => {
     const first = await seed('machine-a');
     const second = await seed('machine-b');
