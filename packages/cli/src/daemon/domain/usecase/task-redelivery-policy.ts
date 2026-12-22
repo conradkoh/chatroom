@@ -1,8 +1,9 @@
 /**
  * Redelivery policy for the daemon task service.
  *
- * The task service keeps turn-failure counters, uncovered-turn ladder entries,
- * the parked set, and retry-warning bookkeeping in memory. This module holds
+ * The task service stores turn-failure counters, uncovered-turn ladder entries,
+ * and the parked set in the durable task state repository; retry-warning
+ * bookkeeping stays in memory. This module holds
  * the pure decisions: key shapes, the retry-warning threshold, the next
  * uncovered-turn step, and the retry-warning lifecycle.
  */

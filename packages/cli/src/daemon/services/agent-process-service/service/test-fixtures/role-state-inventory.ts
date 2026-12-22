@@ -132,24 +132,6 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'TaskService',
     file: TASK_SERVICE,
-    holder: 'turnFailureCounts',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'uncoveredLadder',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'redeliveryExhaustedKeys',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
     holder: 'retryWarnings',
     reset: 'clearRoleDeliveryState',
   },
@@ -217,20 +199,6 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
     holder: 'snapshots',
     reset: 'clearRoleDeliveryState',
     reason: 'evictRole removes the role snapshots',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'taskInboxState (entries)',
-    reset: 'survives',
-    reason: 'pending entries stay; release sets in-flight to pending',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'taskInboxState (tombstones)',
-    reset: 'survives',
-    reason: 'removed-task tombstones stay',
   },
   {
     service: 'TaskService',
