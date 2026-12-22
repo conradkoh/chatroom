@@ -120,8 +120,6 @@ export async function reassignInFlightTasksOnTeamSwitch(
       // A reassignment writes a delete to the old machine and an upsert to the
       // new one, even though this path skips the inbox nudge.
       await writeMachineTaskChange(ctx, {
-        chatroomId,
-        taskId: task._id,
         previous: task,
         next: reassignedTask,
         origin: 'legacy_transition',

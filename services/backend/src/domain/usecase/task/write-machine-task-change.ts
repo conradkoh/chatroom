@@ -10,18 +10,20 @@
  */
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { ACTIVE_TASK_STATUSES } from '../../entities/task';
+import {
+  isMachineTaskChangeStatus,
+  type MachineTaskChangeOp,
+  type MachineTaskChangeOrigin,
+  type MachineTaskChangeStatus,
+} from '../../entities/machine-task-change';
 import { normalizePlacementRole, resolveRolePlacement } from '../agent/get-role-placement';
 import { bumpMachineActionSeqHead } from '../machine/bump-machine-action-seq-head';
-
-export type MachineTaskChangeOrigin = 'ingress' | 'legacy_transition' | 'daemon_projection';
-export type MachineTaskChangeOp = 'upsert' | 'delete';
 
 /** Slim active task row the daemon mirrors in its task store. */
 export interface MachineTaskChangeTaskView {
   readonly taskId: Id<'chatroom_tasks'>;
   readonly chatroomId: Id<'chatroom_rooms'>;
-  readonly status: 'pending' | 'acknowledged' | 'in_progress';
+  readonly status: MachineTaskChangeStatus;
   readonly assignedTo: string;
   readonly updatedAt: number;
   readonly createdAt: number;
@@ -36,15 +38,25 @@ interface RoutableTask {
   readonly task: MachineTaskChangeTaskView;
 }
 
-export interface WriteMachineTaskChangeInput {
-  readonly chatroomId: Id<'chatroom_rooms'>;
-  readonly taskId: Id<'chatroom_tasks'>;
-  /** Task row before the write, or null on creation. */
-  readonly previous: Doc<'chatroom_tasks'> | null;
-  /** Task row after the write, or null on deletion. */
-  readonly next: Doc<'chatroom_tasks'> | null;
-  readonly origin: MachineTaskChangeOrigin;
-}
+/**
+ * The two rows of one task write. At least one row is present: `previous` is
+ * null on creation and `next` is null on deletion.
+ */
+export type WriteMachineTaskChangeInput =
+  | {
+      /** Task row before the write. */
+      readonly previous: Doc<'chatroom_tasks'>;
+      /** Task row after the write, or null on deletion. */
+      readonly next: Doc<'chatroom_tasks'> | null;
+      readonly origin: MachineTaskChangeOrigin;
+    }
+  | {
+      /** Task row before the write; null on creation. */
+      readonly previous: null;
+      /** Task row after the write. */
+      readonly next: Doc<'chatroom_tasks'>;
+      readonly origin: MachineTaskChangeOrigin;
+    };
 
 /**
  * Resolves the machine that mirrors one task row: active, assigned, and
@@ -56,7 +68,7 @@ async function resolveRoutableTask(
   task: Doc<'chatroom_tasks'> | null
 ): Promise<RoutableTask | null> {
   if (task === null) return null;
-  if (!ACTIVE_TASK_STATUSES.has(task.status)) return null;
+  if (!isMachineTaskChangeStatus(task.status)) return null;
   if (task.assignedTo === undefined) return null;
   const placement = await resolveRolePlacement(ctx, {
     chatroomId: task.chatroomId,
@@ -69,7 +81,7 @@ async function resolveRoutableTask(
     task: {
       taskId: task._id,
       chatroomId: task.chatroomId,
-      status: task.status as MachineTaskChangeTaskView['status'],
+      status: task.status,
       assignedTo: task.assignedTo,
       updatedAt: task.updatedAt,
       createdAt: task.createdAt,
@@ -141,14 +153,17 @@ export async function writeMachineTaskChange(
   const next = await resolveRoutableTask(ctx, input.next);
   if (previous === null && next === null) return;
 
+  const anchor = input.previous ?? input.next;
+  const chatroomId = anchor.chatroomId;
+  const taskId = anchor._id;
   const createdAt = Date.now();
 
   if (previous !== null && next !== null && sameRoute(previous, next)) {
     if (taskViewKey(previous.task) === taskViewKey(next.task)) return;
     await insertTaskChange(ctx, {
       machineId: next.machineId,
-      chatroomId: input.chatroomId,
-      taskId: input.taskId,
+      chatroomId,
+      taskId,
       role: next.role,
       op: 'upsert',
       task: next.task,
@@ -161,8 +176,8 @@ export async function writeMachineTaskChange(
   if (previous !== null) {
     await insertTaskChange(ctx, {
       machineId: previous.machineId,
-      chatroomId: input.chatroomId,
-      taskId: input.taskId,
+      chatroomId,
+      taskId,
       role: previous.role,
       op: 'delete',
       task: null,
@@ -173,8 +188,8 @@ export async function writeMachineTaskChange(
   if (next !== null) {
     await insertTaskChange(ctx, {
       machineId: next.machineId,
-      chatroomId: input.chatroomId,
-      taskId: input.taskId,
+      chatroomId,
+      taskId,
       role: next.role,
       op: 'upsert',
       task: next.task,

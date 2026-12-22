@@ -40,8 +40,6 @@ export async function consumeTaskStartInNewSession(
   if (updatedTask) {
     await writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskUpdated, updatedTask);
     await writeMachineTaskChange(ctx, {
-      chatroomId: updatedTask.chatroomId,
-      taskId,
       previous: task,
       next: updatedTask,
       origin: 'ingress',

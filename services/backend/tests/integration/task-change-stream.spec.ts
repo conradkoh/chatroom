@@ -43,7 +43,9 @@ async function listTaskChanges(machineId: string) {
   );
 }
 
-async function taskIdsInChatroom(chatroomId: Id<'chatroom_rooms'>): Promise<string[]> {
+async function taskIdsInChatroom(
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Id<'chatroom_tasks'>[]> {
   const tasks = await t.run((ctx) =>
     ctx.db
       .query('chatroom_tasks')
@@ -68,7 +70,7 @@ async function createEntryPointTask(
   });
   const createdId = (await taskIdsInChatroom(chatroomId)).find((id) => !before.includes(id));
   if (!createdId) throw new Error('task was not created');
-  return createdId as Id<'chatroom_tasks'>;
+  return createdId;
 }
 
 /** Creates a pending task assigned to a target role through the handoff ingress path. */
@@ -89,7 +91,7 @@ async function createHandoffTask(
   });
   const createdId = (await taskIdsInChatroom(chatroomId)).find((id) => !before.includes(id));
   if (!createdId) throw new Error('task was not created');
-  return createdId as Id<'chatroom_tasks'>;
+  return createdId;
 }
 
 async function listAfterSeq(sessionId: TestSessionId, machineId: string, afterSeq = 0) {

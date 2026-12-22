@@ -96,8 +96,6 @@ async function deleteTaskAndLinkedMessages(
 ): Promise<void> {
   await writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskDeleted, task);
   await writeMachineTaskChange(ctx, {
-    chatroomId: task.chatroomId,
-    taskId: task._id,
     previous: task,
     next: null,
     origin: 'ingress',

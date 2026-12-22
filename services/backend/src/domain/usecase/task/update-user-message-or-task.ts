@@ -130,8 +130,6 @@ async function patchTaskContent(
   if (updatedTask) {
     await writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskUpdated, updatedTask);
     await writeMachineTaskChange(ctx, {
-      chatroomId: updatedTask.chatroomId,
-      taskId,
       previous: previousTask,
       next: updatedTask,
       origin: 'ingress',

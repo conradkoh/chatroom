@@ -145,8 +145,6 @@ export async function transitionTask(
     // The change stream mirrors every transition, including a team-switch
     // reassignment that skips the active-header inbox sync.
     await writeMachineTaskChange(ctx, {
-      chatroomId: transitionedTask.chatroomId,
-      taskId,
       previous: taskBeforeTransition,
       next: transitionedTask,
       origin: 'legacy_transition',

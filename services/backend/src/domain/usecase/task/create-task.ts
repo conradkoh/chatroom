@@ -201,8 +201,6 @@ export async function createTask(
     await writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskAssigned, createdTask);
     await writeTaskStatusSignals(ctx, createdTask);
     await writeMachineTaskChange(ctx, {
-      chatroomId: args.chatroomId,
-      taskId,
       previous: null,
       next: createdTask,
       origin: 'ingress',

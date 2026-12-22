@@ -7,12 +7,21 @@
  */
 import { v } from 'convex/values';
 
+import { toLiteralValidators } from './_shared/v-literals-of';
+
 /** Active task statuses carried by a routable task change. */
+const MACHINE_TASK_CHANGE_STATUSES = ['pending', 'acknowledged', 'in_progress'] as const;
+
+export type MachineTaskChangeStatus = (typeof MACHINE_TASK_CHANGE_STATUSES)[number];
+
 export const machineTaskChangeStatusValidator = v.union(
-  v.literal('pending'),
-  v.literal('acknowledged'),
-  v.literal('in_progress')
+  ...toLiteralValidators(MACHINE_TASK_CHANGE_STATUSES)
 );
+
+/** True only for an active task status carried by a routable task change. */
+export function isMachineTaskChangeStatus(status: string): status is MachineTaskChangeStatus {
+  return (MACHINE_TASK_CHANGE_STATUSES as readonly string[]).includes(status);
+}
 
 /** Slim active task row for one machine; no task content. */
 export const machineTaskChangeTaskViewValidator = v.object({
@@ -30,17 +39,25 @@ export const machineTaskChangeTaskViewValidator = v.object({
 });
 
 /** A change either upserts the row or removes (tombstones) it locally. */
-export const machineTaskChangeOpValidator = v.union(v.literal('upsert'), v.literal('delete'));
+const MACHINE_TASK_CHANGE_OPS = ['upsert', 'delete'] as const;
+
+export type MachineTaskChangeOp = (typeof MACHINE_TASK_CHANGE_OPS)[number];
+
+export const machineTaskChangeOpValidator = v.union(
+  ...toLiteralValidators(MACHINE_TASK_CHANGE_OPS)
+);
 
 /**
  * Which write path emitted the change. The daemon ignores its own projection
  * echoes (`daemon_projection`); legacy status transitions are tagged so later
  * slices can tell them apart from task ingress.
  */
+const MACHINE_TASK_CHANGE_ORIGINS = ['ingress', 'legacy_transition', 'daemon_projection'] as const;
+
+export type MachineTaskChangeOrigin = (typeof MACHINE_TASK_CHANGE_ORIGINS)[number];
+
 export const machineTaskChangeOriginValidator = v.union(
-  v.literal('ingress'),
-  v.literal('legacy_transition'),
-  v.literal('daemon_projection')
+  ...toLiteralValidators(MACHINE_TASK_CHANGE_ORIGINS)
 );
 
 /** A task row view, or null on a delete. */

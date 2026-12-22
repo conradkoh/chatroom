@@ -171,8 +171,6 @@ export const updateTaskStartInNewSession = mutation({
     if (updatedTask) {
       await writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskUpdated, updatedTask);
       await writeMachineTaskChange(ctx, {
-        chatroomId: updatedTask.chatroomId,
-        taskId: args.taskId,
         previous: task,
         next: updatedTask,
         origin: 'ingress',
@@ -212,8 +210,6 @@ export const redeliverTask = mutation({
     if (!refreshedTask) throw new Error('Task disappeared during redelivery');
     await syncActiveTaskHeader(ctx, refreshedTask);
     await writeMachineTaskChange(ctx, {
-      chatroomId: refreshedTask.chatroomId,
-      taskId: task._id,
       previous: task,
       next: refreshedTask,
       origin: 'ingress',
