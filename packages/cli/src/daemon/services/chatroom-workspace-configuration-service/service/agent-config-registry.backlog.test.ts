@@ -62,8 +62,7 @@ function createHarness(seed: { latest?: Row[]; pending?: Row[] } = {}) {
     }),
     mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
       if (
-        getFunctionName(fn as never) !==
-        getFunctionName(api.daemon.agentConfigInbox.markProcessed)
+        getFunctionName(fn as never) !== getFunctionName(api.daemon.agentConfigInbox.markProcessed)
       ) {
         throw new Error('unexpected mutation');
       }
@@ -163,6 +162,45 @@ describe('AgentConfigRegistry reconcile backlog', () => {
     await tick();
     await tick();
     expect(registry.state?.('room-2', 'builder')).toBe('ready');
+    registry.stop();
+  });
+
+  test('the pending watch does not re-acknowledge events when the pending list changes', async () => {
+    const harness = createHarness();
+    const registry = createRegistry(harness.backend);
+    const watch = createWatchStub();
+    await registry.start(watch.wsClient as never);
+
+    watch.fire([]);
+    await tick();
+
+    let ackStarted!: () => void;
+    const ackStartedPromise = new Promise<void>((resolve) => {
+      ackStarted = resolve;
+    });
+    harness.blockAcks(ackStarted);
+
+    const first = row({ _id: 'a', _creationTime: 100, workingDir: '/repo/a' });
+    const second = row({
+      _id: 'b',
+      _creationTime: 200,
+      chatroomId: 'room-2',
+      workingDir: '/repo/b',
+    });
+
+    watch.fire([first]);
+    await ackStartedPromise;
+
+    // A second pending event arrives before the first acknowledgement lands, so
+    // the watch delivers the new pending snapshot.
+    watch.fire([first, second]);
+
+    harness.releaseAcks();
+    await tick();
+    await tick();
+    await tick();
+
+    expect([...harness.processed].sort()).toEqual(['a', 'b']);
     registry.stop();
   });
 });

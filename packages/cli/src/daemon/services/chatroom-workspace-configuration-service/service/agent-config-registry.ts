@@ -96,6 +96,8 @@ export function createAgentConfigRegistry(
   const pendingConfigKeys = new Set<string>();
   const pendingRoleKeys = new Set<string>();
   const pendingEventTargets = new Map<string, PendingEventTarget>();
+  /** Event ids the backend has confirmed processed; a repeat snapshot skips them. */
+  const acknowledgedEventIds = new Set<string>();
   const ackRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let stopped = false;
   let initialReplayComplete = false;
@@ -201,6 +203,7 @@ export function createAgentConfigRegistry(
         machineId: deps.machineId,
         eventId,
       });
+      acknowledgedEventIds.add(eventId);
       releasePendingEvent(eventId);
       const timer = ackRetryTimers.get(eventId);
       if (timer) clearTimeout(timer);
@@ -261,11 +264,17 @@ export function createAgentConfigRegistry(
     const pendingIds: string[] = [];
     for (const event of events) {
       if (stopped) return;
+      if (acknowledgedEventIds.has(event.eventId)) continue;
       markEventQueued(event);
       applyEvent(event);
       pendingIds.push(event.eventId);
     }
     await acknowledgePending(pendingIds);
+    // Keep the skip set bounded: a processed row never returns to the pending inbox.
+    const snapshotIds = new Set(events.map((event) => event.eventId));
+    for (const eventId of acknowledgedEventIds) {
+      if (!snapshotIds.has(eventId)) acknowledgedEventIds.delete(eventId);
+    }
   };
 
   /**
@@ -286,15 +295,34 @@ export function createAgentConfigRegistry(
     }
   };
 
-  let reconcileChain = Promise.resolve();
+  /** Newest pending snapshot not yet reconciled; a newer watch fire replaces it. */
+  let queuedEvents: readonly AgentConfigInboxEvent[] | undefined;
+  let drainPromise: Promise<void> | undefined;
+
+  const drainQueue = async (): Promise<void> => {
+    try {
+      while (queuedEvents !== undefined) {
+        const events = queuedEvents;
+        queuedEvents = undefined;
+        await reconcile(events);
+      }
+    } finally {
+      drainPromise = undefined;
+    }
+  };
+
   const enqueueRows = (rows: unknown): Promise<void> => {
     const events = parseRows(rows);
-    if (events === undefined) return reconcileChain;
-    // Mark the batch queued now, before the serial chain reaches it, so reads
-    // report `syncing` while the rows wait.
-    for (const event of events) markEventQueued(event);
-    reconcileChain = reconcileChain.then(() => reconcile(events));
-    return reconcileChain;
+    if (events === undefined) return drainPromise ?? Promise.resolve();
+    // Mark the batch queued now, before reconciliation runs, so reads report
+    // `syncing` while the rows wait. Already acknowledged rows are skipped so a
+    // stale snapshot cannot keep a slot pending forever.
+    for (const event of events) {
+      if (!acknowledgedEventIds.has(event.eventId)) markEventQueued(event);
+    }
+    queuedEvents = events;
+    if (drainPromise === undefined) drainPromise = drainQueue();
+    return drainPromise;
   };
 
   const startWatch = (wsClient: ConvexClient): void => {
@@ -366,6 +394,8 @@ export function createAgentConfigRegistry(
       pendingEventTargets.clear();
       pendingConfigKeys.clear();
       pendingRoleKeys.clear();
+      acknowledgedEventIds.clear();
+      queuedEvents = undefined;
       initialReplayComplete = false;
       for (const timer of ackRetryTimers.values()) clearTimeout(timer);
       ackRetryTimers.clear();

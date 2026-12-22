@@ -619,6 +619,20 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'AgentConfigRegistry',
     file: CONFIG_REGISTRY,
+    holder: 'acknowledgedEventIds',
+    reset: 'survives',
+    reason: 'config inbox acknowledgement bookkeeping',
+  },
+  {
+    service: 'AgentConfigRegistry',
+    file: CONFIG_REGISTRY,
+    holder: 'snapshotIds',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'AgentConfigRegistry',
+    file: CONFIG_REGISTRY,
     holder: 'ackRetryTimers',
     reset: 'survives',
     reason: 'config inbox acknowledgement retries',
