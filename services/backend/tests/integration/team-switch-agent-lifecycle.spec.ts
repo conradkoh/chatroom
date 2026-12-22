@@ -702,8 +702,8 @@ describe('team switch agent lifecycle', () => {
     // A pre-switch start stays numbered ahead of the stop, so the daemon applies
     // it before the stop that supersedes it. The stream never loses a position.
     for (const row of pendingStarts) {
-      expect(row.seq).toEqual(expect.any(Number));
-      expect(row.seq as number).toBeLessThan(stopSeq);
+      if (row.seq === undefined) throw new Error('expected a numbered pre-switch start');
+      expect(row.seq).toBeLessThan(stopSeq);
     }
   });
 
@@ -797,8 +797,8 @@ describe('team switch agent lifecycle', () => {
     expect(markedFirst).not.toHaveLength(0);
     const firstStopSeq = Math.min(...markedFirst.map((row) => row.seq ?? Number.POSITIVE_INFINITY));
     for (const row of afterSwitch) {
-      expect(row.seq).toEqual(expect.any(Number));
-      expect(row.seq as number).toBeLessThan(firstStopSeq);
+      if (row.seq === undefined) throw new Error('expected a numbered pre-switch start');
+      expect(row.seq).toBeLessThan(firstStopSeq);
     }
 
     // Switch then start: the start is refused while the stop is outstanding.
