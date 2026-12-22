@@ -8,12 +8,6 @@ import type {
   MachineActionSeq,
 } from '../../daemon/domain/entities/machine-action-stream.js';
 
-/** One page of the machine action stream, ordered by the shared per-machine `seq`. */
-export interface MachineActionStreamPage {
-  readonly entries: readonly MachineActionStreamEntry[];
-  readonly hasMore: boolean;
-}
-
 const headSchema = z.strictObject({
   seq: z.number().int().nonnegative(),
   acknowledgedSeq: z.number().int().nonnegative(),
@@ -76,7 +70,10 @@ export function mapMachineActionStreamAck(raw: unknown): {
  * Parses one `machineActionStream.listAfterSeq` page. A malformed entry or an
  * unknown kind throws so the cursor stays where it is.
  */
-export function mapMachineActionStreamPage(raw: unknown): MachineActionStreamPage {
+export function mapMachineActionStreamPage(raw: unknown): {
+  readonly entries: readonly MachineActionStreamEntry[];
+  readonly hasMore: boolean;
+} {
   const page = pageSchema.parse(raw);
   return {
     entries: page.entries.map(toConfigEntry),

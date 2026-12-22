@@ -60,12 +60,17 @@ async function markAppliedConfigRowsProcessed(
     .collect();
   const processedAt = Date.now();
   for (const row of rows) {
-    if (typeof row.seq !== 'number' || row.seq > acknowledgedSeq) continue;
+    if (!isAppliedNumberedRow(row.seq, acknowledgedSeq)) continue;
     await ctx.db.patch('chatroomWorkspaceAgentConfigInbox', row._id, {
       status: WorkspaceAgentConfigInboxStatus.Processed,
       processedAt,
     });
   }
+}
+
+/** True only for numbered rows at or below the acknowledged cursor. */
+function isAppliedNumberedRow(seq: number | undefined, acknowledgedSeq: number): boolean {
+  return typeof seq === 'number' && seq <= acknowledgedSeq;
 }
 
 /**
@@ -77,7 +82,8 @@ export const getHead = query({
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
     const head = await readHeadRow(ctx, args.machineId);
-    return { seq: head?.seq ?? 0, acknowledgedSeq: head?.acknowledgedSeq ?? 0 };
+    if (head === null) return { seq: 0, acknowledgedSeq: 0 };
+    return { seq: head.seq, acknowledgedSeq: head.acknowledgedSeq ?? 0 };
   },
 });
 

@@ -46,9 +46,6 @@ export const agentConfigStreamEventSchema = agentConfigInboxRowSchema
 
 export type AgentConfigInboxEvent = z.infer<typeof agentConfigInboxEventSchema>;
 
-/** One configuration stream entry that the daemon can place in `seq` order. */
-export type AgentConfigStreamEvent = z.infer<typeof agentConfigStreamEventSchema>;
-
 /**
  * Parses backend rows into events. Fails early: any row that deviates from
  * the declared structure (missing field, wrong type, unknown field) throws,

@@ -69,13 +69,27 @@ export interface MachineActionStream {
   appliedSeq(): MachineActionSeq;
 }
 
-export const MACHINE_ACTION_STREAM_PAGE_SIZE = 100;
+const MACHINE_ACTION_STREAM_PAGE_SIZE = 100;
 const ACK_RETRY_DELAY_MS = 1_000;
 const CURSOR_INBOX_TYPE = 'machine-action-stream';
 
 const cursorSchema: z.ZodType<MachineSyncCursor> = z.object({
   appliedSeq: z.number().int().nonnegative(),
 });
+
+/** Result of applying the contiguous entries in one stream page. */
+interface PageApplyOutcome {
+  readonly appliedAny: boolean;
+  readonly reachedGap: boolean;
+}
+
+/** Result of trying to apply one stream entry. */
+type EntryOutcome = 'applied' | 'skip' | 'gap' | 'stopped';
+
+/** A page ends the sync when it was partial, stalled, or stopped at a gap. */
+function shouldStopPaging(outcome: PageApplyOutcome, hasMore: boolean): boolean {
+  return !hasMore || !outcome.appliedAny || outcome.reachedGap;
+}
 
 /** Restores the durable cursor; a malformed record resets to zero and replays the stream. */
 function loadCursor(
@@ -127,8 +141,11 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     ackRetryTimer = undefined;
   };
 
+  const canScheduleAckRetry = (): boolean =>
+    !stopped && ackRetryTimer === undefined && cursor > acknowledgedSeq;
+
   const scheduleAckRetry = (): void => {
-    if (stopped || ackRetryTimer !== undefined || cursor <= acknowledgedSeq) return;
+    if (!canScheduleAckRetry()) return;
     const timer = setTimeout(() => {
       ackRetryTimer = undefined;
       void acknowledgeCursor();
@@ -137,32 +154,72 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     ackRetryTimer = timer;
   };
 
+  const recordAcknowledged = (acknowledged: number): void => {
+    if (acknowledged > acknowledgedSeq) acknowledgedSeq = acknowledged;
+    clearAckRetry();
+  };
+
+  const flushQueuedAck = (): void => {
+    if (!ackAgain) return;
+    ackAgain = false;
+    void acknowledgeCursor();
+  };
+
   /** Tells the backend which cursor is applied, retrying until it confirms. */
   const acknowledgeCursor = async (): Promise<void> => {
     if (ackInFlight) {
       ackAgain = true;
       return;
     }
-    const appliedSeq = cursor;
-    if (appliedSeq <= acknowledgedSeq) {
+    if (cursor <= acknowledgedSeq) {
       clearAckRetry();
       return;
     }
     ackInFlight = true;
     try {
-      const ack = await deps.gateway.acknowledge(appliedSeq);
-      if (ack.acknowledgedSeq > acknowledgedSeq) acknowledgedSeq = ack.acknowledgedSeq;
-      clearAckRetry();
+      recordAcknowledged((await deps.gateway.acknowledge(cursor)).acknowledgedSeq);
     } catch (error) {
       console.warn('[MachineActionStream] cursor acknowledgement failed:', error);
       scheduleAckRetry();
     } finally {
       ackInFlight = false;
-      if (ackAgain) {
-        ackAgain = false;
-        void acknowledgeCursor();
-      }
+      flushQueuedAck();
     }
+  };
+
+  /** Applies the contiguous entries of one page; a gap stops the prefix. */
+  const applyPage = async (page: MachineActionStreamPage<TEntry>): Promise<PageApplyOutcome> => {
+    const outcomes: EntryOutcome[] = [];
+    for (const entry of page.entries) {
+      const outcome = await applyPageEntry(entry);
+      outcomes.push(outcome);
+      if (outcome === 'stopped' || outcome === 'gap') break;
+    }
+    return {
+      appliedAny: outcomes.includes('applied'),
+      reachedGap: outcomes.includes('gap'),
+    };
+  };
+
+  /** Applies one entry only when it is the next contiguous position. */
+  const applyPageEntry = async (entry: TEntry): Promise<EntryOutcome> => {
+    if (stopped) return 'stopped';
+    if (entry.seq <= cursor) return 'skip'; // duplicate or replayed entry
+    if (entry.seq !== cursor + 1) return 'gap'; // wait for the missing position
+    await deps.applier.apply(entry);
+    cursor = entry.seq;
+    deps.store.save(cursorKey, { appliedSeq: cursor });
+    reportPosition();
+    return 'applied';
+  };
+
+  /** Fetches and applies one page; true ends the sync loop. */
+  const syncPageOnce = async (): Promise<boolean> => {
+    if (stopped) return true;
+    const page = await deps.gateway.listAfterSeq(cursor, pageSize);
+    if (page.entries.length === 0) return true;
+    const outcome = await applyPage(page);
+    return shouldStopPaging(outcome, page.hasMore);
   };
 
   /**
@@ -173,28 +230,10 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
    */
   const syncOnce = async (): Promise<void> => {
     await prepareOnce();
-    const head = await deps.gateway.getHead();
-    observeHead(head);
+    observeHead(await deps.gateway.getHead());
     for (;;) {
-      if (stopped) return;
-      const page = await deps.gateway.listAfterSeq(cursor, pageSize);
-      if (page.entries.length === 0) break;
-      let consumedAny = false;
-      let gapHit = false;
-      for (const entry of page.entries) {
-        if (stopped) return;
-        if (entry.seq <= cursor) continue; // duplicate or replayed entry
-        if (entry.seq !== cursor + 1) {
-          gapHit = true; // wait for the missing position
-          break;
-        }
-        await deps.applier.apply(entry);
-        cursor = entry.seq;
-        deps.store.save(cursorKey, { appliedSeq: cursor });
-        reportPosition();
-        consumedAny = true;
-      }
-      if (gapHit || !page.hasMore || !consumedAny) break;
+      const finished = await syncPageOnce();
+      if (finished) break;
     }
     await acknowledgeCursor();
   };
