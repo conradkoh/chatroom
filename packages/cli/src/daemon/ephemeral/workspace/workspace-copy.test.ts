@@ -16,6 +16,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -24,7 +25,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { workspaceDirForChatroom } from '../paths.js';
+import { workspaceDirForChatroom, workspacesDir } from '../paths.js';
 import type { RunCommandResult, WorkspaceCommand } from './workspace-copy.js';
 import {
   copyWorkspace,
@@ -469,19 +470,32 @@ describe('detectGitAvailable', () => {
 });
 
 describe('removeWorkspaceDir', () => {
-  it('removes one chatroom directory and tolerates a missing one', async () => {
+  it('removes the prefixed and legacy chatroom folders and leaves other chatrooms', async () => {
     const home = await mkdtemp(join(tmpdir(), 'workspace-home-'));
-    const dir = workspaceDirForChatroom('chatroom-1', home);
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, 'file.txt'), 'x\n');
+    const root = workspacesDir(home);
+    const legacy = join(root, 'chatroom-1');
+    const prefixed = join(root, 'project-chatroom-1');
+    const other = join(root, 'project-chatroom-2');
+    for (const dir of [legacy, prefixed, other]) {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'file.txt'), 'x\n');
+    }
 
     await removeWorkspaceDir('chatroom-1', home);
-    await expect(readFile(join(dir, 'file.txt'), 'utf8')).rejects.toBeTruthy();
+    await expect(stat(legacy)).rejects.toBeTruthy();
+    await expect(stat(prefixed)).rejects.toBeTruthy();
+    expect(await readFile(join(other, 'file.txt'), 'utf8')).toBe('x\n');
+    await expect(removeWorkspaceDir('chatroom-1', home)).resolves.toBeUndefined();
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it('treats a missing workspaces root as success', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'workspace-home-'));
     await expect(removeWorkspaceDir('chatroom-1', home)).resolves.toBeUndefined();
     await rm(home, { recursive: true, force: true });
   });
 
   it('refuses a key that could escape the workspaces directory', () => {
-    expect(() => workspaceDirForChatroom('../escape')).toThrow('Invalid workspace key');
+    expect(() => workspaceDirForChatroom('../escape', undefined)).toThrow('Invalid workspace key');
   });
 });

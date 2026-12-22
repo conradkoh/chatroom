@@ -2,15 +2,20 @@ import { act, renderHook } from '@testing-library/react';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
-import type { CreateEphemeralChatroomArgs } from './useCreateEphemeralChatroom';
+import type {
+  CreateEphemeralChatroomArgs,
+  CreateEphemeralChatroomOutcome,
+  CreateEphemeralChatroomResponse,
+} from './useCreateEphemeralChatroom';
 import { useCreateEphemeralChatroom } from './useCreateEphemeralChatroom';
 
 const PARENT = 'parent-1' as Id<'chatroom_rooms'>;
+const CHILD = 'child-1' as Id<'chatroom_rooms'>;
 
-type Create = (args: CreateEphemeralChatroomArgs) => Promise<unknown>;
+type Create = (args: CreateEphemeralChatroomArgs) => Promise<CreateEphemeralChatroomResponse>;
 
 function setup(overrides: { create?: Mock<Create>; newIdempotencyKey?: () => string } = {}) {
-  const create = overrides.create ?? vi.fn<Create>().mockResolvedValue(undefined);
+  const create = overrides.create ?? vi.fn<Create>().mockResolvedValue({ chatroomId: CHILD });
   const hook = renderHook(() =>
     useCreateEphemeralChatroom({
       parentChatroomId: PARENT,
@@ -24,15 +29,15 @@ function setup(overrides: { create?: Mock<Create>; newIdempotencyKey?: () => str
 }
 
 describe('useCreateEphemeralChatroom', () => {
-  it('returns created and sends one create with the parent and a fresh key', async () => {
+  it('returns created with the new child id and sends one create with the parent and a fresh key', async () => {
     const { create, result } = setup({ newIdempotencyKey: () => 'key-1' });
 
-    let outcome: unknown;
+    let outcome: CreateEphemeralChatroomOutcome | undefined;
     await act(async () => {
       outcome = await result.current();
     });
 
-    expect(outcome).toBe('created');
+    expect(outcome).toEqual({ status: 'created', chatroomId: CHILD });
     expect(create).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledWith({ parentChatroomId: PARENT, idempotencyKey: 'key-1' });
     expect(create.mock.calls[0]?.[0]).not.toHaveProperty('firstMessage');
@@ -62,7 +67,7 @@ describe('useCreateEphemeralChatroom', () => {
   });
 
   it('returns dropped and sends no second create while one is pending', async () => {
-    let resolveCreate!: (value: unknown) => void;
+    let resolveCreate!: (value: CreateEphemeralChatroomResponse) => void;
     const create = vi.fn<Create>(
       () =>
         new Promise((resolve) => {
@@ -71,19 +76,19 @@ describe('useCreateEphemeralChatroom', () => {
     );
     const { result } = setup({ create });
 
-    let first: unknown;
-    let second: unknown;
+    let first: CreateEphemeralChatroomOutcome | undefined;
+    let second: CreateEphemeralChatroomOutcome | undefined;
     await act(async () => {
       const firstPromise = result.current();
       const secondPromise = result.current();
       second = await secondPromise;
       expect(create).toHaveBeenCalledTimes(1);
-      resolveCreate(undefined);
+      resolveCreate({ chatroomId: CHILD });
       first = await firstPromise;
     });
 
-    expect(first).toBe('created');
-    expect(second).toBe('dropped');
+    expect(first).toEqual({ status: 'created', chatroomId: CHILD });
+    expect(second).toEqual({ status: 'dropped' });
     expect(create).toHaveBeenCalledTimes(1);
   });
 
@@ -108,11 +113,11 @@ describe('useCreateEphemeralChatroom', () => {
     const create = vi
       .fn<Create>()
       .mockRejectedValueOnce(new Error('host offline'))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce({ chatroomId: CHILD });
     const { result } = setup({ create });
 
-    let first: unknown;
-    let second: unknown;
+    let first: CreateEphemeralChatroomOutcome | undefined;
+    let second: CreateEphemeralChatroomOutcome | undefined;
     await act(async () => {
       first = await result.current();
     });
@@ -120,8 +125,8 @@ describe('useCreateEphemeralChatroom', () => {
       second = await result.current();
     });
 
-    expect(first).toBe('failed');
-    expect(second).toBe('created');
+    expect(first).toEqual({ status: 'failed' });
+    expect(second).toEqual({ status: 'created', chatroomId: CHILD });
     expect(create).toHaveBeenCalledTimes(2);
   });
 });

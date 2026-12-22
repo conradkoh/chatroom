@@ -9,12 +9,14 @@
  * these is an expected, typed outcome: the operation returns
  * `AGENT_OPERATION_LIMIT` before any write. Unexpected storage or transaction
  * failures are not converted into this error and still roll back normally.
+ *
+ * Apply to machine has no rejection budget here: it enumerates and applies to
+ * every eligible chatroom one scheduled job at a time.
  */
 
 import { ConvexError } from 'convex/values';
 
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
-import { TEAM_PRESETS } from '../../entities/team-presets';
 
 export const AGENT_OPERATION_BUDGET = {
   workspaces: 128,
@@ -29,30 +31,6 @@ export const AGENT_OPERATION_BUDGET = {
   commands: 512,
   /** Owner favourite rows scanned by a Trio to Trio v2 switch copy. */
   favouriteRows: 512,
-} as const;
-
-/**
- * Largest built-in team. Built-in role metadata rejects the reserved `user`
- * role at module init, so every preset role is a remotely copied role.
- * Imported or custom structures can persist more roles.
- */
-const MAX_BUILTIN_TEAM_ROLES = Math.max(
-  ...Object.values(TEAM_PRESETS).map((preset) => preset.roles.length)
-);
-
-/** Target chatrooms one apply-to-machine plan or apply may include. */
-const APPLY_TO_MACHINE_TARGETS = 32;
-
-/** Budgets for one apply-to-machine plan or apply. */
-export const APPLY_TO_MACHINE_BUDGET = {
-  /** Active workspace rows read from the source machine while enumerating candidates. */
-  workspaceScan: 1000,
-  /** Target chatrooms one plan or apply may include. */
-  targets: APPLY_TO_MACHINE_TARGETS,
-  /** Target × copied-entry pairs: the target cap × the largest built-in team. */
-  pairs: APPLY_TO_MACHINE_TARGETS * MAX_BUILTIN_TEAM_ROLES,
-  /** Role-status rows read across all targets. */
-  statusRows: AGENT_OPERATION_BUDGET.statusRows,
 } as const;
 
 /** Typed, expected "too much work for one transaction" outcome. */
@@ -78,14 +56,13 @@ export async function takeWithinLimit<T>(
   return rows;
 }
 
-/** Rejects an operation whose `count` × `perItem` fan-out exceeds `limit`. */
+/** Rejects an operation whose `count` × `perItem` fan-out exceeds the pair budget. */
 export function assertPairBudget(
   count: number,
   perItem: number,
-  what = 'workspace × role pair',
-  limit: number = AGENT_OPERATION_BUDGET.pairs
+  what = 'workspace × role pair'
 ): void {
-  if (count * perItem > limit) {
+  if (count * perItem > AGENT_OPERATION_BUDGET.pairs) {
     throw operationLimitError(what);
   }
 }

@@ -436,8 +436,10 @@ describe('ChatroomSidebar', () => {
     const childRow = screen.getByTestId('ephemeral-child-row');
     const childBody = childRow.querySelector('[class~="group/child"]');
     expect(childBody).toHaveClass('border-l-transparent');
+    expect(childBody).toHaveClass('bg-chatroom-bg-ephemeral');
     expect(childBody).not.toHaveClass('bg-chatroom-bg-hover');
     expect(childBody).not.toHaveClass('border-l-chatroom-accent');
+    expect(mainRow).not.toHaveClass('bg-chatroom-bg-ephemeral');
   });
 
   it('renders working status with the shared blue indicator', () => {
