@@ -163,7 +163,6 @@ const taskReadFact = v.object({
 });
 
 export type TaskReadFact = Readonly<Infer<typeof taskReadFact>>;
-export type StoppedTargetFact = Readonly<Infer<typeof stoppedTargetValidator>>;
 
 /**
  * Causal position of a daemon lifecycle fact in its durable SQLite outbox.

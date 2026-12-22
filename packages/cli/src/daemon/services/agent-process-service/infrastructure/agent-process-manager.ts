@@ -41,6 +41,7 @@ import {
   type OperationResult,
   type StopOpts,
 } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-types.js';
+import type { StoppedTarget } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type {
   AgentPresenceChangedHandler,
   AgentSessionLostHandler,
@@ -179,7 +180,7 @@ export class AgentProcessManager {
   }
 
   /** Roles that hold stop intent in one room, including slots with no process. */
-  listStopIntentTargets(chatroomId: string): { role: string; workingDir?: string }[] {
+  listStopIntentTargets(chatroomId: string): StoppedTarget[] {
     return this.registry.listStopIntentTargets(chatroomId);
   }
 
