@@ -204,7 +204,6 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     logObserverSubscriptionHandle?.stop();
     folderBrowseHandle?.stop();
     deps.onNativeDeliveryReady?.(null);
-    await taskInboxHandle?.stop();
     livenessSweepOwner?.stopLivenessSweep();
     // Monitors stop before the outbox so no unit is enqueued after the final flush.
     await workspaceServiceHandle?.stopAll();
@@ -249,6 +248,10 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       ),
       PROCESS_KILL_TIMEOUT_MS
     );
+
+    // The task store and projection publisher stay open until the shutdown
+    // effect releases in-flight tasks and flushes their pending projection facts.
+    await taskInboxHandle?.stop();
 
     // Shutdown stops enqueue lifecycle facts; keep the outbox alive until that
     // effect has completed so confirmed exits are not silently discarded.

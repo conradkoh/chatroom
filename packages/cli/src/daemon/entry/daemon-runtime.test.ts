@@ -221,9 +221,14 @@ describe('createDaemonRuntime', () => {
     );
     const shutdownPromise = runtime.shutdown();
     await new Promise((resolve) => setTimeout(resolve, 0));
+    // The shutdown effect releases local tasks and flushes projections while
+    // the task store and publisher are still open.
+    expect(shutdownEffectStarted).toHaveBeenCalledOnce();
+    expect(commandHandlerSlot.clear).toHaveBeenCalledBefore(shutdownEffectStarted);
     expect(taskInboxStop).toHaveBeenCalledOnce();
-    expect(commandHandlerSlot.clear).toHaveBeenCalledBefore(taskInboxStop);
-    expect(shutdownEffectStarted).not.toHaveBeenCalled();
+    expect(shutdownEffectStarted.mock.invocationCallOrder[0]).toBeLessThan(
+      taskInboxStop.mock.invocationCallOrder[0]
+    );
     resolveTaskInboxStop();
     await shutdownPromise;
     await runPromise;

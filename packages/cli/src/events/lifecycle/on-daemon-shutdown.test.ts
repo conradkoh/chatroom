@@ -17,15 +17,17 @@ function runShutdown({
   activeAgents = [],
   stop = vi.fn().mockReturnValue(Effect.succeed({ success: true })),
   recover = vi.fn().mockResolvedValue({ released: 2, skipped: 0 }),
+  flush = vi.fn().mockResolvedValue(undefined),
 }: {
   activeAgents?: Agent[];
   stop?: ReturnType<typeof vi.fn>;
   recover?: ReturnType<typeof vi.fn>;
+  flush?: ReturnType<typeof vi.fn>;
 } = {}) {
   const session = {
     sessionId: 'session',
     machineId: 'machine',
-    taskService: { recoverInFlightTasks: recover },
+    taskService: { recoverInFlightTasks: recover, flushTaskProjections: flush },
     backend: { mutation: vi.fn().mockResolvedValue(undefined) },
   };
   const agentPm = {
@@ -44,16 +46,17 @@ function runShutdown({
       )
     )
   );
-  return { effect, stop, recover, session, shutdownAllCommands };
+  return { effect, stop, recover, flush, session, shutdownAllCommands };
 }
 
 describe('onDaemonShutdownEffect', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  test('confirms all direct manager stops before automatic recovery', async () => {
+  test('confirms all direct manager stops before automatic recovery and flushes projections', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const stop = vi.fn().mockReturnValue(Effect.succeed({ success: true }));
     const recover = vi.fn().mockImplementation(async () => ({ released: 2, skipped: 0 }));
+    const flush = vi.fn().mockResolvedValue(undefined);
     const { effect, session } = runShutdown({
       activeAgents: [
         { chatroomId: 'room-a', role: 'planner', slot: { pid: 101, workingDir: '/a' } },
@@ -61,6 +64,7 @@ describe('onDaemonShutdownEffect', () => {
       ],
       stop,
       recover,
+      flush,
     });
     await effect;
 
@@ -83,29 +87,51 @@ describe('onDaemonShutdownEffect', () => {
     expect(recover).toHaveBeenCalledWith({ mode: 'automatic' });
     expect(log.mock.calls.flat().join(' ')).toContain('Shutdown stops: 2 stopped');
     expect(log.mock.calls.flat().join(' ')).toContain('Released 2 in-flight task(s) to pending');
-    // The only backend mutation in this fixture is the best-effort offline marker.
+    expect(flush).toHaveBeenCalledOnce();
+    expect(recover.mock.invocationCallOrder[0]).toBeLessThan(flush.mock.invocationCallOrder[0]);
+    // The offline marker is the last backend write, after the projection flush.
     expect(session.backend.mutation).toHaveBeenCalledTimes(1);
+    expect(flush.mock.invocationCallOrder[0]).toBeLessThan(
+      session.backend.mutation.mock.invocationCallOrder[0]
+    );
   });
 
   test('recovers automatically when there are no local active slots', async () => {
-    const { effect, stop, recover } = runShutdown({ activeAgents: [] });
+    const { effect, stop, recover, flush } = runShutdown({ activeAgents: [] });
     await effect;
     expect(stop).not.toHaveBeenCalled();
     expect(recover).toHaveBeenCalledOnce();
     expect(recover).toHaveBeenCalledWith({ mode: 'automatic' });
+    expect(flush).toHaveBeenCalledOnce();
+  });
+
+  test('logs a projection flush failure and continues shutdown', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const recover = vi.fn().mockResolvedValue({ released: 0, skipped: 0 });
+    const flush = vi.fn().mockRejectedValue(new Error('outbox closed'));
+    const { effect, session } = runShutdown({ recover, flush });
+    await expect(effect).resolves.toBeUndefined();
+    expect(flush).toHaveBeenCalledOnce();
+    expect(warn.mock.calls.flat().join(' ')).toContain(
+      'Failed to flush task projections on shutdown: outbox closed'
+    );
+    expect(session.backend.mutation).toHaveBeenCalledTimes(1);
   });
 
   test('skips all recovery when a stop throws', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const stop = vi.fn().mockReturnValue(Effect.fail(new Error('process unavailable')));
     const recover = vi.fn();
+    const flush = vi.fn();
     const { effect } = runShutdown({
       activeAgents: [{ chatroomId: 'room', role: 'planner', slot: {} }],
       stop,
       recover,
+      flush,
     });
     await effect;
     expect(recover).not.toHaveBeenCalled();
+    expect(flush).not.toHaveBeenCalled();
     expect(warn.mock.calls.flat().join(' ')).toContain(
       'Skipped task recovery because 1 agent stop(s) failed'
     );

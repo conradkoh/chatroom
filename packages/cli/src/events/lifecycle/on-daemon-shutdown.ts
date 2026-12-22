@@ -81,6 +81,7 @@ const recoverTasksAfterStops = (
   session: {
     taskService: {
       recoverInFlightTasks(args: { mode: 'automatic' }): Promise<{ released: number }>;
+      flushTaskProjections(): Promise<void>;
     };
   },
   failedStops: number
@@ -92,7 +93,8 @@ const recoverTasksAfterStops = (
     }
 
     // TaskService applies the authoritative selector, including automatic
-    // recovery exclusions. Run it with no local slots as well.
+    // recovery exclusions. Run it with no local slots as well. A release
+    // queues a local `pending` projection fact; flush it before exit.
     try {
       const { released } = await session.taskService.recoverInFlightTasks({ mode: 'automatic' });
       if (released > 0) {
@@ -101,6 +103,14 @@ const recoverTasksAfterStops = (
     } catch (error) {
       console.warn(
         `[${formatTimestamp()}] Failed to recover in-flight tasks on shutdown: ${errorMessage(error)}`
+      );
+    }
+
+    try {
+      await session.taskService.flushTaskProjections();
+    } catch (error) {
+      console.warn(
+        `[${formatTimestamp()}] Failed to flush task projections on shutdown: ${errorMessage(error)}`
       );
     }
   });
