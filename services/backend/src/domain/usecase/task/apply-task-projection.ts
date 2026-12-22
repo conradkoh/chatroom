@@ -75,7 +75,9 @@ function buildProjectionPatch(fact: TaskProjectionFact): TaskProjectionPatch {
       patch.acknowledgedAt = fact.acknowledgedAt ?? fact.occurredAt;
       break;
     case 'in_progress':
-      patch.acknowledgedAt = fact.acknowledgedAt;
+      // A start carries no acknowledgement change, so an absent field keeps the
+      // acknowledgement the task already holds.
+      if (fact.acknowledgedAt !== undefined) patch.acknowledgedAt = fact.acknowledgedAt;
       patch.startedAt = fact.startedAt ?? fact.occurredAt;
       break;
     case 'completed':
@@ -188,11 +190,7 @@ export async function applyTaskProjection(
   const position = classifyPosition(task.projectionOrder, fact.order);
   if (position !== null) return position;
 
-  await ctx.db.patch(
-    'chatroom_tasks',
-    task._id,
-    buildProjectionPatch(fact) as Partial<Doc<'chatroom_tasks'>>
-  );
+  await ctx.db.patch('chatroom_tasks', task._id, buildProjectionPatch(fact));
   const nextTask = await ctx.db.get('chatroom_tasks', task._id);
   if (nextTask === null) return 'task_missing';
 

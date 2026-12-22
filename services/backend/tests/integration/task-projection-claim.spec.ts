@@ -87,7 +87,7 @@ async function applyFacts(
   return await t.mutation(api.daemon.taskProjection.apply, {
     sessionId,
     machineId,
-    facts: facts as never,
+    facts,
   });
 }
 
@@ -255,6 +255,75 @@ describe('daemon task projection apply', () => {
         .collect()
     );
     expect(changes.filter((row) => row.origin === 'daemon_projection')).toHaveLength(0);
+  });
+
+  test('applies acknowledged, in_progress, and completed in one batch and links the message', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('progress');
+    const taskId = await createEntryPointTask(sessionId, chatroomId);
+    const taskBefore = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+    if (!taskBefore?.sourceMessageId) throw new Error('task has no source message');
+
+    const result = await applyFacts(sessionId, machineId, [
+      claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: 1 } }),
+      claimFact(machineId, taskId, {
+        status: 'in_progress',
+        occurredAt: TASK_TIME + 20,
+        startedAt: TASK_TIME + 20,
+        order: { journalId: 'journal-a', sequence: 2 },
+      }),
+      claimFact(machineId, taskId, {
+        status: 'completed',
+        occurredAt: TASK_TIME + 30,
+        completedAt: TASK_TIME + 30,
+        order: { journalId: 'journal-a', sequence: 3 },
+      }),
+    ]);
+
+    expect(result.results).toEqual(['applied', 'applied', 'applied']);
+    const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(task).toMatchObject({
+      status: 'completed',
+      acknowledgedAt: TASK_TIME + 10,
+      startedAt: TASK_TIME + 20,
+      completedAt: TASK_TIME + 30,
+      projectionOrder: { journalId: 'journal-a', sequence: 3 },
+    });
+    const message = await t.run((ctx) =>
+      ctx.db.get('chatroom_messages', taskBefore.sourceMessageId!)
+    );
+    expect(message).toMatchObject({
+      acknowledgedAt: TASK_TIME + 10,
+      completedAt: TASK_TIME + 30,
+    });
+  });
+
+  test('rejects a fact with an invalid order without a write', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('invalid-order');
+    const taskId = await createEntryPointTask(sessionId, chatroomId);
+
+    const result = await applyFacts(sessionId, machineId, [
+      claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: -1 } }),
+      claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: 1.5 } }),
+    ]);
+
+    expect(result.results).toEqual(['rejected', 'rejected']);
+    const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(task).toMatchObject({ status: 'pending' });
+    expect(task?.projectionOrder).toBeUndefined();
+  });
+
+  test('rejects a fact that names another machine than the authorized one', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('foreign-fact');
+    const taskId = await createEntryPointTask(sessionId, chatroomId);
+
+    const result = await applyFacts(sessionId, machineId, [
+      claimFact('task-projection-foreign-fact-other', taskId),
+    ]);
+
+    expect(result.results).toEqual(['rejected']);
+    const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(task).toMatchObject({ status: 'pending' });
+    expect(task?.projectionOrder).toBeUndefined();
   });
 
   test('a fact for a missing task reports task_missing without a write', async () => {

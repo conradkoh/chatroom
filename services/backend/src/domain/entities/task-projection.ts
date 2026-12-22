@@ -8,13 +8,18 @@
  * sequence in the same journal is stale, and a new journal is a new
  * generation.
  */
-import { v } from 'convex/values';
+import { v, type Infer } from 'convex/values';
 
 import { toLiteralValidators } from './_shared/v-literals-of';
-import type { Id } from '../../../convex/_generated/dataModel';
 
 /** Task statuses a daemon projection can write. */
-const TASK_PROJECTION_STATUSES = ['pending', 'acknowledged', 'in_progress', 'completed'] as const;
+// fallow-ignore-next-line unused-export
+export const TASK_PROJECTION_STATUSES = [
+  'pending',
+  'acknowledged',
+  'in_progress',
+  'completed',
+] as const;
 
 export type TaskProjectionStatus = (typeof TASK_PROJECTION_STATUSES)[number];
 
@@ -26,10 +31,7 @@ export const taskProjectionOrderValidator = v.object({
   sequence: v.number(),
 });
 
-export interface TaskProjectionOrder {
-  readonly journalId: string;
-  readonly sequence: number;
-}
+export type TaskProjectionOrder = Infer<typeof taskProjectionOrderValidator>;
 
 /** One daemon projection fact, carrying the full change it records. */
 export const taskProjectionFactValidator = v.object({
@@ -44,17 +46,18 @@ export const taskProjectionFactValidator = v.object({
   completedAt: v.optional(v.number()),
 });
 
-export interface TaskProjectionFact {
-  readonly machineId: string;
-  readonly taskId: Id<'chatroom_tasks'>;
-  readonly status: TaskProjectionStatus;
-  readonly occurredAt: number;
-  readonly order: TaskProjectionOrder;
-  readonly assignedTo?: string | undefined;
-  readonly acknowledgedAt?: number | undefined;
-  readonly startedAt?: number | undefined;
-  readonly completedAt?: number | undefined;
-}
+/** One daemon projection fact, derived from its validator so the two cannot drift. */
+export type TaskProjectionFact = Infer<typeof taskProjectionFactValidator>;
+
+/** Every terminal outcome of applying one projection fact. */
+// fallow-ignore-next-line unused-export
+export const TASK_PROJECTION_APPLY_RESULTS = [
+  'applied',
+  'duplicate',
+  'stale',
+  'task_missing',
+  'rejected',
+] as const;
 
 /**
  * Outcome of applying one projection fact. Every outcome except a transient
@@ -62,5 +65,4 @@ export interface TaskProjectionFact {
  * mean the fact is accounted for; `task_missing` and `rejected` mean the fact
  * can never apply.
  */
-export type TaskProjectionApplyResult =
-  'applied' | 'duplicate' | 'stale' | 'task_missing' | 'rejected';
+export type TaskProjectionApplyResult = (typeof TASK_PROJECTION_APPLY_RESULTS)[number];
