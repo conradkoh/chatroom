@@ -1,8 +1,8 @@
 import { api } from '../../api.js';
+import { normalizeWorkingDirForLookup } from '../../daemon/domain/entities/workspace.js';
 import { getSessionId } from '../../infrastructure/auth/storage.js';
 import { getConvexClient } from '../../infrastructure/convex/client.js';
 import type { BackendOps } from '../../infrastructure/deps/index.js';
-import { normalizeWorkingDirForLookup } from '../../infrastructure/services/workspace/normalize-working-dir.js';
 
 export interface WorkspaceFileTreeDeps {
   backend: Pick<BackendOps, 'mutation' | 'query'>;

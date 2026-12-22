@@ -29,7 +29,7 @@ packages/cli/src/daemon/
 │   ├── agent-process-service/      # index.ts, service/, infrastructure/, composition/
 │   ├── workspace-service/          # index.ts, service/, infrastructure/
 │   ├── chatroom-workspace-configuration-service/  # index.ts, service/, infrastructure/
-│   └── cli-gateway-service/        # index.ts, service/ (service/ added in P6)
+│   └── cli-gateway-service/        # index.ts, service/
 ├── infrastructure/                 # shared outbound and machine-local adapters
 │   ├── convex/publishers/
 │   ├── persistence/
@@ -106,7 +106,7 @@ This table records the implementation stack for the north star. Each phase keeps
 | P3    | Move the remaining watches into `inbound/`                                    | Done    |
 | P4    | Extract task-service policy to `domain/usecase/`                              | Done    |
 | P5    | Extract agent-process policy and split `AgentProcessManager`                  | Done    |
-| P6    | Extract workspace, config-registry, and gateway policy                        | Pending |
+| P6    | Extract workspace, config-registry, and gateway policy                        | Done    |
 | P7    | Slim `entry/`: command dispatch, stop orchestration, and dead events          | Pending |
 | P8    | Slim `entry/`: models refresh, restart, process I/O, shared types, init split | Pending |
 | P9    | Domain purity, architecture guard, and convention docs                        | Pending |

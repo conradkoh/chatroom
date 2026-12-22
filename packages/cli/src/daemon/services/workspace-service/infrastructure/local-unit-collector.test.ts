@@ -13,9 +13,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { collectLocalUnits } from './local-unit-collector.js';
 import * as commandDiscovery from '../../../../infrastructure/services/workspace/command-discovery.js';
+import type { LocalKind } from '../../../domain/usecase/workspace-state-unit.js';
 import * as gitReader from '../../../infrastructure/git/git-reader.js';
 import { COMMITS_PER_PAGE, type GitCommit } from '../../../infrastructure/git/types.js';
-import type { LocalKind } from '../domain/workspace-state-unit.js';
 
 vi.mock('../../../infrastructure/git/git-reader.js', () => ({
   isGitRepo: vi.fn(),

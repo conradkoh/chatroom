@@ -26,3 +26,12 @@ export interface Workspace {
   readonly createdAt: number;
   readonly createdBy: string;
 }
+
+/**
+ * Canonical workspace root path for registry lookups. Trims surrounding
+ * whitespace and drops trailing path separators so equivalent spellings of one
+ * directory share a key. Matches the backend and webapp normalization.
+ */
+export function normalizeWorkingDirForLookup(workingDir: string): string {
+  return workingDir.trim().replace(/[/\\]+$/, '');
+}

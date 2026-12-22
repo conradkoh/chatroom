@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { WorkspaceStateUnit } from '../../domain/entities/workspace-state-unit.js';
+
 /**
  * Durable wire schema for one workspace-state unit.
  *
@@ -106,6 +108,7 @@ const kindUnitSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
-export const workspaceStateUnitSchema = z.union([headUnitSchema, kindUnitSchema]);
-
-export type WorkspaceStateUnit = z.infer<typeof workspaceStateUnitSchema>;
+export const workspaceStateUnitSchema = z.union([
+  headUnitSchema,
+  kindUnitSchema,
+]) satisfies z.ZodType<WorkspaceStateUnit>;

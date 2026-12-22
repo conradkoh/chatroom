@@ -1,8 +1,8 @@
 import { assignedTaskViewSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
 import { z } from 'zod';
 
-import { mapAssignedTaskView } from '../../../infrastructure/mappers/map-assigned-task-view.js';
-import type { TaskDeliverySnapshot } from '../service-interfaces.js';
+import { mapAssignedTaskView } from '../../../../infrastructure/mappers/map-assigned-task-view.js';
+import type { TaskDeliverySnapshot } from '../../service-interfaces.js';
 
 const targetDeliverySchema = z.object({
   task: assignedTaskViewSchema,

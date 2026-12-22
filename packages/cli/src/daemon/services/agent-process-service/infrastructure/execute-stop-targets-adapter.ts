@@ -5,9 +5,9 @@ import {
   createStopAgentConfirmedDeps,
   type ConfirmedStopAdapterDeps,
 } from './stop-agent-confirmed-adapter.js';
-import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
 import { buildExitedLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { AgentStopReason } from '../../../domain/entities/agent-stop.js';
+import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
 import type { StopAgentTargetsDeps } from '../../../domain/usecase/stop-agent-targets.js';
 import { stopAgentTargets } from '../../../domain/usecase/stop-agent-targets.js';
 
@@ -56,7 +56,9 @@ export function createStopAgentTargetsDeps(args: {
       ).revisionKey,
   };
 }
-// fallow-ignore-next-line complexity
+// Reason: only the stop-command tests call the role-scoped pipeline; production enters through the
+// stop command handler.
+// fallow-ignore-next-line complexity, unused-export
 export async function runRoleScopedStop(args: {
   apm: AgentProcessManager;
   confirmedDeps: ConfirmedStopAdapterDeps;

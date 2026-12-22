@@ -1,7 +1,7 @@
 // fallow-ignore-file complexity
-import { normalizeWorkingDirForLookup } from '../../infrastructure/services/workspace/normalize-working-dir.js';
 import type { AgentStopTargetDescriptor } from '../domain/entities/agent-stop.js';
 import type { ClaimedStopCommand } from '../domain/entities/claimed-machine-command.js';
+import { normalizeWorkingDirForLookup } from '../domain/entities/workspace.js';
 import {
   createChatroomScopeBarrier,
   isProcessAliveStrict,

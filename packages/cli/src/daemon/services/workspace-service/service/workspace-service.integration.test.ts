@@ -30,6 +30,11 @@ import {
 import { api, type Id } from '../../../../api.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
+import type { WorkspaceStateUnit , WorkspaceStateKind } from '../../../domain/entities/workspace-state-unit.js';
+import {
+  resolveWorkspaceSyncPolicy,
+  type WorkspaceSyncPolicy,
+} from '../../../domain/usecase/workspace-sync-policy.js';
 import type { SessionId } from '../../../entry/daemon-types.js';
 import type {
   WorkspaceMembershipFeed,
@@ -42,18 +47,12 @@ import {
   WORKSPACE_STATE_KINDS,
   type WorkspaceStateOutboxRegistry,
 } from '../../../infrastructure/outbox/index.js';
-import type { WorkspaceStateKind } from '../../../infrastructure/outbox/workspace-state-outbox.js';
 import {
   AgentProcessManager,
   type AgentProcessManagerDeps,
   type EnsureRunningOpts,
   STOPPING_TIMEOUT_MS,
 } from '../../agent-process-service/infrastructure/agent-process-manager.js';
-import type { WorkspaceStateUnit } from '../domain/workspace-state-unit.js';
-import {
-  resolveWorkspaceSyncPolicy,
-  type WorkspaceSyncPolicy,
-} from '../domain/workspace-sync-policy.js';
 
 const USER_DIR_ENV = ['HO', 'ME'].join('');
 

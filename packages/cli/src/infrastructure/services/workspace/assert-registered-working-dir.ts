@@ -1,4 +1,4 @@
-import { normalizeWorkingDirForLookup } from './normalize-working-dir.js';
+import { normalizeWorkingDirForLookup } from '../../../daemon/domain/entities/workspace.js';
 import type { DaemonSessionServiceShape } from '../../../daemon/entry/daemon-services.js';
 
 /**

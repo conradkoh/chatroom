@@ -1,13 +1,21 @@
 import type { AgentConfigInboxEvent } from '../../../../infrastructure/mappers/map-agent-config-inbox-rows.js';
+import {
+  ackWorkerCount,
+  advancesRolePointer,
+  configEntryKey,
+  configRoleKey,
+  configSlotKey,
+  planAgentConfigBatch,
+  selectAgentConfigEventRejection,
+  shouldScheduleAckRetry,
+  supersedesSlotEvent,
+  toAgentConfigEntry,
+  type AgentConfigEntry,
+} from '../../../domain/usecase/reconcile-agent-config-inbox.js';
 import type { AgentConfigInboxFeed } from '../../../inbound/state-feed/agent-config-inbox-feed.js';
 import { createConvexAgentConfigGateway } from '../infrastructure/adapters/convex-agent-config-gateway.js';
 
-/** Runtime config for one `(chatroomId, role)` agent, resolved by the daemon. */
-export interface AgentConfigEntry {
-  readonly agentHarness: string;
-  readonly model: string;
-  readonly workingDir: string;
-}
+export type { AgentConfigEntry } from '../../../domain/usecase/reconcile-agent-config-inbox.js';
 
 export interface AgentConfigRegistryDependencies {
   readonly sessionId: string;
@@ -21,17 +29,9 @@ export interface AgentConfigRegistryDependencies {
 /** Delay between acknowledgement retries until the backend confirms. */
 const ACK_RETRY_DELAY_MS = 1_000;
 
-/** Maximum pending events acknowledged in parallel. */
-const ACK_CONCURRENCY = 8;
-
 /** Prevent a pending acknowledgement timer from keeping the daemon alive. */
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
   timer.unref?.();
-}
-
-/** Directory identity ignores surrounding whitespace and trailing slashes. */
-function normalizeDir(value: string): string {
-  return value.trim().replace(/[/\\]+$/, '');
 }
 
 export interface AgentConfigRegistry {
@@ -88,18 +88,6 @@ export function createAgentConfigRegistry(
   let initialReplayComplete = false;
   let stopWatch: (() => void) | undefined;
 
-  /** Roles are case-insensitive across the daemon; keys normalize to lowercase. */
-  const roleKey = (chatroomId: string, role: string): string =>
-    `${chatroomId}:${role.toLowerCase()}`;
-
-  /**
-   * Identity is the workspace slot, not the role: one machine can run the same
-   * role in two directories with different configs, and neither may overwrite
-   * the other's cached entry.
-   */
-  const entryKey = (chatroomId: string, role: string, workingDir: string): string =>
-    `${roleKey(chatroomId, role)}:${normalizeDir(workingDir)}`;
-
   /** Newest applied slot key per `(chatroomId, role)` for legacy role-only reads. */
   const latestSlotKeyByRole = new Map<string, string>();
 
@@ -107,10 +95,7 @@ export function createAgentConfigRegistry(
     chatroomId: string,
     role: string,
     workingDir: string | undefined
-  ): string | undefined =>
-    workingDir === undefined
-      ? latestSlotKeyByRole.get(roleKey(chatroomId, role))
-      : entryKey(chatroomId, role, workingDir);
+  ): string | undefined => configSlotKey(latestSlotKeyByRole, chatroomId, role, workingDir);
 
   /**
    * Validates and applies one event. Returns false for events that must not
@@ -119,34 +104,33 @@ export function createAgentConfigRegistry(
    */
   // fallow-ignore-next-line complexity
   const applyEvent = (event: AgentConfigInboxEvent): boolean => {
-    const key = entryKey(event.chatroomId, event.role, event.workingDir);
-    if (event.machineId !== deps.machineId) {
+    const key = configEntryKey(event.chatroomId, event.role, event.workingDir);
+    const rejection = selectAgentConfigEventRejection(event, deps.machineId);
+    if (rejection === 'foreign-machine') {
       console.warn(
         `[AgentConfigRegistry] ignoring config event for foreign machine ${event.machineId}`
       );
       return false;
     }
-    if (event.agentType !== 'remote') {
+    if (rejection === 'non-remote') {
       console.warn(
         `[AgentConfigRegistry] ignoring non-remote config event (agentType=${event.agentType})`
       );
       return false;
     }
-    if ((latestEventTimes.get(key) ?? -Infinity) >= event._creationTime) return true;
+    if (!supersedesSlotEvent(latestEventTimes.get(key), event._creationTime)) return true;
     latestEventTimes.set(key, event._creationTime);
     // The role-only pointer follows the newest applied slot. Replaying an older
     // directory's event (for example an older pending row behind a newer
     // processed one) must not move it backwards.
-    const role = roleKey(event.chatroomId, event.role);
+    const role = configRoleKey(event.chatroomId, event.role);
     const currentSlot = latestSlotKeyByRole.get(role);
     const currentSlotTime =
-      currentSlot === undefined ? -Infinity : (latestEventTimes.get(currentSlot) ?? -Infinity);
-    if (event._creationTime > currentSlotTime) latestSlotKeyByRole.set(role, key);
-    configs.set(key, {
-      agentHarness: event.agentHarness,
-      model: event.model,
-      workingDir: event.workingDir,
-    });
+      currentSlot === undefined ? undefined : latestEventTimes.get(currentSlot);
+    if (advancesRolePointer(event._creationTime, currentSlotTime)) {
+      latestSlotKeyByRole.set(role, key);
+    }
+    configs.set(key, toAgentConfigEntry(event));
     return true;
   };
 
@@ -179,9 +163,15 @@ export function createAgentConfigRegistry(
   };
 
   const scheduleAckRetry = (eventId: string): void => {
-    if (stopped) return;
-    if (ackRetryTimers.has(eventId)) return;
-    if (!pendingEventIds.has(eventId)) return;
+    if (
+      !shouldScheduleAckRetry({
+        stopped,
+        timerScheduled: ackRetryTimers.has(eventId),
+        stillPending: pendingEventIds.has(eventId),
+      })
+    ) {
+      return;
+    }
 
     const timer = setTimeout(() => {
       ackRetryTimers.delete(eventId);
@@ -214,7 +204,7 @@ export function createAgentConfigRegistry(
         await acknowledge(eventId);
       }
     };
-    const workers = Math.min(ACK_CONCURRENCY, eventIds.length);
+    const workers = ackWorkerCount(eventIds.length);
     await Promise.all(Array.from({ length: workers }, () => worker()));
   };
 
@@ -226,14 +216,13 @@ export function createAgentConfigRegistry(
    */
   const reconcile = async (events: readonly AgentConfigInboxEvent[]): Promise<void> => {
     const pendingIds: string[] = [];
-    for (const event of events) {
+    for (const entry of planAgentConfigBatch(events)) {
       if (stopped) return;
-      pendingEventIds.add(event.eventId);
-      const key = entryKey(event.chatroomId, event.role, event.workingDir);
-      pendingEventKeys.set(event.eventId, key);
-      pendingConfigKeys.add(key);
-      applyEvent(event);
-      pendingIds.push(event.eventId);
+      pendingEventIds.add(entry.eventId);
+      pendingEventKeys.set(entry.eventId, entry.configKey);
+      pendingConfigKeys.add(entry.configKey);
+      applyEvent(entry.event);
+      pendingIds.push(entry.eventId);
     }
     await acknowledgePending(pendingIds);
   };

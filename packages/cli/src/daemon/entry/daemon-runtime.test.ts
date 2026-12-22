@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFakeWorkspaceService } from './testing/index.js';
-import { DEFAULT_WORKSPACE_SYNC_POLICY } from '../services/workspace-service/domain/workspace-sync-policy.js';
+import { DEFAULT_WORKSPACE_SYNC_POLICY } from '../domain/usecase/workspace-sync-policy.js';
 
 const drainPendingFileTreeReleaseRequests = vi.fn().mockResolvedValue(undefined);
 const taskInboxStop = vi.fn();

@@ -26,13 +26,13 @@ import {
   type OperationResult,
   type StopOpts,
 } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-types.js';
-import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
 import { AGENT_SLOT_STATE, agentKey, parseAgentKey } from '../../../domain/entities/agent-slot.js';
 import { AgentStopError } from '../../../domain/entities/agent-stop.js';
 import type {
   AgentStopReason,
   AgentStopTargetDescriptor,
 } from '../../../domain/entities/agent-stop.js';
+import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
 import { logDaemonAuditEvent } from '../../../infrastructure/event-stream/daemon-event-emitter.js';
 
 /**

@@ -22,23 +22,23 @@ import {
   readGitPorcelainStatus,
   readGitStatusV2,
 } from '../../../../infrastructure/services/workspace/git-workspace-porcelain.js';
-import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
 import {
   startWorkspaceFileTreeCoordinator,
   type WorkspaceFileTreeCoordinator,
 } from '../../../../infrastructure/services/workspace/workspace-file-tree-coordinator.js';
 import { clearWorkspaceSyncStateForTests } from '../../../../infrastructure/services/workspace/workspace-sync-state.js';
-import type {
-  WorkspaceMembershipFeed,
-  WorkspaceMembershipFeedNotification,
-} from '../../../inbound/state-feed/workspace-membership-feed.js';
-import type * as RunCommandModule from '../../../infrastructure/git/run-command.js';
+import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   resolveWorkspaceSyncPolicy,
   type DeepPartial,
   type WorkspaceSyncPolicy,
-} from '../domain/workspace-sync-policy.js';
+} from '../../../domain/usecase/workspace-sync-policy.js';
+import type {
+  WorkspaceMembershipFeed,
+  WorkspaceMembershipFeedNotification,
+} from '../../../inbound/state-feed/workspace-membership-feed.js';
+import type * as RunCommandModule from '../../../infrastructure/git/run-command.js';
 import {
   createWorkspaceGitProbe,
   type WorkspaceGitProbe,

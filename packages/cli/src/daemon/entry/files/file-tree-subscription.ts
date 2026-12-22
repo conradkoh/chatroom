@@ -9,9 +9,9 @@
 import { Effect } from 'effect';
 
 import { api } from '../../../api.js';
-import { normalizeWorkingDirForLookup } from '../../../infrastructure/services/workspace/normalize-working-dir.js';
 import { enqueueFileTreeSync } from '../../../infrastructure/services/workspace/workspace-sync-queue.js';
 import { getErrorMessage, isFileTreeSyncDisabledError } from '../../../utils/convex-error.js';
+import { normalizeWorkingDirForLookup } from '../../domain/entities/workspace.js';
 import { DaemonSessionService, type DaemonSessionServiceShape } from '../daemon-services.js';
 import { formatTimestamp } from '../daemon-utils.js';
 
