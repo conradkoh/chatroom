@@ -14,7 +14,7 @@ import type {
   HarnessSpawnPort,
   OperationResult,
 } from './agent-lifecycle-types.js';
-import type { SpawnPrompt } from '../../../daemon/infrastructure/local/harness/services/spawn-prompt.js';
+import type { SpawnPrompt } from '../../../daemon/domain/entities/spawn-prompt.js';
 
 interface MockSpawnPortState {
   allowSpawn: boolean;

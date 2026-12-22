@@ -24,6 +24,7 @@ export type SpawnPrompt = string & { readonly [spawnPromptBrand]: true };
 /**
  * Default trigger sent when the caller-supplied message is empty.
  */
+// fallow-ignore-next-line unused-export
 export const DEFAULT_TRIGGER_PROMPT =
   'Please read your system prompt carefully and follow the Getting Started instructions.';
 
@@ -38,6 +39,7 @@ const NATIVE_BOOTSTRAP_PROMPT =
  * `DEFAULT_TRIGGER_PROMPT`. Otherwise returns the trimmed input. The result
  * is guaranteed to satisfy `value.trim().length > 0`.
  */
+// fallow-ignore-next-line complexity
 export function createSpawnPrompt(
   raw: string | undefined | null,
   opts?: { nativeBootstrap?: boolean | undefined }

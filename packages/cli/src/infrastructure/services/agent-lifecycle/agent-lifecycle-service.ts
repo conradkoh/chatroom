@@ -26,11 +26,11 @@ import {
   isAgentSlotStarted,
   parseAgentKey,
 } from '../../../daemon/domain/entities/agent-slot.js';
+import { createSpawnPrompt } from '../../../daemon/domain/entities/spawn-prompt.js';
 import {
   transitionSlot,
   shouldIgnoreProcessExit,
 } from '../../../daemon/domain/usecase/transition-agent-slot.js';
-import { createSpawnPrompt } from '../../../daemon/infrastructure/local/harness/services/spawn-prompt.js';
 
 // ─── Service Live Layer ────────────────────────────────────────────────────────
 

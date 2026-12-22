@@ -49,6 +49,5 @@ Create a service only for a long-lived stateful owner with a lifecycle.
 ## Pending phases
 
 - P2 moves the service imports away from `entry/` types.
-- P5 deletes `agent-process-service/domain/` and moves the policy to `domain/usecase/`.
 - P6 deletes `workspace-service/domain/`, adds `cli-gateway-service/service/`, and moves the policy to `domain/usecase/`.
 - P8 removes the remaining `entry/` imports from the services.

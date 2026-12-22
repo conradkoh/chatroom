@@ -19,15 +19,15 @@ import type {
   AgentProcessNotificationListener,
   AgentProcessNotifier,
 } from './ports/agent-process-notifier.js';
-import { isSlotRunning, isTurnPhaseIdle } from '../../../domain/usecase/check-agent-slot.js';
-import type { AcceptedDeliveryObservation } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type {
   AgentProcessSlotView,
   AgentSessionLostHandler,
   AgentStartedHandler,
   AgentTurnEndedHandler,
   AgentTurnProgressHandler,
-} from '../domain/entities/agent-process.js';
+} from '../../../domain/entities/agent-process.js';
+import { isSlotRunning, isTurnPhaseIdle } from '../../../domain/usecase/check-agent-slot.js';
+import type { AcceptedDeliveryObservation } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 
 export interface RestartAgentInput {
   readonly chatroomId: string;

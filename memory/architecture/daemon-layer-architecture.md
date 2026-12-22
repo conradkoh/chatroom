@@ -105,7 +105,7 @@ This table records the implementation stack for the north star. Each phase keeps
 | P2    | Converge pending-row sources and flatten inbound handlers                     | Done    |
 | P3    | Move the remaining watches into `inbound/`                                    | Done    |
 | P4    | Extract task-service policy to `domain/usecase/`                              | Done    |
-| P5    | Extract agent-process policy and split `AgentProcessManager`                  | Pending |
+| P5    | Extract agent-process policy and split `AgentProcessManager`                  | Done    |
 | P6    | Extract workspace, config-registry, and gateway policy                        | Pending |
 | P7    | Slim `entry/`: command dispatch, stop orchestration, and dead events          | Pending |
 | P8    | Slim `entry/`: models refresh, restart, process I/O, shared types, init split | Pending |

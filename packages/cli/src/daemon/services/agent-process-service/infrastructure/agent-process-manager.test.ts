@@ -25,6 +25,7 @@ import {
   type AntigravityFixtureSpawn,
 } from '../../../../testing/antigravity-sidecar-fixture.js';
 import type { AgentLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
+import { createSpawnPrompt } from '../../../domain/entities/spawn-prompt.js';
 import { runRestartOrchestrator } from '../../../entry/restart-orchestrator.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
@@ -34,7 +35,6 @@ import type {
   SpawnOptions,
   SpawnResult,
 } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
-import { createSpawnPrompt } from '../../../infrastructure/local/harness/services/spawn-prompt.js';
 import {
   createAgentLifecycleOutboxRegistry,
   agentLifecycleKey,

@@ -37,8 +37,12 @@ export const OWNED_STATE_FILES = {
     'packages/cli/src/daemon/services/agent-process-service/service/agent-work-manager.ts',
   agentProcessManagerService:
     'packages/cli/src/daemon/services/agent-process-service/service/agent-process-manager-service.ts',
-  agentProcessManager:
-    'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-manager.ts',
+  agentSlotRegistry:
+    'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-slot-registry.ts',
+  agentProcessExit:
+    'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-exit.ts',
+  agentProcessStop:
+    'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-stop.ts',
   taskHandoffRepository:
     'packages/cli/src/daemon/services/task-service/infrastructure/repository/task-handoff-repository.ts',
   agentConfigRegistry:
@@ -113,7 +117,9 @@ const IN_MEMORY_SNAPSHOTS = OWNED_STATE_FILES.inMemoryTaskDeliverySnapshots;
 const TASK_INBOX_STATE = OWNED_STATE_FILES.taskInboxState;
 const WORK_MANAGER = OWNED_STATE_FILES.agentWorkManager;
 const PROCESS_MANAGER_SERVICE = OWNED_STATE_FILES.agentProcessManagerService;
-const PROCESS_MANAGER = OWNED_STATE_FILES.agentProcessManager;
+const SLOT_REGISTRY = OWNED_STATE_FILES.agentSlotRegistry;
+const PROCESS_EXIT = OWNED_STATE_FILES.agentProcessExit;
+const PROCESS_STOP = OWNED_STATE_FILES.agentProcessStop;
 const HANDOFF_REPOSITORY = OWNED_STATE_FILES.taskHandoffRepository;
 const CONFIG_REGISTRY = OWNED_STATE_FILES.agentConfigRegistry;
 
@@ -431,102 +437,102 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   // ─── AgentProcessManager ──────────────────────────────────────────────────
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'slots',
     reset: 'apm.reset',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_EXIT,
     holder: 'exitRetryQueue',
     reset: 'apm.reset',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_EXIT,
     holder: 'exitRetryTimer',
     reset: 'apm.reset',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_EXIT,
     holder: 'livenessSweepTimer',
     reset: 'survives',
     reason: 'daemon-scoped liveness sweep, not role-scoped',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'agentTurnEndedHandlers',
     reset: 'survives',
     reason: REGISTERED_LISTENERS,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'agentTurnProgressHandlers',
     reset: 'survives',
     reason: REGISTERED_LISTENERS,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'agentStartedHandlers',
     reset: 'survives',
     reason: REGISTERED_LISTENERS,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'agentSessionLostHandlers',
     reset: 'survives',
     reason: REGISTERED_LISTENERS,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'agentPresenceChangedHandlers',
     reset: 'survives',
     reason: REGISTERED_LISTENERS,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'typedCompletionSeenPids',
     reset: 'survives',
     reason: 'pid-scoped; cleared on the next start of the pid',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'serializedOperationTails',
     reset: 'survives',
     reason: 'in-flight operation tails settle on their own',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_STOP,
     holder: 'targets',
     reset: 'survives',
     reason: LOCAL_TEMPORARY,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_STOP,
     holder: 'byPid',
     reset: 'survives',
     reason: LOCAL_TEMPORARY,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_STOP,
     holder: 'timer',
     reset: 'survives',
     reason: LOCAL_TIMER_HANDLE,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_STOP,
     holder: 'knownEntries',
     reset: 'survives',
     reason: LOCAL_TEMPORARY,

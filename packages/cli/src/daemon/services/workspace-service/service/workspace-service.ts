@@ -6,9 +6,9 @@ import {
 import { createWorkspaceMonitor, type WorkspaceMonitor } from './workspace-monitor.js';
 import type { GitRootSnapshotReader } from '../../../../infrastructure/services/workspace/git-workspace-change-source.js';
 import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
+import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
 import type { DaemonSessionServiceShape } from '../../../entry/daemon-services.js';
 import type { WorkspaceMembershipFeed } from '../../../inbound/state-feed/workspace-membership-feed.js';
-import type { AgentWorkspacePresence } from '../../agent-process-service/domain/entities/agent-process.js';
 import {
   activeWorkingDirs,
   diffMembership,

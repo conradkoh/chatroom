@@ -1,8 +1,8 @@
 import type { AgentProcessStartReason } from '@workspace/backend/src/domain/entities/agent.js';
 
-import type { AgentSlotState } from '../../../../domain/entities/agent-slot.js';
-import type { NativeTurnPhase } from '../../../../domain/entities/native-turn-phase.js';
-import type { TurnCompletionResult } from '../../../../infrastructure/local/harness/services/turn-completion.js';
+import type { AgentSlotState } from './agent-slot.js';
+import type { NativeTurnPhase } from './native-turn-phase.js';
+import type { TurnCompletionResult } from './turn-completion.js';
 
 export type AgentProcessSlotState = AgentSlotState;
 

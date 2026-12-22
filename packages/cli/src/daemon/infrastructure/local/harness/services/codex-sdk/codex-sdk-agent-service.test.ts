@@ -10,8 +10,8 @@ import {
 } from './codex-sdk-agent-service.js';
 import type { CodexCatalogExecError, CodexCatalogExecFile } from './codex-sdk-model-catalog.js';
 import { TEST_MODEL_CODEX } from '../../../../../../testing/test-models.js';
+import { createSpawnPrompt } from '../../../../../domain/entities/spawn-prompt.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
-import { createSpawnPrompt } from '../spawn-prompt.js';
 
 const mockStartThread = vi.fn();
 const mockResumeThread = vi.fn();

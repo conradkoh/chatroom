@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { createSpawnPrompt, DEFAULT_TRIGGER_PROMPT, type SpawnPrompt } from './spawn-prompt';
+import { createSpawnPrompt, DEFAULT_TRIGGER_PROMPT, type SpawnPrompt } from './spawn-prompt.js';
 
 describe('createSpawnPrompt', () => {
   it('returns DEFAULT_TRIGGER_PROMPT when input is undefined', () => {
