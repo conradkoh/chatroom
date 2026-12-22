@@ -112,7 +112,9 @@ async function loadReadableTask(
     throw new Error(`Task is assigned to ${task.assignedTo}, not ${role}`);
   }
   if (!isReadableStatus(task.status)) {
-    throw new Error(`Tasks must be in 'acknowledged' status to be read (task is ${task.status})`);
+    throw new Error(
+      `Task status '${task.status}' is not readable; expected 'pending', 'acknowledged', or 'in_progress'`
+    );
   }
   return {
     taskId,

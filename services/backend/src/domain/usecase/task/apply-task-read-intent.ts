@@ -79,13 +79,6 @@ async function isDaemonOwnedRole(
   return (await resolveRolePlacement(ctx, args)) !== null;
 }
 
-function loadScopedTask(
-  ctx: MutationCtx,
-  args: TaskReadIntentArgs
-): Promise<Doc<'chatroom_tasks'> | null> {
-  return ctx.db.get('chatroom_tasks', args.taskId);
-}
-
 export async function applyTaskReadIntent(
   ctx: MutationCtx,
   args: TaskReadIntentArgs
@@ -96,7 +89,7 @@ export async function applyTaskReadIntent(
   if (await isDaemonOwnedRole(ctx, args)) {
     return { kind: 'skipped', reason: 'daemon_owned' };
   }
-  const task = await loadScopedTask(ctx, args);
+  const task = await ctx.db.get('chatroom_tasks', args.taskId);
   if (!task) return { kind: 'skipped', reason: 'task_not_found' };
   const skipReason = scopeSkipReason(task, args);
   if (skipReason) return { kind: 'skipped', reason: skipReason };
