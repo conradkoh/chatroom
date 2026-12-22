@@ -1,4 +1,3 @@
-import { maybePromoteNextQueuedTask } from './maybe-promote-next-queued-task';
 import {
   resolveMessageForTask,
   resolveUserMessageRef,
@@ -9,7 +8,6 @@ import { writeMachineTaskChange } from './write-machine-task-change';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { WorkspaceTaskInboxEventType } from '../../entities/chatroom-workspace-task-inbox';
-import { ACTIVE_TASK_STATUSES } from '../../entities/task';
 import { writeWorkspaceTaskInboxEvent } from '../machine/write-workspace-task-inbox-event';
 import { deleteMessageReadModel } from '../message/message-read-model';
 
@@ -103,7 +101,8 @@ async function deleteTaskAndLinkedMessages(
   await decrementTaskStatusCount(ctx, task);
   await deleteMessagesForTask(ctx, task);
   await ctx.db.delete('chatroom_tasks', task._id);
-  await promoteQueueIfTaskWasActive(ctx, task);
+  // Queue promotion after the delete is daemon-owned: the daemon applies the
+  // delete task change and requests promotion when the room shows no active task.
 }
 
 async function decrementTaskStatusCount(
@@ -140,14 +139,4 @@ async function collectMessageIdsForTask(
     messageIds.add(sourceMessage._id);
   }
   return messageIds;
-}
-
-async function promoteQueueIfTaskWasActive(
-  ctx: MutationCtx,
-  task: Doc<'chatroom_tasks'>
-): Promise<void> {
-  if (!ACTIVE_TASK_STATUSES.has(task.status)) {
-    return;
-  }
-  await maybePromoteNextQueuedTask(ctx, task.chatroomId);
 }

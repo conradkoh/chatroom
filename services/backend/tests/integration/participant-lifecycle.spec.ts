@@ -78,7 +78,7 @@ describe('Participant Lifecycle', () => {
       });
     });
 
-    test('entry point join promotes queued task when no active tasks exist (regardless of participant state)', async () => {
+    test('entry point join does not promote queued tasks (promotion is daemon-owned)', async () => {
       const { sessionId } = await createTestSession('test-non-idle-blocks-promo');
       const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
 
@@ -98,22 +98,19 @@ describe('Participant Lifecycle', () => {
         })) as unknown as string;
       });
 
-      // Now join planner (the static entry point) — queue promotion SHOULD happen
-      // because no active tasks exist. The canPromote guard uses task state
-      // (not participant state) as the source of truth.
+      // Joining the entry point role no longer promotes: the daemon owns the
+      // promotion decision and requests it after a local terminal transition.
       await joinParticipant(sessionId, chatroomId, 'planner');
 
-      // Verify the queue record WAS consumed (task created from promotion)
       await t.run(async (ctx) => {
         const queueRecord = await ctx.db.get('chatroom_messageQueue', queuedMessageId as any);
-        expect(queueRecord).toBeNull(); // Promoted — no longer in queue
+        expect(queueRecord).not.toBeNull();
 
-        // A pending task should have been created from the queued message
         const tasks = await ctx.db
           .query('chatroom_tasks')
           .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
           .collect();
-        expect(tasks.filter((t) => t.status === 'pending').length).toBe(1);
+        expect(tasks.filter((t) => t.status === 'pending')).toHaveLength(0);
       });
     });
   });

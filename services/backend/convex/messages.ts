@@ -86,7 +86,6 @@ import { listActivatedSkills } from '../src/domain/usecase/skills/list-activated
 import { getChatroomQueueState } from '../src/domain/usecase/task/chatroom-queue-state';
 import { createTask as createTaskUsecase } from '../src/domain/usecase/task/create-task';
 import { deleteUserMessageOrTask as deleteUserMessageOrTaskUsecase } from '../src/domain/usecase/task/delete-user-message-or-task';
-import { maybePromoteNextQueuedTask } from '../src/domain/usecase/task/maybe-promote-next-queued-task';
 import { resolveUserMessageRef } from '../src/domain/usecase/task/resolve-user-message-task-link';
 import { updateUserMessageOrTask as updateUserMessageOrTaskUsecase } from '../src/domain/usecase/task/update-user-message-or-task';
 
@@ -937,8 +936,10 @@ export async function runHandoffHandler(
   // Completion is daemon-owned: the backend writes no task status here and
   // returns no completed ids. The daemon that owns the sender role completes
   // its active tasks locally and projects `completed` with `completedAt`.
+  // Queue promotion is daemon-owned too: after the local completion the daemon
+  // requests promotion when its durable store shows no active task in the room.
   const completedTaskIds: Id<'chatroom_tasks'>[] = [];
-  let promotedTaskId: Id<'chatroom_tasks'> | null = null;
+  const promotedTaskId: Id<'chatroom_tasks'> | null = null;
 
   const handoffContent = args.content;
 
@@ -975,14 +976,6 @@ export async function runHandoffHandler(
   await ctx.db.patch('chatroom_rooms', args.chatroomId, {
     lastActivityAt: now,
   });
-
-  // Promote queued user messages only on handoff-to-user, after the handoff
-  // message is inserted so conversation slice ordering stays correct (handoff
-  // must precede the promoted user anchor chronologically).
-  if (isHandoffToUser) {
-    const promoteResult = await maybePromoteNextQueuedTask(ctx, args.chatroomId);
-    if (promoteResult.promoted) promotedTaskId = promoteResult.promoted;
-  }
 
   // Step 3: Create task for target agent (if not user)
   let newTaskId: Id<'chatroom_tasks'> | null = null;
@@ -1046,16 +1039,6 @@ export async function runHandoffHandler(
   // Agents should explicitly use `chatroom backlog mark-for-review` to transition
   // items they worked on to pending_user_review. Auto-transitioning all attached
   // items would incorrectly mark items that were attached for context only.
-
-  // Step 6: Final handoff-to-user participant cleanup. Queue promotion already
-  // ran after Step 2 on handoff-to-user. Native handoffs can retain
-  // a pending sender task until delivery, so keep a guarded fallback here.
-  if (isHandoffToUser) {
-    if (promotedTaskId === null) {
-      const promoteResult = await maybePromoteNextQueuedTask(ctx, args.chatroomId);
-      if (promoteResult.promoted) promotedTaskId = promoteResult.promoted;
-    }
-  }
 
   // Update unread status for chatroom owner.
   // Handoff-to-user notification only when no tasks or queued messages remain.

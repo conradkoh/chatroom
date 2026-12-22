@@ -19,7 +19,6 @@ import {
 import { getAgentViewStatus } from '../src/domain/usecase/chatroom/get-agent-view-status';
 import { getTeamRolesFromChatroom } from '../src/domain/usecase/chatroom/get-team-roles';
 import { findActiveAssignedTaskForRole } from '../src/domain/usecase/task/find-acknowledged-task-for-role';
-import { maybePromoteNextQueuedTask } from '../src/domain/usecase/task/maybe-promote-next-queued-task';
 
 async function getParticipantByChatroomRole(
   ctx: QueryCtx | MutationCtx,
@@ -146,12 +145,8 @@ export const join = mutation({
       });
     }
 
-    // Auto-promote queued tasks when the entry point role joins.
-    // maybePromoteNextQueuedTask skips non-entry-point roles internally.
-    const normalizedRole = args.role.toLowerCase();
-    await maybePromoteNextQueuedTask(ctx, args.chatroomId, {
-      entryPointRole: normalizedRole,
-    });
+    // Queue promotion is daemon-owned: the daemon requests promotion after a
+    // local terminal transition when its durable store holds no active task.
 
     if (args.action === NATIVE_WAITING_ACTION) {
       const activeTask = await findActiveAssignedTaskForRole(ctx, {

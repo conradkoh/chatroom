@@ -58,6 +58,11 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
   const drainCommandRuns = vi.fn(async () => undefined);
   const evictStalePendingStops = vi.fn();
   const completeTask = vi.fn(() => true);
+  const requestPromotion = vi.fn(async () => ({
+    requested: true,
+    promoted: true,
+    reason: 'success',
+  }));
   const startAgent = vi.fn(async () => undefined);
   const emitAgentStartFailed = vi.fn(async () => undefined);
   const runRestart = vi.fn(async () => undefined);
@@ -86,6 +91,7 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
     }),
     ping: { machineId: 'test-machine-id', logEvent, respond },
     taskComplete: { completeTask, log: () => undefined },
+    taskPromote: { requestPromotion, log: () => undefined },
     workspace: { refresh: workspaceRefresh },
     localAction: { localAction: { execute: localActionExecute } },
     gitClone: {
@@ -128,6 +134,7 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
       drainCommandRuns,
       evictStalePendingStops,
       completeTask,
+      requestPromotion,
       startAgent,
       emitAgentStartFailed,
       runRestart,
@@ -203,6 +210,27 @@ describe('createMachineCommandHandler', () => {
       role: 'builder',
       taskId: 'task-1',
     });
+  });
+
+  it('requests one promotion for a task_promote stream action once', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-task-promote-1',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'task_promote' as const,
+        chatroomId: 'room-1',
+      },
+    };
+
+    await handler(event);
+    await handler(event);
+
+    expect(spies.requestPromotion).toHaveBeenCalledTimes(1);
+    expect(spies.requestPromotion).toHaveBeenCalledWith({ chatroomId: 'room-1' });
   });
 
   it('processes daemon.ping and logs daemon.pong via the audit port', async () => {

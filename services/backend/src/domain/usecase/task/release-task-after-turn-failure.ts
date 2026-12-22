@@ -78,7 +78,6 @@ export async function releaseTaskAfterTurnFailure(
   if (isReleasableStatus(status)) {
     await transitionTask(ctx, args.taskId, 'pending', 'releaseTaskAfterTurnFailure', undefined, {
       skipAgentStatusUpdate: true,
-      skipAutoPromotion: true,
       source: 'task_service',
     });
     const released = await ctx.db.get('chatroom_tasks', args.taskId);

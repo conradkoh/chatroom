@@ -9,6 +9,7 @@
 import { completeTaskCommand, type CompleteTaskCommandDeps } from './complete-task-command.js';
 import { executeLocalAction, type ExecuteLocalActionDeps } from './execute-local-action.js';
 import { handleDaemonPing, type HandleDaemonPingDeps } from './handle-daemon-ping.js';
+import { promoteTaskCommand, type TaskPromoteCommandDeps } from './promote-task-command.js';
 import { refreshCapabilities, type RefreshCapabilitiesDeps } from './refresh-capabilities.js';
 import { refreshWorkspace, type WorkspaceRefreshPort } from './refresh-workspace.js';
 import { reportMachineBackups, type ReportMachineBackupsDeps } from './report-machine-backups.js';
@@ -70,6 +71,8 @@ export interface MachineCommandHandlerDeps {
   createRequestRestartAgentDeps(nativeDelivery: NativeDeliveryPort): RequestRestartAgentDeps;
   /** Completes the task the `task_complete` action names in the local store. */
   taskComplete: CompleteTaskCommandDeps;
+  /** Requests one queue promotion for the `task_promote` action. */
+  taskPromote: TaskPromoteCommandDeps;
   ping: HandleDaemonPingDeps;
   workspace: WorkspaceRefreshPort;
   localAction: Omit<ExecuteLocalActionDeps, 'workspace'>;
@@ -164,6 +167,19 @@ async function handleTaskCompleteCommand(
 ): Promise<void> {
   if (tracker.commandIds.has(event._id)) return;
   completeTaskCommand(deps.taskComplete, event as Extract<CommandEvent, { type: 'task_complete' }>);
+  tracker.commandIds.set(event._id, Date.now());
+}
+
+async function handleTaskPromoteCommand(
+  event: CommandEvent,
+  tracker: DedupTracker,
+  deps: MachineCommandHandlerDeps
+): Promise<void> {
+  if (tracker.commandIds.has(event._id)) return;
+  await promoteTaskCommand(
+    deps.taskPromote,
+    event as Extract<CommandEvent, { type: 'task_promote' }>
+  );
   tracker.commandIds.set(event._id, Date.now());
 }
 
@@ -299,6 +315,7 @@ const commandEventHandlers: {
   'agent.requestStart': handleRequestStartCommand,
   'agent.restart': handleRequestRestartCommand,
   task_complete: handleTaskCompleteCommand,
+  task_promote: handleTaskPromoteCommand,
   'daemon.ping': handlePingCommand,
   'daemon.gitRefresh': handleGitRefreshCommand,
   'daemon.localAction': handleLocalActionCommand,

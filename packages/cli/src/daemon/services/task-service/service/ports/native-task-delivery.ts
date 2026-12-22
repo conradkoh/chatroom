@@ -45,6 +45,13 @@ export interface TaskPresence {
   readonly exists: boolean;
 }
 
+/** Result of one daemon ingress promotion request. */
+export interface PromoteNextTaskResult {
+  readonly promoted: boolean;
+  readonly reason: string;
+  readonly taskId: string | null;
+}
+
 export interface NativeTaskDeliveryGateway {
   recordDeliveryFailure(args: {
     sessionId: string;
@@ -83,6 +90,15 @@ export interface NativeTaskDeliveryGateway {
     machineId: string;
     facts: readonly TaskProjectionFact[];
   }): Promise<readonly TaskProjectionApplyResult[]>;
+  /**
+   * Requests one ingress promotion for a room. The daemon calls this only when
+   * its durable store shows no active task in the room.
+   */
+  promoteNextTask(args: {
+    sessionId: string;
+    machineId: string;
+    chatroomId: string;
+  }): Promise<PromoteNextTaskResult>;
   loadDeliveryPrompt(args: {
     sessionId: string;
     chatroomId: string;

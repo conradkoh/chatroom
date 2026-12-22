@@ -126,6 +126,11 @@ export type TaskServiceListener = (
   notification: TaskServiceNotification
 ) => Promise<TaskServiceDeliveryConfirmation | void> | TaskServiceDeliveryConfirmation | void;
 
+/** Outcome of one daemon-side promotion request for a room. */
+export type PromotionRequestOutcome =
+  | { readonly requested: false; readonly reason: 'active_task_exists' }
+  | { readonly requested: true; readonly promoted: boolean; readonly reason: string };
+
 export interface TaskService extends TaskDeliveryOperations {
   /** Seeds an empty durable store from the legacy snapshot query, then starts recovery. */
   startTaskInbox(): Promise<void>;
@@ -147,15 +152,23 @@ export interface TaskService extends TaskDeliveryOperations {
   /**
    * Completes one task in the local durable store and queues its `completed`
    * projection fact with `completedAt`. Returns false when the task has no
-   * local row, so no second fact is queued.
+   * local row, so no second fact is queued. Requests one promotion when the
+   * completed task leaves the room with no active local task.
    */
   completeTask(args: { chatroomId: string; role: string; taskId: string }): boolean;
   /**
    * Completes every acknowledged or in_progress task the role holds in one
    * chatroom and queues one `completed` projection fact per task. Returns the
-   * ids this call completed.
+   * ids this call completed. The caller requests promotion after the handoff
+   * adopts any target task.
    */
   completeActiveTasksForRole(args: { chatroomId: string; role: string }): readonly string[];
+  /**
+   * Requests one ingress queue promotion for a room. Skips the request when the
+   * local durable store holds an active task in the room. A gateway failure is
+   * logged and reported as not promoted.
+   */
+  requestPromotion(args: { chatroomId: string }): Promise<PromotionRequestOutcome>;
   /** Subscribes to feed change and delivery wake notifications. */
   subscribe(listener: TaskServiceListener): () => void;
   stopTaskInbox(): void;
@@ -614,11 +627,46 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     return result;
   };
 
+  /** True when the local durable store holds any active task in the room. */
+  const hasActiveLocalTaskInRoom = (chatroomId: string): boolean =>
+    taskInboxState.listAll().some((task) => task.chatroomId === chatroomId);
+
   /**
-   * Completes one task in the local durable store and queues its `completed`
-   * projection fact. A task with no local row queues no fact.
+   * Requests one ingress queue promotion for a room when the local durable
+   * store shows no active task in it. The daemon owns the promotion decision,
+   * so it calls the ingress mutation only after this local check.
    */
-  const completeTask = (args: { chatroomId: string; role: string; taskId: string }): boolean => {
+  const requestPromotion = async (args: {
+    chatroomId: string;
+  }): Promise<PromotionRequestOutcome> => {
+    if (hasActiveLocalTaskInRoom(args.chatroomId)) {
+      return { requested: false, reason: 'active_task_exists' };
+    }
+    try {
+      const result = await gateway.promoteNextTask({
+        sessionId: deps.sessionId,
+        machineId: deps.machineId,
+        chatroomId: args.chatroomId,
+      });
+      return { requested: true, promoted: result.promoted, reason: result.reason };
+    } catch (error) {
+      console.warn(
+        `[TaskService] promotion request failed chatroom=${args.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return { requested: true, promoted: false, reason: 'error' };
+    }
+  };
+
+  /**
+   * Completes one task locally. A terminal transition requests promotion when
+   * the completion leaves the room with no active local task; a handoff batch
+   * completes without that request because the handoff may create a target
+   * task before it requests promotion.
+   */
+  const completeTaskInStore = (
+    args: { chatroomId: string; role: string; taskId: string },
+    options: { promote: boolean }
+  ): boolean => {
     const outcome = taskStateRepository.completeTaskLocally({
       chatroomId: args.chatroomId,
       role: args.role,
@@ -629,8 +677,16 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     projectionPublisher.schedule();
     // The completed row is already gone from the store; drop its role state.
     forgetStaleTask(args);
+    if (options.promote) void requestPromotion({ chatroomId: args.chatroomId });
     return true;
   };
+
+  /**
+   * Completes one task in the local durable store and queues its `completed`
+   * projection fact. A task with no local row queues no fact.
+   */
+  const completeTask = (args: { chatroomId: string; role: string; taskId: string }): boolean =>
+    completeTaskInStore(args, { promote: true });
 
   /** Completes every active task the role holds and returns the completed ids. */
   const completeActiveTasksForRole = (args: {
@@ -642,7 +698,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       .filter((task) => task.status === 'acknowledged' || task.status === 'in_progress')
       .map((task) => task.taskId);
     return activeTaskIds.filter((taskId) =>
-      completeTask({ chatroomId: args.chatroomId, role: args.role, taskId })
+      completeTaskInStore(
+        { chatroomId: args.chatroomId, role: args.role, taskId },
+        { promote: false }
+      )
     );
   };
 
@@ -836,6 +895,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const applyTaskChange = (entry: TaskChangeStreamEntry): void => {
     const nextTasks = applyTaskChangeToSnapshot(taskInboxState.listAll(), entry);
     reconcileTaskStatuses(nextTasks);
+    // An ingress delete can leave the room with no active task. The daemon then
+    // requests promotion so queued messages drain, matching the old backend
+    // delete-triggered promotion.
+    if (entry.op === 'delete' && entry.origin === 'ingress') {
+      void requestPromotion({ chatroomId: entry.chatroomId });
+    }
   };
 
   const pendingTaskReconciliationWatcher = createPendingTaskReconciliationWatcher({
@@ -982,6 +1047,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     },
     completeTask,
     completeActiveTasksForRole,
+    requestPromotion,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -1050,6 +1116,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         snapshots.evict({ chatroomId, role, taskId });
       }
       if (nextTask) taskInboxState.upsert([nextTask]);
+      // Promotion runs after the handoff target is adopted: a handoff to an
+      // agent keeps its new active task, while a handoff to user leaves no
+      // active task and drains the queue.
+      void requestPromotion({ chatroomId });
     },
     notifyHandoffCommitted: async ({ task }) => {
       if (inboxStopped) return { status: 'skipped', reason: 'inbox_stopped' };

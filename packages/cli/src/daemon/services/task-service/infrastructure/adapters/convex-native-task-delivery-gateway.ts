@@ -160,5 +160,13 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
       if (!row) return null;
       return parseAssignedTaskView(row);
     },
+    promoteNextTask: async (args) => {
+      const raw = await backend.mutation(api.tasks.promoteNextTaskForDaemon, {
+        sessionId: args.sessionId,
+        machineId: args.machineId,
+        chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
+      });
+      return raw as { promoted: boolean; reason: string; taskId: string | null };
+    },
   };
 }
