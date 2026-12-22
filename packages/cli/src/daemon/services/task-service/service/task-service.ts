@@ -276,7 +276,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         machineId: deps.machineId,
         facts: [fact],
       });
-      return results[0] ?? 'rejected';
+      const [result] = results;
+      // A missing result is a protocol error; throw so the fact stays pending.
+      if (result === undefined) {
+        throw new Error('daemon.taskProjection.apply returned no result');
+      }
+      return result;
     },
   });
   const taskInboxState = new TaskInboxState(taskStateRepository);

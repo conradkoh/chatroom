@@ -338,6 +338,21 @@ describe('createConvexNativeTaskDeliveryGateway.applyTaskProjection', () => {
     ).rejects.toThrow('Invalid daemon.taskProjection.apply payload');
   });
 
+  test('rejects a result list that does not match the fact count', async () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => ({ results: [] })),
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.applyTaskProjection({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        facts: [fact],
+      })
+    ).rejects.toThrow('expected 1 results, got 0');
+  });
+
   test('has no legacy backend claim mutation', () => {
     const gateway = createConvexNativeTaskDeliveryGateway({
       mutation: vi.fn(async () => undefined),

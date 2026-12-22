@@ -7,8 +7,15 @@
  * it is the next position in its journal or a new generation.
  */
 
-/** Task statuses a projection fact can carry. */
-export type TaskProjectionStatus = 'pending' | 'acknowledged' | 'in_progress' | 'completed';
+/** Task statuses a projection fact can carry; mirrors the backend wire tuple. */
+export const TASK_PROJECTION_STATUSES = [
+  'pending',
+  'acknowledged',
+  'in_progress',
+  'completed',
+] as const;
+
+export type TaskProjectionStatus = (typeof TASK_PROJECTION_STATUSES)[number];
 
 /** Durable outbox position: `journalId` names the queue, `sequence` is its row id. */
 export interface TaskProjectionOrder {
@@ -29,6 +36,13 @@ export interface TaskProjectionFact {
   readonly completedAt?: number | undefined;
 }
 
-/** Result the backend reports for one applied fact. All outcomes are terminal. */
-export type TaskProjectionApplyResult =
-  'applied' | 'duplicate' | 'stale' | 'task_missing' | 'rejected';
+/** Results the backend reports for one applied fact. All outcomes are terminal. */
+export const TASK_PROJECTION_APPLY_RESULTS = [
+  'applied',
+  'duplicate',
+  'stale',
+  'task_missing',
+  'rejected',
+] as const;
+
+export type TaskProjectionApplyResult = (typeof TASK_PROJECTION_APPLY_RESULTS)[number];

@@ -50,7 +50,11 @@ export type LocalTaskClaimOutcome =
   | { readonly kind: 'already-claimed' }
   | { readonly kind: 'claimed'; readonly projection: TaskProjectionFact };
 
-const taskProjectionDraftSchema = z.object({
+/** Persisted draft parsed at the storage boundary: one fact without its order. */
+type TaskProjectionDraft = Omit<TaskProjectionFact, 'order'>;
+
+// The schema annotation fails the type check if the enum drifts from the entity.
+const taskProjectionDraftSchema: z.ZodType<TaskProjectionDraft> = z.object({
   machineId: z.string(),
   taskId: z.string(),
   status: z.enum(['pending', 'acknowledged', 'in_progress', 'completed']),
@@ -313,19 +317,20 @@ export function createTaskStateRepositoryFromStorage(
     if (task.status !== 'pending') return { kind: 'already-claimed' };
     // The claim revision must be newer than the row it replaces.
     const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
+    const assignedTo = task.assignedTo ?? input.role;
     storage.putTask({
       ...task,
       status: 'acknowledged',
-      assignedTo: task.assignedTo ?? input.role,
+      assignedTo,
       updatedAt: occurredAt,
     });
     const journalId = storage.readProjectionJournalId();
-    const draft = {
+    const draft: TaskProjectionDraft = {
       machineId: task.agentConfig.machineId,
       taskId: task.taskId,
-      status: 'acknowledged' as const,
+      status: 'acknowledged',
       occurredAt,
-      assignedTo: input.role,
+      assignedTo,
       acknowledgedAt: occurredAt,
     };
     const sequence = storage.enqueueProjection(JSON.stringify(draft));
