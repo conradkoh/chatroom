@@ -67,6 +67,7 @@ import type * as daemon_agenticQuery_turns from "../daemon/agenticQuery/turns.js
 import type * as daemon_chatroom from "../daemon/chatroom.js";
 import type * as daemon_commands from "../daemon/commands.js";
 import type * as daemon_harnessCapabilities_capabilities from "../daemon/harnessCapabilities/capabilities.js";
+import type * as daemon_machineActionStream from "../daemon/machineActionStream.js";
 import type * as daemon_machineCommandInbox from "../daemon/machineCommandInbox.js";
 import type * as daemon_machineWorkspaces from "../daemon/machineWorkspaces.js";
 import type * as daemon_taskStatus from "../daemon/taskStatus.js";
@@ -236,6 +237,7 @@ declare const fullApi: ApiFromModules<{
   "daemon/chatroom": typeof daemon_chatroom;
   "daemon/commands": typeof daemon_commands;
   "daemon/harnessCapabilities/capabilities": typeof daemon_harnessCapabilities_capabilities;
+  "daemon/machineActionStream": typeof daemon_machineActionStream;
   "daemon/machineCommandInbox": typeof daemon_machineCommandInbox;
   "daemon/machineWorkspaces": typeof daemon_machineWorkspaces;
   "daemon/taskStatus": typeof daemon_taskStatus;

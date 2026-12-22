@@ -1,9 +1,10 @@
 /**
- * Configuration inbox daemon queries for the cursor-applied stream.
+ * Machine action stream queries for the cursor-applied daemon sync.
  *
- * `getHead` reports the per-machine stream head. `listAfterSeq` returns every
- * entry after the cursor in `seq` order, regardless of status. `acknowledgeApplied`
- * marks every pending entry at or below the applied cursor processed.
+ * `getHead` reports the per-machine stream head and acknowledged cursor.
+ * `listAfterSeq` returns every entry after the cursor in `seq` order,
+ * regardless of status. `acknowledge` advances the cursor monotonically and
+ * marks applied configuration rows processed.
  */
 
 import { describe, expect, test } from 'vitest';
@@ -23,9 +24,9 @@ async function seed(id: string): Promise<{
   chatroomId: Id<'chatroom_rooms'>;
   machineId: string;
 }> {
-  const { sessionId } = await createTestSession(`config-inbox-seq-${id}`);
+  const { sessionId } = await createTestSession(`machine-action-stream-${id}`);
   const chatroomId = await createDuoTeamChatroom(sessionId);
-  const machineId = `config-inbox-seq-${id}-machine`;
+  const machineId = `machine-action-stream-${id}-machine`;
   await registerMachineWithDaemon(sessionId, machineId);
   return { sessionId, chatroomId, machineId };
 }
@@ -48,19 +49,23 @@ async function writeConfig(
   );
 }
 
-describe('agentConfigInbox cursor queries', () => {
+describe('machineActionStream queries', () => {
   test('getHead reports zero before any write and the last seq after writes', async () => {
     const { sessionId, chatroomId, machineId } = await seed('head');
 
-    expect(await t.query(api.daemon.agentConfigInbox.getHead, { sessionId, machineId })).toBe(0);
+    expect(await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId })).toEqual(
+      { seq: 0, acknowledgedSeq: 0 }
+    );
 
     await writeConfig(chatroomId, machineId, 'model-a');
     await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
 
-    expect(await t.query(api.daemon.agentConfigInbox.getHead, { sessionId, machineId })).toBe(2);
+    expect(await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId })).toEqual(
+      { seq: 2, acknowledgedSeq: 0 }
+    );
   });
 
-  test('listAfterSeq returns entries after the cursor in seq order across statuses', async () => {
+  test('listAfterSeq returns entries in seq order across statuses with hasMore', async () => {
     const { sessionId, chatroomId, machineId } = await seed('after-seq');
 
     await writeConfig(chatroomId, machineId, 'model-a');
@@ -81,29 +86,43 @@ describe('agentConfigInbox cursor queries', () => {
       })
     );
     // Acknowledging seq 2 makes the first two rows processed.
-    await t.mutation(api.daemon.agentConfigInbox.acknowledgeApplied, {
+    await t.mutation(api.daemon.machineActionStream.acknowledge, {
       sessionId,
       machineId,
       appliedSeq: 2,
     });
 
-    const afterZero = await t.query(api.daemon.agentConfigInbox.listAfterSeq, {
+    const afterZero = await t.query(api.daemon.machineActionStream.listAfterSeq, {
       sessionId,
       machineId,
       afterSeq: 0,
+      limit: 50,
     });
-    expect(afterZero.map((row) => [row.seq, row.model, row.status])).toEqual([
-      [1, 'model-a', 'processed'],
-      [2, 'model-b', 'processed'],
-      [3, 'model-c', 'pending'],
+    expect(
+      afterZero.entries.map((entry) => [entry.seq, entry.kind, entry.event.model, entry.event.status])
+    ).toEqual([
+      [1, 'agent_config', 'model-a', 'processed'],
+      [2, 'agent_config', 'model-b', 'processed'],
+      [3, 'agent_config', 'model-c', 'pending'],
     ]);
+    expect(afterZero.hasMore).toBe(false);
 
-    const afterTwo = await t.query(api.daemon.agentConfigInbox.listAfterSeq, {
+    const afterTwo = await t.query(api.daemon.machineActionStream.listAfterSeq, {
       sessionId,
       machineId,
       afterSeq: 2,
+      limit: 50,
     });
-    expect(afterTwo.map((row) => row.seq)).toEqual([3]);
+    expect(afterTwo.entries.map((entry) => entry.seq)).toEqual([3]);
+
+    const firstPage = await t.query(api.daemon.machineActionStream.listAfterSeq, {
+      sessionId,
+      machineId,
+      afterSeq: 0,
+      limit: 2,
+    });
+    expect(firstPage.entries.map((entry) => entry.seq)).toEqual([1, 2]);
+    expect(firstPage.hasMore).toBe(true);
   });
 
   test('listPending returns pending entries in seq order, with pre-seq rows still visible', async () => {
@@ -125,7 +144,7 @@ describe('agentConfigInbox cursor queries', () => {
     );
     await writeConfig(chatroomId, machineId, 'model-a');
     await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
-    await t.mutation(api.daemon.agentConfigInbox.acknowledgeApplied, {
+    await t.mutation(api.daemon.machineActionStream.acknowledge, {
       sessionId,
       machineId,
       appliedSeq: 1,
@@ -143,7 +162,7 @@ describe('agentConfigInbox cursor queries', () => {
     ]);
   });
 
-  test('acknowledgeApplied marks numbered pending rows at or below the cursor and is idempotent', async () => {
+  test('acknowledge marks numbered pending rows at or below the cursor and is idempotent and monotonic', async () => {
     const { sessionId, chatroomId, machineId } = await seed('ack');
     // A legacy pending row sits in the same index with an undefined `seq`,
     // which an `lte` bound alone would also match.
@@ -164,19 +183,26 @@ describe('agentConfigInbox cursor queries', () => {
     await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
     await writeConfig(chatroomId, machineId, 'model-c', '/repo/c');
 
-    const first = await t.mutation(api.daemon.agentConfigInbox.acknowledgeApplied, {
-      sessionId,
-      machineId,
-      appliedSeq: 2,
-    });
-    expect(first).toEqual({ processed: 2 });
+    expect(
+      await t.mutation(api.daemon.machineActionStream.acknowledge, {
+        sessionId,
+        machineId,
+        appliedSeq: 2,
+      })
+    ).toEqual({ acknowledgedSeq: 2 });
 
-    const second = await t.mutation(api.daemon.agentConfigInbox.acknowledgeApplied, {
-      sessionId,
-      machineId,
-      appliedSeq: 2,
-    });
-    expect(second).toEqual({ processed: 0 });
+    // A lower cursor never moves the acknowledged position back.
+    expect(
+      await t.mutation(api.daemon.machineActionStream.acknowledge, {
+        sessionId,
+        machineId,
+        appliedSeq: 1,
+      })
+    ).toEqual({ acknowledgedSeq: 2 });
+
+    expect(
+      await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId })
+    ).toEqual({ seq: 3, acknowledgedSeq: 2 });
 
     const legacy = await t.run((ctx) => ctx.db.get('chatroomWorkspaceAgentConfigInbox', legacyId));
     expect(legacy?.status).toBe('pending');
@@ -186,5 +212,19 @@ describe('agentConfigInbox cursor queries', () => {
       machineId,
     });
     expect(remaining.map((row) => row.seq)).toEqual([undefined, 3]);
+
+    expect(
+      await t.mutation(api.daemon.machineActionStream.acknowledge, {
+        sessionId,
+        machineId,
+        appliedSeq: 3,
+      })
+    ).toEqual({ acknowledgedSeq: 3 });
+
+    const drained = await t.query(api.daemon.agentConfigInbox.listPending, {
+      sessionId,
+      machineId,
+    });
+    expect(drained.map((row) => row.seq)).toEqual([undefined]);
   });
 });

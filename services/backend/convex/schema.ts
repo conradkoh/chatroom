@@ -2269,11 +2269,13 @@ export default defineSchema({
    * Per-machine action stream head. One row per machine. The write mutation
    * that appends a stream entry bumps `seq` in the same transaction, so two
    * writes in one mutation get distinct positions and the daemon can apply the
-   * stream in strict order.
+   * stream in strict order. `acknowledgedSeq` is the last position the daemon
+   * confirmed applied; it only moves forward.
    */
   chatroom_machineActionSeqHeads: defineTable({
     machineId: v.string(),
     seq: v.number(),
+    acknowledgedSeq: v.optional(v.number()),
     updatedAt: v.number(),
   }).index('by_machineId', ['machineId']),
 
