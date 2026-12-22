@@ -10,6 +10,7 @@
 import { vi } from 'vitest';
 
 import { createMockDaemonDeps } from './mock-daemon-deps.js';
+import { createInMemoryTaskStateRepository } from '../../infrastructure/inbox/task-state-repository.js';
 import {
   createAgentProcessService,
   createInMemoryTaskDeliverySnapshotStore,
@@ -59,6 +60,7 @@ export function createMockDaemonSessionInit(
     agentProcessManager: deps.agentProcessManager,
     agentProcessManagerService: undefined,
     snapshots: createInMemoryTaskDeliverySnapshotStore(),
+    taskStateRepository: createInMemoryTaskStateRepository(),
     agentLifecycleOutbox: {
       enqueue: async () => ({ success: true }),
       get: () => ({ enqueue: async () => ({ success: true }), flushNow: async () => undefined }),

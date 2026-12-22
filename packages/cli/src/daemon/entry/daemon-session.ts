@@ -292,6 +292,7 @@ export function assembleDaemonSessionInit(args: {
     agentProcessManagerService,
     taskService,
     snapshots,
+    taskStateRepository,
     agentConfigRegistry,
     machineActionStream,
     machineActionStreamFeed,

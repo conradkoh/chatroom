@@ -15,6 +15,7 @@ import type { SessionId } from '../../utils/session-id.js';
 import type { MachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
 import type { MachineActionStream } from '../inbound/action-stream/machine-action-stream.js';
 import type { WorkspaceMembershipFeed } from '../inbound/state-feed/workspace-membership-feed.js';
+import type { TaskStateRepository } from '../infrastructure/inbox/task-state-repository.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
 import type { WorkspaceStateOutboxRegistry } from '../infrastructure/outbox/workspace-state-outbox.js';
@@ -118,6 +119,8 @@ export interface DaemonSessionInit {
   taskService: TaskService;
   /** Shared in-memory delivery snapshots staged by the CLI gateway. */
   snapshots: TaskDeliverySnapshotStore;
+  /** Durable task state shared by the task service and the active-task marker store. */
+  taskStateRepository: TaskStateRepository;
   agentConfigRegistry: AgentConfigRegistry;
   /** One durable machine action cursor and the ordered apply loop for every stream kind. */
   machineActionStream: MachineActionStream;
