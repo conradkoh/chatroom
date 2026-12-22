@@ -635,6 +635,39 @@ describe('AgentConfigRegistry', () => {
     expect(harness.appliedCursors).toEqual([1]);
   });
 
+  test('a malformed durable prefix is dropped and rebuilt from the stream', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const store = createTestStore();
+    try {
+      // A malformed persisted shape cannot be trusted as an applied prefix.
+      store.save(
+        { inboxType: 'agent-config', scopeKey: 'machine-1' },
+        {
+          appliedSeq: 5,
+          configs: { 'room-1:builder:/repo/a': 'not-a-config' },
+          latestSlotKeyByRole: {},
+        }
+      );
+      const harness = createBackend({
+        rows: [
+          row({ _id: 'p1', _creationTime: 100, seq: 1, workingDir: '/repo/a', model: 'model-a' }),
+        ],
+      });
+      const registry = createRegistry(harness, store);
+
+      await registry.start();
+
+      expect(warnSpy).toHaveBeenCalled();
+      expect(harness.afterSeqRequests).toEqual([0]);
+      expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
+      expect(registry.state?.('room-1', 'builder', '/repo/a')).toBe('ready');
+      expect(harness.appliedCursors).toEqual([1]);
+    } finally {
+      warnSpy.mockRestore();
+      store.close();
+    }
+  });
+
   test('applies a large stream in seq order with one cursor acknowledgement', async () => {
     const streamRows = Array.from({ length: 40 }, (_, index) =>
       row({

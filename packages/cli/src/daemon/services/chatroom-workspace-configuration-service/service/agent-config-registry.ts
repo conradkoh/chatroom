@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import type {
   AgentConfigInboxEvent,
   AgentConfigStreamEvent,
@@ -20,7 +22,10 @@ import type { AgentConfigInboxFeed } from '../../../inbound/state-feed/agent-con
 import type { InboxStateStore } from '../../../infrastructure/inbox/index.js';
 import { createConvexAgentConfigGateway } from '../infrastructure/adapters/convex-agent-config-gateway.js';
 
-export type { AgentConfigEntry } from '../../../domain/usecase/reconcile-agent-config-inbox.js';
+export type {
+  AgentConfigEntry,
+  AgentConfigState,
+} from '../../../domain/usecase/reconcile-agent-config-inbox.js';
 
 export interface AgentConfigRegistryDependencies {
   readonly sessionId: string;
@@ -39,23 +44,30 @@ const ACK_RETRY_DELAY_MS = 1_000;
 /** Durable state key: one applied prefix per machine. */
 const STATE_INBOX_TYPE = 'agent-config';
 
+/**
+ * Declared structure of the durable applied prefix in `inboxes.sqlite`. The
+ * explicit `ZodType<AppliedAgentConfigState>` annotation makes the compiler
+ * reject a schema whose output no longer matches the domain type, so the
+ * runtime check and the static type cannot drift apart. Unknown fields are
+ * stripped so a newer daemon's extra state field cannot make an older reader
+ * drop the prefix.
+ */
+const appliedSlotConfigSchema = z.object({
+  agentHarness: z.string(),
+  model: z.string(),
+  workingDir: z.string(),
+  seq: z.number().int().nonnegative(),
+});
+
+const appliedAgentConfigStateSchema: z.ZodType<AppliedAgentConfigState> = z.object({
+  appliedSeq: z.number().int().nonnegative(),
+  configs: z.record(z.string(), appliedSlotConfigSchema),
+  latestSlotKeyByRole: z.record(z.string(), z.string()),
+});
+
 /** Prevent a pending acknowledgement timer from keeping the daemon alive. */
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
   timer.unref?.();
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-/** Shape guard for the stored prefix: a cursor number and two key records. */
-function isAppliedState(value: unknown): value is AppliedAgentConfigState {
-  return (
-    isRecord(value) &&
-    typeof value.appliedSeq === 'number' &&
-    isRecord(value.configs) &&
-    isRecord(value.latestSlotKeyByRole)
-  );
 }
 
 /**
@@ -67,16 +79,16 @@ function loadAppliedState(
   store: InboxStateStore,
   machineId: string
 ): AppliedAgentConfigState | null {
-  const record = store.get<AppliedAgentConfigState>({
-    inboxType: STATE_INBOX_TYPE,
-    scopeKey: machineId,
-  });
+  const record = store.get({ inboxType: STATE_INBOX_TYPE, scopeKey: machineId });
   if (record === null) return null;
-  if (!isAppliedState(record.state)) {
-    console.warn('[AgentConfigRegistry] ignoring malformed durable config state');
+  const parsed = appliedAgentConfigStateSchema.safeParse(record.state);
+  if (!parsed.success) {
+    console.warn(
+      `[AgentConfigRegistry] ignoring malformed durable config state: ${parsed.error.message}`
+    );
     return null;
   }
-  return record.state;
+  return parsed.data;
 }
 
 export interface AgentConfigRegistry {
@@ -95,7 +107,7 @@ export interface AgentConfigRegistry {
    */
   get(chatroomId: string, role: string, workingDir?: string): AgentConfigEntry | undefined;
   /** Whether the applied prefix is ready, syncing, or absent for this machine. */
-  state?(chatroomId: string, role: string, workingDir?: string): AgentConfigState;
+  state(chatroomId: string, role: string, workingDir?: string): AgentConfigState;
 }
 
 /**

@@ -3,7 +3,10 @@ import {
   isDeliverableTaskStatus,
 } from '../../../../domain/entities/assigned-task.js';
 import type { DeliveryBlockReason } from '../../../../domain/usecase/native-delivery-reason.js';
-import type { AgentConfigEntry } from '../../../chatroom-workspace-configuration-service/index.js';
+import type {
+  AgentConfigEntry,
+  AgentConfigState,
+} from '../../../chatroom-workspace-configuration-service/index.js';
 
 export type { DeliveryBlockReason } from '../../../../domain/usecase/native-delivery-reason.js';
 
@@ -37,7 +40,7 @@ export type DeliveryDecisionContext = {
    * the sync cursor reached the stream head and no configuration covers the slot.
    * `syncing` means the cursor is still behind the head: a wait, not a failure.
    */
-  configState: 'ready' | 'syncing' | 'absent';
+  configState: AgentConfigState;
   isNativeHarness: (harness: string) => boolean;
   explainNativeDeliveryBlock: (task: AssignedTask) => DeliveryBlockReason | null;
   /** Plan V2: tasks whose consecutive turn-end redelivery cap is reached are skipped. */

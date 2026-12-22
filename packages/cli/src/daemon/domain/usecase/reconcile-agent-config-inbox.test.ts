@@ -174,6 +174,11 @@ describe('configStateForSlot', () => {
     expect(configStateForSlot(covered, 3, 'room-1:builder:/repo/a')).toBe('ready');
   });
 
+  it('keeps a covered slot ready while the cursor is behind or the head is unknown', () => {
+    expect(configStateForSlot(covered, 5, 'room-1:builder:/repo/a')).toBe('ready');
+    expect(configStateForSlot(covered, undefined, 'room-1:builder:/repo/a')).toBe('ready');
+  });
+
   it('returns syncing while the cursor is behind the stream head', () => {
     expect(configStateForSlot(state({ appliedSeq: 1 }), 3, 'room-1:builder:/repo/a')).toBe(
       'syncing'
