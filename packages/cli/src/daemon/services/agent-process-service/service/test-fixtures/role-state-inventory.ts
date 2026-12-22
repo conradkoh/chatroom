@@ -618,14 +618,14 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'AgentConfigRegistry',
     file: CONFIG_REGISTRY,
-    holder: 'pendingConfigKeys',
+    holder: 'pendingEventTargets',
     reset: 'survives',
     reason: 'config inbox acknowledgement bookkeeping',
   },
   {
     service: 'AgentConfigRegistry',
     file: CONFIG_REGISTRY,
-    holder: 'pendingEventKeys',
+    holder: 'acknowledgedEventIds',
     reset: 'survives',
     reason: 'config inbox acknowledgement bookkeeping',
   },

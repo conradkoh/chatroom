@@ -98,13 +98,14 @@ export function toAgentConfigEntry(event: AgentConfigReconcileEvent): AgentConfi
   return { agentHarness: event.agentHarness, model: event.model, workingDir: event.workingDir };
 }
 
-/** One pending event and the slot key it holds pending. */
+/** One pending event and the slot and role keys it holds pending. */
 export interface AgentConfigBatchEntry<
   TEvent extends AgentConfigReconcileEvent = AgentConfigReconcileEvent,
 > {
   readonly event: TEvent;
   readonly eventId: string;
   readonly configKey: string;
+  readonly roleKey: string;
 }
 
 /**
@@ -118,6 +119,7 @@ export function planAgentConfigBatch<TEvent extends AgentConfigReconcileEvent>(
     event,
     eventId: event.eventId,
     configKey: configEntryKey(event.chatroomId, event.role, event.workingDir),
+    roleKey: configRoleKey(event.chatroomId, event.role),
   }));
 }
 

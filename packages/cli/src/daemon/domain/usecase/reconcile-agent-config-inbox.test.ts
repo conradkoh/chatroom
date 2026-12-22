@@ -117,7 +117,7 @@ describe('toAgentConfigEntry', () => {
 });
 
 describe('planAgentConfigBatch', () => {
-  it('keeps event order and gives each event its slot key', () => {
+  it('keeps event order and gives each event its slot and role key', () => {
     const events = [
       event({ eventId: 'p1', _creationTime: 100, workingDir: '/repo/a' }),
       event({ eventId: 'p2', _creationTime: 200, workingDir: '/repo/b/' }),
@@ -131,6 +131,11 @@ describe('planAgentConfigBatch', () => {
       'room-1:builder:/repo/a',
       'room-1:builder:/repo/b',
       'room-1:builder:/repo/a',
+    ]);
+    expect(plan.map((entry) => entry.roleKey)).toStrictEqual([
+      'room-1:builder',
+      'room-1:builder',
+      'room-1:builder',
     ]);
     expect(plan[0]?.event).toBe(events[0]);
   });
