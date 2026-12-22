@@ -238,6 +238,7 @@ export async function executeStartRequest(input: ExecuteStartRequestInput): Prom
 
   const targetDir = workspaceDirForChatroom(
     setup.chatroomId,
+    setup.sourceWorkingDir,
     input.deps.homeDir,
     input.deps.convexUrl
   );

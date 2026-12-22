@@ -9,9 +9,14 @@ import { AgentPanel } from '../AgentPanel';
 
 const mocks = vi.hoisted(() => ({
   list: undefined as unknown,
-  applyPlan: undefined as unknown,
+  currentRun: undefined as unknown,
   mutation: vi.fn(),
   workspaceId: 'ws-1' as string | null,
+  paginated: {
+    results: [] as unknown[],
+    status: 'Exhausted' as 'LoadingFirstPage' | 'LoadingMore' | 'CanLoadMore' | 'Exhausted',
+    loadMore: vi.fn(),
+  },
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
@@ -28,10 +33,13 @@ vi.mock('convex/react', async (importOriginal) => {
       for (const [key, entry] of Object.entries(queries)) {
         if (!entry) continue;
         if (entry.query === 'agentModelPresets:listAgentModelPresets') result[key] = mocks.list;
-        else if (entry.query === 'applyToMachine:getApplyToMachinePlan')
-          result[key] = mocks.applyPlan;
+        else if (entry.query === 'applyToMachine:getCurrentRun') result[key] = mocks.currentRun;
       }
       return result;
+    },
+    usePaginatedQuery: (query: unknown) => {
+      if (query === 'applyToMachine:listTargets') return mocks.paginated;
+      return { results: [], status: 'Exhausted', loadMore: vi.fn() };
     },
   };
 });
@@ -46,8 +54,11 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       deleteAgentModelPreset: 'agentModelPresets:deleteAgentModelPreset',
     },
     applyToMachine: {
-      getApplyToMachinePlan: 'applyToMachine:getApplyToMachinePlan',
-      applyToMachine: 'applyToMachine:applyToMachine',
+      getCurrentRun: 'applyToMachine:getCurrentRun',
+      listTargets: 'applyToMachine:listTargets',
+      start: 'applyToMachine:start',
+      cancel: 'applyToMachine:cancel',
+      dismiss: 'applyToMachine:dismiss',
     },
   },
 }));
@@ -56,7 +67,10 @@ vi.mock('../../context/ChatroomWorkspaceContext', () => ({
   useChatroomWorkspace: () => ({
     chatroomId: 'room-1',
     workspaces: [],
-    activeWorkspace: mocks.workspaceId === null ? null : { _registryId: mocks.workspaceId },
+    activeWorkspace:
+      mocks.workspaceId === null
+        ? null
+        : { _registryId: mocks.workspaceId, hostname: 'host-a', workingDir: '/repo' },
     isLoading: false,
     setPrimaryWorkspace: vi.fn(),
     removeWorkspace: vi.fn(),
@@ -115,36 +129,50 @@ function listResult(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const APPLY_PLAN = {
-  source: {
-    teamStructureId: 'duo@1',
-    teamName: 'Duo',
-    workspaceLabel: 'host-a:/repo',
-    hasSavedSettings: true,
-  },
-  targets: [
-    { chatroomId: 'room-alpha', displayName: 'Alpha', kind: 'team_switch' as const },
-    { chatroomId: 'room-beta', displayName: 'Beta', kind: 'update' as const },
-  ],
-  counts: {
-    teamSwitched: 1,
-    agentSettingsUpdated: 1,
-    alreadyMatching: 0,
-    skipped: 0,
-    runningAgentsToStop: 1,
-    runningAgentsToRestart: 1,
-  },
-  token: 'review-token',
-  unavailable: null,
+const EMPTY_COUNTS = { total: 0, pending: 0, changed: 0, unchanged: 0, skipped: 0, failed: 0 };
+
+const SOURCE = {
+  teamStructureId: 'duo@1',
+  teamName: 'Duo',
+  workspaceLabel: 'host-a:/repo',
+  hasSavedSettings: true,
 };
 
-const APPLIED = {
-  outcome: 'complete' as const,
-  targets: [
-    { chatroomId: 'room-alpha', displayName: 'Alpha', outcome: 'team_switched' as const },
-    { chatroomId: 'room-beta', displayName: 'Beta', outcome: 'restarted' as const },
-  ],
+const ACTIVE_RUN = {
+  runId: 'run-1',
+  status: 'running' as const,
+  source: SOURCE,
+  counts: { ...EMPTY_COUNTS, total: 2, pending: 2 },
+  canCancel: true,
+  createdAt: 1,
+  updatedAt: 2,
 };
+
+const CANCELLED_RUN = {
+  ...ACTIVE_RUN,
+  status: 'cancelled' as const,
+  counts: { ...EMPTY_COUNTS, total: 2, pending: 1, changed: 1 },
+  canCancel: false,
+  completedAt: 3,
+};
+
+const COMPLETE_RUN = {
+  ...ACTIVE_RUN,
+  status: 'complete' as const,
+  counts: { ...EMPTY_COUNTS, total: 2, changed: 2 },
+  canCancel: false,
+  completedAt: 3,
+};
+
+const TARGET_JOBS = [
+  {
+    chatroomId: 'room-alpha',
+    displayName: 'Alpha',
+    status: 'done',
+    outcome: 'team_switched',
+  },
+  { chatroomId: 'room-beta', displayName: 'Beta', status: 'done', outcome: 'updated' },
+];
 
 const baseProps = {
   chatroomId: 'room-1' as Id<'chatroom_rooms'>,
@@ -183,20 +211,15 @@ async function openDialog() {
   return screen.findByTestId('apply-to-machine-dialog');
 }
 
-async function applyOnce() {
-  await openDialog();
-  await userEvent.click(await screen.findByTestId('apply-to-machine-confirm'));
-  return screen.findByTestId('apply-to-machine-summary');
-}
-
 describe('AgentPanel apply to machine', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.workspaceId = 'ws-1';
     mocks.list = listResult();
-    mocks.applyPlan = APPLY_PLAN;
+    mocks.currentRun = undefined;
+    mocks.paginated = { results: [], status: 'Exhausted', loadMore: vi.fn() };
     mocks.mutation.mockReset();
-    mocks.mutation.mockResolvedValue(APPLIED);
+    mocks.mutation.mockResolvedValue({ outcome: 'started', runId: 'run-1' });
   });
 
   it('places the trigger immediately after the preset trigger and before Save changes', () => {
@@ -226,127 +249,113 @@ describe('AgentPanel apply to machine', () => {
     expect(applyTrigger()).toBeDisabled();
   });
 
-  it('renders the inline unavailable line as an alert and disables the trigger', () => {
-    mocks.applyPlan = {
-      ...APPLY_PLAN,
-      targets: [],
-      counts: {
-        teamSwitched: 0,
-        agentSettingsUpdated: 0,
-        alreadyMatching: 0,
-        skipped: 0,
-        runningAgentsToStop: 0,
-        runningAgentsToRestart: 0,
-      },
-      token: '',
-      unavailable: { code: 'no_team', message: 'Select a team in this chatroom first.' },
-    };
-    render(<AgentPanel {...baseProps} />);
-
-    const line = screen.getByTestId('apply-to-machine-unavailable');
-    expect(line).toHaveAttribute('role', 'alert');
-    expect(line).toHaveTextContent('Select a team in this chatroom first.');
-    expect(applyTrigger()).toBeDisabled();
-  });
-
-  it('renders the no-workspace unavailable line when there is no active workspace', () => {
+  it('renders no unavailable line and disables the trigger when there is no active workspace', () => {
     mocks.workspaceId = null;
     render(<AgentPanel {...baseProps} />);
 
-    expect(screen.getByTestId('apply-to-machine-unavailable')).toHaveTextContent(
-      'This chatroom has no active workspace. Open a workspace on the machine first.'
-    );
+    expect(screen.queryByTestId('apply-to-machine-unavailable')).toBeNull();
+    expect(screen.queryByTestId('apply-to-machine-run')).toBeNull();
     expect(applyTrigger()).toBeDisabled();
   });
 
-  it('closes the picker before the dialog opens and shows the reviewed plan', async () => {
+  it('maps a current-run query error to no panel and no sidebar error line', () => {
+    mocks.currentRun = new Error('transport');
     render(<AgentPanel {...baseProps} />);
+
+    expect(screen.queryByTestId('apply-to-machine-run')).toBeNull();
+    expect(screen.queryByTestId('apply-to-machine-unavailable')).toBeNull();
+    expect(applyTrigger()).toBeEnabled();
+  });
+
+  it('renders no run panel while the current-run read is loading', () => {
+    render(<AgentPanel {...baseProps} />);
+
+    expect(screen.queryByTestId('apply-to-machine-run')).toBeNull();
+  });
+
+  it('starts a run from the confirmation dialog and renders the active panel below the preset row', async () => {
+    const view = render(<AgentPanel {...baseProps} />);
 
     await openDialog();
-
-    expect(screen.queryAllByRole('option')).toHaveLength(0);
-    expect(screen.getByTestId('apply-to-machine-counts')).toHaveTextContent(
-      '1 team switched · 1 agent settings updated'
+    expect(screen.queryByTestId('apply-to-machine-counts')).toBeNull();
+    expect(screen.getByTestId('apply-to-machine-confirm')).toHaveTextContent(
+      'Apply to chatrooms on this machine'
     );
-    expect(screen.getAllByTestId('apply-to-machine-target')).toHaveLength(2);
-  });
-
-  it('sends the reviewed token and renders the summary below the preset row', async () => {
-    render(<AgentPanel {...baseProps} />);
-
-    const summary = await applyOnce();
-
-    expect(mocks.mutation).toHaveBeenCalledWith({
-      chatroomId: 'room-1',
-      workspaceId: 'ws-1',
-      token: 'review-token',
-    });
-    expect(summary).toHaveAttribute('role', 'status');
-    expect(summary).toHaveTextContent('Applied to chatrooms on this machine');
-    expect(summary).toHaveTextContent('2 chatrooms changed');
-
-    const presetTrigger = screen.getByTestId('preset-trigger');
-    expect(
-      presetTrigger.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    await waitFor(() => expect(screen.queryByTestId('apply-to-machine-dialog')).toBeNull());
-  });
-
-  it('keeps the summary until the dismiss button removes it', async () => {
-    const view = render(<AgentPanel {...baseProps} />);
-    await applyOnce();
-
-    view.rerender(<AgentPanel {...baseProps} agentConfigs={[]} />);
-    expect(screen.getByTestId('apply-to-machine-summary')).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss apply summary' }));
-
-    expect(screen.queryByTestId('apply-to-machine-summary')).toBeNull();
-  });
-
-  it('clears the summary when the active team scope key changes', async () => {
-    const view = render(<AgentPanel {...baseProps} />);
-    await applyOnce();
-
-    mocks.list = listResult({ activeTeam: { teamStructureId: 'duo@1', updatedAt: 4 } });
-    view.rerender(<AgentPanel {...baseProps} agentConfigs={[]} />);
-
-    await waitFor(() => expect(screen.queryByTestId('apply-to-machine-summary')).toBeNull());
-  });
-
-  it('clears the summary when the active workspace changes', async () => {
-    const view = render(<AgentPanel {...baseProps} />);
-    await applyOnce();
-
-    mocks.workspaceId = 'ws-2';
-    view.rerender(<AgentPanel {...baseProps} agentConfigs={[]} />);
-
-    await waitFor(() => expect(screen.queryByTestId('apply-to-machine-summary')).toBeNull());
-  });
-
-  it('clears the summary when a new apply starts', async () => {
-    render(<AgentPanel {...baseProps} />);
-    await applyOnce();
-
-    let resolveApply!: (value: typeof APPLIED) => void;
-    mocks.mutation.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveApply = resolve;
-        })
-    );
-
-    await openDialog();
     await userEvent.click(screen.getByTestId('apply-to-machine-confirm'));
 
-    await waitFor(() => expect(screen.queryByTestId('apply-to-machine-summary')).toBeNull());
+    await waitFor(() =>
+      expect(mocks.mutation).toHaveBeenCalledWith({ chatroomId: 'room-1', workspaceId: 'ws-1' })
+    );
+    await waitFor(() => expect(screen.queryByTestId('apply-to-machine-dialog')).toBeNull());
 
-    resolveApply(APPLIED);
-    expect(await screen.findByTestId('apply-to-machine-summary')).toBeInTheDocument();
+    mocks.currentRun = ACTIVE_RUN;
+    view.rerender(<AgentPanel {...baseProps} agentConfigs={[]} />);
+
+    const panel = await screen.findByTestId('apply-to-machine-run');
+    expect(panel).toHaveTextContent('Applying to chatrooms… 0 of 2 done');
+    const presetTrigger = screen.getByTestId('preset-trigger');
+    expect(
+      presetTrigger.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
-  it('supports a keyboard-only path from the trigger to the summary and back to the trigger', async () => {
+  it('cancels an active run and moves focus to the terminal dismiss button', async () => {
+    mocks.currentRun = ACTIVE_RUN;
+    const view = render(<AgentPanel {...baseProps} />);
+
+    await userEvent.click(screen.getByTestId('apply-to-machine-cancel-run'));
+    await userEvent.click(screen.getByTestId('apply-to-machine-stop-confirm-button'));
+
+    await waitFor(() => expect(mocks.mutation).toHaveBeenCalledWith({ runId: 'run-1' }));
+
+    mocks.currentRun = CANCELLED_RUN;
+    view.rerender(<AgentPanel {...baseProps} agentConfigs={[]} />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('apply-to-machine-run')).toHaveAttribute('data-status', 'cancelled')
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('apply-to-machine-summary-dismiss')).toHaveFocus()
+    );
+  });
+
+  it('renders a terminal complete run on mount from listTargets and loads more rows', async () => {
+    mocks.currentRun = COMPLETE_RUN;
+    mocks.paginated = {
+      results: TARGET_JOBS,
+      status: 'CanLoadMore',
+      loadMore: vi.fn(),
+    };
     render(<AgentPanel {...baseProps} />);
+
+    expect(await screen.findByTestId('apply-to-machine-run-counts')).toHaveTextContent(
+      '2 chatrooms changed'
+    );
+    expect(screen.getByTestId('apply-to-machine-summary-row-room-alpha')).toHaveTextContent(
+      'TEAM SWITCHED'
+    );
+    expect(screen.getByTestId('apply-to-machine-summary-row-room-beta')).toHaveTextContent(
+      'UPDATED'
+    );
+
+    await userEvent.click(screen.getByTestId('apply-to-machine-load-more'));
+    expect(mocks.paginated.loadMore).toHaveBeenCalledWith(50);
+  });
+
+  it('dismisses a terminal run and returns focus to the apply trigger', async () => {
+    mocks.currentRun = COMPLETE_RUN;
+    mocks.mutation.mockResolvedValue({ outcome: 'dismissed' });
+    render(<AgentPanel {...baseProps} />);
+    await screen.findByTestId('apply-to-machine-run');
+
+    await userEvent.click(screen.getByTestId('apply-to-machine-summary-dismiss'));
+
+    await waitFor(() => expect(mocks.mutation).toHaveBeenCalledWith({ runId: 'run-1' }));
+    await waitFor(() => expect(applyTrigger()).toHaveFocus());
+  });
+
+  it('supports a keyboard-only path from the trigger through the dialog to the run panel', async () => {
+    const view = render(<AgentPanel {...baseProps} />);
 
     await userEvent.tab();
     await userEvent.tab();
@@ -373,8 +382,11 @@ describe('AgentPanel apply to machine', () => {
     expect(screen.getByTestId('apply-to-machine-confirm')).toHaveFocus();
     await userEvent.keyboard('{Enter}');
 
-    expect(await screen.findByTestId('apply-to-machine-summary')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByTestId('apply-to-machine-dialog')).toBeNull());
     await waitFor(() => expect(applyTrigger()).toHaveFocus());
+
+    mocks.currentRun = ACTIVE_RUN;
+    view.rerender(<AgentPanel {...baseProps} agentConfigs={[]} />);
+    expect(await screen.findByTestId('apply-to-machine-run')).toBeInTheDocument();
   });
 });

@@ -57,6 +57,7 @@ export function RichTextBodyRegion({
     <InsideRichTextBodyRegionContext.Provider value={true}>
       <Tag
         {...props}
+        data-rich-text-body=""
         role={role}
         aria-label={label}
         tabIndex={0}

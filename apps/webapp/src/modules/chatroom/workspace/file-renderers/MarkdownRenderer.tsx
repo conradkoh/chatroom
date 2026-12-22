@@ -37,11 +37,13 @@ function BaseAwareMarkdownLink({
 }) {
   const { onOpenFile } = useWorkspaceFileLink();
   if (!href || !isWorkspaceFileLink(href)) {
+    // A native link drag suppresses text selection. Keep drag-selection working.
     return (
       <a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
+        draggable={false}
         className={markdownLinkClassNames}
         data-rich-text-link="anchor"
         onContextMenu={handleRichTextContextMenu}
