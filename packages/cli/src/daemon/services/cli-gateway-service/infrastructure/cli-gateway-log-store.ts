@@ -5,9 +5,9 @@
  * `cli-gateway` source, so they survive a restart and appear in
  * `chatroom logs --source cli-gateway` and `chatroom debug`.
  */
-import type { CliGatewayLogStore } from './cli-gateway-service.js';
 import type { LogServer } from '../../../../infrastructure/log-server/index.js';
 import { createLogRepository } from '../../../infrastructure/repository/log-repository.js';
+import type { CliGatewayLogStore } from '../service/cli-gateway-service.js';
 
 /** Log source every gateway line persists under. */
 export const CLI_GATEWAY_LOG_SOURCE = 'cli-gateway';
