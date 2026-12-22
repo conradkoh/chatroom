@@ -3,8 +3,8 @@ import {
   getActiveAIGatewayDeepseekModels,
   getActiveAIGatewayOpencodeModels,
   getActiveAIGatewayRouting,
-} from '../runtime/active-routing.js';
-import { GATEWAY_PROVIDER_ID } from '../types.js';
+} from './active-routing.js';
+import { GATEWAY_PROVIDER_ID } from './constants.js';
 
 export type GatewayHarness = 'opencode-sdk' | 'pi-sdk' | 'deepseek-sdk';
 

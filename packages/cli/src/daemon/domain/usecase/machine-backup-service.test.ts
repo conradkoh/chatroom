@@ -37,6 +37,7 @@ function stat(overrides: Partial<FileStat> = {}): FileStat {
 function createPorts(overrides: Partial<MachineBackupPorts> = {}): MachineBackupPorts {
   return {
     resolveBackupDir: vi.fn(() => BACKUP_DIR),
+    joinPath: (dir, filename) => `${dir}/${filename}`,
     listDir: vi.fn(async () => []),
     statFile: vi.fn(async () => stat()),
     assertUploadUrl: vi.fn(),

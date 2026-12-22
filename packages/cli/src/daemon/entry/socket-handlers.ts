@@ -1,6 +1,24 @@
 import type { Server, Socket } from 'socket.io';
 
-import { normalizeError } from './normalize-error.js';
+import { api } from '../../api.js';
+import type { BackendOps } from '../../infrastructure/deps/index.js';
+import type { EventStreamEntry } from '../../infrastructure/log-server/log-store.js';
+import { asConvexSessionId } from '../../utils/session-id.js';
+import type { AIGatewayRuntime } from '../ai-gateway/index.js';
+import { registerAIGatewaySocketHandlers } from '../ai-gateway/index.js';
+import type { SocketAck } from '../domain/entities/socket-ack.js';
+import { createEventStreamHistoryUseCase } from '../domain/usecase/event-stream-history.js';
+import { getLocalWebHealth } from '../domain/usecase/get-local-web-health.js';
+import { listHarnessHistory } from '../domain/usecase/list-harness-history.js';
+import { createLogDimensionsUseCase } from '../domain/usecase/log-dimensions.js';
+import { createLogEventIngestionUseCase } from '../domain/usecase/log-event-ingestion.js';
+import { createLogHistoryUseCase } from '../domain/usecase/log-history.js';
+import { createLogSourcesUseCase } from '../domain/usecase/log-sources.js';
+import { createSubscribeEventStreamUseCase } from '../domain/usecase/subscribe-event-stream.js';
+import { createSubscribeLogStreamUseCase } from '../domain/usecase/subscribe-log-stream.js';
+import type { HarnessStreamRepository } from '../infrastructure/repository/harness-stream-repository.js';
+import type { LogRepository } from '../infrastructure/repository/log-repository.js';
+import { normalizeError } from '../infrastructure/socket/normalize-error.js';
 import {
   chatroomEventIngestInputSchema,
   debugStateInputSchema,
@@ -9,29 +27,11 @@ import {
   logHistoryInputSchema,
   logDimensionsInputSchema,
   logSourcesInputSchema,
-} from './schemas.js';
-import { api } from '../../../api.js';
-import type { BackendOps } from '../../../infrastructure/deps/index.js';
-import type { EventStreamEntry } from '../../../infrastructure/log-server/log-store.js';
-import { asConvexSessionId } from '../../../utils/session-id.js';
-import type { AIGatewayRuntime } from '../../ai-gateway/index.js';
-import { registerAIGatewaySocketHandlers } from '../../ai-gateway/index.js';
-import type { SocketAck } from '../../domain/entities/socket-ack.js';
-import { createEventStreamHistoryUseCase } from '../../domain/usecase/event-stream-history.js';
-import { getLocalWebHealth } from '../../domain/usecase/get-local-web-health.js';
-import { listHarnessHistory } from '../../domain/usecase/list-harness-history.js';
-import { createLogDimensionsUseCase } from '../../domain/usecase/log-dimensions.js';
-import { createLogEventIngestionUseCase } from '../../domain/usecase/log-event-ingestion.js';
-import { createLogHistoryUseCase } from '../../domain/usecase/log-history.js';
-import { createLogSourcesUseCase } from '../../domain/usecase/log-sources.js';
-import { createSubscribeEventStreamUseCase } from '../../domain/usecase/subscribe-event-stream.js';
-import { createSubscribeLogStreamUseCase } from '../../domain/usecase/subscribe-log-stream.js';
-import type { EventStreamHub } from '../../local-web/server/event-stream-hub.js';
-import type { LogStreamEvent, LogStreamHub } from '../../local-web/server/log-stream-hub.js';
-import type { HarnessStreamEvent, StreamHub } from '../../local-web/server/stream-hub.js';
-import type { CliGatewayService } from '../../services/cli-gateway-service/index.js';
-import type { HarnessStreamRepository } from '../repository/harness-stream-repository.js';
-import type { LogRepository } from '../repository/log-repository.js';
+} from '../infrastructure/socket/schemas.js';
+import type { EventStreamHub } from '../local-web/server/event-stream-hub.js';
+import type { LogStreamEvent, LogStreamHub } from '../local-web/server/log-stream-hub.js';
+import type { HarnessStreamEvent, StreamHub } from '../local-web/server/stream-hub.js';
+import type { CliGatewayService } from '../services/cli-gateway-service/index.js';
 
 export type RegisterSocketHandlersDeps = {
   port: number;

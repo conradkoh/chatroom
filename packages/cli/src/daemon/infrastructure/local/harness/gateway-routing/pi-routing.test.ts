@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { setActiveAIGatewayRouting } from './active-routing.js';
 import {
   buildPiGatewayProvider,
   getActivePiModelRuntimeOptions,
@@ -11,8 +12,7 @@ import {
   writePiGatewayModels,
   type PiGatewayModelDefinition,
 } from './pi-routing.js';
-import { importBundledPiSdk } from '../../infrastructure/local/harness/services/pi-sdk/pi-sdk-package.js';
-import { setActiveAIGatewayRouting } from '../runtime/active-routing.js';
+import { importBundledPiSdk } from '../services/pi-sdk/pi-sdk-package.js';
 
 const ROUTING = { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token-pi' };
 

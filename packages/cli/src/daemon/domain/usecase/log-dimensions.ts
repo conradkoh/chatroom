@@ -1,6 +1,6 @@
 import { listLogDimensions, type LogHistoryReader } from './list-log-history.js';
-import type { LogDimensions } from '../../../infrastructure/log-server/log-store.js';
 import type { LogDimensionsQuery } from '../entities/log-dimensions-query.js';
+import type { LogDimensions } from '../entities/log-history.js';
 
 export function createLogDimensionsUseCase(deps: {
   reader: LogHistoryReader & {

@@ -3,6 +3,8 @@
  * Argument mapping only, no logic.
  */
 
+import type { Id } from '@workspace/backend/convex/_generated/dataModel.js';
+
 import { api } from '../../../api.js';
 import { scanRepositories } from '../../../infrastructure/local-actions/scan-repositories.js';
 import type { RepositoryLedgerPorts } from '../../domain/usecase/repository-ledger-service.js';
@@ -29,6 +31,7 @@ export function createRepositoryLedgerPorts(
         sessionId: session.sessionId,
         machineId: session.machineId,
         ...report,
+        requestId: report.requestId as Id<'chatroom_repositoryLedgerRequests'>,
       }),
   };
 }

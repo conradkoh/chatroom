@@ -2,7 +2,7 @@
  * `daemon.reportMachineBackups` command — start one background inventory job and return.
  */
 
-import { getErrorMessage } from '../../../utils/convex-error.js';
+import { getErrorMessage } from '../../../utils/error-message.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 export interface MachineBackupInventoryPort {

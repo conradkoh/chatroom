@@ -1,10 +1,8 @@
-import type { SessionAugmentationMode } from '@workspace/backend/src/domain/usecase/machine/assigned-tasks-types.js';
-
 import type { DeliveryBlockReason } from './native-delivery-reason.js';
 import { isDeliverableTaskStatus } from '../entities/assigned-task.js';
-import type { AssignedTask } from '../entities/assigned-task.js';
+import type { AssignedTask, SessionAugmentationMode } from '../entities/assigned-task.js';
 
-export { isNativeHarness } from '@workspace/backend/src/domain/entities/harness/types.js';
+export { isNativeHarness } from '../entities/harness-shared-types.js';
 
 /**
  * Readiness inputs for native delivery gating.

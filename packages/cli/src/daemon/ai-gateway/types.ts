@@ -5,7 +5,11 @@
  * config file. Views and snapshots expose masked keys only.
  */
 
-export const GATEWAY_PROVIDER_ID = 'chatroom-local-ai-gateway';
+export {
+  GATEWAY_PROVIDER_ID,
+  GATEWAY_TOKEN_HEADER,
+} from '../infrastructure/local/harness/gateway-routing/constants.js';
+export type { HarnessGatewayRouting } from '../infrastructure/local/harness/gateway-routing/constants.js';
 
 export type FailureKind = 'rate_limit' | 'quota' | 'auth' | 'overload' | 'network';
 export type ConnectionHealth = 'ready' | 'cooling_down' | 'error';
@@ -158,11 +162,6 @@ export interface PrecedenceApplyResult {
 
 export interface DeleteConnectionResult {
   deleted: true;
-}
-
-export interface HarnessGatewayRouting {
-  baseUrl: string;
-  token: string;
 }
 
 export type AIGatewayPushEvent =

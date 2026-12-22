@@ -1,6 +1,6 @@
-import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
-import type { DeepseekGatewayModelDefinition } from '../harness/deepseek-routing.js';
-import type { HarnessGatewayRouting } from '../types.js';
+import type { HarnessGatewayRouting } from './constants.js';
+import type { DeepseekGatewayModelDefinition } from './deepseek-routing.js';
+import type { OpencodeProviderModel } from '../services/opencode-sdk/opencode-model-catalog.js';
 
 export interface ActiveAIGatewayConfig {
   routing: HarnessGatewayRouting;

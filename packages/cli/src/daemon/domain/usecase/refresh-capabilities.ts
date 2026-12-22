@@ -4,7 +4,7 @@
  */
 
 import type { RefreshMachineCapabilitiesOutcome } from './refresh-machine-capabilities.js';
-import { getErrorMessage } from '../../../utils/convex-error.js';
+import { getErrorMessage } from '../../../utils/error-message.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
 
 export type CapabilitiesRefreshStatus = 'completed' | 'skipped_no_changes' | 'failed';

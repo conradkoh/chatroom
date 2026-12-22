@@ -27,6 +27,10 @@ import {
   type LaunchObservation,
 } from './agent-slot-registry.js';
 import { isChatroomStopScopeActive } from './execute-stop-targets-adapter.js';
+import {
+  emitNativeWaitingAfterSpawn,
+  wireTokenActivityReporting,
+} from './native-spawn-presence.js';
 import { api, type Id } from '../../../../api.js';
 import {
   createPromptRecordWriter,
@@ -52,10 +56,6 @@ import {
 } from '../../../domain/usecase/native-turn-phase.js';
 import { resolveNativeSpawnPolicy } from '../../../domain/usecase/resolve-native-spawn-policy.js';
 import { logDaemonAuditEvent } from '../../../infrastructure/event-stream/daemon-event-emitter.js';
-import {
-  emitNativeWaitingAfterSpawn,
-  wireTokenActivityReporting,
-} from '../../../infrastructure/local/harness/services/native-spawn-presence.js';
 import type {
   AcceptedDeliveryObservation,
   AgentLogLine,

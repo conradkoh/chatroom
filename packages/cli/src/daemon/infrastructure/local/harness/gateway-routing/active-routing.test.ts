@@ -10,8 +10,8 @@ import {
   setActiveAIGatewayAvailability,
   setActiveAIGatewayRouting,
 } from './active-routing.js';
-import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
-import type { HarnessGatewayRouting } from '../types.js';
+import type { HarnessGatewayRouting } from './constants.js';
+import type { OpencodeProviderModel } from '../services/opencode-sdk/opencode-model-catalog.js';
 
 const MODEL: OpencodeProviderModel = {
   id: 'deepseek-v4.1-flash',

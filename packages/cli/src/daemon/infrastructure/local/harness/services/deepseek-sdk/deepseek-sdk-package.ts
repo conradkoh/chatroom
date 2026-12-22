@@ -15,12 +15,12 @@ import * as fs from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import type { HarnessGatewayRouting } from '../../gateway-routing/constants.js';
 import {
   DEEPSEEK_GATEWAY_API_KEY_ENV,
   DEEPSEEK_GATEWAY_API_KEY_VALUE,
   DEEPSEEK_GATEWAY_TOKEN_ENV,
-} from '../../../../../ai-gateway/index.js';
-import type { HarnessGatewayRouting } from '../../../../../ai-gateway/types.js';
+} from '../../gateway-routing/deepseek-routing.js';
 import { DetectionResult } from '../detection-result.js';
 
 export const DEEPSEEK_HARNESS_ID = 'deepseek-sdk';

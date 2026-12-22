@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { setActiveAIGatewayAvailability, setActiveAIGatewayRouting } from './active-routing.js';
 import { assertGatewayModelSelection } from './selection.js';
-import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
-import { setActiveAIGatewayAvailability } from '../index.js';
-import { setActiveAIGatewayRouting } from '../runtime/active-routing.js';
+import type { OpencodeProviderModel } from '../services/opencode-sdk/opencode-model-catalog.js';
 
 const ROUTING = { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token' };
 const RAW_MODEL: OpencodeProviderModel = {

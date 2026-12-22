@@ -1,4 +1,4 @@
-import type { HarnessStreamReader } from '../../domain/usecase/list-harness-history.js';
+import type { HarnessStreamReader } from '../../domain/entities/harness-stream.js';
 import type { PersistenceStore } from '../persistence/persistence-store.js';
 
 export type HarnessStreamRepository = HarnessStreamReader;

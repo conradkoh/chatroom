@@ -11,7 +11,7 @@ import type { PromptSystemBody } from '@workspace/backend/src/domain/entities/pr
 
 import type { TurnCompletionResult } from './turn-completion.js';
 import type { SpawnPrompt } from '../../../../domain/entities/spawn-prompt.js';
-import type { HarnessActivityEmitter } from '../../../../services/service-interfaces.js';
+import type { HarnessActivityEmitter } from '../harness-activity-emitter.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

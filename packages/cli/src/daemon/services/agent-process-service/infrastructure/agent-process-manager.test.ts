@@ -10,7 +10,6 @@ import {
 import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
 
-import { untrackChildPid } from './adapters/orphan-process-tracker.js';
 import {
   AGENT_LIVENESS_SWEEP_INTERVAL_MS,
   AgentProcessManager,
@@ -39,6 +38,7 @@ import type {
   SpawnOptions,
   SpawnResult,
 } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
+import { untrackChildPid } from '../../../infrastructure/local/process/orphan-process-tracker.js';
 import {
   createAgentLifecycleOutboxRegistry,
   agentLifecycleKey,
@@ -47,7 +47,7 @@ import { createAgentLifecycleSend } from '../../../infrastructure/outbox/agent-l
 
 type NativeSdkHarness = (typeof NATIVE_DIRECT_HARNESS_NAMES)[number];
 
-vi.mock('./adapters/orphan-process-tracker.js', () => ({
+vi.mock('../../../infrastructure/local/process/orphan-process-tracker.js', () => ({
   trackChildPid: vi.fn(),
   untrackChildPid: vi.fn(),
 }));

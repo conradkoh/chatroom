@@ -1,8 +1,11 @@
 import { AGENT_HARNESSES } from '@workspace/backend/src/domain/entities/agent.js';
 import { z } from 'zod';
 
-import type { AgentLifecycleFact, DecodedAgentLifecycleFact } from './agent-lifecycle-fact.js';
 import type { Id } from '../../../api.js';
+import type {
+  AgentLifecycleFact,
+  DecodedAgentLifecycleFact,
+} from '../../domain/entities/agent-lifecycle-fact.js';
 
 const revision = { revisionKey: z.string(), emittedAt: z.number() };
 const agent = { ...revision, chatroomId: z.string(), role: z.string() };
@@ -105,3 +108,14 @@ export const decodedAgentLifecycleFactSchema = z.union([
   agentLifecycleFactSchema,
   legacySpawn,
 ]) satisfies z.ZodType<DecodedAgentLifecycleFact>;
+
+/** Strip audit-only fields accidentally persisted on lifecycle facts (legacy outbox rows). */
+// fallow-ignore-next-line complexity
+export function normalizeAgentLifecycleFact(raw: unknown): DecodedAgentLifecycleFact {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Invalid agent lifecycle fact');
+  }
+  const value = raw as Record<string, unknown>;
+  const { sessionId: _sessionId, machineId: _machineId, ...rest } = value;
+  return decodedAgentLifecycleFactSchema.parse(rest);
+}

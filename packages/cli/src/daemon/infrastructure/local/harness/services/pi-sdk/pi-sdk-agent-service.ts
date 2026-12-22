@@ -22,16 +22,14 @@ import {
   importBundledPiSdk,
 } from './pi-sdk-package.js';
 import { PiSdkStreamAdapter, type PiSessionEvent } from './pi-sdk-stream-adapter.js';
-import {
-  assertGatewayModelSelection,
-  getActiveAIGatewayRouting,
-  getActivePiModelRuntimeOptions,
-  GATEWAY_PROVIDER_ID,
-} from '../../../../../ai-gateway/index.js';
+import { getActiveAIGatewayRouting } from '../../gateway-routing/active-routing.js';
+import { GATEWAY_PROVIDER_ID } from '../../gateway-routing/constants.js';
+import { getActivePiModelRuntimeOptions } from '../../gateway-routing/pi-routing.js';
+import { assertGatewayModelSelection } from '../../gateway-routing/selection.js';
 import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
-} from '../../../../../services/service-interfaces.js';
+} from '../../harness-activity-emitter.js';
 import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js';
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 import { DetectionResult } from '../detection-result.js';

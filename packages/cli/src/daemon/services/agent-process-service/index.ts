@@ -13,6 +13,7 @@ export { createAgentProcessCommandBus } from './infrastructure/adapters/agent-pr
 export * from '../../domain/usecase/native-turn-phase.js';
 export * from './infrastructure/agent-process-manager.js';
 export * from './infrastructure/execute-stop-targets-adapter.js';
-export * from './infrastructure/harness-activity-emitter.js';
+export * from '../../infrastructure/local/harness/harness-activity-emitter.js';
 export * from './infrastructure/stop-agent-confirmed-adapter.js';
-export * from './infrastructure/adapters/orphan-process-tracker.js';
+export * from '../../infrastructure/local/process/orphan-process-tracker.js';
+export * from './infrastructure/native-spawn-presence.js';

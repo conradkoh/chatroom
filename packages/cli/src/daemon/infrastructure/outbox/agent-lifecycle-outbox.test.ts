@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { createAgentLifecycleOutboxRegistry } from './agent-lifecycle-outbox.js';
+import { agentLifecycleKey, createAgentLifecycleOutboxRegistry } from './agent-lifecycle-outbox.js';
 import { openDurableFifoQueueStore } from './lib/durable-fifo-queue-store.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
 import type { LifecycleOutboxOrder } from './outbox-order.js';
@@ -29,6 +29,23 @@ const currentFact = (role: string): AgentLifecycleFact => ({
   },
   revisionKey: `${role}:1`,
   emittedAt: 1_000,
+});
+
+describe('agentLifecycleKey', () => {
+  it('keys a task_read fact by role', () => {
+    const fact: AgentLifecycleFact = {
+      kind: 'task_read',
+      chatroomId: 'room',
+      role: 'Builder',
+      taskId: 'task-1',
+      expectedStatus: 'acknowledged',
+      expectedUpdatedAt: 1_000,
+      reason: 'turn_progress',
+      revisionKey: 'task_read:1',
+      emittedAt: 5_000,
+    };
+    expect(agentLifecycleKey('machine', fact)).toBe('machine:room:builder');
+  });
 });
 
 const legacySpawnFact = (): DecodedAgentLifecycleFact => ({

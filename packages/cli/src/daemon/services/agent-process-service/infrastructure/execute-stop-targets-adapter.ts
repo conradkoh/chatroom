@@ -1,3 +1,4 @@
+import { SCOPE_TARGET_STOP_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import { normalizeAgentStopRole } from '@workspace/shared/domain/agent-stop-command';
 
 import type { AgentProcessManager } from './agent-process-manager.js';
@@ -40,6 +41,7 @@ export function createStopAgentTargetsDeps(args: {
   return {
     ...confirmed,
     machineId: args.confirmedDeps.machineId,
+    stopTimeoutMs: SCOPE_TARGET_STOP_TIMEOUT_MS,
     barrier: createChatroomScopeBarrier(),
     buildRevisionKey: (target) =>
       buildExitedLifecycleFact(

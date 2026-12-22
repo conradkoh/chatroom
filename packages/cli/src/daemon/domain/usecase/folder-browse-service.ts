@@ -15,17 +15,15 @@
  * One (browseId, navSeq) lists one directory or searches one subtree, chosen by `request`.
  */
 
+import { getErrorMessage } from '../../../utils/error-message.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 import type {
   ListBrowseDirectoryInput,
   ListBrowseDirectoryResult,
-} from '../../../infrastructure/local-actions/list-browse-directory.js';
-import type {
+  PendingFolderBrowse,
   SearchBrowseEntriesInput,
   SearchBrowseEntriesResult,
-} from '../../../infrastructure/local-actions/search-browse-entries.js';
-import { getErrorMessage } from '../../../utils/convex-error.js';
-import { formatTimestamp } from '../../../utils/format-timestamp.js';
-import type { PendingFolderBrowse } from '../entities/folder-browse-request.js';
+} from '../entities/folder-browse-request.js';
 
 export type FolderBrowseReportResult = ListBrowseDirectoryResult | SearchBrowseEntriesResult;
 

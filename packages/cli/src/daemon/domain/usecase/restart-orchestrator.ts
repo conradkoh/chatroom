@@ -8,7 +8,7 @@
  */
 
 import type { NativeDeliveryPort } from './request-restart-agent.js';
-import { getErrorMessage } from '../../../utils/convex-error.js';
+import { getErrorMessage } from '../../../utils/error-message.js';
 import { isTeamAgentRole } from '../entities/execution-kind.js';
 
 /** Phases one restart reports, in order. */
