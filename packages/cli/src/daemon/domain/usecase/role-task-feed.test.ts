@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { diffRoleTaskFeed, groupRoleTaskFeed, roleTaskFeedKey } from './role-task-feed.js';
-import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
+import type { AssignedTask } from '../entities/assigned-task.js';
 
 function task(overrides: {
   taskId: string;

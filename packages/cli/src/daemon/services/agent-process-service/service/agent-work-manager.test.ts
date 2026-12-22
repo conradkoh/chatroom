@@ -14,6 +14,10 @@ import {
   type AgentLifecycleFact,
 } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
+import {
+  TASK_WORK_EVIDENCE_FRESHNESS_MS,
+  type TaskWorkEvidence,
+} from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
 import { TaskInboxState } from '../../../infrastructure/inbox/task-inbox-state.js';
 import {
   createAgentLifecycleOutboxRegistry,
@@ -23,10 +27,6 @@ import { createStagedTaskDeliveryReader } from '../../task-service/infrastructur
 import { createInMemoryTaskDeliverySnapshotStore } from '../../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { getRoleDeliveryState } from '../../task-service/service/native-delivery/role-delivery-state.js';
 import { NativeTaskDeliveryQueue } from '../../task-service/service/native-task-delivery-queue.js';
-import {
-  TASK_WORK_EVIDENCE_FRESHNESS_MS,
-  type TaskWorkEvidence,
-} from '../../task-service/service/watchers/task-read-discrepancy-watcher.js';
 import { createAgentTaskStateService } from '../index.js';
 
 function createService(

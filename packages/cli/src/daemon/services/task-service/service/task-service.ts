@@ -10,15 +10,7 @@ import {
 } from './task-service-debug-state.js';
 import { createInProgressTaskReconciliationWatcher } from './watchers/in-progress-task-reconciliation-watcher.js';
 import { createPendingTaskReconciliationWatcher } from './watchers/pending-task-reconciliation-watcher.js';
-import {
-  createTaskReadDiscrepancyWatcher,
-  decideTaskReadDiscrepancy,
-  isTaskWorkEvidenceFresh,
-  TASK_READ_DISCREPANCY_THRESHOLD_MS,
-  TASK_WORK_EVIDENCE_FRESHNESS_MS,
-  type BackendTaskStatusView,
-  type TaskWorkEvidence,
-} from './watchers/task-read-discrepancy-watcher.js';
+import { createTaskReadDiscrepancyWatcher } from './watchers/task-read-discrepancy-watcher.js';
 import type {
   AgentLifecycleFact,
   TaskReadReason,
@@ -27,9 +19,40 @@ import { buildTaskReadLifecycleFact } from '../../../domain/entities/agent-lifec
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
 import {
-  computeBackoffDelay,
-  type BackoffOptions,
-} from '../../../domain/usecase/compute-backoff-delay.js';
+  evaluateTaskReadDiscrepancies,
+  isTaskWorkEvidenceFresh,
+  nextTaskWorkEvidence,
+  planTaskReadIntent,
+  type BackendTaskStatusView,
+  type TaskWorkEvidence,
+} from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
+import {
+  planReconcileTaskStatuses,
+  shouldEvictStagedSnapshot,
+  trackedBackendStatusFor,
+} from '../../../domain/usecase/reconcile-task-statuses.js';
+import {
+  bootstrapRecoveryDelay,
+  isTaskCoveredByHandoff,
+  selectAutomaticRecoverySkipPredicate,
+  selectRecoverySkipPredicate,
+  shouldRunBootstrapRecovery,
+  shouldScheduleBootstrapRecovery,
+} from '../../../domain/usecase/recover-task-inbox.js';
+import { roleTaskFeedKey, type RoleTaskFeedGroup } from '../../../domain/usecase/role-task-feed.js';
+import {
+  planRetryWarningAfterTurn,
+  planTurnFailure,
+  planUncoveredTurnEnd,
+  redeliveryKey,
+  roleKeyPrefix,
+  roleScopedKeys,
+} from '../../../domain/usecase/task-redelivery-policy.js';
+import {
+  withNudgeSent,
+  type UncoveredTurnDecision,
+  type UncoveredTurnLadderEntry,
+} from '../../../domain/usecase/uncovered-turn-ladder.js';
 import type {
   TaskStatusFeed,
   TaskStatusFeedNotification,
@@ -39,19 +62,6 @@ import {
   type TaskInboxStateReader,
 } from '../../../infrastructure/inbox/task-inbox-state.js';
 import type { AgentConfigRegistry } from '../../chatroom-workspace-configuration-service/index.js';
-import {
-  diffRoleTaskFeed,
-  groupRoleTaskFeed,
-  roleTaskFeedKey,
-  type RoleTaskFeedGroup,
-} from '../domain/usecase/role-task-feed.js';
-import {
-  decideUncoveredTurnEnd as decideLadderStep,
-  withNudgeSent,
-  withSessionRestart,
-  type UncoveredTurnDecision,
-  type UncoveredTurnLadderEntry,
-} from '../domain/usecase/uncovered-turn-ladder.js';
 import { createConvexNativeTaskDeliveryGateway } from '../infrastructure/adapters/convex-native-task-delivery-gateway.js';
 import { createStagedTaskDeliveryReader } from '../infrastructure/adapters/staged-task-delivery-reader.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
@@ -59,9 +69,6 @@ import {
   type TaskHandoffRepository,
   type TaskHandoffRecord,
 } from '../infrastructure/repository/task-handoff-repository.js';
-
-/** Deterministic bootstrap-recovery ladder: 1s doubling to a 30s cap. */
-const BOOTSTRAP_RECOVERY_BACKOFF: BackoffOptions = { baseMs: 1_000, maxMs: 30_000, jitter: 0 };
 
 export type TaskServiceNotification =
   | {
@@ -271,7 +278,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   // Reset on fresh task activity (a new task or reassignment in the feed), on
   // user.start, and on explicit recovery. Daemon-authored transitions (release,
   // claim) reset nothing.
-  const RETRY_WARNING_THRESHOLD = 3;
   const turnFailureCounts = new Map<string, number>();
   const uncoveredLadder = new Map<string, UncoveredTurnLadderEntry>();
   const redeliveryExhaustedKeys = new Set<string>();
@@ -292,10 +298,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   // Provider-failure backoff releases still waiting in the agent work manager.
   // Automatic recovery must not release these early; explicit recovery still may.
   const pendingTurnFailureReleases = new Set<string>();
-  const roleKeyPrefix = (chatroomId: string, role: string): string =>
-    `${chatroomId}:${role.toLowerCase()}:`;
-  const redeliveryKey = (chatroomId: string, role: string, taskId: string): string =>
-    `${chatroomId}:${role.toLowerCase()}:${taskId}`;
   const now = deps.now ?? (() => Date.now());
   const backendTaskStatuses = new Map<string, BackendTaskStatusView>();
   const workEvidence = new Map<string, TaskWorkEvidence>();
@@ -319,35 +321,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const clearRoleProgressState = (chatroomId: string, role: string): void => {
     const prefix = roleKeyPrefix(chatroomId, role);
     for (const map of [backendTaskStatuses, workEvidence, taskReadIntentTokens]) {
-      for (const key of [...map.keys()]) {
-        if (key.startsWith(prefix)) map.delete(key);
-      }
+      for (const key of roleScopedKeys(prefix, map.keys())) map.delete(key);
     }
-  };
-
-  const pruneTaskReadTokenIfRevisionChanged = (
-    key: string,
-    status: 'pending' | 'acknowledged',
-    updatedAt: number
-  ): void => {
-    const currentToken = taskReadIntentTokens.get(key);
-    if (currentToken !== undefined && currentToken !== `${status}:${updatedAt}`) {
-      taskReadIntentTokens.delete(key);
-    }
-  };
-
-  const setBackendTaskStatus = (key: string, status: string, updatedAt: number): void => {
-    if (status === 'pending' || status === 'acknowledged' || status === 'in_progress') {
-      backendTaskStatuses.set(key, { status, updatedAt });
-      return;
-    }
-    backendTaskStatuses.delete(key);
-  };
-
-  /** An older revision must not replace or erase the tracked backend view. */
-  const isOlderThanTrackedBackendStatus = (key: string, updatedAt: number): boolean => {
-    const current = backendTaskStatuses.get(key);
-    return current !== undefined && updatedAt < current.updatedAt;
   };
 
   const recordWorkEvidence = (args: {
@@ -357,21 +332,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     at: number;
   }): void => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    const current = workEvidence.get(key);
-    if (!current || args.at - current.lastEvidenceAt > TASK_WORK_EVIDENCE_FRESHNESS_MS) {
-      workEvidence.set(key, {
-        chatroomId: args.chatroomId,
-        role: args.role,
-        taskId: args.taskId,
-        firstEvidenceAt: args.at,
-        lastEvidenceAt: args.at,
-      });
-      return;
-    }
-    workEvidence.set(key, {
-      ...current,
-      lastEvidenceAt: Math.max(current.lastEvidenceAt, args.at),
-    });
+    workEvidence.set(key, nextTaskWorkEvidence(workEvidence.get(key), args));
   };
 
   const requestTaskReadIntent = async (args: {
@@ -381,31 +342,29 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     reason: TaskReadReason;
   }): Promise<boolean> => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    const backendStatus = backendTaskStatuses.get(key);
-    if (!backendStatus) return false;
-    if (backendStatus.status !== 'pending' && backendStatus.status !== 'acknowledged') {
-      return false;
-    }
-    const token = `${backendStatus.status}:${backendStatus.updatedAt}`;
-    if (taskReadIntentTokens.get(key) === token) return false;
-    taskReadIntentTokens.set(key, token);
+    const plan = planTaskReadIntent({
+      backendStatus: backendTaskStatuses.get(key),
+      requestedToken: taskReadIntentTokens.get(key),
+    });
+    if (!plan.request) return false;
+    taskReadIntentTokens.set(key, plan.token);
     const fact = buildTaskReadLifecycleFact({
       chatroomId: args.chatroomId,
       role: args.role,
       taskId: args.taskId,
-      expectedStatus: backendStatus.status,
-      expectedUpdatedAt: backendStatus.updatedAt,
+      expectedStatus: plan.expectedStatus,
+      expectedUpdatedAt: plan.expectedUpdatedAt,
       reason: args.reason,
       emittedAt: now(),
     });
     try {
       await deps.lifecycleOutbox.enqueue(fact);
       console.log(
-        `[TaskService] task-read intent enqueued chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} expectedStatus=${backendStatus.status} expectedUpdatedAt=${backendStatus.updatedAt} reason=${args.reason}`
+        `[TaskService] task-read intent enqueued chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} expectedStatus=${plan.expectedStatus} expectedUpdatedAt=${plan.expectedUpdatedAt} reason=${args.reason}`
       );
       return true;
     } catch (error) {
-      if (taskReadIntentTokens.get(key) === token) taskReadIntentTokens.delete(key);
+      if (taskReadIntentTokens.get(key) === plan.token) taskReadIntentTokens.delete(key);
       console.warn(
         `[TaskService] task-read intent enqueue failed chatroom=${args.chatroomId} role=${args.role} task=${args.taskId}: ${error instanceof Error ? error.message : String(error)}`
       );
@@ -413,17 +372,15 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     }
   };
 
-  const evaluateTaskReadDiscrepancies = async (): Promise<void> => {
-    const currentNow = now();
-    for (const [key, evidence] of [...workEvidence.entries()]) {
+  const applyTaskReadDiscrepancyDecisions = async (): Promise<void> => {
+    const evaluations = evaluateTaskReadDiscrepancies({
+      now: now(),
+      workEvidence,
+      backendStatuses: backendTaskStatuses,
+      readIntentTokens: taskReadIntentTokens,
+    });
+    for (const { key, evidence, decision } of evaluations) {
       try {
-        const decision = decideTaskReadDiscrepancy({
-          now: currentNow,
-          evidence,
-          backendStatus: backendTaskStatuses.get(key),
-          requestedToken: taskReadIntentTokens.get(key),
-          thresholdMs: TASK_READ_DISCREPANCY_THRESHOLD_MS,
-        });
         if (decision.action === 'drop-evidence') {
           workEvidence.delete(key);
         } else if (decision.action === 'enqueue') {
@@ -503,19 +460,20 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   };
 
   /**
-   * Clears the warning on a covered or completed turn. A warning this run wrote is
-   * cleared from the map. Otherwise the first such turn for the task in this run sends
-   * one probe clear, in case an earlier run persisted a warning. Fire-and-forget through
-   * the ordered queue; never awaited.
+   * Applies the retry-warning plan for a covered or completed turn. Every write runs
+   * through the ordered queue and is never awaited.
    */
-  const clearRetryWarningAfterTurn = (key: string, taskId: string): void => {
-    if (retryWarnings.has(key)) {
+  const applyRetryWarningAfterTurn = (key: string, taskId: string): void => {
+    const plan = planRetryWarningAfterTurn({
+      hasWrittenWarning: retryWarnings.has(key),
+      hasProbed: warningProbed.has(key),
+    });
+    if (plan === 'skip') return;
+    warningProbed.add(key);
+    if (plan === 'clear') {
       clearRetryWarning(key);
-      warningProbed.add(key);
       return;
     }
-    if (warningProbed.has(key)) return;
-    warningProbed.add(key);
     enqueueRetryWarningWrite(() => clearRetryWarningOnBackend(taskId));
   };
 
@@ -548,22 +506,23 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     taskId: string;
   }): Promise<{ attempts: number; parked: boolean }> => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    if (redeliveryExhaustedKeys.has(key)) {
-      return { attempts: turnFailureCounts.get(key) ?? 0, parked: true };
-    }
+    const plan = planTurnFailure({
+      alreadyParked: redeliveryExhaustedKeys.has(key),
+      failureCount: turnFailureCounts.get(key),
+    });
+    if (plan.parked) return { attempts: plan.attempts, parked: true };
     // Synchronous before any await: concurrent failures for one key get distinct attempts.
-    const attempts = (turnFailureCounts.get(key) ?? 0) + 1;
-    turnFailureCounts.set(key, attempts);
-    if (attempts > RETRY_WARNING_THRESHOLD) {
+    turnFailureCounts.set(key, plan.attempts);
+    if (plan.recordRetryWarning) {
       retryWarnings.set(key, args.taskId);
       enqueueRetryWarningWrite(() => recordRetryWarningOnBackend(args.taskId));
-      if (attempts === RETRY_WARNING_THRESHOLD + 1) {
+      if (plan.warnRetrying) {
         console.warn(
-          `[NativeDelivery:delivery-retrying] chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} attempts=${attempts} — still retrying, backoff capped at 60s`
+          `[NativeDelivery:delivery-retrying] chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} attempts=${plan.attempts} — still retrying, backoff capped at 60s`
         );
       }
     }
-    return { attempts, parked: false };
+    return { attempts: plan.attempts, parked: false };
   };
 
   /**
@@ -580,19 +539,19 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     nudgeUnavailable?: boolean;
   }): Promise<UncoveredTurnDecision> => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    if (redeliveryExhaustedKeys.has(key)) return { action: 'park' };
-    turnFailureCounts.delete(key);
-    clearRetryWarningAfterTurn(key, args.taskId);
-    const entry = uncoveredLadder.get(key);
-    const decision = decideLadderStep(entry, args.sessionKey, {
+    const plan = planUncoveredTurnEnd({
+      alreadyParked: redeliveryExhaustedKeys.has(key),
+      failureCount: turnFailureCounts.get(key),
+      ladderEntry: uncoveredLadder.get(key),
+      sessionKey: args.sessionKey,
       nudgeUnavailable: args.nudgeUnavailable ?? false,
     });
-    if (decision.action === 'restart-session') {
-      uncoveredLadder.set(key, withSessionRestart(entry));
-    } else if (decision.action === 'park') {
-      parkUncoveredTurn(args);
-    }
-    return decision;
+    if (plan.alreadyParked) return { action: plan.action };
+    if (plan.clearFailureCount) turnFailureCounts.delete(key);
+    applyRetryWarningAfterTurn(key, args.taskId);
+    if (plan.nextLadderEntry) uncoveredLadder.set(key, plan.nextLadderEntry);
+    if (plan.parkNow) parkUncoveredTurn(args);
+    return { action: plan.action };
   };
 
   const confirmNudgeSent = (args: {
@@ -610,7 +569,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
     turnFailureCounts.delete(key);
     uncoveredLadder.delete(key);
-    clearRetryWarningAfterTurn(key, args.taskId);
+    applyRetryWarningAfterTurn(key, args.taskId);
   };
 
   const isRedeliveryExhausted = (args: {
@@ -671,7 +630,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     // Explicit stop recovery leaves the role at the clean baseline: the next
     // start rehydrates the pending task and re-arms its transient tracking.
     if (options.trackBackendStatus !== false) {
-      setBackendTaskStatus(key, result.status, result.updatedAt);
+      const view = trackedBackendStatusFor(result.status, result.updatedAt);
+      if (view) backendTaskStatuses.set(key, view);
+      else backendTaskStatuses.delete(key);
     }
     clearWorkEvidenceAndToken(key);
     const currentTask = taskInboxState.getForRole(args.chatroomId, args.role, args.taskId);
@@ -689,29 +650,30 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   /** Clears exhausted/redelivery tracking for a whole role (user-initiated agent restart). */
   const clearRoleRedeliveryTracking = (chatroomId: string, role: string): void => {
     const prefix = roleKeyPrefix(chatroomId, role);
-    for (const key of [...turnFailureCounts.keys()]) {
-      if (key.startsWith(prefix)) turnFailureCounts.delete(key);
+    for (const key of roleScopedKeys(prefix, turnFailureCounts.keys()))
+      turnFailureCounts.delete(key);
+    for (const key of roleScopedKeys(prefix, uncoveredLadder.keys())) uncoveredLadder.delete(key);
+    for (const key of roleScopedKeys(prefix, redeliveryExhaustedKeys)) {
+      redeliveryExhaustedKeys.delete(key);
     }
-    for (const key of [...uncoveredLadder.keys()]) {
-      if (key.startsWith(prefix)) uncoveredLadder.delete(key);
-    }
-    for (const key of [...redeliveryExhaustedKeys]) {
-      if (key.startsWith(prefix)) redeliveryExhaustedKeys.delete(key);
-    }
-    for (const key of [...retryWarnings.keys()]) {
-      if (key.startsWith(prefix)) clearRetryWarning(key);
-    }
-    for (const key of [...warningProbed]) {
-      if (key.startsWith(prefix)) warningProbed.delete(key);
-    }
-    for (const key of [...pendingTurnFailureReleases]) {
-      if (key.startsWith(prefix)) pendingTurnFailureReleases.delete(key);
+    for (const key of roleScopedKeys(prefix, retryWarnings.keys())) clearRetryWarning(key);
+    for (const key of roleScopedKeys(prefix, warningProbed)) warningProbed.delete(key);
+    for (const key of roleScopedKeys(prefix, pendingTurnFailureReleases)) {
+      pendingTurnFailureReleases.delete(key);
     }
   };
 
   const scheduleBootstrapRecovery = (): void => {
-    if (inboxStopped || bootstrapRecoveryTimer || !bootstrapRecoveryPending) return;
-    const delay = computeBackoffDelay(++bootstrapRecoveryAttempts, BOOTSTRAP_RECOVERY_BACKOFF);
+    if (
+      !shouldScheduleBootstrapRecovery({
+        stopped: inboxStopped,
+        timerScheduled: bootstrapRecoveryTimer !== undefined,
+        pending: bootstrapRecoveryPending,
+      })
+    ) {
+      return;
+    }
+    const delay = bootstrapRecoveryDelay(++bootstrapRecoveryAttempts);
     bootstrapRecoveryTimer = setTimeout(() => {
       bootstrapRecoveryTimer = undefined;
       if (!inboxStopped) void runBootstrapRecovery();
@@ -721,7 +683,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   // Keep startup on the shared automatic selector so handoff coverage and the
   // uncovered-turn park apply to boot recovery as well as agent-loss recovery.
   const runBootstrapRecovery = (): Promise<void> => {
-    if (inboxStopped || !bootstrapRecoveryPending) return Promise.resolve();
+    if (!shouldRunBootstrapRecovery({ stopped: inboxStopped, pending: bootstrapRecoveryPending })) {
+      return Promise.resolve();
+    }
     if (bootstrapRecoveryPromise) return bootstrapRecoveryPromise;
     bootstrapRecoveryPromise = service
       .recoverInFlightTasks({ mode: 'automatic' })
@@ -761,44 +725,35 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
    * for a role is adopted here from the feed.
    */
   const reconcileTaskStatuses = (tasks: readonly AssignedTask[]): void => {
-    const nextGroups = groupRoleTaskFeed(tasks);
-    const changedGroups = diffRoleTaskFeed(feedGroups, nextGroups);
+    const plan = planReconcileTaskStatuses({
+      feedGroups,
+      previousTasks: taskInboxState.listAll(),
+      tasks,
+      trackedBackendStatuses: backendTaskStatuses,
+      readIntentTokens: taskReadIntentTokens,
+      workEvidenceKeys: workEvidence.keys(),
+    });
     feedGroups.clear();
-    for (const [key, group] of nextGroups) feedGroups.set(key, group);
+    for (const [key, group] of plan.nextGroups) feedGroups.set(key, group);
 
-    const previousTasks = new Map<string, AssignedTask>();
-    for (const task of taskInboxState.listAll()) {
-      previousTasks.set(redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId), task);
-    }
-    const snapshotKeys = new Set<string>();
     for (const task of tasks) {
-      const key = redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId);
-      snapshotKeys.add(key);
       const lookup = {
         chatroomId: task.chatroomId,
         role: task.agentConfig.role,
         taskId: task.taskId,
       };
       const staged = snapshots.peek(lookup);
-      if (
-        staged &&
-        (staged.task.status !== task.status || staged.task.updatedAt !== task.updatedAt)
-      ) {
-        snapshots.evict(lookup);
-      }
-      // A new task id for the role is adopted from the feed as a fresh cycle.
-      if (!previousTasks.has(key)) {
-        clearRedeliveryTrackingForTask(task.chatroomId, task.agentConfig.role, task.taskId);
-      }
+      if (staged && shouldEvictStagedSnapshot(staged.task, task)) snapshots.evict(lookup);
+    }
+    // A new task id for the role is adopted from the feed as a fresh cycle.
+    for (const task of plan.adoptedTasks) {
+      clearRedeliveryTrackingForTask(task.chatroomId, task.agentConfig.role, task.taskId);
     }
     // The feed carries active task statuses only, so every departed local entry
     // was active. Check its backend row after the loop: a missing row means the
     // task was deleted; an existing row means it completed or moved.
-    const departedActiveTasks: AssignedTask[] = [];
-    for (const [key, task] of previousTasks) {
-      if (snapshotKeys.has(key)) continue;
+    for (const task of plan.departedTasks) {
       // The task completed or was deleted: drop its role state and warnings.
-      departedActiveTasks.push(task);
       pendingTaskReconciliationWatcher.clear(task.chatroomId, task.agentConfig.role, task.taskId);
       inProgressTaskReconciliationWatcher.clear(
         task.chatroomId,
@@ -825,7 +780,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           );
         });
     }
-    for (const departed of departedActiveTasks) {
+    for (const departed of plan.departedTasks) {
       void gateway
         .getTaskPresence({
           sessionId: deps.sessionId,
@@ -847,41 +802,20 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           );
         });
     }
-    const trackedKeys = new Set([
-      ...backendTaskStatuses.keys(),
-      ...workEvidence.keys(),
-      ...taskReadIntentTokens.keys(),
-    ]);
-    for (const key of trackedKeys) {
-      if (!snapshotKeys.has(key)) {
-        backendTaskStatuses.delete(key);
-        clearWorkEvidenceAndToken(key);
-      }
-    }
-    for (const task of tasks) {
-      const key = redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId);
-      if (isOlderThanTrackedBackendStatus(key, task.updatedAt)) continue;
-      const status = task.status;
-      if (status === 'pending' || status === 'acknowledged') {
-        backendTaskStatuses.set(key, { status, updatedAt: task.updatedAt });
-        pruneTaskReadTokenIfRevisionChanged(key, status, task.updatedAt);
-      } else if (status === 'in_progress') {
-        backendTaskStatuses.set(key, { status, updatedAt: task.updatedAt });
-        clearWorkEvidenceAndToken(key);
-      } else {
-        backendTaskStatuses.delete(key);
-        clearWorkEvidenceAndToken(key);
-      }
-    }
+    backendTaskStatuses.clear();
+    for (const [key, view] of plan.nextBackendStatuses) backendTaskStatuses.set(key, view);
+    for (const key of plan.clearedEvidenceTokenKeys) clearWorkEvidenceAndToken(key);
+    for (const key of plan.prunedReadTokenKeys) taskReadIntentTokens.delete(key);
     taskInboxState.reconcileStatuses(tasks);
     void runBootstrapRecovery();
-    for (const task of tasks) {
-      if (task.status === 'pending' || task.status === 'acknowledged') {
+    for (const decision of plan.watchDecisions) {
+      const { task } = decision;
+      if (decision.watchPending) {
         pendingTaskReconciliationWatcher.watch(task);
       } else {
         pendingTaskReconciliationWatcher.clear(task.chatroomId, task.agentConfig.role, task.taskId);
       }
-      if (task.status === 'in_progress') {
+      if (decision.watchInProgress) {
         inProgressTaskReconciliationWatcher.watch(task);
       } else {
         inProgressTaskReconciliationWatcher.clear(
@@ -891,7 +825,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         );
       }
     }
-    for (const changed of changedGroups) {
+    for (const changed of plan.changedGroups) {
       void notify({
         kind: 'feed-changed',
         chatroomId: changed.chatroomId,
@@ -927,7 +861,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   });
 
   const taskReadDiscrepancyWatcher = createTaskReadDiscrepancyWatcher({
-    evaluate: evaluateTaskReadDiscrepancies,
+    evaluate: applyTaskReadDiscrepancyDecisions,
     isStopped: () => inboxStopped,
     clearRoleEvidence: clearRoleProgressState,
   });
@@ -1153,19 +1087,13 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           `[TaskService] in-flight recovery skipped mode=${mode} chatroom=${chatroomId ?? '*'} role=${role ?? '*'} task=${task.taskId} taskChatroom=${task.chatroomId} taskRole=${task.agentConfig.role} taskStatus=${task.status} predicate=${predicate}`
         );
       };
-      const selectSkipPredicate = (task: AssignedTask): string | undefined => {
-        const normalizedTaskRole = task.agentConfig.role.toLowerCase();
-        if (task.agentConfig.machineId !== deps.machineId) return 'machine_mismatch';
-        if (task.status !== 'acknowledged' && task.status !== 'in_progress') {
-          return `status=${task.status}`;
-        }
-        if (chatroomId !== undefined && task.chatroomId !== chatroomId) return 'chatroom_mismatch';
-        if (selectedRole !== undefined && normalizedTaskRole !== selectedRole) {
-          return 'role_mismatch';
-        }
-        if (task.assignedTo?.toLowerCase() !== normalizedTaskRole) return 'assignee_mismatch';
-        return undefined;
-      };
+      const selectSkipPredicate = (task: AssignedTask) =>
+        selectRecoverySkipPredicate({
+          task,
+          machineId: deps.machineId,
+          chatroomId,
+          selectedRole,
+        });
       const latestHandoffs = new Map<string, Promise<TaskHandoffRecord | null>>();
       const candidates: AssignedTask[] = [];
       let selectingTask: AssignedTask | undefined;
@@ -1183,17 +1111,13 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           if (mode === 'automatic') {
             const tracking = { chatroomId: task.chatroomId, role: taskRole, taskId: task.taskId };
             const key = redeliveryKey(task.chatroomId, taskRole, task.taskId);
-            // Parked (uncovered-turn) tasks and provider-failure backoff releases waiting
-            // in the work manager are off limits to automatic recovery; manual
-            // (explicit) recovery bypasses both.
-            if (isRedeliveryExhausted(tracking) || pendingTurnFailureReleases.has(key)) {
+            const automaticSkip = selectAutomaticRecoverySkipPredicate({
+              alreadyParked: isRedeliveryExhausted(tracking),
+              pendingTurnFailureRelease: pendingTurnFailureReleases.has(key),
+            });
+            if (automaticSkip !== undefined) {
               skipped += 1;
-              logSkipped(
-                task,
-                isRedeliveryExhausted(tracking)
-                  ? 'redelivery_exhausted'
-                  : 'turn_failure_release_pending'
-              );
+              logSkipped(task, automaticSkip);
               continue;
             }
             const handoffKey = `${task.chatroomId}:${normalizedTaskRole}`;
@@ -1202,7 +1126,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
               latest = handoffRepository.getLatest(task.chatroomId, taskRole);
               latestHandoffs.set(handoffKey, latest);
             }
-            if ((await latest)?.taskIds.includes(task.taskId)) {
+            if (isTaskCoveredByHandoff(await latest, task.taskId)) {
               skipped += 1;
               logSkipped(task, 'handoff_covered');
               continue;

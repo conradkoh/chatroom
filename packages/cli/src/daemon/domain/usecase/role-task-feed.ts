@@ -6,7 +6,7 @@
  * or task revision changed. Grouping and comparing the feed is pure, so the
  * change rules stay separate from the delivery state they guard.
  */
-import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
+import type { AssignedTask } from '../entities/assigned-task.js';
 
 /** One role's slice of the status feed, with the revision that identifies it. */
 export interface RoleTaskFeedGroup {

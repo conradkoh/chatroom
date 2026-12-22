@@ -10,8 +10,8 @@ import {
   isNativeHarness,
   shouldDeliverNativeTask,
 } from './native-task-injector-logic.js';
-import { TaskAssigneeType } from '../../../../domain/entities/assigned-task.js';
-import type { AgentSlot } from '../../../agent-process-service/index.js';
+import type { AgentSlot } from '../../services/agent-process-service/index.js';
+import { TaskAssigneeType } from '../entities/assigned-task.js';
 
 const runningSlot: AgentSlot = {
   state: 'running',
