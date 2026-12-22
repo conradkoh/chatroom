@@ -29,6 +29,7 @@ import {
   type StartGitCloneJobEvent,
 } from './start-git-clone-job.js';
 import { syncProjectRoots, type SyncProjectRootsDeps } from './sync-project-roots.js';
+import { teamSwitchCommand, type TeamSwitchCommandDeps } from './team-switch-command.js';
 import { uploadMachineBackup, type UploadMachineBackupDeps } from './upload-machine-backup.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
 import type {
@@ -73,6 +74,8 @@ export interface MachineCommandHandlerDeps {
   taskComplete: CompleteTaskCommandDeps;
   /** Requests one queue promotion for the `task_promote` action. */
   taskPromote: TaskPromoteCommandDeps;
+  /** Reassigns local in-flight tasks for the `team_switch` action. */
+  teamSwitch: TeamSwitchCommandDeps;
   ping: HandleDaemonPingDeps;
   workspace: WorkspaceRefreshPort;
   localAction: Omit<ExecuteLocalActionDeps, 'workspace'>;
@@ -180,6 +183,16 @@ async function handleTaskPromoteCommand(
     deps.taskPromote,
     event as Extract<CommandEvent, { type: 'task_promote' }>
   );
+  tracker.commandIds.set(event._id, Date.now());
+}
+
+async function handleTeamSwitchCommand(
+  event: CommandEvent,
+  tracker: DedupTracker,
+  deps: MachineCommandHandlerDeps
+): Promise<void> {
+  if (tracker.commandIds.has(event._id)) return;
+  teamSwitchCommand(deps.teamSwitch, event as Extract<CommandEvent, { type: 'team_switch' }>);
   tracker.commandIds.set(event._id, Date.now());
 }
 
@@ -316,6 +329,7 @@ const commandEventHandlers: {
   'agent.restart': handleRequestRestartCommand,
   task_complete: handleTaskCompleteCommand,
   task_promote: handleTaskPromoteCommand,
+  team_switch: handleTeamSwitchCommand,
   'daemon.ping': handlePingCommand,
   'daemon.gitRefresh': handleGitRefreshCommand,
   'daemon.localAction': handleLocalActionCommand,

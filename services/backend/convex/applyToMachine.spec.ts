@@ -895,7 +895,7 @@ describe('apply to machine: discovery', () => {
 // ─── 3. Target outcomes ──────────────────────────────────────────────────────
 
 describe('apply to machine: target outcomes', () => {
-  test('team-switch target switches the team, clears the preset selection, reroutes tasks, saves snapshots, and starts nothing', async () => {
+  test('team-switch target switches the team, clears the preset selection, queues the team-switch action, saves snapshots, and starts nothing', async () => {
     const actor = await seedActor('switch');
     const source = await seedRoom(actor, { tag: 'switch-source' });
     await saveRole(actor, source, 'coordinator');
@@ -932,8 +932,26 @@ describe('apply to machine: target outcomes', () => {
 
     expect(await readPresetSelections(target.chatroomId)).toEqual([]);
 
+    // The daemon reassigns its in-flight tasks from the team_switch action.
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
-    expect(task?.assignedTo).toBe('coordinator');
+    expect(task?.assignedTo).toBe('planner');
+    expect(task?.status).toBe('in_progress');
+
+    const teamSwitchActions = await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_seq', (q) => q.eq('machineId', actor.machineId))
+        .collect();
+      return rows.filter(
+        (row) => row.command.type === 'team_switch' && row.command.chatroomId === target.chatroomId
+      );
+    });
+    expect(teamSwitchActions).toHaveLength(1);
+    expect(teamSwitchActions[0]?.command).toMatchObject({
+      type: 'team_switch',
+      chatroomId: target.chatroomId,
+      entryPointRole: 'coordinator',
+    });
 
     for (const role of ['coordinator', 'builder']) {
       const snapshot = await readSnapshot(target, role);

@@ -169,6 +169,16 @@ export interface TaskService extends TaskDeliveryOperations {
    * logged and reported as not promoted.
    */
   requestPromotion(args: { chatroomId: string }): Promise<PromotionRequestOutcome>;
+  /**
+   * Reassigns this machine's active tasks in one room to the new team entry
+   * point after a team switch, returns the reassigned task ids, and queues one
+   * `pending` projection fact with `assignedTo` per task. In-flight tasks return
+   * to pending; pending tasks assigned to a stale role change assignee.
+   */
+  reassignTasksOnTeamSwitch(args: {
+    chatroomId: string;
+    entryPointRole: string;
+  }): readonly string[];
   /** Subscribes to feed change and delivery wake notifications. */
   subscribe(listener: TaskServiceListener): () => void;
   stopTaskInbox(): void;
@@ -777,10 +787,13 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
    * manager only for roles whose task set or revision changed. A new task id
    * for a role is adopted here from the feed.
    */
-  const reconcileTaskStatuses = (tasks: readonly AssignedTask[]): void => {
+  const reconcileTaskStatuses = (
+    tasks: readonly AssignedTask[],
+    previousTasks: readonly AssignedTask[] = taskInboxState.listAll()
+  ): void => {
     const plan = planReconcileTaskStatuses({
       feedGroups,
-      previousTasks: taskInboxState.listAll(),
+      previousTasks,
       tasks,
       workEvidenceKeys: workEvidence.keys(),
     });
@@ -901,6 +914,43 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     if (entry.op === 'delete' && entry.origin === 'ingress') {
       void requestPromotion({ chatroomId: entry.chatroomId });
     }
+  };
+
+  /**
+   * Applies a team switch to this machine's local tasks: every in-flight task
+   * returns to pending under the new entry point, and every pending task
+   * assigned to another role changes assignee. Each change queues one `pending`
+   * projection fact carrying `assignedTo`.
+   */
+  const reassignTasksOnTeamSwitch = (args: {
+    chatroomId: string;
+    entryPointRole: string;
+  }): readonly string[] => {
+    const entryPoint = args.entryPointRole.trim().toLowerCase();
+    if (entryPoint.length === 0) return [];
+    const previousTasks = taskInboxState.listAll();
+    const reassigned: string[] = [];
+    for (const task of previousTasks) {
+      if (task.chatroomId !== args.chatroomId) continue;
+      const inFlight = task.status === 'acknowledged' || task.status === 'in_progress';
+      const stalePending =
+        task.status === 'pending' &&
+        task.assignedTo !== undefined &&
+        task.assignedTo.trim().toLowerCase() !== entryPoint;
+      if (!inFlight && !stalePending) continue;
+      const outcome = taskStateRepository.reassignTaskLocally({
+        chatroomId: args.chatroomId,
+        role: task.agentConfig.role,
+        taskId: task.taskId,
+        assignedTo: entryPoint,
+        occurredAt: now(),
+      });
+      if (outcome.kind === 'reassigned') reassigned.push(task.taskId);
+    }
+    if (reassigned.length === 0) return [];
+    projectionPublisher.schedule();
+    reconcileTaskStatuses(taskInboxState.listAll(), previousTasks);
+    return reassigned;
   };
 
   const pendingTaskReconciliationWatcher = createPendingTaskReconciliationWatcher({
@@ -1048,6 +1098,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     completeTask,
     completeActiveTasksForRole,
     requestPromotion,
+    reassignTasksOnTeamSwitch,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

@@ -1,8 +1,5 @@
 import type { Id } from '../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../convex/_generated/server';
-import {
-  reassignTasksOnTeamSwitch,
-} from '../../domain/usecase/task/release-tasks-on-agent-exit';
 
 export interface OnAgentExitedArgs {
   chatroomId: Id<'chatroom_rooms'>;
@@ -14,21 +11,14 @@ export interface OnAgentExitedArgs {
 /**
  * Handles the `agent.exited` event (backend side).
  *
- * The backend no longer infers task-state transitions from agent exits. In-flight
- * task recovery is daemon-owned: the daemon releases the tasks it tracks through
- * the scoped `releaseTaskAfterTurnFailure` path (turn failures, daemon shutdown)
- * and re-delivers `pending`/`acknowledged` tasks on reconcile. This removes the
- * role-wide release race where a planned restart's exit release destroyed the
- * replacement session's claim (incident 2026-09-16, plan R1/R2).
+ * The backend does not infer task-state transitions from agent exits. In-flight
+ * task recovery is daemon-owned: the daemon releases the tasks it tracks
+ * through the scoped turn-failure and shutdown paths.
  *
- * `platform.team_switch` remains backend-owned: tasks reassign to the new team
- * entry point instead of releasing unassigned.
+ * Team-switch reassignment is daemon-owned too: updateTeam enqueues a
+ * `team_switch` action on the action stream and the daemon reassigns its
+ * in-flight tasks to the new entry point, projecting the new assignee.
  */
-export async function onAgentExited(ctx: MutationCtx, args: OnAgentExitedArgs): Promise<void> {
-  if (args.stopReason === 'platform.team_switch') {
-    await reassignTasksOnTeamSwitch(ctx, {
-      chatroomId: args.chatroomId,
-      role: args.role,
-    });
-  }
+export async function onAgentExited(_ctx: MutationCtx, _args: OnAgentExitedArgs): Promise<void> {
+  // No backend task-state effect: exits are observed by the daemon.
 }

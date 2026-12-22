@@ -11,7 +11,6 @@ import { describe, expect, test } from 'vitest';
 
 import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
-import { reassignTasksOnTeamSwitch } from '../../src/domain/usecase/task/release-tasks-on-agent-exit';
 import { t } from '../../test.setup';
 import {
   createDuoTeamChatroom,
@@ -201,7 +200,7 @@ describe('machine task change stream', () => {
     });
   });
 
-  test('a reassignment writes a delete to the old machine and an upsert to the new machine', async () => {
+  test('a reassignment projection writes a delete to the old machine and an upsert to the new machine', async () => {
     const { sessionId } = await createTestSession('task-change-reassign');
     const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
     const oldMachineId = 'task-change-reassign-old-machine';
@@ -220,7 +219,16 @@ describe('machine task change stream', () => {
       assignedTo: 'builder',
     });
 
-    await t.run((ctx) => reassignTasksOnTeamSwitch(ctx, { chatroomId, role: 'builder' }));
+    // The daemon that owns builder reassigns the task to the new entry point.
+    await expect(
+      projectTaskStatus({
+        sessionId,
+        machineId: oldMachineId,
+        taskId,
+        status: 'pending',
+        assignedTo: 'planner',
+      })
+    ).resolves.toBe('applied');
 
     const oldMachineRows = await listTaskChanges(oldMachineId);
     expect(oldMachineRows.at(-1)).toMatchObject({
@@ -229,6 +237,7 @@ describe('machine task change stream', () => {
       role: 'builder',
       op: 'delete',
       task: null,
+      origin: 'daemon_projection',
     });
 
     const newMachineRows = await listTaskChanges(newMachineId);
@@ -237,7 +246,7 @@ describe('machine task change stream', () => {
       taskId,
       role: 'planner',
       op: 'upsert',
-      origin: 'legacy_transition',
+      origin: 'daemon_projection',
       task: {
         taskId,
         status: 'pending',

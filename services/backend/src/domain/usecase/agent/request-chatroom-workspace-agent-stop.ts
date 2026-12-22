@@ -213,6 +213,8 @@ export async function requestChatroomWorkspaceAgentStop(
     finalizeChatroom?: boolean;
     /** `team-switch` records one marked room-wide stop per registered owner machine. */
     scope?: 'team-switch' | undefined;
+    /** New team entry point carried by the team-switch action. */
+    teamSwitchEntryPointRole?: string | undefined;
     plan?: TeamSwitchStopPlan | undefined;
   }
 ): Promise<{
@@ -232,6 +234,7 @@ async function requestTeamSwitchStops(
   ctx: MutationCtx,
   args: {
     chatroomId: Id<'chatroom_rooms'>;
+    teamSwitchEntryPointRole?: string | undefined;
     plan?: TeamSwitchStopPlan | undefined;
   }
 ): Promise<{
@@ -265,15 +268,27 @@ async function requestTeamSwitchStops(
     if (existing) {
       commandIds.push(existing._id);
       commands.push({ commandId: existing._id, machineId });
-      continue;
+    } else {
+      const commandId = await enqueueMachineCommand(ctx, {
+        machineId,
+        teamSwitchChatroomId: args.chatroomId,
+        command: { type: 'agent.stop', chatroomId: args.chatroomId },
+      });
+      commandIds.push(commandId);
+      commands.push({ commandId, machineId });
     }
-    const commandId = await enqueueMachineCommand(ctx, {
-      machineId,
-      teamSwitchChatroomId: args.chatroomId,
-      command: { type: 'agent.stop', chatroomId: args.chatroomId },
-    });
-    commandIds.push(commandId);
-    commands.push({ commandId, machineId });
+    // The team-switch action carries the new entry point so this machine's
+    // daemon reassigns its in-flight tasks and projects the new assignee.
+    if (args.teamSwitchEntryPointRole !== undefined) {
+      await enqueueMachineCommand(ctx, {
+        machineId,
+        command: {
+          type: 'team_switch',
+          chatroomId: args.chatroomId,
+          entryPointRole: args.teamSwitchEntryPointRole,
+        },
+      });
+    }
   }
 
   return { commandIds, commands };

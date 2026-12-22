@@ -723,6 +723,128 @@ describe('TaskService promotion', () => {
   });
 });
 
+describe('TaskService team switch reassignment', () => {
+  function teamSwitchService(statuses: readonly ReturnType<typeof activeTask>[], now = 9_000) {
+    const repository = createInMemoryTaskStateRepository();
+    for (const status of statuses) repository.upsert(status);
+    const { mutation, facts, promotionCalls } = projectionBackend();
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      taskStateRepository: repository,
+      backend: {
+        mutation: mutation as never,
+        query: vi.fn(async () => ({ exists: true })) as never,
+      },
+      now: () => now,
+    });
+    return { service, facts, promotionCalls, repository };
+  }
+
+  test('reassigns in-flight tasks to the new entry point and projects pending with assignedTo', async () => {
+    const { service, facts } = teamSwitchService([
+      activeTask({ taskId: 'task-ack', status: 'acknowledged', assignedTo: 'builder' }),
+      activeTask({ taskId: 'task-work', status: 'in_progress', assignedTo: 'builder' }),
+    ]);
+
+    expect(
+      service.reassignTasksOnTeamSwitch({ chatroomId: 'room-1', entryPointRole: 'planner' })
+    ).toEqual(['task-ack', 'task-work']);
+
+    // The rows move to the entry point role as pending.
+    expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
+    expect(
+      service.listTasksForRole('room-1', 'planner').map((task) => [task.taskId, task.status])
+    ).toEqual([
+      ['task-ack', 'pending'],
+      ['task-work', 'pending'],
+    ]);
+
+    await service.flushTaskProjections();
+    expect(facts).toEqual([
+      expect.objectContaining({
+        machineId: 'machine-1',
+        taskId: 'task-ack',
+        status: 'pending',
+        assignedTo: 'planner',
+        occurredAt: 9_000,
+      }),
+      expect.objectContaining({
+        machineId: 'machine-1',
+        taskId: 'task-work',
+        status: 'pending',
+        assignedTo: 'planner',
+        occurredAt: 9_000,
+      }),
+    ]);
+    service.stopTaskInbox();
+  });
+
+  test('reassigns a pending task on a stale role and leaves an entry-point pending task unchanged', async () => {
+    const { service, facts } = teamSwitchService([
+      activeTask({ taskId: 'stale-pending', status: 'pending', assignedTo: 'architect' }),
+      activeTask({
+        taskId: 'entry-pending',
+        status: 'pending',
+        assignedTo: 'planner',
+        agentConfig: { role: 'planner', machineId: 'machine-1' },
+      }),
+      activeTask({ taskId: 'other-room', status: 'pending', chatroomId: 'room-2' }),
+    ]);
+
+    expect(
+      service.reassignTasksOnTeamSwitch({ chatroomId: 'room-1', entryPointRole: 'planner' })
+    ).toEqual(['stale-pending']);
+
+    await service.flushTaskProjections();
+    expect(facts).toEqual([
+      expect.objectContaining({
+        taskId: 'stale-pending',
+        status: 'pending',
+        assignedTo: 'planner',
+      }),
+    ]);
+    expect(service.listTasksForRole('room-1', 'architect')).toEqual([]);
+    expect(service.listTasksForRole('room-1', 'planner').map((task) => task.taskId)).toEqual([
+      'entry-pending',
+      'stale-pending',
+    ]);
+    service.stopTaskInbox();
+  });
+
+  test('notifies the new entry point role feed after reassignment', () => {
+    const { service } = teamSwitchService([
+      activeTask({ taskId: 'task-ack', status: 'acknowledged', assignedTo: 'builder' }),
+    ]);
+    const notifications: string[] = [];
+    service.subscribe((notification) => {
+      if (notification.kind === 'feed-changed') {
+        notifications.push(`${notification.role}:${notification.tasks.length}`);
+      }
+    });
+
+    service.reassignTasksOnTeamSwitch({ chatroomId: 'room-1', entryPointRole: 'planner' });
+
+    expect(notifications).toContain('planner:1');
+    service.stopTaskInbox();
+  });
+
+  test('keeps pending tasks with no assignee unchanged', () => {
+    const { service, facts } = teamSwitchService([
+      activeTask({ taskId: 'unassigned-pending', status: 'pending', assignedTo: undefined }),
+    ]);
+
+    expect(
+      service.reassignTasksOnTeamSwitch({ chatroomId: 'room-1', entryPointRole: 'planner' })
+    ).toEqual([]);
+    expect(facts).toEqual([]);
+    service.stopTaskInbox();
+  });
+});
+
 describe('TaskService.listMachineTaskRolesForChatroom', () => {
   test('returns normalized distinct roles for assigned tasks on this machine and room', async () => {
     const { service, query, mutation } = recoveryService({

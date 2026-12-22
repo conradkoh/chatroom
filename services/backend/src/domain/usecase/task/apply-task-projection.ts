@@ -138,17 +138,33 @@ async function syncSourceMessageLink(
   await syncMessageReadModel(ctx, target.messageId);
 }
 
-/** True when the authorized machine holds the role placement of the task. */
+/**
+ * True when the authorized machine owns the task's current role placement or
+ * the role a projection fact reassigns it to. A team-switch reassignment is
+ * emitted by the machine that owns the task before the new entry point has a
+ * placement.
+ */
 async function ownsTask(
   ctx: MutationCtx,
   machineId: string,
   fact: TaskProjectionFact,
   task: Doc<'chatroom_tasks'>
 ): Promise<boolean> {
-  const role = fact.assignedTo ?? task.assignedTo;
-  if (role === undefined) return false;
-  const placement = await resolveRolePlacement(ctx, { chatroomId: task.chatroomId, role });
-  return placement?.machineId === machineId;
+  const currentRole = task.assignedTo;
+  if (currentRole !== undefined) {
+    const current = await resolveRolePlacement(ctx, {
+      chatroomId: task.chatroomId,
+      role: currentRole,
+    });
+    if (current?.machineId === machineId) return true;
+  }
+  const targetRole = fact.assignedTo ?? currentRole;
+  if (targetRole === undefined) return false;
+  const target = await resolveRolePlacement(ctx, {
+    chatroomId: task.chatroomId,
+    role: targetRole,
+  });
+  return target?.machineId === machineId;
 }
 
 /** Rewrites the derived projections for one already-patched task row. */

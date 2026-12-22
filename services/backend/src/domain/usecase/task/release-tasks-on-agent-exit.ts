@@ -3,19 +3,17 @@
  * so get-next-task can reclaim immediately (no RECOVERY_GRACE_PERIOD_MS block on
  * acknowledgedAt).
  *
- * Callers are team-switch flows (open question 2). The `agent.exited`
- * lifecycle fact no longer triggers a release — see `onAgentExited` (R1/R2).
+ * Callers are daemon-shutdown release flows. Team-switch reassignment is
+ * daemon-owned: the daemon applies the `team_switch` action and projects the
+ * new assignee. The `agent.exited` lifecycle fact no longer triggers a release
+ * — see `onAgentExited` (R1/R2).
  */
 
 import { transitionTask } from './transition-task';
-import { writeMachineTaskChange } from './write-machine-task-change';
-import { writeTaskStatusSignals } from './write-task-status-signals';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { withActiveTeamStructure } from '../../../../convex/lib/chatroomTeam';
 import type { TaskStatus } from '../../../../convex/lib/taskStateMachine';
 import { listChatroomTasksByStatus } from '../../entities/list-chatroom-tasks-by-status';
-import { getTeamEntryPoint } from '../../entities/team';
 
 const RELEASE_FROM_STATUSES: TaskStatus[] = ['acknowledged', 'in_progress'];
 
@@ -29,9 +27,7 @@ function makeRoleFilter(assignedTo?: string | undefined) {
 
 /**
  * Transitions every acknowledged/in_progress task (optionally filtered to one
- * assigned role) back to `pending`. Trigger and overrides are caller-owned:
- * plain releases clear nothing, team-switch reassignments pass
- * `{ assignedTo: entryPoint }`.
+ * assigned role) back to `pending`.
  */
 export async function transitionInFlightTasksToPending(
   ctx: MutationCtx,
@@ -39,11 +35,6 @@ export async function transitionInFlightTasksToPending(
     chatroomId: Id<'chatroom_rooms'>;
     trigger: string;
     assignedTo?: string | undefined;
-    overrides?: Parameters<typeof transitionTask>[4];
-    /** Bind writes to a preflight-validated set (team switch). */
-    validatedTaskIds?: ReadonlySet<Id<'chatroom_tasks'>> | undefined;
-    /** Suppress the daemon `TaskUpdated` nudge (team switch). */
-    skipWorkspaceTaskInbox?: boolean | undefined;
   }
 ): Promise<number> {
   const matchesRole = makeRoleFilter(args.assignedTo);
@@ -54,102 +45,12 @@ export async function transitionInFlightTasksToPending(
 
     for (const task of tasks) {
       if (!matchesRole(task)) continue;
-      if (args.validatedTaskIds && !args.validatedTaskIds.has(task._id)) continue;
-      await transitionTask(ctx, task._id, 'pending', args.trigger, args.overrides, {
+      await transitionTask(ctx, task._id, 'pending', args.trigger, undefined, {
         skipAgentStatusUpdate: true,
-        skipWorkspaceTaskInbox: args.skipWorkspaceTaskInbox ?? false,
       });
       released++;
     }
   }
 
   return released;
-}
-
-/**
- * Reassign all in-flight tasks to the chatroom's current team entry point on team switch.
- * Called from updateTeam after the new team fields are persisted.
- */
-export async function reassignInFlightTasksOnTeamSwitch(
-  ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
-  options?: { validatedTaskIds?: readonly Id<'chatroom_tasks'>[] | undefined }
-): Promise<number> {
-  const rawChatroom = await ctx.db.get('chatroom_rooms', chatroomId);
-  if (!rawChatroom) return 0;
-  const chatroom = await withActiveTeamStructure(ctx, rawChatroom);
-
-  const entryPoint = getTeamEntryPoint(chatroom);
-  if (!entryPoint) return 0;
-
-  const normalizedEntry = entryPoint.toLowerCase();
-  const validated = options?.validatedTaskIds ? new Set(options.validatedTaskIds) : undefined;
-  let reassigned = 0;
-
-  // Acknowledged / in_progress → pending, reassigned to the new entry point.
-  reassigned += await transitionInFlightTasksToPending(ctx, {
-    chatroomId,
-    trigger: 'reassignTaskOnTeamSwitch',
-    overrides: { assignedTo: entryPoint },
-    validatedTaskIds: validated,
-    skipWorkspaceTaskInbox: true,
-  });
-
-  // Already-pending tasks assigned to a now-stale role. transitionTask's no-op
-  // guard (currentStatus === newStatus) prevents it from updating assignedTo here,
-  // so patch directly. The new entry point's get-next-task (claimTask) filters
-  // pending tasks by assignedTo and will surface these. Tasks already targeting
-  // the entry point (or unassigned, which resolve to it dynamically) are skipped.
-  const pendingTasks = await ctx.db
-    .query('chatroom_tasks')
-    .withIndex('by_chatroom_status', (q) => q.eq('chatroomId', chatroomId).eq('status', 'pending'))
-    .collect();
-
-  for (const task of pendingTasks) {
-    if (validated && !validated.has(task._id)) continue;
-    if (!task.assignedTo) continue;
-    if (task.assignedTo.toLowerCase() === normalizedEntry) continue;
-    await ctx.db.patch('chatroom_tasks', task._id, {
-      assignedTo: entryPoint,
-      updatedAt: Date.now(),
-    });
-    // The switch must not nudge the daemon; keep the timeline signal only.
-    const reassignedTask = await ctx.db.get('chatroom_tasks', task._id);
-    if (reassignedTask) {
-      await writeTaskStatusSignals(ctx, reassignedTask);
-      // A reassignment writes a delete to the old machine and an upsert to the
-      // new one, even though this path skips the inbox nudge.
-      await writeMachineTaskChange(ctx, {
-        previous: task,
-        next: reassignedTask,
-        origin: 'legacy_transition',
-      });
-    }
-    reassigned++;
-  }
-
-  return reassigned;
-}
-
-/**
- * Reassign in-flight tasks for the exiting role to the new team entry point.
- * Used when recordAgentExited runs with stopReason `platform.team_switch`.
- */
-export async function reassignTasksOnTeamSwitch(
-  ctx: MutationCtx,
-  args: { chatroomId: Id<'chatroom_rooms'>; role: string }
-): Promise<number> {
-  const rawChatroom = await ctx.db.get('chatroom_rooms', args.chatroomId);
-  if (!rawChatroom) return 0;
-  const chatroom = await withActiveTeamStructure(ctx, rawChatroom);
-
-  const entryPoint = getTeamEntryPoint(chatroom);
-  if (!entryPoint) return 0;
-
-  return transitionInFlightTasksToPending(ctx, {
-    chatroomId: args.chatroomId,
-    trigger: 'reassignTaskOnTeamSwitch',
-    assignedTo: args.role,
-    overrides: { assignedTo: entryPoint },
-  });
 }

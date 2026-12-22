@@ -63,6 +63,7 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
     promoted: true,
     reason: 'success',
   }));
+  const reassignTasksOnTeamSwitch = vi.fn(() => ['task-1']);
   const startAgent = vi.fn(async () => undefined);
   const emitAgentStartFailed = vi.fn(async () => undefined);
   const runRestart = vi.fn(async () => undefined);
@@ -92,6 +93,7 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
     ping: { machineId: 'test-machine-id', logEvent, respond },
     taskComplete: { completeTask, log: () => undefined },
     taskPromote: { requestPromotion, log: () => undefined },
+    teamSwitch: { reassignTasksOnTeamSwitch, log: () => undefined },
     workspace: { refresh: workspaceRefresh },
     localAction: { localAction: { execute: localActionExecute } },
     gitClone: {
@@ -135,6 +137,7 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
       evictStalePendingStops,
       completeTask,
       requestPromotion,
+      reassignTasksOnTeamSwitch,
       startAgent,
       emitAgentStartFailed,
       runRestart,
@@ -231,6 +234,31 @@ describe('createMachineCommandHandler', () => {
 
     expect(spies.requestPromotion).toHaveBeenCalledTimes(1);
     expect(spies.requestPromotion).toHaveBeenCalledWith({ chatroomId: 'room-1' });
+  });
+
+  it('reassigns local tasks for a team_switch stream action once', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-team-switch-1',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'team_switch' as const,
+        chatroomId: 'room-1',
+        entryPointRole: 'planner',
+      },
+    };
+
+    await handler(event);
+    await handler(event);
+
+    expect(spies.reassignTasksOnTeamSwitch).toHaveBeenCalledTimes(1);
+    expect(spies.reassignTasksOnTeamSwitch).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      entryPointRole: 'planner',
+    });
   });
 
   it('processes daemon.ping and logs daemon.pong via the audit port', async () => {
