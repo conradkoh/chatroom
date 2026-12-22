@@ -1,6 +1,8 @@
+import { assignedTaskRowSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
 import { z } from 'zod';
 
 import { agentConfigStreamEventSchema } from './map-agent-config-inbox-rows.js';
+import { mapAssignedTask } from './map-assigned-task-view.js';
 import type {
   AgentConfigStreamEntry,
   AgentCommandStreamEntry,
@@ -8,6 +10,7 @@ import type {
   MachineActionStreamEntry,
   MachineActionStreamHead,
   MachineActionStreamPage,
+  TaskChangeStreamEntry,
 } from '../../daemon/domain/entities/machine-action-stream.js';
 
 /** Opaque stream identity: the head row `_id`, or null when no head row exists. */
@@ -86,9 +89,22 @@ const commandEntryEnvelopeSchema = z.strictObject({
   teamSwitchChatroomId: z.string().min(1).optional(),
 });
 
+/** Wire envelope of one task ingress or transitional task change. */
+const taskChangeEntryEnvelopeSchema = z.strictObject({
+  seq: z.number().int().nonnegative(),
+  kind: z.literal('task_change'),
+  chatroomId: z.string().min(1),
+  taskId: z.string().min(1),
+  role: z.string().min(1),
+  op: z.enum(['upsert', 'delete']),
+  task: assignedTaskRowSchema.nullable(),
+  origin: z.enum(['ingress', 'legacy_transition', 'daemon_projection']),
+});
+
 const entryEnvelopeSchema = z.discriminatedUnion('kind', [
   configEntryEnvelopeSchema,
   commandEntryEnvelopeSchema,
+  taskChangeEntryEnvelopeSchema,
 ]);
 
 const pageSchema = z.strictObject({
@@ -140,6 +156,22 @@ function toCommandEntry(
   };
 }
 
+/** One task change entry: the wire row plus its shared stream position. */
+function toTaskChangeEntry(
+  entry: z.infer<typeof taskChangeEntryEnvelopeSchema>
+): TaskChangeStreamEntry {
+  return {
+    seq: entry.seq,
+    kind: entry.kind,
+    chatroomId: entry.chatroomId,
+    taskId: entry.taskId,
+    role: entry.role,
+    op: entry.op,
+    task: entry.task === null ? null : mapAssignedTask(entry.task),
+    origin: entry.origin,
+  };
+}
+
 /** Parses the `machineActionStream.getHead` response. */
 export function mapMachineActionStreamHead(raw: unknown): MachineActionStreamHead {
   return headSchema.parse(raw);
@@ -160,9 +192,11 @@ export function mapMachineActionStreamPage(
   const page = pageSchema.parse(raw);
   return {
     streamId: page.streamId,
-    entries: page.entries.map((entry) =>
-      entry.kind === 'agent_config' ? toConfigEntry(entry) : toCommandEntry(entry)
-    ),
+    entries: page.entries.map((entry) => {
+      if (entry.kind === 'agent_config') return toConfigEntry(entry);
+      if (entry.kind === 'task_change') return toTaskChangeEntry(entry);
+      return toCommandEntry(entry);
+    }),
     hasMore: page.hasMore,
   };
 }

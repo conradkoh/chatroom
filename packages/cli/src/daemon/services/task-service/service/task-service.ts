@@ -17,7 +17,9 @@ import type {
 } from '../../../domain/entities/agent-lifecycle-fact.js';
 import { buildTaskReadLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
+import type { TaskChangeStreamEntry } from '../../../domain/entities/machine-action-stream.js';
 import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
+import { applyTaskChangeToSnapshot } from '../../../domain/usecase/apply-task-change.js';
 import {
   evaluateTaskReadDiscrepancies,
   isTaskWorkEvidenceFresh,
@@ -52,10 +54,6 @@ import {
   withNudgeSent,
   type UncoveredTurnDecision,
 } from '../../../domain/usecase/uncovered-turn-ladder.js';
-import type {
-  TaskStatusFeed,
-  TaskStatusFeedNotification,
-} from '../../../inbound/state-feed/task-status-feed.js';
 import {
   TaskInboxState,
   type TaskInboxStateReader,
@@ -134,10 +132,12 @@ export type TaskServiceListener = (
 ) => Promise<TaskServiceDeliveryConfirmation | void> | TaskServiceDeliveryConfirmation | void;
 
 export interface TaskService extends TaskDeliveryOperations {
-  /** Loads the initial task state and starts the injected status feed watch when given. */
-  startTaskInbox(taskStatusFeed?: TaskStatusFeed): Promise<void>;
-  /** Applies one accepted status snapshot from the inbound feed. */
-  applyTaskStatusNotification(notification: TaskStatusFeedNotification): void;
+  /** Seeds an empty durable store from the legacy snapshot query, then starts recovery. */
+  startTaskInbox(): Promise<void>;
+  /** Applies one ordered task change from the machine action stream. */
+  applyTaskChange(entry: TaskChangeStreamEntry): void;
+  /** Clears stream-fed task state so a rebound stream replays from zero. */
+  resetTaskStreamState(): void;
   /** Subscribes to feed change and delivery wake notifications. */
   subscribe(listener: TaskServiceListener): () => void;
   stopTaskInbox(): void;
@@ -263,7 +263,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const taskStateRepository = deps.taskStateRepository ?? createInMemoryTaskStateRepository();
   const taskInboxState = new TaskInboxState(taskStateRepository);
   const listeners = new Set<TaskServiceListener>();
-  let unsubscribeTaskStatusFeed: (() => void) | undefined;
   let inboxStopped = false;
   // Last observed placement-derived feed group per (chatroom, role). A role
   // is woken for reconciliation only when its feed entry changes. A restart
@@ -843,8 +842,14 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     }
   };
 
-  const applyTaskStatusNotification = (notification: TaskStatusFeedNotification): void => {
-    reconcileTaskStatuses(notification.tasks);
+  /**
+   * Applies one ordered task change from the machine action stream. The
+   * resulting snapshot runs the same reconciliation as the legacy seed, so
+   * adopted and departed tasks, watchers, and notifications stay unchanged.
+   */
+  const applyTaskChange = (entry: TaskChangeStreamEntry): void => {
+    const nextTasks = applyTaskChangeToSnapshot(taskInboxState.listAll(), entry);
+    reconcileTaskStatuses(nextTasks);
   };
 
   const pendingTaskReconciliationWatcher = createPendingTaskReconciliationWatcher({
@@ -917,27 +922,66 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     return countsByRole;
   };
 
+  const clearRoleState = (args: {
+    chatroomId: string;
+    role: string;
+    mode: 'explicit' | 'automatic';
+  }): void => {
+    if (args.mode === 'explicit') clearRoleRedeliveryTracking(args.chatroomId, args.role);
+    clearRoleProgressState(args.chatroomId, args.role);
+    feedGroups.delete(roleTaskFeedKey(args.chatroomId, args.role));
+    pendingTaskReconciliationWatcher.clearRole(args.chatroomId, args.role);
+    inProgressTaskReconciliationWatcher.clearRole(args.chatroomId, args.role);
+    taskReadDiscrepancyWatcher.clearRole(args.chatroomId, args.role);
+    snapshots.evictRole({ chatroomId: args.chatroomId, role: args.role });
+  };
+
+  /**
+   * Clears the stream-fed task mirror and every role's derived delivery state.
+   * A rebound stream replays from zero, so stale tasks, tombstones, and
+   * delivery state from the old stream incarnation must not survive.
+   */
+  const resetTaskStreamState = (): void => {
+    const roles = new Map<string, { chatroomId: string; role: string }>();
+    for (const task of taskInboxState.listAll()) {
+      roles.set(roleTaskFeedKey(task.chatroomId, task.agentConfig.role), {
+        chatroomId: task.chatroomId,
+        role: task.agentConfig.role,
+      });
+    }
+    for (const [key, group] of feedGroups) {
+      roles.set(key, { chatroomId: group.chatroomId, role: group.role });
+    }
+    for (const { chatroomId, role } of roles.values()) {
+      clearRoleState({ chatroomId, role, mode: 'explicit' });
+    }
+    feedGroups.clear();
+    taskInboxState.clearStreamState();
+  };
+
   const service: TaskService = {
-    startTaskInbox: async (taskStatusFeed) => {
+    startTaskInbox: async () => {
       inboxStopped = false;
       taskReadDiscrepancyWatcher.start();
       try {
-        const statusTasks = await gateway.listActiveTaskStatuses({
-          sessionId: deps.sessionId,
-          machineId: deps.machineId,
-        });
-        reconcileTaskStatuses(statusTasks);
+        // The legacy snapshot query is a one-shot seed for an empty store.
+        // Stream-applied changes cover every later task write.
+        if (taskInboxState.listAll().length === 0) {
+          const statusTasks = await gateway.listActiveTaskStatuses({
+            sessionId: deps.sessionId,
+            machineId: deps.machineId,
+          });
+          reconcileTaskStatuses(statusTasks);
+        }
         await runBootstrapRecovery();
       } catch (error) {
         console.warn('[TaskService] task-status bootstrap failed:', error);
         bootstrapRecoveryPending = true;
         await runBootstrapRecovery();
       }
-      if (taskStatusFeed && !unsubscribeTaskStatusFeed) {
-        unsubscribeTaskStatusFeed = taskStatusFeed.subscribe(applyTaskStatusNotification);
-      }
     },
-    applyTaskStatusNotification,
+    applyTaskChange,
+    resetTaskStreamState,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -947,8 +991,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       pendingTurnFailureReleases.clear();
       if (bootstrapRecoveryTimer) clearTimeout(bootstrapRecoveryTimer);
       bootstrapRecoveryTimer = undefined;
-      unsubscribeTaskStatusFeed?.();
-      unsubscribeTaskStatusFeed = undefined;
       pendingTaskReconciliationWatcher.stop();
       inProgressTaskReconciliationWatcher.stop();
       taskReadDiscrepancyWatcher.stop();
@@ -960,24 +1002,19 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     },
     listTasksForRole: (chatroomId, role) => taskInboxState.listForRole(chatroomId, role),
     listAllTasks: () => taskInboxState.listAll(),
-    listMachineTaskRolesForChatroom: async (chatroomId) => {
-      const statuses = await gateway.listActiveTaskStatuses({
-        sessionId: deps.sessionId,
-        machineId: deps.machineId,
-      });
-      return [
-        ...new Set(
-          statuses
-            .filter(
-              (task) =>
-                task.chatroomId.toLowerCase() === chatroomId.toLowerCase() &&
-                task.agentConfig.machineId.toLowerCase() === deps.machineId.toLowerCase() &&
-                task.assignedTo?.toLowerCase() === task.agentConfig.role.toLowerCase()
-            )
-            .map((task) => task.agentConfig.role.toLowerCase())
-        ),
-      ];
-    },
+    listMachineTaskRolesForChatroom: async (chatroomId) => [
+      ...new Set(
+        taskInboxState
+          .listAll()
+          .filter(
+            (task) =>
+              task.chatroomId.toLowerCase() === chatroomId.toLowerCase() &&
+              task.agentConfig.machineId.toLowerCase() === deps.machineId.toLowerCase() &&
+              task.assignedTo?.toLowerCase() === task.agentConfig.role.toLowerCase()
+          )
+          .map((task) => task.agentConfig.role.toLowerCase())
+      ),
+    ],
     debugState: (chatroomId) =>
       buildTaskServiceDebugState({
         taskInboxState,
@@ -1027,24 +1064,11 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     getLatestHandoff: (chatroomId, role) => handoffRepository.getLatest(chatroomId, role),
     clearRoleHandoff: ({ chatroomId, role }) => handoffRepository.delete(chatroomId, role),
     clearRoleDeliveryState: ({ chatroomId, role, mode }) => {
-      if (mode === 'explicit') clearRoleRedeliveryTracking(chatroomId, role);
-      clearRoleProgressState(chatroomId, role);
-      feedGroups.delete(roleTaskFeedKey(chatroomId, role));
-      pendingTaskReconciliationWatcher.clearRole(chatroomId, role);
-      inProgressTaskReconciliationWatcher.clearRole(chatroomId, role);
-      taskReadDiscrepancyWatcher.clearRole(chatroomId, role);
-      snapshots.evictRole({ chatroomId, role });
+      clearRoleState({ chatroomId, role, mode });
     },
     rehydrateRoleTasks: async ({ chatroomId, role }) => {
-      const statuses = await gateway.listActiveTaskStatuses({
-        sessionId: deps.sessionId,
-        machineId: deps.machineId,
-        chatroomId,
-        role,
-      });
-      // The backend feed replaces this role's local entries; roles and
-      // chatrooms outside this key are left untouched.
-      taskInboxState.replaceRole(chatroomId, role, statuses);
+      // The task store is the local mirror of the applied stream prefix. No
+      // backend snapshot read runs here: a role's tasks arrive as stream changes.
       const roleTasks = taskInboxState.listForRole(chatroomId, role);
       for (const task of roleTasks) {
         if (task.status === 'pending' || task.status === 'acknowledged') {
@@ -1073,22 +1097,13 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         clearRoleRedeliveryTracking(chatroomId, role);
       }
 
-      let statuses: readonly AssignedTask[];
-      try {
-        // The placement-derived feed is scoped to the role when the caller
-        // names it; an unscoped call still reads the machine-wide feed.
-        statuses = await gateway.listActiveTaskStatuses({
-          sessionId: deps.sessionId,
-          machineId: deps.machineId,
-          ...(chatroomId === undefined ? {} : { chatroomId }),
-          ...(role === undefined ? {} : { role }),
-        });
-      } catch (error) {
-        console.warn(
-          `[TaskService] in-flight recovery failed phase=read chatroom=${chatroomId ?? '*'} role=${role ?? '*'}: ${error instanceof Error ? error.message : String(error)}`
-        );
-        throw error;
-      }
+      // Recovery reads the local task store: the applied stream prefix is the
+      // only source of task state. A role-scoped call reads that role's rows;
+      // an unscoped call reads the whole machine store.
+      const statuses: readonly AssignedTask[] =
+        chatroomId !== undefined && role !== undefined
+          ? taskInboxState.listForRole(chatroomId, role)
+          : taskInboxState.listAll();
 
       let released = 0;
       let skipped = 0;

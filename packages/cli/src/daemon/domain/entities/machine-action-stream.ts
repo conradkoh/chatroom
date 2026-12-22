@@ -7,6 +7,7 @@
  * a gap waits.
  */
 
+import type { AssignedTask } from './assigned-task.js';
 import type {
   AgentStreamCommandPayload,
   ClaimedCommandPayload,
@@ -63,8 +64,29 @@ export interface AgentCommandStreamEntry {
   readonly teamSwitchChatroomId?: string | undefined;
 }
 
+/** Which write path emitted a task change; the daemon ignores its own projection echo. */
+export type TaskChangeOrigin = 'ingress' | 'legacy_transition' | 'daemon_projection';
+
+/** A task change upserts the row or removes (tombstones) it locally. */
+export type TaskChangeOp = 'upsert' | 'delete';
+
+/** One task ingress or transitional task change for this machine. */
+export interface TaskChangeStreamEntry {
+  readonly seq: MachineActionSeq;
+  readonly kind: 'task_change';
+  readonly chatroomId: string;
+  readonly taskId: string;
+  /** Placement role of the machine that mirrors the task. */
+  readonly role: string;
+  readonly op: TaskChangeOp;
+  /** The routable active task row, or null on a delete. */
+  readonly task: AssignedTask | null;
+  readonly origin: TaskChangeOrigin;
+}
+
 /** One entry on the machine action stream. */
-export type MachineActionStreamEntry = AgentConfigStreamEntry | AgentCommandStreamEntry;
+export type MachineActionStreamEntry =
+  AgentConfigStreamEntry | AgentCommandStreamEntry | TaskChangeStreamEntry;
 
 /** Minimal shape the stream consumer orders any entry kind by. */
 export interface MachineActionStreamEntryLike {

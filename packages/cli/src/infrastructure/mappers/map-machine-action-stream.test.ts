@@ -105,8 +105,99 @@ describe('mapMachineActionStreamPage', () => {
   test('rejects an unknown entry kind', () => {
     expect(() =>
       mapMachineActionStreamPage(
-        page({ entries: [{ seq: 7, kind: 'task_change', event: configRow() }] })
+        page({ entries: [{ seq: 7, kind: 'unknown_kind', event: configRow() }] })
       )
+    ).toThrow();
+  });
+
+  test('maps task change upsert and delete entries to the daemon task contract', () => {
+    const task = {
+      taskId: 'task-1',
+      chatroomId: 'room-1',
+      status: 'pending',
+      assignedTo: 'builder',
+      updatedAt: 2_000,
+      createdAt: 1_000,
+      agentConfig: { role: 'builder', machineId: 'machine-1' },
+      requestsNativeColdSession: true,
+    };
+    const mapped = mapMachineActionStreamPage(
+      page({
+        hasMore: false,
+        entries: [
+          {
+            seq: 11,
+            kind: 'task_change',
+            chatroomId: 'room-1',
+            taskId: 'task-1',
+            role: 'builder',
+            op: 'upsert',
+            task,
+            origin: 'ingress',
+          },
+          {
+            seq: 12,
+            kind: 'task_change',
+            chatroomId: 'room-1',
+            taskId: 'task-1',
+            role: 'builder',
+            op: 'delete',
+            task: null,
+            origin: 'legacy_transition',
+          },
+        ],
+      })
+    );
+
+    expect(mapped.entries).toEqual([
+      {
+        seq: 11,
+        kind: 'task_change',
+        chatroomId: 'room-1',
+        taskId: 'task-1',
+        role: 'builder',
+        op: 'upsert',
+        origin: 'ingress',
+        task: {
+          taskId: 'task-1',
+          chatroomId: 'room-1',
+          status: 'pending',
+          assignedTo: 'builder',
+          updatedAt: 2_000,
+          createdAt: 1_000,
+          agentConfig: { role: 'builder', machineId: 'machine-1' },
+          requestsNativeColdSession: true,
+        },
+      },
+      {
+        seq: 12,
+        kind: 'task_change',
+        chatroomId: 'room-1',
+        taskId: 'task-1',
+        role: 'builder',
+        op: 'delete',
+        origin: 'legacy_transition',
+        task: null,
+      },
+    ]);
+  });
+
+  test('rejects a task change entry with an unknown op or origin', () => {
+    const base = {
+      seq: 11,
+      kind: 'task_change',
+      chatroomId: 'room-1',
+      taskId: 'task-1',
+      role: 'builder',
+      op: 'upsert',
+      task: null,
+      origin: 'ingress',
+    };
+    expect(() =>
+      mapMachineActionStreamPage(page({ entries: [{ ...base, op: 'replace' }] }))
+    ).toThrow();
+    expect(() =>
+      mapMachineActionStreamPage(page({ entries: [{ ...base, origin: 'unknown' }] }))
     ).toThrow();
   });
 

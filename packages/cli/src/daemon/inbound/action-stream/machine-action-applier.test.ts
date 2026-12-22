@@ -17,6 +17,7 @@ import type {
   AgentConfigStreamEntry,
   MachineActionStreamEntry,
   MachineSyncCursor,
+  TaskChangeStreamEntry,
 } from '../../domain/entities/machine-action-stream.js';
 
 function configEntry(seq: number): AgentConfigStreamEntry {
@@ -76,6 +77,30 @@ function restartCommand(seq: number): AgentCommandStreamEntry {
       workingDir: '/repo/a',
       correlationId: `correlation-${seq}`,
       wantResume: false,
+    },
+  };
+}
+
+function taskChange(
+  seq: number,
+  origin: TaskChangeStreamEntry['origin'] = 'ingress'
+): TaskChangeStreamEntry {
+  return {
+    seq,
+    kind: 'task_change',
+    chatroomId: 'room-1',
+    taskId: 'task-1',
+    role: 'builder',
+    op: 'upsert',
+    origin,
+    task: {
+      taskId: 'task-1',
+      chatroomId: 'room-1',
+      status: 'pending',
+      assignedTo: 'builder',
+      updatedAt: 2_000,
+      createdAt: 1_000,
+      agentConfig: { role: 'builder', machineId: 'machine-1' },
     },
   };
 }
@@ -141,7 +166,13 @@ function createAppliers(ops: string[]) {
     },
     updateSyncPosition: () => undefined,
   };
-  return { config };
+  const task = {
+    reset: () => undefined,
+    apply: async (entry: MachineActionStreamEntry & { kind: 'task_change' }) => {
+      ops.push(`task:${entry.seq}:${entry.op}`);
+    },
+  };
+  return { config, task };
 }
 
 describe('machine action stream command dispatch', () => {
@@ -156,13 +187,14 @@ describe('machine action stream command dispatch', () => {
     ];
     const harness = createGateway(entries);
     const memory = createStore();
-    const { config } = createAppliers(ops);
+    const { config, task } = createAppliers(ops);
     const stream = createMachineActionStream({
       machineId: 'machine-1',
       gateway: harness.gateway,
       store: memory.store,
       applier: createMachineActionStreamApplier({
         config,
+        task,
         command: {
           reset: () => undefined,
           apply: async (entry) => {
@@ -192,7 +224,7 @@ describe('machine action stream command dispatch', () => {
     const entries: MachineActionStreamEntry[] = [startCommand(1), restartCommand(2)];
     const harness = createGateway(entries);
     const memory = createStore();
-    const { config } = createAppliers(ops);
+    const { config, task } = createAppliers(ops);
     let releaseStart!: () => void;
     const startGate = new Promise<void>((resolve) => {
       releaseStart = resolve;
@@ -207,6 +239,7 @@ describe('machine action stream command dispatch', () => {
       store: memory.store,
       applier: createMachineActionStreamApplier({
         config,
+        task,
         command: {
           reset: () => undefined,
           apply: async (entry) => {
@@ -238,13 +271,14 @@ describe('machine action stream command dispatch', () => {
     const ops: string[] = [];
     const harness = createGateway([configEntry(1), startCommand(3)]);
     const memory = createStore();
-    const { config } = createAppliers(ops);
+    const { config, task } = createAppliers(ops);
     const stream = createMachineActionStream({
       machineId: 'machine-1',
       gateway: harness.gateway,
       store: memory.store,
       applier: createMachineActionStreamApplier({
         config,
+        task,
         command: {
           reset: () => undefined,
           apply: async (entry) => {
@@ -269,7 +303,7 @@ describe('machine action stream command dispatch', () => {
       const entries: MachineActionStreamEntry[] = [startCommand(1), configEntry(2)];
       const harness = createGateway(entries);
       const memory = createStore();
-      const { config } = createAppliers(ops);
+      const { config, task } = createAppliers(ops);
       let commandAttempts = 0;
       const stream = createMachineActionStream({
         machineId: 'machine-1',
@@ -277,6 +311,7 @@ describe('machine action stream command dispatch', () => {
         store: memory.store,
         applier: createMachineActionStreamApplier({
           config,
+          task,
           command: {
             reset: () => undefined,
             apply: async (entry) => {
@@ -310,5 +345,74 @@ describe('machine action stream command dispatch', () => {
       errorSpy.mockRestore();
       vi.useRealTimers();
     }
+  });
+
+  test('resets every kind applier, including the task applier', async () => {
+    const ops: string[] = [];
+    const applier = createMachineActionStreamApplier({
+      config: {
+        reset: () => {
+          ops.push('config');
+        },
+        apply: async () => undefined,
+        updateSyncPosition: () => undefined,
+      },
+      command: {
+        reset: () => {
+          ops.push('command');
+        },
+        apply: async () => undefined,
+      },
+      task: {
+        reset: () => {
+          ops.push('task');
+        },
+        apply: async () => undefined,
+      },
+    });
+
+    await applier.reset();
+
+    expect(ops).toEqual(['config', 'command', 'task']);
+  });
+
+  test('routes task changes to the task applier in shared seq order and resets it on reset', async () => {
+    const ops: string[] = [];
+    const entries: MachineActionStreamEntry[] = [
+      configEntry(1),
+      taskChange(2),
+      startCommand(3),
+      taskChange(4, 'legacy_transition'),
+    ];
+    const harness = createGateway(entries);
+    const memory = createStore();
+    const { config, task } = createAppliers(ops);
+    const stream = createMachineActionStream({
+      machineId: 'machine-1',
+      gateway: harness.gateway,
+      store: memory.store,
+      applier: createMachineActionStreamApplier({
+        config,
+        task,
+        command: {
+          reset: () => undefined,
+          apply: async (entry) => {
+            ops.push(`command:${entry.seq}`);
+          },
+        },
+      }),
+    });
+
+    await stream.start();
+
+    expect(ops).toEqual([
+      'config:reset',
+      'config:1',
+      'task:2:upsert',
+      'command:3',
+      'task:4:upsert',
+    ]);
+    expect(stream.appliedSeq()).toBe(4);
+    stream.stop();
   });
 });

@@ -156,6 +156,9 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
     clearTasks: () => {
       db.exec('DELETE FROM task_state_tasks');
     },
+    clearTombstones: () => {
+      db.exec('DELETE FROM task_state_tombstones');
+    },
     readTombstone: (taskKey) => {
       const row = db
         .prepare('SELECT terminal_updated_at FROM task_state_tombstones WHERE task_key = ?')

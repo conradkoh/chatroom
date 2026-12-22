@@ -1,14 +1,15 @@
 /**
  * Triage evidence: what `mode=explicit chatroom=<id> role=<role> released=0
- * skipped=2` counts. `recoverInFlightTasks` scopes the placement-derived
- * machine status feed to the recovered chatroom and role, and any remaining
- * skipped rows are counted with their skip predicate.
+ * skipped=2` counts. `recoverInFlightTasks` reads the local task store scoped
+ * to the recovered chatroom and role, and any remaining skipped rows are
+ * counted with their skip predicate.
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createTaskService } from './task-service.js';
 import { api } from '../../../../api.js';
+import type { TaskInboxState } from '../../../infrastructure/inbox/task-inbox-state.js';
 import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
 
 function statusRow(overrides: Record<string, unknown> = {}) {
@@ -28,7 +29,7 @@ function serviceWithStatuses(
   statuses: readonly ReturnType<typeof statusRow>[],
   mutation = vi.fn(async () => ({ released: true, status: 'pending', updatedAt: 3_000 }))
 ) {
-  const query = vi.fn(async () => statuses);
+  const query = vi.fn(async () => []);
   const service = createTaskService({
     sessionId: 'session-1',
     machineId: 'machine-1',
@@ -41,6 +42,7 @@ function serviceWithStatuses(
     },
     lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
+  (service.taskInboxState as unknown as TaskInboxState).upsert(statuses);
   return { service, mutation, query };
 }
 
@@ -65,7 +67,7 @@ describe('triage: explicit recovery skip accounting', () => {
     vi.restoreAllMocks();
   });
 
-  test('two rows for another chatroom give released=0 skipped=2 with no row for the affected room', async () => {
+  test('tasks for another chatroom are outside the scoped store read', async () => {
     const logs = captureLogs();
     const { service, mutation } = serviceWithStatuses([
       statusRow({ taskId: 'other-a', chatroomId: 'room-2' }),
@@ -74,16 +76,10 @@ describe('triage: explicit recovery skip accounting', () => {
 
     await expect(
       service.recoverInFlightTasks({ chatroomId: 'room-1', role: 'coordinator', mode: 'explicit' })
-    ).resolves.toEqual({ released: 0, skipped: 2 });
+    ).resolves.toEqual({ released: 0, skipped: 0 });
     expect(mutation).not.toHaveBeenCalled();
-    expect(skippedLines(logs)).toEqual([
-      expect.stringContaining('task=other-a taskChatroom=room-2'),
-      expect.stringContaining('task=other-b taskChatroom=room-3'),
-    ]);
-    for (const line of skippedLines(logs)) {
-      expect(line).toContain('predicate=chatroom_mismatch');
-    }
-    expect(summaryLine(logs)).toContain('statuses=2 released=0 skipped=2');
+    expect(skippedLines(logs)).toEqual([]);
+    expect(summaryLine(logs)).toContain('statuses=0 released=0 skipped=0');
     service.stopTaskInbox();
   });
 
@@ -96,12 +92,7 @@ describe('triage: explicit recovery skip accounting', () => {
     await expect(
       service.recoverInFlightTasks({ chatroomId: 'room-1', role: 'coordinator', mode: 'explicit' })
     ).resolves.toEqual({ released: 1, skipped: 0 });
-    expect(query).toHaveBeenCalledWith(api.daemon.taskStatus.listActive, {
-      sessionId: 'session-1',
-      machineId: 'machine-1',
-      chatroomId: 'room-1',
-      role: 'coordinator',
-    });
+    expect(query).not.toHaveBeenCalled();
     expect(mutation).toHaveBeenCalledWith(
       api.tasks.releaseTaskAfterTurnFailure,
       expect.objectContaining({ chatroomId: 'room-1', role: 'coordinator', taskId: 'task-routed' })
@@ -149,19 +140,17 @@ describe('triage: explicit recovery skip accounting', () => {
 
     await expect(
       service.recoverInFlightTasks({ chatroomId: 'room-1', role: 'coordinator', mode: 'explicit' })
-    ).resolves.toEqual({ released: 0, skipped: 2 });
+    ).resolves.toEqual({ released: 0, skipped: 1 });
     expect(mutation).toHaveBeenCalledTimes(1);
     expect(mutation).toHaveBeenCalledWith(
       api.tasks.releaseTaskAfterTurnFailure,
       expect.objectContaining({ taskId: 'stale-header' })
     );
     expect(skippedLines(logs)).toEqual([
-      expect.stringContaining('task=other-room taskChatroom=room-2'),
       expect.stringContaining('task=stale-header taskChatroom=room-1'),
     ]);
-    expect(skippedLines(logs)[0]).toContain('predicate=chatroom_mismatch');
-    expect(skippedLines(logs)[1]).toContain('predicate=release_refused');
-    expect(summaryLine(logs)).toContain('statuses=2 released=0 skipped=2');
+    expect(skippedLines(logs)[0]).toContain('predicate=release_refused');
+    expect(summaryLine(logs)).toContain('statuses=1 released=0 skipped=1');
     service.stopTaskInbox();
   });
 });

@@ -69,6 +69,20 @@ describe('TaskStateRepository', () => {
     repository.close();
   });
 
+  test.each(adapters)('%s clearStreamState clears tasks and tombstones', (_name, make) => {
+    const repository = make();
+    repository.upsert(task('task-1', 'builder', { updatedAt: 100 }));
+    repository.remove('room-1', 'builder', 'task-1', 100);
+    repository.upsert(task('task-2', 'builder', { updatedAt: 100 }));
+
+    repository.clearStreamState();
+
+    expect(repository.listAll()).toEqual([]);
+    // A replayed stream row is not blocked by a tombstone from the old stream.
+    expect(repository.upsert(task('task-1', 'builder', { updatedAt: 100 }))).toBe('applied');
+    repository.close();
+  });
+
   test.each(adapters)('%s refuses a stale status patch', (_name, make) => {
     const repository = make();
     repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 200 }));

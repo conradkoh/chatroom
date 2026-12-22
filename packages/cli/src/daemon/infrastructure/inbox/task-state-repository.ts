@@ -42,6 +42,12 @@ export interface TaskStateRepository {
   isInitialized(): boolean;
   /** Clears every task row, then applies the snapshot and marks the store initialized. */
   replace(tasks: readonly AssignedTask[]): void;
+  /**
+   * Clears the stream-fed mirror: every task row and tombstone. A rebound
+   * stream replays from zero and rebuilds it, so stale tombstones from the old
+   * incarnation cannot block new rows.
+   */
+  clearStreamState(): void;
   getForRole(chatroomId: string, role: string, taskId: string): AssignedTask | null;
   listForRole(chatroomId: string, role: string): AssignedTask[];
   listAll(): AssignedTask[];
@@ -94,6 +100,7 @@ export interface TaskStateStorage {
   putTask(task: AssignedTask): void;
   deleteTask(taskId: string, role: string): void;
   clearTasks(): void;
+  clearTombstones(): void;
   readTombstone(taskKey: string): number | undefined;
   writeTombstone(taskKey: string, updatedAt: number): void;
   readAttempt(taskKey: string): TaskAttemptRecord | undefined;
@@ -221,6 +228,10 @@ export function createTaskStateRepositoryFromStorage(
       storage.clearTasks();
       for (const task of tasks) upsertOne(task);
       storage.writeInitialized();
+    },
+    clearStreamState: () => {
+      storage.clearTasks();
+      storage.clearTombstones();
     },
     getForRole: (chatroomId, role, taskId) => {
       const task = storage.getTask(taskId, role);
@@ -356,6 +367,9 @@ function createInMemoryTaskStateStorage(): TaskStateStorage {
     },
     clearTasks: () => {
       tasks.clear();
+    },
+    clearTombstones: () => {
+      tombstones.clear();
     },
     readTombstone: (taskKey) => tombstones.get(taskKey),
     writeTombstone: (taskKey, updatedAt) => {
