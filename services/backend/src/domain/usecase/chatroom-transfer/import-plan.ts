@@ -162,6 +162,8 @@ const TASK_DELIVERY_FIELDS = [
   'startedAt',
   'deliveryFailure',
   'sessionPolicyConsumedAt',
+  // The source daemon's projection position does not apply to the imported room.
+  'projectionOrder',
 ] as const;
 
 const RETAINED_SCHEDULED_PROMPT_REASONS = new Set(['completed', 'failed']);

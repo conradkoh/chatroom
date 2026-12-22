@@ -397,6 +397,10 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
         note: 'Non-terminal tasks return to pending; terminal statuses are kept.',
       },
       acknowledgedAt: { rule: 'reset', note: 'Cleared; no participant has acknowledged it yet.' },
+      projectionOrder: {
+        rule: 'reset',
+        note: 'Cleared; the imported room has no daemon projection position.',
+      },
       startedAt: { rule: 'reset', note: 'Cleared; no participant has started it yet.' },
       deliveryFailure: { rule: 'reset', note: 'Cleared; delivery starts fresh.' },
       sessionPolicyConsumedAt: {
