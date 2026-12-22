@@ -31,6 +31,13 @@ export const workspaceAgentConfigInboxEventValidator = v.object({
    * no key; readers use a bounded legacy fallback for those rows.
    */
   slotKey: v.optional(v.string()),
+  /**
+   * Per-machine action stream position, allocated in the write mutation. The
+   * daemon applies events in `seq` order and keeps a durable cursor. Optional
+   * because events written before this field existed have no position; readers
+   * keep a bounded legacy path for those rows.
+   */
+  seq: v.optional(v.number()),
   status: workspaceAgentConfigInboxStatusValidator,
   createdAt: v.number(),
   processedAt: v.optional(v.number()),

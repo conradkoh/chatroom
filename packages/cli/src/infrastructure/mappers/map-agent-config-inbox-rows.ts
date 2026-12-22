@@ -21,21 +21,33 @@ const agentConfigInboxRowSchema = z.strictObject({
   model: z.string(),
   workingDir: z.string(),
   slotKey: z.string().optional(),
+  seq: z.number().optional(),
   status: z.enum(WorkspaceAgentConfigInboxStatus),
   createdAt: z.number(),
   processedAt: z.number().optional(),
 });
 
+function toEvent<T extends { _id: string; processedAt?: number | undefined }>(row: T) {
+  const { _id: eventId, processedAt: _processedAt, ...rest } = row;
+  return { ...rest, eventId };
+}
+
 /**
  * One agent config inbox event as the daemon sees it: the row with `_id`
- * renamed to `eventId`. Rows arrive from the backend query in `createdAt`
- * ascending order — consumers rely on that for supersession ordering.
+ * renamed to `eventId`. Rows arrive from the backend query in `seq` order —
+ * consumers rely on that for stream order.
  */
-const agentConfigInboxEventSchema = agentConfigInboxRowSchema.transform(
-  ({ _id: eventId, processedAt: _processedAt, ...row }) => ({ ...row, eventId })
-);
+const agentConfigInboxEventSchema = agentConfigInboxRowSchema.transform(toEvent);
+
+/** A stream entry: a row that carries its per-machine `seq` position. */
+const agentConfigStreamEventSchema = agentConfigInboxRowSchema
+  .extend({ seq: z.number() })
+  .transform(toEvent);
 
 export type AgentConfigInboxEvent = z.infer<typeof agentConfigInboxEventSchema>;
+
+/** One configuration stream entry that the daemon can place in `seq` order. */
+export type AgentConfigStreamEvent = z.infer<typeof agentConfigStreamEventSchema>;
 
 /**
  * Parses backend rows into events. Fails early: any row that deviates from
@@ -45,4 +57,9 @@ export type AgentConfigInboxEvent = z.infer<typeof agentConfigInboxEventSchema>;
  */
 export function mapAgentConfigInboxRows(rows: unknown): AgentConfigInboxEvent[] {
   return z.array(agentConfigInboxEventSchema).parse(rows);
+}
+
+/** Parses cursor-query rows into ordered stream events; a row without `seq` throws. */
+export function mapAgentConfigStreamRows(rows: unknown): AgentConfigStreamEvent[] {
+  return z.array(agentConfigStreamEventSchema).parse(rows);
 }

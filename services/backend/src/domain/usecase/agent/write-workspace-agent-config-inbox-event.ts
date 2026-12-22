@@ -2,6 +2,7 @@ import { normalizeWorkingDir } from './workspace-match';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { WorkspaceAgentConfigInboxStatus } from '../../entities/chatroom-workspace-agent-config-inbox';
+import { bumpMachineActionSeqHead } from '../machine/bump-machine-action-seq-head';
 
 export interface WorkspaceAgentConfigInboxInput {
   machineId: string;
@@ -12,13 +13,6 @@ export interface WorkspaceAgentConfigInboxInput {
   workingDir: string;
 }
 
-/**
- * Writes an agent config event to the machine's agent config inbox.
- *
- * Each write appends an immutable pending event. Processed events remain as
- * history, and the daemon applies config in `createdAt` order so a superseding
- * event always wins.
- */
 /**
  * Exact slot identity: machine + room + normalized role + normalized directory.
  * Two directories on one machine keep independent last-published configs, so a
@@ -33,11 +27,19 @@ function configInboxSlotKey(input: WorkspaceAgentConfigInboxInput): string {
   ].join('|');
 }
 
-export async function writeWorkspaceAgentConfigInboxEvent(
+/**
+ * Writes an agent config event to the machine's agent config inbox.
+ *
+ * Each write appends an immutable pending event with the next per-machine
+ * `seq`. Processed events remain as history, and the daemon applies config in
+ * `seq` order so a superseding event always wins.
+ */
+async function writeWorkspaceAgentConfigInboxEvent(
   ctx: MutationCtx,
   input: WorkspaceAgentConfigInboxInput
 ): Promise<void> {
   const role = input.role.trim().toLowerCase();
+  const seq = await bumpMachineActionSeqHead(ctx, input.machineId);
   const fields = {
     machineId: input.machineId,
     chatroomId: input.chatroomId,
@@ -47,6 +49,7 @@ export async function writeWorkspaceAgentConfigInboxEvent(
     model: input.model,
     workingDir: input.workingDir,
     slotKey: configInboxSlotKey(input),
+    seq,
     status: WorkspaceAgentConfigInboxStatus.Pending,
     createdAt: Date.now(),
   };
