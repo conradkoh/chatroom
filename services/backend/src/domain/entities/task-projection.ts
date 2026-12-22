@@ -18,9 +18,7 @@ const TASK_PROJECTION_STATUSES = ['pending', 'acknowledged', 'in_progress', 'com
 
 export type TaskProjectionStatus = (typeof TASK_PROJECTION_STATUSES)[number];
 
-export const taskProjectionStatusValidator = v.union(
-  ...toLiteralValidators(TASK_PROJECTION_STATUSES)
-);
+const taskProjectionStatusValidator = v.union(...toLiteralValidators(TASK_PROJECTION_STATUSES));
 
 /** Durable daemon outbox position: `journalId` names the queue, `sequence` is its row id. */
 export const taskProjectionOrderValidator = v.object({

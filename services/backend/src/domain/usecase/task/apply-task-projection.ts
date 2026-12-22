@@ -12,12 +12,13 @@ import { syncActiveTaskHeader } from './active-task-header';
 import { adjustTaskCountsForTransition } from './task-counts';
 import { writeMachineTaskChange } from './write-machine-task-change';
 import { writeTaskStatusSignals } from './write-task-status-signals';
-import type { Doc } from '../../../../convex/_generated/dataModel';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type {
   TaskProjectionApplyResult,
   TaskProjectionFact,
   TaskProjectionOrder,
+  TaskProjectionStatus,
 } from '../../entities/task-projection';
 import { resolveRolePlacement } from '../agent/get-role-placement';
 import { syncMessageReadModel } from '../message/message-read-model';
@@ -25,6 +26,14 @@ import { syncMessageReadModel } from '../message/message-read-model';
 /** True for a non-negative integer outbox sequence. */
 function isValidOrder(order: TaskProjectionOrder): boolean {
   return Number.isInteger(order.sequence) && order.sequence >= 0;
+}
+
+/** True when the persisted position belongs to the fact's journal. */
+function sameJournal(
+  existing: TaskProjectionOrder | undefined,
+  next: TaskProjectionOrder
+): existing is TaskProjectionOrder {
+  return existing !== undefined && existing.journalId === next.journalId;
 }
 
 /**
@@ -35,11 +44,9 @@ function classifyPosition(
   existing: TaskProjectionOrder | undefined,
   next: TaskProjectionOrder
 ): 'duplicate' | 'stale' | null {
-  if (existing === undefined) return null;
-  if (existing.journalId !== next.journalId) return null;
+  if (!sameJournal(existing, next)) return null;
   if (existing.sequence === next.sequence) return 'duplicate';
-  if (existing.sequence > next.sequence) return 'stale';
-  return null;
+  return existing.sequence > next.sequence ? 'stale' : null;
 }
 
 /** Task fields one projection fact writes; a cleared field is an explicit undefined. */
@@ -54,6 +61,7 @@ interface TaskProjectionPatch {
 }
 
 /** The task fields one projection fact writes, carrying the full change. */
+// fallow-ignore-next-line complexity
 function buildProjectionPatch(fact: TaskProjectionFact): TaskProjectionPatch {
   const patch: TaskProjectionPatch = {
     status: fact.status,
@@ -81,6 +89,29 @@ function buildProjectionPatch(fact: TaskProjectionFact): TaskProjectionPatch {
   return patch;
 }
 
+/** Source-message link field a projection status owns, if any. */
+function messageLinkField(status: TaskProjectionStatus): 'acknowledgedAt' | 'completedAt' | null {
+  if (status === 'acknowledged') return 'acknowledgedAt';
+  if (status === 'completed') return 'completedAt';
+  return null;
+}
+
+/** Timestamp one projection fact records for its message link field. */
+function linkTimestamp(fact: TaskProjectionFact, field: 'acknowledgedAt' | 'completedAt'): number {
+  const explicit = field === 'acknowledgedAt' ? fact.acknowledgedAt : fact.completedAt;
+  return explicit ?? fact.occurredAt;
+}
+
+/** The source message and link field a fact targets, or null when it has none. */
+function messageLinkTarget(
+  task: Doc<'chatroom_tasks'>,
+  field: 'acknowledgedAt' | 'completedAt' | null
+): { messageId: Id<'chatroom_messages'>; field: 'acknowledgedAt' | 'completedAt' } | null {
+  if (field === null) return null;
+  const messageId = task.sourceMessageId;
+  return messageId === undefined ? null : { messageId, field };
+}
+
 /**
  * Copies the task link fields the fact owns onto the source message, then
  * refreshes the message read model. Absent source or already-set link is a
@@ -91,21 +122,49 @@ async function syncSourceMessageLink(
   task: Doc<'chatroom_tasks'>,
   fact: TaskProjectionFact
 ): Promise<void> {
-  if (task.sourceMessageId === undefined) return;
-  const message = await ctx.db.get('chatroom_messages', task.sourceMessageId);
-  if (message === null) return;
+  const target = messageLinkTarget(task, messageLinkField(fact.status));
+  if (target === null) return;
 
-  const link: { acknowledgedAt?: number; completedAt?: number } = {};
-  if (fact.status === 'acknowledged' && message.acknowledgedAt === undefined) {
-    link.acknowledgedAt = fact.acknowledgedAt ?? fact.occurredAt;
-  }
-  if (fact.status === 'completed' && message.completedAt === undefined) {
-    link.completedAt = fact.completedAt ?? fact.occurredAt;
-  }
-  if (link.acknowledgedAt === undefined && link.completedAt === undefined) return;
+  const message = await ctx.db.get('chatroom_messages', target.messageId);
+  if (message === null || message[target.field] !== undefined) return;
 
-  await ctx.db.patch('chatroom_messages', task.sourceMessageId, link);
-  await syncMessageReadModel(ctx, task.sourceMessageId);
+  await ctx.db.patch('chatroom_messages', target.messageId, {
+    [target.field]: linkTimestamp(fact, target.field),
+  });
+  await syncMessageReadModel(ctx, target.messageId);
+}
+
+/** True when the authorized machine holds the role placement of the task. */
+async function ownsTask(
+  ctx: MutationCtx,
+  machineId: string,
+  fact: TaskProjectionFact,
+  task: Doc<'chatroom_tasks'>
+): Promise<boolean> {
+  const role = fact.assignedTo ?? task.assignedTo;
+  if (role === undefined) return false;
+  const placement = await resolveRolePlacement(ctx, { chatroomId: task.chatroomId, role });
+  return placement?.machineId === machineId;
+}
+
+/** Rewrites the derived projections for one already-patched task row. */
+async function writeProjectionEffects(
+  ctx: MutationCtx,
+  previous: Doc<'chatroom_tasks'>,
+  next: Doc<'chatroom_tasks'>,
+  fact: TaskProjectionFact
+): Promise<void> {
+  if (previous.status !== next.status) {
+    await adjustTaskCountsForTransition(ctx, previous.chatroomId, previous.status, next.status);
+  }
+  await syncActiveTaskHeader(ctx, next);
+  await writeTaskStatusSignals(ctx, next);
+  await syncSourceMessageLink(ctx, next, fact);
+  await writeMachineTaskChange(ctx, {
+    previous,
+    next,
+    origin: 'daemon_projection',
+  });
 }
 
 /**
@@ -113,6 +172,7 @@ async function syncSourceMessageLink(
  * monotonic per task; a fact that names another machine or an invalid order is
  * rejected without a write.
  */
+// fallow-ignore-next-line complexity
 export async function applyTaskProjection(
   ctx: MutationCtx,
   machineId: string,
@@ -123,12 +183,7 @@ export async function applyTaskProjection(
 
   const task = await ctx.db.get('chatroom_tasks', fact.taskId);
   if (task === null) return 'task_missing';
-
-  // Only the machine the role is placed on owns this task's status.
-  const role = fact.assignedTo ?? task.assignedTo;
-  if (role === undefined) return 'rejected';
-  const placement = await resolveRolePlacement(ctx, { chatroomId: task.chatroomId, role });
-  if (placement === null || placement.machineId !== machineId) return 'rejected';
+  if (!(await ownsTask(ctx, machineId, fact, task))) return 'rejected';
 
   const position = classifyPosition(task.projectionOrder, fact.order);
   if (position !== null) return position;
@@ -141,16 +196,6 @@ export async function applyTaskProjection(
   const nextTask = await ctx.db.get('chatroom_tasks', task._id);
   if (nextTask === null) return 'task_missing';
 
-  if (task.status !== nextTask.status) {
-    await adjustTaskCountsForTransition(ctx, task.chatroomId, task.status, nextTask.status);
-  }
-  await syncActiveTaskHeader(ctx, nextTask);
-  await writeTaskStatusSignals(ctx, nextTask);
-  await syncSourceMessageLink(ctx, nextTask, fact);
-  await writeMachineTaskChange(ctx, {
-    previous: task,
-    next: nextTask,
-    origin: 'daemon_projection',
-  });
+  await writeProjectionEffects(ctx, task, nextTask, fact);
   return 'applied';
 }

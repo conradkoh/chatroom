@@ -82,33 +82,37 @@ export function createTaskProjectionPublisher(
     );
   };
 
+  /** Sends pending facts until the queue drains, a send retries, or the publisher stops. */
+  // fallow-ignore-next-line complexity
+  const drainLoop = async (): Promise<void> => {
+    while (!stopped) {
+      const fact = deps.repository.listPendingProjections()[0];
+      if (fact === undefined) {
+        retryAttempt = 0;
+        return;
+      }
+      try {
+        await deps.send(fact);
+      } catch (error) {
+        if (stopped) return;
+        if (isOutboxArgumentValidationError(error)) {
+          // A fact the backend can never accept must not block later facts.
+          report(error, 'quarantined');
+          deps.repository.acknowledgeProjection(fact.order);
+          continue;
+        }
+        report(error, 'retrying');
+        scheduleRetry();
+        return;
+      }
+      if (stopped) return;
+      deps.repository.acknowledgeProjection(fact.order);
+    }
+  };
+
   const drain = (): Promise<void> => {
     if (running) return running;
-    running = (async () => {
-      while (!stopped) {
-        const fact = deps.repository.listPendingProjections()[0];
-        if (fact === undefined) {
-          retryAttempt = 0;
-          return;
-        }
-        try {
-          await deps.send(fact);
-        } catch (error) {
-          if (stopped) return;
-          if (isOutboxArgumentValidationError(error)) {
-            // A fact the backend can never accept must not block later facts.
-            report(error, 'quarantined');
-            deps.repository.acknowledgeProjection(fact.order);
-            continue;
-          }
-          report(error, 'retrying');
-          scheduleRetry();
-          return;
-        }
-        if (stopped) return;
-        deps.repository.acknowledgeProjection(fact.order);
-      }
-    })().finally(() => {
+    running = drainLoop().finally(() => {
       running = undefined;
     });
     return running;

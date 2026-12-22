@@ -291,14 +291,25 @@ export function createTaskStateRepositoryFromStorage(
     writeAttempt(taskKey, update(current));
   };
 
+  /** The matching local task, or null when the task or chatroom does not match. */
+  const findLocalTask = (input: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+  }): AssignedTask | null => {
+    const task = storage.getTask(input.taskId, input.role);
+    if (task === null) return null;
+    return task.chatroomId === input.chatroomId ? task : null;
+  };
+
   const claimTaskLocally = (input: {
     chatroomId: string;
     role: string;
     taskId: string;
     occurredAt: number;
   }): LocalTaskClaimOutcome => {
-    const task = storage.getTask(input.taskId, input.role);
-    if (task === null || task.chatroomId !== input.chatroomId) return { kind: 'missing' };
+    const task = findLocalTask(input);
+    if (task === null) return { kind: 'missing' };
     if (task.status !== 'pending') return { kind: 'already-claimed' };
     // The claim revision must be newer than the row it replaces.
     const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);

@@ -8,14 +8,7 @@
  */
 
 /** Task statuses a projection fact can carry. */
-export const TASK_PROJECTION_STATUSES = [
-  'pending',
-  'acknowledged',
-  'in_progress',
-  'completed',
-] as const;
-
-export type TaskProjectionStatus = (typeof TASK_PROJECTION_STATUSES)[number];
+export type TaskProjectionStatus = 'pending' | 'acknowledged' | 'in_progress' | 'completed';
 
 /** Durable outbox position: `journalId` names the queue, `sequence` is its row id. */
 export interface TaskProjectionOrder {
@@ -39,15 +32,3 @@ export interface TaskProjectionFact {
 /** Result the backend reports for one applied fact. All outcomes are terminal. */
 export type TaskProjectionApplyResult =
   'applied' | 'duplicate' | 'stale' | 'task_missing' | 'rejected';
-
-export const TASK_PROJECTION_APPLY_RESULTS: readonly TaskProjectionApplyResult[] = [
-  'applied',
-  'duplicate',
-  'stale',
-  'task_missing',
-  'rejected',
-];
-
-export function isTaskProjectionApplyResult(value: unknown): value is TaskProjectionApplyResult {
-  return (TASK_PROJECTION_APPLY_RESULTS as readonly unknown[]).includes(value);
-}
