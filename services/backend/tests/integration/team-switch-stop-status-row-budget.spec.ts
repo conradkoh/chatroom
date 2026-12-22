@@ -1,10 +1,11 @@
 /**
- * Marked team-switch stop completion status-row budget.
+ * Marked team-switch stop completion status-row scope and budget.
  *
- * The completion reconciles one room, so its status-row preflight must read
- * only that room's rows. A machine with many status rows in other rooms must
- * not block the completion. A room that itself exceeds the budget still
- * returns the typed limit error before any write.
+ * A completion fact that reports its stopped targets reads only those target
+ * rows, so unrelated rows in the same room and machine cannot block it and do
+ * not change. A legacy fact without targets keeps the room-scoped preflight:
+ * a machine with many rows in other rooms completes, and a room that itself
+ * exceeds the budget returns the typed limit error before any write.
  */
 
 import type { SessionId } from 'convex-helpers/server/sessions';
@@ -21,12 +22,15 @@ function unique(prefix: string): string {
   return `${prefix}-${++counter}-${Date.now()}`;
 }
 
+type StatusValue = 'offline' | 'starting' | 'waiting' | 'working' | 'stopping' | 'error';
+
 async function seedStatusRow(input: {
   chatroomId: Id<'chatroom_rooms'>;
   role: string;
   machineId: string;
-  status: 'offline' | 'starting' | 'waiting' | 'working' | 'stopping' | 'error';
+  status: StatusValue;
   observedPid?: number;
+  workingDir?: string;
 }) {
   return await t.run((ctx) =>
     ctx.db.insert('chatroom_agentRoleStatusReadModel', {
@@ -37,11 +41,12 @@ async function seedStatusRow(input: {
       projectedAt: Date.now(),
       machineId: input.machineId,
       ...(input.observedPid !== undefined ? { observedPid: input.observedPid } : {}),
+      ...(input.workingDir !== undefined ? { workingDir: input.workingDir } : {}),
     })
   );
 }
 
-async function seedFillerStatusRows(
+async function seedOfflineStatusRows(
   chatroomId: Id<'chatroom_rooms'>,
   machineId: string,
   count: number
@@ -59,6 +64,37 @@ async function seedFillerStatusRows(
       });
     }
   });
+}
+
+/** Seeds `count` offline rows that all hold one role. */
+async function seedOfflineStatusRowsForRole(
+  chatroomId: Id<'chatroom_rooms'>,
+  machineId: string,
+  role: string,
+  count: number
+) {
+  await t.run(async (ctx) => {
+    const projectedAt = Date.now();
+    for (let index = 0; index < count; index += 1) {
+      await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+        chatroomId,
+        role,
+        roleKind: 'persistent',
+        status: 'offline',
+        projectedAt,
+        machineId,
+      });
+    }
+  });
+}
+
+async function statusRowForRole(chatroomId: Id<'chatroom_rooms'>, role: string) {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentRoleStatusReadModel')
+      .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', role))
+      .first()
+  );
 }
 
 async function setupSwitchedRoom(tag: string) {
@@ -91,12 +127,13 @@ async function setupSwitchedRoom(tag: string) {
 async function switchTeamAndClaimStop(
   sessionId: SessionId,
   chatroomId: Id<'chatroom_rooms'>,
-  machineId: string
+  machineId: string,
+  teamStructureId = 'solo@1'
 ): Promise<Id<'chatroom_machineCommandInbox'>> {
   const result = await t.mutation(api.chatrooms.updateTeam, {
     sessionId,
     chatroomId,
-    teamStructureId: 'solo@1',
+    teamStructureId,
     confirmation: 'explicit',
   });
   if (result.outcome !== 'switched') throw new Error('expected switched');
@@ -110,7 +147,8 @@ async function completeStop(
   sessionId: SessionId,
   machineId: string,
   chatroomId: Id<'chatroom_rooms'>,
-  commandId: Id<'chatroom_machineCommandInbox'>
+  commandId: Id<'chatroom_machineCommandInbox'>,
+  stoppedTargets?: { role: string; workingDir?: string }[]
 ) {
   return await t.mutation(api.machines.projectAgentLifecycleFact, {
     sessionId,
@@ -120,6 +158,7 @@ async function completeStop(
       chatroomId,
       commandId,
       stopProof: 'verified-targets',
+      ...(stoppedTargets === undefined ? {} : { stoppedTargets }),
       revisionKey: `shutdown:${commandId}`,
       emittedAt: Date.now(),
     },
@@ -127,7 +166,99 @@ async function completeStop(
   });
 }
 
-describe('team switch stop completion status-row budget', () => {
+describe('team switch stop completion with reported targets', () => {
+  test('reconciles only the reported targets when the room holds more than 512 unrelated rows', async () => {
+    const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets');
+    // `trio@1` retains `builder` and `reviewer`, so both rows survive the switch.
+    const reviewerRow = await seedStatusRow({
+      chatroomId,
+      role: 'reviewer',
+      status: 'working',
+      machineId,
+      observedPid: 202,
+    });
+    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId, 'trio@1');
+    await seedOfflineStatusRows(chatroomId, machineId, 600);
+
+    const completed = await completeStop(sessionId, machineId, chatroomId, stopId, [
+      { role: 'builder' },
+    ]);
+
+    expect(completed.skipped).toBeFalsy();
+    expect(completed.reconciledRoleCount).toBe(1);
+    const builder = await statusRowForRole(chatroomId, 'builder');
+    expect(builder?.status).toBe('offline');
+    expect(builder?.observedPid).toBeUndefined();
+    const reviewer = await t.run((ctx) =>
+      ctx.db.get('chatroom_agentRoleStatusReadModel', reviewerRow)
+    );
+    expect(reviewer?.status).toBe('stopping');
+    expect(reviewer?.observedPid).toBe(202);
+    expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
+  });
+
+  test('matches a target directory and leaves the same role in another directory unchanged', async () => {
+    const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets-dir');
+    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+    const inScope = await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      observedPid: 303,
+      workingDir: '/test/in-scope/',
+    });
+    const outOfScope = await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      observedPid: 304,
+      workingDir: '/test/other',
+    });
+
+    const completed = await completeStop(sessionId, machineId, chatroomId, stopId, [
+      { role: 'builder', workingDir: '/test/in-scope' },
+    ]);
+
+    expect(completed.skipped).toBeFalsy();
+    expect(completed.reconciledRoleCount).toBe(1);
+    const matched = await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', inScope));
+    expect(matched?.status).toBe('offline');
+    expect(matched?.observedPid).toBeUndefined();
+    const untouched = await t.run((ctx) =>
+      ctx.db.get('chatroom_agentRoleStatusReadModel', outOfScope)
+    );
+    expect(untouched?.status).toBe('working');
+    expect(untouched?.observedPid).toBe(304);
+  });
+
+  test('completes when a reported target has no status row', async () => {
+    const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets-empty');
+    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+
+    const completed = await completeStop(sessionId, machineId, chatroomId, stopId, [
+      { role: 'architect' },
+    ]);
+
+    expect(completed.skipped).toBeFalsy();
+    expect(completed.reconciledRoleCount).toBe(0);
+    expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
+  });
+
+  test('throws AGENT_OPERATION_LIMIT when one reported target role has 513 status rows', async () => {
+    const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets-513');
+    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+    await seedOfflineStatusRowsForRole(chatroomId, machineId, 'builder', 513);
+
+    await expect(
+      completeStop(sessionId, machineId, chatroomId, stopId, [{ role: 'builder' }])
+    ).rejects.toMatchObject({ data: { code: 'AGENT_OPERATION_LIMIT' } });
+    expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
+  });
+});
+
+describe('team switch stop completion legacy room scope', () => {
   test.each([512, 513])(
     'completes a marked stop when the machine holds %i status rows in another room',
     async (machineRowsInOtherRoom) => {
@@ -138,7 +269,7 @@ describe('team switch stop completion status-row budget', () => {
         sessionId,
         teamStructureId: 'duo@1',
       });
-      await seedFillerStatusRows(otherChatroomId, machineId, machineRowsInOtherRoom);
+      await seedOfflineStatusRows(otherChatroomId, machineId, machineRowsInOtherRoom);
 
       const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
       const completed = await completeStop(sessionId, machineId, chatroomId, stopId);
@@ -151,7 +282,7 @@ describe('team switch stop completion status-row budget', () => {
   test('completes when the switched room itself has 512 status rows', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-room-512');
     const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
-    await seedFillerStatusRows(chatroomId, machineId, 512);
+    await seedOfflineStatusRows(chatroomId, machineId, 512);
 
     const completed = await completeStop(sessionId, machineId, chatroomId, stopId);
 
@@ -162,7 +293,7 @@ describe('team switch stop completion status-row budget', () => {
   test('throws AGENT_OPERATION_LIMIT when the switched room itself has 513 status rows', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-room-513');
     const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
-    await seedFillerStatusRows(chatroomId, machineId, 513);
+    await seedOfflineStatusRows(chatroomId, machineId, 513);
 
     await expect(completeStop(sessionId, machineId, chatroomId, stopId)).rejects.toMatchObject({
       data: { code: 'AGENT_OPERATION_LIMIT' },

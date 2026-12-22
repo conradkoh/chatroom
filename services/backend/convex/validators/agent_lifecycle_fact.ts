@@ -126,6 +126,11 @@ const statusFact = v.object({
   revisionKey: v.string(),
   emittedAt: v.number(),
 });
+/** One role and optional directory that a marked team-switch stop changed. */
+const stoppedTargetValidator = v.object({
+  role: v.string(),
+  workingDir: v.optional(v.string()),
+});
 const chatroomShutdownCompleteFact = v.object({
   kind: v.literal('chatroom_shutdown_complete'),
   chatroomId: v.id('chatroom_rooms'),
@@ -137,6 +142,11 @@ const chatroomShutdownCompleteFact = v.object({
    * persisted. Only a marked stop may present it.
    */
   stopProof: v.optional(v.literal('verified-targets')),
+  /**
+   * Exact scope the marked stop changed. The completion writes only these
+   * targets. A legacy fact without it keeps the room-scoped completion path.
+   */
+  stoppedTargets: v.optional(v.array(stoppedTargetValidator)),
   revisionKey: v.string(),
   emittedAt: v.number(),
 });
@@ -153,6 +163,7 @@ const taskReadFact = v.object({
 });
 
 export type TaskReadFact = Readonly<Infer<typeof taskReadFact>>;
+export type StoppedTargetFact = Readonly<Infer<typeof stoppedTargetValidator>>;
 
 /**
  * Causal position of a daemon lifecycle fact in its durable SQLite outbox.

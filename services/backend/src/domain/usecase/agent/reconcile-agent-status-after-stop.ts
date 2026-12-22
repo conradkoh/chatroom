@@ -1,7 +1,12 @@
+import {
+  AGENT_OPERATION_BUDGET,
+  operationLimitError,
+  takeWithinLimit,
+} from './agent-operation-limits';
 import { projectAgentRoleStatusReadModel } from './project-agent-role-status-read-model';
 import type { LifecycleOutboxOrder } from './team-switch-observation';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
-import type { MutationCtx } from '../../../../convex/_generated/server';
+import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { normalizeWorkingDir } from '../../../../convex/workspacePathSecurity';
 
 type RoleStatusRow = Doc<'chatroom_agentRoleStatusReadModel'>;
@@ -17,6 +22,12 @@ const LIVE_CLAIM_STATUSES: ReadonlySet<RoleStatusRow['status']> = new Set([
 export interface StopScope {
   chatroomId: Id<'chatroom_rooms'>;
   role?: string | undefined;
+  workingDir?: string | undefined;
+}
+
+/** One role and optional directory that the daemon reported as stopped. */
+export interface StopTarget {
+  role: string;
   workingDir?: string | undefined;
 }
 
@@ -38,6 +49,45 @@ function isInStopScope(row: RoleStatusRow, scope: StopScope): boolean {
 
 function claimsLiveProcess(row: RoleStatusRow): boolean {
   return LIVE_CLAIM_STATUSES.has(row.status) || row.observedPid !== undefined;
+}
+
+/**
+ * Bounded status rows for the targets a marked team-switch stop reported.
+ *
+ * Each target reads one role through `by_chatroom_role`, so unrelated roles are
+ * never read and their row count cannot block the stop. A row is kept only when
+ * it belongs to the reporting machine and, when the target names a directory,
+ * that directory. The role `user` is never a stopped agent target.
+ */
+export async function readStatusRowsForTargets(
+  ctx: QueryCtx | MutationCtx,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    machineId: string;
+    targets: readonly StopTarget[];
+  }
+): Promise<RoleStatusRow[]> {
+  const rows = new Map<Id<'chatroom_agentRoleStatusReadModel'>, RoleStatusRow>();
+  for (const target of args.targets) {
+    const role = target.role.trim().toLowerCase();
+    if (role === '') continue;
+    if (role === 'user') continue;
+    const candidates = await takeWithinLimit(
+      ctx.db
+        .query('chatroom_agentRoleStatusReadModel')
+        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', args.chatroomId).eq('role', role)),
+      AGENT_OPERATION_BUDGET.statusRows,
+      'status row'
+    );
+    for (const row of candidates) {
+      if (row.machineId !== args.machineId) continue;
+      if (target.workingDir !== undefined && !isSameWorkingDir(row.workingDir, target.workingDir))
+        continue;
+      rows.set(row._id, row);
+    }
+    if (rows.size > AGENT_OPERATION_BUDGET.statusRows) throw operationLimitError('status row');
+  }
+  return [...rows.values()];
 }
 
 /**

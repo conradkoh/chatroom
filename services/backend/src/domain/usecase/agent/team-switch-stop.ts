@@ -17,7 +17,11 @@ import { ConvexError } from 'convex/values';
 
 import { AGENT_OPERATION_BUDGET, operationLimitError } from './agent-operation-limits';
 import { readChatroomStatusRows } from './read-chatroom-status-rows';
-import { reconcileVerifiedTeamSwitchStopRows } from './reconcile-agent-status-after-stop';
+import {
+  readStatusRowsForTargets,
+  reconcileVerifiedTeamSwitchStopRows,
+  type StopTarget,
+} from './reconcile-agent-status-after-stop';
 import type { RoomOwnerMachineScope } from './room-owner-machine';
 import {
   compareOutboxOrder,
@@ -36,6 +40,26 @@ export type { LifecycleOutboxOrder };
 
 type DbCtx = MutationCtx | QueryCtx;
 
+/**
+ * Legacy completion scope for a fact without reported targets: every retained
+ * active-member row in the room on the reporting machine, read within the
+ * room-scoped status-row budget.
+ */
+async function legacyRoomStopRows(
+  ctx: MutationCtx,
+  args: { roomId: Id<'chatroom_rooms'>; machineId: string }
+): Promise<Doc<'chatroom_agentRoleStatusReadModel'>[]> {
+  const roomRows = await readChatroomStatusRows(ctx, args.roomId);
+  const members = await getActiveTeamMemberRoles(ctx, args.roomId);
+  return roomRows.filter((row) => {
+    if (row.chatroomId !== args.roomId) return false;
+    if (row.machineId !== args.machineId) return false;
+    const role = row.role.trim().toLowerCase();
+    if (role === 'user') return false;
+    return members === null || members.has(role);
+  });
+}
+
 /** Throws a recoverable `TEAM_SWITCH_IN_PROGRESS` while the room owes a stop. */
 export async function assertTeamSwitchStopComplete(
   ctx: DbCtx,
@@ -53,10 +77,11 @@ export async function assertTeamSwitchStopComplete(
  * Ordered completion of an authenticated marked stop.
  *
  * The verified-owner scope and command were resolved by the lifecycle
- * dispatcher. This runs one bounded preflight, resets every retained active
- * member row on the marker machine by document id, advances the machine's wall
- * floor and causal position, then removes superseded same-room launches and the
- * marker — all in the caller's mutation transaction. Errors propagate so the
+ * dispatcher. This runs one bounded preflight, resets every status row in the
+ * reported target scope by document id, advances the machine's wall floor and
+ * causal position, then removes superseded same-room launches and the marker —
+ * all in the caller's mutation transaction. A fact without reported targets
+ * keeps the room-scoped active-member preflight. Errors propagate so the
  * durable delivery retries; there is no catch-and-delete path.
  *
  * Returns `{ skipped: true }` when the presented position is not causally newer
@@ -71,6 +96,8 @@ export async function finishTeamSwitchStop(
     command: Doc<'chatroom_machineCommandInbox'>;
     emittedAt: number;
     outboxOrder: LifecycleOutboxOrder;
+    /** Exact scope the daemon stopped. Absent on a legacy fact. */
+    stoppedTargets?: readonly StopTarget[] | undefined;
   }
 ): Promise<{ skipped?: boolean | undefined; reconciledRoleCount?: number | undefined }> {
   const roomId = args.command.teamSwitchChatroomId;
@@ -96,18 +123,20 @@ export async function finishTeamSwitchStop(
       return { skipped: true };
   }
 
-  // Bounded, exact preflight for this room only. The completion reconciles
-  // one room, and a machine may hold many status rows in other rooms.
-  const roomRows = await readChatroomStatusRows(ctx, roomId);
-
-  const members = await getActiveTeamMemberRoles(ctx, roomId);
-  const rows = roomRows.filter((row) => {
-    if (row.chatroomId !== roomId) return false;
-    if (row.machineId !== args.scope.machine.machineId) return false;
-    const role = row.role.trim().toLowerCase();
-    if (role === 'user') return false;
-    return members === null || members.has(role);
-  });
+  // A fact with reported targets names the exact scope the daemon changed, so
+  // Convex reads only those target rows. A legacy fact without targets keeps the
+  // bounded room preflight.
+  const rows =
+    args.stoppedTargets === undefined
+      ? await legacyRoomStopRows(ctx, {
+          roomId,
+          machineId: args.scope.machine.machineId,
+        })
+      : await readStatusRowsForTargets(ctx, {
+          chatroomId: roomId,
+          machineId: args.scope.machine.machineId,
+          targets: args.stoppedTargets,
+        });
 
   // Superseded same-room launches on this machine: bounded across both statuses.
   const launchRows: Doc<'chatroom_machineCommandInbox'>[] = [];
