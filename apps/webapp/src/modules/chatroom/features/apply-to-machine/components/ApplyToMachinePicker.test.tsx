@@ -3,11 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApplyToMachinePicker, type ApplyToMachinePickerProps } from './ApplyToMachinePicker';
-import type {
-  ApplyToMachinePlan,
-  ApplyToMachinePlanCounts,
-  ApplyToMachinePlanTarget,
-} from '../types/applyToMachine';
 
 const mockIsDesktop = vi.fn(() => true);
 
@@ -35,37 +30,8 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
-const ZERO_COUNTS: ApplyToMachinePlanCounts = {
-  teamSwitched: 0,
-  agentSettingsUpdated: 0,
-  alreadyMatching: 0,
-  skipped: 0,
-  runningAgentsToStop: 0,
-  runningAgentsToRestart: 0,
-};
-
-const TARGETS: ApplyToMachinePlanTarget[] = [
-  { chatroomId: 'room-alpha' as never, displayName: 'Alpha', kind: 'team_switch' },
-];
-
-const HEALTHY_PLAN: ApplyToMachinePlan = {
-  source: {
-    teamStructureId: 'duo@1',
-    teamName: 'Duo',
-    workspaceLabel: 'host-a:/repo',
-    hasSavedSettings: true,
-  },
-  targets: TARGETS,
-  counts: { ...ZERO_COUNTS, teamSwitched: 1 },
-  token: 'review-token',
-  unavailable: null,
-};
-
 function makeProps(overrides: Partial<ApplyToMachinePickerProps> = {}): ApplyToMachinePickerProps {
   return {
-    plan: HEALTHY_PLAN,
-    isLoading: false,
-    unavailableReason: null,
     disabled: false,
     triggerRef: { current: null },
     onOpenDialog: vi.fn(),
@@ -81,7 +47,7 @@ function renderPicker(overrides: Partial<ApplyToMachinePickerProps> = {}) {
 
 const trigger = () => screen.getByTestId('apply-to-machine-trigger');
 
-async function openPopover() {
+async function openPicker() {
   await userEvent.click(trigger());
   await screen.findByRole('option');
 }
@@ -93,18 +59,18 @@ describe('ApplyToMachinePicker', () => {
   });
 
   describe('trigger', () => {
-    it('names the trigger, sets its tooltip, and renders the 12px MonitorUp icon', () => {
+    it('names the trigger, sets its tooltip, and renders one 12px MonitorUp icon', () => {
       renderPicker();
 
       expect(trigger().tagName).toBe('BUTTON');
       expect(trigger()).toHaveAttribute('aria-label', 'Apply to machine');
       expect(trigger()).toHaveAttribute('title', 'Apply to machine');
       expect(trigger()).toHaveClass('h-[29px]', 'w-[29px]', 'shrink-0');
-      const icon = trigger().querySelector('svg');
-      expect(icon).not.toBeNull();
-      expect(icon).toHaveAttribute('aria-hidden', 'true');
-      expect(icon).toHaveAttribute('width', '12');
-      expect(icon).not.toHaveClass('animate-spin');
+      const icons = trigger().querySelectorAll('svg');
+      expect(icons).toHaveLength(1);
+      expect(icons[0]).toHaveAttribute('aria-hidden', 'true');
+      expect(icons[0]).toHaveAttribute('width', '12');
+      expect(icons[0]).not.toHaveClass('animate-spin');
     });
 
     it('is reachable by Tab', async () => {
@@ -115,7 +81,7 @@ describe('ApplyToMachinePicker', () => {
       expect(trigger()).toHaveFocus();
     });
 
-    it('is disabled while the team switch is busy and cannot open the picker', async () => {
+    it('is disabled when disabled and cannot open the picker', async () => {
       renderPicker({ disabled: true });
 
       expect(trigger()).toBeDisabled();
@@ -123,43 +89,22 @@ describe('ApplyToMachinePicker', () => {
       expect(screen.queryByRole('option')).toBeNull();
     });
 
-    it('is disabled, busy, and shows a spinner while the plan loads', () => {
-      renderPicker({ isLoading: true, plan: undefined });
-
-      expect(trigger()).toBeDisabled();
-      expect(trigger()).toHaveAttribute('aria-busy', 'true');
-      expect(trigger().querySelector('svg')).toHaveClass('animate-spin');
-    });
-
-    it('is disabled and cannot open while the plan is unavailable', async () => {
-      renderPicker({
-        plan: {
-          ...HEALTHY_PLAN,
-          targets: [],
-          counts: ZERO_COUNTS,
-          token: '',
-          unavailable: { code: 'no_team', message: 'Select a team in this chatroom first.' },
-        },
-        unavailableReason: 'Select a team in this chatroom first.',
-      });
-
-      expect(trigger()).toBeDisabled();
-      await userEvent.click(trigger());
-      expect(screen.queryByRole('option')).toBeNull();
-    });
-
-    it('is not busy and shows no aria-busy attribute once loaded', () => {
-      renderPicker();
-
-      expect(trigger()).toBeEnabled();
+    it('never renders a spinner or aria-busy', async () => {
+      const props = makeProps();
+      const view = render(<ApplyToMachinePicker {...props} />);
       expect(trigger()).not.toHaveAttribute('aria-busy');
+      expect(document.querySelector('.animate-spin')).toBeNull();
+
+      view.rerender(<ApplyToMachinePicker {...props} disabled />);
+      expect(trigger()).not.toHaveAttribute('aria-busy');
+      expect(document.querySelector('.animate-spin')).toBeNull();
     });
   });
 
   describe('popover', () => {
-    it('shows the title and exactly one option with its label and description', async () => {
+    it('shows the title and exactly one enabled option with its label and description', async () => {
       renderPicker();
-      await openPopover();
+      await openPicker();
 
       expect(screen.getAllByText('Apply to machine')).toHaveLength(2);
       const options = screen.getAllByRole('option');
@@ -175,14 +120,14 @@ describe('ApplyToMachinePicker', () => {
 
     it('focuses the option on open', async () => {
       renderPicker();
-      await openPopover();
+      await openPicker();
 
       await waitFor(() => expect(screen.getByRole('option')).toHaveFocus());
     });
 
     it('closes the popover and asks for the dialog once when the option is selected', async () => {
       const { props } = renderPicker();
-      await openPopover();
+      await openPicker();
 
       await userEvent.click(screen.getByRole('option'));
 
@@ -192,82 +137,12 @@ describe('ApplyToMachinePicker', () => {
 
     it('closes on Escape and returns focus to the trigger', async () => {
       renderPicker();
-      await openPopover();
+      await openPicker();
 
       await userEvent.keyboard('{Escape}');
 
       await waitFor(() => expect(screen.queryByRole('option')).toBeNull());
       await waitFor(() => expect(trigger()).toHaveFocus());
-    });
-
-    it('disables the option and shows Checking chatrooms while the plan reads', async () => {
-      const props = makeProps();
-      const view = render(<ApplyToMachinePicker {...props} />);
-      await openPopover();
-
-      view.rerender(<ApplyToMachinePicker {...props} isLoading plan={undefined} />);
-
-      expect(screen.getByRole('option')).toBeDisabled();
-      expect(screen.getByRole('status')).toHaveTextContent('Checking chatrooms…');
-      expect(trigger()).toBeDisabled();
-      expect(trigger()).toHaveAttribute('aria-busy', 'true');
-    });
-
-    it('closes a disabled-option popover on Escape and returns focus to the trigger', async () => {
-      const props = makeProps();
-      const view = render(<ApplyToMachinePicker {...props} />);
-      await openPopover();
-
-      view.rerender(<ApplyToMachinePicker {...props} isLoading plan={undefined} />);
-      await userEvent.keyboard('{Escape}');
-
-      await waitFor(() => expect(screen.queryByRole('option')).toBeNull());
-      await waitFor(() => expect(trigger()).toHaveFocus());
-    });
-
-    it('shows the no-target status and disables the option when no other chatroom uses the machine', async () => {
-      renderPicker({ plan: { ...HEALTHY_PLAN, targets: [], counts: ZERO_COUNTS } });
-      await openPopover();
-
-      expect(screen.getByRole('option')).toBeDisabled();
-      expect(screen.getByRole('status')).toHaveTextContent(
-        'No other active chatrooms use this machine.'
-      );
-    });
-
-    it('shows the all-matching status and disables the option when nothing changes', async () => {
-      renderPicker({
-        plan: { ...HEALTHY_PLAN, counts: { ...ZERO_COUNTS, alreadyMatching: 1 } },
-      });
-      await openPopover();
-
-      expect(screen.getByRole('option')).toBeDisabled();
-      expect(screen.getByRole('status')).toHaveTextContent(
-        'Every other active chatroom on this machine already matches this chatroom.'
-      );
-    });
-
-    it('adds the no-saved-settings note for a disabled source that will switch a team', async () => {
-      renderPicker({
-        plan: {
-          ...HEALTHY_PLAN,
-          source: { ...HEALTHY_PLAN.source, hasSavedSettings: false },
-          counts: { ...ZERO_COUNTS, teamSwitched: 1 },
-        },
-      });
-      await openPopover();
-
-      expect(screen.getByRole('option')).toBeEnabled();
-      expect(screen.getByTestId('apply-to-machine-no-settings-note')).toHaveTextContent(
-        'This chatroom has no saved agent settings, so only the team will be copied.'
-      );
-    });
-
-    it('omits the no-saved-settings note when the source has saved settings', async () => {
-      renderPicker();
-      await openPopover();
-
-      expect(screen.queryByTestId('apply-to-machine-no-settings-note')).toBeNull();
     });
   });
 
@@ -276,7 +151,7 @@ describe('ApplyToMachinePicker', () => {
       mockIsDesktop.mockReturnValue(false);
       const { props } = renderPicker();
 
-      await openPopover();
+      await openPicker();
 
       expect(document.querySelector('[data-slot="drawer-content"]')).not.toBeNull();
       const title = document.querySelector('[data-slot="drawer-title"]');

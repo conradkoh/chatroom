@@ -4,6 +4,7 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionQuery, useSessionMutation } from 'convex-helpers/react/sessions';
 import { Paperclip } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import {
   useCallback,
   useEffect,
@@ -54,9 +55,17 @@ export interface NewEphemeralChatroomDialogProps {
    * and create call.
    */
   parentChatroomId: Id<'chatroom_rooms'>;
-  /** Called after Cancel, Escape, backdrop, header X, or a successful create. */
+  /**
+   * Called after Cancel, Escape, backdrop, header X, and a create that sends a
+   * first message. An empty-message create opens the new child instead.
+   */
   onAfterClose: () => void;
 }
+
+/** Where the dialog goes after a successful create. */
+type AfterCreate =
+  | { destination: 'new-child'; chatroomId: Id<'chatroom_rooms'> }
+  | { destination: 'stay-in-parent' };
 
 // fallow-ignore-next-line complexity
 export function NewEphemeralChatroomDialog({
@@ -69,6 +78,7 @@ export function NewEphemeralChatroomDialog({
     () => false
   );
   const { closeDialog } = useCommandDialogActions();
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const isDesktop = useIsDesktop(DESKTOP_BREAKPOINT_PX);
   const keyboardInsetPx = useVisualViewportKeyboardInset(open && !isDesktop);
@@ -95,12 +105,19 @@ export function NewEphemeralChatroomDialog({
     onAfterClose();
   }, [busy, closeDialog, onAfterClose]);
 
-  const handleCreated = useCallback(() => {
-    // The close block guards every command surface, including this close.
-    setContextManagedDialogCloseBlocked(false);
-    closeDialog();
-    onAfterClose();
-  }, [closeDialog, onAfterClose]);
+  const handleCreated = useCallback(
+    (after: AfterCreate) => {
+      // The close block guards every command surface, including this close.
+      setContextManagedDialogCloseBlocked(false);
+      closeDialog();
+      if (after.destination === 'stay-in-parent') {
+        onAfterClose();
+        return;
+      }
+      router.push(`/app/chatroom?id=${after.chatroomId}`);
+    },
+    [closeDialog, onAfterClose, router]
+  );
 
   return (
     <FixedModal isOpen={open} onClose={handleCancel} maxWidth="max-w-xl" className="sm:h-[340px]">
@@ -128,7 +145,11 @@ interface NewEphemeralChatroomFormProps {
   setBusy: (busy: boolean) => void;
   keyboardInsetPx: number;
   onCancel: () => void;
-  onCreated: () => void;
+  /**
+   * Called after a successful create. `new-child` opens the new child
+   * chatroom; `stay-in-parent` keeps the user in the parent chatroom.
+   */
+  onCreated: (after: AfterCreate) => void;
 }
 
 // fallow-ignore-next-line complexity
@@ -203,13 +224,18 @@ function NewEphemeralChatroomForm({
     clearFeedback();
     setBusy(true);
     const trimmed = text.trim();
+    // An empty first message opens the new child; a first message keeps the parent open.
     const outcome = await createChild(trimmed === '' ? undefined : trimmed);
-    if (outcome === 'created') {
-      onCreated();
+    if (outcome.status === 'created') {
+      onCreated(
+        trimmed === ''
+          ? { destination: 'new-child', chatroomId: outcome.chatroomId }
+          : { destination: 'stay-in-parent' }
+      );
       return;
     }
     // `dropped` means another submit is still pending, so keep every control locked.
-    if (outcome === 'failed') {
+    if (outcome.status === 'failed') {
       setBusy(false);
       showError(CREATE_FAILED_COPY);
     }

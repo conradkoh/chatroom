@@ -283,6 +283,7 @@ rebuilt decisions into `omitted`, using these exact reasons:
 - `chatroom_agentRoleStatusReadModel` — Agent status is a daemon projection of live processes.
 - `chatroom_agentRuntimeStates` —
   Live agent process state; rebuilt by the daemon on the target machine.
+- `chatroom_applyToMachineJobs` — Transient apply-to-machine run jobs; the retention sweep deletes them after seven days.
 - `chatroom_capabilities_refresh_batches` — Runtime capability-refresh bookkeeping; not portable.
 - `chatroom_capabilities_refresh_machine_results` —
   Runtime capability-refresh bookkeeping; not portable.

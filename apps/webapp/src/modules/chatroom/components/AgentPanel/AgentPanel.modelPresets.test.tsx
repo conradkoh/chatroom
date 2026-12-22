@@ -46,8 +46,11 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       deleteAgentModelPreset: 'agentModelPresets:deleteAgentModelPreset',
     },
     applyToMachine: {
-      getApplyToMachinePlan: 'applyToMachine:getApplyToMachinePlan',
-      applyToMachine: 'applyToMachine:applyToMachine',
+      start: 'applyToMachine:start',
+      cancel: 'applyToMachine:cancel',
+      dismiss: 'applyToMachine:dismiss',
+      getCurrentRun: 'applyToMachine:getCurrentRun',
+      listTargets: 'applyToMachine:listTargets',
     },
   },
 }));

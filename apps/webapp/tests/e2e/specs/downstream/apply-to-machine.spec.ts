@@ -3,9 +3,10 @@
  *
  * Seeds several chatrooms that share one workspace machine, one completed
  * chatroom, one ephemeral chatroom on that machine, and one active chatroom on
- * another machine. Proves the trigger, popover, confirmation dialog, cancel
- * path (no write), the one confirming apply, the inline summary, and that the
- * excluded chatrooms never change. No toast or snackbar appears.
+ * another machine. Proves the trigger, popover, static confirmation dialog,
+ * cancel path (no write), the async run's terminal panel with paginated rows,
+ * persisted dismiss across a reload, and that the excluded chatrooms never
+ * change. No toast or snackbar appears.
  */
 
 import type { Page } from '@playwright/test';
@@ -39,6 +40,10 @@ const SWITCH_CONSEQUENCE =
   'Chatrooms on a different team are switched to Duo. Every running agent in those chatrooms stops and nothing restarts automatically.';
 const SAME_TEAM_CONSEQUENCE =
   'In chatrooms already on Duo, a running agent whose harness or model changes restarts. Agents that are not running are saved only.';
+const RUN_NOTE =
+  'Every other active chatroom on this machine is updated in the background, several at a time. You can cancel it while it runs.';
+const CONFIRM_LABEL = 'Apply to chatrooms on this machine';
+const SOURCE_WORKSPACE_LABEL = `${HOSTNAME}:/e2e/apply-to-machine/source`;
 
 interface SavedSetting {
   agentHarness: string;
@@ -374,28 +379,20 @@ test.describe('Apply to machine', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText('Apply to other chatrooms on this machine?');
     await expect(page.getByRole('option')).toHaveCount(0);
+    await expect(page.getByTestId('apply-to-machine-unavailable')).toHaveCount(0);
 
-    // Counts, target rows, and consequences match the backend plan.
-    await expect(page.getByTestId('apply-to-machine-counts')).toContainText(
-      '1 team switched · 1 agent settings updated · 1 already matching'
-    );
-    await expect(page.getByTestId('apply-to-machine-counts')).not.toContainText('skipped');
+    // The dialog is static: source rows, run note, consequences, and confirm label only.
+    const source = page.getByTestId('apply-to-machine-source');
+    await expect(source).toContainText('Team');
+    await expect(source).toContainText('Duo');
+    await expect(source).toContainText('Workspace');
+    await expect(source).toContainText(SOURCE_WORKSPACE_LABEL);
+    await expect(dialog).toContainText(RUN_NOTE);
     await expect(dialog).toContainText(SWITCH_CONSEQUENCE);
     await expect(dialog).toContainText(SAME_TEAM_CONSEQUENCE);
-    await expect(page.getByTestId('apply-to-machine-confirm')).toHaveText('Apply to 2 chatrooms');
-
-    const targetRows = page.getByTestId('apply-to-machine-target');
-    await expect(targetRows).toHaveCount(3);
-    await expect(targetRows.filter({ hasText: SWITCH_TARGET_NAME })).toContainText('switches team');
-    await expect(targetRows.filter({ hasText: UPDATE_TARGET_NAME })).toContainText(
-      'updates agent settings'
-    );
-    await expect(targetRows.filter({ hasText: MATCHING_TARGET_NAME })).toContainText(
-      'already matches'
-    );
-    await expect(targetRows.filter({ hasText: COMPLETED_NAME })).toHaveCount(0);
-    await expect(targetRows.filter({ hasText: EPHEMERAL_NAME })).toHaveCount(0);
-    await expect(targetRows.filter({ hasText: OTHER_MACHINE_NAME })).toHaveCount(0);
+    await expect(page.getByTestId('apply-to-machine-confirm')).toHaveText(CONFIRM_LABEL);
+    await expect(page.getByTestId('apply-to-machine-counts')).toHaveCount(0);
+    await expect(page.getByTestId('apply-to-machine-target')).toHaveCount(0);
 
     // Cancel writes nothing and returns to the trigger.
     await expect(page.getByTestId('apply-to-machine-cancel')).toBeFocused();
@@ -421,17 +418,23 @@ test.describe('Apply to machine', { tag: [TAG_DOWNSTREAM] }, () => {
     expect(await teamStructureId(client, sessionId, otherMachineRoomId)).toBe('solo@1');
     expect(await savedSettings(client, sessionId, otherMachineRoomId)).toEqual({});
 
-    // Reopen and run the one confirming apply.
+    // Reopen, confirm, and wait for the async run to reach its terminal state.
     await openDialog(page);
     await page.getByTestId('apply-to-machine-confirm').click();
     await expect(page.getByTestId('apply-to-machine-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('apply-to-machine-unavailable')).toHaveCount(0);
 
-    const summary = page.getByTestId('apply-to-machine-summary');
-    await expect(summary).toBeVisible();
-    await expect(summary).toHaveAttribute('role', 'status');
-    await expect(summary).toHaveAttribute('data-tone', 'success');
-    await expect(summary).toContainText('Applied to chatrooms on this machine');
-    await expect(summary).toContainText('2 chatrooms changed · 1 already matched');
+    const runPanel = page.getByTestId('apply-to-machine-run');
+    await expect(runPanel).toBeVisible({ timeout: 15_000 });
+    await expect(runPanel).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
+    await expect(runPanel).toHaveAttribute('role', 'status');
+    await expect(runPanel).toHaveAttribute('data-tone', 'success');
+    await expect(page.getByTestId('apply-to-machine-run-header')).toContainText(
+      'Applied to chatrooms on this machine'
+    );
+    await expect(page.getByTestId('apply-to-machine-run-counts')).toContainText(
+      '2 chatrooms changed · 1 already matched'
+    );
     await expect(page.getByTestId(`apply-to-machine-summary-row-${switchTargetId}`)).toContainText(
       'TEAM SWITCHED'
     );
@@ -441,6 +444,11 @@ test.describe('Apply to machine', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(
       page.getByTestId(`apply-to-machine-summary-row-${matchingTargetId}`)
     ).toContainText('UNCHANGED');
+    await expect(page.getByTestId(`apply-to-machine-summary-row-${completedId}`)).toHaveCount(0);
+    await expect(page.getByTestId(`apply-to-machine-summary-row-${ephemeralId}`)).toHaveCount(0);
+    await expect(
+      page.getByTestId(`apply-to-machine-summary-row-${otherMachineRoomId}`)
+    ).toHaveCount(0);
 
     // Changed targets carry the source team and every saved source role setting.
     expect(await teamStructureId(client, sessionId, switchTargetId)).toBe('duo@1');
@@ -463,9 +471,26 @@ test.describe('Apply to machine', { tag: [TAG_DOWNSTREAM] }, () => {
     expect(await teamStructureId(client, sessionId, otherMachineRoomId)).toBe('solo@1');
     expect(await savedSettings(client, sessionId, otherMachineRoomId)).toEqual({});
 
-    // Reload drops the in-memory summary and shows no toast or snackbar.
+    // Reload before dismiss: the terminal run persists with the same counts.
     await openRoom(page, sourceId);
-    await expect(page.getByTestId('apply-to-machine-summary')).toHaveCount(0);
+    await expect(page.getByTestId('apply-to-machine-run')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('apply-to-machine-run')).toHaveAttribute(
+      'data-status',
+      'complete'
+    );
+    await expect(page.getByTestId('apply-to-machine-run-counts')).toContainText(
+      '2 chatrooms changed · 1 already matched'
+    );
+    await expect(page.getByTestId('apply-to-machine-unavailable')).toHaveCount(0);
+
+    // Dismiss hides the panel, returns focus to the trigger, and persists across a reload.
+    await page.getByTestId('apply-to-machine-summary-dismiss').click();
+    await expect(page.getByTestId('apply-to-machine-run')).toHaveCount(0);
+    await expect(triggerOf(page)).toBeFocused();
+
+    await openRoom(page, sourceId);
+    await expect(page.getByTestId('apply-to-machine-run')).toHaveCount(0);
+    await expect(page.getByTestId('apply-to-machine-unavailable')).toHaveCount(0);
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
     await expect(page.locator('[data-testid*="toast"]')).toHaveCount(0);
   });

@@ -3,80 +3,81 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import { useQueries } from 'convex/react';
 import { useSessionId, useSessionMutation } from 'convex-helpers/react/sessions';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 
-import { APPLY_TO_MACHINE_COPY, mapApplyToMachineUnavailable } from '../lib/applyToMachineCopy';
 import type {
-  ApplyToMachinePlan,
-  ApplyToMachineResult,
+  ApplyToMachineCancelResult,
+  ApplyToMachineDismissResult,
+  ApplyToMachineRun,
+  ApplyToMachineStartResult,
   ApplyToMachineTarget,
 } from '../types/applyToMachine';
 
 export interface UseApplyToMachineResult {
-  plan: ApplyToMachinePlan | undefined;
+  /** undefined while the current-run read is loading; null when there is no run to show. */
+  run: ApplyToMachineRun | null | undefined;
   isLoading: boolean;
-  /** Inline unavailable reason from the plan, a query error, or the missing workspace. */
-  unavailableReason: string | null;
-  isApplying: boolean;
-  apply: () => Promise<ApplyToMachineResult>;
+  start: () => Promise<ApplyToMachineStartResult>;
+  cancelRun: () => Promise<ApplyToMachineCancelResult>;
+  dismissRun: () => Promise<ApplyToMachineDismissResult>;
 }
 
 /**
- * The read-only bulk plan and the one confirming apply.
+ * The one current-run read and the start, cancel, and dismiss mutations.
  *
- * The plan query keeps re-reading, so a stale-source outcome only returns the
- * dialog to its idle phase against the current plan. The in-flight ref stops a
- * double click from sending two applies. The client sends back only the plan
- * token; the backend re-derives every target, count, and write.
+ * `getCurrentRun` is scoped to the sidebar's own chatroom and reads at most one
+ * run row. A query Error value maps to `null`, so the sidebar never paints an
+ * error line for a loading, absent, foreign, or failed read. The in-flight ref
+ * stops a double click from sending two starts.
  */
-// fallow-ignore-next-line complexity
 export function useApplyToMachine(target: ApplyToMachineTarget | null): UseApplyToMachineResult {
   const [sessionId] = useSessionId();
   const queries = useMemo<Parameters<typeof useQueries>[0]>(() => {
     if (!target || !sessionId) return {} as Parameters<typeof useQueries>[0];
     return {
-      plan: {
-        query: api.applyToMachine.getApplyToMachinePlan,
-        args: { sessionId, chatroomId: target.chatroomId, workspaceId: target.workspaceId },
+      run: {
+        query: api.applyToMachine.getCurrentRun,
+        args: { sessionId, chatroomId: target.chatroomId },
       },
     };
   }, [target, sessionId]);
-  const result = useQueries(queries).plan as ApplyToMachinePlan | Error | undefined;
-  const queryError = result instanceof Error ? result : null;
-  const plan = result instanceof Error ? undefined : result;
+  const result = useQueries(queries).run as ApplyToMachineRun | Error | undefined;
+  const run = result instanceof Error ? null : result;
 
-  const applyMutation = useSessionMutation(api.applyToMachine.applyToMachine);
-  const inFlightRef = useRef(false);
-  const [isApplying, setIsApplying] = useState(false);
+  const startMutation = useSessionMutation(api.applyToMachine.start);
+  const cancelMutation = useSessionMutation(api.applyToMachine.cancel);
+  const dismissMutation = useSessionMutation(api.applyToMachine.dismiss);
+  const startInFlightRef = useRef(false);
 
-  const unavailableReason =
-    target === null
-      ? APPLY_TO_MACHINE_COPY.unavailableNoWorkspace
-      : mapApplyToMachineUnavailable(plan?.unavailable ?? null, queryError);
-
-  // fallow-ignore-next-line complexity
-  const apply = useCallback(async (): Promise<ApplyToMachineResult> => {
-    if (!target || !plan || plan.unavailable) throw new Error('No plan to apply.');
-    if (inFlightRef.current) throw new Error('An apply is already in progress.');
-    inFlightRef.current = true;
-    setIsApplying(true);
+  const start = useCallback(async (): Promise<ApplyToMachineStartResult> => {
+    if (!target) throw new Error('No workspace to apply from.');
+    if (startInFlightRef.current) throw new Error('An apply is already in progress.');
+    startInFlightRef.current = true;
     try {
-      return await applyMutation({
+      return await startMutation({
         chatroomId: target.chatroomId,
         workspaceId: target.workspaceId,
-        token: plan.token,
       });
     } finally {
-      inFlightRef.current = false;
-      setIsApplying(false);
+      startInFlightRef.current = false;
     }
-  }, [applyMutation, plan, target]);
+  }, [startMutation, target]);
+
+  const cancelRun = useCallback(async (): Promise<ApplyToMachineCancelResult> => {
+    if (!run) throw new Error('No run to cancel.');
+    return cancelMutation({ runId: run.runId });
+  }, [cancelMutation, run]);
+
+  const dismissRun = useCallback(async (): Promise<ApplyToMachineDismissResult> => {
+    if (!run) throw new Error('No run to dismiss.');
+    return dismissMutation({ runId: run.runId });
+  }, [dismissMutation, run]);
 
   return {
-    plan,
+    run,
     isLoading: target !== null && result === undefined,
-    unavailableReason,
-    isApplying,
-    apply,
+    start,
+    cancelRun,
+    dismissRun,
   };
 }

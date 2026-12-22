@@ -1,5 +1,5 @@
 /**
- * Apply-to-machine copy and derived counts.
+ * Apply-to-machine copy and derived view helpers.
  *
  * Every user-facing string and every derived value the apply-to-machine
  * surfaces render lives here, so the unit and end-to-end tests assert one
@@ -8,11 +8,10 @@
  */
 
 import type {
-  ApplyToMachinePlan,
-  ApplyToMachinePlanCounts,
-  ApplyToMachinePlanTarget,
-  ApplyToMachineResult,
+  ApplyToMachineRun,
+  ApplyToMachineTargetJob,
   ApplyToMachineTargetOutcome,
+  ApplyToMachineUnavailable,
   ApplyToMachineUnavailableCode,
 } from '../types/applyToMachine';
 
@@ -24,29 +23,43 @@ export const APPLY_TO_MACHINE_COPY = {
   optionLabel: 'Apply to machine',
   optionDescription:
     "Copy this chatroom's team, harness and model settings to the other active chatrooms on this machine.",
-  checking: 'Checking chatrooms…',
-  allMatching: 'Every other active chatroom on this machine already matches this chatroom.',
-  noTargets: 'No other active chatrooms use this machine.',
   noSavedSettingsNote:
     'This chatroom has no saved agent settings, so only the team will be copied.',
+  dialogTitle: 'Apply to other chatrooms on this machine?',
+  dialogTeamLabel: 'Team',
+  dialogWorkspaceLabel: 'Workspace',
+  dialogRunNote:
+    'Every other active chatroom on this machine is updated in the background, several at a time. You can cancel it while it runs.',
+  confirmLabel: 'Apply to chatrooms on this machine',
+  starting: 'Starting…',
+  cancel: 'Cancel',
+  inProgress: 'An apply to machine is already running on this machine.',
+  startErrorFallback: 'Could not start the apply. Try again.',
+  actionErrorFallback: 'Could not update the apply. Try again.',
   unavailableNoTeam: 'Select a team in this chatroom first.',
   unavailableNoWorkspace:
     'This chatroom has no active workspace. Open a workspace on the machine first.',
   unavailableMachineNotOwned: "This workspace's machine is not registered to you.",
-  planErrorFallback: 'Could not check the other chatrooms. Try again.',
-  applyErrorFallback: 'Could not apply to the other chatrooms. Try again.',
-  dialogTitle: 'Apply to other chatrooms on this machine?',
-  dialogTeamLabel: 'Team',
-  dialogWorkspaceLabel: 'Workspace',
-  dialogLoading: 'Checking chatrooms…',
-  staleSource: 'The current chatroom changed while you were reviewing. Nothing was applied.',
-  staleTargetReason: 'Changed while you were reviewing — skipped.',
-  reviewAgain: 'Review again',
-  cancel: 'Cancel',
-  applying: 'Applying…',
+  runHeader: 'Apply to machine',
+  progressDiscovering: 'Finding chatrooms on this machine…',
+  progressAriaLabel: 'Apply progress',
+  cancelRun: 'Cancel apply',
+  stopConfirmTitle: 'Stop applying?',
+  stopKeep: 'Keep applying',
+  stopConfirm: 'Stop apply',
+  cancellingRun: 'Cancelling…',
   summaryHeader: 'Applied to chatrooms on this machine',
+  cancelledRun: 'Apply cancelled',
+  staleRunHeader: 'Apply stopped',
+  failedRunHeader: 'Apply failed',
+  staleSourceRun: 'The current chatroom changed before all chatrooms were updated.',
+  failedRun: 'Could not finish applying to all chatrooms.',
   summaryDismiss: 'Dismiss apply summary',
   noChatroomsChanged: 'No chatrooms changed',
+  noTargets: 'No other active chatrooms use this machine.',
+  loadMore: 'Load more',
+  targetsLoadingLabel: 'Loading chatrooms',
+  notAppliedLabel: 'NOT APPLIED',
 } as const;
 
 const UNAVAILABLE_COPY: Record<ApplyToMachineUnavailableCode, string> = {
@@ -55,153 +68,110 @@ const UNAVAILABLE_COPY: Record<ApplyToMachineUnavailableCode, string> = {
   machine_not_owned: APPLY_TO_MACHINE_COPY.unavailableMachineNotOwned,
 };
 
-/** The inline unavailable reason for the sidebar. null when the plan is healthy. */
-export function mapApplyToMachineUnavailable(
-  unavailable: { code: ApplyToMachineUnavailableCode; message: string } | null,
-  queryError: unknown
-): string | null {
-  if (queryError) {
-    return describeError(queryError, { fallback: APPLY_TO_MACHINE_COPY.planErrorFallback }).message;
-  }
-  if (!unavailable) return null;
-  // A backend code outside the union keeps the backend text.
+/** Fixed copy for a typed start unavailable result; an unknown code keeps backend text. */
+export function mapApplyToMachineUnavailable(unavailable: ApplyToMachineUnavailable): string {
   return UNAVAILABLE_COPY[unavailable.code] ?? unavailable.message;
 }
 
-/** Error text for a thrown apply failure, through describeError only. */
-export function describeApplyToMachineError(error: unknown): string {
-  return describeError(error, { fallback: APPLY_TO_MACHINE_COPY.applyErrorFallback }).message;
+/** Error text for a thrown start failure, through describeError only. */
+export function describeApplyToMachineStartError(error: unknown): string {
+  return describeError(error, { fallback: APPLY_TO_MACHINE_COPY.startErrorFallback }).message;
+}
+
+/** Error text for a thrown cancel or dismiss failure, through describeError only. */
+export function describeApplyToMachineActionError(error: unknown): string {
+  return describeError(error, { fallback: APPLY_TO_MACHINE_COPY.actionErrorFallback }).message;
 }
 
 function plural(n: number, singular: string, pluralForm: string): string {
   return n === 1 ? `1 ${singular}` : `${n} ${pluralForm}`;
 }
 
-function applyToMachineChangeCount(counts: ApplyToMachinePlanCounts): number {
-  return counts.teamSwitched + counts.agentSettingsUpdated;
-}
-
-export function applyToMachinePrimaryLabel(changeCount: number): string {
-  return changeCount === 1 ? 'Apply to 1 chatroom' : `Apply to ${changeCount} chatrooms`;
-}
-
-export interface ApplyToMachinePickerView {
-  optionEnabled: boolean;
-  statusLine: string | null;
-  showNoSavedSettingsNote: boolean;
-  changeCount: number;
-}
-
-/** The popover option state, one source for the copy and the enablement. */
-// fallow-ignore-next-line complexity
-export function describeApplyToMachinePicker(
-  plan: ApplyToMachinePlan | undefined,
-  isLoading: boolean
-): ApplyToMachinePickerView {
-  if (isLoading || !plan || plan.unavailable) {
-    return {
-      optionEnabled: false,
-      statusLine: APPLY_TO_MACHINE_COPY.checking,
-      showNoSavedSettingsNote: false,
-      changeCount: 0,
-    };
+export function describeApplyToMachineProgress(run: ApplyToMachineRun): string {
+  if (run.status === 'discovering') {
+    return run.counts.total > 0
+      ? `${APPLY_TO_MACHINE_COPY.progressDiscovering} ${run.counts.total} found`
+      : APPLY_TO_MACHINE_COPY.progressDiscovering;
   }
-  const changeCount = applyToMachineChangeCount(plan.counts);
-  if (plan.targets.length === 0) {
-    return {
-      optionEnabled: false,
-      statusLine: APPLY_TO_MACHINE_COPY.noTargets,
-      showNoSavedSettingsNote: false,
-      changeCount,
-    };
-  }
-  if (changeCount === 0) {
-    return {
-      optionEnabled: false,
-      statusLine: APPLY_TO_MACHINE_COPY.allMatching,
-      showNoSavedSettingsNote: false,
-      changeCount,
-    };
-  }
-  return {
-    optionEnabled: true,
-    statusLine: null,
-    showNoSavedSettingsNote: !plan.source.hasSavedSettings && plan.counts.teamSwitched > 0,
-    changeCount,
-  };
+  const done = Math.max(run.counts.total - run.counts.pending, 0);
+  return `Applying to chatrooms… ${done} of ${run.counts.total} done`;
 }
 
-export interface ApplyToMachinePlanCountLines {
-  changeCount: number;
-  changeCountsLine: string;
-  agentCountsLine: string | null;
+export function applyToMachineProgressValue(run: ApplyToMachineRun): {
+  value: number;
+  max: number;
+} {
+  const max = Math.max(run.counts.total, 1);
+  if (run.status === 'discovering') return { value: 0, max };
+  return { value: Math.max(run.counts.total - run.counts.pending, 0), max };
 }
 
-// fallow-ignore-next-line complexity
-export function describeApplyToMachinePlanCounts(
-  counts: ApplyToMachinePlanCounts
-): ApplyToMachinePlanCountLines {
-  const changeCount = applyToMachineChangeCount(counts);
-  const changeParts = [
-    counts.teamSwitched > 0 ? `${counts.teamSwitched} team switched` : null,
-    counts.agentSettingsUpdated > 0
-      ? `${counts.agentSettingsUpdated} agent settings updated`
-      : null,
-    counts.alreadyMatching > 0 ? `${counts.alreadyMatching} already matching` : null,
+// fallow-ignore-next-line unused-export complexity
+export function describeApplyToMachineRunCounts(run: ApplyToMachineRun): string {
+  const { counts } = run;
+  if (counts.total === 0) {
+    return run.status === 'complete'
+      ? APPLY_TO_MACHINE_COPY.noTargets
+      : APPLY_TO_MACHINE_COPY.noChatroomsChanged;
+  }
+  const parts = [
+    counts.changed > 0 ? plural(counts.changed, 'chatroom changed', 'chatrooms changed') : null,
+    counts.unchanged > 0 ? `${counts.unchanged} already matched` : null,
     counts.skipped > 0 ? `${counts.skipped} skipped` : null,
+    counts.failed > 0 ? `${counts.failed} failed` : null,
+    run.status !== 'complete' && counts.pending > 0 ? `${counts.pending} not applied` : null,
   ].filter((part): part is string => part !== null);
-  const agentParts = [
-    counts.runningAgentsToStop > 0
-      ? plural(counts.runningAgentsToStop, 'running agent will stop', 'running agents will stop')
-      : null,
-    counts.runningAgentsToRestart > 0
-      ? plural(
-          counts.runningAgentsToRestart,
-          'running agent will restart',
-          'running agents will restart'
-        )
-      : null,
-  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(' · ') : APPLY_TO_MACHINE_COPY.noChatroomsChanged;
+}
+
+export interface ApplyToMachineTerminalView {
+  role: 'alert' | 'status';
+  tone: 'error' | 'success' | 'neutral';
+  header: string;
+  message: string | null;
+  countsLine: string;
+}
+
+// fallow-ignore-next-line complexity
+export function describeApplyToMachineTerminal(
+  run: ApplyToMachineRun
+): ApplyToMachineTerminalView | null {
+  if (run.status === 'discovering' || run.status === 'running') return null;
+  const header =
+    run.status === 'complete'
+      ? APPLY_TO_MACHINE_COPY.summaryHeader
+      : run.status === 'cancelled'
+        ? APPLY_TO_MACHINE_COPY.cancelledRun
+        : run.status === 'stale_source'
+          ? APPLY_TO_MACHINE_COPY.staleRunHeader
+          : APPLY_TO_MACHINE_COPY.failedRunHeader;
+  const message =
+    run.status === 'stale_source'
+      ? APPLY_TO_MACHINE_COPY.staleSourceRun
+      : run.status === 'failed'
+        ? APPLY_TO_MACHINE_COPY.failedRun
+        : null;
+  const tone: ApplyToMachineTerminalView['tone'] =
+    run.status === 'failed' || run.status === 'stale_source' || run.counts.failed > 0
+      ? 'error'
+      : run.status === 'complete'
+        ? 'success'
+        : 'neutral';
   return {
-    changeCount,
-    changeCountsLine: changeParts.join(' · '),
-    agentCountsLine: agentParts.length > 0 ? agentParts.join(' · ') : null,
+    role: tone === 'error' ? 'alert' : 'status',
+    tone,
+    header,
+    message,
+    countsLine: describeApplyToMachineRunCounts(run),
   };
 }
 
-const PLAN_TARGET_LABEL: Record<ApplyToMachinePlanTarget['kind'], string> = {
-  team_switch: 'switches team',
-  update: 'updates agent settings',
-  unchanged: 'already matches',
-  skipped: 'skipped',
-};
-
-const PLAN_TARGET_CLASS: Record<ApplyToMachinePlanTarget['kind'], string> = {
-  team_switch: 'text-chatroom-status-info',
-  update: 'text-chatroom-status-info',
-  unchanged: 'text-chatroom-text-muted',
-  skipped: 'text-chatroom-text-muted',
-};
-
-export interface ApplyToMachineTargetRow {
-  chatroomId: string;
-  displayName: string;
-  label: string;
-  labelClassName: string;
-  reason?: string;
-  reasonClassName?: string;
-}
-
-export function planTargetRows(plan: ApplyToMachinePlan): ApplyToMachineTargetRow[] {
-  return plan.targets.map((target) => ({
-    chatroomId: target.chatroomId,
-    displayName: target.displayName,
-    label: PLAN_TARGET_LABEL[target.kind],
-    labelClassName: PLAN_TARGET_CLASS[target.kind],
-    ...(target.reason
-      ? { reason: target.reason, reasonClassName: 'text-chatroom-status-warning' }
-      : {}),
-  }));
+export function describeStopConfirmBody(run: ApplyToMachineRun): string {
+  const first =
+    run.counts.changed > 0
+      ? 'Chatrooms that already changed stay changed.'
+      : 'No chatroom has changed yet.';
+  return `${first} Stopping prevents more chatrooms from being updated.`;
 }
 
 export function switchConsequence(teamName: string): string {
@@ -232,7 +202,7 @@ const OUTCOME_CLASS: Record<ApplyToMachineTargetOutcome, string> = {
   unchanged: 'text-chatroom-text-muted',
 };
 
-export interface ApplyToMachineSummaryRow {
+export interface ApplyToMachineTargetRow {
   chatroomId: string;
   displayName: string;
   label: string;
@@ -242,55 +212,33 @@ export interface ApplyToMachineSummaryRow {
   failedRoles: readonly { role: string; reason: string }[];
 }
 
-export interface ApplyToMachineSummaryView {
-  hasFailure: boolean;
-  countsLine: string;
-  rows: ApplyToMachineSummaryRow[];
-}
-
-const CHANGED_OUTCOMES: ReadonlySet<ApplyToMachineTargetOutcome> = new Set([
-  'team_switched',
-  'updated',
-  'restarted',
-  'saved',
-]);
-
 // fallow-ignore-next-line complexity
-export function describeApplyToMachineSummary(
-  result: Extract<ApplyToMachineResult, { outcome: 'complete' }>
-): ApplyToMachineSummaryView {
-  const targets = result.targets;
-  const changed = targets.filter((t) => CHANGED_OUTCOMES.has(t.outcome)).length;
-  const matched = targets.filter((t) => t.outcome === 'unchanged').length;
-  const skipped = targets.filter((t) => t.outcome === 'skipped').length;
-  const failed = targets.filter(
-    (t) => t.outcome === 'failed' || (t.failedRoles?.length ?? 0) > 0
-  ).length;
-
-  const countsParts = [
-    changed > 0 ? plural(changed, 'chatroom changed', 'chatrooms changed') : null,
-    matched > 0 ? `${matched} already matched` : null,
-    skipped > 0 ? `${skipped} skipped` : null,
-  ].filter((part): part is string => part !== null);
-  const countsLine =
-    countsParts.length > 0 ? countsParts.join(' · ') : APPLY_TO_MACHINE_COPY.noChatroomsChanged;
-
-  const rows: ApplyToMachineSummaryRow[] = targets.map((target) => ({
-    chatroomId: target.chatroomId,
-    displayName: target.displayName,
-    label: OUTCOME_LABEL[target.outcome],
-    labelClassName: OUTCOME_CLASS[target.outcome],
-    ...(target.reason
-      ? {
-          reason: target.reason,
+export function describeApplyToMachineTargetRow(
+  job: ApplyToMachineTargetJob
+): ApplyToMachineTargetRow {
+  if (job.status === 'pending' || job.outcome === undefined) {
+    return {
+      chatroomId: job.chatroomId,
+      displayName: job.displayName,
+      label: APPLY_TO_MACHINE_COPY.notAppliedLabel,
+      labelClassName: 'text-chatroom-text-muted',
+      failedRoles: [],
+    };
+  }
+  return {
+    chatroomId: job.chatroomId,
+    displayName: job.displayName,
+    label: OUTCOME_LABEL[job.outcome],
+    labelClassName: OUTCOME_CLASS[job.outcome],
+    ...(job.reason === undefined
+      ? {}
+      : {
+          reason: job.reason,
           reasonClassName:
-            target.outcome === 'failed'
+            job.outcome === 'failed'
               ? 'text-chatroom-status-error'
               : 'text-chatroom-status-warning',
-        }
-      : {}),
-    failedRoles: target.failedRoles ?? [],
-  }));
-
-  return { hasFailure: failed > 0, countsLine, rows };
+        }),
+    failedRoles: job.failedRoles ?? [],
+  };
 }
