@@ -36,8 +36,13 @@ const pageSchema = z.strictObject({
 /** One configuration entry: the wire row plus its shared stream position. */
 function toConfigEntry(entry: z.infer<typeof entryEnvelopeSchema>): AgentConfigStreamEntry {
   const event = agentConfigStreamEventSchema.parse(entry.event);
+  if (event.seq !== entry.seq) {
+    throw new Error(
+      `Machine action stream entry seq ${entry.seq} does not match event seq ${event.seq}`
+    );
+  }
   return {
-    seq: entry.seq as MachineActionSeq,
+    seq: entry.seq,
     kind: entry.kind,
     event: {
       eventId: event.eventId,

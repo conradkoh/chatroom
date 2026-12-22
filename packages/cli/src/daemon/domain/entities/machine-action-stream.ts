@@ -62,5 +62,5 @@ export interface MachineSyncCursor {
 export interface MachineSyncPosition {
   readonly appliedSeq: MachineActionSeq;
   /** Undefined until the stream head is observed. */
-  readonly headSeq: number | undefined;
+  readonly headSeq: MachineActionSeq | undefined;
 }

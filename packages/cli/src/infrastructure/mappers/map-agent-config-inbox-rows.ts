@@ -21,7 +21,7 @@ const agentConfigInboxRowSchema = z.strictObject({
   model: z.string(),
   workingDir: z.string(),
   slotKey: z.string().optional(),
-  seq: z.number().optional(),
+  seq: z.number().int().nonnegative().optional(),
   status: z.enum(WorkspaceAgentConfigInboxStatus),
   createdAt: z.number(),
   processedAt: z.number().optional(),
@@ -41,7 +41,7 @@ const agentConfigInboxEventSchema = agentConfigInboxRowSchema.transform(toEvent)
 
 /** A stream entry: a row that carries its per-machine `seq` position. */
 export const agentConfigStreamEventSchema = agentConfigInboxRowSchema
-  .extend({ seq: z.number() })
+  .extend({ seq: z.number().int().nonnegative() })
   .transform(toEvent);
 
 export type AgentConfigInboxEvent = z.infer<typeof agentConfigInboxEventSchema>;

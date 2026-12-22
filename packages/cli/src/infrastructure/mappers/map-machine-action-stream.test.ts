@@ -65,6 +65,24 @@ describe('mapMachineActionStreamPage', () => {
     ).toThrow();
   });
 
+  test('fails when the entry position disagrees with its event position', () => {
+    expect(() =>
+      mapMachineActionStreamPage({
+        entries: [{ seq: 7, kind: 'agent_config', event: configRow({ seq: 8 }) }],
+        hasMore: false,
+      })
+    ).toThrow(/does not match event seq/);
+  });
+
+  test('fails when an event position is not a non-negative integer', () => {
+    expect(() =>
+      mapMachineActionStreamPage({
+        entries: [{ seq: 7, kind: 'agent_config', event: configRow({ seq: 7.5 }) }],
+        hasMore: false,
+      })
+    ).toThrow(/seq/);
+  });
+
   test('rejects an unknown entry kind', () => {
     expect(() =>
       mapMachineActionStreamPage({

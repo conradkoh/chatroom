@@ -2,9 +2,9 @@
 // forbid hiding that wiring in shared code (see inbound/README.md).
 // fallow-ignore-file code-duplication
 import type { SessionId } from 'convex-helpers/server/sessions';
-import { z } from 'zod';
 
 import { api } from '../../../api.js';
+import { mapMachineActionStreamHead } from '../../../infrastructure/mappers/map-machine-action-stream.js';
 import type { MachineActionStreamHead } from '../../domain/entities/machine-action-stream.js';
 import type { InboundSourceDeps, InboundSourceHandle } from '../contract.js';
 import {
@@ -23,11 +23,6 @@ export interface MachineActionStreamFeed {
   subscribe(listener: (head: MachineActionStreamHead) => void): Unsubscribe;
 }
 
-const headSchema: z.ZodType<MachineActionStreamHead> = z.strictObject({
-  seq: z.number().int().nonnegative(),
-  acknowledgedSeq: z.number().int().nonnegative(),
-});
-
 /** Head identity: an identical consecutive head is not re-notified. */
 function headSnapshotKey(head: MachineActionStreamHead): string {
   return `${head.seq}:${head.acknowledgedSeq}`;
@@ -40,7 +35,7 @@ export function createMachineActionStreamFeed(deps: InboundSourceDeps): MachineA
     query: api.daemon.machineActionStream.getHead,
     // Convex session args are strings outside the server; brand once at the boundary.
     args: { sessionId: deps.sessionId as SessionId, machineId: deps.machineId },
-    parse: (raw) => headSchema.parse(raw),
+    parse: mapMachineActionStreamHead,
     snapshotKey: headSnapshotKey,
   };
   let subscription: InboundSourceHandle | undefined;
