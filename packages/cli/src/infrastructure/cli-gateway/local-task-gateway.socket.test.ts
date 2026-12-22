@@ -63,6 +63,7 @@ describe('cli.taskRead local socket round trip', () => {
       convexUrl: 'http://test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask,
         recordHandoffOutcome: vi.fn(async () => undefined),
         loadAssignedTaskForAction: vi.fn(async () => null),

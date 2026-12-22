@@ -30,7 +30,7 @@ export interface CliGatewayService extends HandoffGatewayOps, TaskReadGatewayOps
 /** Narrow task-service surface the gateway uses for its CLI requests. */
 type CliGatewayTaskService = Pick<
   TaskService,
-  'recordHandoffOutcome' | 'loadAssignedTaskForAction' | 'startTask'
+  'recordHandoffOutcome' | 'loadAssignedTaskForAction' | 'startTask' | 'completeActiveTasksForRole'
 > &
   Partial<Pick<TaskService, 'listTasksForRole' | 'notifyHandoffCommitted'>>;
 

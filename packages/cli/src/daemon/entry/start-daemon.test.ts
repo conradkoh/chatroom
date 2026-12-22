@@ -569,6 +569,7 @@ describe('startDaemon', () => {
       },
       snapshots,
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => ['task-before']),
         recordHandoffOutcome: vi.fn(async () => undefined),
         loadAssignedTaskForAction: vi.fn(),
         notifyHandoffCommitted,

@@ -38,6 +38,7 @@ function createService(
     snapshots?: ReturnType<typeof createInMemoryTaskDeliverySnapshotStore>;
     localHandoffWake?: boolean;
     notifyHandoffCommitted?: (args: { task: AssignedTask }) => Promise<HandoffWakeOutcome>;
+    completeActiveTasksForRole?: (args: { chatroomId: string; role: string }) => readonly string[];
   } = {}
 ) {
   const listTasksForRole = vi.fn((): readonly AssignedTask[] => [inProgressTask]);
@@ -52,6 +53,9 @@ function createService(
   const recordHandoffOutcome = vi.fn(async () => {
     events.push('task-service');
   });
+  const completeActiveTasksForRole = vi.fn(
+    overrides.completeActiveTasksForRole ?? (() => [] as readonly string[])
+  );
   const notifyHandoffCommitted = vi.fn(
     async (_args: { task: AssignedTask }): Promise<HandoffWakeOutcome> => {
       events.push('local-wake');
@@ -73,6 +77,7 @@ function createService(
       ? { localHandoffWake: overrides.localHandoffWake }
       : {}),
     taskService: {
+      completeActiveTasksForRole,
       startTask: vi.fn(() => ({ kind: 'missing' as const })),
       loadAssignedTaskForAction,
       recordHandoffOutcome,
@@ -86,6 +91,7 @@ function createService(
     service,
     mutation,
     loadAssignedTaskForAction,
+    completeActiveTasksForRole,
     recordHandoffOutcome,
     notifyHandoffCommitted,
     listTasksForRole,
@@ -124,6 +130,23 @@ describe('CLI gateway service', () => {
     expect(mutation.mock.calls[0]?.[1]).toMatchObject({
       attachedArtifactIds: ['a1', 'a2'],
     });
+  });
+
+  test('returns the locally derived completed task ids after recording the handoff outcome', async () => {
+    const events: string[] = [];
+    const { service, logs } = createService({ success: true, newTaskId: null }, events, {
+      completeActiveTasksForRole: ({ role }) => {
+        events.push(`complete:${role}`);
+        return ['task-before'];
+      },
+    });
+
+    await expect(service.handoff({ ...args, targetRole: 'user' })).resolves.toMatchObject({
+      completedTaskIds: ['task-before'],
+    });
+
+    expect(events).toEqual(['backend', 'complete:planner', 'task-service']);
+    expect(logs).toContain('[CliGateway:completed tasks=task-before chatroom=room-1 role=planner]');
   });
 
   test('updates task service and adopts the next task before resolving', async () => {
@@ -190,6 +213,7 @@ describe('CLI gateway service', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction: vi.fn(async () => {
           events.push('load');
@@ -226,6 +250,7 @@ describe('CLI gateway service', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => [inProgressTask]),
         loadAssignedTaskForAction: vi.fn(),
@@ -263,6 +288,7 @@ describe('CLI gateway service', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => [inProgressTask]),
         loadAssignedTaskForAction: vi.fn(),
@@ -293,6 +319,7 @@ describe('CLI gateway service', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(),
@@ -383,6 +410,7 @@ describe('sender agent snapshot', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
@@ -419,6 +447,7 @@ describe('sender agent snapshot', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
@@ -455,6 +484,7 @@ describe('sender agent snapshot', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
@@ -480,6 +510,7 @@ describe('sender agent snapshot', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
@@ -945,6 +976,7 @@ describe('target delivery snapshot staging', () => {
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       localHandoffWake: true,
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome,
@@ -979,6 +1011,7 @@ describe('target delivery snapshot staging', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction,
         recordHandoffOutcome: vi.fn(async () => undefined),
@@ -1019,6 +1052,7 @@ describe('target delivery snapshot staging', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(async () => undefined),
@@ -1062,6 +1096,7 @@ describe('target delivery snapshot staging', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(async () => undefined),
@@ -1129,6 +1164,7 @@ describe('CLI gateway task read', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
         startTask: startTask as never,
         loadAssignedTaskForAction: vi.fn(async () => null),
         recordHandoffOutcome: vi.fn(async () => undefined),
