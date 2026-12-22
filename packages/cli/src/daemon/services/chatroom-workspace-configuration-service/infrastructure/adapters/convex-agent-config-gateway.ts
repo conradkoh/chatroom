@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import { api } from '../../../../../api.js';
 import {
   mapAgentConfigInboxRows,
@@ -14,6 +16,22 @@ type Backend = {
   mutation: (fn: unknown, args: Record<string, unknown>) => Promise<unknown>;
   query: (fn: unknown, args: Record<string, unknown>) => Promise<unknown>;
 };
+
+/** Wire contract for `daemon.agentConfigInbox.getHead`: the last allocated `seq`, or 0. */
+const headSeqResponseSchema = z.number().int().nonnegative();
+
+/** Wire contracts for the cursor and legacy acknowledgements. */
+const processedCountResponseSchema = z.object({ processed: z.number().int().nonnegative() });
+const processedFlagResponseSchema = z.object({ processed: z.boolean() });
+
+/** Parses one backend response once; an unexpected shape fails with a clear message. */
+function parseResponse<T>(schema: z.ZodType<T>, raw: unknown, label: string): T {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(`Invalid ${label} payload: ${z.prettifyError(parsed.error)}`);
+  }
+  return parsed.data;
+}
 
 /** Inbox read side for the configuration service (`api.daemon.agentConfigInbox`). */
 export interface AgentConfigGateway {
@@ -60,19 +78,23 @@ export function createConvexAgentConfigGateway(backend: Backend): AgentConfigGat
       return mapAgentConfigStreamRows(rows);
     },
     getAgentConfigHeadSeq: async ({ sessionId, machineId }) => {
-      const head = await backend.query(api.daemon.agentConfigInbox.getHead, {
+      const raw = await backend.query(api.daemon.agentConfigInbox.getHead, {
         sessionId,
         machineId,
       });
-      return typeof head === 'number' ? head : 0;
+      return parseResponse(headSeqResponseSchema, raw, 'daemon.agentConfigInbox.getHead');
     },
     acknowledgeAgentConfigApplied: async ({ sessionId, machineId, appliedSeq }) => {
-      const result = (await backend.mutation(api.daemon.agentConfigInbox.acknowledgeApplied, {
+      const raw = await backend.mutation(api.daemon.agentConfigInbox.acknowledgeApplied, {
         sessionId,
         machineId,
         appliedSeq,
-      })) as { processed?: number };
-      return result.processed ?? 0;
+      });
+      return parseResponse(
+        processedCountResponseSchema,
+        raw,
+        'daemon.agentConfigInbox.acknowledgeApplied'
+      ).processed;
     },
     listPendingAgentConfigEvents: async ({ sessionId, machineId }) => {
       const rows = await backend.query(api.daemon.agentConfigInbox.listPending, {
@@ -89,12 +111,16 @@ export function createConvexAgentConfigGateway(backend: Backend): AgentConfigGat
       return mapAgentConfigInboxRows(rows);
     },
     markAgentConfigEventProcessed: async ({ sessionId, machineId, eventId }) => {
-      const result = (await backend.mutation(api.daemon.agentConfigInbox.markProcessed, {
+      const raw = await backend.mutation(api.daemon.agentConfigInbox.markProcessed, {
         sessionId,
         machineId,
         eventId,
-      })) as { processed?: boolean };
-      return Boolean(result.processed);
+      });
+      return parseResponse(
+        processedFlagResponseSchema,
+        raw,
+        'daemon.agentConfigInbox.markProcessed'
+      ).processed;
     },
   };
 }
