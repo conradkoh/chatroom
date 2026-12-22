@@ -4,7 +4,7 @@
  * A fake gateway supplies the shared `seq` stream. The command applier is the
  * seam that observes dispatch order, handler completion, duplicates, and gaps.
  */
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { createMachineActionStreamApplier } from './machine-action-applier.js';
 import {
@@ -259,5 +259,56 @@ describe('machine action stream command dispatch', () => {
     expect(ops).toEqual(['config:reset', 'config:1']);
     expect(stream.appliedSeq()).toBe(1);
     expect(harness.acknowledged()).toBe(1);
+  });
+
+  test('a failed command dispatch holds its entry and retries before the later configuration entry applies', async () => {
+    vi.useFakeTimers();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const ops: string[] = [];
+      const entries: MachineActionStreamEntry[] = [startCommand(1), configEntry(2)];
+      const harness = createGateway(entries);
+      const memory = createStore();
+      const { config } = createAppliers(ops);
+      let commandAttempts = 0;
+      const stream = createMachineActionStream({
+        machineId: 'machine-1',
+        gateway: harness.gateway,
+        store: memory.store,
+        applier: createMachineActionStreamApplier({
+          config,
+          command: {
+            reset: () => undefined,
+            apply: async (entry) => {
+              commandAttempts += 1;
+              if (commandAttempts === 1) {
+                throw new Error('command received before task inbox started');
+              }
+              ops.push(`command:${entry.command.type}:${entry.seq}`);
+            },
+          },
+        }),
+      });
+
+      await stream.start();
+
+      expect(commandAttempts).toBe(1);
+      expect(ops).toEqual(['config:reset']);
+      expect(stream.appliedSeq()).toBe(0);
+      expect(memory.saved).toEqual([0]);
+      expect(harness.acknowledged()).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(commandAttempts).toBe(2);
+      expect(ops).toEqual(['config:reset', 'command:agent.requestStart:1', 'config:2']);
+      expect(memory.saved).toEqual([0, 1, 2]);
+      expect(harness.acknowledged()).toBe(2);
+      expect(stream.appliedSeq()).toBe(2);
+      stream.stop();
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
