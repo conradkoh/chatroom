@@ -1,0 +1,220 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { describe, expect, test } from 'vitest';
+
+import { createTaskStateRepository } from './task-state-repository.js';
+import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
+import {
+  createInMemoryTaskStateRepository,
+  type TaskStateRepository,
+} from '../../../../infrastructure/inbox/task-state-repository.js';
+
+function task(
+  taskId: string,
+  role = 'builder',
+  overrides: Partial<AssignedTask> = {}
+): AssignedTask {
+  return {
+    taskId,
+    chatroomId: 'room-1',
+    status: 'pending',
+    assignedTo: role,
+    updatedAt: 100,
+    createdAt: 10,
+    agentConfig: { role, machineId: 'machine-1' },
+    ...overrides,
+  };
+}
+
+function tempDbPath(): string {
+  return join(mkdtempSync(join(tmpdir(), 'task-state-')), 'task-state.sqlite');
+}
+
+describe('TaskStateRepository', () => {
+  const adapters: [string, () => TaskStateRepository][] = [
+    ['SQLite', () => createTaskStateRepository(tempDbPath())],
+    ['in-memory', () => createInMemoryTaskStateRepository()],
+  ];
+
+  test.each(adapters)('%s stores tasks and filters by chatroom and role', (_name, make) => {
+    const repository = make();
+    repository.upsert(task('task-1'));
+    repository.upsert(task('task-2', 'planner'));
+    repository.upsert(task('other-room', 'builder', { chatroomId: 'room-2' }));
+
+    expect(repository.getForRole('room-1', 'BUILDER', 'task-1')?.taskId).toBe('task-1');
+    expect(repository.getForRole('room-2', 'builder', 'task-1')).toBeNull();
+    expect(repository.listForRole('room-1', 'builder').map((row) => row.taskId)).toEqual([
+      'task-1',
+    ]);
+    expect(repository.listForRole('room-1', 'planner').map((row) => row.taskId)).toEqual([
+      'task-2',
+    ]);
+    expect(repository.listAll()).toHaveLength(3);
+    repository.close();
+  });
+
+  test.each(adapters)('%s tombstones removed tasks and blocks stale rows', (_name, make) => {
+    const repository = make();
+    repository.upsert(task('task-1', 'builder', { updatedAt: 100 }));
+
+    expect(repository.remove('room-1', 'builder', 'task-1', 100)).toBe(true);
+    expect(repository.getForRole('room-1', 'builder', 'task-1')).toBeNull();
+    expect(repository.upsert(task('task-1', 'builder', { updatedAt: 99 }))).toBe('tombstoned');
+    expect(repository.upsert(task('task-1', 'builder', { updatedAt: 100 }))).toBe('tombstoned');
+    expect(repository.upsert(task('task-1', 'builder', { updatedAt: 101 }))).toBe('applied');
+    repository.close();
+  });
+
+  test.each(adapters)('%s refuses a stale status patch', (_name, make) => {
+    const repository = make();
+    repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 200 }));
+
+    expect(repository.markStatus('room-1', 'builder', 'task-1', 'pending', 100)).toBe(false);
+    expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+      status: 'in_progress',
+      updatedAt: 200,
+    });
+    expect(repository.markStatus('room-1', 'builder', 'task-1', 'pending', 200)).toBe(true);
+
+    repository.upsert(task('task-2', 'builder', { status: 'completed' as never, updatedAt: 100 }));
+    expect(repository.markStatus('room-1', 'builder', 'task-2', 'pending', 100)).toBe(false);
+    repository.close();
+  });
+
+  test.each(adapters)('%s reconciles and replaces role snapshots', (_name, make) => {
+    const repository = make();
+    repository.replace([
+      task('stale', 'builder', { updatedAt: 1 }),
+      task('kept', 'builder', { updatedAt: 1 }),
+      task('planner-task', 'planner', { updatedAt: 1 }),
+    ]);
+    expect(repository.isInitialized()).toBe(true);
+
+    repository.reconcileStatuses([
+      task('kept', 'builder', { status: 'acknowledged', updatedAt: 2 }),
+      task('rehydrated', 'builder', { updatedAt: 3 }),
+    ]);
+
+    expect(repository.getForRole('room-1', 'builder', 'stale')).toBeNull();
+    expect(repository.getForRole('room-1', 'builder', 'kept')).toMatchObject({
+      status: 'acknowledged',
+      updatedAt: 2,
+    });
+    expect(repository.getForRole('room-1', 'builder', 'rehydrated')).toMatchObject({
+      updatedAt: 3,
+    });
+    expect(repository.getForRole('room-1', 'planner', 'planner-task')).toBeNull();
+    expect(repository.upsert(task('stale', 'builder', { updatedAt: 1 }))).toBe('tombstoned');
+
+    repository.upsert(task('planner-task', 'planner', { updatedAt: 5 }));
+    repository.replaceRole('room-1', 'builder', [task('rehydrated', 'builder', { updatedAt: 4 })]);
+    expect(repository.listForRole('room-1', 'builder').map((row) => row.taskId)).toEqual([
+      'rehydrated',
+    ]);
+    expect(repository.getForRole('room-1', 'builder', 'kept')).toBeNull();
+
+    repository.clearRole('room-1', 'BUILDER');
+    expect(repository.listForRole('room-1', 'builder')).toEqual([]);
+    expect(repository.getForRole('room-1', 'planner', 'planner-task')).toMatchObject({
+      taskId: 'planner-task',
+    });
+    repository.close();
+  });
+
+  test.each(adapters)('%s stores attempts and the active-task marker', (_name, make) => {
+    const repository = make();
+    const key = 'room-1:builder:task-1';
+
+    expect(repository.failureCount(key)).toBeUndefined();
+    expect(repository.recordFailedTurn(key)).toBe(1);
+    expect(repository.recordFailedTurn(key)).toBe(2);
+    expect(repository.failureCount(key)).toBe(2);
+
+    repository.setLadderEntry(key, { nudgedSessionKey: '1:a', sessionRestarts: 1 });
+    expect(repository.ladderEntry(key)).toEqual({ nudgedSessionKey: '1:a', sessionRestarts: 1 });
+    repository.clearLadderEntry(key);
+    expect(repository.ladderEntry(key)).toBeUndefined();
+    expect(repository.failureCount(key)).toBe(2);
+
+    repository.markRedeliveryExhausted(key);
+    expect(repository.isRedeliveryExhausted(key)).toBe(true);
+    expect(repository.listAttempts()).toEqual([{ key, failures: 2, parked: true }]);
+
+    repository.clearFailureCount(key);
+    expect(repository.failureCount(key)).toBe(0);
+    repository.clearRedeliveryExhausted(key);
+    expect(repository.listAttempts()).toEqual([]);
+
+    repository.setLadderEntry(key, { sessionRestarts: 0 });
+    repository.clearAttemptsWithPrefix('room-1:builder:');
+    expect(repository.listAttempts()).toEqual([]);
+
+    repository.startActiveTask({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      startedAt: 5,
+    });
+    expect(repository.getActiveTask('room-1', 'BUILDER')).toMatchObject({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      startedAt: 5,
+    });
+    expect(repository.clearActiveTask('room-1', 'builder')).toBe(true);
+    expect(repository.clearActiveTask('room-1', 'builder')).toBe(false);
+    expect(repository.getActiveTask('room-1', 'builder')).toBeUndefined();
+
+    repository.startActiveTask({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      startedAt: 5,
+    });
+    expect(repository.clearAllActiveTasks()).toBe(1);
+    expect(repository.getActiveTask('room-1', 'builder')).toBeUndefined();
+    repository.close();
+  });
+
+  test('SQLite restores tasks, tombstones, attempts, and markers after a restart', () => {
+    const path = tempDbPath();
+    const first = createTaskStateRepository(path);
+    first.replace([task('task-kept', 'builder', { updatedAt: 200 })]);
+    first.remove('room-1', 'builder', 'task-removed', 500);
+    first.recordFailedTurn('room-1:builder:task-retry');
+    first.recordFailedTurn('room-1:builder:task-retry');
+    first.setLadderEntry('room-1:builder:task-retry', {
+      nudgedSessionKey: '2:b',
+      sessionRestarts: 1,
+    });
+    first.markRedeliveryExhausted('room-1:builder:task-parked');
+    first.startActiveTask({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-kept',
+      startedAt: 7,
+    });
+    first.close();
+    first.close();
+
+    const second = createTaskStateRepository(path);
+    expect(second.isInitialized()).toBe(true);
+    expect(second.listAll()).toEqual([task('task-kept', 'builder', { updatedAt: 200 })]);
+    expect(second.upsert(task('task-removed', 'builder', { updatedAt: 500 }))).toBe('tombstoned');
+    expect(second.upsert(task('task-removed', 'builder', { updatedAt: 501 }))).toBe('applied');
+    expect(second.failureCount('room-1:builder:task-retry')).toBe(2);
+    expect(second.ladderEntry('room-1:builder:task-retry')).toEqual({
+      nudgedSessionKey: '2:b',
+      sessionRestarts: 1,
+    });
+    expect(second.isRedeliveryExhausted('room-1:builder:task-parked')).toBe(true);
+    expect(second.getActiveTask('room-1', 'builder')).toMatchObject({
+      taskId: 'task-kept',
+      startedAt: 7,
+    });
+    second.close();
+  });
+});
