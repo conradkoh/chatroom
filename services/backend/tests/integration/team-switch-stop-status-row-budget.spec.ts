@@ -124,7 +124,8 @@ async function setupSwitchedRoom(tag: string) {
   return { sessionId, chatroomId, machineId };
 }
 
-async function switchTeamAndClaimStop(
+/** Switches the team, then acknowledges the stream cursor that carried the marked stop. */
+async function switchTeamAndAcknowledgeStop(
   sessionId: SessionId,
   chatroomId: Id<'chatroom_rooms'>,
   machineId: string,
@@ -139,7 +140,13 @@ async function switchTeamAndClaimStop(
   if (result.outcome !== 'switched') throw new Error('expected switched');
   const [stopId] = result.commandIds;
   if (!stopId) throw new Error('expected a marked stop command');
-  await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+  const head = await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId });
+  await t.mutation(api.daemon.machineActionStream.acknowledge, {
+    sessionId,
+    machineId,
+    streamId: head.streamId,
+    appliedSeq: head.seq,
+  });
   return stopId;
 }
 
@@ -177,7 +184,7 @@ describe('team switch stop completion with reported targets', () => {
       machineId,
       observedPid: 202,
     });
-    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId, 'trio@1');
+    const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId, 'trio@1');
     await seedOfflineStatusRows(chatroomId, machineId, 600);
 
     const completed = await completeStop(sessionId, machineId, chatroomId, stopId, [
@@ -199,7 +206,7 @@ describe('team switch stop completion with reported targets', () => {
 
   test('matches a target directory and leaves the same role in another directory unchanged', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets-dir');
-    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+    const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
     const inScope = await seedStatusRow({
       chatroomId,
       role: 'builder',
@@ -235,7 +242,7 @@ describe('team switch stop completion with reported targets', () => {
 
   test('completes when a reported target has no status row', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets-empty');
-    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+    const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
 
     const completed = await completeStop(sessionId, machineId, chatroomId, stopId, [
       { role: 'architect' },
@@ -249,7 +256,7 @@ describe('team switch stop completion with reported targets', () => {
   test('leaves a reported target row owned by another machine unchanged', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets-machine');
     // `trio@1` retains `builder`, so its seeded row survives the switch.
-    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId, 'trio@1');
+    const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId, 'trio@1');
     const foreignRow = await seedStatusRow({
       chatroomId,
       role: 'builder',
@@ -274,7 +281,7 @@ describe('team switch stop completion with reported targets', () => {
 
   test('throws AGENT_OPERATION_LIMIT when the reported targets together hold 601 status rows', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets-sum');
-    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+    const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
     // 301 `builder` rows (1 seeded by setup) plus 300 `reviewer` rows: each role
     // stays under the per-query limit, so only the accumulated budget catches it.
     await seedOfflineStatusRowsForRole(chatroomId, machineId, 'builder', 300);
@@ -291,7 +298,7 @@ describe('team switch stop completion with reported targets', () => {
 
   test('throws AGENT_OPERATION_LIMIT when one reported target role has 513 status rows', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-targets-513');
-    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+    const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
     await seedOfflineStatusRowsForRole(chatroomId, machineId, 'builder', 513);
 
     await expect(
@@ -314,7 +321,7 @@ describe('team switch stop completion legacy room scope', () => {
       });
       await seedOfflineStatusRows(otherChatroomId, machineId, machineRowsInOtherRoom);
 
-      const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+      const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
       const completed = await completeStop(sessionId, machineId, chatroomId, stopId);
 
       expect(completed.skipped).toBeFalsy();
@@ -324,7 +331,7 @@ describe('team switch stop completion legacy room scope', () => {
 
   test('completes when the switched room itself has 512 status rows', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-room-512');
-    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+    const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
     await seedOfflineStatusRows(chatroomId, machineId, 512);
 
     const completed = await completeStop(sessionId, machineId, chatroomId, stopId);
@@ -335,7 +342,7 @@ describe('team switch stop completion legacy room scope', () => {
 
   test('throws AGENT_OPERATION_LIMIT when the switched room itself has 513 status rows', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-room-513');
-    const stopId = await switchTeamAndClaimStop(sessionId, chatroomId, machineId);
+    const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
     await seedOfflineStatusRows(chatroomId, machineId, 513);
 
     await expect(completeStop(sessionId, machineId, chatroomId, stopId)).rejects.toMatchObject({

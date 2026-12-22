@@ -48,7 +48,8 @@ function seedRow(
   );
 }
 
-// Enqueue an agent.stop and claim it through the daemon inbox mutation so it is `processing`.
+// Enqueue an agent.stop. A stream-numbered stop stays pending until the daemon
+// acknowledges the cursor; the shutdown fact proves the daemon executed it.
 async function claimStop(s: Setup, scope: { role?: string; workingDir?: string } = {}) {
   const commandId = await t.run((ctx) =>
     enqueueMachineCommand(ctx, {
@@ -56,11 +57,6 @@ async function claimStop(s: Setup, scope: { role?: string; workingDir?: string }
       command: { type: 'agent.stop', chatroomId: s.chatroomId, ...scope },
     })
   );
-  const claimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
-    sessionId: s.sessionId,
-    machineId: s.machineId,
-  });
-  expect(claimed?.commandId).toBe(commandId);
   return commandId;
 }
 
@@ -300,7 +296,7 @@ describe('reconcileAgentStatusAfterStop', () => {
     expect(row?.observedPid).toBe(9);
   });
 
-  test('a command that is not processing is skipped', async () => {
+  test('a legacy unnumbered pending command is skipped', async () => {
     const s = await setup();
     await seedRow(s.chatroomId, {
       role: 'builder',
@@ -310,11 +306,16 @@ describe('reconcileAgentStatusAfterStop', () => {
       lastEventAt: 1000,
     });
 
-    // Enqueue only; do not claim, so the command stays `pending`.
+    // A row written before the action stream has no `seq` and keeps the claim
+    // proof: only a processing row may complete.
     const cmd = await t.run((ctx) =>
-      enqueueMachineCommand(ctx, {
+      ctx.db.insert('chatroom_machineCommandInbox', {
         machineId: s.machineId,
         command: { type: 'agent.stop', chatroomId: s.chatroomId },
+        createdAt: Date.now(),
+        deadline: Date.now() + 60_000,
+        attemptCount: 0,
+        status: 'pending',
       })
     );
 

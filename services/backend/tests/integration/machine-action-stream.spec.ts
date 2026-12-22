@@ -13,6 +13,7 @@ import { describe, expect, test } from 'vitest';
 import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import { ensureWorkspaceAgentConfigInboxEvent } from '../../src/domain/usecase/agent/write-workspace-agent-config-inbox-event';
+import { enqueueMachineCommand } from '../../src/domain/usecase/machine/enqueue-machine-command';
 import { t } from '../../test.setup';
 import {
   createDuoTeamChatroom,
@@ -412,6 +413,139 @@ describe('machineActionStream queries', () => {
         appliedSeq: 2,
       })
     ).toEqual({ streamId: head.streamId, acknowledgedSeq: 2 });
+  });
+
+  test('listAfterSeq merges configuration and command entries in shared seq order', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('merge-kinds');
+    await writeConfig(chatroomId, machineId, 'model-a');
+    const startId = await t.run((ctx) =>
+      enqueueMachineCommand(ctx, {
+        machineId,
+        command: {
+          type: 'agent.requestStart',
+          requestId: 'stream-merge-start',
+          chatroomId,
+          role: 'builder',
+          agentHarness: 'opencode-sdk',
+          model: 'model-a',
+          workingDir: '/repo/a',
+          reason: 'user.start',
+          wantResume: false,
+        },
+      })
+    );
+    await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
+    const stopId = await t.run((ctx) =>
+      enqueueMachineCommand(ctx, { machineId, command: { type: 'agent.stop', chatroomId } })
+    );
+
+    const page = await t.query(api.daemon.machineActionStream.listAfterSeq, {
+      sessionId,
+      machineId,
+      afterSeq: 0,
+      limit: 50,
+    });
+    expect(
+      page.entries.map((entry) => [
+        entry.seq,
+        entry.kind,
+        entry.kind === 'agent_config' ? entry.event.model : entry.command.type,
+      ])
+    ).toEqual([
+      [1, 'agent_config', 'model-a'],
+      [2, 'agent_command', 'agent.requestStart'],
+      [3, 'agent_config', 'model-b'],
+      [4, 'agent_command', 'agent.stop'],
+    ]);
+    const [, startEntry, , stopEntry] = page.entries;
+    if (startEntry?.kind !== 'agent_command') throw new Error('expected a start command entry');
+    if (stopEntry?.kind !== 'agent_command') throw new Error('expected a stop command entry');
+    expect(startEntry.commandId).toBe(startId);
+    expect(stopEntry.commandId).toBe(stopId);
+
+    // A page that spans both kinds stays in shared order.
+    const firstPage = await t.query(api.daemon.machineActionStream.listAfterSeq, {
+      sessionId,
+      machineId,
+      afterSeq: 0,
+      limit: 2,
+    });
+    expect(firstPage.entries.map((entry) => entry.seq)).toEqual([1, 2]);
+    expect(firstPage.hasMore).toBe(true);
+    const secondPage = await t.query(api.daemon.machineActionStream.listAfterSeq, {
+      sessionId,
+      machineId,
+      afterSeq: 2,
+      limit: 2,
+    });
+    expect(secondPage.entries.map((entry) => entry.seq)).toEqual([3, 4]);
+    expect(secondPage.hasMore).toBe(false);
+  });
+
+  test('acknowledge deletes ordinary numbered command rows and retains a marked stop row', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('ack-commands');
+    const startId = await t.run((ctx) =>
+      enqueueMachineCommand(ctx, {
+        machineId,
+        command: {
+          type: 'agent.requestStart',
+          requestId: 'stream-ack-start',
+          chatroomId,
+          role: 'builder',
+          agentHarness: 'opencode-sdk',
+          model: 'model-a',
+          workingDir: '/repo/a',
+          reason: 'user.start',
+          wantResume: false,
+        },
+      })
+    );
+    const ordinaryStopId = await t.run((ctx) =>
+      enqueueMachineCommand(ctx, { machineId, command: { type: 'agent.stop', chatroomId } })
+    );
+    const markedStopId = await t.run((ctx) =>
+      enqueueMachineCommand(ctx, {
+        machineId,
+        teamSwitchChatroomId: chatroomId,
+        command: { type: 'agent.stop', chatroomId },
+      })
+    );
+    // A legacy unnumbered row stays outside the stream and is never pruned.
+    const legacyId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_machineCommandInbox', {
+        machineId,
+        command: { type: 'daemon.ping' },
+        createdAt: 1,
+        deadline: Number.MAX_SAFE_INTEGER,
+        attemptCount: 0,
+        status: 'pending',
+      })
+    );
+    const head = await getHead(sessionId, machineId);
+    expect(head).toMatchObject({ seq: 3, acknowledgedSeq: 0 });
+
+    expect(
+      await t.mutation(api.daemon.machineActionStream.acknowledge, {
+        sessionId,
+        machineId,
+        streamId: head.streamId,
+        appliedSeq: 2,
+      })
+    ).toEqual({ streamId: head.streamId, acknowledgedSeq: 2 });
+    expect(await t.run((ctx) => ctx.db.get(startId))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(ordinaryStopId))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(markedStopId))).not.toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(legacyId))).not.toBeNull();
+
+    // Acknowledging past the marked stop still retains its barrier row.
+    await t.mutation(api.daemon.machineActionStream.acknowledge, {
+      sessionId,
+      machineId,
+      streamId: head.streamId,
+      appliedSeq: 3,
+    });
+    expect(await t.run((ctx) => ctx.db.get(markedStopId))).not.toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(legacyId))).not.toBeNull();
   });
 
   test('two machines have different stream identities', async () => {
