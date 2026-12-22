@@ -232,4 +232,66 @@ describe('machineActionStream queries', () => {
     });
     expect(drained.map((row) => row.seq)).toEqual([undefined]);
   });
+
+  test('listAfterSeq clamps a zero or NaN page limit to one entry and starts at zero for a NaN cursor', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('limit-bounds');
+    await writeConfig(chatroomId, machineId, 'model-a');
+    await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
+
+    const zeroLimit = await t.query(api.daemon.machineActionStream.listAfterSeq, {
+      sessionId,
+      machineId,
+      afterSeq: 0,
+      limit: 0,
+    });
+    expect(zeroLimit.entries.map((entry) => entry.seq)).toEqual([1]);
+    expect(zeroLimit.hasMore).toBe(true);
+
+    const nanLimit = await t.query(api.daemon.machineActionStream.listAfterSeq, {
+      sessionId,
+      machineId,
+      afterSeq: 0,
+      limit: Number.NaN,
+    });
+    expect(nanLimit.entries.map((entry) => entry.seq)).toEqual([1]);
+    expect(nanLimit.hasMore).toBe(true);
+
+    const nanCursor = await t.query(api.daemon.machineActionStream.listAfterSeq, {
+      sessionId,
+      machineId,
+      afterSeq: Number.NaN,
+      limit: 5,
+    });
+    expect(nanCursor.entries.map((entry) => entry.seq)).toEqual([1, 2]);
+    expect(nanCursor.hasMore).toBe(false);
+  });
+
+  test('acknowledge never moves past the allocated head or accepts a fractional position', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('ack-bounds');
+    await writeConfig(chatroomId, machineId, 'model-a');
+    await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
+
+    expect(
+      await t.mutation(api.daemon.machineActionStream.acknowledge, {
+        sessionId,
+        machineId,
+        appliedSeq: 99,
+      })
+    ).toEqual({ acknowledgedSeq: 2 });
+    expect(
+      await t.mutation(api.daemon.machineActionStream.acknowledge, {
+        sessionId,
+        machineId,
+        appliedSeq: 1.5,
+      })
+    ).toEqual({ acknowledgedSeq: 2 });
+    expect(await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId })).toEqual(
+      { seq: 2, acknowledgedSeq: 2 }
+    );
+    const pending = await t.query(api.daemon.agentConfigInbox.listPending, {
+      sessionId,
+      machineId,
+    });
+    expect(pending).toEqual([]);
+  });
 });

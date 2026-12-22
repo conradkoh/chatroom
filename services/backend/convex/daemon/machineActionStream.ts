@@ -23,6 +23,36 @@ const MAX_PAGE_SIZE = 200;
 
 type ReadCtx = QueryCtx | MutationCtx;
 
+/** A configuration row that carries its shared stream position. */
+type NumberedConfigRow = Doc<'chatroomWorkspaceAgentConfigInbox'> & { readonly seq: number };
+
+/** True only for a configuration row allocated a stream position. */
+function isNumberedConfigRow(
+  row: Doc<'chatroomWorkspaceAgentConfigInbox'>
+): row is NumberedConfigRow {
+  return typeof row.seq === 'number';
+}
+
+/**
+ * Clamps a requested page limit to `1..MAX_PAGE_SIZE`. Convex `v.number()`
+ * admits NaN, which has no order, so NaN requests one entry.
+ */
+function clampPageLimit(limit: number): number {
+  if (Number.isNaN(limit)) return 1;
+  return Math.min(MAX_PAGE_SIZE, Math.max(1, Math.trunc(limit)));
+}
+
+/** True for a non-negative integer stream position. */
+function isStreamPosition(value: number): boolean {
+  return Number.isInteger(value) && value >= 0;
+}
+
+/** Monotonic acknowledged position: ignore invalid input and clamp to the head. */
+function nextAcknowledgedSeq(current: number, requested: number, headSeq: number): number {
+  if (!isStreamPosition(requested)) return current;
+  return Math.max(current, Math.min(requested, headSeq));
+}
+
 /** The per-machine head row, or null before the first stream write. */
 async function readHeadRow(
   ctx: ReadCtx,
@@ -35,8 +65,8 @@ async function readHeadRow(
 }
 
 /** One configuration entry on the machine action stream. */
-function toConfigEntry(row: Doc<'chatroomWorkspaceAgentConfigInbox'>) {
-  return { seq: row.seq as number, kind: 'agent_config' as const, event: row };
+function toConfigEntry(row: NumberedConfigRow) {
+  return { seq: row.seq, kind: 'agent_config' as const, event: row };
 }
 
 /**
@@ -90,7 +120,8 @@ export const getHead = query({
 /**
  * Entries after the daemon cursor, merged across kinds by the shared `seq` and
  * ordered ascending. Both pending and processed rows are returned: the daemon
- * cursor is the authority for what is applied.
+ * cursor is the authority for what is applied. A malformed cursor reads from
+ * the start instead of an undefined index position.
  */
 export const listAfterSeq = query({
   args: {
@@ -101,25 +132,24 @@ export const listAfterSeq = query({
   },
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    const limit = Math.min(Math.max(1, Math.floor(args.limit)), MAX_PAGE_SIZE);
+    const afterSeq = isStreamPosition(args.afterSeq) ? args.afterSeq : 0;
+    const limit = clampPageLimit(args.limit);
     const rows = await ctx.db
       .query('chatroomWorkspaceAgentConfigInbox')
-      .withIndex('by_machine_seq', (q) =>
-        q.eq('machineId', args.machineId).gt('seq', args.afterSeq)
-      )
+      .withIndex('by_machine_seq', (q) => q.eq('machineId', args.machineId).gt('seq', afterSeq))
       .order('asc')
       .take(limit + 1);
     const page = rows.slice(0, limit);
-    const entries = page
-      .filter((row) => typeof row.seq === 'number')
-      .map((row) => toConfigEntry(row));
+    const entries = page.filter(isNumberedConfigRow).map((row) => toConfigEntry(row));
     return { entries, hasMore: rows.length > limit };
   },
 });
 
 /**
- * Advances the acknowledged cursor, monotonically. Marks applied configuration
- * rows processed so the legacy inbox stays consistent for older daemons.
+ * Advances the acknowledged cursor, monotonically. A requested position beyond
+ * the allocated head, or not a non-negative integer, never moves the cursor.
+ * Marks applied configuration rows processed so the legacy inbox stays
+ * consistent for older daemons.
  */
 export const acknowledge = mutation({
   args: { ...SessionIdArg, machineId: v.string(), appliedSeq: v.number() },
@@ -128,7 +158,7 @@ export const acknowledge = mutation({
     const head = await readHeadRow(ctx, args.machineId);
     if (head === null) return { acknowledgedSeq: 0 };
     const current = head.acknowledgedSeq ?? 0;
-    const acknowledgedSeq = Math.max(current, args.appliedSeq);
+    const acknowledgedSeq = nextAcknowledgedSeq(current, args.appliedSeq, head.seq);
     if (acknowledgedSeq !== current) {
       await ctx.db.patch('chatroom_machineActionSeqHeads', head._id, {
         acknowledgedSeq,
