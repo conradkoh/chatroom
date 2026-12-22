@@ -83,6 +83,17 @@ async function seedActiveTask(chatroomId: Id<'chatroom_rooms'>) {
   });
 }
 
+/**
+ * Simulates the owning daemon's completion: the task leaves the active set.
+ * The backend handoff writes no task status, so a later handoff in the same
+ * room sees only the sender's still-active tasks.
+ */
+async function completeTaskAsDaemon(taskId: Id<'chatroom_tasks'>): Promise<void> {
+  await t.run(async (ctx) => {
+    await ctx.db.patch('chatroom_tasks', taskId, { status: 'completed' });
+  });
+}
+
 type QueuedRowSeed = {
   content: string;
   queuePosition: number;
@@ -1422,7 +1433,7 @@ describe('listQueued query', () => {
 });
 
 describe('_handoffHandler — queued task promotion on handoff-to-user', () => {
-  test('builder→planner handoff completes sender work and creates pending target task', async () => {
+  test('builder→planner handoff creates a pending target task and leaves the sender task untouched', async () => {
     const { sessionId } = await createTestSession('handoff-sender-waiting');
     const chatroomId = await createChatroom(sessionId);
     await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
@@ -1467,18 +1478,22 @@ describe('_handoffHandler — queued task promotion on handoff-to-user', () => {
 
     expect(result.success).toBe(true);
     expect(result.newTaskId).toBeTruthy();
-    expect(result.completedTaskIds).toContain(builderTaskId);
+    expect(result.completedTaskIds).toEqual([]);
+    // The daemon owns completion: the handoff writes no task status.
+    expect((await t.run((ctx) => ctx.db.get('chatroom_tasks', builderTaskId)))?.status).toBe(
+      'in_progress'
+    );
 
     const plannerTask = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', result.newTaskId!));
     expect(plannerTask?.status).toBe('pending');
     expect(plannerTask?.assignedTo).toBe('planner');
   });
 
-  test('when handing off to user and queued tasks exist, promotes first queued task to pending', async () => {
+  test('when handing off to user and queued tasks exist, the sender task and the queue stay untouched', async () => {
     const { sessionId } = await createTestSession('handoff-promote-1');
     const chatroomId = await createChatroom(sessionId);
 
-    // Create an in_progress task for the builder (will be completed by handoff)
+    // Create an in_progress task for the builder (the daemon completes it)
     const activeTaskId = await t.run(async (ctx) => {
       const now = Date.now();
       return await ctx.db.insert('chatroom_tasks', {
@@ -1521,7 +1536,9 @@ describe('_handoffHandler — queued task promotion on handoff-to-user', () => {
       }
     });
 
-    // Builder hands off to user (should complete the task + promote queued task)
+    // Builder hands off to user. The daemon owns completion, so the sender task
+    // stays active until the completion is projected and the handoff promotes
+    // nothing; daemon-triggered promotion lands in PR 10.
     const result = await t.mutation(api.messages.handoff, {
       sessionId,
       chatroomId,
@@ -1530,84 +1547,17 @@ describe('_handoffHandler — queued task promotion on handoff-to-user', () => {
       targetRole: 'user',
     });
 
-    // Verify promotion happened
     expect(result.success).toBe(true);
-    expect(result.promotedTaskId).toBeDefined();
+    expect(result.promotedTaskId).toBeNull();
 
-    // Verify the queued message is now promoted to chatroom_messages
     const queuedAfter = await t.query(api.messages.listQueued, {
       sessionId,
       chatroomId,
     });
-    expect(queuedAfter.length).toBe(0);
+    expect(queuedAfter.length).toBe(1);
 
-    // Verify the task status is now pending
-    const promotedTask = await t.run(async (ctx) => {
-      return await ctx.db.get(result.promotedTaskId!);
-    });
-    expect(promotedTask?.status).toBe('pending');
-  });
-
-  test('handoff-to-user promotes queue after handoff message so All-tab slice ordering is correct', async () => {
-    const { sessionId } = await createTestSession('handoff-promote-order');
-    const chatroomId = await createChatroom(sessionId);
-
-    const activeTaskId = await t.run(async (ctx) => {
-      const now = Date.now();
-      return await ctx.db.insert('chatroom_tasks', {
-        chatroomId,
-        createdBy: 'user',
-        content: 'task in progress',
-        status: 'in_progress',
-        createdAt: now,
-        updatedAt: now,
-        queuePosition: 0,
-        assignedTo: 'builder',
-      });
-    });
-
-    await t.mutation(api.messages.sendMessage, {
-      sessionId,
-      chatroomId,
-      senderRole: 'user',
-      content: 'queued message',
-      type: 'message',
-    });
-
-    await t.run(async (ctx) => {
-      const msg = await ctx.db
-        .query('chatroom_messages')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-        .filter((q) => q.eq(q.field('content'), 'task in progress'))
-        .first();
-      if (msg) await ctx.db.patch(activeTaskId, { sourceMessageId: msg._id });
-    });
-
-    const result = await t.mutation(api.messages.handoff, {
-      sessionId,
-      chatroomId,
-      senderRole: 'builder',
-      content: 'work complete',
-      targetRole: 'user',
-    });
-
-    expect(result.success).toBe(true);
-    expect(result.messageId).toBeTruthy();
-    expect(result.promotedTaskId).toBeTruthy();
-
-    const { handoffMsg, promotedUserMsg } = await t.run(async (ctx) => {
-      const handoff = await ctx.db.get('chatroom_messages', result.messageId!);
-      const promotedTask = await ctx.db.get('chatroom_tasks', result.promotedTaskId!);
-      const promotedUser = promotedTask?.sourceMessageId
-        ? await ctx.db.get('chatroom_messages', promotedTask.sourceMessageId)
-        : null;
-      return { handoffMsg: handoff, promotedUserMsg: promotedUser };
-    });
-
-    expect(handoffMsg?.type).toBe('handoff');
-    expect(promotedUserMsg?.senderRole).toBe('user');
-    expect(promotedUserMsg?.content).toBe('queued message');
-    expect(handoffMsg!._creationTime).toBeLessThan(promotedUserMsg!._creationTime);
+    const senderTask = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', activeTaskId));
+    expect(senderTask?.status).toBe('in_progress');
   });
 
   test('when handing off to user and no queued tasks, no promotion happens', async () => {
@@ -1790,7 +1740,7 @@ describe('_handoffHandler — envelope propagation across agent handoffs', () =>
     });
 
     expect(result.success).toBe(true);
-    expect(result.completedTaskIds).toContain(builderTaskId);
+    expect(result.completedTaskIds).toEqual([]);
 
     const plannerTask = await t.run(async (ctx) => ctx.db.get(result.newTaskId!));
     // Full copied + advanced envelope: team/entry -> team/implementation, session preserved.
@@ -2069,6 +2019,8 @@ describe('trio handoff graph and session policy', () => {
     const continuedTask = await t.run(async (ctx) => ctx.db.get(continued.newTaskId!));
     expect(continuedTask?.taskEnvelope?.sessionPolicy).toBe('continue');
     expect(continuedTask?.startInNewSession).toBe(false);
+    // The daemon completes the sender task the handoff covered.
+    await completeTaskAsDaemon(continueTaskId);
 
     const freshTaskId = await seedTrioTask(chatroomId, {
       assignedTo: 'coordinator',
@@ -2333,6 +2285,8 @@ describe('trio handoff graph and session policy', () => {
     const freshTask = await t.run(async (ctx) => ctx.db.get(fresh.newTaskId!));
     expect(freshTask?.taskEnvelope?.sessionPolicy).toBe('new');
     expect(freshTask?.startInNewSession).toBe(true);
+    // The daemon completes the sender task the handoff covered.
+    await completeTaskAsDaemon(freshSourceId);
 
     const continueSourceId = await t.run(async (ctx) => {
       const now = Date.now();
@@ -2534,7 +2488,7 @@ describe('trio-v2 handoff graph and session policy', () => {
     const chatroomId = await createTrioV2Chatroom(sessionId);
     await joinParticipants(sessionId, chatroomId, ['reviewer']);
 
-    await seedV2Task(chatroomId, {
+    const continuedSourceId = await seedV2Task(chatroomId, {
       assignedTo: 'coordinator',
       createdBy: 'user',
       queuePosition: 0,
@@ -2544,6 +2498,8 @@ describe('trio-v2 handoff graph and session policy', () => {
     expect(continued.success).toBe(true);
     const continuedTask = await t.run(async (ctx) => ctx.db.get(continued.newTaskId!));
     expect(continuedTask?.taskEnvelope?.sessionPolicy).toBe('continue');
+    // The daemon completes the sender task the handoff covered.
+    await completeTaskAsDaemon(continuedSourceId);
 
     await seedV2Task(chatroomId, {
       assignedTo: 'coordinator',
@@ -3146,7 +3102,7 @@ describe('generic configured-role handoff authorization', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.completedTaskIds).toContain(sourceTaskId);
+    expect(result.completedTaskIds).toEqual([]);
 
     const targetTask = await t.run(async (ctx) => ctx.db.get(result.newTaskId!));
     expect(targetTask?.assignedTo).toBe('architect');
@@ -3157,6 +3113,9 @@ describe('generic configured-role handoff authorization', () => {
       sessionPolicy: 'continue',
       handoffWorkflow: { preset: 'team', phase: 'implementation' },
     });
+    const sourceTask = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', sourceTaskId));
+    expect(sourceTask?.taskEnvelope).toEqual(sourceEnvelope);
+    expect(sourceTask?.status).toBe('in_progress');
   });
 });
 
@@ -3677,6 +3636,7 @@ describe('messages.handoff — staged target delivery snapshot', () => {
       targetRole: 'user',
       content: 'done',
       includeTargetDelivery: true,
+      hasActiveSenderWork: false,
     });
     expect(retry.success).toBe(true);
     expect(retry.messageId).toBe(first.messageId);

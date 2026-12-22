@@ -81,10 +81,6 @@ import { notifyUser as notifyUserUsecase } from '../src/domain/usecase/message/n
 import { walkToUserMessageId } from '../src/domain/usecase/message/resolve-origin-user-message-id';
 import { listActivatedSkills } from '../src/domain/usecase/skills/list-activated-skills';
 import { getChatroomQueueState } from '../src/domain/usecase/task/chatroom-queue-state';
-import {
-  collectActiveTasks,
-  completeTasks,
-} from '../src/domain/usecase/task/complete-active-tasks';
 import { createTask as createTaskUsecase } from '../src/domain/usecase/task/create-task';
 import { deleteUserMessageOrTask as deleteUserMessageOrTaskUsecase } from '../src/domain/usecase/task/delete-user-message-or-task';
 import { maybePromoteNextQueuedTask } from '../src/domain/usecase/task/maybe-promote-next-queued-task';
@@ -463,6 +459,10 @@ type HandoffResult = {
     suggestedTargets?: string[];
   } | null;
   messageId: Id<'chatroom_messages'> | null;
+  /**
+   * Always empty: completion is daemon-owned and the daemon derives its own
+   * completed task ids. Kept so older CLI callers read the same shape.
+   */
   completedTaskIds: Id<'chatroom_tasks'>[];
   newTaskId: Id<'chatroom_tasks'> | null;
   promotedTaskId: Id<'chatroom_tasks'> | null;
@@ -649,6 +649,35 @@ async function buildHandoffTargetDelivery(
   };
 }
 
+/**
+ * The sender role's active tasks (in_progress and acknowledged) in one room,
+ * ordered by queue position. The handoff reads them to resolve the originating
+ * user message and the inherited envelope; it writes no task status.
+ */
+async function listSenderActiveTasks(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  normalizedSenderRole: string
+): Promise<Doc<'chatroom_tasks'>[]> {
+  const [inProgress, acknowledged] = await Promise.all([
+    ctx.db
+      .query('chatroom_tasks')
+      .withIndex('by_chatroom_status', (q) =>
+        q.eq('chatroomId', chatroomId).eq('status', 'in_progress')
+      )
+      .collect(),
+    ctx.db
+      .query('chatroom_tasks')
+      .withIndex('by_chatroom_status', (q) =>
+        q.eq('chatroomId', chatroomId).eq('status', 'acknowledged')
+      )
+      .collect(),
+  ]);
+  return [...inProgress, ...acknowledged]
+    .filter((task) => task.assignedTo?.toLowerCase() === normalizedSenderRole)
+    .sort((a, b) => a.queuePosition - b.queuePosition);
+}
+
 /** @internal Shared handoff implementation for messages.handoff and legacy enqueueHandoff. */
 export async function runHandoffHandler(
   ctx: MutationCtx,
@@ -668,6 +697,9 @@ export async function runHandoffHandler(
     // Daemon-owned deployment URL; same caller trust as `senderRole`. Keeps the
     // staged prompt byte-identical to `getTaskDeliveryPrompt` for that daemon.
     convexUrl?: string | undefined;
+    // True when the calling daemon's local task store holds active work for the
+    // sender role. The terminal handoff dedup uses it instead of a task read.
+    hasActiveSenderWork?: boolean | undefined;
   }
 ): Promise<HandoffResult> {
   // Validate session and check chatroom access (returns chatroom, throws ConvexError on auth failure)
@@ -787,39 +819,13 @@ export async function runHandoffHandler(
     attachedFileRows = validation.rows;
   }
 
-  // Step 1: Complete ALL in_progress and acknowledged tasks
-  const tasksToComplete = await collectActiveTasks(ctx, args.chatroomId);
-
-  if (isHandoffToUser) {
-    const pendingForSender = await ctx.db
-      .query('chatroom_tasks')
-      .withIndex('by_chatroom_status_assignedTo', (q) =>
-        q
-          .eq('chatroomId', args.chatroomId)
-          .eq('status', 'pending')
-          .eq('assignedTo', args.senderRole)
-      )
-      .collect();
-    const topPending = pendingForSender.sort((a, b) => a.queuePosition - b.queuePosition)[0];
-    if (topPending) {
-      const agentConfigResult = await getAgentConfig(ctx, {
-        chatroomId: args.chatroomId,
-        role: args.senderRole,
-      });
-      const isNative =
-        agentConfigResult.found && isNativeHarness(agentConfigResult.config.agentHarness);
-
-      // Native harness: pending must reach in_progress (token activity) before system completion.
-      // Non-native: preserve legacy handoff Step 1 pending force-complete (#798).
-      if (!isNative) {
-        tasksToComplete.push(topPending);
-      }
-    }
-  }
+  // The daemon owns completion: this mutation writes no task status. The
+  // sender's active tasks still carry the handoff origin and envelope.
+  const senderActiveTasks = await listSenderActiveTasks(ctx, args.chatroomId, normalizedSenderRole);
 
   // Resolve the originating user message for generic handoff lineage.
   let taskOriginMessageId: Id<'chatroom_messages'> | undefined;
-  for (const task of tasksToComplete) {
+  for (const task of senderActiveTasks) {
     if (!task.sourceMessageId) continue;
     const originId = await walkToUserMessageId(ctx, task.sourceMessageId);
     if (originId) {
@@ -860,9 +866,7 @@ export async function runHandoffHandler(
       )
       .order('desc')
       .first();
-    const hasActiveSenderWork = tasksToComplete.some(
-      (task) => task.assignedTo?.toLowerCase() === normalizedSenderRole
-    );
+    const hasActiveSenderWork = args.hasActiveSenderWork ?? senderActiveTasks.length > 0;
     if (existing && !hasActiveSenderWork) {
       // Retried terminal handoff: the caller uploaded fresh files for a message
       // that already exists, so remove only those new uploads (row + blob +
@@ -890,9 +894,7 @@ export async function runHandoffHandler(
   // Legacy rows (no explicit envelope) are normalized at this boundary; explicit
   // snapshots are structurally copied by normalizeTaskEnvelope and advanced once
   // through the shared pure workflow transition without mutating the source task.
-  const sourceTask = tasksToComplete
-    .filter((task) => task.assignedTo?.toLowerCase() === normalizedSenderRole)
-    .sort((a, b) => a.queuePosition - b.queuePosition)[0];
+  const sourceTask = senderActiveTasks[0];
   const inheritedTaskEnvelope: TaskEnvelopeV1 | undefined = sourceTask
     ? advanceTaskEnvelopeWorkflow(normalizePersistedTaskEnvelope(sourceTask))
     : undefined;
@@ -929,14 +931,11 @@ export async function runHandoffHandler(
         }
       : undefined;
 
-  const completedTaskIds = await completeTasks(ctx, tasksToComplete, { skipAutoPromotion: true });
+  // Completion is daemon-owned: the backend writes no task status here and
+  // returns no completed ids. The daemon that owns the sender role completes
+  // its active tasks locally and projects `completed` with `completedAt`.
+  const completedTaskIds: Id<'chatroom_tasks'>[] = [];
   let promotedTaskId: Id<'chatroom_tasks'> | null = null;
-
-  if (tasksToComplete.length > 1) {
-    console.warn(
-      `[handoff] Completed ${tasksToComplete.length} tasks (in_progress + acknowledged) in chatroom ${args.chatroomId}`
-    );
-  }
 
   const handoffContent = args.content;
 
@@ -1121,6 +1120,7 @@ export const handoff = mutation({
     senderAgent: v.optional(senderAgentInputValidator),
     includeTargetDelivery: v.optional(v.boolean()),
     convexUrl: v.optional(v.string()),
+    hasActiveSenderWork: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     return runHandoffHandler(ctx, args);

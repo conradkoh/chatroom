@@ -275,31 +275,8 @@ describe('Unread Status Tracking', () => {
     const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
     await joinParticipant(sessionId, chatroomId, 'planner');
 
-    await t.mutation(api.messages.sendMessage, {
-      sessionId,
-      chatroomId,
-      senderRole: 'user',
-      content: 'only message',
-      type: 'message',
-    });
-
-    await t.mutation(api.tasks.claimTask, { sessionId, chatroomId, role: 'planner' });
-    const acknowledgedTask = await t.run(async (ctx) => {
-      return ctx.db
-        .query('chatroom_tasks')
-        .withIndex('by_chatroom_status', (q) =>
-          q.eq('chatroomId', chatroomId).eq('status', 'acknowledged')
-        )
-        .first();
-    });
-    expect(acknowledgedTask).not.toBeNull();
-    await t.mutation(api.tasks.readTask, {
-      sessionId,
-      chatroomId,
-      role: 'planner',
-      taskId: acknowledgedTask!._id,
-    });
-
+    // No active task and no queued message: the daemon owns completion, so the
+    // handoff itself leaves the empty room unchanged.
     await t.mutation(api.messages.handoff, {
       sessionId,
       chatroomId,

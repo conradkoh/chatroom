@@ -169,6 +169,19 @@ describe('messages.notifyUser', () => {
       content: 'Ready for review.',
     });
     expect(handoff.success).toBe(true);
+    // The daemon owns completion: the handoff writes no task status, so the
+    // builder still holds the task until the daemon completes it.
+    await t.run(async (ctx) => {
+      const tasks = await ctx.db
+        .query('chatroom_tasks')
+        .withIndex('by_chatroom_status', (q) =>
+          q.eq('chatroomId', chatroomId).eq('status', 'in_progress')
+        )
+        .collect();
+      for (const task of tasks) {
+        await ctx.db.patch('chatroom_tasks', task._id, { status: 'completed' });
+      }
+    });
 
     await expect(
       t.mutation(api.messages.notifyUser, {
@@ -285,7 +298,11 @@ describe('messages.notifyUser', () => {
       content: 'All done.',
     });
     expect(handoff.success).toBe(true);
-    expect(handoff.completedTaskIds).toEqual([taskId]);
+    expect(handoff.completedTaskIds).toEqual([]);
+    // The handoff writes no message link field; the daemon projection does.
+    expect(
+      (await t.run((ctx) => ctx.db.get('chatroom_messages', handoff.messageId!)))?.completedAt
+    ).toBeUndefined();
 
     const handoffMessage = await t.run((ctx) =>
       ctx.db.get('chatroom_messages', handoff.messageId!)
@@ -303,16 +320,10 @@ describe('messages.notifyUser', () => {
     expect(userIndex).toBeLessThan(noticeIndex);
     expect(noticeIndex).toBeLessThan(handoffIndex);
 
-    const tasksWithStatus = await t.run(async (ctx) =>
-      ctx.db
-        .query('chatroom_tasks')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-        .collect()
+    // The handoff writes no task status: the builder task stays in_progress.
+    expect((await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId)))?.status).toBe(
+      'in_progress'
     );
-    // The builder task completed exactly once; no duplicate from the notice.
-    expect(
-      tasksWithStatus.filter((task) => task._id === taskId && task.status === 'completed')
-    ).toHaveLength(1);
   });
 
   test("notifyUser never creates a task and its notice never reaches a role's delivery prompt", async () => {
@@ -366,13 +377,18 @@ describe('messages.notifyUser', () => {
     expect(fullCliOutput).not.toContain(noticeId);
   });
 
-  test('a notice marks unread without the handoff flag, then a handoff-to-user sets it', async () => {
+  test('a notice marks unread without the handoff flag, then a handoff sets it only for an empty queue', async () => {
     const { sessionId } = await createTestSession('notify-user-unread-flag');
     const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
     await joinParticipant(sessionId, chatroomId, 'planner');
     await joinParticipant(sessionId, chatroomId, 'builder');
 
-    await seedUserOriginTask(chatroomId, 'Unread flag work', 'builder', 'in_progress');
+    const { taskId } = await seedUserOriginTask(
+      chatroomId,
+      'Unread flag work',
+      'builder',
+      'in_progress'
+    );
 
     await t.mutation(api.messages.notifyUser, {
       sessionId,
@@ -395,10 +411,31 @@ describe('messages.notifyUser', () => {
       content: 'Handing this back.',
     });
 
-    const afterHandoff = await t.query(api.chatrooms.listUnreadStatus, { sessionId });
-    const handoffStatus = afterHandoff.find((status) => status.chatroomId === chatroomId);
-    expect(handoffStatus).toBeDefined();
-    expect(handoffStatus!.hasUnread).toBe(true);
-    expect(handoffStatus!.hasUnreadHandoff).toBe(true);
+    const afterActiveHandoff = await t.query(api.chatrooms.listUnreadStatus, { sessionId });
+    const activeStatus = afterActiveHandoff.find((status) => status.chatroomId === chatroomId);
+    expect(activeStatus).toBeDefined();
+    expect(activeStatus!.hasUnread).toBe(true);
+    // The daemon owns completion: the builder task is still active when the
+    // unread flag is written, so the work queue is not empty yet.
+    expect(activeStatus!.hasUnreadHandoff).toBe(false);
+    expect((await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId)))?.status).toBe(
+      'in_progress'
+    );
+
+    // A handoff that leaves no active work and no queued message sets the flag.
+    await t.run((ctx) => ctx.db.patch('chatroom_tasks', taskId, { status: 'completed' }));
+    await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      targetRole: 'user',
+      content: 'Handing this back again.',
+      hasActiveSenderWork: true,
+    });
+
+    const afterEmptyHandoff = await t.query(api.chatrooms.listUnreadStatus, { sessionId });
+    const emptyStatus = afterEmptyHandoff.find((status) => status.chatroomId === chatroomId);
+    expect(emptyStatus).toBeDefined();
+    expect(emptyStatus!.hasUnreadHandoff).toBe(true);
   });
 });
