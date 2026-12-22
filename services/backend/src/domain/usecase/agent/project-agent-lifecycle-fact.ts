@@ -103,7 +103,7 @@ export async function projectAgentLifecycleFact(
     }
 
     if (command.teamSwitchChatroomId !== undefined) {
-      // Only a claimed marked stop for the same room and machine may complete.
+      // Only a delivered marked stop for the same room and machine may complete.
       if (command.status !== 'pending' && command.status !== 'processing') {
         return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
       }
