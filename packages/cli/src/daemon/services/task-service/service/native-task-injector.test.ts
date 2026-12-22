@@ -185,11 +185,12 @@ describe('runNativeInjectionEffect', () => {
     );
   });
 
-  test('cancellation before claim makes no backend call', async () => {
+  test('cancellation before claim makes no backend call and no local claim', async () => {
     const deps = createDeps({ isCurrent: () => false });
     await expect(
       Effect.runPromise(runNativeInjectionEffect(makeTask(), HARNESS_SESSION_ID, deps))
     ).rejects.toThrow('cancelled');
+    expect(deps.claimTask).not.toHaveBeenCalled();
     expect(deps.backend.mutation).not.toHaveBeenCalled();
     expect(deps.agentMgr.resumeTurnForSlot).not.toHaveBeenCalled();
   });
@@ -273,7 +274,7 @@ describe('runNativeInjectionEffect', () => {
     expect(deps.onTaskDelivered).not.toHaveBeenCalled();
   });
 
-  test('startInNewSession cold-restarts before inject and emits sessionAugmented once', async () => {
+  test('startInNewSession cold-restarts before the local claim and emits sessionAugmented once', async () => {
     const deps = createDeps();
     const task = makeTask({
       startInNewSession: true,
@@ -289,6 +290,9 @@ describe('runNativeInjectionEffect', () => {
     const augmentedCalls: Record<string, unknown>[] = [];
     const order: string[] = [];
 
+    (deps.claimTask as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      order.push('claim');
+    });
     (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation(
       async (_fn: unknown, args: Record<string, unknown>) => {
         if ('mode' in args) {
@@ -298,7 +302,6 @@ describe('runNativeInjectionEffect', () => {
         else if ('deliveryKind' in args) order.push('receipt');
         else if ('machineId' in args && 'taskId' in args && !('error' in args))
           order.push('delivered');
-        else if ('taskId' in args && 'role' in args) order.push('claim');
         return undefined;
       }
     );
@@ -330,6 +333,9 @@ describe('runNativeInjectionEffect', () => {
       harnessSessionId: 'sess_cold',
     });
     expect(order.indexOf('stop')).toBeLessThan(order.indexOf('augmented'));
+    // The cold-session stop runs before the local claim (plan V1).
+    expect(order.indexOf('stop')).toBeLessThan(order.indexOf('claim'));
+    expect(order.indexOf('claim')).toBeLessThan(order.indexOf('resume'));
     expect(order.indexOf('augmented')).toBeLessThan(order.indexOf('resume'));
   });
 

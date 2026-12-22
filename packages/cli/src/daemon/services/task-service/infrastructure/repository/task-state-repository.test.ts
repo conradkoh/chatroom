@@ -354,6 +354,26 @@ describe('TaskStateRepository', () => {
     repository.close();
   });
 
+  test.each(adapters)('%s ignores an acknowledgement that names another journal', (_name, make) => {
+    const repository = make();
+    repository.upsert(task('task-1', 'builder', { updatedAt: 100 }));
+    const outcome = repository.claimTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      occurredAt: 200,
+    });
+    if (outcome.kind !== 'claimed') throw new Error('expected a claimed outcome');
+
+    repository.acknowledgeProjection({
+      journalId: 'another-journal',
+      sequence: outcome.projection.order.sequence,
+    });
+
+    expect(repository.listPendingProjections()).toHaveLength(1);
+    repository.close();
+  });
+
   test('SQLite keeps the pending projection and its journal across a restart', () => {
     const path = tempDbPath();
     const first = createTaskStateRepository(path);
