@@ -1,6 +1,11 @@
 import dynamic from 'next/dynamic';
 import type { KeyboardEvent, MouseEvent } from 'react';
 
+import {
+  consumeDragSelectionGesture,
+  hasNonCollapsedSelectionWithin,
+} from '@/components/markdown-editor/richTextInteraction';
+
 export const RichTextEditor = dynamic(
   () =>
     import('./ChatroomModalMarkdownEditor').then((m) => ({
@@ -20,16 +25,18 @@ export function createDetailModalEditSurfaceProps(
   return {
     interactive: true as const,
     onClick: (e: MouseEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      const dragged = consumeDragSelectionGesture(e.currentTarget);
+      if (dragged || hasNonCollapsedSelectionWithin(e.currentTarget)) return;
       if (isInteractiveClickTarget(e.target)) return;
       enterEdit({ left: e.clientX, top: e.clientY });
     },
     onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.target !== e.currentTarget) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         enterEdit(null);
       }
     },
-    role: 'button' as const,
-    tabIndex: 0,
   };
 }

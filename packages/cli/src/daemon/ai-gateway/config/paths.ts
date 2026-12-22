@@ -21,3 +21,8 @@ export function aiGatewayTokenPath(machineId: string, homeDir: string = homedir(
 export function aiGatewayPiModelsPath(machineId: string, homeDir: string = homedir()): string {
   return join(aiGatewayDir(machineId, homeDir), 'pi-models.json');
 }
+
+/** `~/.chatroom/daemon/<machineId>/ai-gateway/deepseek-gateway.patch.yml`. */
+export function aiGatewayDeepseekPatchPath(machineId: string, homeDir: string = homedir()): string {
+  return join(aiGatewayDir(machineId, homeDir), 'deepseek-gateway.patch.yml');
+}

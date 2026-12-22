@@ -6,7 +6,7 @@ import type {
   AssignedTask,
   AssignedTaskWithContent,
 } from '../../../../domain/entities/assigned-task.js';
-import type { UncoveredTurnDecision } from '../../domain/usecase/uncovered-turn-ladder.js';
+import type { UncoveredTurnDecision } from '../../../../domain/usecase/uncovered-turn-ladder.js';
 
 /** Authoritative task revision a staged snapshot must match before use. */
 export interface TaskDeliveryExpectedRevision {

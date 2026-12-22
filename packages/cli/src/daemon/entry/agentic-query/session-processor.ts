@@ -1,5 +1,4 @@
-import type { AgenticQuerySubscriptionSession } from './start-subscriptions.js';
-import type { AgenticPendingOpenSession } from './types.js';
+import type { AgenticQuerySubscriptionSession, AgenticPendingOpenSession } from './types.js';
 import { api } from '../../../api.js';
 import type { BoundHarness } from '../../domain/entities/bound-harness.js';
 import type {

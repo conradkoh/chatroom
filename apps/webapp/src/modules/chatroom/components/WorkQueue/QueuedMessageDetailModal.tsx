@@ -9,12 +9,13 @@ import Markdown from 'react-markdown';
 
 import { MessageAttachmentChips, countMessageAttachments } from '../../attachments';
 import type { Message } from '../../types/message';
+import { RICH_TEXT_BODY_LABELS } from '../../utils/richTextBodyLabels';
 import { chatroomRemarkPlugins } from '../chatroomRemarkPlugins';
 import {
   DetailModalMarkdownSurface,
   detailModalRichTextEditorProseClassNames,
 } from '../detail-modal';
-import { RichTextEditor, isInteractiveClickTarget } from '../detail-modal-shared';
+import { RichTextEditor, createDetailModalEditSurfaceProps } from '../detail-modal-shared';
 import { modalMarkdownComponents } from '../markdown-utils';
 import { QueuedMessageEnvelopeControls } from '../QueuedMessageEnvelopeControls';
 
@@ -212,20 +213,10 @@ function QueuedMessageDetailForm({
           ) : (
             <DetailModalMarkdownSurface
               data-testid="queued-detail-view-body"
-              interactive
-              onClick={(e) => {
-                if (isInteractiveClickTarget(e.target)) return;
-                enterEdit({ left: e.clientX, top: e.clientY });
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  enterEdit(null);
-                }
-              }}
-              role="button"
-              tabIndex={0}
+              bodyLabel={RICH_TEXT_BODY_LABELS.queuedMessage}
+              editLabel={RICH_TEXT_BODY_LABELS.editQueuedMessage}
               proseClassName={detailModalRichTextEditorProseClassNames}
+              {...createDetailModalEditSurfaceProps(enterEdit)}
             >
               <Markdown remarkPlugins={chatroomRemarkPlugins} components={modalMarkdownComponents}>
                 {message.content}

@@ -736,8 +736,6 @@ function QuickPickSlot({ controls, model }: RowProps) {
     <MachineConfigQuickPick
       favorites={favorites}
       recommended={recommended}
-      currentHarness={display.harness}
-      currentModel={display.model}
       disabled={controls.isBusy}
       onApply={model.handleApplyMachineConfig}
       onToggleFavorite={(entry) => {

@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  workspaceStateUnitSchema,
-  type WorkspaceStateUnit,
-} from './workspace-state-outbox-schema.js';
+import { workspaceStateUnitSchema } from './workspace-state-outbox-schema.js';
+import type { WorkspaceStateUnit } from '../../domain/entities/workspace-state-unit.js';
 
 const DIFF_STAT = { filesChanged: 1, insertions: 2, deletions: 3 };
 

@@ -1,5 +1,4 @@
-import type { AgentStartReason } from '@workspace/backend/src/domain/entities/agent.js';
-
+import type { AgentStartReason } from '../entities/agent-start-reason.js';
 import type { AgentHarness } from '../entities/harness-shared-types.js';
 
 export interface StartAgentInput {

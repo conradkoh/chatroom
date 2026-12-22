@@ -16,21 +16,46 @@ import {
   buildAgentStatusFact,
   type AgentLifecycleFact,
 } from '../../../domain/entities/agent-lifecycle-fact.js';
+import type {
+  AgentProcessSlotView,
+  AgentSessionLostHandler,
+  AgentStartedHandler,
+  AgentTurnEndedHandler,
+  AgentTurnProgressHandler,
+} from '../../../domain/entities/agent-process.js';
 import { AGENT_SLOT_STATE } from '../../../domain/entities/agent-slot.js';
 import type { AgentStopReason } from '../../../domain/entities/agent-stop.js';
 import {
-  ACTIVE_TASK_STATUSES,
   isDeliverableTaskStatus,
   type AssignedTask,
 } from '../../../domain/entities/assigned-task.js';
 import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
 import { isSlotRunning, isTurnPhaseIdle } from '../../../domain/usecase/check-agent-slot.js';
 import {
-  computeBackoffDelay,
-  REDELIVERY_BACKOFF_OPTIONS,
-} from '../../../domain/usecase/compute-backoff-delay.js';
-import type { DaemonAgentProcessManagerServiceShape } from '../../../entry/daemon-services.js';
+  agentConfigOverrideForSlot,
+  canDeliverTask as decideCanDeliverTask,
+  canReconcileRole as decideCanReconcileRole,
+  isDeliveringTask as decideIsDeliveringTask,
+  sessionKeyFor,
+  uncoveredNudgeSkipReason as decideUncoveredNudgeSkipReason,
+} from '../../../domain/usecase/decide-task-delivery.js';
+import { isTaskWorkEvidenceFresh } from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
+import {
+  explainNativeDeliveryBlock,
+  isNativeHarness,
+} from '../../../domain/usecase/native-task-injector-logic.js';
+import {
+  recoveryRetryDelay,
+  respawnRetryDelay,
+  turnFailureReleaseDelay,
+  turnFailureReleaseKey,
+  turnFailureReleasePrefix,
+  turnFailureReleaseSkipReason,
+  type TurnFailureReleaseKey,
+} from '../../../domain/usecase/turn-failure-backoff.js';
+import { buildUncoveredTurnNudgePrompt } from '../../../domain/usecase/uncovered-turn-nudge.js';
 import type { TaskInboxStateReader } from '../../../infrastructure/inbox/task-inbox-state.js';
+import type { AcceptedDeliveryObservation } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type {
   AgentConfigEntry,
   AgentConfigRegistry,
@@ -45,11 +70,6 @@ import type {
   NativeDeliverySessionHandles,
   TaskService,
 } from '../../service-interfaces.js';
-import {
-  explainNativeDeliveryBlock,
-  isNativeHarness,
-} from '../../task-service/domain/usecase/native-task-injector-logic.js';
-import { buildUncoveredTurnNudgePrompt } from '../../task-service/domain/usecase/uncovered-turn-nudge.js';
 import type {
   TaskServiceDeliveryConfirmation,
   TaskServiceNotification,
@@ -69,18 +89,11 @@ import { NativeTaskDeliveryQueue } from '../../task-service/service/native-task-
 import { runNativeInjectionEffect } from '../../task-service/service/native-task-injector.js';
 import type { TaskDeliverySnapshotStore } from '../../task-service/service/ports/task-delivery-snapshot.js';
 
-/** Upper bound for the wait between respawn start retries. Retries are unbounded; the interval is capped here. */
-const RESPAWN_RETRY_MAX_INTERVAL_MS = 10 * 60_000;
-
 /** Nudge sends allowed for one uncovered turn end: the first try plus two retries, then escalate. */
 const MAX_UNCOVERED_NUDGE_SEND_ATTEMPTS = 3;
 
 /** Delay before retrying a nudge whose delivery mutex was busy, to let the holder release it. */
 const UNCOVERED_NUDGE_RETRY_MS = 250;
-
-/** Deterministic retry ladders for daemon-owned restarts. */
-const RECOVERY_RETRY_BACKOFF = { baseMs: 1_000, maxMs: 30_000, jitter: 0 } as const;
-const RESPAWN_RETRY_BASE_MS = 1_000;
 
 interface RespawnStartRequest {
   readonly chatroomId: string;
@@ -142,13 +155,34 @@ export type AgentWorkManagerTaskService = Pick<
   | 'forgetStaleTask'
   | 'loadAssignedTaskForAction'
   | 'getLatestHandoff'
+  | 'clearRoleHandoff'
   | 'handleAgentTurnProgress'
+  | 'getTaskWorkEvidence'
 >;
+
+/** Process-manager facts the work manager reads and subscribes to for one role. */
+export interface WorkManagerAgentProcessPort {
+  /** Synchronous slot lookup — returns undefined when the slot has no entry. */
+  getSlot(chatroomId: string, role: string, workingDir?: string): AgentProcessSlotView | undefined;
+  isStopRequested(chatroomId: string, role: string): boolean;
+  /** Waits until any in-progress agent turn ends and the manager becomes idle. */
+  resumeTurnForSlot(args: {
+    chatroomId: string;
+    role: string;
+    prompt: string;
+    workingDir?: string | undefined;
+    onAcceptedDelivery?: ((observation: AcceptedDeliveryObservation) => void) | undefined;
+  }): Effect.Effect<void>;
+  subscribeAgentTurnEnded(handler: AgentTurnEndedHandler): () => void;
+  subscribeAgentStarted(handler: AgentStartedHandler): () => void;
+  subscribeAgentSessionLost(handler: AgentSessionLostHandler): () => void;
+  subscribeAgentTurnProgress(handler: AgentTurnProgressHandler): () => void;
+}
 
 export interface AgentWorkManagerDependencies {
   /** Workspace configuration source for delivery-time agent runtime config. */
   readonly configurationService: AgentConfigRegistry;
-  readonly agentMgr: DaemonAgentProcessManagerServiceShape;
+  readonly agentMgr: WorkManagerAgentProcessPort;
   readonly runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'];
   readonly acquireNativeDeliverySlot: AgentProcessManagerService['acquireNativeDeliverySlot'];
   readonly sessionDeps: NativeDeliverySessionHandles & { convexUrl: string };
@@ -190,20 +224,6 @@ type RoleRecoveryGate = {
 
 const recoveryKey = (chatroomId: string, role: string): string =>
   `${chatroomId}:${role.toLowerCase()}`;
-
-/** Identifies a provider-failure release that is waiting out its backoff delay. */
-type TurnFailureReleaseKey = {
-  readonly chatroomId: string;
-  readonly role: string;
-  readonly taskId: string;
-};
-
-const turnFailureReleaseKey = ({ chatroomId, role, taskId }: TurnFailureReleaseKey): string =>
-  `${chatroomId}:${role.toLowerCase()}:${taskId}`;
-
-/** Identifies one harness session of one agent process. A new key re-arms the uncovered-turn nudge. */
-const sessionKeyFor = (pid: number, harnessSessionId: string | undefined): string =>
-  `${pid}:${harnessSessionId ?? 'none'}`;
 
 /** Extracts the authoritative task revision when the notification carries it. */
 function toExpectedRevision(
@@ -392,18 +412,7 @@ export class AgentWorkManager {
       event.reason === AgentStartReasonCode.USER_START
         ? this.deps.agentMgr.getSlot(event.chatroomId, event.role)
         : undefined;
-    const agentConfigOverride =
-      slot?.state === AGENT_SLOT_STATE.RUNNING &&
-      slot.pid !== undefined &&
-      slot.harness !== undefined &&
-      slot.model !== undefined &&
-      slot.workingDir !== undefined
-        ? {
-            agentHarness: slot.harness,
-            model: slot.model,
-            workingDir: slot.workingDir,
-          }
-        : undefined;
+    const agentConfigOverride = agentConfigOverrideForSlot(slot);
     await this.requestReconcile({
       chatroomId: event.chatroomId,
       role: event.role,
@@ -448,6 +457,12 @@ export class AgentWorkManager {
     });
     this.resetRole({ chatroomId: args.chatroomId, role: args.role, mode: args.mode });
     await this.deps.resetProcessScope({ chatroomId: args.chatroomId, role: args.role });
+    if (args.mode === 'explicit') {
+      await this.deps.taskService.clearRoleHandoff({
+        chatroomId: args.chatroomId,
+        role: args.role,
+      });
+    }
     // resetRole closed the prior gate: open the fresh gate this recovery owns.
     await this.prepareRoleRecovery(args);
     return this.recoverStoppedRole({
@@ -523,12 +538,9 @@ export class AgentWorkManager {
   }
 
   private canReconcileRole(chatroomId: string, role: string): boolean {
-    if (this.deps.agentMgr.isStopRequested(chatroomId, role)) return false;
-    const slot = this.deps.agentMgr.getSlot(chatroomId, role);
-    return (
-      slot?.state === AGENT_SLOT_STATE.SPAWNING ||
-      (slot?.state === AGENT_SLOT_STATE.RUNNING && slot.pid !== undefined)
-    );
+    const stopRequested = this.deps.agentMgr.isStopRequested(chatroomId, role);
+    const slot = stopRequested ? undefined : this.deps.agentMgr.getSlot(chatroomId, role);
+    return decideCanReconcileRole(stopRequested, slot);
   }
 
   /**
@@ -537,13 +549,18 @@ export class AgentWorkManager {
    * drift apart and inject the same task twice.
    */
   private canDeliverTask(chatroomId: string, role: string, taskId: string): boolean {
-    if (!this.canReconcileRole(chatroomId, role)) return false;
-    return !this.isDeliveringTask(chatroomId, role, taskId);
+    const stopRequested = this.deps.agentMgr.isStopRequested(chatroomId, role);
+    const slot = stopRequested ? undefined : this.deps.agentMgr.getSlot(chatroomId, role);
+    const activeTaskId = this.deps.agentTaskState.get({ chatroomId, role })?.taskId;
+    return decideCanDeliverTask({ stopRequested, slot, activeTaskId, taskId });
   }
 
   /** True while the role's local delivery state still holds this task. */
   private isDeliveringTask(chatroomId: string, role: string, taskId: string): boolean {
-    return this.deps.agentTaskState.get({ chatroomId, role })?.taskId === taskId;
+    return decideIsDeliveringTask(
+      this.deps.agentTaskState.get({ chatroomId, role })?.taskId,
+      taskId
+    );
   }
 
   handleAgentSessionLost(event: AgentSessionLostEvent): void {
@@ -680,7 +697,7 @@ export class AgentWorkManager {
   private scheduleRecoveryRetry(chatroomId: string, role: string): void {
     const gate = this.recoveryGates.get(recoveryKey(chatroomId, role));
     if (!gate || gate.retryTimer || this.disposed) return;
-    const delay = computeBackoffDelay(gate.retryAttempts++ + 1, RECOVERY_RETRY_BACKOFF);
+    const delay = recoveryRetryDelay(gate.retryAttempts++ + 1);
     gate.retryTimer = setTimeout(() => {
       gate.retryTimer = undefined;
       void this.recoverStoppedRole({ chatroomId, role, mode: 'automatic' }).catch(
@@ -735,7 +752,7 @@ export class AgentWorkManager {
     if (this.disposed) return;
     const keyStr = turnFailureReleaseKey(key);
     this.cancelTurnFailureRelease(key);
-    const delay = computeBackoffDelay(attempt, REDELIVERY_BACKOFF_OPTIONS);
+    const delay = turnFailureReleaseDelay(attempt);
     // Tell the task service a release is waiting so automatic recovery does not
     // bypass the remaining backoff.
     this.deps.taskService.markTurnFailureReleasePending(key);
@@ -762,17 +779,22 @@ export class AgentWorkManager {
     attempt: number
   ): Promise<void> {
     const current = this.deps.taskInboxState.getForRole(key.chatroomId, key.role, key.taskId);
-    if (!current || current.status !== 'in_progress') {
+    const activeTask = this.deps.agentTaskState.get({
+      chatroomId: key.chatroomId,
+      role: key.role,
+    });
+    const skipReason = turnFailureReleaseSkipReason({
+      inboxStatus: current?.status,
+      activeTaskId: activeTask?.taskId,
+      taskId: key.taskId,
+    });
+    if (skipReason === 'task_not_current') {
       console.log(
         `[NativeDelivery:turn-failure-release-skipped] chatroom=${key.chatroomId} role=${key.role} task=${key.taskId} reason=task_not_current status=${current?.status ?? 'missing'}`
       );
       return;
     }
-    const activeTask = this.deps.agentTaskState.get({
-      chatroomId: key.chatroomId,
-      role: key.role,
-    });
-    if (activeTask?.taskId === key.taskId) {
+    if (skipReason === 'task_active') {
       console.log(
         `[NativeDelivery:turn-failure-release-skipped] chatroom=${key.chatroomId} role=${key.role} task=${key.taskId} reason=task_active`
       );
@@ -826,7 +848,7 @@ export class AgentWorkManager {
 
   /** Stops every pending provider-failure release for one role. */
   private cancelTurnFailureReleasesForRole(chatroomId: string, role: string): void {
-    const prefix = `${chatroomId}:${role.toLowerCase()}:`;
+    const prefix = turnFailureReleasePrefix(chatroomId, role);
     for (const [keyStr, entry] of [...this.turnFailureReleaseTimers]) {
       if (!keyStr.startsWith(prefix)) continue;
       clearTimeout(entry.timer);
@@ -891,39 +913,8 @@ export class AgentWorkManager {
       chatroomId: event.chatroomId,
       role: event.role,
     });
-    if (activeTask) {
-      const handoff = await this.deps.taskService.getLatestHandoff(event.chatroomId, event.role);
-      const covered = handoff?.taskIds.includes(activeTask.taskId) ?? false;
-      if (covered) {
-        this.deps.taskService.resetTurnTracking({
-          chatroomId: event.chatroomId,
-          role: event.role,
-          taskId: activeTask.taskId,
-        });
-      } else {
-        const decision = await this.deps.taskService.decideUncoveredTurnEnd({
-          chatroomId: event.chatroomId,
-          role: event.role,
-          taskId: activeTask.taskId,
-          sessionKey: sessionKeyFor(event.pid, event.slot.harnessSessionId),
-        });
-        if (decision.action === 'nudge') {
-          // Keep agentTaskState: it blocks redelivery while the nudge is pending.
-          await this.enqueueTurnEndedWaitingFact(event);
-          this.scheduleUncoveredAction(event, activeTask, 'nudge');
-          return { kind: 'release-slot' };
-        }
-        if (decision.action === 'restart-session') {
-          // Keep agentTaskState: prepareRoleRecovery clears it inside the restart.
-          await this.enqueueTurnEndedWaitingFact(event);
-          this.scheduleUncoveredAction(event, activeTask, 'restart-session');
-          return { kind: 'release-slot' };
-        }
-        // 'park'
-        await this.enqueueTurnEndedWaitingFact(event);
-        this.applyParkAction(event);
-        return { kind: 'release-slot' };
-      }
+    if (activeTask && (await this.resolveCompletedTurn(event, activeTask))) {
+      return { kind: 'release-slot' };
     }
     // Covered, or no active task: clear, then continue with the waiting fact and delivery.
     this.deps.agentTaskState.clear({ chatroomId: event.chatroomId, role: event.role });
@@ -934,6 +925,95 @@ export class AgentWorkManager {
     // per-agent boundary.
     this.scheduleRoleDelivery(event.chatroomId, event.role);
     return { kind: 'release-slot' };
+  }
+
+  /**
+   * Resolves a completed turn for the active task. A covered handoff clears the
+   * ladder and returns false so the caller continues to waiting-fact delivery.
+   * An uncovered turn advances the existing ladder and returns true: nudge,
+   * restart the session, or park the task.
+   */
+  private async resolveCompletedTurn(
+    event: AgentTurnEndedEvent,
+    task: { taskId: string }
+  ): Promise<boolean> {
+    const handoff = await this.deps.taskService.getLatestHandoff(event.chatroomId, event.role);
+    const covered = handoff?.taskIds.includes(task.taskId) ?? false;
+    if (covered) {
+      this.deps.taskService.resetTurnTracking({
+        chatroomId: event.chatroomId,
+        role: event.role,
+        taskId: task.taskId,
+      });
+      return false;
+    }
+    const decision = await this.deps.taskService.decideUncoveredTurnEnd({
+      chatroomId: event.chatroomId,
+      role: event.role,
+      taskId: task.taskId,
+      sessionKey: sessionKeyFor(event.pid, event.slot.harnessSessionId),
+    });
+    if (decision.action === 'nudge') {
+      // Keep agentTaskState: it blocks redelivery while the nudge is pending.
+      await this.enqueueTurnEndedWaitingFact(event);
+      this.scheduleUncoveredAction(event, task, 'nudge');
+      return true;
+    }
+    if (decision.action === 'restart-session') {
+      // Keep agentTaskState: prepareRoleRecovery clears it inside the restart.
+      await this.enqueueTurnEndedWaitingFact(event);
+      this.scheduleUncoveredAction(event, task, 'restart-session');
+      return true;
+    }
+    // 'park'
+    await this.enqueueTurnEndedWaitingFact(event);
+    this.applyParkAction(event);
+    return true;
+  }
+
+  /**
+   * Periodic safety net for an orphaned `in_progress` task. It adopts the task
+   * and re-enters the existing uncovered-turn ladder only while every guard
+   * holds: the task is `in_progress` in the inbox, the slot is running with a
+   * pid and an idle turn, no stop is requested, no recovery gate exists,
+   * delivery is not in flight, the work evidence is stale, and the active task
+   * is absent or this same task.
+   */
+  private async recheckInProgressTask(task: AssignedTask): Promise<void> {
+    const { chatroomId, taskId } = task;
+    const role = task.agentConfig.role;
+    const current = this.deps.taskInboxState.getForRole(chatroomId, role, taskId);
+    if (!current || current.status !== 'in_progress') return;
+    const slot = this.deps.agentMgr.getSlot(chatroomId, role);
+    if (!slot || slot.pid === undefined || !isSlotRunning(slot.state)) return;
+    if (!isTurnPhaseIdle(slot.nativeTurnPhase ?? 'idle')) return;
+    if (this.deps.agentMgr.isStopRequested(chatroomId, role)) return;
+    if (this.recoveryGates.has(recoveryKey(chatroomId, role))) return;
+    if (getRoleDeliveryState().isDeliveryInFlight(chatroomId, role)) return;
+    const evidence = this.deps.taskService.getTaskWorkEvidence({ chatroomId, role, taskId });
+    if (isTaskWorkEvidenceFresh(evidence, Date.now())) return;
+    const active = this.deps.agentTaskState.get({ chatroomId, role });
+    if (active === undefined) this.deps.agentTaskState.start({ chatroomId, role, taskId });
+    else if (active.taskId !== taskId) return;
+    const event: AgentTurnEndedEvent = {
+      chatroomId,
+      role,
+      pid: slot.pid,
+      harness: slot.harness ?? '',
+      slot,
+      eventId: `periodic-recheck:${taskId}`,
+      completion: {
+        turnId: `periodic-recheck:${taskId}`,
+        status: 'completed',
+        source: 'periodic-recheck',
+      },
+    };
+    // A covering handoff ends the ladder without a nudge or a park. Clear the
+    // active task like the completed-turn path does, so the adopted marker
+    // cannot outlive this tick.
+    if (!(await this.resolveCompletedTurn(event, { taskId }))) {
+      this.deps.agentTaskState.clear({ chatroomId, role });
+    }
   }
 
   /** Persists the 'waiting' status fact for a finished turn. Failures are logged, never thrown. */
@@ -1193,11 +1273,7 @@ export class AgentWorkManager {
   private armRespawnStartRetry(key: string, pending: PendingRespawnStart): void {
     if (this.disposed) return;
     // The first retry waits 1s; later retries double up to the 10-minute cap.
-    const delay = computeBackoffDelay(pending.attempts, {
-      baseMs: RESPAWN_RETRY_BASE_MS,
-      maxMs: RESPAWN_RETRY_MAX_INTERVAL_MS,
-      jitter: 0,
-    });
+    const delay = respawnRetryDelay(pending.attempts);
     pending.timer = setTimeout(() => {
       pending.timer = undefined;
       void this.retryRespawnStart(key, pending.restartId).catch((error: unknown) => {
@@ -1328,20 +1404,17 @@ export class AgentWorkManager {
   ): string | undefined {
     const { chatroomId, role } = event;
     const slot = this.deps.agentMgr.getSlot(chatroomId, role);
-    if (!slot || !isSlotRunning(slot.state)) return 'slot_not_running';
-    if (slot.pid !== event.pid) return 'pid_changed';
-    if (slot.harnessSessionId !== event.slot.harnessSessionId) return 'session_changed';
-    if (!isTurnPhaseIdle(slot.nativeTurnPhase ?? 'idle')) return 'turn_not_idle';
-    if (this.deps.agentMgr.isStopRequested(chatroomId, role)) return 'stop_requested';
-    if (this.recoveryGates.has(recoveryKey(chatroomId, role))) return 'recovery_in_progress';
-    if (this.deps.agentTaskState.get({ chatroomId, role })?.taskId !== task.taskId) {
-      return 'task_not_active';
-    }
     const current = this.deps.taskInboxState.getForRole(chatroomId, role, task.taskId);
-    if (!current || !(ACTIVE_TASK_STATUSES as readonly string[]).includes(current.status)) {
-      return 'task_not_in_inbox';
-    }
-    return undefined;
+    return decideUncoveredNudgeSkipReason({
+      slot,
+      eventPid: event.pid,
+      eventHarnessSessionId: event.slot.harnessSessionId,
+      stopRequested: this.deps.agentMgr.isStopRequested(chatroomId, role),
+      recoveryInProgress: this.recoveryGates.has(recoveryKey(chatroomId, role)),
+      activeTaskId: this.deps.agentTaskState.get({ chatroomId, role })?.taskId,
+      taskId: task.taskId,
+      inboxStatus: current?.status,
+    });
   }
 
   /** Park action: clear the active task, then let the normal delivery decision run. */
@@ -1426,6 +1499,10 @@ export class AgentWorkManager {
         role: notification.task.agentConfig.role,
         source: 'periodic-reconcile',
       });
+      return;
+    }
+    if (notification.kind === 'in-progress-recheck') {
+      await this.recheckInProgressTask(notification.task);
       return;
     }
     if (notification.kind === 'handoff-committed') {
@@ -1515,7 +1592,7 @@ export class AgentWorkManager {
 
   /** Cancels a waiting provider-failure release when its task is no longer in progress. */
   private cancelResolvedTurnFailureReleases(chatroomId: string, role: string): void {
-    const prefix = `${chatroomId}:${role.toLowerCase()}:`;
+    const prefix = turnFailureReleasePrefix(chatroomId, role);
     for (const [keyStr, entry] of [...this.turnFailureReleaseTimers]) {
       if (!keyStr.startsWith(prefix)) continue;
       const current = this.deps.taskInboxState.getForRole(

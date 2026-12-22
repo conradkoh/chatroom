@@ -10,7 +10,6 @@ import {
 import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
 
-import { untrackChildPid } from './adapters/orphan-process-tracker.js';
 import {
   AGENT_LIVENESS_SWEEP_INTERVAL_MS,
   AgentProcessManager,
@@ -25,14 +24,21 @@ import {
   type AntigravityFixtureSpawn,
 } from '../../../../testing/antigravity-sidecar-fixture.js';
 import type { AgentLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
-import { runRestartOrchestrator } from '../../../entry/restart-orchestrator.js';
+import { createSpawnPrompt } from '../../../domain/entities/spawn-prompt.js';
+import {
+  createRestartOrchestratorInFlight,
+  runRestartOrchestrator,
+} from '../../../domain/usecase/restart-orchestrator.js';
+import { createRestartOrchestratorDeps } from '../../../entry/bridge/restart-orchestrator-bridge.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
+import { DeepseekSdkAgentService } from '../../../infrastructure/local/harness/services/deepseek-sdk/index.js';
 import type {
+  RemoteAgentService,
   SpawnOptions,
   SpawnResult,
 } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
-import { createSpawnPrompt } from '../../../infrastructure/local/harness/services/spawn-prompt.js';
+import { untrackChildPid } from '../../../infrastructure/local/process/orphan-process-tracker.js';
 import {
   createAgentLifecycleOutboxRegistry,
   agentLifecycleKey,
@@ -41,7 +47,7 @@ import { createAgentLifecycleSend } from '../../../infrastructure/outbox/agent-l
 
 type NativeSdkHarness = (typeof NATIVE_DIRECT_HARNESS_NAMES)[number];
 
-vi.mock('./adapters/orphan-process-tracker.js', () => ({
+vi.mock('../../../infrastructure/local/process/orphan-process-tracker.js', () => ({
   trackChildPid: vi.fn(),
   untrackChildPid: vi.fn(),
 }));
@@ -59,16 +65,36 @@ const LAUNCH_BINDING: LaunchBinding = {
 
 function createLivenessAwareProcessKill() {
   const deadPids = new Set<number>();
+  const unkillablePids = new Set<number>();
   const kill = vi.fn((pid: number, signal?: number | string) => {
+    // A negative pid addresses the process group, so the group's signal kills its member pid.
+    const target = Math.abs(pid);
     if (signal === 0) {
-      if (deadPids.has(pid)) throw new Error('ESRCH');
+      if (deadPids.has(target)) throw new Error('ESRCH');
       return;
     }
-    if (signal === 'SIGTERM' || signal === 'SIGKILL') deadPids.add(pid);
+    if (unkillablePids.has(target)) return;
+    if (signal === 'SIGTERM' || signal === 'SIGKILL') deadPids.add(target);
   });
   const markAlive = (pid: number) => deadPids.delete(pid);
   const markDead = (pid: number) => deadPids.add(pid);
-  return { kill: Object.assign(kill, { markAlive, markDead }), markAlive, markDead };
+  /** Model a process that ignores SIGTERM and SIGKILL, so it survives a force-kill. */
+  const markUnkillable = (pid: number) => unkillablePids.add(pid);
+  return {
+    kill: Object.assign(kill, { markAlive, markDead, markUnkillable }),
+    markAlive,
+    markDead,
+    markUnkillable,
+  };
+}
+
+/** Marks the fake process for `pid` as one that survives every kill signal. */
+function markUnkillable(deps: AgentProcessManagerDeps, pid: number): void {
+  (
+    deps.processes.kill as typeof deps.processes.kill & {
+      markUnkillable: (pid: number) => void;
+    }
+  ).markUnkillable(pid);
 }
 
 function createMockService() {
@@ -361,6 +387,7 @@ describe('AgentProcessManager', () => {
     await manager.ensureRunning(createOpts());
     const service = deps.agentServices.get('opencode-sdk')!;
     vi.mocked(service.stop).mockRejectedValueOnce(new Error('harness stop failed'));
+    markUnkillable(deps, PID);
     await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID });
     expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({ state: 'stopping', pid: PID });
 
@@ -1200,6 +1227,7 @@ describe('AgentProcessManager', () => {
       await manager.ensureRunning(createOpts());
       const service = deps.agentServices.get('opencode-sdk')!;
       (service.stop as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('stop failed'));
+      markUnkillable(deps, PID);
       await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID });
       (deps.backend.mutation as ReturnType<typeof vi.fn>).mockRejectedValue(
         new Error('network down')
@@ -1258,6 +1286,7 @@ describe('AgentProcessManager', () => {
       await manager.ensureRunning(createOpts());
       const service = deps.agentServices.get('opencode-sdk')!;
       (service.stop as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('stop failed'));
+      markUnkillable(deps, PID);
       await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID });
       (deps.spawning.shouldAllowSpawn as ReturnType<typeof vi.fn>).mockImplementationOnce(() => {
         throw new Error('limiter fault');
@@ -1543,6 +1572,34 @@ describe('AgentProcessManager', () => {
 
       const slot = manager.getSlot(CHATROOM_ID, ROLE);
       expect(slot!.state).toBe('idle');
+    });
+
+    test('deepseek-sdk main-room start refuses before any child process and leaves the manager usable', async () => {
+      const deepseekService = new DeepseekSdkAgentService();
+      const opencodeService = createMockService();
+      deps.agentServices = new Map<string, RemoteAgentService>([
+        ['deepseek-sdk', deepseekService],
+        ['opencode-sdk', opencodeService],
+      ]);
+      manager = new AgentProcessManager(deps);
+
+      const refused = await manager.ensureRunning(
+        createOpts({ agentHarness: 'deepseek-sdk', model: 'deepseek-official/deepseek-flash' })
+      );
+
+      expect(refused).toEqual({
+        success: false,
+        error:
+          'Failed to spawn agent: DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.',
+      });
+      const slot = manager.getSlot(CHATROOM_ID, ROLE);
+      expect(slot?.state).toBe('idle');
+      expect(slot?.pid).toBeUndefined();
+      expect(deepseekService.getTrackedProcesses()).toEqual([]);
+      expect(opencodeService.spawn).not.toHaveBeenCalled();
+
+      const next = await manager.ensureRunning(createOpts({ agentHarness: 'opencode-sdk' }));
+      expect(next).toMatchObject({ success: true, pid: PID });
     });
 
     test('invalid working dir: returns failure', async () => {
@@ -1880,6 +1937,41 @@ describe('AgentProcessManager', () => {
       // Count all log event calls — should be exactly 1 (from doStop only)
       // Before the fix, handleExit would also fire, producing 2 calls
       await vi.waitFor(() => expect(deps.logEvent).toHaveBeenCalledTimes(1));
+    });
+
+    test('a harness stop that never resolves is force-killed after STOPPING_TIMEOUT_MS and releases the tail', async () => {
+      vi.useFakeTimers();
+      try {
+        await manager.ensureRunning(createOpts());
+        const service = deps.agentServices.get('opencode-sdk')!;
+        (service.stop as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+
+        const serialized = manager.runSerializedForAgent(
+          { chatroomId: CHATROOM_ID, role: ROLE, workingDir: '/tmp/test' },
+          () =>
+            manager.stop({
+              chatroomId: CHATROOM_ID,
+              role: ROLE,
+              reason: 'user.stop',
+              workingDir: '/tmp/test',
+            })
+        );
+
+        await vi.advanceTimersByTimeAsync(STOPPING_TIMEOUT_MS);
+
+        await expect(serialized).resolves.toEqual({ success: true });
+        await expect(manager.whenTurnEndsIdle()).resolves.toBeUndefined();
+
+        expect(deps.processes.kill).toHaveBeenCalledWith(-PID, 'SIGTERM');
+        expect(deps.lifecycleOutbox.enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'exited', pid: PID })
+        );
+        const slot = manager.getSlot(CHATROOM_ID, ROLE);
+        expect(slot?.state).toBe('idle');
+        expect(slot?.pid).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -2893,7 +2985,7 @@ describe('restart orchestration with the real manager', () => {
     tracking = true;
 
     const restartLog: Record<string, unknown>[] = [];
-    const restartDeps = {
+    const restartDeps = createRestartOrchestratorDeps({
       session: {
         sessionId: 'test-session',
         machineId,
@@ -2905,11 +2997,11 @@ describe('restart orchestration with the real manager', () => {
           mutation: vi.fn(async () => ({ success: true })),
           query: vi.fn(async () => ({ tasks: [] })),
         },
-      },
+      } as never,
       agentMgr: {
         getSlot: manager.getSlot.bind(manager),
         isProcessPidAlive: (pid: number) => manager.isProcessPidAlive(pid),
-      },
+      } as never,
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
@@ -2923,7 +3015,7 @@ describe('restart orchestration with the real manager', () => {
           } as never,
           { signal: new AbortController().signal } as never
         )
-      ),
+      ) as never,
       nativeDelivery: {
         stopRole: vi.fn(async ({ chatroomId, role }: { chatroomId: string; role: string }) => {
           const result = await manager.stop({ chatroomId, role, reason: 'user.restart' });
@@ -2932,7 +3024,8 @@ describe('restart orchestration with the real manager', () => {
         }),
         reconcileAfterAgentRestart: vi.fn(async () => []),
       },
-    };
+      inFlight: createRestartOrchestratorInFlight(),
+    });
     return {
       baseDeps,
       events,
@@ -3556,14 +3649,23 @@ describe('stopping slots in the liveness sweep', () => {
   let deps: AgentProcessManagerDeps;
   let manager: AgentProcessManager;
   let nowMs: number;
+  const releaseHungStops: (() => Promise<void>)[] = [];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    releaseHungStops.length = 0;
     deps = createDeps();
     nowMs = 1_000_000;
     // The manager holds the same clock object, so this controls stoppingSince and the timeout.
     deps.clock.now = () => nowMs;
     manager = new AgentProcessManager(deps);
+  });
+
+  afterEach(async () => {
+    // Release each stop a test left hanging, so its bounded-stop timer is cleared.
+    for (const release of releaseHungStops.splice(0)) {
+      await release();
+    }
   });
 
   function serviceStop(): ReturnType<typeof vi.fn> {
@@ -3608,6 +3710,10 @@ describe('stopping slots in the liveness sweep', () => {
     });
     await vi.waitFor(() => expect(manager.getSlot(CHATROOM_ID, ROLE)?.state).toBe('stopping'));
     vi.mocked(deps.lifecycleOutbox.enqueue).mockClear();
+    releaseHungStops.push(async () => {
+      hung.resolve(undefined);
+      await stopping;
+    });
     return { hung, stopping };
   }
 

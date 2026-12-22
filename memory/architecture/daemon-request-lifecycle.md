@@ -82,7 +82,7 @@ blob.
 
 The rule is stated in [the daemon entry README](../../packages/cli/src/daemon/entry/README.md). The
 machine command inbox sets the ordering
-([machine-command-inbox.ts](../../packages/cli/src/daemon/infrastructure/convex/subscribers/machine-command-inbox.ts)).
+([machine-command-inbox.ts](../../packages/cli/src/daemon/inbound/command-inbox/machine-command-inbox.ts)).
 
 - Agent commands serialize per chatroom, role and working directory. They also wait for the
   machine-wide tail.
@@ -108,7 +108,7 @@ applies the same partition to lifecycle commands:
 
 For `daemon.gitClone` the dedup has two levels:
 
-1. [command-dispatch.ts](../../packages/cli/src/daemon/entry/command-dispatch.ts) skips an event id it
+1. [handle-machine-command.ts](../../packages/cli/src/daemon/domain/usecase/handle-machine-command.ts) skips an event id it
    has already seen.
 2. The job runner in
    [run-git-clone-job.ts](../../packages/cli/src/daemon/domain/usecase/run-git-clone-job.ts) returns
@@ -141,13 +141,15 @@ behind a slow command.
   `getSearchResult` reads the one current search result; never history.
 - The daemon side is `startFolderBrowse`
   ([start-folder-browse.ts](../../packages/cli/src/daemon/entry/folder-browse/start-folder-browse.ts)):
-  it subscribes with `folderBrowse.daemonPending`, runs one directory listing or one subtree search
-  per pending row through the `list-browse-directory` and `search-browse-entries` local actions,
-  and reports with `reportListing`. The pending row's `request` field (`listing` or `search`)
-  selects the action, and a row that does not match the row contract is logged and skipped. It
-  keeps no durable queue: at most one request per browse runs at a time. A
-  newer request waits behind it and replaces any older queued one. It recovers after a restart
-  because the pending rows are re-delivered.
+  it builds the handler and starts the inbound source
+  ([folder-browse.ts](../../packages/cli/src/daemon/inbound/pending-rows/folder-browse.ts)), which
+  subscribes with `folderBrowse.daemonPending`. The handler runs one directory listing or one
+  subtree search per pending row through the `list-browse-directory` and `search-browse-entries`
+  local actions, and reports with `reportListing`. The pending row's `request` field (`listing` or
+  `search`) selects the action, and a row that does not match the row contract is logged and
+  skipped. It keeps no durable queue: at most one request per browse runs at a time. A newer
+  request waits behind it and replaces any older queued one. It recovers after a restart because
+  the pending rows are re-delivered.
 - An idle session expires 10 minutes after `open`, the last `navigate`, or the last `search`
   (`FOLDER_BROWSE_IDLE_TTL_MS`). `folderBrowse.cleanupExpiredFolderBrowseSessions` runs every five
   minutes, deletes 100 sessions per run with their listings and search rows, and reschedules itself
@@ -164,7 +166,7 @@ behind a slow command.
 
 The native dialog is retired end to end. `daemon.pickFolder` maps to a no-op dispatch that logs and
 acknowledges the event, and nothing enqueues it. The dispatch entry
-([command-dispatch.ts](../../packages/cli/src/daemon/entry/command-dispatch.ts)), the payload
+([handle-machine-command.ts](../../packages/cli/src/daemon/domain/usecase/handle-machine-command.ts)), the payload
 literal in
 [machine-command.ts](../../services/backend/src/domain/entities/machine-command.ts), the event-type
 label and the deprecated `chatroom_folderPickerRequests` table remain. They are kept so historical

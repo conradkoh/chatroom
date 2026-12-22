@@ -5,13 +5,13 @@
  * the `pullRequests` and `checks` units. Pure over the S3b result-typed readers: no state, no
  * timers, no decision about whether to send a unit.
  */
+import type { WorkspaceStateUnit } from '../../../domain/entities/workspace-state-unit.js';
 import {
   readCommitStatusChecks,
   readOpenPRsForBranch,
   type CommitStatusCheck,
 } from '../../../infrastructure/git/git-reader.js';
 import type { GitPullRequest } from '../../../infrastructure/git/types.js';
-import type { WorkspaceStateUnit } from '../../../infrastructure/outbox/workspace-state-outbox-schema.js';
 
 type UnitOf<K extends WorkspaceStateUnit['kind']> = Extract<WorkspaceStateUnit, { kind: K }>;
 type PullRequestEntry = UnitOf<'pullRequests'>['openPullRequests'][number];

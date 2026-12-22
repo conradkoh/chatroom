@@ -5,6 +5,7 @@
  * every role-scoped state holder for role A and role B, runs `stopRole(role A)`,
  * then asserts role A matches the clean baseline while role B is unchanged.
  */
+import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -12,6 +13,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { AgentWorkManager } from './agent-work-manager.js';
 import { api } from '../../../../api.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
+import { createTaskStatusFeed } from '../../../inbound/state-feed/task-status-feed.js';
 import type { TaskInboxState } from '../../../infrastructure/inbox/task-inbox-state.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { createInMemoryTaskHandoffRepository } from '../../task-service/infrastructure/repository/task-handoff-repository.js';
@@ -24,6 +26,15 @@ const MACHINE = 'machine-stop-role-reset';
 const ROLE_A = 'planner';
 const ROLE_B = 'builder';
 const CONFIG = { agentHarness: 'opencode-sdk', model: 'test-model', workingDir: '/work' };
+
+/** Real task-status feed over the test's fake Convex client. */
+function statusFeedFor(wsClient: unknown) {
+  return createTaskStatusFeed({
+    wsClient: wsClient as ConvexClient,
+    sessionId: 'session-1',
+    machineId: MACHINE,
+  });
+}
 
 const CLEAN_TASK_COUNTS = {
   turnFailureCounts: 0,
@@ -338,7 +349,7 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
         return () => undefined;
       },
     };
-    await taskService.startTaskInbox(wsClient as never);
+    await taskService.startTaskInbox(statusFeedFor(wsClient));
     expect(onUpdateCalls).toBe(1);
 
     // The feed adopts one more pending task for role A.
@@ -790,5 +801,77 @@ describe('AgentWorkManager.stopRole stop then start', () => {
     taskService.stopTaskInbox();
     consoleLog.mockRestore();
     consoleWarn.mockRestore();
+  });
+});
+
+describe('AgentWorkManager.stopRole role handoff row', () => {
+  test('explicit stop deletes the role handoff row and keeps other roles', async () => {
+    const harness = createHarness();
+    await harness.handoffRepository.record({
+      chatroomId: CHATROOM,
+      role: ROLE_A,
+      taskIds: ['task-a'],
+      targetRole: ROLE_B,
+      handedOffAt: 1,
+    });
+    await harness.handoffRepository.record({
+      chatroomId: CHATROOM,
+      role: ROLE_B,
+      taskIds: ['task-b'],
+      targetRole: ROLE_A,
+      handedOffAt: 1,
+    });
+
+    await expect(
+      harness.manager.stopRole({
+        chatroomId: CHATROOM,
+        role: ROLE_A,
+        reason: 'user.stop',
+        mode: 'explicit',
+      })
+    ).resolves.toEqual({ released: 0 });
+
+    await expect(harness.handoffRepository.getLatest(CHATROOM, ROLE_A)).resolves.toBeNull();
+    await expect(harness.handoffRepository.getLatest(CHATROOM, ROLE_B)).resolves.toEqual({
+      chatroomId: CHATROOM,
+      role: ROLE_B,
+      taskIds: ['task-b'],
+      targetRole: ROLE_A,
+      handedOffAt: 1,
+    });
+
+    harness.manager.dispose();
+    harness.taskService.stopTaskInbox();
+  });
+
+  test('automatic stop keeps the role handoff row', async () => {
+    const harness = createHarness();
+    await harness.handoffRepository.record({
+      chatroomId: CHATROOM,
+      role: ROLE_A,
+      taskIds: ['task-a'],
+      targetRole: ROLE_B,
+      handedOffAt: 1,
+    });
+
+    await expect(
+      harness.manager.stopRole({
+        chatroomId: CHATROOM,
+        role: ROLE_A,
+        reason: 'daemon.respawn',
+        mode: 'automatic',
+      })
+    ).resolves.toEqual({ released: 0 });
+
+    await expect(harness.handoffRepository.getLatest(CHATROOM, ROLE_A)).resolves.toEqual({
+      chatroomId: CHATROOM,
+      role: ROLE_A,
+      taskIds: ['task-a'],
+      targetRole: ROLE_B,
+      handedOffAt: 1,
+    });
+
+    harness.manager.dispose();
+    harness.taskService.stopTaskInbox();
   });
 });

@@ -9,9 +9,9 @@
 import type { AgentHarness } from '@workspace/backend/src/domain/entities/agent.js';
 import type { PromptSystemBody } from '@workspace/backend/src/domain/entities/prompt-record.js';
 
-import type { SpawnPrompt } from './spawn-prompt.js';
 import type { TurnCompletionResult } from './turn-completion.js';
-import type { HarnessActivityEmitter } from '../../../../services/service-interfaces.js';
+import type { SpawnPrompt } from '../../../../domain/entities/spawn-prompt.js';
+import type { HarnessActivityEmitter } from '../harness-activity-emitter.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -91,7 +91,7 @@ export interface SpawnOptions {
    * Constructed via `createSpawnPrompt()` at the use-case layer
    * (`agent-process-manager`) and guaranteed non-empty / non-whitespace by
    * the type system. Adapters MUST NOT inject their own fallback — the
-   * invariant is centralised in `spawn-prompt.ts`.
+   * invariant is centralised in `domain/entities/spawn-prompt.ts`.
    */
   prompt: SpawnPrompt;
   /**

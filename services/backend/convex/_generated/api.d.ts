@@ -18,6 +18,7 @@ import type * as api_agenticQueryHelpers from "../api/agenticQueryHelpers.js";
 import type * as api_harnessChunkAggregate from "../api/harnessChunkAggregate.js";
 import type * as api_harnessTurnViewHelpers from "../api/harnessTurnViewHelpers.js";
 import type * as appinfo from "../appinfo.js";
+import type * as applyToMachine from "../applyToMachine.js";
 import type * as artifacts from "../artifacts.js";
 import type * as attendance from "../attendance.js";
 import type * as auth from "../auth.js";
@@ -186,6 +187,7 @@ declare const fullApi: ApiFromModules<{
   "api/harnessChunkAggregate": typeof api_harnessChunkAggregate;
   "api/harnessTurnViewHelpers": typeof api_harnessTurnViewHelpers;
   appinfo: typeof appinfo;
+  applyToMachine: typeof applyToMachine;
   artifacts: typeof artifacts;
   attendance: typeof attendance;
   auth: typeof auth;

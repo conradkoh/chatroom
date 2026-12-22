@@ -128,7 +128,7 @@ vi.mock(
   })
 );
 
-vi.mock('../../../daemon/entry/handlers/process/output-store.js', async (importOriginal) => ({
+vi.mock('../../../daemon/infrastructure/local/process/output-store.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   cleanOrphanTempFiles: vi.fn(async () => 0),
 }));

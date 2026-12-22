@@ -93,11 +93,15 @@ export type AgentStateReadOptions = {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Prefix shared by every agent key stored for one chatroom. */
+function chatroomKeyPrefix(chatroomId: string): string {
+  return `${chatroomId}/`;
+}
+
 /** Build the composite key used in the agents map */
 function agentKey(chatroomId: string, role: string, workingDir?: string): string {
-  return workingDir
-    ? `${chatroomId}/${role}/${encodeURIComponent(workingDir)}`
-    : `${chatroomId}/${role}`;
+  const prefix = chatroomKeyPrefix(chatroomId);
+  return workingDir ? `${prefix}${role}/${encodeURIComponent(workingDir)}` : `${prefix}${role}`;
 }
 
 /** Normalize a stored/decoded workspace suffix for equality checks. */
@@ -359,6 +363,26 @@ export async function clearAgentPid(
       await saveDaemonState(state);
     }
   );
+}
+
+/**
+ * Remove every persisted agent entry for one chatroom.
+ *
+ * Called after a room-wide stop succeeds. Entries for other chatrooms stay.
+ */
+export async function clearChatroomAgentPids(machineId: string, chatroomId: string): Promise<void> {
+  await serializeMachineWrite(machineId, async () => {
+    const state = await loadDaemonState(machineId, { failureMode: 'strict' });
+    if (!state) return;
+
+    const prefix = chatroomKeyPrefix(chatroomId);
+    const keys = Object.keys(state.agents).filter((key) => key.startsWith(prefix));
+    if (keys.length === 0) return;
+
+    for (const key of keys) delete state.agents[key];
+    state.updatedAt = new Date().toISOString();
+    await saveDaemonState(state);
+  });
 }
 
 /**

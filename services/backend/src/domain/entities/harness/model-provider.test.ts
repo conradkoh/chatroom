@@ -37,6 +37,9 @@ describe('model provider helpers', () => {
     expect(migrateFavoriteModelForHarness('codex-sdk', 'gpt-5.6-terra')).toBe(
       'openai/gpt-5.6-terra'
     );
+    expect(migrateFavoriteModelForHarness('deepseek-sdk', 'deepseek-flash')).toBe(
+      'deepseek-official/deepseek-flash'
+    );
     expect(migrateFavoriteModelForHarness('cursor-sdk', 'cursor/composer-1')).toBe(
       'cursor/composer-1'
     );

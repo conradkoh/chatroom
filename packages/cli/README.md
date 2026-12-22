@@ -194,6 +194,58 @@ Automated tests cover this harness against a fixture sidecar: they need no Pytho
 
 This check never runs in the test suites or in CI, and it spends real quota on your account.
 
+### DeepSeek (SDK)
+
+DeepSeek Harness (`dsh`) is an external runtime. Chatroom starts one `dsh` child process per open direct-harness session and talks to it over newline-delimited JSON-RPC 2.0 on stdio. Chatroom does not bundle or install `dsh`.
+
+**Requirements:**
+
+- Install `dsh` with `npm install -g @deepseek-ai/dsh@0.3.0-rc.4`.
+- Alternatively, install the Python distribution with `python -m pip install deepseek-harness-sdk`. The Python distribution installs `dsh` into the Python environment's bin directory, so that directory must be on `PATH` for daemon detection.
+- Chatroom detects `dsh` on `PATH` and accepts only version `0.3.0-rc.4`. Any other version is a detection error with the install remedy. Chatroom never installs or upgrades `dsh`.
+- The npm launcher runs under Node, and the Python distribution ships its own native runtime that does not use Node. `@deepseek-ai/dsh@0.3.0-rc.4` declares the Node range `^24.22.3 || >=26.13.1`. When the daemon runs the npm launcher with a Node version outside that range, `dsh` still runs, and the daemon logs this warning: `[deepseek-sdk] Node <version> is outside the declared range ^24.22.3 || >=26.13.1; dsh still runs, but this version is unsupported.`
+
+**Turn it on:**
+
+1. Check the detection result:
+
+   ```bash
+   chatroom machine harness status
+   ```
+
+2. Refresh the machine's harness and model list from the web app, or restart the daemon.
+3. In a chatroom, open a direct-harness session and choose **DeepSeek (SDK)** — shown as `DeepSeek (SDK) v0.3.0-rc.4` — in the harness selector.
+
+Direct `deepseek-official` models read `DEEPSEEK_API_KEY`. Set that key in the environment that starts the daemon, then restart the daemon so it inherits the key. Gateway models use the connections you save in the AI Gateway app.
+
+**Models:**
+
+- Direct provider `deepseek-official`: `deepseek-official/deepseek-flash` (**DeepSeek-V4.1-Flash**) and `deepseek-official/deepseek-v4-pro` (**DeepSeek-V4-Pro**), each with `[thinking=off]`, `[thinking=low]`, `[thinking=high]`, and `[thinking=max]` variants (for example `deepseek-official/deepseek-flash[thinking=high]`). Direct models are always listed.
+- Local AI Gateway provider `chatroom-local-ai-gateway` (`Chatroom Local AI Gateway`): `chatroom-local-ai-gateway/deepseek-v4.1-flash` with `[thinking=off]`, `[thinking=low]`, `[thinking=high]`, and `[thinking=max]` variants (for example `chatroom-local-ai-gateway/deepseek-v4.1-flash[thinking=high]`). Gateway entries appear only while the gateway is enabled and ready. A saved gateway selection fails before spawn when the gateway is disabled or unavailable, and it never falls back to the direct provider.
+
+Each session fixes its provider, model, and reasoning level when it starts; start a new session to change the model. Text and reasoning reach the session as message deltas when the step commits, not per token.
+
+**Direct-harness only:**
+
+`deepseek-sdk` runs direct-harness sessions only. Main-room agent choices hide **DeepSeek (SDK)**, while the machine report, `chatroom machine harness status`, the direct-harness selector, and the agentic-query harness controls keep it. A main-room agent configured as `deepseek-sdk` fails its start and its turn resume with this message:
+
+> DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.
+
+**Local AI Gateway:**
+
+The daemon writes the provider declaration to the daemon-managed `deepseek-gateway.patch.yml` file at `~/.chatroom/daemon/<machineId>/ai-gateway/deepseek-gateway.patch.yml`. A gateway-route child receives `--patch <path>` and the gateway token through its environment only while active gateway routing exists. The patch file holds an environment-variable reference, never the token value. Chatroom sets `DSH_HOME` to its own `~/.chatroom/daemon/<machineId>/deepseek-home` directory and writes no user-owned `~/.dsh` file.
+
+#### Live acceptance check (operator only)
+
+Automated tests cover this harness against a scripted stdio `dsh` peer: they need no installed `dsh`, no credential and no network, so they cannot show a real reply. A real model turn needs a pinned `dsh` install and a real `deepseek-official` credential or AI Gateway connection. Use a throwaway development room:
+
+1. Start a direct-harness session with **DeepSeek (SDK)** and a direct or gateway model.
+2. Send two short prompts, the second quoting a harmless word from the first reply.
+3. Confirm the reply appears in the session, each turn ends exactly once, and the second answer shows the first turn's context.
+4. Stop the session and confirm no `dsh` child process survived.
+
+This check never runs in the test suites or in CI, and a paid provider turn spends real quota.
+
 ---
 
 ## How It Works

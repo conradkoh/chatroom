@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { createAgentConfigRegistry } from './agent-config-registry.js';
 import { api } from '../../../../api.js';
+import { createAgentConfigInboxFeed } from '../../../inbound/state-feed/agent-config-inbox-feed.js';
 
 interface Row {
   _id: string;
@@ -71,7 +72,7 @@ function createBackend(seed: { latest: Row[]; pending?: Row[] }) {
     setLatest: (rows: Row[]) => {
       latest = rows;
     },
-    /** Holds every acknowledgement in flight and signals when the first starts. */
+    /** Holds every acknowledgement in flight and signals when one starts. */
     blockAcks(started: () => void) {
       ackGate = new Promise<void>((resolve) => {
         releaseAckGate = resolve;
@@ -110,8 +111,13 @@ function createWatchStub() {
       };
     },
   };
+  const feed = createAgentConfigInboxFeed({
+    wsClient: wsClient as never,
+    sessionId: 'session-1',
+    machineId: 'machine-1',
+  });
   return {
-    wsClient,
+    feed,
     fire: (rows: Row[]) => push?.(rows),
   };
 }
@@ -311,10 +317,24 @@ describe('AgentConfigRegistry', () => {
       ],
     });
     const registry = createRegistry(harness.backend);
-    const watch = createWatchStub();
+    const wsClient = {
+      onUpdate: (
+        _query: unknown,
+        _args: unknown,
+        onData: (rows: Row[]) => void,
+        _onError?: (error: unknown) => void
+      ) => {
+        onData([]);
+        return () => {};
+      },
+    };
+    const feed = createAgentConfigInboxFeed({
+      wsClient: wsClient as never,
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+    });
 
-    await registry.start(watch.wsClient as never);
-    watch.fire([]);
+    await registry.start(feed);
     await tick();
 
     expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
@@ -322,11 +342,44 @@ describe('AgentConfigRegistry', () => {
     registry.stop();
   });
 
+  test('stop() detaches the feed, so a later snapshot is not applied', async () => {
+    const harness = createBackend({ latest: [] });
+    const registry = createRegistry(harness.backend);
+    const watchers: ((rows: Row[]) => void)[] = [];
+    const unsubscribe = vi.fn();
+    const wsClient = {
+      onUpdate: (_query: unknown, _args: unknown, onData: (rows: Row[]) => void) => {
+        watchers.push(onData);
+        return unsubscribe;
+      },
+    };
+    const feed = createAgentConfigInboxFeed({
+      wsClient: wsClient as never,
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+    });
+
+    await registry.start(feed);
+    watchers[0]?.([row({ _id: 'a', _creationTime: 100, workingDir: '/repo/a', model: 'model-a' })]);
+    await tick();
+    expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
+
+    registry.stop();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+
+    // The stopped watch must not reach the registry.
+    watchers[0]?.([row({ _id: 'b', _creationTime: 200, workingDir: '/repo/b', model: 'model-b' })]);
+    await tick();
+    expect(registry.get('room-1', 'builder', '/repo/b')).toBeUndefined();
+    // Only the snapshot taken before stop() was applied and acked.
+    expect(harness.processed).toEqual(['a']);
+  });
+
   test('state is syncing, not absent, while a queued config event waits for its snapshot', async () => {
     const harness = createBackend({ latest: [] });
     const registry = createRegistry(harness.backend);
     const watch = createWatchStub();
-    await registry.start(watch.wsClient as never);
+    await registry.start(watch.feed);
 
     // Boot replay completes with an empty pending list.
     watch.fire([]);
@@ -378,7 +431,7 @@ describe('AgentConfigRegistry', () => {
     const harness = createBackend({ latest: [] });
     const registry = createRegistry(harness.backend);
     const watch = createWatchStub();
-    await registry.start(watch.wsClient as never);
+    await registry.start(watch.feed);
 
     watch.fire([]);
     await tick();

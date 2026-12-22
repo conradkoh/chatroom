@@ -81,6 +81,11 @@ test.describe('Team entry-point role colour', { tag: [TAG_DOWNSTREAM] }, () => {
         sessionId,
         teamStructureId,
       });
+      if (teamStructureId === 'trio@1') {
+        // Trio rooms open the migration prompt on first load; answer it so the
+        // existing setup-dialog flow is unchanged.
+        await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, { sessionId, chatroomId });
+      }
 
       // The conversation slice anchors at the latest user message, so write it before the handoff.
       await client.mutation(api.messages.sendMessage, {

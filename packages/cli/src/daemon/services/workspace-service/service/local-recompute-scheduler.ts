@@ -1,4 +1,4 @@
-import type { LocalKind } from '../domain/workspace-state-unit.js';
+import type { LocalKind } from '../../../domain/usecase/workspace-state-unit.js';
 
 type TimerHandle = ReturnType<typeof setTimeout>;
 

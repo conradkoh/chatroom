@@ -279,3 +279,14 @@ describe('QueuedMessageDetailModal', () => {
     expect(screen.getByText('Attached Task')).toBeInTheDocument();
   });
 });
+
+describe('QueuedMessageDetailModal rich text body', () => {
+  it('R7-S1 Each read-only rich-text body is one focus stop with an accessible role and exact name', () => {
+    renderModal(makeMessage());
+
+    const body = screen.getByRole('button', { name: 'Edit queued message content' });
+    expect(body).toHaveAttribute('tabindex', '0');
+    expect(body.className).toContain('focus-visible:ring-inset');
+    expect(body.className).toContain('focus-visible:ring-chatroom-accent');
+  });
+});

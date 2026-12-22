@@ -22,6 +22,7 @@ export {
 // Daemon state (runtime PID tracking — separate from machine.json)
 export {
   clearAgentPid,
+  clearChatroomAgentPids,
   loadDaemonState,
   listAgentEntries,
   persistAgentPid,

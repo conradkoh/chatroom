@@ -7,12 +7,13 @@ import type {
   AgentStopReason,
 } from '@workspace/backend/src/domain/entities/agent';
 import type { ConvexHttpClient } from 'convex/browser';
-import type { SessionId as ConvexSessionId } from 'convex-helpers/server/sessions';
 
 import type { MachineStateOps, SpawningOps } from './daemon-deps.js';
-import type { DaemonEventBus } from './events/event-bus.js';
 import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
+import type { SessionId } from '../../utils/session-id.js';
+import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
+import type { WorkspaceMembershipFeed } from '../inbound/state-feed/workspace-membership-feed.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
 import type { WorkspaceStateOutboxRegistry } from '../infrastructure/outbox/workspace-state-outbox.js';
@@ -25,22 +26,6 @@ import type {
 } from '../services/service-interfaces.js';
 import type { WorkspaceService } from '../services/workspace-service/index.js';
 // ─── Session & Config Types ─────────────────────────────────────────────────
-
-/**
- * Session ID passed to Convex mutations/queries. A plain string from local
- * storage (the backend validates it as `v.string()`).
- */
-export type SessionId = string;
-
-/**
- * Cast the daemon's plain-string session id to convex-helpers' branded type
- * at the api boundary. The backend validates session ids as plain strings, so
- * this downcast is runtime-safe; it exists only to satisfy the branded type
- * that `SessionIdArg`-based function args carry.
- */
-export function asConvexSessionId(sessionId: SessionId): ConvexSessionId {
-  return sessionId as ConvexSessionId;
-}
 
 export type { MachineConfig, AgentHarness };
 
@@ -133,14 +118,17 @@ export interface DaemonSessionInit {
   /** Shared in-memory delivery snapshots staged by the CLI gateway. */
   snapshots: TaskDeliverySnapshotStore;
   agentConfigRegistry: AgentConfigRegistry;
+  /** Inbox feed the registry subscribes on start; the feed owns the Convex watch. */
+  agentConfigInboxFeed: AgentConfigInboxFeed;
   agentLifecycleOutbox: AgentLifecycleOutboxRegistry;
   /** Sole owner of per-directory monitoring and workspace state sync. */
   workspaceService: WorkspaceService;
+  /** Registered working dirs watch, shared by the workspace service and the git-request source. */
+  workspaceMembershipFeed: WorkspaceMembershipFeed;
   /** Durable workspace-state outbox behind `workspaceService`. The runtime flushes it on shutdown. */
   workspaceStateOutbox: WorkspaceStateOutboxRegistry;
 
   // ─── Shared data ──────────────────────────────────────────────────
-  events: DaemonEventBus;
   agentServices: Map<string, RemoteAgentService>;
   logger?: Pick<Console, 'log' | 'warn'> | undefined;
 

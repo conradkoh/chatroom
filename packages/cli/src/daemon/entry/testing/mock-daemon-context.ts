@@ -16,7 +16,6 @@ import {
 } from '../../services/service-interfaces.js';
 import type { WorkspaceService } from '../../services/workspace-service/index.js';
 import type { DaemonSessionInit, ConvexClient } from '../daemon-types.js';
-import { DaemonEventBus } from '../events/event-bus.js';
 
 /** A WorkspaceService whose methods are spies. Every directory is registered by default. */
 export function createFakeWorkspaceService(
@@ -66,9 +65,10 @@ export function createMockDaemonSessionInit(
       stop: async () => undefined,
       stopAll: async () => undefined,
     } as never,
-    events: new DaemonEventBus(),
     agentServices: new Map(),
+    agentConfigInboxFeed: { subscribe: vi.fn(() => () => undefined) },
     workspaceService: createFakeWorkspaceService(),
+    workspaceMembershipFeed: { subscribe: vi.fn(() => () => undefined) },
     workspaceStateOutbox: {
       enqueueAndWait: async () => ({ applied: true }),
       enqueue: async () => undefined,

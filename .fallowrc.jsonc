@@ -81,6 +81,11 @@
       "file": "**/cli/grounding/reference.ts",
       "exports": ["GROUNDING_REFERENCE_HEADING"],
     },
+    // Part of the P1 inbound contract vocabulary; pending-row sources consume it in P2.
+    {
+      "file": "packages/cli/src/daemon/inbound/contract.ts",
+      "exports": ["PendingRowHandler"],
+    },
     {
       "file": "**/commands/machine/daemon-start/init.ts",
       "exports": ["discoverModels", "initDaemonEffect"],
@@ -198,6 +203,11 @@
     {
       "file": "packages/cli/src/daemon/ephemeral/image.ts",
       "exports": ["FLEET_IMAGE_REPOSITORY"],
+    },
+    // Exported for the Trio favourite carry-over spec. Spec files are not analysis entries.
+    {
+      "file": "**/src/domain/usecase/team/trio-favourite-carryover.ts",
+      "exports": ["TRIO_TO_TRIO_V2_FAVOURITE_ROLE_MAP"],
     },
     // Exported for the backlog draft storage spec. Spec files are not analysis entries.
     {

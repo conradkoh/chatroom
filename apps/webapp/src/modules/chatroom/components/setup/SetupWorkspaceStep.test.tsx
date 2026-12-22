@@ -5,8 +5,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { SetupWorkspaceStep } from './SetupWorkspaceStep';
 import type { UserMachine } from '../../types/machine';
 
+const machineCapabilities = vi.hoisted(() => ({
+  current: { availableHarnesses: ['cursor-sdk'] as string[] },
+}));
+
 vi.mock('@/hooks/useMachineCapabilities', () => ({
-  useMachineCapabilities: () => ({ availableHarnesses: ['cursor-sdk'], harnessVersions: {} }),
+  useMachineCapabilities: () => ({
+    availableHarnesses: machineCapabilities.current.availableHarnesses,
+    harnessVersions: {},
+  }),
 }));
 
 vi.mock('@/hooks/useRemoteFolderBrowser', () => ({
@@ -89,5 +96,23 @@ describe('SetupWorkspaceStep default machine', () => {
 
     rerender(<SetupWorkspaceStep {...common} connectedMachines={[MACHINE, SECOND]} />);
     expect(screen.getByPlaceholderText('Select a folder on laptop')).toBeInTheDocument();
+  });
+});
+
+describe('SetupWorkspaceStep harness prerequisites', () => {
+  it('keeps Harness installed not done and hides DeepSeek (SDK) when only deepseek-sdk is reported', () => {
+    machineCapabilities.current = { availableHarnesses: ['deepseek-sdk'] };
+    render(
+      <SetupWorkspaceStep
+        connectedMachines={[MACHINE]}
+        isLoadingMachines={false}
+        onConfirm={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    expect(screen.getByText('Harness installed')).toBeInTheDocument();
+    expect(screen.getByText(/npm install -g opencode-ai/)).toBeInTheDocument();
+    expect(screen.queryByText(/DeepSeek \(SDK\)/)).toBeNull();
+    machineCapabilities.current = { availableHarnesses: ['cursor-sdk'] };
   });
 });

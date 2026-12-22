@@ -56,15 +56,15 @@ import {
 import { StderrLineBuffer } from './stderr-line-buffer.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
 import {
-  applyActiveOpencodeGatewayEnv,
-  assertGatewayModelSelection,
   getActiveAIGatewayOpencodeModels,
   getActiveAIGatewayRouting,
-} from '../../../../../ai-gateway/index.js';
+} from '../../gateway-routing/active-routing.js';
+import { applyActiveOpencodeGatewayEnv } from '../../gateway-routing/opencode-routing.js';
+import { assertGatewayModelSelection } from '../../gateway-routing/selection.js';
 import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
-} from '../../../../../services/service-interfaces.js';
+} from '../../harness-activity-emitter.js';
 import {
   reportObservation,
   type DeliveryObservedCallback,

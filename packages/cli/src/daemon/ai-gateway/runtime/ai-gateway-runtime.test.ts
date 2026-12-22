@@ -7,21 +7,25 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  getActiveAIGatewayDeepseekModels,
+  getActiveAIGatewayDeepseekPatchPath,
   getActiveAIGatewayOpencodeModels,
   getActiveAIGatewayRouting,
   setActiveAIGatewayRouting,
-} from './active-routing.js';
+} from '../../infrastructure/local/harness/gateway-routing/active-routing.js';
 import { getActiveAIGatewayAvailability, setActiveAIGatewayAvailability } from '../index.js';
 import { createAIGateway } from './ai-gateway-runtime.js';
 import type { AIGatewayRuntime } from './ai-gateway-runtime.js';
+import { getActivePiModelRuntimeOptions } from '../../infrastructure/local/harness/gateway-routing/pi-routing.js';
+import { assertGatewayModelSelection } from '../../infrastructure/local/harness/gateway-routing/selection.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import {
   aiGatewayConfigPath,
+  aiGatewayDeepseekPatchPath,
   aiGatewayDir,
   aiGatewayPiModelsPath,
   aiGatewayTokenPath,
 } from '../config/paths.js';
-import { getActivePiModelRuntimeOptions } from '../harness/pi-routing.js';
 import type { AIGatewayPushEvent } from '../types.js';
 
 const RAW_DEEPSEEK: OpencodeProviderModel = {
@@ -1976,5 +1980,147 @@ describe('createAIGateway precedence apply', () => {
     );
     // qwen kept B, so its B pin survives even though A is now first.
     expect((await request('qwen-3', 'session-qwen')).headers['x-fixture-connection']).toBe('B');
+  });
+});
+
+describe('DeepSeek gateway patch and active routing', () => {
+  const DEEPSEEK_DEFINITIONS = [
+    {
+      id: 'deepseek-v4.1-flash',
+      name: 'DeepSeek V4.1 Flash',
+      contextWindow: 1048576,
+      reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' },
+    },
+  ];
+
+  it('writes the patch file at start and publishes DeepSeek models and patch path only while enabled', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const machineId = 'machine-deepseek-routing';
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId,
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
+        loadDeepseekGatewayModelDefinitions: async () => DEEPSEEK_DEFINITIONS,
+      })
+    );
+
+    await runtime.start();
+    const status = runtime.getStatus();
+    if (status.state !== 'ready') throw new Error('expected ready gateway');
+
+    const patchPath = aiGatewayDeepseekPatchPath(machineId, home);
+    expect((await fs.stat(patchPath)).mode & 0o777).toBe(0o600);
+    expect((await fs.stat(dirname(patchPath))).mode & 0o777).toBe(0o700);
+    const patchText = await fs.readFile(patchPath, 'utf8');
+    expect(patchText).toContain('id: llm-pi-ai-chatroom-gateway');
+    expect(patchText).toContain("name: '@deepseek-ai/dsh-llm-pi-ai/provider'");
+    expect(patchText).toContain(`baseURL: http://127.0.0.1:${status.port}/v1`);
+    expect(patchText).toContain(
+      'x-chatroom-gateway-token: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN'
+    );
+    expect(patchText).toContain('apiKeyEnv: CHATROOM_LOCAL_AI_GATEWAY_API_KEY');
+    expect(patchText).toContain('thinkingFormat: deepseek');
+    expect(patchText).toContain('id: deepseek-v4.1-flash');
+    expect(patchText).toContain('name: DeepSeek V4.1 Flash');
+    expect(patchText).toContain('contextWindow: 1048576');
+
+    const initialToken = (await fs.readFile(aiGatewayTokenPath(machineId, home), 'utf8')).trim();
+    expect(patchText).not.toContain(initialToken);
+    expect(getActiveAIGatewayRouting()).toBeUndefined();
+    expect(getActiveAIGatewayDeepseekModels()).toEqual([]);
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBeUndefined();
+
+    // Saving the first connection publishes the DeepSeek state live.
+    const connection = await runtime.createConnection({
+      label: 'Primary',
+      apiKey: 'key-deepseek-1111',
+    });
+    const routing = runtime.getRouting();
+    expect(routing).toEqual({ baseUrl: `http://127.0.0.1:${status.port}`, token: initialToken });
+    expect(getActiveAIGatewayDeepseekModels()).toEqual(DEEPSEEK_DEFINITIONS);
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBe(patchPath);
+    expect(await fs.readFile(patchPath, 'utf8')).not.toContain(initialToken);
+
+    // Deleting the last connection clears routing and DeepSeek state live.
+    await runtime.deleteConnection({ id: connection.id });
+    expect(getActiveAIGatewayRouting()).toBeUndefined();
+    expect(getActiveAIGatewayDeepseekModels()).toEqual([]);
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBeUndefined();
+
+    // A re-created connection publishes again; stop clears all state.
+    await runtime.createConnection({ label: 'Replacement', apiKey: 'key-deepseek-2222' });
+    expect(getActiveAIGatewayDeepseekModels()).toEqual(DEEPSEEK_DEFINITIONS);
+    await runtime.stop();
+    expect(getActiveAIGatewayDeepseekModels()).toEqual([]);
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBeUndefined();
+  });
+
+  it('starts without DeepSeek models when the definitions are empty, removes a stale patch file, and selection reports catalog-unavailable', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const machineId = 'machine-deepseek-empty';
+    const patchPath = aiGatewayDeepseekPatchPath(machineId, home);
+    await fs.mkdir(dirname(patchPath), { recursive: true });
+    await fs.writeFile(patchPath, 'stale patch', { mode: 0o600 });
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId,
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
+        loadDeepseekGatewayModelDefinitions: async () => [],
+      })
+    );
+
+    await runtime.start();
+    expect(runtime.getStatus().state).toBe('ready');
+    await expect(fs.access(patchPath)).rejects.toThrow();
+
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-deepseek-3333' });
+    expect(getActiveAIGatewayDeepseekModels()).toEqual([]);
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBeUndefined();
+    expect(() =>
+      assertGatewayModelSelection('chatroom-local-ai-gateway/deepseek-v4.1-flash', 'deepseek-sdk')
+    ).toThrow(
+      'AI Gateway model catalog is unavailable, so model chatroom-local-ai-gateway/deepseek-v4.1-flash cannot run. Retry when the DeepSeek gateway model definitions are available.'
+    );
+    await runtime.stop();
+  });
+
+  it('starts without DeepSeek models when the definitions loader fails', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const machineId = 'machine-deepseek-throws';
+    const logs: string[] = [];
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId,
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: (line) => logs.push(line),
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
+        loadDeepseekGatewayModelDefinitions: async () => {
+          throw new Error('definitions unavailable');
+        },
+      })
+    );
+
+    await runtime.start();
+    expect(runtime.getStatus().state).toBe('ready');
+    const patchPath = aiGatewayDeepseekPatchPath(machineId, home);
+    await expect(fs.access(patchPath)).rejects.toThrow();
+    expect(logs.join('\n')).toContain('DeepSeek gateway model definitions failed');
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-deepseek-4444' });
+    expect(getActiveAIGatewayDeepseekModels()).toEqual([]);
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBeUndefined();
+    await runtime.stop();
   });
 });

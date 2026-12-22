@@ -3,32 +3,31 @@
  * Replaces legacy startCommandLoopEffect (G6).
  */
 
-import { DAEMON_HEARTBEAT_INTERVAL_MS } from '@workspace/backend/config/reliability.js';
+import {
+  AGENT_REQUEST_DEADLINE_MS,
+  DAEMON_HEARTBEAT_INTERVAL_MS,
+} from '@workspace/backend/config/reliability.js';
 import type { ConvexClient } from 'convex/browser';
-import { Effect, type Layer } from 'effect';
+import { Effect, Layer } from 'effect';
 
-import { startAgenticQuerySubscriptions } from './agentic-query/start-subscriptions.js';
+import { drainPendingAgenticQueryMessages } from './agentic-query/prompt-drain.js';
+import { processPendingAgenticQuerySessions } from './agentic-query/session-processor.js';
+import type { AgenticQuerySubscriptionSession } from './agentic-query/types.js';
 import {
-  createDedupTracker,
-  evictStaleDedupEntries,
-  handleInboundCommandEvent,
-} from './command-dispatch.js';
-import {
-  registerCommandInboundHandler,
-  unregisterCommandInboundHandler,
-} from './command-inbound-registry.js';
+  createRequestStartAgentDeps,
+  createRestartAgentDeps,
+} from './bridge/agent-control-bridge.js';
+import { createRefreshCapabilitiesCommandDeps } from './bridge/capabilities-bridge.js';
+import { createCommandRunDeps } from './bridge/command-run-bridge.js';
+import { createGitCloneJobDeps } from './bridge/git-clone-bridge.js';
+import { createMachineBackupPorts } from './bridge/machine-backup-bridge.js';
+import { createRepositoryLedgerPorts } from './bridge/repository-ledger-bridge.js';
 import { DaemonAgentProcessManagerService, DaemonSessionService } from './daemon-services.js';
 import type {
   AgentLifecycleOutboxService,
   DaemonAgentProcessManagerCommandService,
   DaemonAgentProcessManagerServiceShape,
-  DaemonMutableStateService,
 } from './daemon-services.js';
-import { formatTimestamp } from './daemon-utils.js';
-import {
-  registerFileInboundHandler,
-  unregisterFileInboundHandler,
-} from './file-inbound-registry.js';
 import { drainPendingFileContentRequests } from './files/file-content-subscription.js';
 import {
   startFileTreeSubscriptionEffect,
@@ -36,33 +35,52 @@ import {
 } from './files/file-tree-subscription.js';
 import { drainPendingFileWriteRequests } from './files/file-write-subscription.js';
 import { startFolderBrowse } from './folder-browse/start-folder-browse.js';
-import { forceKillAllCommands } from './handlers/command-runner.js';
-import { forceKillAllTrackedProcessGroupsEffect } from './handlers/orphan-tracker.js';
-import { getRepositoryLedgerService } from './repository-ledger-runtime.js';
+import { handlePing } from './handlers/ping.js';
+import type { PendingRowHandlerSlots } from './inbound-registry.js';
 import type { DaemonStartupPhase, DaemonStartupProgress } from './startup-progress.js';
-import {
-  registerWorkspaceGitInboundHandler,
-  unregisterWorkspaceGitInboundHandler,
-} from './workspace-git-inbound-registry.js';
-import { getErrorMessage } from '../../utils/convex-error.js';
-import type { BoundHarness } from '../domain/entities/bound-harness.js';
-import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
-import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
-import type {
-  AgentWorkManager,
-  AgentProcessManagerService,
-} from '../services/service-interfaces.js';
-import { drainActionableCommandRuns } from './handlers/process/command-run-subscription.js';
-import { startLogObserverSubscription } from './handlers/process/log-observer-sync.js';
 import { startTaskInboxEffect } from './task-inbox-runtime.js';
 import {
   startGitRequestSubscriptionEffect,
   type GitSubscriptionHandle,
 } from './workspace-git/git-subscription.js';
-import { api } from '../../api.js';
+import { api, type Id } from '../../api.js';
 import { releaseLock } from '../../commands/machine/pid.js';
 import { onDaemonShutdownEffect } from '../../events/lifecycle/on-daemon-shutdown.js';
+import { executeLocalAction } from '../../infrastructure/local-actions/index.js';
+import { ConvexAgenticQueryOutputRepository } from '../../infrastructure/repos/convex-agentic-query-output-repository.js';
+import { ConvexAgenticQueryRunRepository } from '../../infrastructure/repos/convex-agentic-query-run-repository.js';
+import { BufferedJournalFactory } from '../../infrastructure/repos/journal-factory.js';
+import { getErrorMessage } from '../../utils/convex-error.js';
+import { formatTimestamp } from '../../utils/format-timestamp.js';
+import type { BoundHarness } from '../domain/entities/bound-harness.js';
+import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
+import {
+  createCommandRunDispatcher,
+  forceKillAllCommands,
+  shutdownAllCommands,
+  type CommandRunDeps,
+} from '../domain/usecase/handle-command-run.js';
+import { createMachineCommandHandler } from '../domain/usecase/handle-machine-command.js';
+import { createMachineBackupService } from '../domain/usecase/machine-backup-service.js';
+import {
+  createObservedRunsState,
+  observeCommandRuns,
+} from '../domain/usecase/observe-command-runs.js';
+import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
+import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
+import { createRepositoryLedgerService } from '../domain/usecase/repository-ledger-service.js';
+import { createRestartOrchestratorInFlight } from '../domain/usecase/restart-orchestrator.js';
+import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
+import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
+import { createLogObserverFeed } from '../inbound/state-feed/log-observer-feed.js';
+import { ProcessManager } from '../infrastructure/local/process/manager.js';
+import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
 import type { WorkspaceStateOutboxRegistry } from '../infrastructure/outbox/workspace-state-outbox.js';
+import {
+  forceKillAllTrackedProcessGroupsEffect,
+  type AgentWorkManager,
+  type AgentProcessManagerService,
+} from '../services/service-interfaces.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   type WorkspaceService,
@@ -83,14 +101,20 @@ export type DaemonRuntimeDeps = {
   workspaceStateOutbox: WorkspaceStateOutboxRegistry;
   agentProcessManagerService: AgentProcessManagerService;
   wsClient: ConvexClient;
+  /** Inbox feed the agent-config registry subscribes on start; the feed owns the watch. */
+  agentConfigInboxFeed: AgentConfigInboxFeed;
   layers: Layer.Layer<
     | DaemonSessionService
     | DaemonAgentProcessManagerService
     | DaemonAgentProcessManagerCommandService
-    | DaemonMutableStateService
+    | ModelRefreshEnv
     | AgentLifecycleOutboxService
   >;
   onNativeDeliveryReady?: (nativeDelivery: AgentWorkManager | null) => void;
+  /** Composition-root-owned command handler slot; startup sets the handler and shutdown clears it. */
+  commandHandlerSlot: InboundHandlerSlot<CommandInboundEvent>;
+  /** Composition-root-owned pending-row slots; the runtime sets and clears their drain handlers. */
+  pendingRowSlots: PendingRowHandlerSlots;
   /** Records timestamped startup phase entries; omitted in tests. */
   startupProgress?: DaemonStartupProgress | undefined;
 };
@@ -118,14 +142,19 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
   let workspaceServiceHandle: WorkspaceService | null = null;
   /** Owns the liveness sweep; started with the workspace service and stopped before it. */
   let livenessSweepOwner: DaemonAgentProcessManagerServiceShape | null = null;
-  let logObserverSubscriptionHandle: ReturnType<typeof startLogObserverSubscription> | null = null;
+  let logObserverSubscriptionHandle: ReturnType<typeof observeCommandRuns> | null = null;
   let folderBrowseHandle: { stop: () => void } | null = null;
-  let agenticQueryWorkerHandle: ReturnType<typeof startAgenticQuerySubscriptions> | null = null;
   let taskInboxHandle: { stop: () => Promise<void>; nativeDelivery: AgentWorkManager } | null =
     null;
   let agentConfigRegistryHandle: { stop: () => void } | null = null;
   const activeSessions = new Map<string, SessionHandle>();
   const harnesses = new Map<string, BoundHarness>();
+  /** The one tracked command-process registry for this runtime; started command runs live here. */
+  const processManager = new ProcessManager();
+  /** Observed command runs the process host reads while it flushes logs. */
+  const observedRuns = createObservedRunsState();
+  /** Built once the session is available; the force-exit path needs it loaded early. */
+  let commandRuns: CommandRunDeps | null = null;
 
   let signalCount = 0;
   let isShuttingDown = false;
@@ -134,7 +163,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
 
   const forceExit = (code: number): never => {
     try {
-      forceKillAllCommands();
+      if (commandRuns) forceKillAllCommands(commandRuns.process);
     } catch {
       // best-effort
     }
@@ -163,14 +192,12 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
 
   const stopWorkers = async (): Promise<void> => {
     // Also clears command readiness: no machine command is claimed until a handler is registered again.
-    unregisterCommandInboundHandler();
-    unregisterFileInboundHandler();
-    unregisterWorkspaceGitInboundHandler();
+    deps.commandHandlerSlot.clear();
+    for (const slot of Object.values(deps.pendingRowSlots)) slot.clear();
     gitSubscriptionHandle?.stop();
     agentConfigRegistryHandle?.stop();
     logObserverSubscriptionHandle?.stop();
     folderBrowseHandle?.stop();
-    agenticQueryWorkerHandle?.stop();
     deps.onNativeDeliveryReady?.(null);
     await taskInboxHandle?.stop();
     livenessSweepOwner?.stopLivenessSweep();
@@ -207,9 +234,12 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
             | DaemonSessionService
             | DaemonAgentProcessManagerService
             | DaemonAgentProcessManagerCommandService
-            | DaemonMutableStateService
           >();
-          yield* onDaemonShutdownEffect.pipe(Effect.provideContext(effectContext));
+          yield* onDaemonShutdownEffect({
+            shutdownAllCommands: async () => {
+              if (commandRuns) await shutdownAllCommands(commandRuns);
+            },
+          }).pipe(Effect.provideContext(effectContext));
         }).pipe(Effect.provide(deps.layers))
       ),
       PROCESS_KILL_TIMEOUT_MS
@@ -246,12 +276,13 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
 
   const startRuntimeEffect = Effect.gen(function* () {
     const session = yield* DaemonSessionService;
-    const effectContext = yield* Effect.context<
-      | DaemonSessionService
-      | DaemonAgentProcessManagerService
-      | DaemonAgentProcessManagerCommandService
-      | DaemonMutableStateService
-    >();
+    // One command-run wiring per runtime: the dispatcher, the force-exit path, and the machine
+    // command handler share the same process manager and observed-run state.
+    commandRuns = createCommandRunDeps({ session, processManager, observedRuns });
+    const commandRunDispatcher = createCommandRunDispatcher(commandRuns);
+    const repositoryLedger = createRepositoryLedgerService(createRepositoryLedgerPorts(session));
+    const machineBackup = createMachineBackupService(createMachineBackupPorts(session));
+    const restartInFlight = createRestartOrchestratorInFlight();
 
     let heartbeatCount = 0;
     heartbeatTimer = setInterval(() => {
@@ -282,23 +313,14 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     const gitHandle = gitSubscriptionHandle;
     const fileTreeHandle = fileTreeSubscriptionHandle;
 
-    // fallow-ignore-next-line complexity
-    registerFileInboundHandler(async (event) => {
-      switch (event.type) {
-        case 'file-tree.request':
-          if (fileTreeHandle) await fileTreeHandle.drainPendingFileTreeRequests();
-          break;
-        case 'file-tree.release':
-          if (fileTreeHandle) await fileTreeHandle.drainPendingFileTreeReleaseRequests();
-          break;
-        case 'file-content.request':
-          await drainPendingFileContentRequests(session);
-          break;
-        case 'file-write.request':
-          await drainPendingFileWriteRequests(session);
-          break;
-      }
+    deps.pendingRowSlots.fileTreeRequest.set(async () => {
+      if (fileTreeHandle) await fileTreeHandle.drainPendingFileTreeRequests();
     });
+    deps.pendingRowSlots.fileTreeRelease.set(async () => {
+      if (fileTreeHandle) await fileTreeHandle.drainPendingFileTreeReleaseRequests();
+    });
+    deps.pendingRowSlots.fileContentRequest.set(() => drainPendingFileContentRequests(session));
+    deps.pendingRowSlots.fileWriteRequest.set(() => drainPendingFileWriteRequests(session));
 
     void fileTreeHandle.drainPendingFileTreeReleaseRequests().catch((err: unknown) => {
       console.warn(
@@ -306,12 +328,8 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       );
     });
 
-    registerWorkspaceGitInboundHandler(async (event) => {
-      switch (event.type) {
-        case 'git.request':
-          if (gitHandle) await gitHandle.drainPendingGitRequests();
-          break;
-      }
+    deps.pendingRowSlots.gitRequest.set(async () => {
+      if (gitHandle) await gitHandle.drainPendingGitRequests();
     });
 
     let taskInboxError: unknown;
@@ -355,13 +373,11 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     // Fire-and-forget: the local ledger refresh must never delay startup or the heartbeat.
     yield* Effect.sync(() => {
       try {
-        void getRepositoryLedgerService(session)
-          .refresh('boot')
-          .catch((error: unknown) => {
-            console.warn(
-              `[${formatTimestamp()}] ⚠️  Repository ledger boot refresh failed: ${getErrorMessage(error)}`
-            );
-          });
+        void repositoryLedger.refresh('boot').catch((error: unknown) => {
+          console.warn(
+            `[${formatTimestamp()}] ⚠️  Repository ledger boot refresh failed: ${getErrorMessage(error)}`
+          );
+        });
       } catch (error) {
         console.warn(
           `[${formatTimestamp()}] ⚠️  Repository ledger boot refresh failed: ${getErrorMessage(error)}`
@@ -374,7 +390,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     const agentConfigStartedAt = Date.now();
     let agentConfigError: unknown;
     yield* Effect.tryPromise({
-      try: () => session.agentConfigRegistry.start(deps.wsClient),
+      try: () => session.agentConfigRegistry.start(deps.agentConfigInboxFeed),
       catch: (error) => error,
     }).pipe(
       Effect.catch((error) => {
@@ -397,54 +413,107 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     // Shutdown stops workers once, so do not install workers after that pass.
     if (isShuttingDown) return;
 
-    logObserverSubscriptionHandle = startLogObserverSubscription(
-      { sessionId: session.sessionId, machineId: session.machineId },
-      deps.wsClient
-    );
-
-    folderBrowseHandle = startFolderBrowse(
-      { sessionId: session.sessionId, machineId: session.machineId, backend: session.backend },
-      deps.wsClient
-    );
-
-    const commandRunContext = yield* Effect.context<DaemonSessionService>();
-
-    agenticQueryWorkerHandle = startAgenticQuerySubscriptions(
-      {
+    logObserverSubscriptionHandle = observeCommandRuns(
+      observedRuns,
+      createLogObserverFeed({
+        wsClient: deps.wsClient,
         sessionId: session.sessionId,
         machineId: session.machineId,
-        backend: session.backend,
-        convexUrl: session.convexUrl,
-      },
-      activeSessions,
-      harnesses
+      })
     );
 
-    const dedupTracker = createDedupTracker();
+    folderBrowseHandle = startFolderBrowse({
+      wsClient: deps.wsClient,
+      sessionId: session.sessionId,
+      machineId: session.machineId,
+      backend: session.backend,
+    });
+
+    const agenticQuerySession: AgenticQuerySubscriptionSession = {
+      sessionId: session.sessionId,
+      machineId: session.machineId,
+      backend: session.backend,
+      convexUrl: session.convexUrl,
+    };
+    const agenticQueryDeps = {
+      activeSessions,
+      harnesses,
+      sessionRepository: new ConvexAgenticQueryRunRepository({
+        backend: session.backend,
+        sessionId: session.sessionId,
+      }),
+      journalFactory: new BufferedJournalFactory({
+        outputRepository: new ConvexAgenticQueryOutputRepository({
+          backend: session.backend,
+          sessionId: session.sessionId,
+        }),
+      }),
+    };
+    deps.pendingRowSlots.agenticQueryPrompt.set(() =>
+      drainPendingAgenticQueryMessages(agenticQuerySession, agenticQueryDeps)
+    );
+    deps.pendingRowSlots.agenticQuerySession.set(async () => {
+      await processPendingAgenticQuerySessions(agenticQuerySession, agenticQueryDeps);
+      await drainPendingAgenticQueryMessages(agenticQuerySession, agenticQueryDeps);
+    });
+
+    const capabilitiesContext = yield* Effect.context<ModelRefreshEnv>();
+    const machineCommandHandler = createMachineCommandHandler({
+      dedupWindowMs: AGENT_REQUEST_DEADLINE_MS,
+      getNativeDelivery: () => taskInboxHandle?.nativeDelivery ?? null,
+      drainCommandRuns: () => commandRunDispatcher.drainActionableRuns(),
+      evictStalePendingStops: () => processManager.evictStalePendingStops(),
+      requestStartAgent: createRequestStartAgentDeps(session, deps.agentProcessManagerService),
+      createRequestRestartAgentDeps: (nativeDelivery) =>
+        createRestartAgentDeps(
+          agentProcessManager,
+          session,
+          deps.agentProcessManagerService,
+          nativeDelivery,
+          restartInFlight
+        ),
+      ping: { machineId: session.machineId, logEvent: session.logEvent, respond: handlePing },
+      workspace: session.workspaceService,
+      localAction: { localAction: { execute: executeLocalAction } },
+      gitClone: { createJobDeps: (requestId) => createGitCloneJobDeps(session, requestId) },
+      projectRoots: { ledger: () => repositoryLedger },
+      repositoryLedger: {
+        ledger: () => ({
+          serveSnapshot: (input) =>
+            repositoryLedger.serveSnapshot({
+              requestId: input.requestId as Id<'chatroom_repositoryLedgerRequests'>,
+              rescan: input.rescan,
+            }),
+        }),
+      },
+      machineBackups: {
+        service: () => ({
+          serveInventory: (input) =>
+            machineBackup.serveInventory({
+              requestId: input.requestId as Id<'chatroom_machineBackupRequests'>,
+            }),
+        }),
+      },
+      uploadMachineBackup: {
+        service: () => ({
+          serveUpload: (input) =>
+            machineBackup.serveUpload({
+              requestId: input.requestId as Id<'chatroom_machineBackupRequests'>,
+              filename: input.filename,
+            }),
+        }),
+      },
+      capabilities: createRefreshCapabilitiesCommandDeps(
+        Layer.succeedContext(capabilitiesContext),
+        session
+      ),
+    });
 
     // Command readiness ends here: a stop that started during startup must not
     // register a handler that claims commands nothing will run.
     if (isShuttingDown) return;
 
-    registerCommandInboundHandler(async (event) => {
-      evictStaleDedupEntries(dedupTracker);
-      if (event.type === 'command.received') {
-        const nativeDelivery = taskInboxHandle?.nativeDelivery;
-        if (!nativeDelivery) {
-          // Throw, not return: a returned handler lets the subscriber acknowledge a command that never ran.
-          throw new Error('command received before task inbox started');
-        }
-        await handleInboundCommandEvent(
-          event.commandId,
-          dedupTracker,
-          effectContext,
-          event.claimedCommand,
-          nativeDelivery
-        );
-      } else {
-        await drainActionableCommandRuns(session, commandRunContext);
-      }
-    });
+    deps.commandHandlerSlot.set(machineCommandHandler);
 
     console.log(`\nListening for commands...`);
     console.log(`Press Ctrl+C to stop\n`);

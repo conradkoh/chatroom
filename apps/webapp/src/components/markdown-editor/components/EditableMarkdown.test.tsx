@@ -47,6 +47,55 @@ function Harness({ initial }: { initial: string }) {
 }
 
 describe('EditableMarkdown', () => {
+  it('R7-S9 The MarkdownViewer region and the EditableMarkdown wrapper expose their exact roles and names', () => {
+    render(
+      <EditableMarkdown
+        markdown={sampleMarkdown}
+        onChange={vi.fn()}
+        proseClassName={defaultMarkdownEditorProseClassNames}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Edit markdown' })).toHaveAttribute('tabindex', '0');
+    expect(screen.queryByRole('region', { name: 'Markdown content' })).not.toBeInTheDocument();
+  });
+
+  it('R6-S6 A selection gesture or non-collapsed selection inside a click-to-edit wrapper does not enter edit mode and keeps the selection', () => {
+    render(
+      <EditableMarkdown
+        markdown={sampleMarkdown}
+        onChange={vi.fn()}
+        proseClassName={defaultMarkdownEditorProseClassNames}
+      />
+    );
+    const link = screen.getByRole('link', { name: 'example link' });
+    const range = document.createRange();
+    range.selectNodeContents(link);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    fireEvent.click(link);
+
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(selection?.toString()).toBe('example link');
+    selection?.removeAllRanges();
+  });
+
+  it('R6-S9 Enter or Space on a focused nested link activates the link and does not enter edit mode', () => {
+    render(
+      <EditableMarkdown
+        markdown={sampleMarkdown}
+        onChange={vi.fn()}
+        proseClassName={defaultMarkdownEditorProseClassNames}
+      />
+    );
+    const link = screen.getByRole('link', { name: 'example link' });
+
+    expect(fireEvent.keyDown(link, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(link, { key: ' ' })).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
   it('renders markdown in view mode via MarkdownViewer', () => {
     render(
       <EditableMarkdown

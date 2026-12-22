@@ -1,19 +1,22 @@
-import type { ConvexClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
-
-import { api } from '../../../../api.js';
-import type { AgentConfigInboxEvent } from '../infrastructure/adapters/convex-agent-config-gateway.js';
+import type { AgentConfigInboxEvent } from '../../../../infrastructure/mappers/map-agent-config-inbox-rows.js';
 import {
-  createConvexAgentConfigGateway,
-  mapAgentConfigInboxRows,
-} from '../infrastructure/adapters/convex-agent-config-gateway.js';
+  ackWorkerCount,
+  advancesRolePointer,
+  configEntryKey,
+  configRoleKey,
+  configSlotKey,
+  planAgentConfigBatch,
+  selectAgentConfigEventRejection,
+  shouldScheduleAckRetry,
+  supersedesSlotEvent,
+  toAgentConfigEntry,
+  type AgentConfigBatchEntry,
+  type AgentConfigEntry,
+} from '../../../domain/usecase/reconcile-agent-config-inbox.js';
+import type { AgentConfigInboxFeed } from '../../../inbound/state-feed/agent-config-inbox-feed.js';
+import { createConvexAgentConfigGateway } from '../infrastructure/adapters/convex-agent-config-gateway.js';
 
-/** Runtime config for one `(chatroomId, role)` agent, resolved by the daemon. */
-export interface AgentConfigEntry {
-  readonly agentHarness: string;
-  readonly model: string;
-  readonly workingDir: string;
-}
+export type { AgentConfigEntry } from '../../../domain/usecase/reconcile-agent-config-inbox.js';
 
 export interface AgentConfigRegistryDependencies {
   readonly sessionId: string;
@@ -27,21 +30,10 @@ export interface AgentConfigRegistryDependencies {
 /** Delay between acknowledgement retries until the backend confirms. */
 const ACK_RETRY_DELAY_MS = 1_000;
 
-/** Maximum pending events acknowledged in parallel. */
-const ACK_CONCURRENCY = 8;
-
 /** Prevent a pending acknowledgement timer from keeping the daemon alive. */
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
   timer.unref?.();
 }
-
-/** Directory identity ignores surrounding whitespace and trailing slashes. */
-function normalizeDir(value: string): string {
-  return value.trim().replace(/[/\\]+$/, '');
-}
-
-/** Delivery-facing readiness of a workspace slot or role config. */
-type AgentConfigState = 'ready' | 'syncing' | 'absent';
 
 /** Slot and role a queued inbox event keeps `syncing` until acknowledgement. */
 interface PendingEventTarget {
@@ -51,11 +43,11 @@ interface PendingEventTarget {
 
 export interface AgentConfigRegistry {
   /**
-   * Replays pending inbox events, then follows the live inbox watch. With a
-   * `wsClient` the watch's initial fire is the boot replay; without one, the
+   * Replays pending inbox events, then follows the live inbox feed. With a
+   * `feed` the feed's initial snapshot is the boot replay; without one, the
    * pending list is fetched once (test / offline mode).
    */
-  start(wsClient?: ConvexClient): Promise<void>;
+  start(feed?: AgentConfigInboxFeed): Promise<void>;
   /** Detaches the watch and cancels ack retries; applied entries stay readable. */
   stop(): void;
   /**
@@ -65,7 +57,7 @@ export interface AgentConfigRegistry {
    */
   get(chatroomId: string, role: string, workingDir?: string): AgentConfigEntry | undefined;
   /** Whether config is ready, still synchronizing, or absent for this machine. */
-  state?(chatroomId: string, role: string, workingDir?: string): AgentConfigState;
+  state?(chatroomId: string, role: string, workingDir?: string): 'ready' | 'syncing' | 'absent';
 }
 
 /**
@@ -84,7 +76,7 @@ export interface AgentConfigRegistry {
  * backend confirms. A lost ack therefore re-delivers the event on the next
  * boot without re-applying work — applying is idempotent upsert per
  * `(chatroomId, role, directory)`. A queued event marks its slot and role
- * `syncing` until acknowledgement, so no reader sees `absent` for a config
+ * `syncing` before its reconcile runs, so no reader sees `absent` for a config
  * that still waits in the inbox.
  */
 export function createAgentConfigRegistry(
@@ -107,26 +99,6 @@ export function createAgentConfigRegistry(
   let initialReplayComplete = false;
   let stopWatch: (() => void) | undefined;
 
-  /** Roles are case-insensitive across the daemon; keys normalize to lowercase. */
-  const roleKey = (chatroomId: string, role: string): string =>
-    `${chatroomId}:${role.toLowerCase()}`;
-
-  /**
-   * Identity is the workspace slot, not the role: one machine can run the same
-   * role in two directories with different configs, and neither may overwrite
-   * the other's cached entry.
-   */
-  const entryKey = (chatroomId: string, role: string, workingDir: string): string =>
-    `${roleKey(chatroomId, role)}:${normalizeDir(workingDir)}`;
-
-  /** Whether a queued event keeps this slot key `syncing` until its acknowledgement. */
-  const isSlotPending = (configKey: string): boolean =>
-    [...pendingEventTargets.values()].some((target) => target.configKey === configKey);
-
-  /** Whether a queued event keeps this role key `syncing` until its acknowledgement. */
-  const isRolePending = (pendingRoleKey: string): boolean =>
-    [...pendingEventTargets.values()].some((target) => target.roleKey === pendingRoleKey);
-
   /** Newest applied slot key per `(chatroomId, role)` for legacy role-only reads. */
   const latestSlotKeyByRole = new Map<string, string>();
 
@@ -134,10 +106,15 @@ export function createAgentConfigRegistry(
     chatroomId: string,
     role: string,
     workingDir: string | undefined
-  ): string | undefined =>
-    workingDir === undefined
-      ? latestSlotKeyByRole.get(roleKey(chatroomId, role))
-      : entryKey(chatroomId, role, workingDir);
+  ): string | undefined => configSlotKey(latestSlotKeyByRole, chatroomId, role, workingDir);
+
+  /** Whether a queued event keeps this slot key `syncing` until its acknowledgement. */
+  const isSlotPending = (configKey: string): boolean =>
+    [...pendingEventTargets.values()].some((target) => target.configKey === configKey);
+
+  /** Whether a queued event keeps this role key `syncing` until its acknowledgement. */
+  const isRolePending = (roleKey: string): boolean =>
+    [...pendingEventTargets.values()].some((target) => target.roleKey === roleKey);
 
   /**
    * Validates and applies one event. Returns false for events that must not
@@ -146,48 +123,52 @@ export function createAgentConfigRegistry(
    */
   // fallow-ignore-next-line complexity
   const applyEvent = (event: AgentConfigInboxEvent): boolean => {
-    const key = entryKey(event.chatroomId, event.role, event.workingDir);
-    if (event.machineId !== deps.machineId) {
+    const key = configEntryKey(event.chatroomId, event.role, event.workingDir);
+    const rejection = selectAgentConfigEventRejection(event, deps.machineId);
+    if (rejection === 'foreign-machine') {
       console.warn(
         `[AgentConfigRegistry] ignoring config event for foreign machine ${event.machineId}`
       );
       return false;
     }
-    if (event.agentType !== 'remote') {
+    if (rejection === 'non-remote') {
       console.warn(
         `[AgentConfigRegistry] ignoring non-remote config event (agentType=${event.agentType})`
       );
       return false;
     }
-    if ((latestEventTimes.get(key) ?? -Infinity) >= event._creationTime) return true;
+    if (!supersedesSlotEvent(latestEventTimes.get(key), event._creationTime)) return true;
     latestEventTimes.set(key, event._creationTime);
     // The role-only pointer follows the newest applied slot. Replaying an older
     // directory's event (for example an older pending row behind a newer
     // processed one) must not move it backwards.
-    const role = roleKey(event.chatroomId, event.role);
+    const role = configRoleKey(event.chatroomId, event.role);
     const currentSlot = latestSlotKeyByRole.get(role);
     const currentSlotTime =
-      currentSlot === undefined ? -Infinity : (latestEventTimes.get(currentSlot) ?? -Infinity);
-    if (event._creationTime > currentSlotTime) latestSlotKeyByRole.set(role, key);
-    configs.set(key, {
-      agentHarness: event.agentHarness,
-      model: event.model,
-      workingDir: event.workingDir,
-    });
+      currentSlot === undefined ? undefined : latestEventTimes.get(currentSlot);
+    if (advancesRolePointer(event._creationTime, currentSlotTime)) {
+      latestSlotKeyByRole.set(role, key);
+    }
+    configs.set(key, toAgentConfigEntry(event));
     return true;
   };
 
   /**
-   * Records an event awaiting acknowledgement. A repeat snapshot may queue an
-   * event again; the retry guard and its target keep one entry per event id.
+   * Marks a queued batch pending before its reconcile runs. The retry guard
+   * covers every queued event, including foreign-machine and non-remote
+   * events; the `syncing` mark covers local remote events only. A repeat
+   * snapshot skips an event the backend already confirmed.
    */
-  const markEventQueued = (event: AgentConfigInboxEvent): void => {
-    pendingEventIds.add(event.eventId);
-    if (event.machineId !== deps.machineId || event.agentType !== 'remote') return;
-    pendingEventTargets.set(event.eventId, {
-      configKey: entryKey(event.chatroomId, event.role, event.workingDir),
-      roleKey: roleKey(event.chatroomId, event.role),
-    });
+  const markBatchPending = (plan: readonly AgentConfigBatchEntry[]): void => {
+    for (const entry of plan) {
+      if (acknowledgedEventIds.has(entry.eventId)) continue;
+      pendingEventIds.add(entry.eventId);
+      if (selectAgentConfigEventRejection(entry.event, deps.machineId) !== undefined) continue;
+      pendingEventTargets.set(entry.eventId, {
+        configKey: entry.configKey,
+        roleKey: entry.roleKey,
+      });
+    }
   };
 
   /** Clears pending marks once an event is durably acknowledged. */
@@ -216,9 +197,15 @@ export function createAgentConfigRegistry(
   };
 
   const scheduleAckRetry = (eventId: string): void => {
-    if (stopped) return;
-    if (ackRetryTimers.has(eventId)) return;
-    if (!pendingEventIds.has(eventId)) return;
+    if (
+      !shouldScheduleAckRetry({
+        stopped,
+        timerScheduled: ackRetryTimers.has(eventId),
+        stillPending: pendingEventIds.has(eventId),
+      })
+    ) {
+      return;
+    }
 
     const timer = setTimeout(() => {
       ackRetryTimers.delete(eventId);
@@ -251,8 +238,18 @@ export function createAgentConfigRegistry(
         await acknowledge(eventId);
       }
     };
-    const workers = Math.min(ACK_CONCURRENCY, eventIds.length);
+    const workers = ackWorkerCount(eventIds.length);
     await Promise.all(Array.from({ length: workers }, () => worker()));
+  };
+
+  /** Keep the skip set bounded: a processed row never returns to the pending inbox. */
+  const pruneAcknowledged = (
+    plan: readonly AgentConfigBatchEntry<AgentConfigInboxEvent>[]
+  ): void => {
+    const plannedIds = plan.map((entry) => entry.eventId);
+    for (const eventId of [...acknowledgedEventIds]) {
+      if (!plannedIds.includes(eventId)) acknowledgedEventIds.delete(eventId);
+    }
   };
 
   /**
@@ -260,86 +257,48 @@ export function createAgentConfigRegistry(
    * ascending), so a superseding config event always wins over the one it
    * replaces. Every event is applied before acknowledgement starts; bounded
    * concurrency keeps a large pending batch from serialising on round trips.
+   * An event the backend already confirmed is skipped, so a repeat snapshot
+   * never pays for or repeats its acknowledgement.
    */
-  const reconcile = async (events: readonly AgentConfigInboxEvent[]): Promise<void> => {
-    const pendingIds: string[] = [];
-    for (const event of events) {
+  const reconcilePlan = async (
+    plan: readonly AgentConfigBatchEntry<AgentConfigInboxEvent>[]
+  ): Promise<void> => {
+    const unacknowledged = plan.filter((entry) => !acknowledgedEventIds.has(entry.eventId));
+    for (const entry of unacknowledged) {
       if (stopped) return;
-      if (acknowledgedEventIds.has(event.eventId)) continue;
-      markEventQueued(event);
-      applyEvent(event);
-      pendingIds.push(event.eventId);
+      applyEvent(entry.event);
     }
-    await acknowledgePending(pendingIds);
-    // Keep the skip set bounded: a processed row never returns to the pending inbox.
-    for (const eventId of [...acknowledgedEventIds]) {
-      if (!events.some((event) => event.eventId === eventId)) acknowledgedEventIds.delete(eventId);
-    }
+    await acknowledgePending(unacknowledged.map((entry) => entry.eventId));
+    pruneAcknowledged(plan);
   };
 
-  /**
-   * Validates raw backend rows. A batch that fails validation is logged loudly
-   * and left unprocessed — its events stay pending in the backend inbox and
-   * are re-delivered on the next boot, rather than being acked or partially
-   * applied.
-   */
-  const parseRows = (rows: unknown): readonly AgentConfigInboxEvent[] | undefined => {
-    try {
-      return mapAgentConfigInboxRows(rows);
-    } catch (error) {
-      console.error(
-        '[AgentConfigRegistry] agent config inbox rows deviate from the declared structure — skipping batch:',
-        error
-      );
-      return undefined;
-    }
+  /** Marks a fetched batch pending, then applies and acknowledges it. */
+  const reconcile = async (events: readonly AgentConfigInboxEvent[]): Promise<void> => {
+    const plan = planAgentConfigBatch(events);
+    markBatchPending(plan);
+    await reconcilePlan(plan);
   };
 
-  /** Newest pending snapshot not yet reconciled; a newer watch fire replaces it. */
-  let queuedEvents: readonly AgentConfigInboxEvent[] | undefined;
-  let drainPromise: Promise<void> | undefined;
-
-  const drainQueue = async (): Promise<void> => {
-    try {
-      while (queuedEvents !== undefined) {
-        const events = queuedEvents;
-        queuedEvents = undefined;
-        await reconcile(events);
-      }
-    } finally {
-      drainPromise = undefined;
-    }
+  let reconcileChain = Promise.resolve();
+  const enqueueEvents = (events: readonly AgentConfigInboxEvent[]): Promise<void> => {
+    const plan = planAgentConfigBatch(events);
+    // Mark the batch queued now, before the chain reaches it, so reads report
+    // `syncing` while a new event waits behind an in-flight acknowledgement.
+    markBatchPending(plan);
+    reconcileChain = reconcileChain.then(() => reconcilePlan(plan));
+    return reconcileChain;
   };
 
-  const enqueueRows = (rows: unknown): Promise<void> => {
-    const events = parseRows(rows);
-    if (events === undefined) return drainPromise ?? Promise.resolve();
-    // Mark the batch queued now, before reconciliation runs, so reads report
-    // `syncing` while the rows wait. Already acknowledged rows are skipped so a
-    // stale snapshot cannot keep a slot pending forever.
-    for (const event of events) {
-      if (!acknowledgedEventIds.has(event.eventId)) markEventQueued(event);
-    }
-    queuedEvents = events;
-    if (drainPromise === undefined) drainPromise = drainQueue();
-    return drainPromise;
-  };
-
-  const startWatch = (wsClient: ConvexClient): void => {
+  const startWatch = (feed: AgentConfigInboxFeed): void => {
     if (stopWatch) return;
 
-    // The watch fires immediately with the current pending rows, which doubles
+    // The feed's first snapshot holds the current pending rows, which doubles
     // as the boot-time replay; no separate fetch is needed.
-    stopWatch = wsClient.onUpdate(
-      api.daemon.agentConfigInbox.listPending,
-      { sessionId: deps.sessionId as SessionId, machineId: deps.machineId },
-      (rows) => {
-        void enqueueRows(rows).finally(() => {
-          initialReplayComplete = true;
-        });
-      },
-      (error) => console.warn(`[daemon] agent-config watch error: ${String(error)}`)
-    );
+    stopWatch = feed.subscribe((notification) => {
+      void enqueueEvents(notification.events).finally(() => {
+        initialReplayComplete = true;
+      });
+    });
   };
 
   const replayPending = async (): Promise<void> => {
@@ -368,9 +327,9 @@ export function createAgentConfigRegistry(
   };
 
   return {
-    start: async (wsClient) => {
+    start: async (feed) => {
       stopped = false;
-      if (wsClient) {
+      if (feed) {
         try {
           applySnapshot(
             await gateway.listLatestAgentConfigEvents({
@@ -381,7 +340,7 @@ export function createAgentConfigRegistry(
         } catch (error) {
           console.warn('[AgentConfigRegistry] latest config bootstrap failed:', error);
         }
-        startWatch(wsClient);
+        startWatch(feed);
         return;
       }
       await replayPending();
@@ -393,7 +352,6 @@ export function createAgentConfigRegistry(
       pendingEventIds.clear();
       pendingEventTargets.clear();
       acknowledgedEventIds.clear();
-      queuedEvents = undefined;
       initialReplayComplete = false;
       for (const timer of ackRetryTimers.values()) clearTimeout(timer);
       ackRetryTimers.clear();
@@ -407,7 +365,9 @@ export function createAgentConfigRegistry(
       if (!initialReplayComplete) return 'syncing';
       const key = slotKeyFor(chatroomId, role, workingDir);
       // A queued event with no applied slot yet is a wait, not absence.
-      if (key === undefined) return isRolePending(roleKey(chatroomId, role)) ? 'syncing' : 'absent';
+      if (key === undefined) {
+        return isRolePending(configRoleKey(chatroomId, role)) ? 'syncing' : 'absent';
+      }
       if (isSlotPending(key)) return 'syncing';
       return configs.has(key) ? 'ready' : 'absent';
     },

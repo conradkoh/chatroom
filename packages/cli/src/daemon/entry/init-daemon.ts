@@ -3,34 +3,20 @@
  */
 // fallow-ignore-file complexity
 
-import { stat } from 'node:fs/promises';
-
 import { BACKEND_ERROR_CODES } from '@workspace/backend/config/errorCodes.js';
 import type { ConvexHttpClient } from 'convex/browser';
 import { Cause, Effect, Ref, Schedule, Duration } from 'effect';
 
-import {
-  createAgentLifecycleOutboxForSession,
-  enqueueAgentLifecycleFact,
-} from './agent-lifecycle-outbox-runtime.js';
-import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
-import type { DaemonDeps } from './daemon-deps.js';
 import { daemonSessionToLayers } from './daemon-layers.js';
-import { asConvexSessionId } from './daemon-types.js';
-import type { DaemonSessionInit, SessionId } from './daemon-types.js';
-import { formatTimestamp } from './daemon-utils.js';
-import { reapOrphanedProcessGroupsEffect } from './handlers/orphan-tracker.js';
-import { resolveTaskHandoffRepositoryPath } from './task-handoff-repository-path.js';
-import { api } from '../../api.js';
-import { DaemonEventBus } from './events/event-bus.js';
-import { registerEventListenersEffect } from './events/register-listeners.js';
+import { assembleDaemonSessionInit, createDefaultDeps } from './daemon-session.js';
+import type { DaemonSessionInit } from './daemon-types.js';
 import {
   clearStaleSpawnedPidsEffect,
   reapOrphanCommandRunsEffect,
 } from './handlers/daemon-restart-cleanup.js';
 import { logStartupEffect } from './handlers/daemon-startup-log.js';
-import { cleanOrphanTempFiles } from './handlers/process/output-store.js';
 import type { DaemonStartupProgress } from './startup-progress.js';
+import { api } from '../../api.js';
 import { formatIdentityRotationNotice } from '../../commands/machine/identity-change-notice.js';
 import { acquireLockWithRetry, releaseLock } from '../../commands/machine/pid.js';
 import { getSessionId, getOtherSessionUrls } from '../../infrastructure/auth/storage.js';
@@ -42,169 +28,33 @@ import {
 import { formatConvexUrlMismatchWarning } from '../../infrastructure/convex/spawn-env.js';
 import type { AgentLogSink } from '../../infrastructure/log-server/index.js';
 import {
-  clearAgentPid,
   ensureMachineRegistered,
-  listAgentEntries,
   loadMachineConfig,
-  persistAgentPid,
-  persistEventCursor,
-  loadEventCursor,
   rotateMachineIdentity,
 } from '../../infrastructure/machine/index.js';
 import type { MachineConfig } from '../../infrastructure/machine/types.js';
-import {
-  SpawnRateLimiter,
-  HarnessSpawningService,
-} from '../../infrastructure/services/harness-spawning/index.js';
 import { formatAuthLoginCommand } from '../../utils/cli-command-formatting.js';
 import { getConvexErrorCode, getErrorMessage } from '../../utils/convex-error.js';
 import { isNetworkError, formatConnectivityError } from '../../utils/error-formatting.js';
+import { formatTimestamp } from '../../utils/format-timestamp.js';
+import { asConvexSessionId, type SessionId } from '../../utils/session-id.js';
 import { initHarnessRegistry } from '../infrastructure/local/harness/registry.js';
 import { getAllHarnesses } from '../infrastructure/local/harness/services/index.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
-import {
-  createWorkspaceStateOutboxRegistry,
-  createWorkspaceStateSend,
-  encodeWorkspaceStateKey,
-  WORKSPACE_STATE_KINDS,
-  type WorkspaceStateOutboxRegistry,
-} from '../infrastructure/outbox/index.js';
-import {
-  AgentProcessManager,
-  createAgentProcessService,
-} from '../services/agent-process-service/index.js';
-import { createAgentConfigRegistry } from '../services/chatroom-workspace-configuration-service/index.js';
-import {
-  createInMemoryTaskDeliverySnapshotStore,
-  createTaskService,
-} from '../services/service-interfaces.js';
-import { createTaskHandoffRepository } from '../services/task-service/index.js';
-import {
-  createWorkspaceMembershipSource,
-  createWorkspaceService,
-  DEFAULT_WORKSPACE_SYNC_POLICY,
-  type ConvexWsClientLike,
-  type WorkspaceAgentPresenceSource,
-  type WorkspaceService,
-  type WorkspaceServiceOutbox,
-} from '../services/workspace-service/index.js';
+import { cleanOrphanTempFiles } from '../infrastructure/local/process/output-store.js';
+import { reapOrphanedProcessGroupsEffect } from '../services/service-interfaces.js';
 
 // ─── Private Helpers ────────────────────────────────────────────────────────
-
-// ─── Model Discovery ────────────────────────────────────────────────────────
-
-/**
- * Discover available models from a single harness.
- * Returns installed=false when the harness is not present on the machine.
- */
-export async function discoverModelsForHarness(
-  harness: string,
-  service: RemoteAgentService
-): Promise<{ harness: string; models: string[]; installed: boolean }> {
-  const installed = await service.isInstalled();
-  if (!installed) {
-    return { harness, models: [], installed: false };
-  }
-
-  try {
-    const models = await service.listModels();
-    return { harness, models, installed: true };
-  } catch (reason) {
-    console.warn(
-      JSON.stringify({
-        event: 'discover-models-error',
-        harness,
-        reason: getErrorMessage(reason),
-      })
-    );
-    return { harness, models: [], installed: true };
-  }
-}
-
-/**
- * Discover available models from all installed remote agent services.
- * Non-critical: returns empty record on failure per harness.
- */
-const discoverModelsEffect = (
-  agentServices: Map<string, RemoteAgentService>
-): Effect.Effect<Record<string, string[]>, never, never> =>
-  Effect.gen(function* () {
-    const discoverOne = ([harness, service]: [string, RemoteAgentService]) =>
-      Effect.promise(() => discoverModelsForHarness(harness, service)).pipe(
-        Effect.map((result) => {
-          if (!result.installed) {
-            return undefined;
-          }
-          return { harness: result.harness, models: result.models };
-        })
-      );
-
-    const results = yield* Effect.forEach(Array.from(agentServices.entries()), discoverOne, {
-      concurrency: 'unbounded',
-    });
-
-    const discovered: Record<string, string[]> = {};
-    for (const result of results) {
-      if (result) {
-        discovered[result.harness] = result.models;
-      }
-    }
-    return discovered;
-  });
-
-/** Thin wrapper — tests and models-refresh.ts still import this. */
-export async function discoverModels(
-  agentServices: Map<string, RemoteAgentService>
-): Promise<Record<string, string[]>> {
-  return Effect.runPromise(discoverModelsEffect(agentServices));
-}
-
-// ─── Default Dependencies ───────────────────────────────────────────────────
-
-/**
- * Create production dependency implementations wiring to real infrastructure.
- * This factory uses the module-level imports already available in this file.
- */
-function createDefaultDeps(): DaemonDeps {
-  return {
-    backend: {
-      // Placeholder — initDaemon() binds the real client after connecting.
-      mutation: async () => {
-        throw new Error('Backend not initialized');
-      },
-      query: async () => {
-        throw new Error('Backend not initialized');
-      },
-    },
-    processes: {
-      kill: (pid, signal) => process.kill(pid, signal),
-    },
-    fs: {
-      stat,
-    },
-    machine: {
-      clearAgentPid,
-      persistAgentPid,
-      listAgentEntries,
-      persistEventCursor,
-      loadEventCursor,
-    },
-    clock: {
-      now: () => Date.now(),
-      delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    },
-    spawning: new HarnessSpawningService({ rateLimiter: new SpawnRateLimiter() }),
-    // Placeholder — initDaemon() creates the real instance after context is assembled.
-    agentProcessManager: null as unknown as AgentProcessManager,
-  };
-}
 
 /** How often (ms) to poll for auth file changes when waiting for login. */
 const AUTH_POLL_INTERVAL_MS = 2000;
 /** Maximum time (ms) to wait for authentication before giving up. */
 const AUTH_WAIT_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
-const waitForAuthenticationEffect = (_convexUrl: string): Effect.Effect<string, unknown, never> =>
+const waitForAuthenticationEffect = (
+  _convexUrl: string,
+  startupProgress: DaemonStartupProgress | undefined
+): Effect.Effect<string, unknown, never> =>
   Effect.gen(function* () {
     const startTime = Date.now();
     while (Date.now() - startTime < AUTH_WAIT_TIMEOUT_MS) {
@@ -219,7 +69,7 @@ const waitForAuthenticationEffect = (_convexUrl: string): Effect.Effect<string, 
       }
     }
     return yield* Effect.sync(() => {
-      activeStartupProgress?.record('auth-machine', 'authentication timed out', {
+      startupProgress?.record('auth-machine', 'authentication timed out', {
         level: 'error',
         error: 'no session after 5 minutes',
       });
@@ -229,7 +79,10 @@ const waitForAuthenticationEffect = (_convexUrl: string): Effect.Effect<string, 
     });
   });
 
-const validateAuthenticationEffect = (convexUrl: string): Effect.Effect<string, unknown, never> =>
+const validateAuthenticationEffect = (
+  convexUrl: string,
+  startupProgress: DaemonStartupProgress | undefined
+): Effect.Effect<string, unknown, never> =>
   Effect.gen(function* () {
     const sessionId = yield* Effect.tryPromise({
       try: () => getSessionId(),
@@ -254,13 +107,14 @@ const validateAuthenticationEffect = (convexUrl: string): Effect.Effect<string, 
 
     console.error(`\nRun: ${formatAuthLoginCommand(convexUrl)}`);
     console.log(`\n⏳ Waiting for authentication (timeout: 5 minutes)...`);
-    return yield* waitForAuthenticationEffect(convexUrl);
+    return yield* waitForAuthenticationEffect(convexUrl, startupProgress);
   });
 
 const validateSessionEffect = (
   client: ConvexHttpClient,
   sessionId: SessionId,
-  convexUrl: string
+  convexUrl: string,
+  startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<SessionId, unknown, never> =>
   Effect.gen(function* () {
     const validation = yield* Effect.tryPromise({
@@ -277,7 +131,7 @@ const validateSessionEffect = (
     console.error(`\nRun: ${formatAuthLoginCommand(convexUrl)}`);
     console.log(`\n⏳ Waiting for re-authentication (timeout: 5 minutes)...`);
 
-    const newSessionId = yield* waitForAuthenticationEffect(convexUrl);
+    const newSessionId = yield* waitForAuthenticationEffect(convexUrl, startupProgress);
     const typedNewSession = newSessionId as SessionId;
 
     const revalidation = yield* Effect.tryPromise({
@@ -290,7 +144,7 @@ const validateSessionEffect = (
 
     if (!revalidation.valid) {
       return yield* Effect.sync(() => {
-        activeStartupProgress?.record('auth-machine', 'session validation failed', {
+        startupProgress?.record('auth-machine', 'session validation failed', {
           level: 'error',
           error: revalidation.reason,
         });
@@ -355,9 +209,13 @@ const attemptMachineRegister = (
   );
 
 /** Print one real error, release the lock and exit 1. Never returns in production. */
-const failDaemonStartup = (label: string, error: unknown): Effect.Effect<never> =>
+const failDaemonStartup = (
+  startupProgress: DaemonStartupProgress | undefined,
+  label: string,
+  error: unknown
+): Effect.Effect<never> =>
   Effect.gen(function* () {
-    activeStartupProgress?.record('auth-machine', label, { level: 'error', error });
+    startupProgress?.record('auth-machine', label, { level: 'error', error });
     console.error(`❌ ${label}: ${getErrorMessage(error)}`);
     yield* Effect.sync(() => {
       releaseLock();
@@ -367,10 +225,13 @@ const failDaemonStartup = (label: string, error: unknown): Effect.Effect<never> 
   });
 
 /** A network failure stays in the typed channel so the retry loop owns it. */
-const failOrRetry = (error: unknown): Effect.Effect<never, unknown> =>
+const failOrRetry = (
+  startupProgress: DaemonStartupProgress | undefined,
+  error: unknown
+): Effect.Effect<never, unknown> =>
   isNetworkError(error)
     ? Effect.fail(error)
-    : failDaemonStartup('Machine registration failed', error);
+    : failDaemonStartup(startupProgress, 'Machine registration failed', error);
 
 /**
  * Register machine metadata with the backend — models are refreshed in the background.
@@ -383,7 +244,8 @@ const registerMachineEffect = (
   client: ConvexHttpClient,
   sessionId: SessionId,
   config: MachineConfig,
-  rotationUsed: Ref.Ref<boolean>
+  rotationUsed: Ref.Ref<boolean>,
+  startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<MachineConfig, unknown, never> =>
   Effect.gen(function* () {
     const first = yield* attemptMachineRegister(client, sessionId, config);
@@ -393,7 +255,7 @@ const registerMachineEffect = (
     const isOwnershipConflict =
       getConvexErrorCode(first.error) === BACKEND_ERROR_CODES.MACHINE_OWNED_BY_ANOTHER_USER;
     if (!isOwnershipConflict || alreadyRotated) {
-      return yield* failOrRetry(first.error);
+      return yield* failOrRetry(startupProgress, first.error);
     }
 
     yield* Ref.set(rotationUsed, true);
@@ -407,7 +269,11 @@ const registerMachineEffect = (
       })
     );
     if (!rotation.ok) {
-      return yield* failDaemonStartup('Machine identity reset failed', rotation.error);
+      return yield* failDaemonStartup(
+        startupProgress,
+        'Machine identity reset failed',
+        rotation.error
+      );
     }
 
     yield* Effect.sync(() => {
@@ -423,7 +289,7 @@ const registerMachineEffect = (
 
     const second = yield* attemptMachineRegister(client, sessionId, rotation.value.next);
     if (!second.ok) {
-      return yield* failOrRetry(second.error);
+      return yield* failOrRetry(startupProgress, second.error);
     }
     return rotation.value.next;
   });
@@ -457,10 +323,16 @@ const connectOnceEffect = (
   client: ConvexHttpClient,
   sessionId: string,
   convexUrl: string,
-  rotationUsed: Ref.Ref<boolean>
+  rotationUsed: Ref.Ref<boolean>,
+  startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<ConnectOnceResult, unknown, never> =>
   Effect.gen(function* () {
-    const typedSessionId = yield* validateSessionEffect(client, sessionId as SessionId, convexUrl);
+    const typedSessionId = yield* validateSessionEffect(
+      client,
+      sessionId as SessionId,
+      convexUrl,
+      startupProgress
+    );
     const initialConfig = yield* setupMachineEffect();
 
     initHarnessRegistry();
@@ -472,196 +344,22 @@ const connectOnceEffect = (
       client,
       typedSessionId,
       initialConfig,
-      rotationUsed
+      rotationUsed,
+      startupProgress
     );
     const { machineId } = config;
     const cachedModels = yield* fetchCachedMachineModelsEffect(client, typedSessionId, machineId);
-    yield* connectDaemonEffect(client, typedSessionId, machineId);
+    yield* connectDaemonEffect(client, typedSessionId, machineId, startupProgress);
 
     return { typedSessionId, config, machineId, agentServices, cachedModels };
   });
-
-let activeLogSink: AgentLogSink | undefined;
-let activeLogEvent: ((event: Record<string, unknown>) => Promise<void>) | undefined;
-let activeStartupProgress: DaemonStartupProgress | undefined;
-
-/** Logs a rejected outbox call. The outbox keeps its own retry policy, so this only reports. */
-function warnOnRejection(label: string, pending: Promise<unknown>): void {
-  pending.catch((error: unknown) => {
-    console.warn(`[${formatTimestamp()}] ⚠️  ${label}: ${getErrorMessage(error)}`);
-  });
-}
-
-/**
- * Builds the workspace-state outbox and the WorkspaceService that feeds it. Membership subscribes
- * on `wsClient`, the same singleton the runtime uses. Activity comes from the agent process manager.
- */
-function createWorkspaceSync(args: {
-  wsClient: ConvexWsClientLike;
-  sessionId: SessionId;
-  machineId: string;
-  backend: DaemonDeps['backend'];
-  agentProcessManager: Pick<
-    AgentProcessManager,
-    'listWorkspacePresences' | 'subscribeAgentPresenceChanged'
-  >;
-}): { workspaceService: WorkspaceService; workspaceStateOutbox: WorkspaceStateOutboxRegistry } {
-  const { wsClient, sessionId, machineId, backend, agentProcessManager } = args;
-  const { outbox: outboxPolicy } = DEFAULT_WORKSPACE_SYNC_POLICY;
-  const workspaceStateOutbox = createWorkspaceStateOutboxRegistry(
-    machineId,
-    createWorkspaceStateSend({ sessionId, machineId, backend }),
-    {
-      minIntervalMsByKind: outboxPolicy.minIntervalMsByKind,
-      retryDelayMs: outboxPolicy.retryDelayMs,
-      maxRetryDelayMs: outboxPolicy.maxRetryDelayMs,
-    }
-  );
-  const outbox: WorkspaceServiceOutbox = {
-    enqueue: (workingDir, unit) =>
-      warnOnRejection(
-        `workspace-state enqueue failed for ${workingDir}`,
-        workspaceStateOutbox.enqueue(encodeWorkspaceStateKey(workingDir, unit.kind), unit)
-      ),
-    stopKeys: (workingDir) => {
-      for (const kind of WORKSPACE_STATE_KINDS) {
-        warnOnRejection(
-          `workspace-state stop failed for ${workingDir}`,
-          workspaceStateOutbox.stop(encodeWorkspaceStateKey(workingDir, kind))
-        );
-      }
-    },
-  };
-  const workspaceService = createWorkspaceService({
-    membershipSource: createWorkspaceMembershipSource({
-      wsClient,
-      sessionId: asConvexSessionId(sessionId),
-      machineId,
-    }),
-    agentPresence: {
-      list: () => agentProcessManager.listWorkspacePresences(),
-      subscribe: (onChange) => agentProcessManager.subscribeAgentPresenceChanged(onChange),
-    } satisfies WorkspaceAgentPresenceSource,
-    outbox,
-    sessionId,
-    machineId,
-    backend,
-  });
-  return { workspaceService, workspaceStateOutbox };
-}
-
-function assembleDaemonSessionInit(args: {
-  client: ConvexHttpClient;
-  wsClient: ConvexWsClientLike;
-  typedSessionId: SessionId;
-  machineId: string;
-  config: MachineConfig;
-  convexUrl: string;
-  agentServices: Map<string, RemoteAgentService>;
-  cachedModels: Record<string, string[]>;
-  deps: DaemonDeps;
-}): DaemonSessionInit {
-  const {
-    client,
-    wsClient,
-    typedSessionId,
-    machineId,
-    config,
-    convexUrl,
-    agentServices,
-    cachedModels,
-    deps,
-  } = args;
-
-  deps.backend.mutation = (endpoint, args) => client.mutation(endpoint, args);
-  deps.backend.query = (endpoint, args) => client.query(endpoint, args);
-  const agentLifecycleOutbox = createAgentLifecycleOutboxForSession({
-    sessionId: typedSessionId,
-    machineId,
-    backend: deps.backend,
-  });
-  deps.agentProcessManager = new AgentProcessManager({
-    logEvent: activeLogEvent ?? (async () => undefined),
-    logSink: activeLogSink,
-    agentServices,
-    backend: deps.backend,
-    sessionId: typedSessionId,
-    machineId,
-    processes: deps.processes,
-    clock: deps.clock,
-    fs: deps.fs,
-    persistence: deps.machine,
-    spawning: deps.spawning,
-    convexUrl,
-    lifecycleOutbox: {
-      enqueue: (fact) => enqueueAgentLifecycleFact(agentLifecycleOutbox, machineId, fact),
-    },
-  });
-  const agentProcessManagerService = createAgentProcessService({
-    execution: deps.agentProcessManager,
-  });
-  const agentConfigRegistry = createAgentConfigRegistry({
-    sessionId: typedSessionId,
-    machineId,
-    backend: deps.backend,
-  });
-  const snapshots = createInMemoryTaskDeliverySnapshotStore();
-  const taskService = createTaskService({
-    sessionId: typedSessionId,
-    machineId,
-    convexUrl,
-    backend: deps.backend,
-    configurationService: agentConfigRegistry,
-    handoffRepository: createTaskHandoffRepository(resolveTaskHandoffRepositoryPath(machineId)),
-    snapshots,
-    logEvent: activeLogEvent ?? (async () => undefined),
-    lifecycleOutbox: {
-      enqueue: (fact) => enqueueAgentLifecycleFact(agentLifecycleOutbox, machineId, fact),
-    },
-  });
-  const { workspaceService, workspaceStateOutbox } = createWorkspaceSync({
-    wsClient,
-    sessionId: typedSessionId,
-    machineId,
-    backend: deps.backend,
-    agentProcessManager: deps.agentProcessManager,
-  });
-
-  return {
-    client,
-    sessionId: typedSessionId,
-    machineId,
-    config,
-    convexUrl,
-    backend: deps.backend,
-    fs: deps.fs,
-    machine: deps.machine,
-    spawning: deps.spawning,
-    agentProcessManager: deps.agentProcessManager,
-    agentProcessManagerService,
-    taskService,
-    snapshots,
-    agentConfigRegistry,
-    agentLifecycleOutbox,
-    workspaceService,
-    workspaceStateOutbox,
-    events: new DaemonEventBus(),
-    agentServices,
-    lastPushedModels: Object.keys(cachedModels).length > 0 ? cachedModels : null,
-    lastPushedHarnessFingerprint: harnessCapabilitiesFingerprint(
-      config.availableHarnesses,
-      config.harnessVersions as Record<string, unknown>
-    ),
-    logger: console,
-    logEvent: activeLogEvent ?? (async () => undefined),
-  };
-}
 
 /** Mark the daemon online after connecting to the backend. */
 const connectDaemonEffect = (
   client: ConvexHttpClient,
   sessionId: SessionId,
-  machineId: string
+  machineId: string,
+  startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<void, unknown, never> =>
   Effect.tryPromise({
     try: () =>
@@ -677,7 +375,7 @@ const connectDaemonEffect = (
         return Effect.fail(error);
       }
       return Effect.sync(() => {
-        activeStartupProgress?.record('auth-machine', 'daemon online update failed', {
+        startupProgress?.record('auth-machine', 'daemon online update failed', {
           level: 'error',
           error,
         });
@@ -750,7 +448,8 @@ type ConnectResult = ConnectOnceResult & { attempt: number };
 const connectWithRetryEffect = (
   client: ConvexHttpClient,
   sessionId: string,
-  convexUrl: string
+  convexUrl: string,
+  startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<ConnectResult, never, never> =>
   Effect.gen(function* () {
     const retrySec = CONNECTION_RETRY_INTERVAL_MS / 1000;
@@ -760,17 +459,16 @@ const connectWithRetryEffect = (
 
     const connectOnce = Effect.gen(function* () {
       yield* Ref.update(attemptRef, (n) => n + 1);
-      return yield* connectOnceEffect(client, sessionId, convexUrl, rotationUsed);
+      return yield* connectOnceEffect(client, sessionId, convexUrl, rotationUsed, startupProgress);
     }).pipe(
       Effect.catch((error) =>
         Effect.flatMap(Ref.get(attemptRef), (currentAttempt) => {
           if (isNetworkError(error))
             return Effect.fail(new NetworkRetryError(error, currentAttempt));
-          activeStartupProgress?.record(
-            'auth-machine',
-            'authentication or machine registration failed',
-            { level: 'error', error }
-          );
+          startupProgress?.record('auth-machine', 'authentication or machine registration failed', {
+            level: 'error',
+            error,
+          });
           return Effect.die(error);
         })
       )
@@ -814,8 +512,11 @@ const connectWithRetryEffect = (
  * Retries with a fixed 1-second interval on network errors.
  * Returns the DaemonSessionInit if successful, or exits the process on fatal failure.
  */
-export const initDaemonEffect: Effect.Effect<DaemonSessionInit, unknown, never> = Effect.gen(
-  function* () {
+export const initDaemonEffect = (
+  options: InitDaemonOptions = {}
+): Effect.Effect<DaemonSessionInit, unknown, never> =>
+  Effect.gen(function* () {
+    const { logSink, logEvent, startupProgress } = options;
     // Best-effort: attach the local machine id before the first entry, so early
     // progress is visible while authentication and registration run.
     const localMachineId = yield* Effect.promise(async () => {
@@ -825,12 +526,12 @@ export const initDaemonEffect: Effect.Effect<DaemonSessionInit, unknown, never> 
         return undefined;
       }
     });
-    if (localMachineId) activeStartupProgress?.bindMachineId(localMachineId);
+    if (localMachineId) startupProgress?.bindMachineId(localMachineId);
 
     const lockAcquired = yield* Effect.tryPromise({
       try: () => acquireLockWithRetry(),
       catch: (error) => {
-        activeStartupProgress?.record('lock-cleanup', 'startup lock acquire failed', {
+        startupProgress?.record('lock-cleanup', 'startup lock acquire failed', {
           level: 'error',
           error,
         });
@@ -838,7 +539,7 @@ export const initDaemonEffect: Effect.Effect<DaemonSessionInit, unknown, never> 
       },
     });
     if (!lockAcquired) {
-      activeStartupProgress?.record('lock-cleanup', 'startup lock is held by another process', {
+      startupProgress?.record('lock-cleanup', 'startup lock is held by another process', {
         level: 'error',
       });
       return yield* Effect.sync(() => {
@@ -856,21 +557,21 @@ export const initDaemonEffect: Effect.Effect<DaemonSessionInit, unknown, never> 
     yield* Effect.tryPromise({
       try: () => cleanOrphanTempFiles(),
       catch: (error) => {
-        activeStartupProgress?.record('lock-cleanup', 'startup cleanup failed', {
+        startupProgress?.record('lock-cleanup', 'startup cleanup failed', {
           level: 'error',
           error,
         });
         return error;
       },
     });
-    activeStartupProgress?.record('lock-cleanup', 'startup lock acquired and cleanup complete');
+    startupProgress?.record('lock-cleanup', 'startup lock acquired and cleanup complete');
 
     const convexUrl = getConvexUrl();
     console.log(`[${formatTimestamp()}] 🌐 Resolved Convex URL: ${convexUrl}`);
     const mismatchWarning = formatConvexUrlMismatchWarning(convexUrl);
     if (mismatchWarning) console.warn(`[${formatTimestamp()}] ${mismatchWarning}`);
 
-    const sessionId = yield* validateAuthenticationEffect(convexUrl);
+    const sessionId = yield* validateAuthenticationEffect(convexUrl, startupProgress);
     const client = yield* Effect.tryPromise({
       try: () => getConvexClient(),
       catch: (e) => e,
@@ -882,12 +583,9 @@ export const initDaemonEffect: Effect.Effect<DaemonSessionInit, unknown, never> 
     });
 
     const { typedSessionId, config, machineId, agentServices, cachedModels } =
-      yield* connectWithRetryEffect(client, sessionId, convexUrl);
-    activeStartupProgress?.bindMachineId(machineId);
-    activeStartupProgress?.record(
-      'auth-machine',
-      'authentication and machine registration complete'
-    );
+      yield* connectWithRetryEffect(client, sessionId, convexUrl, startupProgress);
+    startupProgress?.bindMachineId(machineId);
+    startupProgress?.record('auth-machine', 'authentication and machine registration complete');
 
     const init = assembleDaemonSessionInit({
       client,
@@ -899,16 +597,16 @@ export const initDaemonEffect: Effect.Effect<DaemonSessionInit, unknown, never> 
       agentServices,
       cachedModels,
       deps: createDefaultDeps(),
+      logSink,
+      logEvent,
     });
 
-    yield* registerEventListenersEffect().pipe(Effect.provide(daemonSessionToLayers(init)));
     yield* logStartupEffect(cachedModels).pipe(Effect.provide(daemonSessionToLayers(init)));
     init.agentProcessManagerService.startProcessing();
     yield* cleanPreviousDaemonStateEffect(init);
 
     return init;
-  }
-);
+  });
 
 /** Thin wrapper — daemon-start/index.ts and tests still import this. */
 export type InitDaemonOptions = {
@@ -917,8 +615,5 @@ export type InitDaemonOptions = {
   startupProgress?: DaemonStartupProgress | undefined;
 };
 export async function initDaemon(options: InitDaemonOptions = {}): Promise<DaemonSessionInit> {
-  activeLogSink = options.logSink;
-  activeLogEvent = options.logEvent;
-  activeStartupProgress = options.startupProgress;
-  return Effect.runPromise(initDaemonEffect);
+  return Effect.runPromise(initDaemonEffect(options));
 }

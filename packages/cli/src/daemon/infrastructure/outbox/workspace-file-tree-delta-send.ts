@@ -3,10 +3,10 @@ import { api } from '../../../api.js';
 import type { DeltaPushResult } from '../../../infrastructure/services/workspace/workspace-file-tree-coordinator.js';
 import type { WorkspacePendingDelta } from '../../../infrastructure/services/workspace/workspace-sync-state.js';
 import { isFileTreeSyncDisabledError } from '../../../utils/convex-error.js';
-import type { DaemonSessionServiceShape } from '../../entry/daemon-services.js';
+import type { DaemonSessionIdentity } from '../session-identity.js';
 
 /** Only the fields this adapter reads, so the service-owned host can call it without a cycle. */
-type FileTreeSendSession = Pick<DaemonSessionServiceShape, 'sessionId' | 'machineId' | 'backend'>;
+type FileTreeSendSession = DaemonSessionIdentity;
 
 function toDeltaOperations(delta: WorkspacePendingDelta) {
   return [

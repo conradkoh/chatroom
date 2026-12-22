@@ -1,7 +1,7 @@
 import { renderAgenticQuerySystemPrompt } from '@workspace/backend/prompts/agentic-query/system-prompt.js';
 
-import type { AgenticQuerySubscriptionSession } from './start-subscriptions.js';
 import type {
+  AgenticQuerySubscriptionSession,
   AgenticPendingBatch,
   AgenticPendingMessage,
   AgenticPendingPromptSession,

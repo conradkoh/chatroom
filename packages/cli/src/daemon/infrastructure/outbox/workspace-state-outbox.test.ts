@@ -5,15 +5,17 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveOutboxDbPath } from './outbox-db-path.js';
-import type { WorkspaceStateUnit } from './workspace-state-outbox-schema.js';
 import {
   createWorkspaceStateOutboxRegistry,
   decodeWorkspaceStateKey,
   encodeWorkspaceStateKey,
-  type WorkspaceStateKind,
   type WorkspaceStateOutboxRegistry,
   type WorkspaceStateSendResult,
 } from './workspace-state-outbox.js';
+import type {
+  WorkspaceStateKind,
+  WorkspaceStateUnit,
+} from '../../domain/entities/workspace-state-unit.js';
 
 const INTERVALS: Record<WorkspaceStateKind, number> = {
   head: 0,

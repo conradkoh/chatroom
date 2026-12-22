@@ -1,58 +1,71 @@
 // fallow-ignore-file code-duplication complexity
-import type {
-  AgentLaunchConfiguration,
-  CurrentSpawnedFact,
-  LegacySpawnedFact,
-  TaskReadFact,
-} from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
+/**
+ * Pure agent lifecycle fact types and builders.
+ *
+ * These are CLI-produced wire shapes with plain string IDs. The outbox adapter
+ * brands the IDs at the Convex boundary and owns the decode schema.
+ */
 
-import { decodedAgentLifecycleFactSchema } from './agent-lifecycle-fact-schema.js';
+/** Launch intent admitted before a provider process starts. */
+export type AgentLaunchConfiguration = {
+  agentHarness: string;
+  model?: string | undefined;
+  workingDir: string;
+  binding: {
+    snapshotId: string;
+    requestId: string;
+    workspaceId: string | null;
+  };
+};
 
 /**
- * Local optional fields keep the CLI's existing `| undefined` semantics: the
- * Convex-inferred shape is stricter under `exactOptionalPropertyTypes`, while
- * producers and the Zod read boundary both pass explicit `undefined`.
+ * Local optional fields keep the CLI's existing `| undefined` semantics: producers
+ * and the decode boundary both pass explicit `undefined`.
  */
 type LocalLaunchConfiguration = Omit<AgentLaunchConfiguration, 'model'> & {
   model?: string | undefined;
 };
 
-/**
- * The produced current spawn carries the exact configuration that passed
- * pre-spawn authorization. Only the room id is widened to a plain string so the
- * CLI can name an arbitrary room before the Convex boundary brands it.
- */
-type LocalCurrentSpawn = Omit<
-  CurrentSpawnedFact,
-  'chatroomId' | 'reason' | 'harnessSessionId' | 'configuration'
-> & {
+/** The produced current spawn carries the exact configuration that passed pre-spawn authorization. */
+type LocalCurrentSpawn = {
+  kind: 'spawned';
   chatroomId: string;
+  role: string;
+  pid: number;
   reason?: string | undefined;
   harnessSessionId?: string | undefined;
   configuration: LocalLaunchConfiguration;
+  revisionKey: string;
+  emittedAt: number;
 };
+
 /** Historical spawn rows have no configuration and keep an optional top-level model. */
-type LocalLegacySpawn = Omit<
-  LegacySpawnedFact,
-  'chatroomId' | 'reason' | 'harnessSessionId' | 'model'
-> & {
+type LocalLegacySpawn = {
+  kind: 'spawned';
   chatroomId: string;
+  role: string;
+  pid: number;
   reason?: string | undefined;
   harnessSessionId?: string | undefined;
   model?: string | undefined;
+  revisionKey: string;
+  emittedAt: number;
 };
 
-export type TaskReadReason = NonNullable<TaskReadFact['reason']>;
-export type TaskReadExpectedStatus = TaskReadFact['expectedStatus'];
+export type TaskReadReason = 'turn_progress' | 'discrepancy';
+export type TaskReadExpectedStatus = 'pending' | 'acknowledged';
 
-/**
- * CLI-produced task read intent: the backend wire shape with the table IDs
- * widened to plain strings before the outbox send brands them.
- */
-export type TaskReadLifecycleFact = Omit<TaskReadFact, 'chatroomId' | 'taskId' | 'reason'> & {
+/** CLI-produced task read intent with the table IDs as plain strings. */
+export type TaskReadLifecycleFact = {
+  kind: 'task_read';
   chatroomId: string;
+  role: string;
   taskId: string;
+  expectedStatus: TaskReadExpectedStatus;
+  expectedUpdatedAt: number;
   reason?: TaskReadReason | undefined;
+  revisionKey: string;
+  emittedAt: number;
 };
 
 export type AgentLifecycleFact =
@@ -160,17 +173,6 @@ export function buildExitedLifecycleFact(
   };
 }
 
-/** Strip audit-only fields accidentally persisted on lifecycle facts (legacy outbox rows). */
-// fallow-ignore-next-line complexity
-export function normalizeAgentLifecycleFact(raw: unknown): DecodedAgentLifecycleFact {
-  if (!raw || typeof raw !== 'object') {
-    throw new Error('Invalid agent lifecycle fact');
-  }
-  const value = raw as Record<string, unknown>;
-  const { sessionId: _sessionId, machineId: _machineId, ...rest } = value;
-  return decodedAgentLifecycleFactSchema.parse(rest);
-}
-
 export function buildActivityLifecycleFact(params: {
   chatroomId: string;
   role: string;
@@ -248,16 +250,6 @@ export function buildAgentStatusFact(params: {
     }),
     emittedAt,
   };
-}
-
-export function agentLifecycleDeliveryKey(
-  machineId: string,
-  fact: DecodedAgentLifecycleFact
-): string {
-  if (fact.kind === 'cleared_all_pids') return `${machineId}:__machine__`;
-  if (fact.kind === 'chatroom_shutdown_complete')
-    return `${machineId}:${fact.chatroomId}:shutdown:${fact.commandId}`;
-  return `${machineId}:${fact.chatroomId}:${fact.role.toLowerCase()}`;
 }
 
 export function buildAgentLifecycleRevisionKey(

@@ -63,6 +63,8 @@ export const teamKindValidator = v.union(...toLiteralValidators(teamKindSchema.o
 
 The backend adapter is not a second authored list. Add team kinds to the shared tuple, then retain schema, runtime-guard, enum-object, and validator-sync checks downstream.
 
+The same module also owns the picker partitions. `RETIRED_TEAM_PRESET_IDS` names the presets that stay resolvable but leave the pickers, and `SELECTABLE_TEAM_PRESET_IDS` is derived from `TEAM_PRESET_IDS` by filtering the retired ids. `TEAMS_CONFIG` in `apps/webapp/src/modules/chatroom/config/teams.ts` builds the picker list from `SELECTABLE_TEAM_PRESET_IDS`. Do not filter a retired preset inside a picker or inside `useTeamConfigs`.
+
 ## Trade-off: mixed-literal domains
 
 Backend-owned string-literal domains use `z.enum(...)` as their source. Mixed-literal domains (numbers, bigints, booleans, or mixed types) cannot use `z.enum`. They must use an `as const` tuple as their source instead, deriving the Zod schema from it. The Convex validator pattern (via `VLiteralsOf`) works in both cases.

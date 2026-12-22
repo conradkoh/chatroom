@@ -5,7 +5,7 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 ## Activation lifecycle
 
 - The gateway is disabled by default. Enabled state derives from the stored config: zero saved connections means disabled, and any saved connection (enabled or disabled) means enabled. Stored config version `1` has no enable flag and needs no migration; an existing config with connections starts enabled.
-- While disabled, the runtime is `ready` with `enabled: false`. It does not publish active routing or provider declarations to OpenCode or Pi. The dedicated Pi models file stays dormant at its daemon-managed path: Pi reads the user models file when active routing is absent, so it never consumes the gateway provider.
+- While disabled, the runtime is `ready` with `enabled: false`. It does not publish active routing or provider declarations to OpenCode, Pi, or DeepSeek. The dedicated Pi models file stays dormant at its daemon-managed path: Pi reads the user models file when active routing is absent, so it never consumes the gateway provider.
 - `AIGatewayRuntime` is the only publisher of active routing and availability. It publishes routing on start when connections exist, updates it after every config mutation, and clears it on stop, start failure, or the last deletion.
 - Saving the first connection activates routing live without a daemon restart. Deleting the last connection disables the gateway live and clears routing. Disabling one or all saved connections keeps `enabled: true` and keeps the provider listed; requests then use the existing all-connections-unavailable behavior.
 - The loopback proxy listener stays bound while disabled. Every request still requires the per-start gateway token first; an authenticated request while disabled returns `503` with `error.type = "gateway_disabled"` before route or body handling. It makes zero upstream requests and records no traffic entry.
@@ -28,6 +28,15 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 - A `chatroom-local-ai-gateway/<model>` request while enabled with no enabled connection returns `400` with `error.type = "gateway_unconfigured_model"`, names the model and the AI Gateway app, and sends zero upstream requests. The gateway does not pass through unconfigured requests.
 - A wire model with another provider prefix returns `400` with `error.type = "gateway_provider_mismatch"`. Bare base model ids and gateway-prefixed ids are accepted and resolved to the base model id.
 - Precedence stays keyed by base model id (for example `deepseek-v4.1-flash`) in stored config version `1`. The AI Gateway read model carries `baseModel` and `model` (`chatroom-local-ai-gateway/<baseModel>`). Existing saved precedence loads with no migration.
+
+## DeepSeek Harness provider declaration
+
+- The gateway owns the DeepSeek model definitions in `infrastructure/local/harness/gateway-routing/deepseek-routing.ts`. The initial definition is `deepseek-v4.1-flash` (`DeepSeek V4.1 Flash`) with reasoning levels `off`, `low`, `high`, and `max`. DeepSeek availability never reads the OpenCode or Pi catalogs and needs no OpenCode or Pi installation.
+- At start the runtime writes the daemon-managed patch layer `~/.chatroom/daemon/<machineId>/ai-gateway/deepseek-gateway.patch.yml` while DeepSeek definitions are non-empty. The file uses mode `0600` and its directory mode `0700` with an atomic temp-file write and rename. Empty or failed DeepSeek definitions log a warning, do not fail gateway start, and remove a stale patch file best-effort.
+- The patch inserts one `@deepseek-ai/dsh-llm-pi-ai/provider` row (`id: llm-pi-ai-chatroom-gateway`) so user routes stay intact. Its config sets `provider: chatroom-local-ai-gateway`, `api: openai-completions`, `baseURL: <loopback>/v1`, `apiKeyEnv: CHATROOM_LOCAL_AI_GATEWAY_API_KEY`, `compat.thinkingFormat: deepseek`, the `x-chatroom-gateway-token: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN` header expression, and the gateway-owned model list. The file holds the env expression only; the token value never appears in the patch file, process arguments, logs, errors, or snapshots.
+- A gateway-route DeepSeek child receives `--patch <path>` plus `CHATROOM_LOCAL_AI_GATEWAY_TOKEN` (the current per-start token) and `CHATROOM_LOCAL_AI_GATEWAY_API_KEY` (the non-secret value `chatroom-local-ai-gateway`; the proxy replaces `authorization` with the stored connection key) only while active routing exists with non-empty DeepSeek definitions and a published patch path. A `deepseek-official` child gets neither the patch nor the gateway env vars.
+- `deepseek-sdk` listings show `deepseek-official` models always and the `chatroom-local-ai-gateway` provider only while active routing exists with non-empty DeepSeek definitions. Clearing routing hides gateway entries on the next listing call. The adapter also filters stale gateway entries from already-spawned processes while active routing is absent.
+- When routing exists with no DeepSeek gateway definitions, `assertGatewayModelSelection(model, 'deepseek-sdk')` throws `AI Gateway model catalog is unavailable, so model <model> cannot run. Retry when the DeepSeek gateway model definitions are available.` The existing disabled and unavailable messages stay unchanged, and no selection falls back to the direct provider.
 
 ## Bulk precedence apply
 
@@ -75,8 +84,9 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 | ---------- | --------------------------------------------------------------------------------- |
 | `config/`  | Config file store, owner-only file writes, Zod schemas, port lookup               |
 | `runtime/` | Loopback HTTP proxy, protocol mapping, failure classification, cooldowns, routing |
-| `harness/` | OpenCode child-env routing, generated Pi models file, selection pre-check         |
 | `socket/`  | `aiGateway.*` Socket.IO handlers and Zod input validation                         |
+
+Shared routing helpers, the Pi models file, the DeepSeek patch layer, and model definitions live in `../infrastructure/local/harness/gateway-routing/`.
 
 ## Does not belong here
 
@@ -89,14 +99,16 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 
 ## Entry
 
-`index.ts` is the public slice entry. It exports the runtime factory, shared types (including `GATEWAY_PROVIDER_ID` and traffic types), socket handler registration, the OpenCode env helper (`applyActiveOpencodeGatewayEnv`), the Pi runtime options helper (`getActivePiModelRuntimeOptions`), the saved-selection pre-check (`assertGatewayModelSelection`), and active routing and availability accessors (`setActiveAIGatewayRouting`, `getActiveAIGatewayRouting`, `getActiveAIGatewayOpencodeModels`, `setActiveAIGatewayAvailability`, `getActiveAIGatewayAvailability`).
+`index.ts` is the public slice entry. It exports the runtime factory, shared types (including `GATEWAY_PROVIDER_ID` and traffic types), socket handler registration, the OpenCode env helper (`applyActiveOpencodeGatewayEnv`), the Pi runtime options helper (`getActivePiModelRuntimeOptions`), the saved-selection pre-check (`assertGatewayModelSelection`), active routing and availability accessors (`setActiveAIGatewayRouting`, `getActiveAIGatewayRouting`, `getActiveAIGatewayOpencodeModels`, `getActiveAIGatewayDeepseekModels`, `getActiveAIGatewayDeepseekPatchPath`, `setActiveAIGatewayAvailability`, `getActiveAIGatewayAvailability`), and the DeepSeek gateway env constants (`DEEPSEEK_GATEWAY_TOKEN_ENV`, `DEEPSEEK_GATEWAY_API_KEY_ENV`, `DEEPSEEK_GATEWAY_API_KEY_VALUE`).
+
+The shared routing helpers live in `../infrastructure/local/harness/gateway-routing/`. Harness adapters and the gateway runtime both import them there, so the slice depends on infrastructure and infrastructure does not import the slice.
 
 ## Boundaries
 
 - Only the `chatroom-local-ai-gateway` provider routes through the gateway. There is no cross-model fallback, pass-through upstream access, remote sync, SQLite, keychain, or persisted failover history.
 - Provider definitions are immutable for one daemon run. Configuration changes affect activation, precedence, and pins, not model definitions.
 - Raw connection keys live only in `config.json`. Connection views, snapshots, HTTP errors, failover events, traffic entries, key rotation events, key check entries, push events, and logs expose masked keys or labels only.
-- `config.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/config.json`), `pi-models.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json`), and `ai-gateway.token` (`~/.chatroom/daemon/<machineId>/ai-gateway.token`) use file mode `0600` and directory mode `0700`. The runtime writes the Pi models file with a loopback provider declaration and gateway token header at start even while disabled; active routing stays absent so Pi reads only the user models file until activation. The generated Pi models file preserves user providers and declares `providers["chatroom-local-ai-gateway"]`; it never writes `~/.pi/agent/models.json`.
+- `config.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/config.json`), `pi-models.json` (`~/.chatroom/daemon/<machineId>/ai-gateway/pi-models.json`), `deepseek-gateway.patch.yml` (`~/.chatroom/daemon/<machineId>/ai-gateway/deepseek-gateway.patch.yml`), and `ai-gateway.token` (`~/.chatroom/daemon/<machineId>/ai-gateway.token`) use file mode `0600` and directory mode `0700`. The DeepSeek patch file carries the `!!js` env expression for the gateway token header and never the token value; it inserts a provider row and never rewrites `~/.dsh` or a user-owned DeepSeek file. The runtime writes the Pi models file with a loopback provider declaration and gateway token header at start even while disabled; active routing stays absent so Pi reads only the user models file until activation. The generated Pi models file preserves user providers and declares `providers["chatroom-local-ai-gateway"]`; it never writes `~/.pi/agent/models.json`.
 - The proxy binds to `127.0.0.1` only and requires `x-chatroom-gateway-token` matching the per-start token file. The local web management surface (UI, `/api/*`, `/events/*`, and Socket.IO) is open on loopback by POC decision and requires no token.
 - Startup failure records a sanitized error state with the token redacted, clears runtime token state, active routing, and availability, and resets traffic. It does not stop the daemon, local web UI, direct `opencode-go` path, or agent spawn.
 - Session pins, connection health, cooldowns, the 100-entry failover ring, traffic counters, the 100-entry recent traffic list, key rotation counter and list, and key check results are volatile for one daemon run. Automatic precedence bumps are the only request-failure mutation persisted to `config.json`.

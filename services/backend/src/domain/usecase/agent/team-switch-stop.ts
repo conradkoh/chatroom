@@ -16,6 +16,7 @@
 import { ConvexError } from 'convex/values';
 
 import { AGENT_OPERATION_BUDGET, operationLimitError } from './agent-operation-limits';
+import { readChatroomStatusRows } from './read-chatroom-status-rows';
 import { reconcileVerifiedTeamSwitchStopRows } from './reconcile-agent-status-after-stop';
 import type { RoomOwnerMachineScope } from './room-owner-machine';
 import {
@@ -95,17 +96,14 @@ export async function finishTeamSwitchStop(
       return { skipped: true };
   }
 
-  // Bounded, exact preflight. A clipped prefix is never treated as exhaustive.
-  const machineRows = await ctx.db
-    .query('chatroom_agentRoleStatusReadModel')
-    .withIndex('by_machineId', (q) => q.eq('machineId', args.scope.machine.machineId))
-    .take(AGENT_OPERATION_BUDGET.statusRows + 1);
-  if (machineRows.length > AGENT_OPERATION_BUDGET.statusRows)
-    throw operationLimitError('status row');
+  // Bounded, exact preflight for this room only. The completion reconciles
+  // one room, and a machine may hold many status rows in other rooms.
+  const roomRows = await readChatroomStatusRows(ctx, roomId);
 
   const members = await getActiveTeamMemberRoles(ctx, roomId);
-  const rows = machineRows.filter((row) => {
+  const rows = roomRows.filter((row) => {
     if (row.chatroomId !== roomId) return false;
+    if (row.machineId !== args.scope.machine.machineId) return false;
     const role = row.role.trim().toLowerCase();
     if (role === 'user') return false;
     return members === null || members.has(role);

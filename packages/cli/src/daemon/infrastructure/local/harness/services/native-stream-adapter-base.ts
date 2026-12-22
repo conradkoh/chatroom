@@ -9,7 +9,7 @@ import {
 import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
-} from '../../../../services/service-interfaces.js';
+} from '../harness-activity-emitter.js';
 
 type AgentEndCallback = () => void;
 type OutputCallback = () => void;

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createStartAgentDeps } from './agent-control-bridge.js';
+import { createRequestStartAgentDeps, createStartAgentDeps } from './agent-control-bridge.js';
 import { startAgent, type StartAgentInput } from '../../domain/usecase/start-agent.js';
 
 const input: StartAgentInput = {
@@ -21,6 +21,7 @@ function setup(options: { enqueue?: (fact: unknown) => Promise<unknown> } = {}) 
     sessionId: 'session-1',
     machineId: 'machine-1',
     config: null,
+    backend: { mutation: vi.fn(async () => undefined), query: vi.fn(async () => undefined) },
     logEvent: vi.fn(async () => {}),
     lifecycleOutbox: { enqueue },
   } as never;
@@ -69,5 +70,37 @@ describe('createStartAgentDeps start failure', () => {
       startAgent(createStartAgentDeps(session, processManagerService), input)
     ).resolves.toBeUndefined();
     expect(enqueue).toHaveBeenCalledOnce();
+  });
+});
+
+describe('createRequestStartAgentDeps invalid start reason', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('enqueues an error status fact with the invalid reason message', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { enqueue, session, processManagerService } = setup();
+    const deps = createRequestStartAgentDeps(session, processManagerService);
+
+    await deps.session.emitAgentStartFailed({
+      chatroomId: 'room-1',
+      role: 'builder',
+      error: 'Invalid agent start reason: unknown.reason',
+    });
+
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'status',
+        chatroomId: 'room-1',
+        role: 'builder',
+        status: 'error',
+        errorCode: 'agent.startFailed',
+        errorMessage: 'Invalid agent start reason: unknown.reason',
+      })
+    );
+    expect(
+      (session as { backend: { mutation: ReturnType<typeof vi.fn> } }).backend.mutation
+    ).not.toHaveBeenCalled();
   });
 });

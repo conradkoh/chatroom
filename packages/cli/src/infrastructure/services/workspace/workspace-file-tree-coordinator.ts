@@ -4,11 +4,11 @@ import path from 'node:path';
 
 import type { FileTree } from '@workspace/backend/src/domain/entities/workspace-files.js';
 
+
 import { computeFileTreeDataHash } from './file-tree-data-hash.js';
 import { scanFileTree } from './file-tree-scanner.js';
 import type { GitRootSnapshotReader } from './git-workspace-change-source.js';
 import { GitWorkspaceCommandError } from './git-workspace-porcelain.js';
-import { normalizeWorkingDirForLookup } from './normalize-working-dir.js';
 import { createWorkspaceChangeSource } from './workspace-change-source.js';
 import {
   createWorkspaceFsWatcher,
@@ -33,6 +33,7 @@ import {
   type WorkspacePendingDelta,
   type WorkspaceSyncManifest,
 } from './workspace-sync-state.js';
+import { normalizeWorkingDirForLookup } from '../../../daemon/domain/entities/workspace.js';
 
 const DEFAULT_RECONCILE_INTERVAL_MS = 10 * 60 * 1000;
 const DEFAULT_CHECKPOINT_EVERY_REVISIONS = 100;

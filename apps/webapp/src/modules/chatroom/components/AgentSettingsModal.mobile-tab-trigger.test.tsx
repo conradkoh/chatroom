@@ -109,8 +109,7 @@ describe('AgentSettingsModal mobile tab trigger', () => {
         isOpen
         onClose={mocks.onClose}
         chatroomId="room-1"
-        currentTeamId={null}
-        currentTeamRoles={[]}
+        currentTeam={{ id: null, name: null, entryPoint: null, roles: [] }}
         initialTab="integrations"
       />
     );

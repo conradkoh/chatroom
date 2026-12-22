@@ -15,9 +15,9 @@ import {
   setActiveAIGatewayAvailability,
   setActiveAIGatewayRouting,
 } from '../../../../../ai-gateway/index.js';
+import { createSpawnPrompt } from '../../../../../domain/entities/spawn-prompt.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
 import type { SpawnContext } from '../remote-agent-service.js';
-import { createSpawnPrompt } from '../spawn-prompt.js';
 
 // ---------------------------------------------------------------------------
 // Spawn lifecycle helpers

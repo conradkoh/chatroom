@@ -40,6 +40,7 @@ describe('DaemonMachineService', () => {
     ];
     const ops = {
       clearAgentPid: vi.fn().mockResolvedValue(undefined),
+      clearChatroomAgentPids: vi.fn().mockResolvedValue(undefined),
       persistAgentPid: vi.fn().mockResolvedValue(undefined),
       listAgentEntries: vi.fn().mockResolvedValue(expectedEntries),
       persistEventCursor: vi.fn().mockResolvedValue(undefined),
@@ -61,6 +62,7 @@ describe('DaemonMachineService', () => {
   it('clearAgentPid delegates to underlying MachineStateOps', async () => {
     const ops = {
       clearAgentPid: vi.fn().mockResolvedValue(undefined),
+      clearChatroomAgentPids: vi.fn().mockResolvedValue(undefined),
       persistAgentPid: vi.fn().mockResolvedValue(undefined),
       listAgentEntries: vi.fn().mockResolvedValue([]),
       persistEventCursor: vi.fn().mockResolvedValue(undefined),
@@ -81,6 +83,7 @@ describe('DaemonMachineService', () => {
   it('loadEventCursor returns null when no cursor is persisted', async () => {
     const ops = {
       clearAgentPid: vi.fn().mockResolvedValue(undefined),
+      clearChatroomAgentPids: vi.fn().mockResolvedValue(undefined),
       persistAgentPid: vi.fn().mockResolvedValue(undefined),
       listAgentEntries: vi.fn().mockResolvedValue([]),
       persistEventCursor: vi.fn().mockResolvedValue(undefined),
@@ -170,7 +173,6 @@ describe('DaemonSessionService', () => {
       backend: { mutation: vi.fn(), query: vi.fn() } as any,
       fs: { stat: vi.fn() } as any,
       agentServices: new Map(),
-      events: {} as any,
       workspaceService: createFakeWorkspaceService(),
       lastPushedModels: null,
       lastPushedHarnessFingerprint: null,
@@ -203,7 +205,6 @@ describe('DaemonSessionService', () => {
       backend: backendMock,
       fs: fsMock,
       agentServices: new Map(),
-      events: {} as any,
       workspaceService: createFakeWorkspaceService(),
       lastPushedModels: null,
       lastPushedHarnessFingerprint: null,
@@ -235,7 +236,6 @@ describe('DaemonSessionService', () => {
       backend: { mutation: vi.fn(), query: vi.fn() } as any,
       fs: { stat: vi.fn() } as any,
       agentServices: new Map(),
-      events: {} as any,
       workspaceService,
       lastPushedModels: null,
       lastPushedHarnessFingerprint: null,

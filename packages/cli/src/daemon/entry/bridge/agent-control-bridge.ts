@@ -1,20 +1,25 @@
+import type { AgentStartReason } from '@workspace/backend/src/domain/entities/agent.js';
+import { isAgentStartReason } from '@workspace/backend/src/domain/entities/agent.js';
+
+import { createRestartOrchestratorDeps } from './restart-orchestrator-bridge.js';
 import { api } from '../../../api.js';
 import type { Id } from '../../../api.js';
 import { buildAgentStatusFact } from '../../domain/entities/agent-lifecycle-fact.js';
+import type { NativeDeliveryPort } from '../../domain/usecase/request-restart-agent.js';
+import type { RequestStartAgentDeps } from '../../domain/usecase/request-start-agent.js';
 import type { RestartAgentDeps } from '../../domain/usecase/restart-agent.js';
+import { runRestartOrchestrator } from '../../domain/usecase/restart-orchestrator.js';
+import type { RestartOrchestratorInFlight } from '../../domain/usecase/restart-orchestrator.js';
 import type { StartAgentDeps } from '../../domain/usecase/start-agent.js';
 import { logDaemonAuditEvent } from '../../infrastructure/event-stream/daemon-event-emitter.js';
-import type {
-  AgentProcessManagerService,
-  AgentWorkManager,
-} from '../../services/service-interfaces.js';
+import type { AgentProcessManagerService } from '../../services/service-interfaces.js';
 import type {
   DaemonAgentProcessManagerServiceShape,
   DaemonSessionServiceShape,
 } from '../daemon-services.js';
 import type { AgentHarness } from '../daemon-types.js';
-import { runRestartOrchestrator } from '../restart-orchestrator.js';
 
+// fallow-ignore-next-line unused-export
 export function createStartAgentDeps(
   session: DaemonSessionServiceShape,
   processManagerService: AgentProcessManagerService
@@ -84,28 +89,38 @@ export function createStartAgentDeps(
   };
 }
 
+/**
+ * Builds the start command ports. The wire reason guard stays on the backend vocabulary,
+ * so the adapter supplies it.
+ */
+export function createRequestStartAgentDeps(
+  session: DaemonSessionServiceShape,
+  processManagerService: AgentProcessManagerService
+): RequestStartAgentDeps {
+  return {
+    ...createStartAgentDeps(session, processManagerService),
+    isValidStartReason: (reason: string): reason is AgentStartReason => isAgentStartReason(reason),
+  };
+}
+
 export function createRestartAgentDeps(
   agentMgr: DaemonAgentProcessManagerServiceShape,
   session: DaemonSessionServiceShape,
   processManagerService: AgentProcessManagerService,
-  nativeDelivery: Pick<AgentWorkManager, 'stopRole' | 'reconcileAfterAgentRestart'>
+  nativeDelivery: NativeDeliveryPort,
+  inFlight: RestartOrchestratorInFlight
 ): RestartAgentDeps {
   return {
     restartOrchestrator: {
       runRestart: async (input) =>
         runRestartOrchestrator(
-          {
-            session: {
-              sessionId: session.sessionId,
-              machineId: session.machineId,
-              convexUrl: session.convexUrl,
-              logEvent: session.logEvent,
-              backend: session.backend,
-            },
+          createRestartOrchestratorDeps({
+            session,
             agentMgr,
             runSerializedForAgent: processManagerService.runSerializedForAgent,
             nativeDelivery,
-          },
+            inFlight,
+          }),
           {
             chatroomId: input.chatroomId as Id<'chatroom_rooms'>,
             role: input.role,

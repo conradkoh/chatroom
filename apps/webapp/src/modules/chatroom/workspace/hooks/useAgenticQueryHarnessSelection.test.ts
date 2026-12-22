@@ -5,17 +5,19 @@ import { useAgenticQueryHarnessSelection } from './useAgenticQueryHarnessSelecti
 
 import type { SearchConfigEntry } from '@/modules/chatroom/features/search-config/types/searchConfig';
 
-let mockCapabilities: {
-  machineId: string | null;
-  harnesses: {
-    name: string;
-    providers: {
-      providerID: string;
-      name: string;
-      models: { modelID: string; name: string }[];
-    }[];
-  }[];
-} = {
+let mockCapabilities:
+  | {
+      machineId: string | null;
+      harnesses: {
+        name: string;
+        providers: {
+          providerID: string;
+          name: string;
+          models: { modelID: string; name: string }[];
+        }[];
+      }[];
+    }
+  | undefined = {
   machineId: null,
   harnesses: [],
 };
@@ -298,6 +300,128 @@ describe('useAgenticQueryHarnessSelection', () => {
       harnessName: 'claude-sdk',
       modelKey: 'anthropic::claude-haiku-5-5[effort=xhigh]',
     });
+  });
+
+  it('returns the full five-harness catalog while capabilities are loading', () => {
+    mockCapabilities = undefined;
+    const { result } = renderHook(() => useAgenticQueryHarnessSelection('ws-1'));
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.harnesses.map((h) => h.name)).toEqual([
+      'pi-sdk',
+      'cursor-sdk',
+      'opencode-sdk',
+      'claude-sdk',
+      'deepseek-sdk',
+    ]);
+    expect(result.current.harnessName).toBe('opencode-sdk');
+  });
+
+  it('lists only deepseek-sdk when reported with its direct and gateway providers', async () => {
+    mockCapabilities = {
+      machineId: 'machine-1',
+      harnesses: [
+        {
+          name: 'deepseek-sdk',
+          providers: [
+            {
+              providerID: 'deepseek-official',
+              name: 'DeepSeek',
+              models: [
+                { modelID: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash' },
+                {
+                  modelID: 'deepseek-flash[thinking=high]',
+                  name: 'DeepSeek-V4.1-Flash [thinking=high]',
+                },
+              ],
+            },
+            {
+              providerID: 'chatroom-local-ai-gateway',
+              name: 'Chatroom Local AI Gateway',
+              models: [
+                {
+                  modelID: 'deepseek-v4.1-flash[thinking=high]',
+                  name: 'DeepSeek V4.1 Flash [thinking=high]',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const { result } = renderHook(() => useAgenticQueryHarnessSelection('ws-1'));
+    await waitFor(() => expect(result.current.selectionReady).toBe(true));
+
+    expect(result.current.harnesses.map((h) => [h.name, h.displayName])).toEqual([
+      ['deepseek-sdk', 'DeepSeek (SDK)'],
+    ]);
+    expect(result.current.harnessName).toBe('deepseek-sdk');
+    expect(result.current.modelOptions).toEqual([
+      {
+        value: 'deepseek-official::deepseek-flash',
+        label: 'DeepSeek · DeepSeek-V4.1-Flash',
+      },
+      {
+        value: 'deepseek-official::deepseek-flash[thinking=high]',
+        label: 'DeepSeek · DeepSeek-V4.1-Flash [thinking=high]',
+      },
+      {
+        value: 'chatroom-local-ai-gateway::deepseek-v4.1-flash[thinking=high]',
+        label: 'chatroom-local-ai-gateway · Deepseek V4.1 Flash [thinking=high]',
+      },
+    ]);
+  });
+
+  it('preserves a saved DeepSeek gateway selection that is absent from the provider list', async () => {
+    mockCapabilities = {
+      machineId: 'machine-1',
+      harnesses: [
+        {
+          name: 'deepseek-sdk',
+          providers: [
+            {
+              providerID: 'deepseek-official',
+              name: 'DeepSeek',
+              models: [{ modelID: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash' }],
+            },
+          ],
+        },
+      ],
+    };
+    localStorage.setItem(
+      'agentic-query-harness:machine-1',
+      JSON.stringify({
+        harnessName: 'deepseek-sdk',
+        modelKey: 'chatroom-local-ai-gateway::deepseek-v4.1-flash[thinking=high]',
+      })
+    );
+    const { result } = renderHook(() => useAgenticQueryHarnessSelection('ws-1'));
+    await waitFor(() => expect(result.current.selectionReady).toBe(true));
+
+    expect(result.current.selectedModel).toBe(
+      'chatroom-local-ai-gateway::deepseek-v4.1-flash[thinking=high]'
+    );
+    expect(result.current.toSubmitSelection()).toEqual({
+      harnessName: 'deepseek-sdk',
+      model: {
+        providerID: 'chatroom-local-ai-gateway',
+        modelID: 'deepseek-v4.1-flash[thinking=high]',
+      },
+    });
+  });
+
+  it('omits deepseek-sdk when the resolved capabilities do not report it', async () => {
+    const { result } = renderHook(() => useAgenticQueryHarnessSelection('ws-1'));
+    await waitFor(() => expect(result.current.selectionReady).toBe(true));
+    expect(result.current.harnesses.map((h) => h.name)).toEqual(['opencode-sdk']);
+    expect(result.current.harnesses.some((h) => h.name === 'deepseek-sdk')).toBe(false);
+  });
+
+  it('is not selection-ready when the resolved capabilities report no harnesses', async () => {
+    mockCapabilities = { machineId: 'machine-1', harnesses: [] };
+    const { result } = renderHook(() => useAgenticQueryHarnessSelection('ws-1'));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.harnesses).toEqual([]);
+    expect(result.current.selectionReady).toBe(false);
   });
 
   it('uses canonical labels for both gateway paths and preserves saved gateway selections', async () => {

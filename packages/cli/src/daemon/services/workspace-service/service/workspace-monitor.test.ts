@@ -7,18 +7,15 @@ import type {
   GitBranchHeader,
   GitPorcelainEntry,
 } from '../../../../infrastructure/services/workspace/git-workspace-porcelain.js';
-import type { WorkspaceActivity } from '../domain/workspace-activity.js';
-import {
-  LOCAL_KINDS,
-  type LocalKind,
-  type WorkspaceStateUnit,
-} from '../domain/workspace-state-unit.js';
+import type { WorkspaceStateUnit } from '../../../domain/entities/workspace-state-unit.js';
+import type { WorkspaceActivity } from '../../../domain/usecase/workspace-activity.js';
+import { LOCAL_KINDS, type LocalKind } from '../../../domain/usecase/workspace-state-unit.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   resolveWorkspaceSyncPolicy,
   type DeepPartial,
   type WorkspaceSyncPolicy,
-} from '../domain/workspace-sync-policy.js';
+} from '../../../domain/usecase/workspace-sync-policy.js';
 import type { LocalCollectResult } from '../infrastructure/local-unit-collector.js';
 import type { RemoteCollectResult } from '../infrastructure/remote-unit-collector.js';
 import type { ProbeSnapshot } from '../infrastructure/workspace-git-probe.js';

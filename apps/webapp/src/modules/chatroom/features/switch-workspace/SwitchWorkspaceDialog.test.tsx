@@ -433,4 +433,77 @@ describe('SwitchWorkspaceDialog', () => {
     expect(screen.queryByRole('region')).not.toBeInTheDocument();
     expect(mockBrowserClose).toHaveBeenCalled();
   });
+
+  it('excludes deepseek-sdk from the target harnesses and marks it atRisk on review', async () => {
+    const user = userEvent.setup();
+    mockUseMachineCapabilities.mockReturnValue({
+      availableHarnesses: ['deepseek-sdk', 'cursor-sdk'],
+      reported: true,
+      isLoading: false,
+    });
+    mockUseAgentConfigs.mockReturnValue({
+      configs: [
+        {
+          role: 'builder',
+          machineId: 'm1',
+          hostname: 'laptop',
+          agentType: 'cursor-sdk',
+          workingDir: '/code/app',
+          availableHarnesses: [],
+          updatedAt: 1,
+        },
+        {
+          role: 'planner',
+          machineId: 'm1',
+          hostname: 'laptop',
+          agentType: 'deepseek-sdk',
+          workingDir: '/code/app',
+          availableHarnesses: [],
+          updatedAt: 1,
+        },
+      ],
+      isLoading: false,
+    });
+    render(<SwitchWorkspaceDialog onClose={vi.fn()} />);
+    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
+
+    await goToReview(user);
+
+    const preview = screen.getByTestId('switch-carry-preview');
+    expect(preview).toHaveTextContent('Expected to carry over: builder');
+    expect(preview).toHaveTextContent(
+      'May not carry over: planner (deepseek-sdk not on the new machine)'
+    );
+  });
+
+  it('treats a target with only deepseek-sdk as having no main-room harnesses', async () => {
+    const user = userEvent.setup();
+    mockUseMachineCapabilities.mockReturnValue({
+      availableHarnesses: ['deepseek-sdk'],
+      reported: true,
+      isLoading: false,
+    });
+    mockUseAgentConfigs.mockReturnValue({
+      configs: [
+        {
+          role: 'builder',
+          machineId: 'm1',
+          hostname: 'laptop',
+          agentType: 'cursor-sdk',
+          workingDir: '/code/app',
+          availableHarnesses: [],
+          updatedAt: 1,
+        },
+      ],
+      isLoading: false,
+    });
+    render(<SwitchWorkspaceDialog onClose={vi.fn()} />);
+    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
+
+    await goToReview(user);
+
+    expect(screen.getByTestId('switch-carry-preview')).toHaveTextContent(
+      'May not carry over: builder (cursor-sdk not on the new machine)'
+    );
+  });
 });

@@ -1,12 +1,10 @@
 import { createStartBackgroundCapabilitiesDiscoveryDeps } from './bridge/capabilities-bridge.js';
 import { daemonSessionToLayers } from './daemon-layers.js';
 import { createDaemonRuntime } from './daemon-runtime.js';
-import { asConvexSessionId } from './daemon-types.js';
-import { createDefaultEventRouterDeps } from './default-router-deps.js';
 import { createDaemonDeps } from './deps.js';
-import { executeClaimedChatroomStopCommand } from './execute-chatroom-stop-command.js';
 import { createFleetOwnership } from './fleet-ownership.js';
 import type { FleetOwnershipOptions } from './fleet-ownership.js';
+import { createPendingRowHandlerSlots, startAllInboundSources } from './inbound-registry.js';
 import { initDaemon } from './init-daemon.js';
 import { resolvePersistenceDbPath } from './persistence-path.js';
 import { resolveLocalHandoffWake } from './resolve-local-handoff-wake.js';
@@ -16,15 +14,18 @@ import {
   type DaemonStartupPhase,
   type DaemonStartupProgress,
 } from './startup-progress.js';
-import { startAllSubscribers } from './subscriber-registry.js';
 import { api, type Id } from '../../api.js';
 import { isDaemonRunning } from '../../commands/machine/pid.js';
 import { getConvexWsClient } from '../../infrastructure/convex/client.js';
 import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
+import { asConvexSessionId } from '../../utils/session-id.js';
 import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
+import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
+import { executeClaimedChatroomStopCommand } from '../domain/usecase/execute-chatroom-stop-command.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
 import { cleanupLegacyEphemeralCredentials } from '../ephemeral/application/legacy-credentials-cleanup.js';
+import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/handler-slot.js';
 import {
   formatClaudeSdkLoadError,
   resolvePathToClaudeCodeExecutable,
@@ -35,6 +36,10 @@ import { ingestChatroomEvent } from '../local-web/client/lib/socket.js';
 import { startLocalWebServer } from '../local-web/server/create-local-web-server.js';
 import { createEventStreamHub } from '../local-web/server/event-stream-hub.js';
 import { createLogStreamHub } from '../local-web/server/log-stream-hub.js';
+import {
+  createChatroomScopeBarrier,
+  isProcessAliveStrict,
+} from '../services/agent-process-service/index.js';
 import {
   createCliGatewayService,
   snapshotSenderAgent,
@@ -51,6 +56,8 @@ export interface StartDaemonOptions {
     FleetOwnershipOptions,
     'homeDir' | 'start' | 'stop' | 'intervalMs' | 'stopInFlightTimeoutMs'
   >;
+  /** Composition-root-owned command handler slot; defaults to a new slot. */
+  commandHandlerSlot?: InboundHandlerSlot<CommandInboundEvent>;
 }
 
 /** Records the failing startup phase, then rethrows so the abort still reaches the caller. */
@@ -116,7 +123,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
 
   let persistence: ReturnType<typeof createPersistenceStore> | undefined;
   let localWeb: Awaited<ReturnType<typeof startLocalWebServer>> | undefined;
-  let subscribers: ReturnType<typeof startAllSubscribers> | undefined;
+  let inboundSources: ReturnType<typeof startAllInboundSources> | undefined;
   let runtime: ReturnType<typeof createDaemonRuntime> | undefined;
   let fleet: ReturnType<typeof createFleetOwnership> | undefined;
 
@@ -246,16 +253,22 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     resolveBoundPort(localWeb.port);
     startupProgress.record('local-web', `local web server listening on port ${localWeb.port}`);
 
-    subscribers = await recordStartupFailure(
+    const commandHandlerSlot =
+      options.commandHandlerSlot ?? createInboundHandlerSlot<CommandInboundEvent>();
+    const pendingRowSlots = createPendingRowHandlerSlots();
+
+    inboundSources = await recordStartupFailure(
       startupProgress,
       'subscribers',
       'subscribers failed to start',
       () =>
-        startAllSubscribers({
+        startAllInboundSources({
           wsClient,
-          sessionId: asConvexSessionId(init.sessionId),
+          workspaceMembershipFeed: init.workspaceMembershipFeed,
+          sessionId: init.sessionId,
           machineId: init.machineId,
-          router: createDefaultEventRouterDeps(),
+          commandHandlerSlot,
+          pendingRowSlots,
           onAgentStopCommand: (claim) => {
             if (!nativeDelivery)
               throw new Error('native task delivery is not ready; retrying agent.stop command');
@@ -272,6 +285,18 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
                     chatroomId: input.chatroomId as Id<'chatroom_rooms'>,
                     role: input.role,
                   }),
+              },
+              barrier: createChatroomScopeBarrier(),
+              liveness: {
+                isAlive: (pid) =>
+                  isProcessAliveStrict(
+                    init.agentProcessManager.getConfirmedStopAdapterDeps().processes.kill,
+                    pid
+                  ),
+              },
+              localState: {
+                clearChatroomAgentPids: (chatroomId) =>
+                  init.machine.clearChatroomAgentPids(init.machineId, chatroomId),
               },
             });
           },
@@ -296,10 +321,13 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
 
     runtime = createDaemonRuntime({
       wsClient,
+      agentConfigInboxFeed: init.agentConfigInboxFeed,
       layers,
       agentLifecycleOutbox: init.agentLifecycleOutbox,
       workspaceStateOutbox: init.workspaceStateOutbox,
       agentProcessManagerService: init.agentProcessManagerService,
+      commandHandlerSlot,
+      pendingRowSlots,
       onNativeDeliveryReady: (manager) => {
         nativeDelivery = manager;
       },
@@ -344,7 +372,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
         );
       }
     }
-    if (subscribers) await subscribers.stopAll();
+    if (inboundSources) await inboundSources.stopAll();
     setActiveAIGatewayRouting(undefined);
     try {
       await aiGateway.stop();

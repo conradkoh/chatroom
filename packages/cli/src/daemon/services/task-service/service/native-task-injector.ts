@@ -21,13 +21,13 @@ import {
   type AgentLifecycleFact,
 } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { AssignedTaskWithContent } from '../../../domain/entities/assigned-task.js';
+import { buildNativeInjectionPrompt } from '../../../domain/usecase/native-task-injector-logic.js';
 import type { AcceptedDeliveryObservation } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentKey, SerializedAgentOperations } from '../../agent-process-contracts.js';
 import type {
   AgentConfigEntry,
   AgentConfigRegistry,
 } from '../../chatroom-workspace-configuration-service/index.js';
-import { buildNativeInjectionPrompt } from '../domain/usecase/native-task-injector-logic.js';
 
 export type NativeInjectorAgentMgr = NativeTaskDeliveryAgentPort;
 

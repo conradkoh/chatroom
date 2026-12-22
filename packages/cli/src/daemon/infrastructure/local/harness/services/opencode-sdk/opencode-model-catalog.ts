@@ -6,7 +6,7 @@ import { encodeModelVariant } from '@workspace/backend/src/domain/entities/harne
 
 import { ensureLocation } from './ensure-location.js';
 import { serverAuthHeaders, waitForListeningUrl } from './parse-listening-url.js';
-import { GATEWAY_PROVIDER_ID } from '../../../../../ai-gateway/types.js';
+import { GATEWAY_PROVIDER_ID } from '../../gateway-routing/constants.js';
 import type { CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 
 const OPENCODE_COMMAND = 'opencode';

@@ -29,7 +29,20 @@ import {
 } from './workspace-service.js';
 import { api, type Id } from '../../../../api.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
-import type { SessionId } from '../../../entry/daemon-types.js';
+import type { SessionId } from '../../../../utils/session-id.js';
+import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
+import type {
+  WorkspaceStateUnit,
+  WorkspaceStateKind,
+} from '../../../domain/entities/workspace-state-unit.js';
+import {
+  resolveWorkspaceSyncPolicy,
+  type WorkspaceSyncPolicy,
+} from '../../../domain/usecase/workspace-sync-policy.js';
+import type {
+  WorkspaceMembershipFeed,
+  WorkspaceMembershipFeedNotification,
+} from '../../../inbound/state-feed/workspace-membership-feed.js';
 import {
   createWorkspaceStateOutboxRegistry,
   createWorkspaceStateSend,
@@ -37,20 +50,12 @@ import {
   WORKSPACE_STATE_KINDS,
   type WorkspaceStateOutboxRegistry,
 } from '../../../infrastructure/outbox/index.js';
-import type { WorkspaceStateKind } from '../../../infrastructure/outbox/workspace-state-outbox.js';
-import type { AgentWorkspacePresence } from '../../agent-process-service/domain/entities/agent-process.js';
 import {
   AgentProcessManager,
   type AgentProcessManagerDeps,
   type EnsureRunningOpts,
   STOPPING_TIMEOUT_MS,
 } from '../../agent-process-service/infrastructure/agent-process-manager.js';
-import type { WorkspaceStateUnit } from '../domain/workspace-state-unit.js';
-import {
-  resolveWorkspaceSyncPolicy,
-  type WorkspaceSyncPolicy,
-} from '../domain/workspace-sync-policy.js';
-import type { WorkspaceMembershipSource } from '../infrastructure/workspace-membership-source.js';
 
 const USER_DIR_ENV = ['HO', 'ME'].join('');
 
@@ -132,27 +137,27 @@ function createFakeBackend(): FakeBackend {
 
 /** Registered directories the test controls. The service subscribes once; `set` fires its callback. */
 type FakeMembership = {
-  source: WorkspaceMembershipSource;
+  feed: WorkspaceMembershipFeed;
   set(workingDirs: readonly string[]): void;
 };
 
 /** Calls back with the initial directories on subscribe, as the Convex subscription does. */
 function fakeMembership(initial: readonly string[]): FakeMembership {
   let current = initial;
-  let onChange: ((workingDirs: readonly string[]) => void) | null = null;
+  let onSnapshot: ((notification: WorkspaceMembershipFeedNotification) => void) | null = null;
   return {
-    source: {
-      subscribe(callback) {
-        onChange = callback;
-        callback(current);
+    feed: {
+      subscribe(listener) {
+        onSnapshot = listener;
+        listener({ kind: 'snapshot', workingDirs: current });
         return () => {
-          onChange = null;
+          onSnapshot = null;
         };
       },
     },
     set(workingDirs) {
       current = workingDirs;
-      onChange?.(workingDirs);
+      onSnapshot?.({ kind: 'snapshot', workingDirs });
     },
   };
 }
@@ -223,7 +228,7 @@ function startHarness(workingDir: string, fake: FakeBackend, options: StartOptio
     }
   );
   const service = createWorkspaceService({
-    membershipSource: membership.source,
+    membershipFeed: membership.feed,
     agentPresence: options.presenceSource ?? presence.source,
     outbox: {
       enqueue: (dir, unit) => {

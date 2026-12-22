@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { drainPendingAgenticQueryMessages } from './prompt-drain.js';
-import type { AgenticQuerySubscriptionSession } from './start-subscriptions.js';
-import type { AgenticPendingBatch } from './types.js';
+import type { AgenticQuerySubscriptionSession, AgenticPendingBatch } from './types.js';
 import type { DirectHarnessSession } from '../../domain/entities/direct-harness-session.js';
 import type {
   SessionRepository,

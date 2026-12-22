@@ -2,7 +2,7 @@
 
 End-to-end steps for adding a new remote agent harness to the Chatroom CLI.
 
-**Harness kind:** every harness is **SDK-based**: the runtime is a Node SDK (in-process API). Current SDK harnesses: `cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`.
+**Harness kind:** most harnesses are **SDK-based**: the runtime is a Node SDK (in-process API). `deepseek-sdk` runs a child `dsh --profile sdk` process over stdio JSON-RPC and is direct-harness only. Current harnesses: `cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`, `deepseek-sdk`.
 
 Each harness implements the `RemoteAgentService` contract and registers in `init-registry.ts`.
 
@@ -20,7 +20,9 @@ Agents without a harness (`agentType: 'custom'`) are not native. They keep the `
 
 **Task injection:** Native SDK harnesses use `resumeTurn` only when the daemon injects user work — not for turn-end auto-resume.
 
-**Current native harnesses:** `cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`.
+**Current native harnesses:** `cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`, `deepseek-sdk`.
+
+`deepseek-sdk` is direct-harness only: its `RemoteAgentService` defines `spawn()` and `resumeTurn()` to throw `DIRECT_HARNESS_ONLY_REFUSAL`, and main-room choices exclude it with `isMainRoomHarness`. Keep it in the machine report, `chatroom harness status`, and the direct-harness, workspace, and agentic-query controls.
 
 **Turn-end policy:** Native harnesses idle in-process after each turn. The daemon emits `native:waiting` without calling `resumeTurn` when the agent has no active assigned work (`task.acknowledged` / `task.inProgress`). Task injection uses `resumeTurn` only when delivering user work.
 
@@ -316,12 +318,13 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 
 ## 7. Existing harness reference
 
-| ID             | Kind         | Key files                                                                  |
-| -------------- | ------------ | -------------------------------------------------------------------------- |
-| `claude-sdk`   | SDK          | `claude-sdk/claude-sdk-agent-service.ts`, `claude-sdk-stream-adapter.ts`   |
-| `pi-sdk`       | SDK          | `pi-sdk/pi-sdk-agent-service.ts`, `pi-sdk-stream-adapter.ts`               |
-| `cursor-sdk`   | SDK          | `cursor-sdk/cursor-sdk-agent-service.ts`, `cursor-sdk-stream-adapter.ts`   |
-| `opencode-sdk` | SDK (server) | `opencode-sdk/opencode-sdk-agent-service.ts`, `session-event-forwarder.ts` |
+| ID             | Kind                           | Key files                                                                  |
+| -------------- | ------------------------------ | -------------------------------------------------------------------------- |
+| `claude-sdk`   | SDK                            | `claude-sdk/claude-sdk-agent-service.ts`, `claude-sdk-stream-adapter.ts`   |
+| `pi-sdk`       | SDK                            | `pi-sdk/pi-sdk-agent-service.ts`, `pi-sdk-stream-adapter.ts`               |
+| `cursor-sdk`   | SDK                            | `cursor-sdk/cursor-sdk-agent-service.ts`, `cursor-sdk-stream-adapter.ts`   |
+| `opencode-sdk` | SDK (server)                   | `opencode-sdk/opencode-sdk-agent-service.ts`, `session-event-forwarder.ts` |
+| `deepseek-sdk` | Child process (stdio JSON-RPC) | `deepseek-sdk/deepseek-sdk-agent-service.ts`, `deepseek-sdk-package.ts`    |
 
 ---
 
@@ -335,7 +338,9 @@ When a new `agent.requestStart` arrives for the same chatroom+role, the daemon t
 | `cursor-sdk`   | Keeper `node -e …` child | SDK in-process + keeper PG        | Override: abort resume wait → `run.cancel` → `agent.close` (skipped when `preserveForResume`) → base stop | `doStop` → override stop                                    | `stopPersistedProcess` → override stop |
 | `claude-sdk`   | Keeper `node -e …` child | SDK in-process + keeper PG        | Override: abort resume wait → `query.interrupt()` → base stop                                             | `doStop` → override stop                                    | `stopPersistedProcess` → override stop |
 
-Native harnesses (`cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`) idle in-process after each turn; the daemon injects tasks via `resumeTurnForSlot` instead of turn-end auto-resume.
+Native harnesses (`cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`) idle in-process after each turn; the daemon injects tasks via `resumeTurnForSlot` instead of turn-end auto-resume.
+
+`deepseek-sdk` is direct-harness only: it refuses main-room `spawn` and `resumeTurn` with `DIRECT_HARNESS_ONLY_REFUSAL` and is excluded from main-room choices with `filterMainRoomHarnesses`.
 
 A **restart** always kills via `doStop` regardless of resume state; a repeated
 `requestStart` is an idempotent ensure when the daemon still tracks a live PID.

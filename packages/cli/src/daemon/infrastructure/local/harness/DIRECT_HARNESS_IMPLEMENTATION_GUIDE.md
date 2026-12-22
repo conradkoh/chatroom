@@ -77,7 +77,7 @@ flowchart TB
 
 ### `BoundHarness`
 
-Defined in `packages/cli/src/domain/direct-harness/entities/bound-harness.ts`.
+Defined in `packages/cli/src/daemon/domain/entities/bound-harness.ts`.
 
 | Method                     | Purpose                                                                    |
 | -------------------------- | -------------------------------------------------------------------------- |
@@ -93,7 +93,7 @@ Defined in `packages/cli/src/domain/direct-harness/entities/bound-harness.ts`.
 
 ### `DirectHarnessSession`
 
-Defined in `packages/cli/src/domain/direct-harness/entities/direct-harness-session.ts`.
+Defined in `packages/cli/src/daemon/domain/entities/direct-harness-session.ts`.
 
 | Method              | Purpose                                                            |
 | ------------------- | ------------------------------------------------------------------ |
@@ -128,6 +128,7 @@ Use these as templates — simplest first:
 | **pi-sdk**       | `pi-sdk/`       | In-process `@earendil-works/pi-coding-agent` | Low — good first read           |
 | **cursor-sdk**   | `cursor-sdk/`   | In-process `@cursor/sdk` `Agent`             | Medium                          |
 | **opencode-sdk** | `opencode-sdk/` | Child `opencode serve` + HTTP/SSE fan-out    | High — multi-session SSE router |
+| **deepseek-sdk** | `deepseek-sdk/` | Child `dsh --profile sdk` + stdio JSON-RPC   | Medium — child-process protocol |
 
 ### Typical file layout
 
@@ -198,10 +199,10 @@ Work through this list in order. Each step has a concrete file path.
 
 ### 1. Domain — harness id union
 
-| File                                                               | Change                              |
-| ------------------------------------------------------------------ | ----------------------------------- |
-| `services/backend/src/domain/entities/agent.ts`                    | Add `'my-sdk'` to `AGENT_HARNESSES` |
-| `packages/cli/src/domain/direct-harness/entities/bound-harness.ts` | Add to `NativeDirectHarnessName`    |
+| File                                                       | Change                              |
+| ---------------------------------------------------------- | ----------------------------------- |
+| `services/backend/src/domain/entities/agent.ts`            | Add `'my-sdk'` to `AGENT_HARNESSES` |
+| `packages/cli/src/daemon/domain/entities/bound-harness.ts` | Add to `NativeDirectHarnessName`    |
 
 ### 2. Domain — capabilities config
 
@@ -226,11 +227,11 @@ Update `types.test.ts` expectations for `isNativeHarness`.
 
 ### 3. CLI registry
 
-| File                                                         | Change                                                                                                                  |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `packages/cli/src/infrastructure/harnesses/my-sdk/`          | Implement harness (see above)                                                                                           |
-| `packages/cli/src/infrastructure/harnesses/registry.ts`      | Add to `NATIVE_DIRECT_HARNESS_NAMES`, `startBoundHarness`, `createChunkExtractor`, `listInstalledNativeDirectHarnesses` |
-| `packages/cli/src/infrastructure/harnesses/registry.test.ts` | Assert new name in `NATIVE_DIRECT_HARNESS_NAMES`                                                                        |
+| File                                                                                  | Change                                                                                                                  |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `packages/cli/src/daemon/infrastructure/local/harness/adapters/my-sdk/`               | Implement harness (see above)                                                                                           |
+| `packages/cli/src/daemon/infrastructure/local/harness/bound-harness-registry.ts`      | Add to `NATIVE_DIRECT_HARNESS_NAMES`, `startBoundHarness`, `createChunkExtractor`, `listInstalledNativeDirectHarnesses` |
+| `packages/cli/src/daemon/infrastructure/local/harness/bound-harness-registry.test.ts` | Assert new name in `NATIVE_DIRECT_HARNESS_NAMES`                                                                        |
 
 ### 4. Webapp catalog
 
@@ -245,13 +246,12 @@ The selector merges daemon-reported capabilities with this static catalog when c
 
 Confirm behavior via contracts — these files are harness-agnostic:
 
-- `command-loop.ts` — starts subscriptions when `featureFlags.directHarnessWorkers`
-- `start-subscriptions.ts` — wires session/message/command subscribers + lifecycle manager
-- `session-subscriber.ts` — `newSession`, event wiring, title sync on `session.updated`
-- `prompt-subscriber.ts` — `resumeSession` + `prompt` on queued messages
-- `idle-handler.ts` — requires `session.idle`
-- `command-subscriber.ts` — `refreshCapabilities`, `closeSession`, `refreshSessionTitle`
-- `harness-lifecycle-manager.ts` — auto-start on demand, idle kill after 15 min
+- `packages/cli/src/daemon/entry/shared-harness/open-pending-session.ts` — `newSession`, event wiring, title sync on `session.updated`
+- `packages/cli/src/daemon/entry/agentic-query/prompt-drain.ts` — `resumeSession` + `prompt` on queued messages
+- `packages/cli/src/daemon/entry/shared-harness/idle-handler.ts` — requires `session.idle`
+- `packages/cli/src/daemon/entry/shared-harness/get-or-create-bound-harness.ts` — auto-start on demand
+- `packages/cli/src/daemon/domain/usecase/resume-harness-session.ts` — resume after daemon restart
+- `packages/cli/src/daemon/infrastructure/local/harness/registry.ts` — registers `RemoteAgentService` instances
 
 `createChunkExtractor(harness.type)` is called from `session-subscriber` — your registry entry must return a working extractor.
 
@@ -313,7 +313,18 @@ Once the harness capabilities publish succeeds:
 
 ---
 
+## Direct-harness-only harnesses
+
+A harness that runs direct-harness sessions only is listed in `MAIN_ROOM_EXCLUDED_HARNESSES` in `services/backend/src/domain/entities/agent.ts`. Main-room surfaces call `isMainRoomHarness` or `filterMainRoomHarnesses` from that module. Its `RemoteAgentService` defines `spawn()` and `resumeTurn()` to throw `DIRECT_HARNESS_ONLY_REFUSAL`, so a persisted or directly configured main-room start or turn resume refuses before any child process starts. Keep the harness in `AGENT_HARNESSES`, the machine report, `chatroom harness status`, the direct-harness selector, and the workspace and agentic-query controls.
+
 ## Design notes from production harnesses
+
+### deepseek-sdk
+
+- One child `dsh --profile sdk` process per open session, spoken to over newline-delimited JSON-RPC 2.0 (`services/deepseek-sdk/deepseek-rpc-client.ts`).
+- The harness resolves a PATH launcher pinned to `0.3.0-rc.4`, gives the child a daemon-managed `DSH_HOME` at mode `0700`, and passes `--patch <path>` only for a gateway route while active routing exists.
+- Maps `assistant/message` text and reasoning blocks to `message.part.delta` and a successful `turn/end` plus `session.status: 'idle'` to `session.idle`.
+- Direct-harness only: `DeepseekSdkAgentService.spawn()` and `resumeTurn()` throw `DIRECT_HARNESS_ONLY_REFUSAL` before any child process starts. The harness is listed in `MAIN_ROOM_EXCLUDED_HARNESSES` and filtered from main-room surfaces with `filterMainRoomHarnesses`; the machine report, `chatroom harness status`, the direct-harness selector, and the workspace and agentic-query controls keep it.
 
 ### opencode-sdk
 
@@ -356,10 +367,10 @@ Once the harness capabilities publish succeeds:
 For a harness named `my-sdk`, expect to touch:
 
 ```
-packages/cli/src/infrastructure/harnesses/my-sdk/     (new, ~4–6 files)
-packages/cli/src/infrastructure/harnesses/registry.ts
-packages/cli/src/infrastructure/harnesses/registry.test.ts
-packages/cli/src/domain/direct-harness/entities/bound-harness.ts
+packages/cli/src/daemon/infrastructure/local/harness/adapters/my-sdk/   (new, ~4–6 files)
+packages/cli/src/daemon/infrastructure/local/harness/bound-harness-registry.ts
+packages/cli/src/daemon/infrastructure/local/harness/bound-harness-registry.test.ts
+packages/cli/src/daemon/domain/entities/bound-harness.ts
 services/backend/src/domain/entities/agent.ts
 services/backend/src/domain/entities/harness/my-sdk.config.ts
 services/backend/src/domain/entities/harness/types.ts
@@ -375,5 +386,5 @@ Optional: SDK package helpers under `packages/cli/src/daemon/infrastructure/loca
 ## Related docs
 
 - SDK service pattern and `services/` helpers: [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md)
-- Domain `BoundHarness` API: `packages/cli/src/domain/direct-harness/entities/bound-harness.ts`
-- Daemon subscribers: `packages/cli/src/commands/machine/daemon-start/direct-harness/`
+- Domain `BoundHarness` API: `packages/cli/src/daemon/domain/entities/bound-harness.ts`
+- Direct-harness subscribers: `packages/cli/src/daemon/entry/shared-harness/` and `packages/cli/src/daemon/entry/agentic-query/`

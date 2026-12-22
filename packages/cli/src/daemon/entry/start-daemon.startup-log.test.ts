@@ -9,11 +9,6 @@
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  commandInboundReadiness,
-  unregisterCommandInboundHandler,
-} from './command-inbound-registry.js';
-import type * as OutputStoreModule from './handlers/process/output-store.js';
 import { startDaemon } from './start-daemon.js';
 import { type DaemonStartupPhase } from './startup-progress.js';
 import { api } from '../../api.js';
@@ -23,10 +18,13 @@ import type * as ConvexClientModule from '../../infrastructure/convex/client.js'
 import type * as LogServerModule from '../../infrastructure/log-server/index.js';
 import type * as MachineModule from '../../infrastructure/machine/index.js';
 import type * as AIGatewayModule from '../ai-gateway/index.js';
+import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import type * as RefreshCapabilitiesModule from '../domain/usecase/refresh-machine-capabilities.js';
+import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type * as HarnessRegistryModule from '../infrastructure/local/harness/registry.js';
 import type * as ClaudeSdkPackageModule from '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js';
 import type * as HarnessServicesModule from '../infrastructure/local/harness/services/index.js';
+import type * as OutputStoreModule from '../infrastructure/local/process/output-store.js';
 
 const DAEMON_STARTUP_LOG_SOURCE = 'daemon.startup';
 
@@ -209,6 +207,7 @@ vi.mock('../../infrastructure/machine/index.js', async (importOriginal) => {
     })),
     loadMachineConfig: vi.fn(async () => machineConfig),
     clearAgentPid: vi.fn(),
+    clearChatroomAgentPids: vi.fn(),
     persistAgentPid: vi.fn(),
     listAgentEntries: vi.fn(async () => []),
     persistEventCursor: vi.fn(),
@@ -225,9 +224,10 @@ vi.mock('./agent-lifecycle-outbox-runtime.js', () => ({
   enqueueAgentLifecycleFact: vi.fn(),
 }));
 
-vi.mock('./handlers/orphan-tracker.js', async () => {
+vi.mock('../services/service-interfaces.js', async (importOriginal) => {
   const { Effect } = await import('effect');
   return {
+    ...(await importOriginal<object>()),
     reapOrphanedProcessGroupsEffect: Effect.succeed({ reaped: 0, checked: 0 }),
     forceKillAllTrackedProcessGroupsEffect: Effect.void,
     clearTrackedPidsEffect: Effect.void,
@@ -240,7 +240,7 @@ vi.mock('./handlers/orphan-tracker.js', async () => {
   };
 });
 
-vi.mock('./handlers/process/output-store.js', async (importOriginal) => {
+vi.mock('../infrastructure/local/process/output-store.js', async (importOriginal) => {
   const actual = await importOriginal<typeof OutputStoreModule>();
   return { ...actual, cleanOrphanTempFiles: vi.fn(async () => 0) };
 });
@@ -265,15 +265,16 @@ vi.mock('./task-handoff-repository-path.js', async () => {
   };
 });
 
-vi.mock('./repository-ledger-runtime.js', () => ({
-  getRepositoryLedgerService: vi.fn(() => ({
+vi.mock('../domain/usecase/repository-ledger-service.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createRepositoryLedgerService: () => ({
     refresh: vi.fn(async () => ({ kind: 'noop' })),
-  })),
+  }),
 }));
 
 vi.mock('../../events/lifecycle/on-daemon-shutdown.js', async () => {
   const { Effect } = await import('effect');
-  return { onDaemonShutdownEffect: Effect.void };
+  return { onDaemonShutdownEffect: () => Effect.void };
 });
 
 function endpointIs(fn: unknown, reference: unknown): boolean {
@@ -322,6 +323,7 @@ const fleetPorts = { start: mocks.fleetStart, stop: mocks.fleetStop };
 describe('daemon startup progress log', () => {
   let consoleLogSpy: ReturnType<typeof vi.spyOn>;
   let claimReadiness: boolean[];
+  let commandHandlerSlot: InboundHandlerSlot<CommandInboundEvent>;
   /** Process listeners that existed before the test started. */
   let signalListenersBefore: Map<string, Function[]>;
 
@@ -330,6 +332,7 @@ describe('daemon startup progress log', () => {
     mocks.entries.length = 0;
     mocks.unsubscribed.length = 0;
     claimReadiness = [];
+    commandHandlerSlot = createInboundHandlerSlot<CommandInboundEvent>();
     // The runtime adds process-global signal handlers and never removes them.
     signalListenersBefore = new Map(
       DAEMON_SIGNALS.map((signal) => [signal, process.listeners(signal)])
@@ -341,7 +344,7 @@ describe('daemon startup progress log', () => {
     });
     mocks.wsMutation.mockImplementation(async (fn: unknown) => {
       if (endpointIs(fn, api.daemon.machineCommandInbox.claimNextBatch)) {
-        claimReadiness.push(commandInboundReadiness.isReady());
+        claimReadiness.push(commandHandlerSlot.readiness.isReady());
         return [];
       }
       return null;
@@ -360,7 +363,6 @@ describe('daemon startup progress log', () => {
   });
 
   afterEach(() => {
-    unregisterCommandInboundHandler();
     for (const signal of DAEMON_SIGNALS) {
       for (const listener of process.listeners(signal)) {
         if (!signalListenersBefore.get(signal)?.includes(listener)) {
@@ -373,7 +375,7 @@ describe('daemon startup progress log', () => {
   });
 
   it('records one entry per startup phase in order and becomes ready', async () => {
-    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts });
+    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts, commandHandlerSlot });
 
     await vi.waitFor(
       () => {
@@ -453,7 +455,7 @@ describe('daemon startup progress log', () => {
       stop: localWebStop,
     }));
 
-    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts });
+    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts, commandHandlerSlot });
     // The runtime's signal handlers exist by now: startup is inside the
     // agent-config bootstrap step, before command readiness.
     await listLatestEntered;
@@ -479,13 +481,14 @@ describe('daemon startup progress log', () => {
         .filter((entry) => entry.source === DAEMON_STARTUP_LOG_SOURCE)
         .map((entry) => entry.metadata?.phase)
     ).not.toContain('command-ready');
-    expect(commandInboundReadiness.isReady()).toBe(false);
+    expect(commandHandlerSlot.readiness.isReady()).toBe(false);
   });
 
   it('bounds the fleet stop when the first workspace host start attempt never resolves', async () => {
     mocks.fleetStart.mockImplementation(() => new Promise<FleetStartResult>(() => undefined));
     const daemonPromise = startDaemon({
       fleetOwnership: { ...fleetPorts, stopInFlightTimeoutMs: 20 },
+      commandHandlerSlot,
     });
 
     await vi.waitFor(

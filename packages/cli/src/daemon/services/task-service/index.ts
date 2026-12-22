@@ -18,7 +18,7 @@ export {
   isNativeHarness,
   shouldDeliverNativeTask,
   type NativeDeliveryReadinessOptions,
-} from './domain/usecase/native-task-injector-logic.js';
+} from '../../domain/usecase/native-task-injector-logic.js';
 export {
   createTaskService,
   type HandoffWakeOutcome,

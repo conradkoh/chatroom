@@ -282,7 +282,7 @@ async function isPresetModified(
 }
 
 /** Collects one entry per configured remote role, in the active team's role order. */
-async function collectEntries(
+export async function collectEntries(
   ctx: DbCtx,
   scope: PresetScope,
   chatroomId: ChatroomId

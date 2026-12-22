@@ -179,6 +179,10 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       ),
       currentContextId: dropDeprecated('Deprecated; context creation was removed.'),
       messageCount: dropDeprecated('Deprecated; message counts are derived at read time.'),
+      trioMigrationAnsweredAt: {
+        rule: 'drop',
+        reason: 'Per-owner prompt answer; an imported room starts unanswered.',
+      },
     },
   },
   chatroom_activeTeamStructures: {
@@ -749,6 +753,12 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     classification: 'excluded',
     keyedBy: 'chatroomId',
     reason: 'Deprecated workflow feature.',
+  },
+  chatroom_applyToMachineJobs: {
+    classification: 'excluded',
+    keyedBy: 'chatroomId',
+    reason:
+      'Transient apply-to-machine run jobs; the retention sweep deletes them after seven days.',
   },
 };
 

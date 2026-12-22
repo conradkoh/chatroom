@@ -133,3 +133,18 @@ describe('TimelineHandoffDetailsDialog prompt record control', () => {
     expect(mockQuery).not.toHaveBeenCalled();
   });
 });
+
+describe('TimelineHandoffDetailsDialog rich text body region', () => {
+  it('R7-S5 Nested bodies add no second focus stop inside an outer region', async () => {
+    mockQuery.mockResolvedValue({ messageIds: [] });
+    render(<Harness />);
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(screen.getByTestId('timeline-handoff-dialog-body')).toBeInTheDocument()
+    );
+
+    const regions = within(dialog).getAllByRole('region');
+    expect(regions).toHaveLength(1);
+    expect(regions[0]).toHaveAccessibleName('Handoff content');
+  });
+});

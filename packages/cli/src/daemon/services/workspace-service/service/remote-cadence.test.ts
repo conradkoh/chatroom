@@ -5,7 +5,7 @@ import {
   nextRemotePollDelayMs,
   type RemoteCadenceInput,
 } from './remote-cadence.js';
-import { DEFAULT_WORKSPACE_SYNC_POLICY } from '../domain/workspace-sync-policy.js';
+import { DEFAULT_WORKSPACE_SYNC_POLICY } from '../../../domain/usecase/workspace-sync-policy.js';
 
 const NOW = 10_000_000;
 const POLICY = DEFAULT_WORKSPACE_SYNC_POLICY.remote;

@@ -16,8 +16,8 @@ import {
   type GitHeadState,
   type GitPorcelainEntry,
 } from '../../../../infrastructure/services/workspace/git-workspace-porcelain.js';
+import { LOCAL_KINDS, type LocalKind } from '../../../domain/usecase/workspace-state-unit.js';
 import { runGit } from '../../../infrastructure/git/run-command.js';
-import { LOCAL_KINDS, type LocalKind } from '../domain/workspace-state-unit.js';
 
 /** One git status read: branch header, entries, and edit fingerprints for the first entries. */
 export type ProbeSnapshot = {

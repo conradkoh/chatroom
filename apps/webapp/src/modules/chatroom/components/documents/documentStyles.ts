@@ -1,5 +1,7 @@
 import { markdownSurfaceModalProseClassNames } from '../markdown-surface';
 
+import { RICH_TEXT_BODY_FOCUS_INSET } from '@/components/markdown-editor/components/RichTextBodyRegion';
+
 export const DOCUMENT_VERSION_CHIP =
   'inline-flex shrink-0 items-center border border-chatroom-border bg-chatroom-bg-tertiary px-1 py-0.5 ' +
   'font-mono text-[10px] font-bold tabular-nums leading-4 text-chatroom-text-secondary';
@@ -29,9 +31,7 @@ export const DOCUMENT_VIEWER_PROSE_CLASSES =
   `${markdownSurfaceModalProseClassNames} ` +
   'prose-table:block prose-table:w-fit prose-table:max-w-full prose-table:overflow-x-auto';
 
-export const DOCUMENT_BODY_REGION =
-  'min-w-0 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 ' +
-  'focus-visible:ring-inset focus-visible:ring-chatroom-accent';
+export const DOCUMENT_BODY_REGION = `min-w-0 px-4 py-3 ${RICH_TEXT_BODY_FOCUS_INSET}`;
 
 /** Sticky strip that holds the view tabs and the existing meta row. */
 export const DOCUMENT_VIEW_STRIP =

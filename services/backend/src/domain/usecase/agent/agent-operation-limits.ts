@@ -4,10 +4,14 @@
  * The design fixes one room-mutation budget for the switch preflight, bulk
  * start and the favourites plan/apply paths: 128 workspace rows, 512 status
  * rows, 512 snapshots, 256 participants, 128 start/apply workspace x role
- * pairs, and 512 inbox commands across every target machine. Exceeding one of
+ * pairs, 512 inbox commands across every target machine, and 512 owner
+ * favourite rows for the Trio to Trio v2 copy. Exceeding one of
  * these is an expected, typed outcome: the operation returns
  * `AGENT_OPERATION_LIMIT` before any write. Unexpected storage or transaction
  * failures are not converted into this error and still roll back normally.
+ *
+ * Apply to machine has no rejection budget here: it enumerates and applies to
+ * every eligible chatroom one scheduled job at a time.
  */
 
 import { ConvexError } from 'convex/values';
@@ -25,6 +29,8 @@ export const AGENT_OPERATION_BUDGET = {
   pairs: 128,
   /** Inbox rows total across target machines and both statuses. */
   commands: 512,
+  /** Owner favourite rows scanned by a Trio to Trio v2 switch copy. */
+  favouriteRows: 512,
 } as const;
 
 /** Typed, expected "too much work for one transaction" outcome. */
@@ -50,9 +56,13 @@ export async function takeWithinLimit<T>(
   return rows;
 }
 
-/** Rejects an operation whose workspace x role fan-out exceeds the pair budget. */
-export function assertPairBudget(workspaceCount: number, roleCount: number): void {
-  if (workspaceCount * roleCount > AGENT_OPERATION_BUDGET.pairs) {
-    throw operationLimitError('workspace × role pair');
+/** Rejects an operation whose `count` × `perItem` fan-out exceeds the pair budget. */
+export function assertPairBudget(
+  count: number,
+  perItem: number,
+  what = 'workspace × role pair'
+): void {
+  if (count * perItem > AGENT_OPERATION_BUDGET.pairs) {
+    throw operationLimitError(what);
   }
 }

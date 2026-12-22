@@ -74,3 +74,38 @@ describe('TimelineContextMessage', () => {
     expect(contentPreview?.className).not.toContain('md:truncate');
   });
 });
+
+describe('TimelineContextMessage read-only rich text regions', () => {
+  it('R1-S4 Compact button-trigger previews keep plain non-interactive markdown', () => {
+    render(
+      <TimelineContextMessage
+        message={makeContextMessage({
+          content: '[docs](https://example.com) and `packages/a/b.ts`',
+        })}
+      />
+    );
+
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    const buttons = screen.getAllByRole('button');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName(/New Context/i);
+  });
+
+  it('R7-S6 Compact previews inside button triggers add no nested body focus stop', () => {
+    render(
+      <TimelineContextMessage
+        message={makeContextMessage({ content: 'See `packages/webapp/src/foo.ts`' })}
+      />
+    );
+
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+  });
+
+  it('expanded detail body is a focusable region named Content', async () => {
+    const user = userEvent.setup();
+    render(<TimelineContextMessage message={makeContextMessage()} />);
+    await user.click(screen.getByRole('button', { name: /New Context/i }));
+
+    expect(screen.getByRole('region', { name: 'Content' })).toHaveAttribute('tabindex', '0');
+  });
+});

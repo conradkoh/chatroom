@@ -1,4 +1,8 @@
-import { TEAM_PRESET_IDS, type TeamPresetId } from '@workspace/shared/domain/team-kind';
+import {
+  SELECTABLE_TEAM_PRESET_IDS,
+  type SelectableTeamPresetId,
+  type TeamPresetId,
+} from '@workspace/shared/domain/team-kind';
 import {
   DEFAULT_TEAM_PRESET_ID,
   getPermanentRolesForPreset,
@@ -14,21 +18,21 @@ export interface TeamDefinition {
 
 export interface TeamsConfig {
   defaultTeam: TeamPresetId;
-  teams: Record<string, TeamDefinition>;
+  teams: Record<SelectableTeamPresetId, TeamDefinition>;
 }
 
 const TEAM_PICKER_DESCRIPTIONS = {
   duo: 'A planner and builder working as a pair, planner as coordinator',
   solo: 'A single agent working independently',
-  trio: 'A coordinator, specifier, and builder — the coordinator routes all work',
   'trio-v2': 'A coordinator, prime, and refine — Prime implements, Refine stabilises',
-} satisfies Record<TeamPresetId, string>;
+} satisfies Record<SelectableTeamPresetId, string>;
 
 export const TEAMS_CONFIG = {
   defaultTeam: DEFAULT_TEAM_PRESET_ID,
-  // Object.fromEntries erases the finite key union; source IDs remain checked above.
+  // Picker projection: retired presets stay resolvable but are hidden from pickers.
+  // Cast reason: `Object.fromEntries` erases the key union; the cast restores it.
   teams: Object.fromEntries(
-    TEAM_PRESET_IDS.map((teamId) => [
+    SELECTABLE_TEAM_PRESET_IDS.map((teamId) => [
       teamId,
       {
         name: TEAM_PRESETS[teamId].name,
@@ -37,5 +41,5 @@ export const TEAMS_CONFIG = {
         entryPoint: TEAM_PRESETS[teamId].entryPoint,
       },
     ])
-  ) as Record<TeamPresetId, TeamDefinition>,
+  ) as Record<SelectableTeamPresetId, TeamDefinition>,
 } satisfies TeamsConfig;

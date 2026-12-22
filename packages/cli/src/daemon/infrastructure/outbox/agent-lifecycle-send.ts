@@ -6,7 +6,7 @@ import type { AgentLifecycleDeliveryResult } from './agent-lifecycle-outbox.js';
 import type { LifecycleOutboxOrder } from './outbox-order.js';
 import { api, type Id } from '../../../api.js';
 import type { DecodedAgentLifecycleFact } from '../../domain/entities/agent-lifecycle-fact.js';
-import type { DaemonSessionServiceShape } from '../../entry/daemon-services.js';
+import type { DaemonSessionIdentity } from '../session-identity.js';
 
 type ProjectAgentLifecycleFactArgs = FunctionArgs<typeof api.machines.projectAgentLifecycleFact>;
 type RecordAgentActivityHeartbeatArgs = FunctionArgs<
@@ -17,9 +17,10 @@ type ConvexLifecycleFact = ProjectAgentLifecycleFactArgs['fact'];
 type NonActivityFact = Exclude<DecodedAgentLifecycleFact, { kind: 'activity' }>;
 
 /**
- * Map decoded CLI lifecycle facts to Convex mutation args. Only the top-level
- * IDs the CLI holds as plain strings are branded here; a current spawn's nested
- * launch binding already carries its brands and is forwarded whole.
+ * Map decoded CLI lifecycle facts to Convex mutation args. Plain string IDs are
+ * branded here. A current spawn's nested launch binding is branded here too:
+ * the domain entity keeps plain strings, and the outbox schema validates the
+ * wire shape before delivery.
  */
 function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
   if (fact.kind === 'cleared_all_pids') return fact;
@@ -98,6 +99,15 @@ function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
           ...(harnessSessionId === undefined ? {} : { harnessSessionId }),
           configuration: {
             ...launchConfiguration,
+            agentHarness:
+              launchConfiguration.agentHarness as CurrentSpawnedFact['configuration']['agentHarness'],
+            binding: {
+              ...launchConfiguration.binding,
+              snapshotId: launchConfiguration.binding
+                .snapshotId as CurrentSpawnedFact['configuration']['binding']['snapshotId'],
+              workspaceId: launchConfiguration.binding
+                .workspaceId as CurrentSpawnedFact['configuration']['binding']['workspaceId'],
+            },
             ...(model === undefined ? {} : { model }),
           },
         } satisfies CurrentSpawnedFact;
@@ -122,9 +132,7 @@ function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
  * materialized from the persisted queue row; it travels as a top-level mutation
  * argument so the inner fact wire shape stays unchanged.
  */
-export function createAgentLifecycleSend(
-  session: Pick<DaemonSessionServiceShape, 'sessionId' | 'machineId' | 'backend'>
-) {
+export function createAgentLifecycleSend(session: DaemonSessionIdentity) {
   return async (
     fact: DecodedAgentLifecycleFact,
     order?: LifecycleOutboxOrder | undefined
