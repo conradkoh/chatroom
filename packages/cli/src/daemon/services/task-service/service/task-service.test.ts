@@ -63,7 +63,13 @@ const COMPLETE_MUTATION = getFunctionName(api.tasks.completeTaskById);
 const PROMOTE_MUTATION = getFunctionName(api.tasks.promoteNextTaskForDaemon);
 
 /** Backend double that records projection facts and accepts every fact. */
-function projectionBackend() {
+function projectionBackend(
+  promoteResponse: () => Promise<unknown> = async () => ({
+    promoted: true,
+    reason: 'success',
+    taskId: 'promoted-task',
+  })
+) {
   const facts: Record<string, unknown>[] = [];
   const promotionCalls: Record<string, unknown>[] = [];
   const mutation = vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
@@ -74,7 +80,7 @@ function projectionBackend() {
     }
     if (getFunctionName(fn as never) === PROMOTE_MUTATION) {
       promotionCalls.push(args);
-      return { promoted: true, reason: 'success', taskId: 'promoted-task' };
+      return await promoteResponse();
     }
     return { cleared: true, recorded: true, marked: true, processed: true };
   });
@@ -571,10 +577,14 @@ describe('TaskService completion', () => {
 });
 
 describe('TaskService promotion', () => {
-  function promotionService(statuses: readonly ReturnType<typeof activeTask>[], now = 9_000) {
+  function promotionService(
+    statuses: readonly ReturnType<typeof activeTask>[],
+    now = 9_000,
+    promoteResponse?: () => Promise<unknown>
+  ) {
     const repository = createInMemoryTaskStateRepository();
     for (const status of statuses) repository.upsert(status);
-    const { mutation, facts, promotionCalls } = projectionBackend();
+    const { mutation, facts, promotionCalls } = projectionBackend(promoteResponse);
     const service = createTaskService({
       sessionId: 'session-1',
       machineId: 'machine-1',
@@ -656,6 +666,33 @@ describe('TaskService promotion', () => {
     service.stopTaskInbox();
   });
 
+  test('requestPromotion reports a gateway failure as not promoted', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { service, promotionCalls } = promotionService([], 9_000, async () => {
+      throw new Error('network down');
+    });
+
+    await expect(service.requestPromotion({ chatroomId: 'room-1' })).resolves.toEqual({
+      requested: true,
+      promoted: false,
+      reason: 'error',
+    });
+    expect(promotionCalls).toHaveLength(1);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    service.stopTaskInbox();
+  });
+
+  test('completing a task that has no local row requests no promotion', () => {
+    const { service, promotionCalls } = promotionService([]);
+
+    expect(service.completeTask({ chatroomId: 'room-1', role: 'builder', taskId: 'missing' })).toBe(
+      false
+    );
+    expect(promotionCalls).toEqual([]);
+    service.stopTaskInbox();
+  });
+
   test('a handoff batch completes without promotion; recordHandoffOutcome requests it only when the room is idle', async () => {
     const { service, promotionCalls } = promotionService([
       activeTask({ taskId: 'task-1', status: 'in_progress' }),
@@ -719,6 +756,27 @@ describe('TaskService promotion', () => {
     });
 
     expect(promotionCalls).toHaveLength(1);
+    service.stopTaskInbox();
+  });
+
+  test('an ingress delete with another active task remaining requests no promotion', () => {
+    const { service, promotionCalls } = promotionService([
+      activeTask({ taskId: 'task-1', status: 'pending' }),
+      activeTask({ taskId: 'task-2', status: 'in_progress' }),
+    ]);
+
+    service.applyTaskChange({
+      seq: 1,
+      kind: 'task_change',
+      chatroomId: 'room-1',
+      taskId: 'task-1',
+      role: 'builder',
+      op: 'delete',
+      task: null,
+      origin: 'ingress',
+    });
+
+    expect(promotionCalls).toEqual([]);
     service.stopTaskInbox();
   });
 });
@@ -841,6 +899,37 @@ describe('TaskService team switch reassignment', () => {
       service.reassignTasksOnTeamSwitch({ chatroomId: 'room-1', entryPointRole: 'planner' })
     ).toEqual([]);
     expect(facts).toEqual([]);
+    service.stopTaskInbox();
+  });
+
+  test('a repeated team-switch reassignment queues no second projection', async () => {
+    const { service, facts } = teamSwitchService([
+      activeTask({ taskId: 'task-ack', status: 'acknowledged', assignedTo: 'builder' }),
+    ]);
+
+    expect(
+      service.reassignTasksOnTeamSwitch({ chatroomId: 'room-1', entryPointRole: 'planner' })
+    ).toEqual(['task-ack']);
+    expect(
+      service.reassignTasksOnTeamSwitch({ chatroomId: 'room-1', entryPointRole: 'planner' })
+    ).toEqual([]);
+    await service.flushTaskProjections();
+    expect(facts).toHaveLength(1);
+    service.stopTaskInbox();
+  });
+
+  test('an empty entry-point role leaves local tasks unchanged', () => {
+    const { service, facts } = teamSwitchService([
+      activeTask({ taskId: 'task-ack', status: 'acknowledged', assignedTo: 'builder' }),
+    ]);
+
+    expect(
+      service.reassignTasksOnTeamSwitch({ chatroomId: 'room-1', entryPointRole: '   ' })
+    ).toEqual([]);
+    expect(facts).toEqual([]);
+    expect(service.listTasksForRole('room-1', 'builder').map((task) => task.taskId)).toEqual([
+      'task-ack',
+    ]);
     service.stopTaskInbox();
   });
 });
