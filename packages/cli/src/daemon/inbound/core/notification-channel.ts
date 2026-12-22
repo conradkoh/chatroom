@@ -1,8 +1,9 @@
-import type { FeedListener, Unsubscribe } from './types.js';
+import type { StateFeedHandler } from '../contract.js';
+import type { Unsubscribe } from './types.js';
 
 export interface NotificationChannel<TNotification> {
   /** Registers a listener. Notifications arrive in registration order. */
-  subscribe(listener: FeedListener<TNotification>): Unsubscribe;
+  subscribe(listener: StateFeedHandler<TNotification>): Unsubscribe;
   /** Calls every listener synchronously. It never awaits listener work. */
   publish(notification: TNotification): void;
   /** Current listener count. The feed uses it to start and stop the watch. */
@@ -12,7 +13,7 @@ export interface NotificationChannel<TNotification> {
 export function createNotificationChannel<TNotification>(
   name: string
 ): NotificationChannel<TNotification> {
-  const listeners = new Set<FeedListener<TNotification>>();
+  const listeners = new Set<StateFeedHandler<TNotification>>();
 
   return {
     subscribe(listener) {
@@ -27,7 +28,7 @@ export function createNotificationChannel<TNotification>(
           listener(notification);
         } catch (error) {
           console.warn(
-            `[sync:${name}] listener failed: ${error instanceof Error ? error.message : String(error)}`
+            `[inbound:${name}] listener failed: ${error instanceof Error ? error.message : String(error)}`
           );
         }
       }

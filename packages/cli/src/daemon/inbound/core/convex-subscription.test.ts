@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { startConvexSubscription, type ConvexSubscriptionDef } from './convex-subscription.js';
 import { api } from '../../../api.js';
+import type { InboundSourceHandle } from '../contract.js';
 
 type CapturedWatch = {
   onValue: (raw: unknown) => void;
@@ -75,7 +76,7 @@ describe('startConvexSubscription', () => {
 
       watches[0]!.onValue('not-an-array');
       expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining('[sync:test-feed] subscription error: Invalid payload')
+        expect.stringContaining('[inbound:test-feed] subscription error: Invalid payload')
       );
       expect(onPayload).not.toHaveBeenCalled();
 
@@ -131,7 +132,7 @@ describe('startConvexSubscription', () => {
 
       watches[0]!.onError(new Error('socket closed'));
       expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining('[sync:test-feed] subscription error: socket closed')
+        expect.stringContaining('[inbound:test-feed] subscription error: socket closed')
       );
 
       watches[0]!.onValue(['a']);
@@ -146,7 +147,11 @@ describe('startConvexSubscription', () => {
     try {
       const { wsClient, unsubscribe, watches } = createFakeWsClient();
       const onPayload = vi.fn();
-      const handle = startConvexSubscription({ wsClient, def: DEF, onPayload });
+      const handle: InboundSourceHandle = startConvexSubscription({
+        wsClient,
+        def: DEF,
+        onPayload,
+      });
 
       handle.stop();
       handle.stop();
