@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { agentConfigStreamEventSchema } from './map-agent-config-inbox-rows.js';
 import type {
   AgentConfigStreamEntry,
+  AgentCommandStreamEntry,
   MachineActionStreamAck,
   MachineActionStreamEntry,
   MachineActionStreamHead,
@@ -24,15 +25,71 @@ const acknowledgeSchema = z.strictObject({
 });
 
 /**
- * Wire envelope of one stream entry. `event` stays unknown here; its parser
- * depends on `kind`, so an unknown kind fails at the boundary instead of
- * reaching the consumer.
+ * Wire envelope of one configuration entry. `event` stays unknown here; its
+ * parser depends on `kind`, so an unknown kind fails at the boundary instead
+ * of reaching the consumer.
  */
-const entryEnvelopeSchema = z.strictObject({
+const configEntryEnvelopeSchema = z.strictObject({
   seq: z.number().int().nonnegative(),
   kind: z.literal('agent_config'),
   event: z.unknown(),
 });
+
+/** Wire payload of one start or restart command. */
+const startPayloadSchema = z.strictObject({
+  type: z.literal('agent.requestStart'),
+  requestId: z.string(),
+  chatroomId: z.string(),
+  role: z.string(),
+  agentHarness: z.string(),
+  model: z.string(),
+  workingDir: z.string(),
+  reason: z.string(),
+  wantResume: z.boolean(),
+});
+
+const restartPayloadSchema = z.strictObject({
+  type: z.literal('agent.restart'),
+  requestId: z.string(),
+  chatroomId: z.string(),
+  role: z.string(),
+  agentHarness: z.string(),
+  model: z.string(),
+  workingDir: z.string(),
+  correlationId: z.string(),
+  wantResume: z.boolean(),
+});
+
+const stopPayloadSchema = z.strictObject({
+  type: z.literal('agent.stop'),
+  chatroomId: z.string(),
+  role: z.string().optional(),
+  workspaceId: z.string().optional(),
+  workingDir: z.string().optional(),
+  finalizeChatroom: z.boolean().optional(),
+});
+
+const commandPayloadSchema = z.discriminatedUnion('type', [
+  startPayloadSchema,
+  restartPayloadSchema,
+  stopPayloadSchema,
+]);
+
+/** Wire envelope of one start, restart, or stop command entry. */
+const commandEntryEnvelopeSchema = z.strictObject({
+  seq: z.number().int().nonnegative(),
+  kind: z.literal('agent_command'),
+  commandId: z.string().min(1),
+  deadline: z.number(),
+  timestamp: z.number(),
+  command: commandPayloadSchema,
+  teamSwitchChatroomId: z.string().min(1).optional(),
+});
+
+const entryEnvelopeSchema = z.discriminatedUnion('kind', [
+  configEntryEnvelopeSchema,
+  commandEntryEnvelopeSchema,
+]);
 
 const pageSchema = z.strictObject({
   streamId: streamIdSchema,
@@ -41,7 +98,7 @@ const pageSchema = z.strictObject({
 });
 
 /** One configuration entry: the wire row plus its shared stream position. */
-function toConfigEntry(entry: z.infer<typeof entryEnvelopeSchema>): AgentConfigStreamEntry {
+function toConfigEntry(entry: z.infer<typeof configEntryEnvelopeSchema>): AgentConfigStreamEntry {
   const event = agentConfigStreamEventSchema.parse(entry.event);
   if (event.seq !== entry.seq) {
     throw new Error(
@@ -66,6 +123,23 @@ function toConfigEntry(entry: z.infer<typeof entryEnvelopeSchema>): AgentConfigS
   };
 }
 
+/** One command entry: the wire row plus its shared stream position. */
+function toCommandEntry(
+  entry: z.infer<typeof commandEntryEnvelopeSchema>
+): AgentCommandStreamEntry {
+  return {
+    seq: entry.seq,
+    kind: entry.kind,
+    commandId: entry.commandId,
+    deadline: entry.deadline,
+    timestamp: entry.timestamp,
+    command: entry.command,
+    ...(entry.teamSwitchChatroomId === undefined
+      ? {}
+      : { teamSwitchChatroomId: entry.teamSwitchChatroomId }),
+  };
+}
+
 /** Parses the `machineActionStream.getHead` response. */
 export function mapMachineActionStreamHead(raw: unknown): MachineActionStreamHead {
   return headSchema.parse(raw);
@@ -86,7 +160,9 @@ export function mapMachineActionStreamPage(
   const page = pageSchema.parse(raw);
   return {
     streamId: page.streamId,
-    entries: page.entries.map(toConfigEntry),
+    entries: page.entries.map((entry) =>
+      entry.kind === 'agent_config' ? toConfigEntry(entry) : toCommandEntry(entry)
+    ),
     hasMore: page.hasMore,
   };
 }

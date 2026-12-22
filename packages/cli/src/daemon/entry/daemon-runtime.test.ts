@@ -116,6 +116,7 @@ describe('createDaemonRuntime', () => {
     const { createDaemonRuntime } = await import('./daemon-runtime.js');
 
     const workspaceService = createFakeWorkspaceService();
+    const commandStreamHandlerSlot = createFakeSlot();
     const session = {
       sessionId: 's1' as const,
       machineId: 'm1',
@@ -123,6 +124,7 @@ describe('createDaemonRuntime', () => {
       convexUrl: 'https://example.com',
       agentServices: new Map(),
       workspaceService,
+      commandStreamHandlerSlot,
     };
 
     const layers = Layer.mergeAll(
@@ -171,6 +173,7 @@ describe('createDaemonRuntime', () => {
       workspaceService,
       onNativeDeliveryReady,
       commandHandlerSlot,
+      commandStreamHandlerSlot,
       pendingRowSlots,
     };
   }
@@ -182,10 +185,12 @@ describe('createDaemonRuntime', () => {
       workspaceService,
       onNativeDeliveryReady,
       commandHandlerSlot,
+      commandStreamHandlerSlot,
       pendingRowSlots,
     } = await startRuntime();
 
     expect(commandHandlerSlot.set).toHaveBeenCalled();
+    expect(commandStreamHandlerSlot.set).toHaveBeenCalled();
     expect(pendingRowSlots.fileTreeRequest.set).toHaveBeenCalled();
     expect(pendingRowSlots.fileTreeRelease.set).toHaveBeenCalled();
     expect(pendingRowSlots.fileContentRequest.set).toHaveBeenCalled();

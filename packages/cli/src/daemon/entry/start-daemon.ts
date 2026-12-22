@@ -21,7 +21,10 @@ import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-ser
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
 import { asConvexSessionId } from '../../utils/session-id.js';
 import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
-import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
+import type {
+  ClaimedStopCommand,
+  CommandInboundEvent,
+} from '../domain/entities/claimed-machine-command.js';
 import { executeClaimedChatroomStopCommand } from '../domain/usecase/execute-chatroom-stop-command.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
 import { cleanupLegacyEphemeralCredentials } from '../ephemeral/application/legacy-credentials-cleanup.js';
@@ -256,6 +259,39 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     const commandHandlerSlot =
       options.commandHandlerSlot ?? createInboundHandlerSlot<CommandInboundEvent>();
     const pendingRowSlots = createPendingRowHandlerSlots();
+    // Shared by the legacy claim path and the machine action stream: both deliver
+    // a stop command to the one stop executor.
+    const onAgentStopCommand = (claim: ClaimedStopCommand) => {
+      if (!nativeDelivery)
+        throw new Error('native task delivery is not ready; retrying agent.stop command');
+      return executeClaimedChatroomStopCommand({
+        apm: init.agentProcessManager,
+        claim,
+        nativeDelivery,
+        taskService: init.taskService,
+        agentStop: {
+          stopRole: (input) =>
+            init.backend.mutation(api.daemon.agentStop.stopRole, {
+              sessionId: asConvexSessionId(init.sessionId),
+              machineId: init.machineId,
+              chatroomId: input.chatroomId as Id<'chatroom_rooms'>,
+              role: input.role,
+            }),
+        },
+        barrier: createChatroomScopeBarrier(),
+        liveness: {
+          isAlive: (pid) =>
+            isProcessAliveStrict(
+              init.agentProcessManager.getConfirmedStopAdapterDeps().processes.kill,
+              pid
+            ),
+        },
+        localState: {
+          clearChatroomAgentPids: (chatroomId) =>
+            init.machine.clearChatroomAgentPids(init.machineId, chatroomId),
+        },
+      });
+    };
 
     inboundSources = await recordStartupFailure(
       startupProgress,
@@ -269,37 +305,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
           machineId: init.machineId,
           commandHandlerSlot,
           pendingRowSlots,
-          onAgentStopCommand: (claim) => {
-            if (!nativeDelivery)
-              throw new Error('native task delivery is not ready; retrying agent.stop command');
-            return executeClaimedChatroomStopCommand({
-              apm: init.agentProcessManager,
-              claim,
-              nativeDelivery,
-              taskService: init.taskService,
-              agentStop: {
-                stopRole: (input) =>
-                  init.backend.mutation(api.daemon.agentStop.stopRole, {
-                    sessionId: asConvexSessionId(init.sessionId),
-                    machineId: init.machineId,
-                    chatroomId: input.chatroomId as Id<'chatroom_rooms'>,
-                    role: input.role,
-                  }),
-              },
-              barrier: createChatroomScopeBarrier(),
-              liveness: {
-                isAlive: (pid) =>
-                  isProcessAliveStrict(
-                    init.agentProcessManager.getConfirmedStopAdapterDeps().processes.kill,
-                    pid
-                  ),
-              },
-              localState: {
-                clearChatroomAgentPids: (chatroomId) =>
-                  init.machine.clearChatroomAgentPids(init.machineId, chatroomId),
-              },
-            });
-          },
+          onAgentStopCommand,
         })
     );
     startupProgress.record('subscribers', 'subscribers started');
@@ -327,6 +333,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       workspaceStateOutbox: init.workspaceStateOutbox,
       agentProcessManagerService: init.agentProcessManagerService,
       commandHandlerSlot,
+      onAgentStopCommand,
       pendingRowSlots,
       onNativeDeliveryReady: (manager) => {
         nativeDelivery = manager;

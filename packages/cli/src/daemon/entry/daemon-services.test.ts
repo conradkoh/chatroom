@@ -182,6 +182,7 @@ describe('DaemonSessionService', () => {
       taskStateRepository: {} as never,
       agentConfigRegistry: { get: () => undefined } as never,
       machineActionStream: { start: vi.fn(), stop: vi.fn(), appliedSeq: () => 0 } as never,
+      commandStreamHandlerSlot: { set: vi.fn(), clear: vi.fn(), dispatch: vi.fn() } as never,
     });
 
     const { sessionId, machineId } = Effect.runSync(
@@ -216,6 +217,7 @@ describe('DaemonSessionService', () => {
       taskStateRepository: {} as never,
       agentConfigRegistry: { get: () => undefined } as never,
       machineActionStream: { start: vi.fn(), stop: vi.fn(), appliedSeq: () => 0 } as never,
+      commandStreamHandlerSlot: { set: vi.fn(), clear: vi.fn(), dispatch: vi.fn() } as never,
     });
 
     const { backend, fs } = Effect.runSync(
@@ -249,6 +251,7 @@ describe('DaemonSessionService', () => {
       taskStateRepository: {} as never,
       agentConfigRegistry: { get: () => undefined } as never,
       machineActionStream: { start: vi.fn(), stop: vi.fn(), appliedSeq: () => 0 } as never,
+      commandStreamHandlerSlot: { set: vi.fn(), clear: vi.fn(), dispatch: vi.fn() } as never,
     });
 
     const result = Effect.runSync(

@@ -355,6 +355,36 @@ describe('createMachineCommandHandler', () => {
     );
   });
 
+  it('forwards a stream command start to the start use case once per command id', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-stream-start-1',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'agent.requestStart' as const,
+        requestId: 'req-stream-start-1',
+        chatroomId: 'room-1',
+        role: 'builder',
+        agentHarness: 'claude-sdk',
+        model: 'gpt-4',
+        workingDir: '/work',
+        reason: 'user.start',
+        wantResume: true,
+      },
+    };
+
+    await handler(event);
+    await handler(event);
+
+    expect(spies.startAgent).toHaveBeenCalledTimes(1);
+    expect(spies.startAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ chatroomId: 'room-1', role: 'builder', wantResume: true })
+    );
+  });
+
   it('forwards agent.restart to the restart use case with the ready native delivery', async () => {
     const { handler, spies } = createHandler();
     const event = {

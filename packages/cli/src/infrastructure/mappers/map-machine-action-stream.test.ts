@@ -105,9 +105,111 @@ describe('mapMachineActionStreamPage', () => {
   test('rejects an unknown entry kind', () => {
     expect(() =>
       mapMachineActionStreamPage(
-        page({ entries: [{ seq: 7, kind: 'agent_command', event: configRow() }] })
+        page({ entries: [{ seq: 7, kind: 'task_change', event: configRow() }] })
       )
     ).toThrow();
+  });
+
+  test('maps start, restart, and stop command entries to the daemon contract', () => {
+    const mapped = mapMachineActionStreamPage(
+      page({
+        hasMore: false,
+        entries: [
+          {
+            seq: 8,
+            kind: 'agent_command',
+            commandId: 'cmd-1',
+            deadline: 10_000,
+            timestamp: 1_000,
+            command: {
+              type: 'agent.requestStart',
+              requestId: 'request-1',
+              chatroomId: 'room-1',
+              role: 'builder',
+              agentHarness: 'opencode-sdk',
+              model: 'model-a',
+              workingDir: '/repo/a',
+              reason: 'user.start',
+              wantResume: false,
+            },
+          },
+          {
+            seq: 9,
+            kind: 'agent_command',
+            commandId: 'cmd-2',
+            deadline: 10_000,
+            timestamp: 1_000,
+            command: {
+              type: 'agent.restart',
+              requestId: 'request-2',
+              chatroomId: 'room-1',
+              role: 'builder',
+              agentHarness: 'opencode-sdk',
+              model: 'model-a',
+              workingDir: '/repo/a',
+              correlationId: 'correlation-2',
+              wantResume: true,
+            },
+          },
+          {
+            seq: 10,
+            kind: 'agent_command',
+            commandId: 'cmd-3',
+            deadline: Number.MAX_SAFE_INTEGER,
+            timestamp: 1_000,
+            teamSwitchChatroomId: 'room-1',
+            command: { type: 'agent.stop', chatroomId: 'room-1' },
+          },
+        ],
+      })
+    );
+
+    expect(mapped.entries).toEqual([
+      {
+        seq: 8,
+        kind: 'agent_command',
+        commandId: 'cmd-1',
+        deadline: 10_000,
+        timestamp: 1_000,
+        command: {
+          type: 'agent.requestStart',
+          requestId: 'request-1',
+          chatroomId: 'room-1',
+          role: 'builder',
+          agentHarness: 'opencode-sdk',
+          model: 'model-a',
+          workingDir: '/repo/a',
+          reason: 'user.start',
+          wantResume: false,
+        },
+      },
+      expect.objectContaining({
+        seq: 9,
+        command: expect.objectContaining({ type: 'agent.restart' }),
+      }),
+      expect.objectContaining({
+        seq: 10,
+        teamSwitchChatroomId: 'room-1',
+        command: expect.objectContaining({ type: 'agent.stop' }),
+      }),
+    ]);
+  });
+
+  test('rejects a command entry with an unknown command type or missing id', () => {
+    const commandEntry = {
+      seq: 8,
+      kind: 'agent_command',
+      commandId: 'cmd-1',
+      deadline: 10_000,
+      timestamp: 1_000,
+      command: { type: 'agent.unknown', chatroomId: 'room-1' },
+    };
+    expect(() => mapMachineActionStreamPage(page({ entries: [commandEntry] }))).toThrow();
+    const { commandId: _commandId, ...withoutId } = {
+      ...commandEntry,
+      command: { type: 'agent.stop', chatroomId: 'room-1' },
+    };
+    expect(() => mapMachineActionStreamPage(page({ entries: [withoutId] }))).toThrow();
   });
 
   test('rejects unknown event fields and unknown page fields', () => {

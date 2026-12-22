@@ -12,8 +12,10 @@ import type { MachineStateOps, SpawningOps } from './daemon-deps.js';
 import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
 import type { SessionId } from '../../utils/session-id.js';
+import type { AgentCommandStreamEntry } from '../domain/entities/machine-action-stream.js';
 import type { MachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
 import type { MachineActionStream } from '../inbound/action-stream/machine-action-stream.js';
+import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { WorkspaceMembershipFeed } from '../inbound/state-feed/workspace-membership-feed.js';
 import type { TaskStateRepository } from '../infrastructure/inbox/task-state-repository.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
@@ -124,6 +126,8 @@ export interface DaemonSessionInit {
   agentConfigRegistry: AgentConfigRegistry;
   /** One durable machine action cursor and the ordered apply loop for every stream kind. */
   machineActionStream: MachineActionStream;
+  /** Late-bound handler for stream command entries; the runtime sets it before the stream starts. */
+  commandStreamHandlerSlot: InboundHandlerSlot<AgentCommandStreamEntry>;
   /** Head watch that nudges the machine action stream sync; the feed owns the Convex watch. */
   machineActionStreamFeed: MachineActionStreamFeed;
   agentLifecycleOutbox: AgentLifecycleOutboxRegistry;

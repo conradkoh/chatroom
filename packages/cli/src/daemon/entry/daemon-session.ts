@@ -33,9 +33,12 @@ import { getErrorMessage } from '../../utils/convex-error.js';
 import { formatTimestamp } from '../../utils/format-timestamp.js';
 import type { SessionId } from '../../utils/session-id.js';
 import { harnessCapabilitiesFingerprint } from '../domain/entities/harness-capabilities-fingerprint.js';
+import type { AgentCommandStreamEntry } from '../domain/entities/machine-action-stream.js';
 import { createConvexMachineActionStreamGateway } from '../inbound/action-stream/convex-machine-action-stream-gateway.js';
+import { createMachineActionStreamApplier } from '../inbound/action-stream/machine-action-applier.js';
 import { createMachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
 import { createMachineActionStream } from '../inbound/action-stream/machine-action-stream.js';
+import { createInboundHandlerSlot } from '../inbound/handler-slot.js';
 import {
   createWorkspaceMembershipFeed,
   type WorkspaceMembershipFeed,
@@ -238,11 +241,19 @@ export function assembleDaemonSessionInit(args: {
     backend: deps.backend,
     store: inboxStateStore,
   });
+  // The runtime registers the command stream handler before the stream starts.
+  const commandStreamHandlerSlot = createInboundHandlerSlot<AgentCommandStreamEntry>();
   const machineActionStream = createMachineActionStream({
     machineId,
     gateway: createConvexMachineActionStreamGateway(deps.backend, typedSessionId, machineId),
     store: inboxStateStore,
-    applier: createAgentConfigStreamApplier(agentConfigRegistry),
+    applier: createMachineActionStreamApplier({
+      config: createAgentConfigStreamApplier(agentConfigRegistry),
+      command: {
+        reset: () => undefined,
+        apply: (entry) => commandStreamHandlerSlot.dispatch(entry),
+      },
+    }),
   });
   const machineActionStreamFeed = createMachineActionStreamFeed({
     wsClient,
@@ -295,6 +306,7 @@ export function assembleDaemonSessionInit(args: {
     taskStateRepository,
     agentConfigRegistry,
     machineActionStream,
+    commandStreamHandlerSlot,
     machineActionStreamFeed,
     agentLifecycleOutbox,
     workspaceService,

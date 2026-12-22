@@ -7,6 +7,11 @@
  * a gap waits.
  */
 
+import type {
+  AgentStreamCommandPayload,
+  ClaimedCommandPayload,
+} from './claimed-machine-command.js';
+
 /** Per-machine monotonic action stream position. */
 export type MachineActionSeq = number;
 
@@ -38,8 +43,28 @@ export interface AgentConfigStreamEntry {
   readonly event: AgentConfigStreamEvent;
 }
 
+/** One stop command payload on the machine action stream. */
+export type AgentStopStreamCommand = Extract<ClaimedCommandPayload, { type: 'agent.stop' }>;
+
+/** Command payload delivered on the machine action stream: start, restart, or stop. */
+export type AgentCommandStreamCommand = AgentStreamCommandPayload | AgentStopStreamCommand;
+
+/** One start, restart, or stop command on the machine action stream. */
+export interface AgentCommandStreamEntry {
+  readonly seq: MachineActionSeq;
+  readonly kind: 'agent_command';
+  readonly commandId: string;
+  /** Delivery deadline inherited from the inbox row. */
+  readonly deadline: number;
+  /** Row creation time, the command's original timestamp. */
+  readonly timestamp: number;
+  readonly command: AgentCommandStreamCommand;
+  /** Present on a durable, room-wide team-switch stop barrier. */
+  readonly teamSwitchChatroomId?: string | undefined;
+}
+
 /** One entry on the machine action stream. */
-export type MachineActionStreamEntry = AgentConfigStreamEntry;
+export type MachineActionStreamEntry = AgentConfigStreamEntry | AgentCommandStreamEntry;
 
 /** Minimal shape the stream consumer orders any entry kind by. */
 export interface MachineActionStreamEntryLike {

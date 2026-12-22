@@ -322,6 +322,20 @@ async function handleClaimedCommand(
   await dispatchCommandEvent(event, tracker, deps, nativeDelivery, startGitClone);
 }
 
+/** Flattens a stream command into the same event shape a claimed command uses. */
+function fromStreamCommand(
+  event: Extract<CommandInboundEvent, { type: 'command.stream' }>
+): CommandEvent {
+  return {
+    _id: event.commandId,
+    commandId: event.commandId,
+    machineId: event.machineId,
+    deadline: event.deadline,
+    timestamp: event.timestamp,
+    ...event.command,
+  };
+}
+
 export function createMachineCommandHandler(
   deps: MachineCommandHandlerDeps
 ): (event: CommandInboundEvent) => Promise<void> {
@@ -339,6 +353,21 @@ export function createMachineCommandHandler(
       await handleClaimedCommand(
         event.commandId,
         event.claimedCommand,
+        tracker,
+        deps,
+        nativeDelivery,
+        startGitClone
+      );
+      return;
+    }
+    if (event.type === 'command.stream') {
+      const nativeDelivery = deps.getNativeDelivery();
+      if (!nativeDelivery) {
+        // Throw so the stream cursor holds the entry instead of skipping it.
+        throw new Error('command received before task inbox started');
+      }
+      await dispatchCommandEvent(
+        fromStreamCommand(event),
         tracker,
         deps,
         nativeDelivery,
