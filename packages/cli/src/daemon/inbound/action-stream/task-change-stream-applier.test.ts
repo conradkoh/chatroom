@@ -1,33 +1,46 @@
 import { describe, expect, test } from 'vitest';
 
 import { createTaskChangeStreamApplier } from './task-change-stream-applier.js';
+import type { AssignedTask } from '../../domain/entities/assigned-task.js';
 import type {
   TaskChangeOrigin,
   TaskChangeStreamEntry,
 } from '../../domain/entities/machine-action-stream.js';
 
-function entry(origin: TaskChangeOrigin, op: TaskChangeStreamEntry['op'] = 'upsert') {
+const TASK: AssignedTask = {
+  taskId: 'task-1',
+  chatroomId: 'room-1',
+  status: 'pending',
+  assignedTo: 'builder',
+  updatedAt: 2_000,
+  createdAt: 1_000,
+  agentConfig: { role: 'builder', machineId: 'machine-1' },
+};
+
+function upsert(origin: TaskChangeOrigin): TaskChangeStreamEntry {
   return {
     seq: 7,
     kind: 'task_change',
     chatroomId: 'room-1',
     taskId: 'task-1',
     role: 'builder',
-    op,
-    task:
-      op === 'delete'
-        ? null
-        : {
-            taskId: 'task-1',
-            chatroomId: 'room-1',
-            status: 'pending',
-            assignedTo: 'builder',
-            updatedAt: 2_000,
-            createdAt: 1_000,
-            agentConfig: { role: 'builder', machineId: 'machine-1' },
-          },
+    op: 'upsert',
+    task: TASK,
     origin,
-  } as TaskChangeStreamEntry;
+  };
+}
+
+function remove(origin: TaskChangeOrigin): TaskChangeStreamEntry {
+  return {
+    seq: 8,
+    kind: 'task_change',
+    chatroomId: 'room-1',
+    taskId: 'task-1',
+    role: 'builder',
+    op: 'delete',
+    task: null,
+    origin,
+  };
 }
 
 function createHandler() {
@@ -52,8 +65,8 @@ describe('createTaskChangeStreamApplier', () => {
     const { handler, applied } = createHandler();
     const applier = createTaskChangeStreamApplier(handler);
 
-    await applier.apply(entry('ingress'));
-    await applier.apply(entry('legacy_transition', 'delete'));
+    await applier.apply(upsert('ingress'));
+    await applier.apply(remove('legacy_transition'));
 
     expect(applied.map((change) => [change.origin, change.op])).toEqual([
       ['ingress', 'upsert'],
@@ -65,7 +78,7 @@ describe('createTaskChangeStreamApplier', () => {
     const { handler, applied } = createHandler();
     const applier = createTaskChangeStreamApplier(handler);
 
-    await applier.apply(entry('daemon_projection'));
+    await applier.apply(upsert('daemon_projection'));
 
     expect(applied).toEqual([]);
   });

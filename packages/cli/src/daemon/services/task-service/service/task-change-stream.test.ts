@@ -9,9 +9,11 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { createTaskService } from './task-service.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
-import type { TaskChangeStreamEntry } from '../../../domain/entities/machine-action-stream.js';
+import type {
+  TaskChangeOrigin,
+  TaskChangeStreamEntry,
+} from '../../../domain/entities/machine-action-stream.js';
 import { createTaskChangeStreamApplier } from '../../../inbound/action-stream/task-change-stream-applier.js';
-import type { TaskInboxState } from '../../../infrastructure/inbox/task-inbox-state.js';
 import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
 
 function task(overrides: Partial<AssignedTask> = {}): AssignedTask {
@@ -27,17 +29,34 @@ function task(overrides: Partial<AssignedTask> = {}): AssignedTask {
   };
 }
 
-function change(
-  entry: Partial<TaskChangeStreamEntry> & Pick<TaskChangeStreamEntry, 'op' | 'task'>
+function upsertChange(
+  change: { task?: AssignedTask; seq?: number; origin?: TaskChangeOrigin } = {}
+): TaskChangeStreamEntry {
+  const changedTask = change.task ?? task();
+  return {
+    seq: change.seq ?? 1,
+    kind: 'task_change',
+    chatroomId: changedTask.chatroomId,
+    taskId: changedTask.taskId,
+    role: changedTask.agentConfig.role,
+    origin: change.origin ?? 'ingress',
+    op: 'upsert',
+    task: changedTask,
+  };
+}
+
+function deleteChange(
+  change: { taskId?: string; seq?: number; origin?: TaskChangeOrigin } = {}
 ): TaskChangeStreamEntry {
   return {
-    seq: 1,
+    seq: change.seq ?? 2,
     kind: 'task_change',
     chatroomId: 'room-1',
-    taskId: 'task-1',
+    taskId: change.taskId ?? 'task-1',
     role: 'builder',
-    origin: 'ingress',
-    ...entry,
+    origin: change.origin ?? 'ingress',
+    op: 'delete',
+    task: null,
   };
 }
 
@@ -59,7 +78,7 @@ describe('task change stream apply', () => {
   test('an upsert applies the task to the durable store', async () => {
     const { service, applier } = await createHarness();
 
-    await applier.apply(change({ op: 'upsert', task: task() }));
+    await applier.apply(upsertChange({ seq: 1 }));
 
     expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
       { taskId: 'task-1', status: 'pending', updatedAt: 2_000 },
@@ -69,13 +88,13 @@ describe('task change stream apply', () => {
 
   test('a delete removes the task and tombstones it against a stale upsert', async () => {
     const { service, applier } = await createHarness();
-    await applier.apply(change({ op: 'upsert', task: task(), seq: 1 }));
+    await applier.apply(upsertChange({ seq: 1 }));
 
-    await applier.apply(change({ op: 'delete', task: null, seq: 2 }));
+    await applier.apply(deleteChange({ seq: 2 }));
 
     expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
-    const state = service.taskInboxState as unknown as TaskInboxState;
-    expect(state.upsert([task({ updatedAt: 2_000 })])).toBe('tombstoned');
+    // A replayed upsert at or below the tombstoned revision does not resurrect it.
+    await applier.apply(upsertChange({ seq: 3 }));
     expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
     service.stopTaskInbox();
   });
@@ -83,7 +102,7 @@ describe('task change stream apply', () => {
   test('the daemon ignores its own projection echo', async () => {
     const { service, applier } = await createHarness();
 
-    await applier.apply(change({ op: 'upsert', task: task(), origin: 'daemon_projection' }));
+    await applier.apply(upsertChange({ seq: 1, origin: 'daemon_projection' }));
 
     expect(service.listAllTasks()).toEqual([]);
     service.stopTaskInbox();
@@ -91,14 +110,15 @@ describe('task change stream apply', () => {
 
   test('reset clears the store and its tombstones for a rebound stream', async () => {
     const { service, applier } = await createHarness();
-    await applier.apply(change({ op: 'upsert', task: task(), seq: 1 }));
-    await applier.apply(change({ op: 'delete', task: null, seq: 2 }));
+    await applier.apply(upsertChange({ seq: 1 }));
+    await applier.apply(deleteChange({ seq: 2 }));
 
     await applier.reset();
+    await applier.apply(upsertChange({ seq: 3 }));
 
-    expect(service.listAllTasks()).toEqual([]);
-    const state = service.taskInboxState as unknown as TaskInboxState;
-    expect(state.upsert([task({ updatedAt: 2_000 })])).toBe('applied');
+    expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+      { taskId: 'task-1', status: 'pending', updatedAt: 2_000 },
+    ]);
     service.stopTaskInbox();
   });
 });

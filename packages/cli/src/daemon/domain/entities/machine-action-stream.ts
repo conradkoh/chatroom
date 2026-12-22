@@ -67,22 +67,29 @@ export interface AgentCommandStreamEntry {
 /** Which write path emitted a task change; the daemon ignores its own projection echo. */
 export type TaskChangeOrigin = 'ingress' | 'legacy_transition' | 'daemon_projection';
 
-/** A task change upserts the row or removes (tombstones) it locally. */
-export type TaskChangeOp = 'upsert' | 'delete';
-
-/** One task ingress or transitional task change for this machine. */
-export interface TaskChangeStreamEntry {
+/** Shared fields of one task ingress or transitional task change. */
+interface TaskChangeStreamEntryBase {
   readonly seq: MachineActionSeq;
   readonly kind: 'task_change';
   readonly chatroomId: string;
   readonly taskId: string;
   /** Placement role of the machine that mirrors the task. */
   readonly role: string;
-  readonly op: TaskChangeOp;
-  /** The routable active task row, or null on a delete. */
-  readonly task: AssignedTask | null;
   readonly origin: TaskChangeOrigin;
 }
+
+/** A task change upserts the row or removes (tombstones) it locally. */
+export type TaskChangeStreamEntry =
+  | (TaskChangeStreamEntryBase & {
+      readonly op: 'upsert';
+      /** The routable active task row. */
+      readonly task: AssignedTask;
+    })
+  | (TaskChangeStreamEntryBase & {
+      readonly op: 'delete';
+      /** A delete carries no task row. */
+      readonly task: null;
+    });
 
 /** One entry on the machine action stream. */
 export type MachineActionStreamEntry =

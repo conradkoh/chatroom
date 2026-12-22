@@ -89,17 +89,44 @@ const commandEntryEnvelopeSchema = z.strictObject({
   teamSwitchChatroomId: z.string().min(1).optional(),
 });
 
-/** Wire envelope of one task ingress or transitional task change. */
-const taskChangeEntryEnvelopeSchema = z.strictObject({
-  seq: z.number().int().nonnegative(),
-  kind: z.literal('task_change'),
-  chatroomId: z.string().min(1),
-  taskId: z.string().min(1),
-  role: z.string().min(1),
-  op: z.enum(['upsert', 'delete']),
-  task: assignedTaskRowSchema.nullable(),
-  origin: z.enum(['ingress', 'legacy_transition', 'daemon_projection']),
-});
+/**
+ * Wire envelope of one task ingress or transitional task change. The `op` fixes
+ * whether a task row is present: an upsert carries the routable row, a delete
+ * carries null.
+ */
+const taskChangeEntryEnvelopeSchema = z
+  .strictObject({
+    seq: z.number().int().nonnegative(),
+    kind: z.literal('task_change'),
+    chatroomId: z.string().min(1),
+    taskId: z.string().min(1),
+    role: z.string().min(1),
+    op: z.enum(['upsert', 'delete']),
+    task: assignedTaskRowSchema.nullable(),
+    origin: z.enum(['ingress', 'legacy_transition', 'daemon_projection']),
+  })
+  .transform((entry, ctx) => {
+    if (entry.op === 'upsert') {
+      if (entry.task === null) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['task'],
+          message: 'An upsert task change must carry a task row',
+        });
+        return z.NEVER;
+      }
+      return { ...entry, op: 'upsert' as const, task: entry.task };
+    }
+    if (entry.task !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['task'],
+        message: 'A delete task change must carry a null task row',
+      });
+      return z.NEVER;
+    }
+    return { ...entry, op: 'delete' as const, task: null };
+  });
 
 const entryEnvelopeSchema = z.discriminatedUnion('kind', [
   configEntryEnvelopeSchema,
@@ -160,16 +187,17 @@ function toCommandEntry(
 function toTaskChangeEntry(
   entry: z.infer<typeof taskChangeEntryEnvelopeSchema>
 ): TaskChangeStreamEntry {
-  return {
+  const base = {
     seq: entry.seq,
     kind: entry.kind,
     chatroomId: entry.chatroomId,
     taskId: entry.taskId,
     role: entry.role,
-    op: entry.op,
-    task: entry.task === null ? null : mapAssignedTask(entry.task),
     origin: entry.origin,
   };
+  return entry.op === 'delete'
+    ? { ...base, op: 'delete', task: null }
+    : { ...base, op: 'upsert', task: mapAssignedTask(entry.task) };
 }
 
 /** Parses the `machineActionStream.getHead` response. */

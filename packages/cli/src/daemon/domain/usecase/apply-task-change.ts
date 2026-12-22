@@ -14,14 +14,14 @@ function isChangedTask(task: AssignedTask, entry: TaskChangeStreamEntry): boolea
 }
 
 /**
- * Returns the snapshot with one change applied. A delete or a null task view
- * removes the task; an upsert replaces any row for that task with the new one.
+ * Returns the snapshot with one change applied. A delete removes the task; an
+ * upsert replaces any row for that task with the new one.
  */
 export function applyTaskChangeToSnapshot(
   tasks: readonly AssignedTask[],
   entry: TaskChangeStreamEntry
 ): AssignedTask[] {
   const remaining = tasks.filter((task) => !isChangedTask(task, entry));
-  if (entry.op === 'delete' || entry.task === null) return remaining;
+  if (entry.op === 'delete') return remaining;
   return [...remaining, entry.task];
 }

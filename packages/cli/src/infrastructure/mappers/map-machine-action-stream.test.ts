@@ -201,6 +201,32 @@ describe('mapMachineActionStreamPage', () => {
     ).toThrow();
   });
 
+  test('rejects a task change whose op disagrees with its task row', () => {
+    const base = {
+      seq: 11,
+      kind: 'task_change',
+      chatroomId: 'room-1',
+      taskId: 'task-1',
+      role: 'builder',
+      origin: 'ingress',
+    };
+    const task = {
+      taskId: 'task-1',
+      chatroomId: 'room-1',
+      status: 'pending',
+      assignedTo: 'builder',
+      updatedAt: 2_000,
+      createdAt: 1_000,
+      agentConfig: { role: 'builder', machineId: 'machine-1' },
+    };
+    expect(() =>
+      mapMachineActionStreamPage(page({ entries: [{ ...base, op: 'upsert', task: null }] }))
+    ).toThrow(/upsert task change must carry a task row/);
+    expect(() =>
+      mapMachineActionStreamPage(page({ entries: [{ ...base, op: 'delete', task }] }))
+    ).toThrow(/delete task change must carry a null task row/);
+  });
+
   test('maps start, restart, and stop command entries to the daemon contract', () => {
     const mapped = mapMachineActionStreamPage(
       page({
