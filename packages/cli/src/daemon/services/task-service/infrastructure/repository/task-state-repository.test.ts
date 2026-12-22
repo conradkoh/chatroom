@@ -263,6 +263,135 @@ describe('TaskStateRepository', () => {
     repository.close();
   });
 
+  test.each(adapters)(
+    '%s claims a pending task locally and queues one projection fact',
+    (_name, make) => {
+      const repository = make();
+      repository.upsert(task('task-1', 'builder', { updatedAt: 100 }));
+
+      const outcome = repository.claimTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        occurredAt: 50,
+      });
+
+      expect(outcome).toMatchObject({
+        kind: 'claimed',
+        projection: {
+          machineId: 'machine-1',
+          taskId: 'task-1',
+          status: 'acknowledged',
+          occurredAt: 101,
+          assignedTo: 'builder',
+          acknowledgedAt: 101,
+        },
+      });
+      expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+        status: 'acknowledged',
+        updatedAt: 101,
+      });
+      const pending = repository.listPendingProjections();
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toMatchObject({
+        taskId: 'task-1',
+        status: 'acknowledged',
+        occurredAt: 101,
+        order: { sequence: 1 },
+      });
+      expect(pending[0]?.order.journalId).toBeTruthy();
+      repository.close();
+    }
+  );
+
+  test.each(adapters)('%s reports a missing or already claimed task', (_name, make) => {
+    const repository = make();
+    expect(
+      repository.claimTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'missing',
+        occurredAt: 100,
+      })
+    ).toEqual({ kind: 'missing' });
+
+    repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+    expect(
+      repository.claimTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        occurredAt: 200,
+      })
+    ).toEqual({ kind: 'already-claimed' });
+    expect(repository.listPendingProjections()).toEqual([]);
+    repository.close();
+  });
+
+  test.each(adapters)('%s acknowledges a pending projection by its order', (_name, make) => {
+    const repository = make();
+    repository.upsert(task('task-1', 'builder', { updatedAt: 100 }));
+    repository.upsert(task('task-2', 'builder', { updatedAt: 100 }));
+    const first = repository.claimTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      occurredAt: 200,
+    });
+    repository.claimTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-2',
+      occurredAt: 200,
+    });
+    if (first.kind !== 'claimed') throw new Error('expected a claimed outcome');
+
+    repository.acknowledgeProjection(first.projection.order);
+
+    const pending = repository.listPendingProjections();
+    expect(pending.map((fact) => fact.taskId)).toEqual(['task-2']);
+    expect(pending[0]?.order.sequence).toBeGreaterThan(first.projection.order.sequence);
+    repository.close();
+  });
+
+  test('SQLite keeps the pending projection and its journal across a restart', () => {
+    const path = tempDbPath();
+    const first = createTaskStateRepository(path);
+    first.upsert(task('task-1', 'builder', { updatedAt: 100 }));
+    const outcome = first.claimTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      occurredAt: 200,
+    });
+    if (outcome.kind !== 'claimed') throw new Error('expected a claimed outcome');
+    first.close();
+
+    const second = createTaskStateRepository(path);
+    const pending = second.listPendingProjections();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({
+      taskId: 'task-1',
+      status: 'acknowledged',
+      order: outcome.projection.order,
+    });
+    second.close();
+  });
+
+  test('SQLite rejects a stored projection row that is not valid JSON', () => {
+    const path = tempDbPath();
+    createTaskStateRepository(path).close();
+    const db = new DatabaseSync(path);
+    db.prepare('INSERT INTO task_state_projection_outbox (fact_json) VALUES (?)').run('{not json');
+    db.close();
+
+    const repository = createTaskStateRepository(path);
+    expect(() => repository.listPendingProjections()).toThrow(
+      'Invalid task projection outbox fact_json'
+    );
+    repository.close();
+  });
+
   test('SQLite rejects a stored ladder row that is not valid JSON', () => {
     const path = tempDbPath();
     createTaskStateRepository(path).close();

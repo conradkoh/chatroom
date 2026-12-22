@@ -7,7 +7,13 @@
  * the daemon, Maps as the test default). A restarted daemon reads the same
  * state from `task-state.sqlite`.
  */
+import { z } from 'zod';
+
 import type { AssignedTask } from '../../domain/entities/assigned-task.js';
+import type {
+  TaskProjectionFact,
+  TaskProjectionOrder,
+} from '../../domain/entities/task-projection.js';
 import type { UncoveredTurnLadderEntry } from '../../domain/entities/uncovered-turn-ladder.js';
 
 export type TaskStateApplicationResult = 'applied' | 'stale' | 'tombstoned';
@@ -30,6 +36,45 @@ export interface TaskActiveMarker {
   readonly role: string;
   readonly taskId: string;
   readonly startedAt: number;
+}
+
+/** One pending projection row exactly as the storage adapter keeps it. */
+export interface PendingTaskProjectionRow {
+  readonly sequence: number;
+  readonly factJson: string;
+}
+
+/** Outcome of one local claim written in the durable store. */
+export type LocalTaskClaimOutcome =
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'already-claimed' }
+  | { readonly kind: 'claimed'; readonly projection: TaskProjectionFact };
+
+const taskProjectionDraftSchema = z.object({
+  machineId: z.string(),
+  taskId: z.string(),
+  status: z.enum(['pending', 'acknowledged', 'in_progress', 'completed']),
+  occurredAt: z.number(),
+  assignedTo: z.string().optional(),
+  acknowledgedAt: z.number().optional(),
+  startedAt: z.number().optional(),
+  completedAt: z.number().optional(),
+});
+
+/** Parses one persisted projection draft and attaches its durable order. */
+function parsePendingProjection(
+  row: PendingTaskProjectionRow,
+  journalId: string
+): TaskProjectionFact {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(row.factJson);
+  } catch {
+    throw new Error('Invalid task projection outbox fact_json');
+  }
+  const parsed = taskProjectionDraftSchema.safeParse(raw);
+  if (!parsed.success) throw new Error('Invalid task projection outbox fact_json');
+  return { ...parsed.data, order: { journalId, sequence: row.sequence } };
 }
 
 /**
@@ -64,6 +109,22 @@ export interface TaskStateRepository {
     status: AssignedTask['status'],
     updatedAt: number
   ): boolean;
+  /**
+   * Claims one pending task for delivery in the local store and queues its
+   * projection fact in the same durable write. Returns `missing` when no task
+   * matches the chatroom and role, and `already-claimed` when the task is no
+   * longer pending.
+   */
+  claimTaskLocally(input: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    occurredAt: number;
+  }): LocalTaskClaimOutcome;
+  /** Pending projection facts in durable order, oldest first. */
+  listPendingProjections(): readonly TaskProjectionFact[];
+  /** Removes one projection fact once the backend reports a terminal result. */
+  acknowledgeProjection(order: TaskProjectionOrder): void;
 
   /** Increments one task key's failure count and returns the new count. */
   recordFailedTurn(taskKey: string): number;
@@ -113,6 +174,14 @@ export interface TaskStateStorage {
   clearMarkers(): number;
   readInitialized(): boolean;
   writeInitialized(): void;
+  /** Durable outbox journal id, created on first use. */
+  readProjectionJournalId(): string;
+  /** Appends one pending projection fact and returns its durable sequence. */
+  enqueueProjection(factJson: string): number;
+  /** Pending projection rows, oldest first. */
+  listPendingProjections(): PendingTaskProjectionRow[];
+  /** Deletes one projection row after a terminal backend result. */
+  deleteProjection(sequence: number): void;
   close(): void;
 }
 
@@ -222,6 +291,48 @@ export function createTaskStateRepositoryFromStorage(
     writeAttempt(taskKey, update(current));
   };
 
+  const claimTaskLocally = (input: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    occurredAt: number;
+  }): LocalTaskClaimOutcome => {
+    const task = storage.getTask(input.taskId, input.role);
+    if (task === null || task.chatroomId !== input.chatroomId) return { kind: 'missing' };
+    if (task.status !== 'pending') return { kind: 'already-claimed' };
+    // The claim revision must be newer than the row it replaces.
+    const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
+    storage.putTask({
+      ...task,
+      status: 'acknowledged',
+      assignedTo: task.assignedTo ?? input.role,
+      updatedAt: occurredAt,
+    });
+    const journalId = storage.readProjectionJournalId();
+    const draft = {
+      machineId: task.agentConfig.machineId,
+      taskId: task.taskId,
+      status: 'acknowledged' as const,
+      occurredAt,
+      assignedTo: input.role,
+      acknowledgedAt: occurredAt,
+    };
+    const sequence = storage.enqueueProjection(JSON.stringify(draft));
+    return { kind: 'claimed', projection: { ...draft, order: { journalId, sequence } } };
+  };
+
+  const listPendingProjections = (): readonly TaskProjectionFact[] => {
+    const rows = storage.listPendingProjections();
+    if (rows.length === 0) return [];
+    const journalId = storage.readProjectionJournalId();
+    return rows.map((row) => parsePendingProjection(row, journalId));
+  };
+
+  const acknowledgeProjection = (order: TaskProjectionOrder): void => {
+    if (order.journalId !== storage.readProjectionJournalId()) return;
+    storage.deleteProjection(order.sequence);
+  };
+
   return {
     isInitialized: () => storage.readInitialized(),
     replace: (tasks) => {
@@ -283,6 +394,9 @@ export function createTaskStateRepositoryFromStorage(
     },
     remove,
     markStatus,
+    claimTaskLocally,
+    listPendingProjections,
+    acknowledgeProjection,
 
     recordFailedTurn: (taskKey) => {
       const current = storage.readAttempt(taskKey) ?? { failures: 0, parked: false };
@@ -344,6 +458,9 @@ function createInMemoryTaskStateStorage(): TaskStateStorage {
   const tombstones = new Map<string, number>();
   const attempts = new Map<string, TaskAttemptRecord>();
   const markers = new Map<string, TaskActiveMarker>();
+  const projectionOutbox: PendingTaskProjectionRow[] = [];
+  let projectionJournalId: string | undefined;
+  let nextProjectionSequence = 0;
   let initialized = false;
 
   const markerKey = (chatroomId: string, role: string): string =>
@@ -396,6 +513,20 @@ function createInMemoryTaskStateStorage(): TaskStateStorage {
     readInitialized: () => initialized,
     writeInitialized: () => {
       initialized = true;
+    },
+    readProjectionJournalId: () => {
+      projectionJournalId ??= 'in-memory-projection-journal';
+      return projectionJournalId;
+    },
+    enqueueProjection: (factJson) => {
+      nextProjectionSequence += 1;
+      projectionOutbox.push({ sequence: nextProjectionSequence, factJson });
+      return nextProjectionSequence;
+    },
+    listPendingProjections: () => projectionOutbox.map((row) => ({ ...row })),
+    deleteProjection: (sequence) => {
+      const index = projectionOutbox.findIndex((row) => row.sequence === sequence);
+      if (index >= 0) projectionOutbox.splice(index, 1);
     },
     close: () => undefined,
   };
