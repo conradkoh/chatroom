@@ -24,6 +24,7 @@ import {
   withMarkdownContent,
 } from '../src/domain/entities/markdown-content';
 import { getTeamEntryPoint } from '../src/domain/entities/team';
+import { resolveRolePlacement } from '../src/domain/usecase/agent/get-role-placement';
 import { assertTeamSwitchStopComplete } from '../src/domain/usecase/agent/team-switch-stop';
 import { writeWorkspaceTaskInboxEvent } from '../src/domain/usecase/machine/write-workspace-task-inbox-event';
 import { acknowledgePendingTask } from '../src/domain/usecase/task/acknowledge-pending-task';
@@ -240,6 +241,20 @@ export const claimTask = mutation({
     // A room that still owes the previous team's stop cannot hand work to an
     // old process, including an idempotent re-claim of an already-held task.
     await assertTeamSwitchStopComplete(ctx, args.chatroomId);
+
+    // For every role with a machine placement the daemon owns the claim: it
+    // claims locally and publishes a task projection fact. Only the custom
+    // role path without a placement still claims through this mutation.
+    const placement = await resolveRolePlacement(ctx, {
+      chatroomId: args.chatroomId,
+      role: args.role,
+    });
+    if (placement !== null) {
+      throw new ConvexError({
+        code: 'TASK_CLAIM_DAEMON_OWNED',
+        message: 'Task claims for placed roles are owned by the daemon task projection',
+      });
+    }
 
     const rawChatroom = await ctx.db.get('chatroom_rooms', args.chatroomId);
     if (!rawChatroom) {

@@ -7,7 +7,12 @@
 
 import type { SessionId } from 'convex-helpers/server/sessions';
 
-import { createPlannerBuilderDuoChatroom, createTestSession, joinParticipant } from './integration';
+import {
+  createPlannerBuilderDuoChatroom,
+  createTestSession,
+  joinParticipant,
+  projectTaskStatus,
+} from './integration';
 import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import { generateHandoffOutput } from '../../prompts/generator';
@@ -79,6 +84,8 @@ export class ChatroomScenario {
   readonly convexUrl: string;
   readonly team: ScenarioTeam;
   private readonly instanceId: string;
+  /** Machine placement per configured role, from `configureRole`. */
+  private readonly machineByRole = new Map<string, string>();
 
   private constructor(
     sessionId: SessionId,
@@ -150,6 +157,7 @@ export class ChatroomScenario {
       model: 'auto',
       workingDir,
     });
+    this.machineByRole.set(role.toLowerCase(), machineId);
   }
 
   /** User sends a message; returns linked message + auto-created task ids. */
@@ -201,14 +209,29 @@ export class ChatroomScenario {
     return buildNativeInjectionPrompt({ taskDeliveryOutput: delivery, taskContent });
   }
 
-  /** Claim + read a task so handoff preconditions are met. */
+  /**
+   * Claim + read a task so handoff preconditions are met. A configured role
+   * has a machine placement, so its claim comes through the daemon projection
+   * writer; an unplaced role keeps the custom claim path.
+   */
   async startTask(role: string, taskId: Id<'chatroom_tasks'>): Promise<void> {
-    await t.mutation(api.tasks.claimTask, {
-      sessionId: this.sessionId,
-      chatroomId: this.chatroomId,
-      role,
-      taskId,
-    });
+    const machineId = this.machineByRole.get(role.toLowerCase());
+    if (machineId === undefined) {
+      await t.mutation(api.tasks.claimTask, {
+        sessionId: this.sessionId,
+        chatroomId: this.chatroomId,
+        role,
+        taskId,
+      });
+    } else {
+      await projectTaskStatus({
+        sessionId: this.sessionId,
+        machineId,
+        taskId,
+        status: 'acknowledged',
+        assignedTo: role,
+      });
+    }
 
     await t.mutation(api.tasks.readTask, {
       sessionId: this.sessionId,

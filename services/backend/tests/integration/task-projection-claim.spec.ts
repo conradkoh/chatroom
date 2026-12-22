@@ -271,3 +271,45 @@ describe('daemon task projection apply', () => {
     expect(result.results).toEqual(['task_missing']);
   });
 });
+
+describe('claimTask custom-only path', () => {
+  test('rejects a role with a machine placement', async () => {
+    const { sessionId, chatroomId } = await seed('placed-claim');
+    const taskId = await createEntryPointTask(sessionId, chatroomId);
+
+    await expect(
+      t.mutation(api.tasks.claimTask, {
+        sessionId,
+        chatroomId,
+        role: 'builder',
+        taskId,
+      })
+    ).rejects.toMatchObject({ data: { code: 'TASK_CLAIM_DAEMON_OWNED' } });
+
+    const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(task?.status).toBe('pending');
+  });
+
+  test('still claims for a role without a placement', async () => {
+    const { sessionId } = await createTestSession('task-projection-custom-claim');
+    const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
+    const { taskId } = await t.mutation(api.tasks.createTask, {
+      sessionId,
+      chatroomId,
+      content: 'Custom role task',
+      createdBy: 'user',
+    });
+    await t.run((ctx) => ctx.db.patch('chatroom_tasks', taskId, { assignedTo: 'builder' }));
+
+    const claimed = await t.mutation(api.tasks.claimTask, {
+      sessionId,
+      chatroomId,
+      role: 'builder',
+      taskId,
+    });
+
+    expect(claimed.taskId).toBe(taskId);
+    const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(task?.status).toBe('acknowledged');
+  });
+});
