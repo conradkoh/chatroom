@@ -596,6 +596,13 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'MachineActionStream',
     file: MACHINE_ACTION_STREAM,
+    holder: 'boundStreamId',
+    reset: 'survives',
+    reason: 'durable cursor stream identity; rehydrated at boot and rebound on reset',
+  },
+  {
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
     holder: 'knownHeadSeq',
     reset: 'survives',
     reason: 'stream head position; re-read on every sync',
