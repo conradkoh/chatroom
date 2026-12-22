@@ -141,7 +141,7 @@ describe('machine task change stream', () => {
     });
   });
 
-  test('task transitions emit ordered legacy_transition upserts and a delete on completion', async () => {
+  test('task transitions emit ordered upserts and a delete on completion', async () => {
     const { sessionId, chatroomId, machineId } = await seed('transition');
     const taskId = await createEntryPointTask(sessionId, chatroomId);
 
@@ -152,11 +152,12 @@ describe('machine task change stream', () => {
       status: 'acknowledged',
       assignedTo: 'planner',
     });
-    await t.mutation(api.tasks.readTask, {
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      role: 'planner',
+      machineId,
       taskId,
+      status: 'in_progress',
+      assignedTo: 'planner',
     });
     await t.mutation(api.tasks.completeTaskById, {
       sessionId,
@@ -168,7 +169,7 @@ describe('machine task change stream', () => {
     expect(rows.map((row) => [row.op, row.origin, row.task?.status ?? null])).toEqual([
       ['upsert', 'ingress', 'pending'],
       ['upsert', 'daemon_projection', 'acknowledged'],
-      ['upsert', 'legacy_transition', 'in_progress'],
+      ['upsert', 'daemon_projection', 'in_progress'],
       ['delete', 'legacy_transition', null],
     ]);
     const seqs = rows.map((row) => row.seq);

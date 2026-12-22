@@ -666,9 +666,57 @@ describe('projectAgentLifecycleFact task_read branch', () => {
     vi.restoreAllMocks();
   });
 
-  test('transitions an acknowledged task at the expected revision to in_progress', async () => {
+  test('skips a placed role as daemon_owned without changing the task', async () => {
     const s = await setup();
     await recordLaunchRequestFor(s, 'builder');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'daemon_owned',
+    });
+    const task = await taskById(taskId);
+    expect(task?.status).toBe('acknowledged');
+    expect(task?.updatedAt).toBe(10_000);
+    expect(await signalsForTask(taskId)).toEqual([]);
+  });
+
+  test('skips a placed role from a placement with no launch request as daemon_owned', async () => {
+    const s = await setup();
+    await recordPlacementFor(s, 'builder');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'daemon_owned',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('skips a placed role whose placement overrides a launch request on another machine', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder', 'other-machine');
+    await recordPlacementFor(s, 'builder');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'daemon_owned',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test("transitions a custom role's acknowledged task at the expected revision to in_progress", async () => {
+    const s = await setup();
     const taskId = await seedTask(s);
 
     const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
@@ -684,9 +732,8 @@ describe('projectAgentLifecycleFact task_read branch', () => {
     expect(signals.map((row) => row.taskStatus)).toEqual(['in_progress']);
   });
 
-  test('treats a repeated fact as idempotent and does not transition twice', async () => {
+  test('treats a repeated fact for a custom role as idempotent and does not transition twice', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s);
     const fact = taskReadFact(s, taskId);
 
@@ -705,9 +752,8 @@ describe('projectAgentLifecycleFact task_read branch', () => {
     expect(await signalsForTask(taskId)).toHaveLength(signalsAfterFirst.length);
   });
 
-  test('transitions a pending task at the expected revision to in_progress', async () => {
+  test('transitions a custom role pending task at the expected revision to in_progress', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'pending', updatedAt: 10_000 });
 
     const result = await project(
@@ -724,7 +770,6 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a stale updatedAt without changing the task', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { updatedAt: 20_000 });
 
     const result = await project(s, taskReadFact(s, taskId, { expectedUpdatedAt: 10_000 }));
@@ -742,7 +787,6 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a stale status without changing the task', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'acknowledged', updatedAt: 10_000 });
 
     const result = await project(
@@ -760,7 +804,6 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a completed task as task_terminal', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'completed' });
 
     const result = await project(s, taskReadFact(s, taskId));
@@ -775,7 +818,6 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a legacy status as status_not_startable', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'closed' });
 
     const result = await project(s, taskReadFact(s, taskId));
@@ -873,64 +915,5 @@ describe('projectAgentLifecycleFact task_read branch', () => {
       rejectionReason: 'role_not_in_team',
     });
     expect((await taskById(taskId))?.status).toBe('acknowledged');
-  });
-
-  test('skips an assigned task whose role placement is on a different machine', async () => {
-    const s = await setup();
-    await recordPlacementFor(s, 'builder', 'other-machine');
-    const taskId = await seedTask(s);
-
-    const result = await project(s, taskReadFact(s, taskId));
-
-    expect(result).toMatchObject({
-      success: true,
-      skipped: true,
-      rejectionReason: 'not_configured',
-    });
-    expect((await taskById(taskId))?.status).toBe('acknowledged');
-  });
-
-  test('skips an assigned task when the role has no placement', async () => {
-    const s = await setup();
-    const taskId = await seedTask(s);
-
-    const result = await project(s, taskReadFact(s, taskId));
-
-    expect(result).toMatchObject({
-      success: true,
-      skipped: true,
-      rejectionReason: 'not_configured',
-    });
-    expect((await taskById(taskId))?.status).toBe('acknowledged');
-  });
-
-  test('applies an assigned task from a placement with no launch request', async () => {
-    const s = await setup();
-    await recordPlacementFor(s, 'builder');
-    const taskId = await seedTask(s);
-
-    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
-
-    expect(result).toEqual({ success: true });
-    expect((await taskById(taskId))?.status).toBe('in_progress');
-    const launchRequests = await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_agentLastSentLaunchRequests')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', s.chatroomId))
-        .collect()
-    );
-    expect(launchRequests).toEqual([]);
-  });
-
-  test('applies an assigned task when the placement overrides a launch request on another machine', async () => {
-    const s = await setup();
-    await recordLaunchRequestFor(s, 'builder', 'other-machine');
-    await recordPlacementFor(s, 'builder');
-    const taskId = await seedTask(s);
-
-    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
-
-    expect(result).toEqual({ success: true });
-    expect((await taskById(taskId))?.status).toBe('in_progress');
   });
 });
