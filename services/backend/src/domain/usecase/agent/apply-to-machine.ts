@@ -1,22 +1,18 @@
 /**
- * Apply to machine: the reviewed plan and the confirming multi-chatroom apply.
+ * Apply to machine: the source snapshot and one target chatroom execution.
  *
  * Copies the current chatroom's active team structure and its saved per-role
- * harness and model settings to every other active main chatroom whose active
- * workspace is on the same machine. The plan and the apply both re-derive
- * ownership, target eligibility and source settings from the database; the
- * opaque review token only detects a stale source or a stale target.
+ * harness and model settings to one target chatroom at a time. The run module
+ * `apply-to-machine-run.ts` owns discovery, scheduling, counters, recovery, and
+ * retention; this module owns the frozen source snapshot and source digest, plus
+ * the atomic per-target planning and writes.
  *
- * `apply-to-machine-token.ts` owns the token codec and the source digest.
- *
- * The plan reads bounded role-status rows for `team_switch` and `update`
- * targets because the confirmation dialog shows backend-owned running counts.
- * `read-chatroom-status-rows.ts` notes that preview queries avoid that reader;
- * this plan deliberately opts in for those targets only, under one shared
- * 512-row budget, so a heartbeat on a target invalidates the plan subscription.
+ * Every target execution re-derives ownership, target eligibility, the captured
+ * workspace and team token, and source settings from the database. A mismatch
+ * returns a skipped outcome without writes. Expected per-role failures return
+ * `failedRoles` before writes; unexpected throws abort the whole mutation so the
+ * caller's job stays pending and Convex rolls every write back.
  */
-
-import { ConvexError } from 'convex/values';
 
 import {
   collectEntries,
@@ -24,12 +20,6 @@ import {
   type PresetScope,
   type ScopeResult,
 } from './agent-model-presets';
-import {
-  APPLY_TO_MACHINE_BUDGET,
-  assertPairBudget,
-  operationLimitError,
-  takeWithinLimit,
-} from './agent-operation-limits';
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
 import {
   applyAgentConfig,
@@ -37,14 +27,8 @@ import {
   isTargetRunningFromRows,
   TEAM_STOP_PENDING_MESSAGE,
 } from './apply-agent-config';
-import {
-  applyToMachineSourceDigest,
-  encodeApplyToMachineToken,
-  parseApplyToMachineToken,
-  type ApplyToMachineReviewTarget,
-} from './apply-to-machine-token';
 import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
-import { liveSwitchSlotKeys } from './request-chatroom-workspace-agent-stop';
+import { readChatroomStatusRows } from './read-chatroom-status-rows';
 import { buildAgentConfigTarget, type AgentConfigTarget } from './resolve-agent-config-target';
 import {
   readHarnessModels,
@@ -55,13 +39,17 @@ import {
 } from './resolve-workspace-agent-config';
 import { saveAgentConfig } from './save-agent-config';
 import { findTeamSwitchStop } from './team-switch-stop';
-import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import type { AgentModelPresetEntry } from '../../entities/agent-model-preset';
+import type {
+  ApplyToMachineFailedRole,
+  ApplyToMachineTargetOutcome,
+  ApplyToMachineUnavailableCode,
+} from '../../entities/apply-to-machine';
 import { isMainChatroom } from '../../entities/chatroom';
+import { sha256Hex } from '../../entities/sha256';
 import { getTeamStructure } from '../../entities/team-presets';
-import { sortByLastActivity } from '../chatroom/list-owned-chatrooms';
 import {
   getActiveTeamStructure,
   toAssignmentToken,
@@ -69,7 +57,6 @@ import {
 } from '../team/active-team-structure';
 import { updateTeam } from '../team/update-team';
 import { getPrimaryWorkspaceForChatroom } from '../workspace/get-primary-workspace-for-chatroom';
-import { listActiveWorkspaces } from '../workspace/list-active-workspaces';
 
 type DbCtx = QueryCtx | MutationCtx;
 type StatusRow = Doc<'chatroom_agentRoleStatusReadModel'>;
@@ -78,98 +65,48 @@ type EffectiveConfig = Extract<ProposedWorkspaceConfig, { usable: true }>['effec
 
 // ─── Contracts ───────────────────────────────────────────────────────────────
 
-export type ApplyToMachineUnavailableCode = 'no_team' | 'no_workspace' | 'machine_not_owned';
-
 export interface ApplyToMachineUnavailable {
   code: ApplyToMachineUnavailableCode;
   message: string;
 }
 
-export type ApplyToMachinePlanTargetKind = 'team_switch' | 'update' | 'unchanged' | 'skipped';
+/** Static backend messages for the source unavailable outcomes and job notes. */
+export const APPLY_TO_MACHINE_MESSAGES = {
+  noTeam: 'Select a team in this chatroom first.',
+  noWorkspace: 'This chatroom has no active workspace. Open a workspace on the machine first.',
+  machineNotOwned: "This workspace's machine is not registered to you.",
+  staleTargetReason: 'Changed before it could be updated — skipped.',
+  targetFailedReason: 'Could not be applied.',
+} as const;
 
-/** Mirrors the preset-apply outcome vocabulary the webapp derives its labels from. */
-export type ApplyToMachineTargetOutcome =
-  'team_switched' | 'updated' | 'restarted' | 'saved' | 'failed' | 'skipped' | 'unchanged';
-
-export interface ApplyToMachinePlanSource {
-  teamStructureId: string;
-  teamName: string;
+export interface ResolvedApplyToMachineSource {
+  scope: PresetScope;
+  entries: AgentModelPresetEntry[];
+  sourceTeamName: string;
   workspaceLabel: string;
-  hasSavedSettings: boolean;
 }
 
-export interface ApplyToMachinePlanTarget {
-  chatroomId: Id<'chatroom_rooms'>;
-  displayName: string;
-  kind: ApplyToMachinePlanTargetKind;
-  reason?: string | undefined;
+export type ResolveApplyToMachineSourceResult =
+  | { ok: true; source: ResolvedApplyToMachineSource }
+  | { ok: false; unavailable: ApplyToMachineUnavailable };
+
+export interface ExecuteApplyToMachineTargetInput {
+  run: Doc<'chatroom_applyToMachineRuns'>;
+  job: Doc<'chatroom_applyToMachineJobs'>;
+  source: ResolvedApplyToMachineSource;
+  requestedBy: Id<'users'>;
+  now: number;
 }
 
-export interface ApplyToMachinePlanCounts {
-  teamSwitched: number;
-  agentSettingsUpdated: number;
-  alreadyMatching: number;
-  skipped: number;
-  runningAgentsToStop: number;
-  runningAgentsToRestart: number;
-}
-
-export interface ApplyToMachinePlan {
-  source: ApplyToMachinePlanSource;
-  targets: ApplyToMachinePlanTarget[];
-  counts: ApplyToMachinePlanCounts;
-  token: string;
-  unavailable: ApplyToMachineUnavailable | null;
-}
-
-/** One copied role that the apply refused, with the text the dialog shows. */
-export interface ApplyToMachineFailedRole {
-  role: string;
-  reason: string;
-}
-
-export interface ApplyToMachineTargetResult {
-  chatroomId: Id<'chatroom_rooms'>;
-  displayName: string;
+export interface ExecuteApplyToMachineTargetResult {
   outcome: ApplyToMachineTargetOutcome;
   reason?: string | undefined;
   failedRoles?: ApplyToMachineFailedRole[] | undefined;
 }
 
-export type ApplyToMachineResult =
-  { outcome: 'complete'; targets: ApplyToMachineTargetResult[] } | { outcome: 'stale_source' };
-
-// fallow-ignore-next-line unused-export
-export const APPLY_TO_MACHINE_MESSAGES = {
-  noTeam: 'Select a team in this chatroom first.',
-  noWorkspace: 'This chatroom has no active workspace. Open a workspace on the machine first.',
-  machineNotOwned: "This workspace's machine is not registered to you.",
-  staleTargetReason: 'Changed while you were reviewing — skipped.',
-} as const;
-
 const CUSTOM_AGENT_REASON = 'This role runs a custom agent and cannot be reconfigured';
 
-// ─── Shared helpers ──────────────────────────────────────────────────────────
-
-function emptyCounts(): ApplyToMachinePlanCounts {
-  return {
-    teamSwitched: 0,
-    agentSettingsUpdated: 0,
-    alreadyMatching: 0,
-    skipped: 0,
-    runningAgentsToStop: 0,
-    runningAgentsToRestart: 0,
-  };
-}
-
-function addCounts(total: ApplyToMachinePlanCounts, delta: ApplyToMachinePlanCounts): void {
-  total.teamSwitched += delta.teamSwitched;
-  total.agentSettingsUpdated += delta.agentSettingsUpdated;
-  total.alreadyMatching += delta.alreadyMatching;
-  total.skipped += delta.skipped;
-  total.runningAgentsToStop += delta.runningAgentsToStop;
-  total.runningAgentsToRestart += delta.runningAgentsToRestart;
-}
+// ─── Source snapshot ─────────────────────────────────────────────────────────
 
 function unavailableReason(result: Exclude<ScopeResult, { ok: true }>): ApplyToMachineUnavailable {
   if (result.kind === 'no_team') {
@@ -181,15 +118,65 @@ function unavailableReason(result: Exclude<ScopeResult, { ok: true }>): ApplyToM
   return { code: 'machine_not_owned', message: APPLY_TO_MACHINE_MESSAGES.machineNotOwned };
 }
 
-function unavailablePlan(unavailable: ApplyToMachineUnavailable): ApplyToMachinePlan {
+export async function resolveApplyToMachineSource(
+  ctx: DbCtx,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    workspaceId: Id<'chatroom_workspaces'>;
+    requestedBy: Id<'users'>;
+  }
+): Promise<ResolveApplyToMachineSourceResult> {
+  const resolved = await resolvePresetScope(ctx, args);
+  if (!resolved.ok) return { ok: false, unavailable: unavailableReason(resolved) };
+  const { scope } = resolved;
+
+  const entries = await collectEntries(ctx, scope, args.chatroomId);
+  const machines = await loadWorkspaceMachines(ctx, [scope.workspace]);
+  const labels = buildWorkspaceLabelMap([scope.workspace], machines);
+  const sourceTeamName = getTeamStructure({ teamId: scope.teamId }).teamName;
+
   return {
-    source: { teamStructureId: '', teamName: '', workspaceLabel: '', hasSavedSettings: false },
-    targets: [],
-    counts: emptyCounts(),
-    token: '',
-    unavailable,
+    ok: true,
+    source: {
+      scope,
+      entries,
+      sourceTeamName,
+      workspaceLabel: labels.get(scope.workspace._id) ?? scope.workspace.workingDir,
+    },
   };
 }
+
+/**
+ * Digest of everything the run showed the user about the source.
+ * The worker recomputes it before each job; a different digest means the source
+ * moved on and the run stops without further writes.
+ */
+export async function applyToMachineSourceDigest(input: {
+  chatroomId: string;
+  workspaceId: string;
+  machineId: string;
+  team: AssignmentToken;
+  entries: readonly { role: string; agentHarness: string; model: string }[];
+}): Promise<string> {
+  const canonical = {
+    v: 1,
+    chatroomId: input.chatroomId,
+    workspaceId: input.workspaceId,
+    machineId: input.machineId,
+    team: {
+      teamStructureId: input.team.teamStructureId,
+      updatedAt: input.team.updatedAt,
+    },
+    entries: input.entries.map((entry) => ({
+      role: entry.role,
+      agentHarness: entry.agentHarness,
+      model: entry.model.trim(),
+    })),
+  };
+  return sha256Hex(JSON.stringify(canonical));
+}
+
+// ─── Shared helpers ──────────────────────────────────────────────────────────
 
 function teamDisplayName(room: Doc<'chatroom_rooms'>, teamStructureId: string): string {
   return getTeamStructure({
@@ -199,8 +186,9 @@ function teamDisplayName(room: Doc<'chatroom_rooms'>, teamStructureId: string): 
   }).teamName;
 }
 
+/** The label a target job shows: room name, else team name, else source team name. */
 // fallow-ignore-next-line complexity
-function displayNameFor(input: {
+export function applyToMachineDisplayName(input: {
   room: Doc<'chatroom_rooms'> | null;
   chatroomId: string;
   activeTeamStructureId: string | null | undefined;
@@ -213,37 +201,17 @@ function displayNameFor(input: {
   return input.sourceTeamName.trim() || 'Chatroom';
 }
 
+/** A chatroom the caller may target: owned, active, and a main chatroom. */
+export function isOwnedActiveMainRoom(
+  room: Doc<'chatroom_rooms'>,
+  requestedBy: Id<'users'>
+): boolean {
+  return room.ownerId === requestedBy && room.status === 'active' && isMainChatroom(room);
+}
+
 function teamTokenEquals(a: AssignmentToken | null, b: AssignmentToken | null): boolean {
   if (a === null || b === null) return a === b;
   return a.teamStructureId === b.teamStructureId && a.updatedAt === b.updatedAt;
-}
-
-function invalidReviewToken(): ConvexError<BackendError> {
-  return new ConvexError<BackendError>({
-    code: BACKEND_ERROR_CODES.VALIDATION_ERROR,
-    message: 'The review token is invalid. Reload the plan and try again.',
-  });
-}
-
-/** Shared status-row allowance across every target of one plan or apply. */
-interface StatusRowBudget {
-  remaining: number;
-}
-
-async function readTargetStatusRows(
-  ctx: DbCtx,
-  chatroomId: Id<'chatroom_rooms'>,
-  budget: StatusRowBudget
-): Promise<StatusRow[]> {
-  const rows = await takeWithinLimit(
-    ctx.db
-      .query('chatroom_agentRoleStatusReadModel')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId)),
-    budget.remaining,
-    'status row'
-  );
-  budget.remaining -= rows.length;
-  return rows;
 }
 
 interface ValidationContext {
@@ -251,6 +219,12 @@ interface ValidationContext {
   machine: Doc<'chatroom_machines'>;
   availability: HarnessAvailability;
   harnessModels: Map<string, string[] | null>;
+}
+
+/** One target job's context: the source scope and entries plus a fresh model cache. */
+interface ApplyTargetContext extends ValidationContext {
+  scope: PresetScope;
+  entries: readonly AgentModelPresetEntry[];
 }
 
 async function readHarnessModelsOnce(
@@ -337,302 +311,7 @@ async function isEntryChanged(
   return !(saved.usable && snapshotMatches(previous, input.entry));
 }
 
-// ─── Plan ────────────────────────────────────────────────────────────────────
-
-interface CandidateTarget {
-  room: Doc<'chatroom_rooms'>;
-  workspace: Doc<'chatroom_workspaces'>;
-  team: AssignmentToken | null;
-}
-
-/** A chatroom the caller may target: owned, active, and a main chatroom. */
-function isOwnedActiveMainRoom(room: Doc<'chatroom_rooms'>, requestedBy: Id<'users'>): boolean {
-  return room.ownerId === requestedBy && room.status === 'active' && isMainChatroom(room);
-}
-
-// fallow-ignore-next-line complexity
-async function loadCandidateRooms(
-  ctx: DbCtx,
-  args: {
-    sourceChatroomId: Id<'chatroom_rooms'>;
-    sourceMachineId: string;
-    requestedBy: Id<'users'>;
-  }
-): Promise<Doc<'chatroom_rooms'>[]> {
-  const workspaceRows = await takeWithinLimit(
-    ctx.db
-      .query('chatroom_workspaces')
-      .withIndex('by_machine_removedAt', (q) =>
-        q.eq('machineId', args.sourceMachineId).eq('removedAt', undefined)
-      ),
-    APPLY_TO_MACHINE_BUDGET.workspaceScan,
-    'machine workspace'
-  );
-
-  const rooms: Doc<'chatroom_rooms'>[] = [];
-  const seen = new Set<Id<'chatroom_rooms'>>();
-  for (const workspace of workspaceRows) {
-    if (seen.has(workspace.chatroomId)) continue;
-    seen.add(workspace.chatroomId);
-    if (workspace.chatroomId === args.sourceChatroomId) continue;
-    const room = await ctx.db.get('chatroom_rooms', workspace.chatroomId);
-    if (room && isOwnedActiveMainRoom(room, args.requestedBy)) rooms.push(room);
-  }
-  if (rooms.length > APPLY_TO_MACHINE_BUDGET.targets) {
-    throw operationLimitError('target chatroom');
-  }
-  return sortByLastActivity(rooms);
-}
-
-async function resolveCandidateTargets(
-  ctx: DbCtx,
-  args: {
-    sourceChatroomId: Id<'chatroom_rooms'>;
-    sourceMachineId: string;
-    requestedBy: Id<'users'>;
-  }
-): Promise<CandidateTarget[]> {
-  const candidates: CandidateTarget[] = [];
-  for (const room of await loadCandidateRooms(ctx, args)) {
-    const workspace = await getPrimaryWorkspaceForChatroom(ctx, room._id);
-    if (!workspace || workspace.machineId !== args.sourceMachineId) continue;
-    const activeTeam = await getActiveTeamStructure(ctx, room._id);
-    candidates.push({ room, workspace, team: toAssignmentToken(activeTeam) });
-  }
-  return candidates;
-}
-
-async function changedSameTeamEntries(
-  ctx: DbCtx,
-  input: {
-    chatroomId: Id<'chatroom_rooms'>;
-    workspace: Doc<'chatroom_workspaces'>;
-    entries: readonly AgentModelPresetEntry[];
-    scope: PresetScope;
-    context: ValidationContext;
-  }
-): Promise<{ entry: AgentModelPresetEntry; target: AgentConfigTarget }[]> {
-  const changed: { entry: AgentModelPresetEntry; target: AgentConfigTarget }[] = [];
-  for (const entry of input.entries) {
-    const target = await buildEntryTarget(ctx, {
-      chatroomId: input.chatroomId,
-      workspace: input.workspace,
-      scope: input.scope,
-      role: entry.role,
-    });
-    if (await isEntryChanged(ctx, { target, entry, context: input.context })) {
-      changed.push({ entry, target });
-    }
-  }
-  return changed;
-}
-
-function isRestartableRunningRole(
-  target: AgentConfigTarget,
-  statusRows: readonly StatusRow[]
-): boolean {
-  const previous = target.previous;
-  if (!previous || isCustomSnapshot(previous)) return false;
-  if (!isTargetRunningFromRows(statusRows, target)) return false;
-  return blockedRestartReason({ stopPending: false, previous }) === null;
-}
-
-async function countRestartableRoles(
-  ctx: DbCtx,
-  input: {
-    changed: readonly { entry: AgentModelPresetEntry; target: AgentConfigTarget }[];
-    statusRows: readonly StatusRow[];
-    context: ValidationContext;
-  }
-): Promise<number> {
-  let count = 0;
-  for (const item of input.changed) {
-    if (!isRestartableRunningRole(item.target, input.statusRows)) continue;
-    const proposed = await validateEntry(ctx, input.context, item.target, item.entry);
-    if (proposed.usable) count += 1;
-  }
-  return count;
-}
-
-interface PlanTargetOutcome {
-  planTarget: ApplyToMachinePlanTarget;
-  counts: ApplyToMachinePlanCounts;
-}
-
-function planTargetOf(
-  chatroomId: Id<'chatroom_rooms'>,
-  displayName: string,
-  kind: ApplyToMachinePlanTargetKind,
-  reason?: string | undefined
-): ApplyToMachinePlanTarget {
-  return {
-    chatroomId,
-    displayName,
-    kind,
-    ...(reason === undefined ? {} : { reason }),
-  };
-}
-
-// fallow-ignore-next-line complexity
-async function classifyPlanTarget(
-  ctx: DbCtx,
-  input: {
-    candidate: CandidateTarget;
-    entries: readonly AgentModelPresetEntry[];
-    scope: PresetScope;
-    context: ValidationContext;
-    sourceTeamName: string;
-    budget: StatusRowBudget;
-  }
-): Promise<PlanTargetOutcome> {
-  const { candidate } = input;
-  const chatroomId = candidate.room._id;
-  const displayName = displayNameFor({
-    room: candidate.room,
-    chatroomId,
-    activeTeamStructureId: candidate.team?.teamStructureId ?? null,
-    sourceTeamName: input.sourceTeamName,
-  });
-  const delta = emptyCounts();
-
-  if (await findTeamSwitchStop(ctx, { chatroomId })) {
-    delta.skipped = 1;
-    return {
-      planTarget: planTargetOf(chatroomId, displayName, 'skipped', TEAM_STOP_PENDING_MESSAGE),
-      counts: delta,
-    };
-  }
-  if (candidate.team?.teamStructureId !== input.scope.teamStructureId) {
-    const statusRows = await readTargetStatusRows(ctx, chatroomId, input.budget);
-    const workspaces = await listActiveWorkspaces(ctx, chatroomId);
-    delta.teamSwitched = 1;
-    delta.runningAgentsToStop = liveSwitchSlotKeys(
-      statusRows,
-      new Map(workspaces.map((workspace) => [workspace._id, workspace]))
-    ).size;
-    return { planTarget: planTargetOf(chatroomId, displayName, 'team_switch'), counts: delta };
-  }
-  if (input.entries.length === 0) {
-    delta.alreadyMatching = 1;
-    return { planTarget: planTargetOf(chatroomId, displayName, 'unchanged'), counts: delta };
-  }
-
-  const changed = await changedSameTeamEntries(ctx, {
-    chatroomId,
-    workspace: candidate.workspace,
-    entries: input.entries,
-    scope: input.scope,
-    context: input.context,
-  });
-  if (changed.length === 0) {
-    delta.alreadyMatching = 1;
-    return { planTarget: planTargetOf(chatroomId, displayName, 'unchanged'), counts: delta };
-  }
-  const statusRows = await readTargetStatusRows(ctx, chatroomId, input.budget);
-  delta.agentSettingsUpdated = 1;
-  delta.runningAgentsToRestart = await countRestartableRoles(ctx, {
-    changed,
-    statusRows,
-    context: input.context,
-  });
-  return { planTarget: planTargetOf(chatroomId, displayName, 'update'), counts: delta };
-}
-
-export async function getApplyToMachinePlan(
-  ctx: QueryCtx,
-  args: {
-    chatroomId: Id<'chatroom_rooms'>;
-    workspaceId: Id<'chatroom_workspaces'>;
-    requestedBy: Id<'users'>;
-  }
-): Promise<ApplyToMachinePlan> {
-  const resolved = await resolvePresetScope(ctx, args);
-  if (!resolved.ok) return unavailablePlan(unavailableReason(resolved));
-  const { scope } = resolved;
-
-  const entries = await collectEntries(ctx, scope, args.chatroomId);
-  const machines = await loadWorkspaceMachines(ctx, [scope.workspace]);
-  const labels = buildWorkspaceLabelMap([scope.workspace], machines);
-  const sourceTeamName = getTeamStructure({ teamId: scope.teamId }).teamName;
-
-  const candidates = await resolveCandidateTargets(ctx, {
-    sourceChatroomId: args.chatroomId,
-    sourceMachineId: scope.machine.machineId,
-    requestedBy: args.requestedBy,
-  });
-  assertPairBudget(
-    candidates.length,
-    entries.length,
-    'target × role pair',
-    APPLY_TO_MACHINE_BUDGET.pairs
-  );
-
-  const context: ValidationContext = {
-    requestedBy: args.requestedBy,
-    machine: scope.machine,
-    availability: { harnesses: await readMachineAvailableHarnesses(ctx, scope.machine.machineId) },
-    harnessModels: new Map(),
-  };
-  const budget: StatusRowBudget = { remaining: APPLY_TO_MACHINE_BUDGET.statusRows };
-  const targets: ApplyToMachinePlanTarget[] = [];
-  const reviewed: ApplyToMachineReviewTarget[] = [];
-  const counts = emptyCounts();
-
-  for (const candidate of candidates) {
-    reviewed.push({
-      chatroomId: candidate.room._id,
-      workspaceId: candidate.workspace._id,
-      team: candidate.team,
-    });
-    const outcome = await classifyPlanTarget(ctx, {
-      candidate,
-      entries,
-      scope,
-      context,
-      sourceTeamName,
-      budget,
-    });
-    targets.push(outcome.planTarget);
-    addCounts(counts, outcome.counts);
-  }
-
-  const sourceDigest = await applyToMachineSourceDigest({
-    chatroomId: args.chatroomId,
-    workspaceId: scope.workspace._id,
-    machineId: scope.machine.machineId,
-    team: scope.activeTeam,
-    entries,
-  });
-
-  return {
-    source: {
-      teamStructureId: scope.teamStructureId,
-      teamName: sourceTeamName,
-      workspaceLabel: labels.get(scope.workspace._id) ?? scope.workspace.workingDir,
-      hasSavedSettings: entries.length > 0,
-    },
-    targets,
-    counts,
-    token: encodeApplyToMachineToken({ v: 1, source: sourceDigest, targets: reviewed }),
-    unavailable: null,
-  };
-}
-
-// ─── Apply ───────────────────────────────────────────────────────────────────
-
-interface DecodedTokenTarget {
-  chatroomId: Id<'chatroom_rooms'>;
-  workspaceId: Id<'chatroom_workspaces'>;
-  team: AssignmentToken | null;
-}
-
-interface ApplySourceContext extends ValidationContext {
-  sourceChatroomId: Id<'chatroom_rooms'>;
-  scope: PresetScope;
-  entries: readonly AgentModelPresetEntry[];
-  sourceTeamName: string;
-  statusBudget: StatusRowBudget;
-}
+// ─── Target planning and apply ───────────────────────────────────────────────
 
 interface PlannedWrite {
   role: string;
@@ -640,17 +319,9 @@ interface PlannedWrite {
   effective: EffectiveConfig;
 }
 
-interface PlannedSkip {
-  kind: 'skipped';
-  chatroomId: Id<'chatroom_rooms'>;
-  displayName: string;
-  reason: string;
-}
-
 interface PlannedTeamSwitch {
   kind: 'team_switch';
   chatroomId: Id<'chatroom_rooms'>;
-  displayName: string;
   workspace: Doc<'chatroom_workspaces'>;
   team: AssignmentToken | null;
   saves: PlannedWrite[];
@@ -665,13 +336,10 @@ type RoleDecision =
 interface PlannedSameTeam {
   kind: 'same_team';
   chatroomId: Id<'chatroom_rooms'>;
-  displayName: string;
   statusRows: readonly StatusRow[];
   writes: PlannedWrite[];
   failedRoles: ApplyToMachineFailedRole[];
 }
-
-type PlannedTarget = PlannedSkip | PlannedTeamSwitch | PlannedSameTeam;
 
 type EntryEvaluation =
   | { kind: 'failed'; reason: string }
@@ -681,27 +349,9 @@ type EntryEvaluation =
       proposed: Extract<ProposedWorkspaceConfig, { usable: true }>;
     };
 
-function requireTokenId<TableName extends 'chatroom_rooms' | 'chatroom_workspaces'>(
-  ctx: DbCtx,
-  table: TableName,
-  id: string
-): Id<TableName> {
-  const normalized = ctx.db.normalizeId(table, id);
-  if (normalized === null) throw invalidReviewToken();
-  return normalized;
-}
-
-function skippedTarget(
-  chatroomId: Id<'chatroom_rooms'>,
-  displayName: string,
-  reason: string
-): PlannedSkip {
-  return { kind: 'skipped', chatroomId, displayName, reason };
-}
-
 async function evaluateEntry(
   ctx: MutationCtx,
-  context: ApplySourceContext,
+  context: ApplyTargetContext,
   input: {
     chatroomId: Id<'chatroom_rooms'>;
     workspace: Doc<'chatroom_workspaces'>;
@@ -725,11 +375,10 @@ async function evaluateEntry(
 async function planTeamSwitchTarget(
   ctx: MutationCtx,
   input: {
-    context: ApplySourceContext;
+    context: ApplyTargetContext;
     chatroomId: Id<'chatroom_rooms'>;
     workspace: Doc<'chatroom_workspaces'>;
     team: AssignmentToken | null;
-    displayName: string;
   }
 ): Promise<PlannedTeamSwitch> {
   const { context } = input;
@@ -754,7 +403,6 @@ async function planTeamSwitchTarget(
   return {
     kind: 'team_switch',
     chatroomId: input.chatroomId,
-    displayName: input.displayName,
     workspace: input.workspace,
     team: input.team,
     saves,
@@ -765,7 +413,7 @@ async function planTeamSwitchTarget(
 async function decideSameTeamRoles(
   ctx: MutationCtx,
   input: {
-    context: ApplySourceContext;
+    context: ApplyTargetContext;
     chatroomId: Id<'chatroom_rooms'>;
     workspace: Doc<'chatroom_workspaces'>;
   }
@@ -838,106 +486,34 @@ function collectSameTeamWrites(
   return { writes, failedRoles };
 }
 
+// fallow-ignore-next-line complexity
 async function planSameTeamTarget(
   ctx: MutationCtx,
   input: {
-    context: ApplySourceContext;
+    context: ApplyTargetContext;
     chatroomId: Id<'chatroom_rooms'>;
     workspace: Doc<'chatroom_workspaces'>;
-    displayName: string;
   }
 ): Promise<PlannedSameTeam> {
   const decisions = await decideSameTeamRoles(ctx, input);
   const needsStatusRows = decisions.some(
     (decision) => decision.kind === 'changed' && decision.target.previous !== null
   );
-  const statusRows = needsStatusRows
-    ? await readTargetStatusRows(ctx, input.chatroomId, input.context.statusBudget)
-    : [];
+  const statusRows = needsStatusRows ? await readChatroomStatusRows(ctx, input.chatroomId) : [];
   const { writes, failedRoles } = collectSameTeamWrites(decisions, statusRows);
   return {
     kind: 'same_team',
     chatroomId: input.chatroomId,
-    displayName: input.displayName,
     statusRows,
     writes,
     failedRoles,
   };
 }
 
-function isEligibleTokenTarget(room: Doc<'chatroom_rooms'>, context: ApplySourceContext): boolean {
-  return room._id !== context.sourceChatroomId && isOwnedActiveMainRoom(room, context.requestedBy);
-}
-
-async function reviewedTargetWorkspace(
-  ctx: MutationCtx,
-  tokenTarget: DecodedTokenTarget,
-  context: ApplySourceContext
-): Promise<Doc<'chatroom_workspaces'> | null> {
-  const workspace = await getPrimaryWorkspaceForChatroom(ctx, tokenTarget.chatroomId);
-  if (!workspace) return null;
-  if (workspace._id !== tokenTarget.workspaceId) return null;
-  if (workspace.machineId !== context.machine.machineId) return null;
-  return workspace;
-}
-
-// fallow-ignore-next-line complexity
-async function planApplyTarget(
-  ctx: MutationCtx,
-  tokenTarget: DecodedTokenTarget,
-  context: ApplySourceContext
-): Promise<PlannedTarget> {
-  const room = await ctx.db.get('chatroom_rooms', tokenTarget.chatroomId);
-  if (!room || !isEligibleTokenTarget(room, context)) {
-    // Never reveal a foreign room name or team name: label ineligible targets by id.
-    return skippedTarget(
-      tokenTarget.chatroomId,
-      tokenTarget.chatroomId,
-      APPLY_TO_MACHINE_MESSAGES.staleTargetReason
-    );
-  }
-  const activeTeam = await getActiveTeamStructure(ctx, tokenTarget.chatroomId);
-  const currentTeam = toAssignmentToken(activeTeam);
-  const displayName = displayNameFor({
-    room,
-    chatroomId: tokenTarget.chatroomId,
-    activeTeamStructureId: activeTeam?.teamStructureId ?? null,
-    sourceTeamName: context.sourceTeamName,
-  });
-
-  const workspace = await reviewedTargetWorkspace(ctx, tokenTarget, context);
-  if (!workspace || !teamTokenEquals(currentTeam, tokenTarget.team)) {
-    return skippedTarget(
-      tokenTarget.chatroomId,
-      displayName,
-      APPLY_TO_MACHINE_MESSAGES.staleTargetReason
-    );
-  }
-
-  if (await findTeamSwitchStop(ctx, { chatroomId: tokenTarget.chatroomId })) {
-    return skippedTarget(tokenTarget.chatroomId, displayName, TEAM_STOP_PENDING_MESSAGE);
-  }
-  if (currentTeam?.teamStructureId !== context.scope.teamStructureId) {
-    return planTeamSwitchTarget(ctx, {
-      context,
-      chatroomId: tokenTarget.chatroomId,
-      workspace,
-      team: tokenTarget.team,
-      displayName,
-    });
-  }
-  return planSameTeamTarget(ctx, {
-    context,
-    chatroomId: tokenTarget.chatroomId,
-    workspace,
-    displayName,
-  });
-}
-
 function withFailedRoles(
-  base: ApplyToMachineTargetResult,
+  base: ExecuteApplyToMachineTargetResult,
   failedRoles: readonly ApplyToMachineFailedRole[]
-): ApplyToMachineTargetResult {
+): ExecuteApplyToMachineTargetResult {
   return failedRoles.length === 0 ? base : { ...base, failedRoles: [...failedRoles] };
 }
 
@@ -954,8 +530,8 @@ function sameTeamOutcome(input: {
 async function applyTeamSwitchTarget(
   ctx: MutationCtx,
   plan: PlannedTeamSwitch,
-  context: ApplySourceContext
-): Promise<ApplyToMachineTargetResult> {
+  context: ApplyTargetContext
+): Promise<ExecuteApplyToMachineTargetResult> {
   const switched = await updateTeam(ctx, {
     chatroomId: plan.chatroomId,
     userId: context.requestedBy,
@@ -964,12 +540,7 @@ async function applyTeamSwitchTarget(
     expectedTeam: plan.team,
   });
   if (switched.outcome !== 'switched') {
-    return {
-      chatroomId: plan.chatroomId,
-      displayName: plan.displayName,
-      outcome: 'skipped',
-      reason: APPLY_TO_MACHINE_MESSAGES.staleTargetReason,
-    };
+    return { outcome: 'skipped', reason: APPLY_TO_MACHINE_MESSAGES.staleTargetReason };
   }
   for (const save of plan.saves) {
     await saveAgentConfig(ctx, {
@@ -984,17 +555,14 @@ async function applyTeamSwitchTarget(
       target: save.target,
     });
   }
-  return withFailedRoles(
-    { chatroomId: plan.chatroomId, displayName: plan.displayName, outcome: 'team_switched' },
-    plan.failedRoles
-  );
+  return withFailedRoles({ outcome: 'team_switched' }, plan.failedRoles);
 }
 
 async function applySameTeamTarget(
   ctx: MutationCtx,
   plan: PlannedSameTeam,
-  context: ApplySourceContext
-): Promise<ApplyToMachineTargetResult> {
+  context: ApplyTargetContext
+): Promise<ExecuteApplyToMachineTargetResult> {
   let restarted = false;
   let saved = false;
   for (const write of plan.writes) {
@@ -1013,8 +581,6 @@ async function applySameTeamTarget(
   }
   return withFailedRoles(
     {
-      chatroomId: plan.chatroomId,
-      displayName: plan.displayName,
       outcome: sameTeamOutcome({
         restarted,
         saved,
@@ -1025,84 +591,53 @@ async function applySameTeamTarget(
   );
 }
 
-async function applyPlannedTarget(
-  ctx: MutationCtx,
-  plan: PlannedTarget,
-  context: ApplySourceContext
-): Promise<ApplyToMachineTargetResult> {
-  if (plan.kind === 'skipped') {
-    return {
-      chatroomId: plan.chatroomId,
-      displayName: plan.displayName,
-      outcome: 'skipped',
-      reason: plan.reason,
-    };
-  }
-  if (plan.kind === 'team_switch') return applyTeamSwitchTarget(ctx, plan, context);
-  return applySameTeamTarget(ctx, plan, context);
-}
-
 // fallow-ignore-next-line complexity
-export async function applyToMachine(
+export async function executeApplyToMachineTarget(
   ctx: MutationCtx,
-  args: {
-    chatroomId: Id<'chatroom_rooms'>;
-    workspaceId: Id<'chatroom_workspaces'>;
-    token: string;
-    requestedBy: Id<'users'>;
+  input: ExecuteApplyToMachineTargetInput
+): Promise<ExecuteApplyToMachineTargetResult> {
+  const { job, run, requestedBy, source } = input;
+  const room = await ctx.db.get('chatroom_rooms', job.chatroomId);
+  if (!room || !isOwnedActiveMainRoom(room, requestedBy)) {
+    return { outcome: 'skipped', reason: APPLY_TO_MACHINE_MESSAGES.staleTargetReason };
   }
-): Promise<ApplyToMachineResult> {
-  const payload = parseApplyToMachineToken(args.token);
-  if (!payload) throw invalidReviewToken();
-  if (payload.targets.length > APPLY_TO_MACHINE_BUDGET.targets) {
-    throw operationLimitError('target chatroom');
+  const activeTeam = await getActiveTeamStructure(ctx, job.chatroomId);
+  const currentTeam = toAssignmentToken(activeTeam);
+  if (!teamTokenEquals(currentTeam, job.team)) {
+    return { outcome: 'skipped', reason: APPLY_TO_MACHINE_MESSAGES.staleTargetReason };
   }
-  const decodedTargets: DecodedTokenTarget[] = payload.targets.map((target) => ({
-    chatroomId: requireTokenId(ctx, 'chatroom_rooms', target.chatroomId),
-    workspaceId: requireTokenId(ctx, 'chatroom_workspaces', target.workspaceId),
-    team: target.team,
-  }));
+  const workspace = await getPrimaryWorkspaceForChatroom(ctx, job.chatroomId);
+  if (!workspace || workspace._id !== job.workspaceId || workspace.machineId !== run.machineId) {
+    return { outcome: 'skipped', reason: APPLY_TO_MACHINE_MESSAGES.staleTargetReason };
+  }
+  if (await findTeamSwitchStop(ctx, { chatroomId: job.chatroomId })) {
+    return { outcome: 'skipped', reason: TEAM_STOP_PENDING_MESSAGE };
+  }
 
-  const resolved = await resolvePresetScope(ctx, args);
-  if (!resolved.ok) return { outcome: 'stale_source' };
-  const { scope } = resolved;
-  const entries = await collectEntries(ctx, scope, args.chatroomId);
-  assertPairBudget(
-    payload.targets.length,
-    entries.length,
-    'target × role pair',
-    APPLY_TO_MACHINE_BUDGET.pairs
-  );
-
-  const sourceDigest = await applyToMachineSourceDigest({
-    chatroomId: args.chatroomId,
-    workspaceId: scope.workspace._id,
-    machineId: scope.machine.machineId,
-    team: scope.activeTeam,
-    entries,
-  });
-  if (sourceDigest !== payload.source) return { outcome: 'stale_source' };
-
-  const context: ApplySourceContext = {
-    sourceChatroomId: args.chatroomId,
-    requestedBy: args.requestedBy,
-    scope,
-    entries,
-    machine: scope.machine,
-    availability: { harnesses: await readMachineAvailableHarnesses(ctx, scope.machine.machineId) },
+  const context: ApplyTargetContext = {
+    requestedBy,
+    scope: source.scope,
+    entries: source.entries,
+    machine: source.scope.machine,
+    availability: {
+      harnesses: await readMachineAvailableHarnesses(ctx, source.scope.machine.machineId),
+    },
     harnessModels: new Map(),
-    sourceTeamName: getTeamStructure({ teamId: scope.teamId }).teamName,
-    statusBudget: { remaining: APPLY_TO_MACHINE_BUDGET.statusRows },
   };
 
-  const plans: PlannedTarget[] = [];
-  for (const target of decodedTargets) {
-    plans.push(await planApplyTarget(ctx, target, context));
+  if (currentTeam?.teamStructureId !== source.scope.teamStructureId) {
+    const plan = await planTeamSwitchTarget(ctx, {
+      context,
+      chatroomId: job.chatroomId,
+      workspace,
+      team: job.team,
+    });
+    return applyTeamSwitchTarget(ctx, plan, context);
   }
-
-  const results: ApplyToMachineTargetResult[] = [];
-  for (const plan of plans) {
-    results.push(await applyPlannedTarget(ctx, plan, context));
-  }
-  return { outcome: 'complete', targets: results };
+  const plan = await planSameTeamTarget(ctx, {
+    context,
+    chatroomId: job.chatroomId,
+    workspace,
+  });
+  return applySameTeamTarget(ctx, plan, context);
 }

@@ -754,6 +754,12 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     keyedBy: 'chatroomId',
     reason: 'Deprecated workflow feature.',
   },
+  chatroom_applyToMachineJobs: {
+    classification: 'excluded',
+    keyedBy: 'chatroomId',
+    reason:
+      'Transient apply-to-machine run jobs; the retention sweep deletes them after seven days.',
+  },
 };
 
 /** Families group tables that share one decision and one omitted-manifest key. */

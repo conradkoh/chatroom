@@ -23,9 +23,11 @@ status: stable
 
 - Ephemeral chatroom setup is host-only. It creates no ephemeral machine row and
   mints no machine credential. The workspace host copies the parent workspace
-  under `~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>` and registers that
-  copy as the child's primary workspace on the parent's source machine. The
-  source machine daemon runs the child agents in the copied folder.
+  under `~/.chatroom/fleets/<urlHash>/workspaces/<project>-<chatroomId>`. The
+  `<project>` segment is the sanitized parent folder name (at most 40 chars);
+  when no prefix survives, the folder is `workspaces/<chatroomId>`. The host
+  registers that copy as the child's primary workspace on the parent's source
+  machine. The source machine daemon runs the child agents in the copied folder.
 - The workspace host is not a registered machine. It publishes presence in
   `chatroom_fleetHosts` and claims start and delete requests over its own stored
   CLI session. `machines.register` refuses a retired ephemeral machine id, and
@@ -35,10 +37,12 @@ status: stable
   earlier copied folder stays in `staleCopyHostIds`. A new copy on the same host
   removes that host from the list.
 - Delete and archive queue host cleanup for every recorded host (current copy
-  host, claimed request host and stale retry hosts). The first host acknowledges,
-  then the queue moves to the next host through `remainingCleanupHostIds`. The
-  final acknowledgement removes the setup and workspace facts. Archive keeps the
-  completed room; delete removes it.
+  host, claimed request host and stale retry hosts). Each host removes every
+  `workspaces/` folder for the chatroom id: legacy `<chatroomId>` and any
+  `<project>-<chatroomId>`. The first host acknowledges, then the queue moves to
+  the next host through `remainingCleanupHostIds`. The final acknowledgement
+  removes the setup and workspace facts. Archive keeps the completed room;
+  delete removes it.
 - `writeEphemeralWorkspaceCopied` validates an existing primary workspace against
   the reported source machine and normalized path. A matching primary is
   idempotent; a mismatched primary is removed and rebound to the new copy.
