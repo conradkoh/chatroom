@@ -130,6 +130,41 @@ describe('task_promote action routing', () => {
     expect(queued.map((row) => row.content)).toEqual(['second in order']);
   });
 
+  test('daemon ingress promote has no active-task guard (the daemon owns the guard)', async () => {
+    const { sessionId } = await createTestSession('task-promote-daemon-no-guard');
+    const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
+    const machineId = 'task-promote-daemon-no-guard-machine';
+    await registerMachineWithDaemon(sessionId, machineId);
+    await setupRemoteAgentConfig(sessionId, chatroomId, machineId, 'planner');
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content: 'already active task',
+        status: 'pending',
+        assignedTo: 'planner',
+        queuePosition: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+    await seedQueuedMessage(chatroomId, 'queued message', 1);
+
+    const result = await t.mutation(api.tasks.promoteNextTaskForDaemon, {
+      sessionId,
+      machineId,
+      chatroomId,
+    });
+
+    expect(result).toMatchObject({ promoted: true, reason: 'success' });
+    const tasks = await tasksInRoom(chatroomId);
+    expect(tasks).toHaveLength(2);
+    expect(tasks.map((task) => task.content)).toEqual(
+      expect.arrayContaining(['already active task', 'queued message'])
+    );
+  });
+
   test('daemon ingress promote rejects a machine the room owner does not own', async () => {
     const { sessionId } = await createTestSession('task-promote-daemon-owner');
     const { sessionId: otherSessionId } = await createTestSession('task-promote-daemon-other');

@@ -408,6 +408,55 @@ describe('updateTeam use case', () => {
     expect(task?.assignedTo).toBe('builder');
   });
 
+  test('a switch while a stop barrier is outstanding reuses it and queues a new team-switch action', async () => {
+    const { sessionId } = await createTestSession(unique('utu-switch-barrier'));
+    const chatroomId = await createRoom(sessionId);
+    const userId = await ownerOf(chatroomId);
+    const machineId = unique('machine');
+    await registerMachineWithDaemon(sessionId, machineId);
+    await registerWorkspace(chatroomId, machineId, '/test/a');
+
+    const first = await t.run((ctx) =>
+      updateTeam(ctx, {
+        chatroomId,
+        userId,
+        teamStructureId: 'solo@1',
+        confirmation: 'explicit',
+      })
+    );
+    expect(first.outcome).toBe('switched');
+    const second = await t.run((ctx) =>
+      updateTeam(ctx, {
+        chatroomId,
+        userId,
+        teamStructureId: 'duo@1',
+        confirmation: 'explicit',
+      })
+    );
+    expect(second.outcome).toBe('switched');
+    if (first.outcome !== 'switched' || second.outcome !== 'switched') {
+      throw new Error('expected switched');
+    }
+    expect(second.commandIds).toEqual(first.commandIds);
+
+    const teamSwitchActions = await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_seq', (q) => q.eq('machineId', machineId))
+        .order('asc')
+        .collect();
+      return rows
+        .filter(
+          (row) => row.command.type === 'team_switch' && row.command.chatroomId === chatroomId
+        )
+        .map((row) => row.command);
+    });
+    expect(teamSwitchActions).toEqual([
+      { type: 'team_switch', chatroomId, entryPointRole: 'solo' },
+      { type: 'team_switch', chatroomId, entryPointRole: 'planner' },
+    ]);
+  });
+
   test('a stale confirmed token conflicts before any write', async () => {
     const { sessionId } = await createTestSession(unique('utu-conflict'));
     const chatroomId = await createRoom(sessionId);
