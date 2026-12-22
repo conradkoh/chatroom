@@ -2258,7 +2258,24 @@ export default defineSchema({
     // Exact room + normalized role + directory slot identity. Optional so
     // pre-slot rows stay readable; `ensureWorkspaceAgentConfigInboxEvent` falls
     // back to the bounded role scan for those legacy events.
-    .index('by_slotKey', ['slotKey']),
+    .index('by_slotKey', ['slotKey'])
+    // Pending rows in stream order, and the cursor read in stream order across
+    // both statuses. `seq` is optional, so rows written before the stream
+    // existed are excluded from the `seq` range and read by `listLatest`.
+    .index('by_machine_status_seq', ['machineId', 'status', 'seq'])
+    .index('by_machine_seq', ['machineId', 'seq']),
+
+  /**
+   * Per-machine action stream head. One row per machine. The write mutation
+   * that appends a stream entry bumps `seq` in the same transaction, so two
+   * writes in one mutation get distinct positions and the daemon can apply the
+   * stream in strict order.
+   */
+  chatroom_machineActionSeqHeads: defineTable({
+    machineId: v.string(),
+    seq: v.number(),
+    updatedAt: v.number(),
+  }).index('by_machineId', ['machineId']),
 
   /**
    * Pre-aggregated agent restart metrics.
