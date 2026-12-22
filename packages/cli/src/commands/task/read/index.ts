@@ -1,13 +1,18 @@
 /**
  * Read a task — optional recovery for backlog/context not shown in delivery.
  *
+ * A role with a machine placement is daemon-owned: the CLI asks the daemon CLI
+ * gateway (`cli.taskRead`), which reads the task view, starts the task locally,
+ * and projects `in_progress` with `startedAt`. A custom role without a
+ * placement keeps the direct backend `readTask` transition.
+ *
  * Harness stdout tokens normally mark acknowledged tasks in_progress via
  * participants.recordHarnessActivity. Use this command when you need full
  * task/backlog details outside the get-next-task or native injection output.
- * Phase 7: Migrated to Effect-TS services with typed error handling.
  */
 
 import type { FunctionReturnType } from 'convex/server';
+import type { SessionId } from 'convex-helpers/server/sessions';
 import { Effect } from 'effect';
 
 import type { TaskReadDeps } from './deps.js';
@@ -15,14 +20,24 @@ import { renderTaskPrompt } from './render.js';
 import { api } from '../../../api.js';
 import type { Id } from '../../../api.js';
 import { getSessionId, getOtherSessionUrls } from '../../../infrastructure/auth/storage.js';
+import type {
+  CliTaskReadResult,
+  TaskReadGatewayOps,
+} from '../../../infrastructure/cli-gateway/contract.js';
+import { createLocalTaskGateway } from '../../../infrastructure/cli-gateway/local-task-gateway.js';
 import { getConvexClient, getConvexUrl } from '../../../infrastructure/convex/client.js';
-import type { SessionService } from '../../../infrastructure/services/index.js';
+import type {
+  BackendServiceShape,
+  SessionService,
+} from '../../../infrastructure/services/index.js';
 import {
   BackendService,
   commandServicesLayerFromDeps,
   requireSessionIdEffect,
+  TaskReadGatewayService,
   validateChatroomIdEffect,
 } from '../../../infrastructure/services/index.js';
+import { LocalDaemonServerError } from '../../diagnostics/local-daemon.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
 
@@ -43,7 +58,8 @@ export type TaskReadError =
   | { readonly _tag: 'NotAuthenticated'; readonly convexUrl: string; readonly otherUrls: string[] }
   | { readonly _tag: 'InvalidChatroomId'; readonly id: string }
   | { readonly _tag: 'InvalidTaskId'; readonly id: string }
-  | { readonly _tag: 'MutationFailed'; readonly cause: Error };
+  | { readonly _tag: 'MutationFailed'; readonly cause: Error }
+  | { readonly _tag: 'GatewayFailed'; readonly cause: Error };
 
 // ─── Default Deps Factory ──────────────────────────────────────────────────
 
@@ -59,6 +75,7 @@ async function createDefaultDeps(): Promise<TaskReadDeps> {
       getConvexUrl,
       getOtherSessionUrls,
     },
+    gateway: createLocalTaskGateway(),
   };
 }
 
@@ -73,9 +90,72 @@ function validateTaskId(taskId: string): Effect.Effect<void, TaskReadError> {
 
 type TaskReadMutationResult = FunctionReturnType<typeof api.tasks.readTask>;
 
+/** Maps one gateway transport failure onto a typed task-read error. */
+function toGatewayFailure(cause: unknown): TaskReadError {
+  const error = cause instanceof Error ? cause : new Error(String(cause));
+  // A daemon-side rejection (task not found, wrong role) keeps its server message.
+  if (error instanceof LocalDaemonServerError) return { _tag: 'MutationFailed', cause: error };
+  return { _tag: 'GatewayFailed', cause: error };
+}
+
+/** True when the role's latest launch request routes it to a daemon machine. */
+function isDaemonPlacedRole(
+  backend: BackendServiceShape,
+  args: { sessionId: SessionId; chatroomId: string; role: string }
+): Effect.Effect<boolean, TaskReadError> {
+  return backend
+    .query<{ agentType?: string | undefined } | null>(api.agents.getLastSentLaunchRequest, {
+      sessionId: args.sessionId,
+      chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
+      role: args.role,
+    })
+    .pipe(
+      Effect.map((request) => request?.agentType === 'remote'),
+      Effect.mapError((cause): TaskReadError => ({ _tag: 'MutationFailed', cause }))
+    );
+}
+
+/**
+ * Reads the task view. A placed role goes through the daemon CLI gateway and
+ * reports the explicit gateway-unavailable error when the daemon is offline; a
+ * custom role keeps the direct backend transition.
+ */
+function readTaskView(args: {
+  backend: BackendServiceShape;
+  gateway: TaskReadGatewayOps;
+  sessionId: SessionId;
+  chatroomId: string;
+  role: string;
+  taskId: string;
+}): Effect.Effect<CliTaskReadResult, TaskReadError> {
+  return Effect.gen(function* () {
+    const placed = yield* isDaemonPlacedRole(args.backend, args);
+    if (placed) {
+      return yield* Effect.tryPromise({
+        try: () =>
+          args.gateway.taskRead({
+            sessionId: args.sessionId as string,
+            chatroomId: args.chatroomId,
+            role: args.role,
+            taskId: args.taskId,
+          }),
+        catch: toGatewayFailure,
+      });
+    }
+    return yield* args.backend
+      .mutation<TaskReadMutationResult>(api.tasks.readTask, {
+        sessionId: args.sessionId,
+        chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
+        role: args.role,
+        taskId: args.taskId as Id<'chatroom_tasks'>,
+      })
+      .pipe(Effect.mapError((cause): TaskReadError => ({ _tag: 'MutationFailed', cause })));
+  });
+}
+
 // fallow-ignore-next-line complexity
 function buildTaskPromptFromReadResult(
-  result: TaskReadMutationResult,
+  result: CliTaskReadResult,
   chatroomId: string,
   role: string,
   cli: string
@@ -108,9 +188,10 @@ function buildTaskPromptFromReadResult(
 export const taskReadEffect = (
   chatroomId: string,
   options: TaskReadOptions
-): Effect.Effect<void, TaskReadError, BackendService | SessionService> =>
+): Effect.Effect<void, TaskReadError, BackendService | SessionService | TaskReadGatewayService> =>
   Effect.gen(function* () {
     const backend = yield* BackendService;
+    const gateway = yield* TaskReadGatewayService;
     const { role, taskId } = options;
 
     const sessionId = yield* requireSessionIdEffect((a) => ({
@@ -124,14 +205,14 @@ export const taskReadEffect = (
     }));
     yield* validateTaskId(taskId);
 
-    const result = yield* backend
-      .mutation<TaskReadMutationResult>(api.tasks.readTask, {
-        sessionId,
-        chatroomId: chatroomId as Id<'chatroom_rooms'>,
-        role,
-        taskId: taskId as Id<'chatroom_tasks'>,
-      })
-      .pipe(Effect.mapError((cause): TaskReadError => ({ _tag: 'MutationFailed', cause })));
+    const result = yield* readTaskView({
+      backend,
+      gateway,
+      sessionId,
+      chatroomId,
+      role,
+      taskId,
+    });
 
     yield* Effect.sync(() => {
       const printChatroom = buildTaskPromptFromReadResult(
@@ -201,12 +282,19 @@ const taskReadErrorHandlers: Record<string, (err: TaskReadError) => void> = {
     }
     process.exit(1);
   },
+  GatewayFailed: (err) => {
+    const e = err as Extract<TaskReadError, { _tag: 'GatewayFailed' }>;
+    console.error(`❌ Failed to read task through the CLI gateway`);
+    console.error(`   Error: ${e.cause.message}`);
+    process.exit(1);
+  },
 };
 
 // ─── Entry Point (public API — unchanged signature) ────────────────────────
 
 /**
- * Read a task and mark it as in_progress
+ * Read a task. A placed role starts the task through the daemon gateway; a
+ * custom role keeps the direct backend start.
  * Runs the Effect and converts typed errors to process.exit + console.error.
  */
 export async function taskRead(

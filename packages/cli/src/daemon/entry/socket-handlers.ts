@@ -125,6 +125,19 @@ export function registerSocketHandlers(io: Server, deps: RegisterSocketHandlersD
       }
     });
 
+    socket.on('cli.taskRead', async (...args) => {
+      const { payload, ack } = extractAck(args);
+      try {
+        if (!deps.cliGateway) throw new Error('CLI gateway is not configured');
+        const data = await deps.cliGateway.taskRead(
+          payload as Parameters<CliGatewayService['taskRead']>[0]
+        );
+        callAck(ack, { ok: true, data });
+      } catch (err) {
+        callAck(ack, { ok: false, error: normalizeError(err) });
+      }
+    });
+
     socket.on('daemon.debug.state', async (...args) => {
       const { payload, ack } = extractAck(args);
       try {

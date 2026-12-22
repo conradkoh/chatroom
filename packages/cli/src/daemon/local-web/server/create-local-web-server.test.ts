@@ -279,6 +279,12 @@ describe('startLocalWebServer', () => {
   it('routes cli handoff and includes gateway debug state over Socket.IO', async () => {
     const gateway = {
       handoff: vi.fn(async (args: unknown) => ({ success: true, args })),
+      taskRead: vi.fn(async (args: unknown) => ({
+        taskId: 'task-1',
+        status: 'in_progress',
+        content: 'read',
+        args,
+      })),
       debugState: () => ({ port: 1234, logs: [{ timestamp: 1, message: 'gateway' }] }),
     };
     const server = await startLocalWebServer(
@@ -324,6 +330,9 @@ describe('startLocalWebServer', () => {
   it('preserves gateway server error metadata in the socket acknowledgement', async () => {
     const gateway = {
       handoff: vi.fn(async () => {
+        throw new ConvexError({ code: 'AUTH_FAILED', message: 'not authorized' });
+      }),
+      taskRead: vi.fn(async () => {
         throw new ConvexError({ code: 'AUTH_FAILED', message: 'not authorized' });
       }),
       debugState: () => ({ port: 1234, logs: [] }),
