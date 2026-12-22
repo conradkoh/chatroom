@@ -9,6 +9,7 @@
  * daemon decides the transition, and this writer copies the fact.
  */
 import { syncActiveTaskHeader } from './active-task-header';
+import { getChatroomQueueState } from './chatroom-queue-state';
 import { adjustTaskCountsForTransition } from './task-counts';
 import { writeMachineTaskChange } from './write-machine-task-change';
 import { writeTaskStatusSignals } from './write-task-status-signals';
@@ -21,6 +22,7 @@ import type {
   TaskProjectionStatus,
 } from '../../entities/task-projection';
 import { resolveRolePlacement } from '../agent/get-role-placement';
+import { flagUnreadHandoffIfPending } from '../chatroom/unread-status';
 import { syncMessageReadModel } from '../message/message-read-model';
 
 /** True for a non-negative integer outbox sequence. */
@@ -170,6 +172,21 @@ async function writeProjectionEffects(
 }
 
 /**
+ * Turns a pending handoff-to-user notification into an unread handoff flag when
+ * the completion leaves no active task and no queued message.
+ */
+async function flagHandoffIfQueueEmpty(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<void> {
+  const room = await ctx.db.get('chatroom_rooms', chatroomId);
+  if (room === null) return;
+  const { isWorkQueueEmpty } = await getChatroomQueueState(ctx, chatroomId);
+  if (!isWorkQueueEmpty) return;
+  await flagUnreadHandoffIfPending(ctx, chatroomId, room.ownerId);
+}
+
+/**
  * Applies one projection fact for the authorized machine. Idempotent and
  * monotonic per task; a fact that names another machine or an invalid order is
  * rejected without a write.
@@ -195,5 +212,8 @@ export async function applyTaskProjection(
   if (nextTask === null) return 'task_missing';
 
   await writeProjectionEffects(ctx, task, nextTask, fact);
+  if (fact.status === 'completed') {
+    await flagHandoffIfQueueEmpty(ctx, nextTask.chatroomId);
+  }
   return 'applied';
 }
