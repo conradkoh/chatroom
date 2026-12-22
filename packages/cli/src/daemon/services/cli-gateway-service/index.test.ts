@@ -1170,7 +1170,7 @@ describe('CLI gateway task read', () => {
     ]);
   });
 
-  test('a duplicate read keeps the task in_progress and queues no second start', async () => {
+  test('keeps the task in_progress when the local store reports already-started', async () => {
     const startTask = vi.fn(() => ({ kind: 'already-started' as const }));
     const { service, startTask: start } = createTaskReadService({ startTask });
 
@@ -1180,6 +1180,24 @@ describe('CLI gateway task read', () => {
     expect(first.status).toBe('in_progress');
     expect(second.status).toBe('in_progress');
     expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  test('rejects a backend view that breaks the task-read contract without starting the task', async () => {
+    const query = vi.fn(async () => ({
+      taskId: 'task-1',
+      status: 'unknown-status',
+      content: 'Task content',
+    }));
+    const startTask = vi.fn(() => ({ kind: 'started' as const }));
+    const { service, logs } = createTaskReadService({ query, startTask });
+
+    await expect(service.taskRead(request)).rejects.toThrow('Invalid cli.taskRead result: status:');
+    expect(startTask).not.toHaveBeenCalled();
+    expect(
+      logs.some((line) =>
+        line.startsWith('[CliGateway:task-read failure=Invalid cli.taskRead result: status:')
+      )
+    ).toBe(true);
   });
 
   test('keeps the backend view status when the local store has no matching task', async () => {

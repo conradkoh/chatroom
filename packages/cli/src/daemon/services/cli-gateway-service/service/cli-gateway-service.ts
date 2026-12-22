@@ -1,14 +1,17 @@
 import { validateTargetDelivery } from './handoff-target-delivery.js';
 import { api } from '../../../../api.js';
-import type {
-  CliTaskReadRequest,
-  CliTaskReadResult,
-  HandoffGatewayOps,
-  HandoffResult,
-  TaskReadGatewayOps,
+import {
+  parseCliTaskReadResult,
+  type CliTaskReadRequest,
+  type CliTaskReadResult,
+  type HandoffGatewayOps,
+  type HandoffResult,
+  type TaskReadGatewayOps,
+  type TaskReadStatus,
 } from '../../../../infrastructure/cli-gateway/contract.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import { commitHandoff, type SenderAgentSnapshot } from '../../../domain/usecase/commit-handoff.js';
+import type { LocalTaskStartOutcome } from '../../../infrastructure/inbox/task-state-repository.js';
 import type { TaskDeliverySnapshotStore, TaskService } from '../../service-interfaces.js';
 
 export type CliGatewayLog = { timestamp: number; message: string };
@@ -33,9 +36,9 @@ type CliGatewayTaskService = Pick<
 
 /** Task status a read returns: a local start or an existing start is in_progress. */
 function statusAfterStart(
-  viewStatus: string,
-  outcome: ReturnType<TaskService['startTask']>
-): string {
+  viewStatus: TaskReadStatus,
+  outcome: LocalTaskStartOutcome
+): TaskReadStatus {
   if (outcome.kind === 'started' || outcome.kind === 'already-started') return 'in_progress';
   return viewStatus;
 }
@@ -88,12 +91,14 @@ export function createCliGatewayService(deps: {
     writeLog(`request task-read chatroom=${args.chatroomId} role=${args.role} task=${args.taskId}`);
     let view: CliTaskReadResult;
     try {
-      view = (await deps.backend.query(api.tasks.getTaskReadView, {
-        sessionId: args.sessionId,
-        chatroomId: args.chatroomId,
-        role: args.role,
-        taskId: args.taskId,
-      })) as CliTaskReadResult;
+      view = parseCliTaskReadResult(
+        await deps.backend.query(api.tasks.getTaskReadView, {
+          sessionId: args.sessionId,
+          chatroomId: args.chatroomId,
+          role: args.role,
+          taskId: args.taskId,
+        })
+      );
     } catch (error) {
       writeLog(`task-read failure=${errorMessage(error)}`);
       throw error;

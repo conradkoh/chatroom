@@ -1,6 +1,7 @@
 import type { Server, Socket } from 'socket.io';
 
 import { api } from '../../api.js';
+import { cliTaskReadRequestSchema } from '../../infrastructure/cli-gateway/contract.js';
 import type { BackendOps } from '../../infrastructure/deps/index.js';
 import type { EventStreamEntry } from '../../infrastructure/log-server/log-store.js';
 import { asConvexSessionId } from '../../utils/session-id.js';
@@ -129,9 +130,7 @@ export function registerSocketHandlers(io: Server, deps: RegisterSocketHandlersD
       const { payload, ack } = extractAck(args);
       try {
         if (!deps.cliGateway) throw new Error('CLI gateway is not configured');
-        const data = await deps.cliGateway.taskRead(
-          payload as Parameters<CliGatewayService['taskRead']>[0]
-        );
+        const data = await deps.cliGateway.taskRead(cliTaskReadRequestSchema.parse(payload));
         callAck(ack, { ok: true, data });
       } catch (err) {
         callAck(ack, { ok: false, error: normalizeError(err) });

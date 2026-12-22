@@ -26,7 +26,11 @@ import { LocalDaemonServerError } from '../../diagnostics/local-daemon.js';
 
 // ─── Test Helpers ──────────────────────────────────────────────────────────
 
-type QueryConfig = { placed?: boolean; queryError?: Error };
+type QueryConfig = {
+  placed?: boolean;
+  agentType?: 'remote' | 'custom';
+  queryError?: Error;
+};
 type MutationConfig = { mutationResponse?: unknown | Error };
 
 /** Backend service with a placement query and the custom-role read mutation. */
@@ -35,7 +39,13 @@ function makeTestBackend(config: QueryConfig & MutationConfig = {}) {
   const query = vi.fn((endpoint: any, _args: unknown) => {
     if (config.queryError) return Effect.fail(config.queryError) as any;
     if (getFunctionName(endpoint) === placementQuery) {
-      return Effect.succeed(config.placed ? { agentType: 'remote' } : null) as any;
+      const launchRequest =
+        config.agentType !== undefined
+          ? { agentType: config.agentType }
+          : config.placed
+            ? { agentType: 'remote' }
+            : null;
+      return Effect.succeed(launchRequest) as any;
     }
     return Effect.succeed(null) as any;
   });
@@ -176,6 +186,26 @@ describe('taskReadEffect', () => {
       role: 'builder',
       taskId: validTaskId,
     });
+  });
+
+  test('a custom agent role keeps the direct backend readTask call', async () => {
+    const backend = makeTestBackend({
+      agentType: 'custom',
+      mutationResponse: { taskId: validTaskId, status: 'in_progress', content: 'Custom content' },
+    });
+    const gateway = makeGateway(async () => gatewayResult);
+    const layer = Layer.mergeAll(backend.layer, gateway.layer, makeTestSession({}));
+
+    const exit = await Effect.runPromiseExit(
+      taskReadEffect(validChatroomId, validOptions).pipe(Effect.provide(layer))
+    );
+
+    expect(exit._tag).toBe('Success');
+    expect(gateway.spy).not.toHaveBeenCalled();
+    expect(backend.mutation).toHaveBeenCalledTimes(1);
+    expect(getFunctionName(backend.mutation.mock.calls[0]?.[0])).toBe(
+      getFunctionName(api.tasks.readTask)
+    );
   });
 
   test('reports the gateway-unavailable error and does not fall back to the backend', async () => {

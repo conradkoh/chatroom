@@ -3,10 +3,11 @@
  *
  * Request and response types for the daemon-hosted CLI gateway. Both the CLI
  * clients and the daemon gateway service import these types, so they live
- * outside the command layer and the daemon layer.
+ * outside the command layer and the daemon layer. Each type derives from its
+ * Zod schema, so the wire check and the static type cannot disagree.
  */
-import type { DeliveryAttachedMessage } from '@workspace/backend/src/domain/entities/message-attachments.js';
 import type { HandoffTargetDelivery } from '@workspace/backend/src/domain/usecase/message/handoff-target-delivery.js';
+import { z } from 'zod';
 
 /** Prefix of the error the CLI reports when the daemon gateway is unreachable. */
 export const CLI_GATEWAY_UNAVAILABLE_MESSAGE =
@@ -52,41 +53,58 @@ export interface HandoffGatewayOps {
 
 // ─── Task read ──────────────────────────────────────────────────────────────
 
-/** One `cli.taskRead` request from the CLI. */
-export interface CliTaskReadRequest {
-  sessionId: string;
-  chatroomId: string;
-  role: string;
-  taskId: string;
-}
+/** Task status a read can return. */
+export const taskReadStatusSchema = z.enum(['pending', 'acknowledged', 'in_progress']);
+export type TaskReadStatus = z.infer<typeof taskReadStatusSchema>;
 
-/** Task view one `cli.taskRead` response carries. */
-export interface CliTaskReadResult {
-  taskId: string;
-  status: string;
-  content: string;
-  attachedBacklogItems?:
-    | {
-        id: string;
-        content: string;
-        status: string;
-      }[]
-    | undefined;
-  attachedSnippets?:
-    | {
-        reference: string;
-        fileSource: string;
-        selectedContent: string;
-      }[]
-    | undefined;
-  attachedTasks?:
-    | {
-        _id: string;
-        content: string;
-        status: string;
-      }[]
-    | undefined;
-  attachedMessages?: DeliveryAttachedMessage[] | undefined;
+/** One `cli.taskRead` request from the CLI. */
+export const cliTaskReadRequestSchema = z.object({
+  sessionId: z.string().min(1),
+  chatroomId: z.string().min(1),
+  role: z.string().min(1),
+  taskId: z.string().min(1),
+});
+export type CliTaskReadRequest = z.infer<typeof cliTaskReadRequestSchema>;
+
+/**
+ * Task view one `cli.taskRead` response carries. Unknown keys are stripped at
+ * the boundary, so the inner code sees only the parsed contract.
+ */
+export const cliTaskReadResultSchema = z.object({
+  taskId: z.string(),
+  status: taskReadStatusSchema,
+  content: z.string(),
+  attachedBacklogItems: z
+    .array(z.object({ id: z.string(), content: z.string(), status: z.string() }))
+    .optional(),
+  attachedSnippets: z
+    .array(z.object({ reference: z.string(), fileSource: z.string(), selectedContent: z.string() }))
+    .optional(),
+  attachedTasks: z
+    .array(z.object({ _id: z.string(), content: z.string(), status: z.string() }))
+    .optional(),
+  attachedMessages: z
+    .array(
+      z.object({
+        _id: z.string(),
+        content: z.string(),
+        senderRole: z.string(),
+        /** Null means no preceding marker; absent means an older payload. */
+        sessionId: z.string().nullable().optional(),
+      })
+    )
+    .optional(),
+});
+export type CliTaskReadResult = z.infer<typeof cliTaskReadResultSchema>;
+
+/** Parse one `cli.taskRead` result, or throw one clear boundary error. */
+export function parseCliTaskReadResult(raw: unknown): CliTaskReadResult {
+  const parsed = cliTaskReadResultSchema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  const issues = parsed.error.issues
+    .map((issue) => `${issue.path.join('.') || 'result'}: ${issue.message}`)
+    .join('; ');
+  throw new Error(`Invalid cli.taskRead result: ${issues}`);
 }
 
 export interface TaskReadGatewayOps {

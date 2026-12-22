@@ -103,8 +103,9 @@ function isDaemonPlacedRole(
   backend: BackendServiceShape,
   args: { sessionId: SessionId; chatroomId: string; role: string }
 ): Effect.Effect<boolean, TaskReadError> {
+  type LastLaunchRequest = FunctionReturnType<typeof api.agents.getLastSentLaunchRequest>;
   return backend
-    .query<{ agentType?: string | undefined } | null>(api.agents.getLastSentLaunchRequest, {
+    .query<LastLaunchRequest>(api.agents.getLastSentLaunchRequest, {
       sessionId: args.sessionId,
       chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
       role: args.role,

@@ -281,7 +281,7 @@ describe('startLocalWebServer', () => {
       handoff: vi.fn(async (args: unknown) => ({ success: true, args })),
       taskRead: vi.fn(async (args: unknown) => ({
         taskId: 'task-1',
-        status: 'in_progress',
+        status: 'in_progress' as const,
         content: 'read',
         args,
       })),
@@ -381,6 +381,50 @@ describe('startLocalWebServer', () => {
         ok: true,
         data: { chatroomId: 'room-1', state: 'diagnostic' },
       });
+    } finally {
+      client.close();
+      await server.stop();
+    }
+  });
+
+  it('routes cli.taskRead and rejects a malformed payload', async () => {
+    const gateway = {
+      handoff: vi.fn(async () => ({ success: true })),
+      taskRead: vi.fn(async (args: unknown) => ({
+        taskId: 'task-1',
+        status: 'in_progress' as const,
+        content: 'read',
+        args,
+      })),
+      debugState: () => ({ port: 1234, logs: [] }),
+    };
+    const server = await startLocalWebServer(
+      { host: '127.0.0.1', port: 0 },
+      { cliGateway: gateway }
+    );
+    const client = ioClient(`http://127.0.0.1:${server.port}`, {
+      transports: ['websocket'],
+    });
+    const payload = {
+      sessionId: 'session-1',
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+    };
+    try {
+      await connectSocket(client);
+      await expect(client.emitWithAck('cli.taskRead', payload)).resolves.toEqual({
+        ok: true,
+        data: { taskId: 'task-1', status: 'in_progress', content: 'read', args: payload },
+      });
+      expect(gateway.taskRead).toHaveBeenCalledWith(payload);
+      await expect(
+        client.emitWithAck('cli.taskRead', { chatroomId: 'room-1' })
+      ).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'validation_error', message: 'Invalid request payload' },
+      });
+      expect(gateway.taskRead).toHaveBeenCalledTimes(1);
     } finally {
       client.close();
       await server.stop();

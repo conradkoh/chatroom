@@ -55,4 +55,15 @@ describe('createLocalTaskGateway', () => {
 
     await expect(createLocalTaskGateway().taskRead(request)).rejects.toBe(rejection);
   });
+
+  test.each([
+    ['a missing content field', { taskId: 'task-1', status: 'in_progress' }, 'content'],
+    ['an unknown status', { taskId: 'task-1', status: 'bogus', content: 'task content' }, 'status'],
+  ])('rejects a daemon reply with %s', async (_label, reply, field) => {
+    vi.mocked(requestLocalDaemon).mockResolvedValueOnce(reply);
+
+    await expect(createLocalTaskGateway().taskRead(request)).rejects.toThrow(
+      `Invalid cli.taskRead result: ${field}:`
+    );
+  });
 });
