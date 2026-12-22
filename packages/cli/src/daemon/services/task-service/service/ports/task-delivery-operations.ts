@@ -2,15 +2,19 @@ import type {
   ClearableDeliveryFailureReason,
   TaskDeliveryFailureReason,
 } from './native-task-delivery.js';
-import type {
-  AssignedTask,
-  AssignedTaskWithContent,
-} from '../../../../domain/entities/assigned-task.js';
+import type { AssignedTaskWithContent } from '../../../../domain/entities/assigned-task.js';
 import type { UncoveredTurnDecision } from '../../../../domain/usecase/uncovered-turn-ladder.js';
 
 /** Authoritative task revision a staged snapshot must match before use. */
 export interface TaskDeliveryExpectedRevision {
   readonly status: string;
+  readonly updatedAt: number;
+}
+
+/** Result of one local turn-failure release. The backend is not called. */
+export interface TaskReleaseResult {
+  readonly released: boolean;
+  readonly status: 'pending';
   readonly updatedAt: number;
 }
 
@@ -24,11 +28,11 @@ export interface TaskDeliveryOperations {
    * Releases one in-flight task to `pending` in the durable local task store
    * and queues its `pending` projection fact. This makes no backend call.
    */
-  releaseTaskAfterTurnFailure(args: { chatroomId: string; role: string; taskId: string }): Promise<{
-    released: boolean;
-    status: AssignedTask['status'];
-    updatedAt: number;
-  }>;
+  releaseTaskAfterTurnFailure(args: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+  }): Promise<TaskReleaseResult>;
   recordDeliveryFailure(args: {
     taskId: string;
     reason: TaskDeliveryFailureReason;

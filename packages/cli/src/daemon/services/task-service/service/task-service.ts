@@ -1,7 +1,10 @@
 // fallow-ignore-file complexity
 
 import type { NativeDeliverySessionHandles } from './native-task-injector.js';
-import type { TaskDeliveryOperations } from './ports/task-delivery-operations.js';
+import type {
+  TaskDeliveryOperations,
+  TaskReleaseResult,
+} from './ports/task-delivery-operations.js';
 import type { TaskDeliverySnapshotStore } from './ports/task-delivery-snapshot.js';
 import {
   buildTaskServiceDebugState,
@@ -569,7 +572,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const releaseTask = async (
     args: { chatroomId: string; role: string; taskId: string },
     options: { watchPending?: boolean } = {}
-  ) => {
+  ): Promise<TaskReleaseResult> => {
     const outcome = taskStateRepository.releaseTaskLocally({
       chatroomId: args.chatroomId,
       role: args.role,
@@ -580,9 +583,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       throw new Error('Release failed: task is not in the local task store');
     }
     if (outcome.kind === 'released') projectionPublisher.schedule();
-    const result = {
+    const result: TaskReleaseResult = {
       released: outcome.kind === 'released',
-      status: 'pending' as const,
+      status: 'pending',
       updatedAt: outcome.updatedAt,
     };
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
