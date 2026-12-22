@@ -21,6 +21,7 @@ interface Theme {
 }
 
 const LIGHT_THEME: Theme = { name: 'light', blockPattern: /^:root\s*\{([^}]*)\}/gm };
+const DARK_THEME: Theme = { name: 'dark', blockPattern: /^\.dark\s*\{([^}]*)\}/gm };
 
 function readThemeTokens(theme: Theme): Record<string, string> {
   const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
@@ -124,6 +125,90 @@ describe('token family in globals.css', () => {
     const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
     const themeInline = /@theme inline\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(themeInline).not.toMatch(NEUTRAL_THEME_COLOR_ENTRY);
+  });
+});
+
+/** The smallest channel gap (0-255) that reads as a separate background tint. */
+const MIN_TINT_GAP = 8;
+
+interface Rgb {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
+
+interface Tint extends Rgb {
+  readonly alpha: number;
+}
+
+function readTint(value: string): Tint {
+  const hex = /^#([0-9a-f]{6})$/i.exec(value);
+  if (hex) {
+    const channels = Number.parseInt(hex[1], 16);
+    return { r: (channels >> 16) & 255, g: (channels >> 8) & 255, b: channels & 255, alpha: 1 };
+  }
+  const rgba = /^rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)$/.exec(value);
+  if (!rgba) throw new Error(`Unsupported color value: ${value}`);
+  return { r: Number(rgba[1]), g: Number(rgba[2]), b: Number(rgba[3]), alpha: Number(rgba[4]) };
+}
+
+/** Paint `top` over `base`, giving the flat color a reader sees on screen. */
+function paintOver(top: Tint, base: Rgb): Rgb {
+  return {
+    r: top.r * top.alpha + base.r * (1 - top.alpha),
+    g: top.g * top.alpha + base.g * (1 - top.alpha),
+    b: top.b * top.alpha + base.b * (1 - top.alpha),
+  };
+}
+
+function maxChannelGap(a: Rgb, b: Rgb): number {
+  return Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
+}
+
+function meanChannel(color: Rgb): number {
+  return (color.r + color.g + color.b) / 3;
+}
+
+describe('ephemeral row background token in globals.css', () => {
+  it.each([
+    ['light', LIGHT_THEME],
+    ['dark', DARK_THEME],
+  ] as const)('gives the %s theme a distinct resting tint', (_name, theme) => {
+    const tokens = readThemeTokens(theme);
+    const page = readTint(requiredToken(tokens, '--chatroom-bg-primary'));
+    const surface = paintOver(readTint(requiredToken(tokens, '--chatroom-bg-surface')), page);
+    const ephemeral = readTint(requiredToken(tokens, '--chatroom-bg-ephemeral'));
+    const hover = paintOver(readTint(requiredToken(tokens, '--chatroom-bg-hover')), page);
+
+    expect(maxChannelGap(paintOver(ephemeral, surface), surface)).toBeGreaterThanOrEqual(
+      MIN_TINT_GAP
+    );
+    expect(maxChannelGap(paintOver(ephemeral, page), page)).toBeGreaterThanOrEqual(MIN_TINT_GAP);
+    expect(maxChannelGap(paintOver(ephemeral, surface), hover)).toBeGreaterThanOrEqual(
+      MIN_TINT_GAP
+    );
+  });
+
+  it.each([
+    ['light', LIGHT_THEME, 'darker'],
+    ['dark', DARK_THEME, 'lighter'],
+  ] as const)('gives the %s theme an overlay %s than its page', (_name, theme, direction) => {
+    const tokens = readThemeTokens(theme);
+    const page = readTint(requiredToken(tokens, '--chatroom-bg-primary'));
+    const tint = readTint(requiredToken(tokens, '--chatroom-bg-ephemeral'));
+
+    if (direction === 'darker') {
+      expect(meanChannel(tint)).toBeLessThan(meanChannel(page));
+    } else {
+      expect(meanChannel(tint)).toBeGreaterThan(meanChannel(page));
+    }
+  });
+
+  it('maps --chatroom-bg-ephemeral to a background utility in @theme inline', () => {
+    const css = readFileSync(GLOBALS_CSS_PATH, 'utf-8');
+    const themeInline = /@theme inline\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+
+    expect(themeInline).toContain('--color-chatroom-bg-ephemeral: var(--chatroom-bg-ephemeral);');
   });
 });
 

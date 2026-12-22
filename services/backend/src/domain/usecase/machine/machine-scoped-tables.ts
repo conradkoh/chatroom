@@ -66,6 +66,8 @@ export interface MachineScopedTable {
 export const MACHINE_SCOPED_EXEMPTIONS: Record<string, string> = {
   chatroom_machineDeletions:
     'Deletion tombstone itself; retained for idempotent repeats, the register guard and the sweeper (purged only by retention).',
+  chatroom_applyToMachineRuns:
+    'Apply-to-machine runs expire through the one-minute apply-to-machine sweep after seven days; no machine purge targets them.',
   chatroom_workspaces:
     'Soft-detached by detachActiveWorkspaces; rows kept with removedAt (same as workspaces.removeWorkspace).',
   chatroom_participants: 'Chatroom-owned optional reference; chatrooms are preserved.',

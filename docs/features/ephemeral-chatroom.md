@@ -26,9 +26,10 @@ attachments, paste, and drop. Submit with empty text and no attachments
 creates the child with no first message, as before. Submit with text passes
 `firstMessage` to the create call. From a main chatroom, the child's parent is
 that chatroom. From an ephemeral chatroom, the child is a sibling under the
-main parent. On success the dialog closes, focus returns to the composer, and
-the user stays in the current chatroom. Cancel and Escape discard the text and
-the upload rows.
+main parent. On success the dialog closes. With no first message, the browser
+opens the new child at `/app/chatroom?id=<chatroomId>`. With a first message,
+focus returns to the composer and the user stays in the current chatroom.
+Cancel and Escape discard the text and the upload rows.
 
 ## The chatroom row
 
@@ -345,8 +346,13 @@ content is skipped. This behaviour is deliberate and is not an error.
 
 The workspace host copies the parent's primary workspace directory. The source
 is the parent directory; the destination is
-`~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`. The path stays under the
-existing root so old copies remain deletable.
+`~/.chatroom/fleets/<urlHash>/workspaces/<project>-<chatroomId>`. `<project>` is
+the sanitized folder name of the parent workspace directory
+(`basename(sourceWorkingDir)`): each run outside `[A-Za-z0-9_-]` becomes `-`,
+leading and trailing `-` are trimmed, and the result is at most 40 characters.
+When no project segment survives sanitization, the destination is
+`workspaces/<chatroomId>`. The path stays under the existing root so old copies
+remain deletable.
 
 When `git` is available and the source is a work tree, the copy resolves the
 repository root and lists tracked, modified and untracked files with
@@ -371,8 +377,9 @@ become one credential warning code on the setup row.
 
 The host reports the finished copy with
 `chatrooms.writeEphemeralWorkspaceCopied`. The report carries the absolute host
-path of the selected directory inside the copy. For a nested Git workspace,
-this is `<copy-root>/<selected-relative-path>`. The backend records
+path of the selected directory inside the copy. The copy root is the destination
+above; for a nested Git workspace, the reported path is
+`<copy-root>/<selected-relative-path>`. The backend records
 `copyCompletedAt` and `copyHostId` (from the claimed request host), registers
 that path as the child's primary workspace on the source machine, and returns
 `{ ok: true, registered }`. A retried report keeps one workspace and one
@@ -543,7 +550,9 @@ Deleting a child is host-pulled. No backend-to-host control path is added.
    claim sets `claimed`, records the claiming host and takes a two-minute lease.
    The named host is the only host that can acknowledge or fail the current
    cleanup step.
-5. The host removes the copied workspace folder, then acknowledges.
+5. The host removes every copied workspace folder for the chatroom id, both
+   `workspaces/<chatroomId>` and any `workspaces/<project>-<chatroomId>`, then
+   acknowledges.
 6. `chatrooms.writeEphemeralDeleteAcknowledged` moves cleanup to the next host
    in `remainingCleanupHostIds`, one acknowledgement at a time, until no host
    remains. The final acknowledgement deletes the setup, primary selection,
@@ -584,8 +593,10 @@ owner.
    claim and sweep then run the host cleanup one host at a time through
    `remainingCleanupHostIds`.
 
-The host removes the copied workspace folder. Each acknowledgement moves cleanup
-to the next recorded host through `remainingCleanupHostIds`. The final
+The host removes every copied workspace folder for the chatroom id, both
+`workspaces/<chatroomId>` and any `workspaces/<project>-<chatroomId>`. Each
+acknowledgement moves cleanup to the next recorded host through
+`remainingCleanupHostIds`. The final
 acknowledgement removes the setup, primary selection and workspace rows, and
 keeps the chatroom row with its messages and its read state.
 

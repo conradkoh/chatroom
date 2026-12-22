@@ -9,19 +9,24 @@ import type { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import type { FunctionReturnType } from 'convex/server';
 
-export type ApplyToMachinePlan = FunctionReturnType<
-  typeof api.applyToMachine.getApplyToMachinePlan
+export type ApplyToMachineRun = NonNullable<
+  FunctionReturnType<typeof api.applyToMachine.getCurrentRun>
 >;
-export type ApplyToMachinePlanTarget = ApplyToMachinePlan['targets'][number];
-export type ApplyToMachinePlanCounts = ApplyToMachinePlan['counts'];
-export type ApplyToMachineUnavailableCode = NonNullable<ApplyToMachinePlan['unavailable']>['code'];
-
-export type ApplyToMachineResult = FunctionReturnType<typeof api.applyToMachine.applyToMachine>;
-export type ApplyToMachineTargetResult = Extract<
-  ApplyToMachineResult,
-  { outcome: 'complete' }
->['targets'][number];
-export type ApplyToMachineTargetOutcome = ApplyToMachineTargetResult['outcome'];
+// fallow-ignore-next-line unused-type
+export type ApplyToMachineRunStatus = ApplyToMachineRun['status'];
+// fallow-ignore-next-line unused-type
+export type ApplyToMachineRunCounts = ApplyToMachineRun['counts'];
+export type ApplyToMachineUnavailable = Extract<
+  FunctionReturnType<typeof api.applyToMachine.start>,
+  { outcome: 'unavailable' }
+>['unavailable'];
+export type ApplyToMachineUnavailableCode = ApplyToMachineUnavailable['code'];
+export type ApplyToMachineStartResult = FunctionReturnType<typeof api.applyToMachine.start>;
+export type ApplyToMachineCancelResult = FunctionReturnType<typeof api.applyToMachine.cancel>;
+export type ApplyToMachineDismissResult = FunctionReturnType<typeof api.applyToMachine.dismiss>;
+export type ApplyToMachineTargetPage = FunctionReturnType<typeof api.applyToMachine.listTargets>;
+export type ApplyToMachineTargetJob = ApplyToMachineTargetPage['page'][number];
+export type ApplyToMachineTargetOutcome = NonNullable<ApplyToMachineTargetJob['outcome']>;
 
 /** The scope the picker and dialog act on: the current chatroom and its active workspace. */
 export interface ApplyToMachineTarget {
