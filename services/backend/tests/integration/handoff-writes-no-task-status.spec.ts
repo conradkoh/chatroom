@@ -10,12 +10,29 @@
 import { describe, expect, test } from 'vitest';
 
 import { api } from '../../convex/_generated/api';
+import type { Id } from '../../convex/_generated/dataModel';
 import { t } from '../../test.setup';
 import {
   createPlannerBuilderDuoChatroom,
   createTestSession,
   joinParticipant,
+  projectTaskStatus,
+  registerMachineWithDaemon,
+  setupRemoteAgentConfig,
 } from '../helpers/integration';
+
+/** Reads the owner's unread row for one chatroom. */
+async function readUnreadRow(chatroomId: Id<'chatroom_rooms'>) {
+  return await t.run(async (ctx) => {
+    const room = await ctx.db.get('chatroom_rooms', chatroomId);
+    return await ctx.db
+      .query('chatroom_unreadStatus')
+      .withIndex('by_userId_chatroomId', (q) =>
+        q.eq('userId', room!.ownerId).eq('chatroomId', chatroomId)
+      )
+      .first();
+  });
+}
 
 describe('Handoff writes no task status', () => {
   test('handoff-to-user leaves the sender pending task pending', async () => {
@@ -47,11 +64,19 @@ describe('Handoff writes no task status', () => {
 
     const task = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(task?.status).toBe('pending');
+    expect(await readUnreadRow(chatroomId)).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: false,
+      hasPendingHandoff: true,
+    });
   });
 
   test('handoff-to-user leaves an in_progress task untouched and sets no message completedAt', async () => {
     const { sessionId } = await createTestSession('test-handoff-active-untouched');
+    const machineId = 'test-handoff-active-untouched-machine';
+    await registerMachineWithDaemon(sessionId, machineId);
     const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
+    await setupRemoteAgentConfig(sessionId, chatroomId, machineId, 'planner');
     await joinParticipant(sessionId, chatroomId, 'planner');
 
     const seeded = await t.run(async (ctx) => {
@@ -95,5 +120,26 @@ describe('Handoff writes no task status', () => {
       ctx.db.get('chatroom_messages', seeded.sourceMessageId)
     );
     expect(sourceMessage?.completedAt).toBeUndefined();
+
+    // The handoff records a pending marker; the completion projection resolves it.
+    expect(await readUnreadRow(chatroomId)).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: false,
+      hasPendingHandoff: true,
+    });
+
+    await projectTaskStatus({
+      sessionId,
+      machineId,
+      taskId: seeded.taskId,
+      status: 'completed',
+      assignedTo: 'planner',
+    });
+
+    expect(await readUnreadRow(chatroomId)).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
+      hasPendingHandoff: false,
+    });
   });
 });

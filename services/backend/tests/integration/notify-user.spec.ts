@@ -16,6 +16,9 @@ import {
   createPlannerBuilderDuoChatroom,
   createTestSession,
   joinParticipant,
+  projectTaskStatus,
+  registerMachineWithDaemon,
+  setupRemoteAgentConfig,
 } from '../helpers/integration';
 import { readTimelineMessagesForTest } from '../helpers/timeline';
 
@@ -377,9 +380,12 @@ describe('messages.notifyUser', () => {
     expect(fullCliOutput).not.toContain(noticeId);
   });
 
-  test('a notice marks unread without the handoff flag, then a handoff sets it only for an empty queue', async () => {
+  test('a notice marks unread without the handoff flag, then the completion projection flags the pending handoff', async () => {
     const { sessionId } = await createTestSession('notify-user-unread-flag');
+    const machineId = 'notify-user-unread-flag-machine';
+    await registerMachineWithDaemon(sessionId, machineId);
     const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
+    await setupRemoteAgentConfig(sessionId, chatroomId, machineId, 'builder');
     await joinParticipant(sessionId, chatroomId, 'planner');
     await joinParticipant(sessionId, chatroomId, 'builder');
 
@@ -421,21 +427,25 @@ describe('messages.notifyUser', () => {
     expect((await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId)))?.status).toBe(
       'in_progress'
     );
+    expect(await readUnreadStatus(chatroomId)).toMatchObject({ hasPendingHandoff: true });
 
-    // A handoff that leaves no active work and no queued message sets the flag.
-    await t.run((ctx) => ctx.db.patch('chatroom_tasks', taskId, { status: 'completed' }));
-    await t.mutation(api.messages.handoff, {
+    // The daemon's completion projection empties the room and flags the handoff.
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      senderRole: 'builder',
-      targetRole: 'user',
-      content: 'Handing this back again.',
-      hasActiveSenderWork: true,
+      machineId,
+      taskId,
+      status: 'completed',
+      assignedTo: 'builder',
     });
 
-    const afterEmptyHandoff = await t.query(api.chatrooms.listUnreadStatus, { sessionId });
-    const emptyStatus = afterEmptyHandoff.find((status) => status.chatroomId === chatroomId);
-    expect(emptyStatus).toBeDefined();
-    expect(emptyStatus!.hasUnreadHandoff).toBe(true);
+    const afterCompletion = await t.query(api.chatrooms.listUnreadStatus, { sessionId });
+    const completedStatus = afterCompletion.find((status) => status.chatroomId === chatroomId);
+    expect(completedStatus).toBeDefined();
+    expect(completedStatus!.hasUnread).toBe(true);
+    expect(completedStatus!.hasUnreadHandoff).toBe(true);
+    expect(await readUnreadStatus(chatroomId)).toMatchObject({
+      hasUnreadHandoff: true,
+      hasPendingHandoff: false,
+    });
   });
 });

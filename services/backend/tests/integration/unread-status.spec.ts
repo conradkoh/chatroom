@@ -14,6 +14,9 @@ import {
   createTestSession,
   createBuilderEntryDuoChatroom,
   joinParticipant,
+  projectTaskStatus,
+  registerMachineWithDaemon,
+  setupRemoteAgentConfig,
 } from '../helpers/integration';
 
 describe('Unread Status Tracking', () => {
@@ -167,11 +170,15 @@ describe('Unread Status Tracking', () => {
     }
   });
 
-  test('handoff-to-user with queued messages does not set hasUnreadHandoff', async () => {
+  test('handoff-to-user with queued messages sets a pending marker and does not set hasUnreadHandoff', async () => {
     const { sessionId } = await createTestSession('test-unread-handoff-queue');
+    const machineId = 'test-unread-handoff-queue-machine';
+    await registerMachineWithDaemon(sessionId, machineId);
     const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
+    await setupRemoteAgentConfig(sessionId, chatroomId, machineId, 'builder');
     await joinParticipant(sessionId, chatroomId, 'builder');
 
+    // The first user message creates the entry-point task; the second queues.
     await t.mutation(api.messages.sendMessage, {
       sessionId,
       chatroomId,
@@ -187,44 +194,67 @@ describe('Unread Status Tracking', () => {
       type: 'message',
     });
 
-    await t.mutation(api.tasks.claimTask, { sessionId, chatroomId, role: 'planner' });
-    const acknowledgedTask = await t.run(async (ctx) => {
-      return ctx.db
+    const task = await t.run((ctx) =>
+      ctx.db
         .query('chatroom_tasks')
-        .withIndex('by_chatroom_status', (q) =>
-          q.eq('chatroomId', chatroomId).eq('status', 'acknowledged')
-        )
-        .first();
-    });
-    expect(acknowledgedTask).not.toBeNull();
-    await t.mutation(api.tasks.readTask, {
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    expect(task).not.toBeNull();
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      role: 'planner',
-      taskId: acknowledgedTask!._id,
+      machineId,
+      taskId: task!._id,
+      status: 'acknowledged',
+      assignedTo: 'builder',
+    });
+    await projectTaskStatus({
+      sessionId,
+      machineId,
+      taskId: task!._id,
+      status: 'in_progress',
+      assignedTo: 'builder',
     });
 
     await t.mutation(api.messages.handoff, {
       sessionId,
       chatroomId,
-      senderRole: 'planner',
+      senderRole: 'builder',
       targetRole: 'user',
       content: 'Done with first — more queued',
     });
 
-    const status = await t.run(async (ctx) => {
-      const chatroom = await ctx.db.get('chatroom_rooms', chatroomId);
-      return await ctx.db
-        .query('chatroom_unreadStatus')
-        .withIndex('by_userId_chatroomId', (q: any) =>
-          q.eq('userId', chatroom!.ownerId).eq('chatroomId', chatroomId)
-        )
-        .first();
+    const readRow = async () =>
+      await t.run(async (ctx) => {
+        const chatroom = await ctx.db.get('chatroom_rooms', chatroomId);
+        return await ctx.db
+          .query('chatroom_unreadStatus')
+          .withIndex('by_userId_chatroomId', (q) =>
+            q.eq('userId', chatroom!.ownerId).eq('chatroomId', chatroomId)
+          )
+          .first();
+      });
+
+    expect(await readRow()).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: false,
+      hasPendingHandoff: true,
     });
 
-    expect(status).not.toBeNull();
-    expect(status!.hasUnread).toBe(true);
-    expect(status!.hasUnreadHandoff).toBe(false);
+    // The completion projection leaves the queued message, so the handoff stays pending.
+    await projectTaskStatus({
+      sessionId,
+      machineId,
+      taskId: task!._id,
+      status: 'completed',
+      assignedTo: 'builder',
+    });
+
+    expect(await readRow()).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: false,
+      hasPendingHandoff: true,
+    });
   });
 
   test('markAsUnread sets hasUnread without changing read cursor', async () => {
@@ -298,5 +328,6 @@ describe('Unread Status Tracking', () => {
     expect(status).not.toBeNull();
     expect(status!.hasUnread).toBe(true);
     expect(status!.hasUnreadHandoff).toBe(true);
+    expect(status!.hasPendingHandoff).toBe(false);
   });
 });
