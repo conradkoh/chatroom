@@ -19,6 +19,7 @@ const V2_SUBSCRIBED_QUERIES = [
   'api.workspaces.listRecentlyObservedWorkspacesForMachine',
   'api.daemon.commands.listActionableCommandRuns',
   'api.daemon.machineCommandInbox.watchNext',
+  'api.daemon.taskStatus.listActive',
 ] as const;
 
 const LEGACY_INIT_FILES_TO_GUARD = [
@@ -41,7 +42,8 @@ function readRepoFile(relPath: string): string {
 describe('subscriber-registry duplicate guard (G4)', () => {
   it('v2 subscriber-registry wires all migrated inbound contexts', () => {
     const registrySource = readRepoFile('src/daemon/entry/subscriber-registry.ts');
-    expect(registrySource).toContain('startMachineCommandInboxSubscriber');
+    expect(registrySource).toContain('startMachineCommandInbox');
+    expect(registrySource).not.toContain('infrastructure/convex/subscribers/machine-command-inbox');
     expect(registrySource).not.toContain('startCommandEventsSubscriber');
     expect(registrySource).not.toContain('getCommandEvents');
     expect(registrySource).toContain('startCommandRunSubscriber');
@@ -84,6 +86,19 @@ describe('subscriber-registry duplicate guard (G4)', () => {
         expect(source, `${relPath} should not call ${name}`).not.toContain(`${name}(`);
       }
     }
+  });
+
+  it('moved command inbox source owns the watchNext query', () => {
+    const source = readRepoFile('src/daemon/inbound/command-inbox/machine-command-inbox.ts');
+    expect(source).toContain('api.daemon.machineCommandInbox.watchNext');
+  });
+
+  it('task-service does not WS-subscribe the migrated task-status feed', () => {
+    const serviceSource = readRepoFile('src/daemon/services/task-service/service/task-service.ts');
+    expect(serviceSource).not.toMatch(/\.onUpdate\(/);
+    expect(serviceSource).not.toContain('api.daemon.taskStatus.listActive');
+    const feedSource = readRepoFile('src/daemon/inbound/state-feed/task-status-feed.ts');
+    expect(feedSource).toContain('api.daemon.taskStatus.listActive');
   });
 
   it('allows log observer WS (no v2 subscriber)', () => {

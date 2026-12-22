@@ -30,7 +30,7 @@ import { executeLocalAction } from '../../infrastructure/local-actions/index.js'
 import { getErrorMessage } from '../../utils/convex-error.js';
 import { refreshMachineCapabilities } from '../domain/usecase/refresh-machine-capabilities.js';
 import { createGitCloneJobRunner } from '../domain/usecase/run-git-clone-job.js';
-import type { ClaimedMachineCommand } from '../infrastructure/convex/subscribers/machine-command-inbox.js';
+import type { ClaimedMachineCommand } from '../inbound/command-inbox/machine-command-inbox.js';
 import { logDaemonAuditEvent } from '../infrastructure/event-stream/daemon-event-emitter.js';
 import type { AgentWorkManager } from '../services/service-interfaces.js';
 import type { WorkspaceRefreshReason } from '../services/workspace-service/index.js';

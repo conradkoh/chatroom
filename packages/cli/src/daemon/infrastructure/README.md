@@ -6,18 +6,19 @@ Adapter layer — transport and machine-local I/O. **No business logic.**
 
 | Subfolder             | Role                                                |
 | --------------------- | --------------------------------------------------- |
-| `convex/subscribers/` | Inbound: Convex → `InboundEvent`                    |
+| `convex/subscribers/` | Inbound pending rows: Convex → `InboundEvent`       |
 | `convex/publishers/`  | Outbound: `OutboundEvent` → Convex mutations        |
 | `persistence/`        | SQLite write sink + outbox (future)                 |
 | `local/`              | `machine.json`, process spawn, harness SDK (future) |
 
 ## Does not belong here
 
-| Kind                            | Home instead                                                  |
-| ------------------------------- | ------------------------------------------------------------- |
-| Orchestration, branching policy | `domain/usecase/`                                             |
-| Event routing                   | `entry/event-router.ts`                                       |
-| Registry wiring                 | `entry/subscriber-registry.ts`, `entry/publisher-registry.ts` |
+| Kind                                 | Home instead                                                  |
+| ------------------------------------ | ------------------------------------------------------------- |
+| Orchestration, branching policy      | `domain/usecase/`                                             |
+| Convex state feeds and command inbox | `inbound/`                                                    |
+| Event routing                        | `entry/event-router.ts`                                       |
+| Registry wiring                      | `entry/subscriber-registry.ts`, `entry/publisher-registry.ts` |
 
 ## Dependency rules
 

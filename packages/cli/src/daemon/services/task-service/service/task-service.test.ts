@@ -1,9 +1,11 @@
+import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi } from 'vitest';
 
 import { createTaskService } from './task-service.js';
 import { api } from '../../../../api.js';
 import { TaskAssigneeType } from '../../../domain/entities/assigned-task.js';
+import { createTaskStatusFeed } from '../../../inbound/state-feed/task-status-feed.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
 
@@ -50,6 +52,15 @@ function activeTask(overrides: Record<string, unknown> = {}) {
     agentConfig: { role: 'builder', machineId: 'machine-1' },
     ...overrides,
   };
+}
+
+/** Real task-status feed over the test's fake Convex client. */
+function statusFeedFor(wsClient: unknown) {
+  return createTaskStatusFeed({
+    wsClient: wsClient as ConvexClient,
+    sessionId: 'session-1',
+    machineId: 'machine-1',
+  });
 }
 
 function recoveryService(
@@ -698,7 +709,7 @@ describe('TaskService feed consumption', () => {
       } as never;
       const { service } = recoveryService({ statuses: [], query });
 
-      await service.startTaskInbox(wsClient);
+      await service.startTaskInbox(statusFeedFor(wsClient));
       await vi.advanceTimersByTimeAsync(1_000);
       expect(query).toHaveBeenCalledTimes(3);
 
@@ -827,7 +838,7 @@ describe('TaskService feed consumption', () => {
       }),
     };
 
-    await service.startTaskInbox(wsClient as never);
+    await service.startTaskInbox(statusFeedFor(wsClient));
     onFeed?.([task]);
     await vi.waitFor(() => expect(notifications).toHaveLength(1));
     expect(notifications[0]).toMatchObject({
@@ -885,7 +896,7 @@ describe('TaskService feed consumption', () => {
       }),
     };
 
-    await service.startTaskInbox(wsClient as never);
+    await service.startTaskInbox(statusFeedFor(wsClient));
     await vi.waitFor(() => expect(notifications).toHaveLength(2));
 
     const bumpedBuilder = { ...builderTask, updatedAt: 4_000 };
@@ -929,7 +940,7 @@ describe('TaskService feed consumption', () => {
     };
 
     try {
-      await service.startTaskInbox(wsClient as never);
+      await service.startTaskInbox(statusFeedFor(wsClient));
       await vi.waitFor(() => expect(notifications).toHaveLength(1));
 
       onFeed?.([{ ...task, status: 'completed' }]);
@@ -1012,7 +1023,7 @@ describe('TaskService feed departure check', () => {
       queries,
       getTaskPresenceName,
       start: async () => {
-        await service.startTaskInbox(wsClient as never);
+        await service.startTaskInbox(statusFeedFor(wsClient));
       },
       emitFeed: (next: unknown[]) => {
         feed = next;
@@ -1174,7 +1185,7 @@ describe('TaskService provider-failure retries (plan V2, amended 2026-11)', () =
       }),
     };
     const service = trackerService(mutation, query);
-    await service.startTaskInbox(wsClient as never);
+    await service.startTaskInbox(statusFeedFor(wsClient));
     const args = { chatroomId: 'room-1', role: 'builder', taskId: 'task-1' };
     for (let attempt = 1; attempt <= 4; attempt += 1) {
       await service.recordTurnFailure(args);
@@ -1338,7 +1349,7 @@ describe('TaskService provider-failure retries (plan V2, amended 2026-11)', () =
       }),
     };
     const service = trackerService(mutation, query);
-    await service.startTaskInbox(wsClient as never);
+    await service.startTaskInbox(statusFeedFor(wsClient));
     const args = { chatroomId: 'room-1', role: 'builder', taskId: 'task-1' };
     service.confirmNudgeSent({ ...args, sessionKey: '1:a' });
 
@@ -1584,7 +1595,7 @@ describe('TaskService retry warning (delivery_retrying)', () => {
     for (let attempt = 1; attempt <= 4; attempt += 1) {
       await service.recordTurnFailure(args);
     }
-    await service.startTaskInbox(wsClient as never);
+    await service.startTaskInbox(statusFeedFor(wsClient));
     onFeed?.([]);
 
     // The in-memory end-of-lifecycle hook and the feed removal branch both
@@ -1624,7 +1635,7 @@ describe('TaskService retry warning (delivery_retrying)', () => {
     // Fresh service: no failure was recorded in this daemon run.
     const service = trackerService(mutation, query);
 
-    await service.startTaskInbox(wsClient as never);
+    await service.startTaskInbox(statusFeedFor(wsClient));
     onFeed?.([]);
 
     await vi.waitFor(() => expect(clearCalls(mutation)).toHaveLength(1));
@@ -1938,7 +1949,7 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
         lifecycleOutbox: { enqueue },
         now: () => clock,
       });
-      await service.startTaskInbox(wsClient as never);
+      await service.startTaskInbox(statusFeedFor(wsClient));
       const progress = (isFirstForTurn: boolean) =>
         service.handleAgentTurnProgress({
           chatroomId: 'room-1',
@@ -2004,7 +2015,7 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
           now: () => clock,
         }
       );
-      await service.startTaskInbox(wsClient as never);
+      await service.startTaskInbox(statusFeedFor(wsClient));
       await service.handleAgentTurnProgress({
         chatroomId: 'room-1',
         role: 'builder',
@@ -2050,7 +2061,7 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
         query,
         { lifecycleOutbox: { enqueue }, now: () => clock }
       );
-      await service.startTaskInbox(wsClient as never);
+      await service.startTaskInbox(statusFeedFor(wsClient));
       await service.handleAgentTurnProgress({
         chatroomId: 'room-1',
         role: 'builder',
@@ -2093,7 +2104,7 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
         query,
         { lifecycleOutbox: { enqueue }, now: () => clock }
       );
-      await service.startTaskInbox(wsClient as never);
+      await service.startTaskInbox(statusFeedFor(wsClient));
       pushStatuses([activeTask({ status: 'acknowledged', updatedAt: 4_000 })]);
       await vi.advanceTimersByTimeAsync(0);
       await Promise.resolve();
@@ -2141,7 +2152,7 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
         lifecycleOutbox: { enqueue },
         now: () => clock,
       });
-      await service.startTaskInbox(wsClient as never);
+      await service.startTaskInbox(statusFeedFor(wsClient));
       await service.handleAgentTurnProgress({
         chatroomId: 'room-1',
         role: 'builder',
@@ -2198,7 +2209,7 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
           now: () => clock,
         }
       );
-      await service.startTaskInbox(wsClient as never);
+      await service.startTaskInbox(statusFeedFor(wsClient));
       await service.handleAgentTurnProgress({
         chatroomId: 'room-1',
         role: 'builder',
@@ -2255,7 +2266,7 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
           now: () => clock,
         }
       );
-      await removedService.startTaskInbox(wsClient as never);
+      await removedService.startTaskInbox(statusFeedFor(wsClient));
       await removedService.handleAgentTurnProgress({
         chatroomId: 'room-1',
         role: 'builder',
@@ -2285,7 +2296,7 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
         lifecycleOutbox: { enqueue },
         now: () => clock,
       });
-      await service.startTaskInbox(wsClient as never);
+      await service.startTaskInbox(statusFeedFor(wsClient));
       await service.handleAgentTurnProgress({
         chatroomId: 'room-1',
         role: 'builder',
@@ -2406,7 +2417,7 @@ describe('TaskService durable task-read intent and discrepancy detection', () =>
       query,
       { lifecycleOutbox: { enqueue: args.enqueue }, now: () => args.clock.value }
     );
-    await service.startTaskInbox(wsClient as never);
+    await service.startTaskInbox(statusFeedFor(wsClient));
     await service.handleAgentTurnProgress({
       chatroomId: 'room-1',
       role: 'builder',
@@ -2608,7 +2619,7 @@ describe('TaskService delivery snapshot eviction', () => {
         query: vi.fn().mockResolvedValueOnce([feedTask]).mockResolvedValue([]),
       },
     } as never);
-    await service.startTaskInbox(wsClient as never);
+    await service.startTaskInbox(statusFeedFor(wsClient));
     snapshots.put({ ...key, snapshot: snapshotFor('task-deleted') });
 
     onFeed?.([]);
@@ -2650,7 +2661,7 @@ describe('TaskService delivery snapshot eviction', () => {
         query: vi.fn().mockResolvedValueOnce([feedTask]).mockResolvedValue([]),
       },
     } as never);
-    await service.startTaskInbox(wsClient as never);
+    await service.startTaskInbox(statusFeedFor(wsClient));
     snapshots.put({ ...key, snapshot: snapshotFor('task-revised') });
 
     onFeed?.([{ ...feedTask, updatedAt: 5_000 }]);

@@ -9,11 +9,8 @@ import { getFunctionName } from 'convex/server';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  type MachineCommandReadiness,
-  startMachineCommandInboxSubscriber,
-} from './machine-command-inbox.js';
-import { api } from '../../../../api.js';
+import { type MachineCommandReadiness, startMachineCommandInbox } from './machine-command-inbox.js';
+import { api } from '../../../api.js';
 
 const SESSION_ID = 'session-test' as SessionId;
 const MACHINE_ID = 'machine-test';
@@ -113,7 +110,7 @@ describe('machine command inbox subscriber', () => {
     const events: unknown[] = [];
     const mock = createInboxMockWsClient();
     mock.queueClaims(CLAIMED);
-    const handle = startMachineCommandInboxSubscriber(
+    const handle = startMachineCommandInbox(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
       alwaysReady,
       async (c) => {
@@ -164,7 +161,7 @@ describe('machine command inbox subscriber', () => {
         workingDir: '/workspace/a',
       }
     );
-    const handle = startMachineCommandInboxSubscriber(
+    const handle = startMachineCommandInbox(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
       alwaysReady,
       async (c) => {
@@ -207,7 +204,7 @@ describe('machine command inbox subscriber', () => {
         teamSwitchChatroomId: 'room-1',
       }
     );
-    const handle = startMachineCommandInboxSubscriber(
+    const handle = startMachineCommandInbox(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
       alwaysReady,
       async (c) => {
@@ -238,7 +235,7 @@ describe('machine command inbox subscriber', () => {
       teamSwitchChatroomId: 'room-1',
     });
     const onClaimed = vi.fn(async () => {});
-    const handle = startMachineCommandInboxSubscriber(
+    const handle = startMachineCommandInbox(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
       gate.port,
       onClaimed
@@ -258,7 +255,7 @@ describe('machine command inbox subscriber', () => {
     const gate = createReadinessGate(false);
     mock.queueClaims(CLAIMED);
     const onClaimed = vi.fn(async () => {});
-    const handle = startMachineCommandInboxSubscriber(
+    const handle = startMachineCommandInbox(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
       gate.port,
       onClaimed
@@ -277,7 +274,7 @@ describe('machine command inbox subscriber', () => {
     const gate = createReadinessGate(false);
     mock.queueClaims(CLAIMED);
     const onClaimed = vi.fn(async () => {});
-    const handle = startMachineCommandInboxSubscriber(
+    const handle = startMachineCommandInbox(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
       gate.port,
       onClaimed
@@ -294,7 +291,7 @@ describe('machine command inbox subscriber', () => {
     const mock = createInboxMockWsClient();
     const gate = createReadinessGate(true);
     const onClaimed = vi.fn(async () => {});
-    const handle = startMachineCommandInboxSubscriber(
+    const handle = startMachineCommandInbox(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
       gate.port,
       onClaimed
@@ -339,7 +336,7 @@ describe('machine command inbox subscriber', () => {
         workingDir: '/workspace/c',
       }
     );
-    const handle = startMachineCommandInboxSubscriber(
+    const handle = startMachineCommandInbox(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
       alwaysReady,
       async (c) => {
@@ -365,7 +362,7 @@ describe('machine command inbox subscriber', () => {
       (_, index) => `cmd-${index}`
     );
     mock.queueClaims(...ids.map((commandId) => ({ ...CLAIMED, commandId })));
-    const handle = startMachineCommandInboxSubscriber(
+    const handle = startMachineCommandInbox(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
       alwaysReady,
       async (c) => {
@@ -385,7 +382,7 @@ describe('machine command inbox subscriber', () => {
       const mock = createInboxMockWsClient({ claimBatchFailures: 1 });
       mock.queueClaims(CLAIMED);
       const onClaimed = vi.fn(async () => {});
-      const handle = startMachineCommandInboxSubscriber(
+      const handle = startMachineCommandInbox(
         { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
         alwaysReady,
         onClaimed
@@ -410,7 +407,7 @@ describe('machine command inbox subscriber', () => {
       const mock = createInboxMockWsClient({ claimBatchFailures: 1 });
       mock.queueClaims(CLAIMED);
       const onClaimed = vi.fn(async () => {});
-      const handle = startMachineCommandInboxSubscriber(
+      const handle = startMachineCommandInbox(
         { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
         alwaysReady,
         onClaimed
@@ -438,7 +435,7 @@ describe('machine command inbox subscriber', () => {
         settleHung = resolve;
       });
       const seen: string[] = [];
-      const handle = startMachineCommandInboxSubscriber(
+      const handle = startMachineCommandInbox(
         { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
         alwaysReady,
         async (c) => {
@@ -504,7 +501,7 @@ describe('machine command inbox subscriber', () => {
         settleHung = resolve;
       });
       const seen: string[] = [];
-      const handle = startMachineCommandInboxSubscriber(
+      const handle = startMachineCommandInbox(
         { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
         alwaysReady,
         async (c) => {
@@ -534,7 +531,7 @@ describe('machine command inbox subscriber', () => {
       const hungHandler = new Promise<void>((_resolve, reject) => {
         failHung = reject;
       });
-      const handle = startMachineCommandInboxSubscriber(
+      const handle = startMachineCommandInbox(
         { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
         alwaysReady,
         () => hungHandler
@@ -553,7 +550,7 @@ describe('machine command inbox subscriber', () => {
     const mock = createInboxMockWsClient({ missingClaimBatch: true });
     const seen: string[] = [];
     mock.queueClaims({ ...CLAIMED, commandId: 'a' }, { ...CLAIMED, commandId: 'b' });
-    const handle = startMachineCommandInboxSubscriber(
+    const handle = startMachineCommandInbox(
       { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
       alwaysReady,
       async (c) => {

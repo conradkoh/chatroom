@@ -10,12 +10,14 @@
  */
 
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
+import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { api } from '../../../../../api.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
+import { createTaskStatusFeed } from '../../../../inbound/state-feed/task-status-feed.js';
 import {
   AgentWorkManager,
   createAgentTaskStateService,
@@ -31,6 +33,15 @@ const TASK_ID = 'task-1';
 const CONFIG = { agentHarness: 'cursor-sdk', model: 'test-model', workingDir: '/test/workspace' };
 const TASK_TIME = 1_700_000_000_000;
 const WARN_TASK_ID = 'task-warn';
+
+/** Real task-status feed over the test's fake Convex client. */
+function statusFeedFor(wsClient: unknown) {
+  return createTaskStatusFeed({
+    wsClient: wsClient as ConvexClient,
+    sessionId: 'session-1',
+    machineId: MACHINE,
+  });
+}
 
 function activeTask(overrides: Record<string, unknown> = {}): AssignedTask {
   return {
@@ -236,7 +247,7 @@ describe('agent start rehydrates the role before reconciling', () => {
           }
         ),
       };
-      await harness.taskService.startTaskInbox(wsClient as never);
+      await harness.taskService.startTaskInbox(statusFeedFor(wsClient));
       expect(harness.prompts).toEqual([]);
 
       const created = activeTask({ updatedAt: TASK_TIME + 1, createdAt: TASK_TIME + 1 });
@@ -387,7 +398,7 @@ describe('agent start rehydrates the role before reconciling', () => {
           }
         ),
       };
-      await harness.taskService.startTaskInbox(wsClient as never);
+      await harness.taskService.startTaskInbox(statusFeedFor(wsClient));
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
       expect(harness.manager.agentTaskState.get({ chatroomId: CHATROOM, role: ROLE })?.taskId).toBe(
         TASK_ID
@@ -428,7 +439,7 @@ describe('agent start rehydrates the role before reconciling', () => {
           }
         ),
       };
-      await harness.taskService.startTaskInbox(wsClient as never);
+      await harness.taskService.startTaskInbox(statusFeedFor(wsClient));
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
 
       harness.feed.splice(0);

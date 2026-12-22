@@ -3,9 +3,9 @@ import { getFunctionName } from 'convex/server';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { unregisterCommandInboundHandler } from './command-inbound-registry.js';
 import { startAllSubscribers, type SubscriberRegistryDeps } from './subscriber-registry.js';
 import { api } from '../../api.js';
+import { createInboundHandlerSlot } from '../inbound/handler-slot.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -37,7 +37,6 @@ function createWsClient() {
 }
 
 afterEach(() => {
-  unregisterCommandInboundHandler();
   vi.restoreAllMocks();
 });
 
@@ -55,6 +54,7 @@ describe('startAllSubscribers: router rejections', () => {
       wsClient,
       sessionId: 'session-test' as SessionId,
       machineId: 'machine-test',
+      commandHandlerSlot: createInboundHandlerSlot(),
       router: {
         command: {},
         workspaceGit: {},

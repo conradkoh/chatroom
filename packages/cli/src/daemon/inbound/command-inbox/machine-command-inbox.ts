@@ -30,8 +30,13 @@ import {
 } from '@workspace/backend/config/reliability.js';
 import type { FunctionReturnType } from 'convex/server';
 
-import { api, type Id } from '../../../../api.js';
-import type { ConvexSubscriberDeps } from '../subscriber-deps.js';
+import { api, type Id } from '../../../api.js';
+import type {
+  CommandHandler,
+  InboundReadiness,
+  InboundSourceDeps,
+  InboundSourceHandle,
+} from '../contract.js';
 
 type RawClaimedMachineCommand = FunctionReturnType<
   typeof api.daemon.machineCommandInbox.claimNextBatch
@@ -46,7 +51,6 @@ type ClaimedWithLocalId<T> = T extends { commandId: string }
   : never;
 export type ClaimedMachineCommand = ClaimedWithLocalId<RawClaimedMachineCommand>;
 export type ClaimedStopCommand = Extract<ClaimedMachineCommand, { type: 'agent.stop' }>;
-export type SubscriberHandle = { stop(): Promise<void> };
 
 /**
  * One claim round trip: the claimed rows, and `drained` when the answer was
@@ -55,11 +59,7 @@ export type SubscriberHandle = { stop(): Promise<void> };
 type ClaimStep = { claimed: ClaimedMachineCommand[]; drained: boolean };
 
 /** Port: claiming waits until the daemon can run what it claims. */
-export type MachineCommandReadiness = {
-  isReady(): boolean;
-  /** Calls `listener` each time readiness turns on. Returns the unsubscribe function. */
-  onReady(listener: () => void): () => void;
-};
+export type MachineCommandReadiness = InboundReadiness;
 
 const MACHINE_COMMAND_KEY = '__machine__';
 
@@ -111,11 +111,11 @@ async function raceWithHandlerTimeout(work: Promise<void>, onTimeout: () => void
 }
 
 /** Watches for lightweight nudges and dispatches claimed commands by agent. */
-export function startMachineCommandInboxSubscriber(
-  deps: ConvexSubscriberDeps,
-  readiness: MachineCommandReadiness,
-  onClaimed: (claimed: ClaimedMachineCommand) => Promise<void>
-): SubscriberHandle {
+export function startMachineCommandInbox(
+  deps: InboundSourceDeps,
+  readiness: InboundReadiness,
+  onClaimed: CommandHandler<ClaimedMachineCommand>
+): InboundSourceHandle {
   let draining = false;
   let queued = false;
   let stopped = false;

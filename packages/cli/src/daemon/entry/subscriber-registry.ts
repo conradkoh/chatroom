@@ -1,10 +1,12 @@
-import {
-  commandInboundReadiness,
-  dispatchCommandInboundEvent,
-} from './command-inbound-registry.js';
 import { routeInboundEvent, type EventRouterDeps } from './event-router.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
 import type { InboundEvent } from '../domain/entities/inbound-event.js';
+import type { CommandInboundEvent } from '../domain/usecase/handle-command-inbound.js';
+import {
+  startMachineCommandInbox,
+  type ClaimedStopCommand,
+} from '../inbound/command-inbox/machine-command-inbox.js';
+import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { ConvexSubscriberDeps } from '../infrastructure/convex/subscriber-deps.js';
 import { startAgenticQueryPromptSubscriber } from '../infrastructure/convex/subscribers/agentic-query-prompt.js';
 import { startAgenticQuerySessionSubscriber } from '../infrastructure/convex/subscribers/agentic-query-session.js';
@@ -14,13 +16,10 @@ import { startFileTreeReleaseRequestSubscriber } from '../infrastructure/convex/
 import { startFileTreeRequestSubscriber } from '../infrastructure/convex/subscribers/file-tree-request.js';
 import { startFileWriteRequestSubscriber } from '../infrastructure/convex/subscribers/file-write-request.js';
 import { startGitRequestSubscriber } from '../infrastructure/convex/subscribers/git-request.js';
-import {
-  startMachineCommandInboxSubscriber,
-  type ClaimedStopCommand,
-} from '../infrastructure/convex/subscribers/machine-command-inbox.js';
 
 export type SubscriberRegistryDeps = ConvexSubscriberDeps & {
   router: EventRouterDeps;
+  commandHandlerSlot: InboundHandlerSlot<CommandInboundEvent>;
   onAgentStopCommand?: ((command: ClaimedStopCommand) => Promise<void>) | undefined;
 };
 
@@ -35,9 +34,9 @@ export function startAllSubscribers(deps: SubscriberRegistryDeps): SubscriberReg
 
   const gitRequest = startGitRequestSubscriber(deps, onEvent);
 
-  const machineCommands = startMachineCommandInboxSubscriber(
+  const machineCommands = startMachineCommandInbox(
     deps,
-    commandInboundReadiness,
+    deps.commandHandlerSlot.readiness,
     async (claimed) => {
       if (claimed.type === 'agent.stop') {
         if (!deps.onAgentStopCommand) {
@@ -46,7 +45,7 @@ export function startAllSubscribers(deps: SubscriberRegistryDeps): SubscriberReg
         await deps.onAgentStopCommand(claimed);
         return;
       }
-      await dispatchCommandInboundEvent({
+      await deps.commandHandlerSlot.dispatch({
         type: 'command.received',
         commandId: claimed.commandId,
         claimedCommand: claimed,
