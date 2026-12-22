@@ -50,7 +50,7 @@ async function seedRoom(page: Page): Promise<SeededRoom> {
   const handoff = await client.mutation(api.messages.handoff, {
     sessionId,
     chatroomId,
-    senderRole: 'coordinator',
+    senderRole: 'planner',
     targetRole: 'product-manager',
     content: 'Publish the rich text document.',
   });
@@ -134,15 +134,50 @@ async function rightClickAtEnd(locator: Locator) {
   await locator.page().mouse.click(x + width - 2, y + height / 2, { button: 'right' });
 }
 
+async function rightClickAtStart(locator: Locator) {
+  const box = await locator.boundingBox();
+  expect(box, 'link should have a bounding box').toBeTruthy();
+  const { x, y, height } = box!;
+  await locator.page().mouse.click(x + 4, y + height / 2, { button: 'right' });
+}
+
 async function dragInside(locator: Locator) {
   const box = await locator.boundingBox();
   expect(box, 'drag target should have a bounding box').toBeTruthy();
   const { x, y, width, height } = box!;
   const page = locator.page();
-  await page.mouse.move(x + 2, y + height / 2);
+  // Start on a glyph: the first 2px of the text box resolve before the first glyph.
+  await page.mouse.move(x + 4, y + height / 2);
   await page.mouse.down();
   await page.mouse.move(x + width * 0.55, y + height / 2, { steps: 8 });
   await page.mouse.up();
+}
+
+type FocusZone = { zone: 'inside' | 'guard' | 'escaped'; stop: string };
+
+/**
+ * Where focus sits relative to the open dialog. 'guard' is Base UI's visually hidden
+ * focus guard: the trap moves focus off it on the next animation frame, so it is a
+ * transient, sanctioned state. 'escaped' is any other element and is a real trap failure.
+ */
+async function readDialogFocusZone(dialog: Locator): Promise<FocusZone> {
+  return dialog.evaluate((dialogElement): FocusZone => {
+    const active = document.activeElement;
+    if (!active) return { zone: 'escaped', stop: 'no focused element' };
+    if (dialogElement.contains(active)) {
+      const stop = [
+        active.tagName,
+        active.getAttribute('data-testid'),
+        active.getAttribute('aria-label'),
+        active.textContent?.trim().slice(0, 24),
+      ]
+        .filter(Boolean)
+        .join(' ');
+      return { zone: 'inside', stop };
+    }
+    if (active.hasAttribute('data-base-ui-focus-guard')) return { zone: 'guard', stop: 'guard' };
+    return { zone: 'escaped', stop: active.tagName };
+  });
 }
 
 async function expectBodyRing(locator: Locator) {
@@ -276,7 +311,8 @@ test.describe('Read-only rich text focus and copy', { tag: [TAG_DOWNSTREAM] }, (
       selection?.addRange(range);
     });
 
-    await rightClickAtEnd(runbookLink(page));
+    // A native right-click outside the selection collapses it, so right-click inside it.
+    await rightClickAtStart(runbookLink(page));
 
     expect(await readSelection(page)).toBe(expected);
   });
@@ -338,7 +374,9 @@ test.describe('Read-only rich text focus and copy', { tag: [TAG_DOWNSTREAM] }, (
     const { chatroomId } = await seedRoom(page);
     await openRoom(page, chatroomId);
 
-    const workspaceLink = page.getByRole('button', { name: 'apps/webapp/src/foo.ts:42' });
+    const workspaceLink = timelineRegion(page).getByRole('button', {
+      name: 'apps/webapp/src/foo.ts:42',
+    });
     await dragInside(workspaceLink);
 
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -396,12 +434,14 @@ test.describe('Read-only rich text focus and copy', { tag: [TAG_DOWNSTREAM] }, (
     await expect(dialog).toBeVisible();
     for (let index = 0; index < 12; index += 1) {
       await page.keyboard.press('Tab');
-      const inside = await page.evaluate(() => {
-        const active = document.activeElement;
-        const dialogElement = document.querySelector('[role="dialog"]');
-        return !!active && !!dialogElement && dialogElement.contains(active);
-      });
-      expect(inside).toBe(true);
+      // Settle before the next press. A press that lands on the guard is bounced back
+      // inside one animation frame; a second Tab sent before that frame would leave the
+      // guard and read as an escape. Polling retries until focus is inside.
+      await expect
+        .poll(() => readDialogFocusZone(dialog), {
+          message: `focus after Tab press ${index + 1}`,
+        })
+        .toMatchObject({ zone: 'inside' });
     }
   });
 
@@ -469,9 +509,11 @@ test.describe('Read-only rich text focus and copy', { tag: [TAG_DOWNSTREAM] }, (
 
     await dragInside(runbookLink(page));
     const selected = await readSelection(page);
-    const pageBox = await page.locator('[data-testid="timeline-user-message"]').boundingBox();
-    expect(pageBox).toBeTruthy();
-    await page.mouse.click(pageBox!.x + 4, pageBox!.y + pageBox!.height - 4, {
+    expect(selected.length).toBeGreaterThan(0);
+    // Blank space inside the read-only body, below the paragraph block.
+    const bodyBox = await timelineRegion(page).boundingBox();
+    expect(bodyBox).toBeTruthy();
+    await page.mouse.click(bodyBox!.x + 4, bodyBox!.y + bodyBox!.height - 4, {
       button: 'right',
     });
 
@@ -486,7 +528,8 @@ test.describe('Read-only rich text focus and copy', { tag: [TAG_DOWNSTREAM] }, (
     await openTaskModal(page);
 
     const wrapper = page.getByRole('button', { name: 'Edit task content' });
-    await dragInside(wrapper);
+    // Drag the body text, not the wrapper's padding, so the gesture selects text.
+    await dragInside(wrapper.locator('p').first());
 
     const selected = await readSelection(page);
     expect(selected.length).toBeGreaterThan(0);

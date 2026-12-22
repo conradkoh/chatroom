@@ -27,7 +27,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { api } from '@workspace/backend/convex/_generated/api.js';
 import { EPHEMERAL_RUN_MESSAGE } from '@workspace/backend/src/domain/entities/ephemeral-run.js';
@@ -442,8 +442,12 @@ async function main(): Promise<void> {
   );
   assert(request.machineId === undefined, 'the ready request stores no machine id');
 
-  const copyDir = workspaceDirForChatroom(first.chatroomId, home, fleetConvexUrl);
+  const copyDir = workspaceDirForChatroom(first.chatroomId, fixtureDir, home, fleetConvexUrl);
   assert(existsSync(copyDir), 'the host copied the parent workspace');
+  assert(
+    basename(copyDir) === `parent-${first.chatroomId}`,
+    `the copy folder carries the project prefix (got ${basename(copyDir)})`
+  );
   const primary = (await client.query(api.workspaces.getPrimaryWorkspaceForChatroom, {
     sessionId: sessionId as never,
     chatroomId: first.chatroomId as never,
@@ -549,7 +553,7 @@ async function main(): Promise<void> {
   );
   assert(failed.failedStep === undefined, 'a workspace failure names no failed step');
   assert(
-    !existsSync(workspaceDirForChatroom(second.chatroomId, home, fleetConvexUrl)),
+    !existsSync(workspaceDirForChatroom(second.chatroomId, fixtureDir, home, fleetConvexUrl)),
     'the failed copy left no temp folder'
   );
   await rename(movedDir, fixtureDir);
@@ -568,7 +572,12 @@ async function main(): Promise<void> {
     return row.phase === 'ready' ? row : null;
   });
   assert(secondReady.phase === 'ready', 'the retried child is ready');
-  const secondCopyDir = workspaceDirForChatroom(second.chatroomId, home, fleetConvexUrl);
+  const secondCopyDir = workspaceDirForChatroom(
+    second.chatroomId,
+    fixtureDir,
+    home,
+    fleetConvexUrl
+  );
   assert(existsSync(secondCopyDir), 'the retry copied the workspace');
   const retriedRequest = (await client.query(api.ephemeralStarts.get, {
     sessionId: sessionId as never,

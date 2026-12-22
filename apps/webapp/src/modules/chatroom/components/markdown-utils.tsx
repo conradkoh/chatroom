@@ -196,11 +196,13 @@ function MarkdownLink({ children, href }: { children?: React.ReactNode; href?: s
     return <WorkspaceFileLinkButton href={href}>{children}</WorkspaceFileLinkButton>;
   }
 
+  // A native link drag suppresses text selection. Keep drag-selection working.
   return (
     <a
       href={href}
       target="_blank"
       rel="noopener noreferrer"
+      draggable={false}
       className={markdownLinkClassNames}
       data-rich-text-link="anchor"
       onContextMenu={handleRichTextContextMenu}

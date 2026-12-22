@@ -14,6 +14,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent
 
 const LINK_SELECTOR = '[data-rich-text-link]';
 const LINK_TARGET_ATTR = 'data-rich-text-link-target';
+const BODY_SELECTOR = '[data-rich-text-body]';
 const DRAG_SELECTION_THRESHOLD_PX = 4;
 
 interface DragGesture {
@@ -28,8 +29,8 @@ interface DragGesture {
 
 /**
  * The pointer gesture that is in flight, or that ended in the current task.
- * A gesture expires after the click that ends it, so it never guards a later
- * keyboard activation.
+ * A gesture expires in the next task, after the click that ends it, so it never
+ * guards a later keyboard activation.
  */
 let dragGesture: DragGesture | null = null;
 
@@ -39,6 +40,11 @@ interface ExpandedLinkSelection {
 }
 
 let expandedLinkSelection: ExpandedLinkSelection | null = null;
+/**
+ * Selection captured on right-button press, before Chromium's native context menu clears a
+ * selection whose target lies outside it. A context menu inside a rich-text body restores it.
+ */
+let contextMenuSelection: Range | null = null;
 let trackingInstalled = false;
 let copyListenerInstalled = false;
 
@@ -56,12 +62,51 @@ function getActiveSelection(): Selection | null {
   return selection;
 }
 
+function captureContextMenuSelection(button: number): void {
+  if (button !== 2) {
+    contextMenuSelection = null;
+    return;
+  }
+  const selection = getActiveSelection();
+  if (!selection || selection.isCollapsed) {
+    contextMenuSelection = null;
+    return;
+  }
+  contextMenuSelection = selection.getRangeAt(0).cloneRange();
+}
+
+function isRichTextBodyTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return target.closest(BODY_SELECTOR) !== null;
+}
+
+function rangeEndsAreConnected(range: Range): boolean {
+  return Boolean(range.startContainer.isConnected) && Boolean(range.endContainer.isConnected);
+}
+
+function selectionCanRestore(snapshot: Range): Selection | null {
+  if (!rangeEndsAreConnected(snapshot)) return null;
+  const selection = rawSelection();
+  if (!selection) return null;
+  if (!selection.isCollapsed) return null;
+  return selection;
+}
+
+function restoreContextMenuSelection(snapshot: Range, target: EventTarget | null): void {
+  if (!isRichTextBodyTarget(target)) return;
+  const selection = selectionCanRestore(snapshot);
+  if (!selection) return;
+  selection.removeAllRanges();
+  selection.addRange(snapshot);
+}
+
 function installDocumentTracking(): void {
   if (trackingInstalled || typeof window === 'undefined') return;
   trackingInstalled = true;
 
   const handlePointerDown = (event: MouseEvent) => {
     expandedLinkSelection = null;
+    captureContextMenuSelection(event.button);
     if (event.button !== 0) {
       dragGesture = null;
       return;
@@ -90,18 +135,22 @@ function installDocumentTracking(): void {
     if (!gesture || !gesture.pressTarget) return;
     gesture.pressTarget = null;
     gesture.releaseTarget = event.target instanceof Node ? event.target : null;
-    // The click that ends this gesture dispatches in the same task as the release.
-    queueMicrotask(() => {
+    // Chromium runs a microtask checkpoint between pointerup and the mouseup/click pair.
+    // Expire in a later task so the click that ends the gesture still sees it.
+    setTimeout(() => {
       if (dragGesture === gesture) dragGesture = null;
-    });
+    }, 0);
   };
 
   const handlePointerCancel = () => {
     dragGesture = null;
   };
 
-  const clearExpanded = () => {
+  const handleContextMenu = (event: MouseEvent) => {
     expandedLinkSelection = null;
+    const snapshot = contextMenuSelection;
+    contextMenuSelection = null;
+    if (snapshot) restoreContextMenuSelection(snapshot, event.target);
   };
 
   window.addEventListener('pointerdown', handlePointerDown, true);
@@ -111,7 +160,7 @@ function installDocumentTracking(): void {
   window.addEventListener('pointerup', handlePointerUp, true);
   window.addEventListener('mouseup', handlePointerUp, true);
   window.addEventListener('pointercancel', handlePointerCancel, true);
-  window.addEventListener('contextmenu', clearExpanded, true);
+  window.addEventListener('contextmenu', handleContextMenu, true);
 }
 
 if (typeof window !== 'undefined') {
