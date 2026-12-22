@@ -39,11 +39,11 @@ import {
   sessionKeyFor,
   uncoveredNudgeSkipReason as decideUncoveredNudgeSkipReason,
 } from '../../../domain/usecase/decide-task-delivery.js';
-import { isTaskWorkEvidenceFresh } from '../../../domain/usecase/task-work-evidence.js';
 import {
   explainNativeDeliveryBlock,
   isNativeHarness,
 } from '../../../domain/usecase/native-task-injector-logic.js';
+import { isTaskWorkEvidenceFresh } from '../../../domain/usecase/task-work-evidence.js';
 import {
   recoveryRetryDelay,
   respawnRetryDelay,
