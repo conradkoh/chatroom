@@ -40,7 +40,10 @@ function normalizeDir(value: string): string {
   return value.trim().replace(/[/\\]+$/, '');
 }
 
-/** Slot and role a queued inbox event keeps pending until acknowledgement. */
+/** Delivery-facing readiness of a workspace slot or role config. */
+type AgentConfigState = 'ready' | 'syncing' | 'absent';
+
+/** Slot and role a queued inbox event keeps `syncing` until acknowledgement. */
 interface PendingEventTarget {
   readonly configKey: string;
   readonly roleKey: string;
@@ -62,7 +65,7 @@ export interface AgentConfigRegistry {
    */
   get(chatroomId: string, role: string, workingDir?: string): AgentConfigEntry | undefined;
   /** Whether config is ready, still synchronizing, or absent for this machine. */
-  state?(chatroomId: string, role: string, workingDir?: string): 'ready' | 'syncing' | 'absent';
+  state?(chatroomId: string, role: string, workingDir?: string): AgentConfigState;
 }
 
 /**
@@ -80,7 +83,9 @@ export interface AgentConfigRegistry {
  * map *before* it is acknowledged, and acknowledgements retry until the
  * backend confirms. A lost ack therefore re-delivers the event on the next
  * boot without re-applying work — applying is idempotent upsert per
- * `(chatroomId, role, directory)`.
+ * `(chatroomId, role, directory)`. A queued event marks its slot and role
+ * `syncing` until acknowledgement, so no reader sees `absent` for a config
+ * that still waits in the inbox.
  */
 export function createAgentConfigRegistry(
   deps: AgentConfigRegistryDependencies
@@ -93,8 +98,7 @@ export function createAgentConfigRegistry(
   const latestEventTimes = new Map<string, number>();
   /** Events seen but not yet durably acked; guards ack retries. */
   const pendingEventIds = new Set<string>();
-  const pendingConfigKeys = new Set<string>();
-  const pendingRoleKeys = new Set<string>();
+  /** Slot and role each queued event keeps `syncing` until it acknowledges. */
   const pendingEventTargets = new Map<string, PendingEventTarget>();
   /** Event ids the backend has confirmed processed; a repeat snapshot skips them. */
   const acknowledgedEventIds = new Set<string>();
@@ -114,6 +118,14 @@ export function createAgentConfigRegistry(
    */
   const entryKey = (chatroomId: string, role: string, workingDir: string): string =>
     `${roleKey(chatroomId, role)}:${normalizeDir(workingDir)}`;
+
+  /** Whether a queued event keeps this slot key `syncing` until its acknowledgement. */
+  const isSlotPending = (configKey: string): boolean =>
+    [...pendingEventTargets.values()].some((target) => target.configKey === configKey);
+
+  /** Whether a queued event keeps this role key `syncing` until its acknowledgement. */
+  const isRolePending = (pendingRoleKey: string): boolean =>
+    [...pendingEventTargets.values()].some((target) => target.roleKey === pendingRoleKey);
 
   /** Newest applied slot key per `(chatroomId, role)` for legacy role-only reads. */
   const latestSlotKeyByRole = new Map<string, string>();
@@ -166,34 +178,22 @@ export function createAgentConfigRegistry(
   };
 
   /**
-   * Marks a slot and its role syncing until the event acknowledges. The watch
-   * calls this before the serial reconcile chain runs, so a queued event is
-   * never reported as absent while it waits. Every queued event keeps an
-   * acknowledgement retry guard, including foreign or non-remote events.
+   * Records an event awaiting acknowledgement. A repeat snapshot may queue an
+   * event again; the retry guard and its target keep one entry per event id.
    */
   const markEventQueued = (event: AgentConfigInboxEvent): void => {
     pendingEventIds.add(event.eventId);
     if (event.machineId !== deps.machineId || event.agentType !== 'remote') return;
-    const configKey = entryKey(event.chatroomId, event.role, event.workingDir);
-    const role = roleKey(event.chatroomId, event.role);
-    pendingEventTargets.set(event.eventId, { configKey, roleKey: role });
-    pendingConfigKeys.add(configKey);
-    pendingRoleKeys.add(role);
+    pendingEventTargets.set(event.eventId, {
+      configKey: entryKey(event.chatroomId, event.role, event.workingDir),
+      roleKey: roleKey(event.chatroomId, event.role),
+    });
   };
 
-  /** Clears pending marks; a config key stays syncing until all its events ack. */
+  /** Clears pending marks once an event is durably acknowledged. */
   const releasePendingEvent = (eventId: string): void => {
     pendingEventIds.delete(eventId);
-    const target = pendingEventTargets.get(eventId);
-    if (target === undefined) return;
     pendingEventTargets.delete(eventId);
-    const remaining = [...pendingEventTargets.values()];
-    if (!remaining.some((entry) => entry.configKey === target.configKey)) {
-      pendingConfigKeys.delete(target.configKey);
-    }
-    if (!remaining.some((entry) => entry.roleKey === target.roleKey)) {
-      pendingRoleKeys.delete(target.roleKey);
-    }
   };
 
   /** Ack one event, retrying with backoff until the backend confirms. */
@@ -272,9 +272,8 @@ export function createAgentConfigRegistry(
     }
     await acknowledgePending(pendingIds);
     // Keep the skip set bounded: a processed row never returns to the pending inbox.
-    const snapshotIds = new Set(events.map((event) => event.eventId));
-    for (const eventId of acknowledgedEventIds) {
-      if (!snapshotIds.has(eventId)) acknowledgedEventIds.delete(eventId);
+    for (const eventId of [...acknowledgedEventIds]) {
+      if (!events.some((event) => event.eventId === eventId)) acknowledgedEventIds.delete(eventId);
     }
   };
 
@@ -393,8 +392,6 @@ export function createAgentConfigRegistry(
       stopWatch = undefined;
       pendingEventIds.clear();
       pendingEventTargets.clear();
-      pendingConfigKeys.clear();
-      pendingRoleKeys.clear();
       acknowledgedEventIds.clear();
       queuedEvents = undefined;
       initialReplayComplete = false;
@@ -407,12 +404,11 @@ export function createAgentConfigRegistry(
     },
     // fallow-ignore-next-line complexity
     state: (chatroomId, role, workingDir) => {
-      // An empty key is never a real queue/config entry; it only means the
-      // slot is unknown once boot replay has completed.
-      const key = slotKeyFor(chatroomId, role, workingDir) ?? '';
-      if (!initialReplayComplete || pendingConfigKeys.has(key)) return 'syncing';
-      // A role with a queued event and no applied slot yet is syncing, not absent.
-      if (key === '' && pendingRoleKeys.has(roleKey(chatroomId, role))) return 'syncing';
+      if (!initialReplayComplete) return 'syncing';
+      const key = slotKeyFor(chatroomId, role, workingDir);
+      // A queued event with no applied slot yet is a wait, not absence.
+      if (key === undefined) return isRolePending(roleKey(chatroomId, role)) ? 'syncing' : 'absent';
+      if (isSlotPending(key)) return 'syncing';
       return configs.has(key) ? 'ready' : 'absent';
     },
   };
