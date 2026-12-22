@@ -523,6 +523,125 @@ describe('TaskStateRepository', () => {
     }
   );
 
+  test.each(adapters)(
+    '%s completes a local task, drops the row, and queues one completed projection',
+    (_name, make) => {
+      for (const status of ['pending', 'acknowledged', 'in_progress'] as const) {
+        const repository = make();
+        repository.upsert(
+          task('task-1', 'builder', { status, assignedTo: 'Builder', updatedAt: 100 })
+        );
+
+        const outcome = repository.completeTaskLocally({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 50,
+        });
+
+        expect(outcome).toMatchObject({
+          kind: 'completed',
+          updatedAt: 101,
+          projection: {
+            machineId: 'machine-1',
+            taskId: 'task-1',
+            status: 'completed',
+            occurredAt: 101,
+            assignedTo: 'Builder',
+            completedAt: 101,
+          },
+        });
+        expect(repository.getForRole('room-1', 'builder', 'task-1')).toBeNull();
+        // The completion revision is tombstoned, so a replayed active row cannot return.
+        expect(
+          repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 101 }))
+        ).toBe('tombstoned');
+        const pending = repository.listPendingProjections();
+        expect(pending).toHaveLength(1);
+        expect(pending[0]).toMatchObject({
+          taskId: 'task-1',
+          status: 'completed',
+          occurredAt: 101,
+          completedAt: 101,
+          order: { sequence: 1 },
+        });
+
+        // A repeated completion finds no active row and queues no second fact.
+        expect(
+          repository.completeTaskLocally({
+            chatroomId: 'room-1',
+            role: 'builder',
+            taskId: 'task-1',
+            occurredAt: 200,
+          })
+        ).toEqual({ kind: 'missing' });
+        expect(repository.listPendingProjections()).toHaveLength(1);
+        repository.close();
+      }
+    }
+  );
+
+  test.each(adapters)(
+    '%s reports a missing local completion outside the chatroom and role',
+    (_name, make) => {
+      const repository = make();
+      expect(
+        repository.completeTaskLocally({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'missing',
+          occurredAt: 100,
+        })
+      ).toEqual({ kind: 'missing' });
+
+      repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+      expect(
+        repository.completeTaskLocally({
+          chatroomId: 'room-2',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'missing' });
+      expect(
+        repository.completeTaskLocally({
+          chatroomId: 'room-1',
+          role: 'planner',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'missing' });
+      expect(repository.listPendingProjections()).toEqual([]);
+      repository.close();
+    }
+  );
+
+  test('SQLite keeps the completed projection across a restart', () => {
+    const path = tempDbPath();
+    const first = createTaskStateRepository(path);
+    first.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+    const outcome = first.completeTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      occurredAt: 200,
+    });
+    if (outcome.kind !== 'completed') throw new Error('expected a completed outcome');
+    first.close();
+
+    const second = createTaskStateRepository(path);
+    expect(second.getForRole('room-1', 'builder', 'task-1')).toBeNull();
+    expect(second.listPendingProjections()).toHaveLength(1);
+    expect(second.listPendingProjections()[0]).toMatchObject({
+      taskId: 'task-1',
+      status: 'completed',
+      occurredAt: 200,
+      completedAt: 200,
+      order: outcome.projection.order,
+    });
+    second.close();
+  });
+
   test('SQLite keeps attempt metadata and the pending projection across a restart', () => {
     const path = tempDbPath();
     const first = createTaskStateRepository(path);

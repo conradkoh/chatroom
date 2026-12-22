@@ -144,6 +144,18 @@ export interface TaskService extends TaskDeliveryOperations {
    * start of an in_progress task queues no second fact.
    */
   startTask(args: { chatroomId: string; role: string; taskId: string }): LocalTaskStartOutcome;
+  /**
+   * Completes one task in the local durable store and queues its `completed`
+   * projection fact with `completedAt`. Returns false when the task has no
+   * local row, so no second fact is queued.
+   */
+  completeTask(args: { chatroomId: string; role: string; taskId: string }): boolean;
+  /**
+   * Completes every acknowledged or in_progress task the role holds in one
+   * chatroom and queues one `completed` projection fact per task. Returns the
+   * ids this call completed.
+   */
+  completeActiveTasksForRole(args: { chatroomId: string; role: string }): readonly string[];
   /** Subscribes to feed change and delivery wake notifications. */
   subscribe(listener: TaskServiceListener): () => void;
   stopTaskInbox(): void;
@@ -602,6 +614,49 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     return result;
   };
 
+  /** Drops the local role state of one task that left the active read model. */
+  const forgetCompletedTask = (task: AssignedTask): void => {
+    const { chatroomId, taskId } = task;
+    const role = task.agentConfig.role;
+    pendingTaskReconciliationWatcher.clear(chatroomId, role, taskId);
+    inProgressTaskReconciliationWatcher.clear(chatroomId, role, taskId);
+    clearRedeliveryTrackingForTask(chatroomId, role, taskId);
+    clearTaskProgressTracking({ chatroomId, role, taskId });
+    snapshots.evict({ chatroomId, role, taskId });
+  };
+
+  /**
+   * Completes one task in the local durable store and queues its `completed`
+   * projection fact. A task with no local row queues no fact.
+   */
+  const completeTask = (args: { chatroomId: string; role: string; taskId: string }): boolean => {
+    const task = taskInboxState.getForRole(args.chatroomId, args.role, args.taskId);
+    const outcome = taskStateRepository.completeTaskLocally({
+      chatroomId: args.chatroomId,
+      role: args.role,
+      taskId: args.taskId,
+      occurredAt: now(),
+    });
+    if (outcome.kind !== 'completed') return false;
+    projectionPublisher.schedule();
+    if (task !== null) forgetCompletedTask(task);
+    return true;
+  };
+
+  /** Completes every active task the role holds and returns the completed ids. */
+  const completeActiveTasksForRole = (args: {
+    chatroomId: string;
+    role: string;
+  }): readonly string[] => {
+    const activeTaskIds = taskInboxState
+      .listForRole(args.chatroomId, args.role)
+      .filter((task) => task.status === 'acknowledged' || task.status === 'in_progress')
+      .map((task) => task.taskId);
+    return activeTaskIds.filter((taskId) =>
+      completeTask({ chatroomId: args.chatroomId, role: args.role, taskId })
+    );
+  };
+
   /** Clears exhausted/redelivery tracking for a whole role (user-initiated agent restart). */
   const clearRoleRedeliveryTracking = (chatroomId: string, role: string): void => {
     const prefix = roleKeyPrefix(chatroomId, role);
@@ -936,6 +991,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       if (outcome.kind === 'started') projectionPublisher.schedule();
       return outcome;
     },
+    completeTask,
+    completeActiveTasksForRole,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

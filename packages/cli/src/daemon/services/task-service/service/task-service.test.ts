@@ -59,6 +59,7 @@ function activeTask(overrides: Record<string, unknown> = {}) {
 
 const PROJECTION_ENDPOINT = getFunctionName(api.daemon.taskProjection.apply);
 const RELEASE_MUTATION = getFunctionName(api.tasks.releaseTaskAfterTurnFailure);
+const COMPLETE_MUTATION = getFunctionName(api.tasks.completeTaskById);
 
 /** Backend double that records projection facts and accepts every fact. */
 function projectionBackend() {
@@ -444,6 +445,113 @@ describe('TaskService.releaseTaskAfterTurnFailure', () => {
     ).rejects.toThrow('task is not in the local task store');
     await service.flushTaskProjections();
     expect(facts).toEqual([]);
+    service.stopTaskInbox();
+  });
+});
+
+describe('TaskService completion', () => {
+  function completionService(now = 9_000) {
+    const repository = createInMemoryTaskStateRepository();
+    repository.upsert(activeTask({ taskId: 'task-1', status: 'in_progress' }));
+    repository.upsert(activeTask({ taskId: 'task-2', status: 'acknowledged' }));
+    repository.upsert(activeTask({ taskId: 'task-3', status: 'pending' }));
+    repository.upsert(
+      activeTask({
+        taskId: 'task-planner',
+        status: 'in_progress',
+        assignedTo: 'planner',
+        agentConfig: { role: 'planner', machineId: 'machine-1' },
+      })
+    );
+    const { mutation, facts } = projectionBackend();
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      taskStateRepository: repository,
+      backend: { mutation: mutation as never, query: vi.fn(async () => []) as never },
+      now: () => now,
+    });
+    return { service, mutation, facts };
+  }
+
+  test('completes one task locally and projects completed once with completedAt', async () => {
+    const { service, mutation, facts } = completionService();
+    const args = { chatroomId: 'room-1', role: 'builder', taskId: 'task-1' };
+
+    expect(service.completeTask(args)).toBe(true);
+
+    expect(service.listTasksForRole('room-1', 'builder').map((task) => task.taskId)).toEqual([
+      'task-2',
+      'task-3',
+    ]);
+    await service.flushTaskProjections();
+    expect(facts).toEqual([
+      expect.objectContaining({
+        machineId: 'machine-1',
+        taskId: 'task-1',
+        status: 'completed',
+        occurredAt: 9_000,
+        assignedTo: 'builder',
+        completedAt: 9_000,
+      }),
+    ]);
+    expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))).not.toContain(
+      COMPLETE_MUTATION
+    );
+
+    // A repeated completion finds no local row and queues no second fact.
+    expect(service.completeTask(args)).toBe(false);
+    await service.flushTaskProjections();
+    expect(facts).toHaveLength(1);
+    service.stopTaskInbox();
+  });
+
+  test('completes only the role active tasks and returns their ids', async () => {
+    const { service, facts } = completionService();
+
+    expect(service.completeActiveTasksForRole({ chatroomId: 'room-1', role: 'builder' })).toEqual([
+      'task-1',
+      'task-2',
+    ]);
+
+    expect(service.listTasksForRole('room-1', 'builder').map((task) => task.taskId)).toEqual([
+      'task-3',
+    ]);
+    expect(service.listTasksForRole('room-1', 'planner').map((task) => task.taskId)).toEqual([
+      'task-planner',
+    ]);
+    await service.flushTaskProjections();
+    expect(facts.map((fact) => [fact.taskId, fact.status])).toEqual([
+      ['task-1', 'completed'],
+      ['task-2', 'completed'],
+    ]);
+
+    // A second handoff finds no active task for the role.
+    expect(service.completeActiveTasksForRole({ chatroomId: 'room-1', role: 'builder' })).toEqual(
+      []
+    );
+    await service.flushTaskProjections();
+    expect(facts).toHaveLength(2);
+    service.stopTaskInbox();
+  });
+
+  test('completes nothing for an unknown task or another role', async () => {
+    const { service, facts } = completionService();
+
+    expect(service.completeTask({ chatroomId: 'room-1', role: 'builder', taskId: 'missing' })).toBe(
+      false
+    );
+    expect(
+      service.completeTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-planner' })
+    ).toBe(false);
+    await service.flushTaskProjections();
+    expect(facts).toEqual([]);
+    expect(service.listTasksForRole('room-1', 'planner').map((task) => task.taskId)).toEqual([
+      'task-planner',
+    ]);
     service.stopTaskInbox();
   });
 });
