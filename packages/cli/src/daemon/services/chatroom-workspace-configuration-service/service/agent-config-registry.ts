@@ -168,13 +168,14 @@ export function createAgentConfigRegistry(
   /**
    * Marks a slot and its role syncing until the event acknowledges. The watch
    * calls this before the serial reconcile chain runs, so a queued event is
-   * never reported as absent while it waits.
+   * never reported as absent while it waits. Every queued event keeps an
+   * acknowledgement retry guard, including foreign or non-remote events.
    */
   const markEventQueued = (event: AgentConfigInboxEvent): void => {
+    pendingEventIds.add(event.eventId);
     if (event.machineId !== deps.machineId || event.agentType !== 'remote') return;
     const configKey = entryKey(event.chatroomId, event.role, event.workingDir);
     const role = roleKey(event.chatroomId, event.role);
-    pendingEventIds.add(event.eventId);
     pendingEventTargets.set(event.eventId, { configKey, roleKey: role });
     pendingConfigKeys.add(configKey);
     pendingRoleKeys.add(role);
