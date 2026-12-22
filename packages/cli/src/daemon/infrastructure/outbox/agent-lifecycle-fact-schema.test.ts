@@ -60,6 +60,19 @@ describe('agent lifecycle fact decode', () => {
     expect(normalizeAgentLifecycleFact(raw)).toEqual(raw);
   });
 
+  it('accepts a marked shutdown completion that reports its stopped targets', () => {
+    const raw = {
+      kind: 'chatroom_shutdown_complete',
+      chatroomId: 'room',
+      commandId: 'command-1',
+      stopProof: 'verified-targets',
+      stoppedTargets: [{ role: 'builder', workingDir: '/tmp/test' }, { role: 'reviewer' }],
+      revisionKey: 'shutdown:command-1',
+      emittedAt: 3_000,
+    };
+    expect(normalizeAgentLifecycleFact(raw)).toEqual(raw);
+  });
+
   it('accepts an exited fact with pid 0 for a no-process stop', () => {
     const raw = {
       kind: 'exited',

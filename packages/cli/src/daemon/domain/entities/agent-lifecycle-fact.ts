@@ -55,6 +55,12 @@ type LocalLegacySpawn = {
 export type TaskReadReason = 'turn_progress' | 'discrepancy';
 export type TaskReadExpectedStatus = 'pending' | 'acknowledged';
 
+/** One role and optional directory that a marked team-switch stop stopped. */
+export type StoppedTarget = {
+  role: string;
+  workingDir?: string | undefined;
+};
+
 /** CLI-produced task read intent with the table IDs as plain strings. */
 export type TaskReadLifecycleFact = {
   kind: 'task_read';
@@ -128,6 +134,11 @@ export type AgentLifecycleFact =
        * may set it.
        */
       stopProof?: 'verified-targets' | undefined;
+      /**
+       * Exact scope the marked stop stopped. Convex resets only these target
+       * rows. Absent when the stop reported no targets.
+       */
+      stoppedTargets?: StoppedTarget[] | undefined;
       revisionKey: string;
       emittedAt: number;
     }

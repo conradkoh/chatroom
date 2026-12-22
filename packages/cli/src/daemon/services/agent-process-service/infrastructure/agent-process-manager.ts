@@ -178,6 +178,11 @@ export class AgentProcessManager {
     this.registry.markChatroomStopIntent(chatroomId, reason);
   }
 
+  /** Roles that hold stop intent in one room, including slots with no process. */
+  listStopIntentTargets(chatroomId: string): { role: string; workingDir?: string }[] {
+    return this.registry.listStopIntentTargets(chatroomId);
+  }
+
   isStopRequested(
     chatroomId: string,
     role: string,

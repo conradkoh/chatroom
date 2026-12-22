@@ -563,6 +563,22 @@ export class AgentSlotRegistry {
     }
   }
 
+  /**
+   * Roles that hold stop intent in one room, including slots that own no
+   * process. The identity directory is reported when the slot key names one.
+   */
+  listStopIntentTargets(chatroomId: string): { role: string; workingDir?: string }[] {
+    const targets: { role: string; workingDir?: string }[] = [];
+    for (const [key, slot] of this.slots) {
+      if (slot.stopRequested !== true) continue;
+      const identity = parseAgentKey(key);
+      if (identity.chatroomId !== chatroomId) continue;
+      const workingDir = identity.workingDir ?? slot.workingDir;
+      targets.push({ role: identity.role, ...(workingDir === undefined ? {} : { workingDir }) });
+    }
+    return targets;
+  }
+
   isStopRequested(
     chatroomId: string,
     role: string,
