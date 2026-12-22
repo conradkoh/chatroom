@@ -95,17 +95,18 @@ export async function finishTeamSwitchStop(
       return { skipped: true };
   }
 
-  // Bounded, exact preflight. A clipped prefix is never treated as exhaustive.
-  const machineRows = await ctx.db
+  // Bounded, exact preflight for this room only. The completion reconciles
+  // one room, and a machine may hold many status rows in other rooms.
+  const roomRows = await ctx.db
     .query('chatroom_agentRoleStatusReadModel')
-    .withIndex('by_machineId', (q) => q.eq('machineId', args.scope.machine.machineId))
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', roomId))
     .take(AGENT_OPERATION_BUDGET.statusRows + 1);
-  if (machineRows.length > AGENT_OPERATION_BUDGET.statusRows)
-    throw operationLimitError('status row');
+  if (roomRows.length > AGENT_OPERATION_BUDGET.statusRows) throw operationLimitError('status row');
 
   const members = await getActiveTeamMemberRoles(ctx, roomId);
-  const rows = machineRows.filter((row) => {
+  const rows = roomRows.filter((row) => {
     if (row.chatroomId !== roomId) return false;
+    if (row.machineId !== args.scope.machine.machineId) return false;
     const role = row.role.trim().toLowerCase();
     if (role === 'user') return false;
     return members === null || members.has(role);
