@@ -6,6 +6,7 @@
  * A `command-run.updated` event runs the injected command-run drain.
  */
 
+import { completeTaskCommand, type CompleteTaskCommandDeps } from './complete-task-command.js';
 import { executeLocalAction, type ExecuteLocalActionDeps } from './execute-local-action.js';
 import { handleDaemonPing, type HandleDaemonPingDeps } from './handle-daemon-ping.js';
 import { refreshCapabilities, type RefreshCapabilitiesDeps } from './refresh-capabilities.js';
@@ -67,6 +68,8 @@ export interface MachineCommandHandlerDeps {
   requestStartAgent: RequestStartAgentDeps;
   /** Builds the restart deps with the native delivery that is ready at dispatch time. */
   createRequestRestartAgentDeps(nativeDelivery: NativeDeliveryPort): RequestRestartAgentDeps;
+  /** Completes the task the `task_complete` action names in the local store. */
+  taskComplete: CompleteTaskCommandDeps;
   ping: HandleDaemonPingDeps;
   workspace: WorkspaceRefreshPort;
   localAction: Omit<ExecuteLocalActionDeps, 'workspace'>;
@@ -151,6 +154,16 @@ async function handleRequestRestartCommand(
     deps.createRequestRestartAgentDeps(nativeDelivery),
     event as Extract<CommandEvent, { type: 'agent.restart' }>
   );
+  tracker.commandIds.set(event._id, Date.now());
+}
+
+async function handleTaskCompleteCommand(
+  event: CommandEvent,
+  tracker: DedupTracker,
+  deps: MachineCommandHandlerDeps
+): Promise<void> {
+  if (tracker.commandIds.has(event._id)) return;
+  completeTaskCommand(deps.taskComplete, event as Extract<CommandEvent, { type: 'task_complete' }>);
   tracker.commandIds.set(event._id, Date.now());
 }
 
@@ -285,6 +298,7 @@ const commandEventHandlers: {
 } = {
   'agent.requestStart': handleRequestStartCommand,
   'agent.restart': handleRequestRestartCommand,
+  task_complete: handleTaskCompleteCommand,
   'daemon.ping': handlePingCommand,
   'daemon.gitRefresh': handleGitRefreshCommand,
   'daemon.localAction': handleLocalActionCommand,

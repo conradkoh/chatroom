@@ -404,6 +404,9 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       drainCommandRuns: () => commandRunDispatcher.drainActionableRuns(),
       evictStalePendingStops: () => processManager.evictStalePendingStops(),
       requestStartAgent: createRequestStartAgentDeps(session, deps.agentProcessManagerService),
+      taskComplete: {
+        completeTask: (args) => session.taskService.completeTask(args),
+      },
       createRequestRestartAgentDeps: (nativeDelivery) =>
         createRestartAgentDeps(
           agentProcessManager,

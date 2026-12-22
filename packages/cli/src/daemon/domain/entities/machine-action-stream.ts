@@ -47,7 +47,7 @@ export interface AgentConfigStreamEntry {
 /** One stop command payload on the machine action stream. */
 export type AgentStopStreamCommand = Extract<ClaimedCommandPayload, { type: 'agent.stop' }>;
 
-/** Command payload delivered on the machine action stream: start, restart, or stop. */
+/** Command payload delivered on the machine action stream: start, restart, stop, or task completion. */
 export type AgentCommandStreamCommand = AgentStreamCommandPayload | AgentStopStreamCommand;
 
 /** One start, restart, or stop command on the machine action stream. */

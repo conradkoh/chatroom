@@ -159,10 +159,12 @@ describe('machine task change stream', () => {
       status: 'in_progress',
       assignedTo: 'planner',
     });
-    await t.mutation(api.tasks.completeTaskById, {
+    await projectTaskStatus({
       sessionId,
+      machineId,
       taskId,
-      force: true,
+      status: 'completed',
+      assignedTo: 'planner',
     });
 
     const rows = await listTaskChanges(machineId);
@@ -170,7 +172,7 @@ describe('machine task change stream', () => {
       ['upsert', 'ingress', 'pending'],
       ['upsert', 'daemon_projection', 'acknowledged'],
       ['upsert', 'daemon_projection', 'in_progress'],
-      ['delete', 'legacy_transition', null],
+      ['delete', 'daemon_projection', null],
     ]);
     const seqs = rows.map((row) => row.seq);
     expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
