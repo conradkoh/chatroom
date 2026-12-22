@@ -23,7 +23,8 @@ packages/cli/src/daemon/
 │   ├── contract.ts                 # one inbound vocabulary
 │   ├── handler-slot.ts
 │   ├── core/                       # convex-subscription, notification-channel, snapshot-gate, pending-row-dedup, types
-│   ├── state-feed/                 # task-status-feed, agent-config-inbox-feed, workspace-membership-feed, log-observer-feed
+│   ├── action-stream/              # machine-action-stream, machine-action-stream-feed, appliers
+│   ├── state-feed/                 # workspace-membership-feed, log-observer-feed
 │   ├── command-inbox/              # machine-command-inbox
 │   └── pending-rows/               # git-request, command-run, file-*-request, agentic-query-*, folder-browse
 ├── services/                       # long-lived stateful owners, one folder per service
@@ -69,16 +70,16 @@ packages/cli/src/daemon/
 
 ## Routing rule
 
-| If the code...                                                                                 | Put it in                                 | Example                                                       |
-| ---------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
-| Defines a pure type, union, value object, or pure helper                                       | `domain/entities/`                        | `AssignedTask`, `ClaimedMachineCommand`                       |
-| Orchestrates one operation from ports; no long-lived state                                     | `domain/usecase/`                         | `handleMachineCommand`, `reconcileTaskStatuses`               |
-| Owns one Convex watch, claim/lease/ack, pending-row nudge, normalization, dedup, or ordering   | `inbound/`                                | `machine-command-inbox`, `task-status-feed`, `git-request`    |
-| Holds long-lived in-memory state or resources with a lifecycle                                 | `services/<name>/`                        | `TaskService`, `AgentWorkManager`, `WorkspaceService`         |
-| Adapts an external system or the local machine with no policy, shared by more than one service | `infrastructure/`                         | publishers, persistence, outbox, harness SDKs, git reader     |
-| Adapts an external system or the local machine for one service only                            | `services/<name>/infrastructure/`         | task Convex gateway, git probe                                |
-| Wires objects, injects handlers, owns start/stop order                                         | `entry/`                                  | `start-daemon.ts`, `daemon-runtime.ts`, `inbound-registry.ts` |
-| Is the localhost UI, loopback proxy, or ephemeral workflow                                     | `local-web/`, `ai-gateway/`, `ephemeral/` | outside core layers                                           |
+| If the code...                                                                                 | Put it in                                 | Example                                                         |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------- |
+| Defines a pure type, union, value object, or pure helper                                       | `domain/entities/`                        | `AssignedTask`, `ClaimedMachineCommand`                         |
+| Orchestrates one operation from ports; no long-lived state                                     | `domain/usecase/`                         | `handleMachineCommand`, `reconcileTaskStatuses`                 |
+| Owns one Convex watch, claim/lease/ack, pending-row nudge, normalization, dedup, or ordering   | `inbound/`                                | `machine-action-stream`, `machine-command-inbox`, `git-request` |
+| Holds long-lived in-memory state or resources with a lifecycle                                 | `services/<name>/`                        | `TaskService`, `AgentWorkManager`, `WorkspaceService`           |
+| Adapts an external system or the local machine with no policy, shared by more than one service | `infrastructure/`                         | publishers, persistence, outbox, harness SDKs, git reader       |
+| Adapts an external system or the local machine for one service only                            | `services/<name>/infrastructure/`         | task Convex gateway, git probe                                  |
+| Wires objects, injects handlers, owns start/stop order                                         | `entry/`                                  | `start-daemon.ts`, `daemon-runtime.ts`, `inbound-registry.ts`   |
+| Is the localhost UI, loopback proxy, or ephemeral workflow                                     | `local-web/`, `ai-gateway/`, `ephemeral/` | outside core layers                                             |
 
 Create a service only for a long-lived stateful owner with a lifecycle. A stateless workflow goes to `domain/usecase/`. A one-query adapter goes to `infrastructure/` or `services/<name>/infrastructure/`. Do not create `services/<name>/domain/`.
 
