@@ -1108,6 +1108,7 @@ describe('CLI gateway task read', () => {
     options: {
       query?: ReturnType<typeof vi.fn>;
       startTask?: ReturnType<typeof vi.fn>;
+      logStore?: { append: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn> };
     } = {}
   ) {
     const query = options.query ?? vi.fn(async () => view);
@@ -1134,6 +1135,7 @@ describe('CLI gateway task read', () => {
       },
       resolveSenderAgent: () => undefined,
       log: (line) => logs.push(line),
+      ...(options.logStore ? { logStore: options.logStore as never } : {}),
     });
     return { service, query, mutation, startTask, logs };
   }
@@ -1198,5 +1200,34 @@ describe('CLI gateway task read', () => {
     await expect(service.taskRead(request)).rejects.toBe(error);
     expect(startTask).not.toHaveBeenCalled();
     expect(logs).toContain('[CliGateway:task-read failure=Task not found]');
+  });
+
+  test('persists gateway logs through the log store and lists them in debug state', async () => {
+    const persisted: { timestamp: number; message: string }[] = [];
+    const logStore = {
+      append: vi.fn((entry: { timestamp: number; message: string }) => persisted.push(entry)),
+      list: vi.fn(() => [...persisted]),
+    };
+    const { service } = createTaskReadService({ logStore });
+
+    await service.taskRead(request);
+
+    expect(logStore.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'request task-read chatroom=room-1 role=builder task=task-1',
+      })
+    );
+    expect(logStore.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'task-service start chatroom=room-1 role=builder task=task-1 outcome=started',
+      })
+    );
+    expect(service.debugState().logs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: 'request task-read chatroom=room-1 role=builder task=task-1',
+        }),
+      ])
+    );
   });
 });

@@ -13,6 +13,13 @@ import type { TaskDeliverySnapshotStore, TaskService } from '../../service-inter
 
 export type CliGatewayLog = { timestamp: number; message: string };
 
+/** Durable gateway log store port. The daemon backs it with the log server. */
+export interface CliGatewayLogStore {
+  append(entry: CliGatewayLog): void;
+  /** Newest entries last. */
+  list(limit: number): readonly CliGatewayLog[];
+}
+
 export interface CliGatewayService extends HandoffGatewayOps, TaskReadGatewayOps {
   debugState(): { port: number; logs: readonly CliGatewayLog[] };
 }
@@ -60,11 +67,15 @@ export function createCliGatewayService(deps: {
    */
   resolveSenderAgent: (chatroomId: string, role: string) => SenderAgentSnapshot | undefined;
   log?: (message: string) => void;
+  /** Durable log store; when absent the debug state lists the in-memory ring. */
+  logStore?: CliGatewayLogStore | undefined;
 }): CliGatewayService {
   const logs: CliGatewayLog[] = [];
   const writeLog = (message: string) => {
-    logs.push({ timestamp: Date.now(), message });
+    const entry = { timestamp: Date.now(), message };
+    logs.push(entry);
     if (logs.length > 100) logs.shift();
+    deps.logStore?.append(entry);
     (deps.log ?? console.log)(`[CliGateway:${message}]`);
   };
 
@@ -116,7 +127,10 @@ export function createCliGatewayService(deps: {
         args
       ),
     taskRead,
-    debugState: () => ({ port: deps.port, logs: [...logs] }),
+    debugState: () => ({
+      port: deps.port,
+      logs: deps.logStore ? deps.logStore.list(100) : [...logs],
+    }),
   };
 }
 
