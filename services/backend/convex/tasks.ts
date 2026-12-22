@@ -47,6 +47,7 @@ import {
   transitionTask,
   type TransitionTaskOptions,
 } from '../src/domain/usecase/task/transition-task';
+import { writeMachineTaskChange } from '../src/domain/usecase/task/write-machine-task-change';
 
 /** Maximum number of active tasks per chatroom. */
 const MAX_ACTIVE_TASKS = 100;
@@ -169,6 +170,13 @@ export const updateTaskStartInNewSession = mutation({
     const updatedTask = await ctx.db.get('chatroom_tasks', args.taskId);
     if (updatedTask) {
       await writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskUpdated, updatedTask);
+      await writeMachineTaskChange(ctx, {
+        chatroomId: updatedTask.chatroomId,
+        taskId: args.taskId,
+        previous: task,
+        next: updatedTask,
+        origin: 'ingress',
+      });
     }
   },
 });
@@ -203,6 +211,13 @@ export const redeliverTask = mutation({
     const refreshedTask = await ctx.db.get('chatroom_tasks', task._id);
     if (!refreshedTask) throw new Error('Task disappeared during redelivery');
     await syncActiveTaskHeader(ctx, refreshedTask);
+    await writeMachineTaskChange(ctx, {
+      chatroomId: refreshedTask.chatroomId,
+      taskId: task._id,
+      previous: task,
+      next: refreshedTask,
+      origin: 'ingress',
+    });
     return { taskId: task._id, updatedAt: refreshedTask.updatedAt };
   },
 });

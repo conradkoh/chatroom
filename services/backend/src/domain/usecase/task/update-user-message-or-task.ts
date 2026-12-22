@@ -5,6 +5,7 @@ import {
   resolveUserMessageRef,
   type ResolvedUserMessageRef,
 } from './resolve-user-message-task-link';
+import { writeMachineTaskChange } from './write-machine-task-change';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { WorkspaceTaskInboxEventType } from '../../entities/chatroom-workspace-task-inbox';
@@ -120,6 +121,7 @@ async function patchTaskContent(
   taskId: Id<'chatroom_tasks'>,
   content: string
 ): Promise<void> {
+  const previousTask = await ctx.db.get('chatroom_tasks', taskId);
   await ctx.db.patch('chatroom_tasks', taskId, {
     content,
     updatedAt: Date.now(),
@@ -127,5 +129,12 @@ async function patchTaskContent(
   const updatedTask = await ctx.db.get('chatroom_tasks', taskId);
   if (updatedTask) {
     await writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskUpdated, updatedTask);
+    await writeMachineTaskChange(ctx, {
+      chatroomId: updatedTask.chatroomId,
+      taskId,
+      previous: previousTask,
+      next: updatedTask,
+      origin: 'ingress',
+    });
   }
 }

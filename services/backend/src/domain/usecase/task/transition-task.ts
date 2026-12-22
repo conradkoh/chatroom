@@ -29,6 +29,7 @@
 
 import { maybePromoteNextQueuedTask } from './maybe-promote-next-queued-task';
 import { adjustTaskCountsForTransition } from './task-counts';
+import { writeMachineTaskChange } from './write-machine-task-change';
 import { writeTaskStatusSignals } from './write-task-status-signals';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -140,6 +141,15 @@ export async function transitionTask(
     }
     await writeTaskStatusSignals(ctx, transitionedTask, {
       source: options?.source,
+    });
+    // The change stream mirrors every transition, including a team-switch
+    // reassignment that skips the active-header inbox sync.
+    await writeMachineTaskChange(ctx, {
+      chatroomId: transitionedTask.chatroomId,
+      taskId,
+      previous: taskBeforeTransition,
+      next: transitionedTask,
+      origin: 'legacy_transition',
     });
   }
 
