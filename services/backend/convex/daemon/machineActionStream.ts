@@ -64,6 +64,15 @@ async function readHeadRow(
     .first();
 }
 
+/**
+ * Opaque stream incarnation identity: the head row `_id`, or null before the
+ * first stream write. The row id is unique and immutable, so a recreated head
+ * row yields a new identity with no schema field.
+ */
+function streamIdOf(head: Doc<'chatroom_machineActionSeqHeads'> | null): string | null {
+  return head?._id ?? null;
+}
+
 /** One configuration entry on the machine action stream. */
 function toConfigEntry(row: NumberedConfigRow) {
   return { seq: row.seq, kind: 'agent_config' as const, event: row };
@@ -104,16 +113,19 @@ function isAppliedNumberedRow(seq: number | undefined, acknowledgedSeq: number):
 }
 
 /**
- * Stream head for one machine: the last allocated position and the last
- * position the daemon confirmed applied.
+ * Stream head for one machine: the stream incarnation identity, the last
+ * allocated position, and the last position the daemon confirmed applied.
  */
 export const getHead = query({
   args: { ...SessionIdArg, machineId: v.string() },
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
     const head = await readHeadRow(ctx, args.machineId);
-    if (head === null) return { seq: 0, acknowledgedSeq: 0 };
-    return { seq: head.seq, acknowledgedSeq: head.acknowledgedSeq ?? 0 };
+    return {
+      streamId: streamIdOf(head),
+      seq: head?.seq ?? 0,
+      acknowledgedSeq: head?.acknowledgedSeq ?? 0,
+    };
   },
 });
 
@@ -121,7 +133,8 @@ export const getHead = query({
  * Entries after the daemon cursor, merged across kinds by the shared `seq` and
  * ordered ascending. Both pending and processed rows are returned: the daemon
  * cursor is the authority for what is applied. A malformed cursor reads from
- * the start instead of an undefined index position.
+ * the start instead of an undefined index position. The head row is read in
+ * the same query snapshot, so the page carries the identity it belongs to.
  */
 export const listAfterSeq = query({
   args: {
@@ -132,6 +145,7 @@ export const listAfterSeq = query({
   },
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    const head = await readHeadRow(ctx, args.machineId);
     const afterSeq = isStreamPosition(args.afterSeq) ? args.afterSeq : 0;
     const limit = clampPageLimit(args.limit);
     const rows = await ctx.db
@@ -141,23 +155,33 @@ export const listAfterSeq = query({
       .take(limit + 1);
     const page = rows.slice(0, limit);
     const entries = page.filter(isNumberedConfigRow).map((row) => toConfigEntry(row));
-    return { entries, hasMore: rows.length > limit };
+    return { streamId: streamIdOf(head), entries, hasMore: rows.length > limit };
   },
 });
 
 /**
- * Advances the acknowledged cursor, monotonically. A requested position beyond
- * the allocated head, or not a non-negative integer, never moves the cursor.
- * Marks applied configuration rows processed so the legacy inbox stays
- * consistent for older daemons.
+ * Advances the acknowledged cursor, monotonically, for a matching stream
+ * identity. A requested position beyond the allocated head, or not a
+ * non-negative integer, never moves the cursor. An acknowledgement for another
+ * stream incarnation changes nothing and returns the current identity. Marks
+ * applied configuration rows processed so the legacy inbox stays consistent
+ * for older daemons.
  */
 export const acknowledge = mutation({
-  args: { ...SessionIdArg, machineId: v.string(), appliedSeq: v.number() },
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    streamId: v.union(v.string(), v.null()),
+    appliedSeq: v.number(),
+  },
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
     const head = await readHeadRow(ctx, args.machineId);
-    if (head === null) return { acknowledgedSeq: 0 };
-    const current = head.acknowledgedSeq ?? 0;
+    const currentStreamId = streamIdOf(head);
+    const current = head?.acknowledgedSeq ?? 0;
+    if (currentStreamId !== args.streamId || head === null) {
+      return { streamId: currentStreamId, acknowledgedSeq: current };
+    }
     const acknowledgedSeq = nextAcknowledgedSeq(current, args.appliedSeq, head.seq);
     if (acknowledgedSeq !== current) {
       await ctx.db.patch('chatroom_machineActionSeqHeads', head._id, {
@@ -166,6 +190,6 @@ export const acknowledge = mutation({
       });
     }
     await markAppliedConfigRowsProcessed(ctx, args.machineId, acknowledgedSeq);
-    return { acknowledgedSeq };
+    return { streamId: currentStreamId, acknowledgedSeq };
   },
 });

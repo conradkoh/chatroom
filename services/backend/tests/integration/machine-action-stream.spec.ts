@@ -1,10 +1,11 @@
 /**
  * Machine action stream queries for the cursor-applied daemon sync.
  *
- * `getHead` reports the per-machine stream head and acknowledged cursor.
- * `listAfterSeq` returns every entry after the cursor in `seq` order,
- * regardless of status. `acknowledge` advances the cursor monotonically and
- * marks applied configuration rows processed.
+ * `getHead` reports the stream identity, the per-machine stream head, and the
+ * acknowledged cursor. `listAfterSeq` returns every entry after the cursor in
+ * `seq` order with the page's stream identity. `acknowledge` advances the
+ * cursor monotonically for a matching identity and marks applied configuration
+ * rows processed.
  */
 
 import { describe, expect, test } from 'vitest';
@@ -49,23 +50,31 @@ async function writeConfig(
   );
 }
 
+type TestSessionId = Awaited<ReturnType<typeof createTestSession>>['sessionId'];
+
+async function getHead(sessionId: TestSessionId, machineId: string) {
+  return await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId });
+}
+
 describe('machineActionStream queries', () => {
-  test('getHead reports zero before any write and the last seq after writes', async () => {
+  test('getHead reports a null identity and zero positions before any write, and the last seq after writes', async () => {
     const { sessionId, chatroomId, machineId } = await seed('head');
 
-    expect(await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId })).toEqual(
-      { seq: 0, acknowledgedSeq: 0 }
-    );
+    expect(await getHead(sessionId, machineId)).toEqual({
+      streamId: null,
+      seq: 0,
+      acknowledgedSeq: 0,
+    });
 
     await writeConfig(chatroomId, machineId, 'model-a');
     await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
 
-    expect(await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId })).toEqual(
-      { seq: 2, acknowledgedSeq: 0 }
-    );
+    const head = await getHead(sessionId, machineId);
+    expect(head.streamId).toEqual(expect.any(String));
+    expect(head).toMatchObject({ seq: 2, acknowledgedSeq: 0 });
   });
 
-  test('listAfterSeq returns entries in seq order across statuses with hasMore', async () => {
+  test('listAfterSeq returns entries in seq order across statuses with hasMore and the page identity', async () => {
     const { sessionId, chatroomId, machineId } = await seed('after-seq');
 
     await writeConfig(chatroomId, machineId, 'model-a');
@@ -85,10 +94,12 @@ describe('machineActionStream queries', () => {
         createdAt: 1,
       })
     );
+    const head = await getHead(sessionId, machineId);
     // Acknowledging seq 2 makes the first two rows processed.
     await t.mutation(api.daemon.machineActionStream.acknowledge, {
       sessionId,
       machineId,
+      streamId: head.streamId,
       appliedSeq: 2,
     });
 
@@ -98,6 +109,7 @@ describe('machineActionStream queries', () => {
       afterSeq: 0,
       limit: 50,
     });
+    expect(afterZero.streamId).toBe(head.streamId);
     expect(
       afterZero.entries.map((entry) => [
         entry.seq,
@@ -149,9 +161,11 @@ describe('machineActionStream queries', () => {
     );
     await writeConfig(chatroomId, machineId, 'model-a');
     await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
+    const head = await getHead(sessionId, machineId);
     await t.mutation(api.daemon.machineActionStream.acknowledge, {
       sessionId,
       machineId,
+      streamId: head.streamId,
       appliedSeq: 1,
     });
 
@@ -187,27 +201,32 @@ describe('machineActionStream queries', () => {
     await writeConfig(chatroomId, machineId, 'model-a');
     await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
     await writeConfig(chatroomId, machineId, 'model-c', '/repo/c');
+    const head = await getHead(sessionId, machineId);
 
     expect(
       await t.mutation(api.daemon.machineActionStream.acknowledge, {
         sessionId,
         machineId,
+        streamId: head.streamId,
         appliedSeq: 2,
       })
-    ).toEqual({ acknowledgedSeq: 2 });
+    ).toEqual({ streamId: head.streamId, acknowledgedSeq: 2 });
 
     // A lower cursor never moves the acknowledged position back.
     expect(
       await t.mutation(api.daemon.machineActionStream.acknowledge, {
         sessionId,
         machineId,
+        streamId: head.streamId,
         appliedSeq: 1,
       })
-    ).toEqual({ acknowledgedSeq: 2 });
+    ).toEqual({ streamId: head.streamId, acknowledgedSeq: 2 });
 
-    expect(await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId })).toEqual(
-      { seq: 3, acknowledgedSeq: 2 }
-    );
+    expect(await getHead(sessionId, machineId)).toEqual({
+      streamId: head.streamId,
+      seq: 3,
+      acknowledgedSeq: 2,
+    });
 
     const legacy = await t.run((ctx) => ctx.db.get('chatroomWorkspaceAgentConfigInbox', legacyId));
     expect(legacy?.status).toBe('pending');
@@ -222,9 +241,10 @@ describe('machineActionStream queries', () => {
       await t.mutation(api.daemon.machineActionStream.acknowledge, {
         sessionId,
         machineId,
+        streamId: head.streamId,
         appliedSeq: 3,
       })
-    ).toEqual({ acknowledgedSeq: 3 });
+    ).toEqual({ streamId: head.streamId, acknowledgedSeq: 3 });
 
     const drained = await t.query(api.daemon.agentConfigInbox.listPending, {
       sessionId,
@@ -270,28 +290,151 @@ describe('machineActionStream queries', () => {
     const { sessionId, chatroomId, machineId } = await seed('ack-bounds');
     await writeConfig(chatroomId, machineId, 'model-a');
     await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
+    const head = await getHead(sessionId, machineId);
 
     expect(
       await t.mutation(api.daemon.machineActionStream.acknowledge, {
         sessionId,
         machineId,
+        streamId: head.streamId,
         appliedSeq: 99,
       })
-    ).toEqual({ acknowledgedSeq: 2 });
+    ).toEqual({ streamId: head.streamId, acknowledgedSeq: 2 });
     expect(
       await t.mutation(api.daemon.machineActionStream.acknowledge, {
         sessionId,
         machineId,
+        streamId: head.streamId,
         appliedSeq: 1.5,
       })
-    ).toEqual({ acknowledgedSeq: 2 });
-    expect(await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId })).toEqual(
-      { seq: 2, acknowledgedSeq: 2 }
-    );
+    ).toEqual({ streamId: head.streamId, acknowledgedSeq: 2 });
+    expect(await getHead(sessionId, machineId)).toEqual({
+      streamId: head.streamId,
+      seq: 2,
+      acknowledgedSeq: 2,
+    });
     const pending = await t.query(api.daemon.agentConfigInbox.listPending, {
       sessionId,
       machineId,
     });
     expect(pending).toEqual([]);
+  });
+
+  test('the head row _id is the stream identity on getHead and listAfterSeq, and a recreated head row changes it', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('identity');
+
+    expect((await getHead(sessionId, machineId)).streamId).toBeNull();
+    const emptyPage = await t.query(api.daemon.machineActionStream.listAfterSeq, {
+      sessionId,
+      machineId,
+      afterSeq: 0,
+      limit: 50,
+    });
+    expect(emptyPage.streamId).toBeNull();
+
+    await writeConfig(chatroomId, machineId, 'model-a');
+    const headIds = await t.run(async (ctx) => {
+      const rows = await ctx.db.query('chatroom_machineActionSeqHeads').collect();
+      return rows.map((row) => row._id);
+    });
+    const first = await getHead(sessionId, machineId);
+    expect(first.streamId).toEqual(expect.any(String));
+    expect(headIds).toContain(first.streamId);
+
+    const page = await t.query(api.daemon.machineActionStream.listAfterSeq, {
+      sessionId,
+      machineId,
+      afterSeq: 0,
+      limit: 50,
+    });
+    expect(page.streamId).toBe(first.streamId);
+
+    // Delete the head row (a Convex reset or restore): the next write recreates it.
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query('chatroom_machineActionSeqHeads').collect();
+      for (const row of rows) await ctx.db.delete('chatroom_machineActionSeqHeads', row._id);
+    });
+    expect(await getHead(sessionId, machineId)).toEqual({
+      streamId: null,
+      seq: 0,
+      acknowledgedSeq: 0,
+    });
+
+    await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
+    const second = await getHead(sessionId, machineId);
+    expect(second.streamId).toEqual(expect.any(String));
+    expect(second.streamId).not.toBe(first.streamId);
+    expect(second).toMatchObject({ seq: 1, acknowledgedSeq: 0 });
+  });
+
+  test('acknowledge with another stream identity returns the current identity and changes nothing', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('ack-mismatch');
+    await writeConfig(chatroomId, machineId, 'model-a');
+    await writeConfig(chatroomId, machineId, 'model-b', '/repo/b');
+    const head = await getHead(sessionId, machineId);
+
+    // A stale identity from an old stream incarnation changes nothing.
+    expect(
+      await t.mutation(api.daemon.machineActionStream.acknowledge, {
+        sessionId,
+        machineId,
+        streamId: 'old-stream-id',
+        appliedSeq: 2,
+      })
+    ).toEqual({ streamId: head.streamId, acknowledgedSeq: 0 });
+    // A null identity against an existing head also changes nothing.
+    expect(
+      await t.mutation(api.daemon.machineActionStream.acknowledge, {
+        sessionId,
+        machineId,
+        streamId: null,
+        appliedSeq: 2,
+      })
+    ).toEqual({ streamId: head.streamId, acknowledgedSeq: 0 });
+
+    expect(await getHead(sessionId, machineId)).toEqual({
+      streamId: head.streamId,
+      seq: 2,
+      acknowledgedSeq: 0,
+    });
+    const pending = await t.query(api.daemon.agentConfigInbox.listPending, {
+      sessionId,
+      machineId,
+    });
+    expect(pending.map((row) => row.seq)).toEqual([1, 2]);
+
+    // The bound identity still acknowledges normally.
+    expect(
+      await t.mutation(api.daemon.machineActionStream.acknowledge, {
+        sessionId,
+        machineId,
+        streamId: head.streamId,
+        appliedSeq: 2,
+      })
+    ).toEqual({ streamId: head.streamId, acknowledgedSeq: 2 });
+  });
+
+  test('two machines have different stream identities', async () => {
+    const first = await seed('machine-a');
+    const second = await seed('machine-b');
+    await writeConfig(first.chatroomId, first.machineId, 'model-a');
+    await writeConfig(second.chatroomId, second.machineId, 'model-b');
+
+    const firstHead = await getHead(first.sessionId, first.machineId);
+    const secondHead = await getHead(second.sessionId, second.machineId);
+
+    expect(firstHead.streamId).toEqual(expect.any(String));
+    expect(secondHead.streamId).toEqual(expect.any(String));
+    expect(firstHead.streamId).not.toBe(secondHead.streamId);
+
+    // Another machine's identity never acknowledges this machine's cursor.
+    expect(
+      await t.mutation(api.daemon.machineActionStream.acknowledge, {
+        sessionId: first.sessionId,
+        machineId: first.machineId,
+        streamId: secondHead.streamId,
+        appliedSeq: 1,
+      })
+    ).toEqual({ streamId: firstHead.streamId, acknowledgedSeq: 0 });
   });
 });
