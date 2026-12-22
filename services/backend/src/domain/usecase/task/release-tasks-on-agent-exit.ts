@@ -5,8 +5,8 @@
  *
  * Callers are daemon-shutdown release flows. Team-switch reassignment is
  * daemon-owned: the daemon applies the `team_switch` action and projects the
- * new assignee. The `agent.exited` lifecycle fact no longer triggers a release
- * — see `onAgentExited` (R1/R2).
+ * new assignee. The `agent.exited` lifecycle fact triggers no task-state
+ * release.
  */
 
 import { transitionTask } from './transition-task';
