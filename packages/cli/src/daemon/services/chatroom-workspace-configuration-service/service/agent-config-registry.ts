@@ -40,6 +40,12 @@ function normalizeDir(value: string): string {
   return value.trim().replace(/[/\\]+$/, '');
 }
 
+/** Slot and role a queued inbox event keeps pending until acknowledgement. */
+interface PendingEventTarget {
+  readonly configKey: string;
+  readonly roleKey: string;
+}
+
 export interface AgentConfigRegistry {
   /**
    * Replays pending inbox events, then follows the live inbox watch. With a
@@ -88,7 +94,8 @@ export function createAgentConfigRegistry(
   /** Events seen but not yet durably acked; guards ack retries. */
   const pendingEventIds = new Set<string>();
   const pendingConfigKeys = new Set<string>();
-  const pendingEventKeys = new Map<string, string>();
+  const pendingRoleKeys = new Set<string>();
+  const pendingEventTargets = new Map<string, PendingEventTarget>();
   const ackRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let stopped = false;
   let initialReplayComplete = false;
@@ -156,14 +163,34 @@ export function createAgentConfigRegistry(
     return true;
   };
 
+  /**
+   * Marks a slot and its role syncing until the event acknowledges. The watch
+   * calls this before the serial reconcile chain runs, so a queued event is
+   * never reported as absent while it waits.
+   */
+  const markEventQueued = (event: AgentConfigInboxEvent): void => {
+    if (event.machineId !== deps.machineId || event.agentType !== 'remote') return;
+    const configKey = entryKey(event.chatroomId, event.role, event.workingDir);
+    const role = roleKey(event.chatroomId, event.role);
+    pendingEventIds.add(event.eventId);
+    pendingEventTargets.set(event.eventId, { configKey, roleKey: role });
+    pendingConfigKeys.add(configKey);
+    pendingRoleKeys.add(role);
+  };
+
   /** Clears pending marks; a config key stays syncing until all its events ack. */
   const releasePendingEvent = (eventId: string): void => {
     pendingEventIds.delete(eventId);
-    const key = pendingEventKeys.get(eventId);
-    if (key === undefined) return;
-    pendingEventKeys.delete(eventId);
-    if ([...pendingEventKeys.values()].includes(key)) return;
-    pendingConfigKeys.delete(key);
+    const target = pendingEventTargets.get(eventId);
+    if (target === undefined) return;
+    pendingEventTargets.delete(eventId);
+    const remaining = [...pendingEventTargets.values()];
+    if (!remaining.some((entry) => entry.configKey === target.configKey)) {
+      pendingConfigKeys.delete(target.configKey);
+    }
+    if (!remaining.some((entry) => entry.roleKey === target.roleKey)) {
+      pendingRoleKeys.delete(target.roleKey);
+    }
   };
 
   /** Ack one event, retrying with backoff until the backend confirms. */
@@ -234,10 +261,7 @@ export function createAgentConfigRegistry(
     const pendingIds: string[] = [];
     for (const event of events) {
       if (stopped) return;
-      pendingEventIds.add(event.eventId);
-      const key = entryKey(event.chatroomId, event.role, event.workingDir);
-      pendingEventKeys.set(event.eventId, key);
-      pendingConfigKeys.add(key);
+      markEventQueued(event);
       applyEvent(event);
       pendingIds.push(event.eventId);
     }
@@ -245,28 +269,31 @@ export function createAgentConfigRegistry(
   };
 
   /**
-   * Validates raw backend rows, then reconciles. A batch that fails
-   * validation is logged loudly and left unprocessed — its events stay
-   * pending in the backend inbox and are re-delivered on the next boot,
-   * rather than being acked or partially applied.
+   * Validates raw backend rows. A batch that fails validation is logged loudly
+   * and left unprocessed — its events stay pending in the backend inbox and
+   * are re-delivered on the next boot, rather than being acked or partially
+   * applied.
    */
-  const reconcileRows = async (rows: unknown): Promise<void> => {
-    let events: readonly AgentConfigInboxEvent[];
+  const parseRows = (rows: unknown): readonly AgentConfigInboxEvent[] | undefined => {
     try {
-      events = mapAgentConfigInboxRows(rows);
+      return mapAgentConfigInboxRows(rows);
     } catch (error) {
       console.error(
         '[AgentConfigRegistry] agent config inbox rows deviate from the declared structure — skipping batch:',
         error
       );
-      return;
+      return undefined;
     }
-    await reconcile(events);
   };
 
   let reconcileChain = Promise.resolve();
   const enqueueRows = (rows: unknown): Promise<void> => {
-    reconcileChain = reconcileChain.then(() => reconcileRows(rows));
+    const events = parseRows(rows);
+    if (events === undefined) return reconcileChain;
+    // Mark the batch queued now, before the serial chain reaches it, so reads
+    // report `syncing` while the rows wait.
+    for (const event of events) markEventQueued(event);
+    reconcileChain = reconcileChain.then(() => reconcile(events));
     return reconcileChain;
   };
 
@@ -336,8 +363,9 @@ export function createAgentConfigRegistry(
       stopWatch?.();
       stopWatch = undefined;
       pendingEventIds.clear();
-      pendingEventKeys.clear();
+      pendingEventTargets.clear();
       pendingConfigKeys.clear();
+      pendingRoleKeys.clear();
       initialReplayComplete = false;
       for (const timer of ackRetryTimers.values()) clearTimeout(timer);
       ackRetryTimers.clear();
@@ -352,6 +380,8 @@ export function createAgentConfigRegistry(
       // slot is unknown once boot replay has completed.
       const key = slotKeyFor(chatroomId, role, workingDir) ?? '';
       if (!initialReplayComplete || pendingConfigKeys.has(key)) return 'syncing';
+      // A role with a queued event and no applied slot yet is syncing, not absent.
+      if (key === '' && pendingRoleKeys.has(roleKey(chatroomId, role))) return 'syncing';
       return configs.has(key) ? 'ready' : 'absent';
     },
   };
