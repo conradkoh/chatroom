@@ -59,7 +59,10 @@ import { enqueueUserMessageAtFront } from '../src/domain/usecase/chatroom/enqueu
 import { getTeamRolesFromChatroom } from '../src/domain/usecase/chatroom/get-team-roles';
 import { reorderQueuedMessage as reorderQueuedMessageUsecase } from '../src/domain/usecase/chatroom/reorder-queued-message';
 import { sendAutomatedUserMessage } from '../src/domain/usecase/chatroom/send-automated-user-message';
-import { markChatroomUnread } from '../src/domain/usecase/chatroom/unread-status';
+import {
+  markChatroomUnread,
+  markPendingHandoffNotification,
+} from '../src/domain/usecase/chatroom/unread-status';
 import {
   bindHandoffAttachments,
   deleteFileAttachments,
@@ -1056,6 +1059,7 @@ export async function runHandoffHandler(
 
   // Update unread status for chatroom owner.
   // Handoff-to-user notification only when no tasks or queued messages remain.
+  // Otherwise keep a pending marker for the completion projection to resolve.
   if (chatroom?.ownerId) {
     let shouldFlagHandoffNotification = false;
     if (isHandoffToUser) {
@@ -1063,6 +1067,9 @@ export async function runHandoffHandler(
       shouldFlagHandoffNotification = isWorkQueueEmpty;
     }
     await markChatroomUnread(ctx, args.chatroomId, chatroom.ownerId, shouldFlagHandoffNotification);
+    if (isHandoffToUser && !shouldFlagHandoffNotification) {
+      await markPendingHandoffNotification(ctx, args.chatroomId, chatroom.ownerId);
+    }
   }
 
   let targetDelivery: HandoffTargetDelivery | undefined;
