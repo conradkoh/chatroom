@@ -4,6 +4,7 @@ const DAEMON_COMMAND_EVENT_TYPES = [
   'task_complete',
   'task_promote',
   'team_switch',
+  'agent_wake',
   'daemon.ping',
   'daemon.gitRefresh',
   'daemon.localAction',

@@ -423,6 +423,47 @@ describe('mapMachineActionStreamPage', () => {
     ]);
   });
 
+  test('maps an agent_wake command entry to the daemon contract', () => {
+    const mapped = mapMachineActionStreamPage(
+      page({
+        hasMore: false,
+        entries: [
+          {
+            seq: 14,
+            kind: 'agent_command',
+            commandId: 'cmd-7',
+            deadline: 10_000,
+            timestamp: 1_000,
+            command: {
+              type: 'agent_wake',
+              chatroomId: 'room-1',
+              workspaceId: 'workspace-1',
+              workingDir: '/repo/wake',
+              roles: ['builder', 'coordinator'],
+            },
+          },
+        ],
+      })
+    );
+
+    expect(mapped.entries).toEqual([
+      {
+        seq: 14,
+        kind: 'agent_command',
+        commandId: 'cmd-7',
+        deadline: 10_000,
+        timestamp: 1_000,
+        command: {
+          type: 'agent_wake',
+          chatroomId: 'room-1',
+          workspaceId: 'workspace-1',
+          workingDir: '/repo/wake',
+          roles: ['builder', 'coordinator'],
+        },
+      },
+    ]);
+  });
+
   test('rejects a command entry with an unknown command type or missing id', () => {
     const commandEntry = {
       seq: 8,
