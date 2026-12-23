@@ -331,7 +331,6 @@ function setupHttpBackend(): void {
   mocks.httpQuery.mockImplementation(async (fn: unknown) => defaultHttpQuery(fn));
   mocks.httpMutation.mockImplementation(async (fn: unknown) => {
     if (endpointIs(fn, api.commands.reapOrphansForDaemonRestart)) return { reapedCount: 0 };
-    if (endpointIs(fn, api.daemon.agentConfigInbox.markProcessed)) return { processed: true };
     if (endpointIs(fn, api.daemon.machineActionStream.acknowledge)) {
       return { streamId: null, acknowledgedSeq: 0 };
     }
@@ -477,18 +476,18 @@ describe('daemon startup progress log', () => {
   });
 
   it('stops everything when a stop signal arrives before command readiness', async () => {
-    let releaseListLatest!: () => void;
-    const listLatestHeld = new Promise<unknown>((resolve) => {
-      releaseListLatest = () => resolve([]);
+    let releaseGetHead!: () => void;
+    const getHeadHeld = new Promise<unknown>((resolve) => {
+      releaseGetHead = () => resolve({ streamId: null, seq: 0, acknowledgedSeq: 0 });
     });
-    let enteredListLatest!: () => void;
-    const listLatestEntered = new Promise<void>((resolve) => {
-      enteredListLatest = resolve;
+    let enteredGetHead!: () => void;
+    const getHeadEntered = new Promise<void>((resolve) => {
+      enteredGetHead = resolve;
     });
     mocks.httpQuery.mockImplementation(async (fn: unknown) => {
-      if (endpointIs(fn, api.daemon.agentConfigInbox.listLatest)) {
-        enteredListLatest();
-        return listLatestHeld;
+      if (endpointIs(fn, api.daemon.machineActionStream.getHead)) {
+        enteredGetHead();
+        return getHeadHeld;
       }
       return defaultHttpQuery(fn);
     });
@@ -502,13 +501,13 @@ describe('daemon startup progress log', () => {
     const daemonPromise = startDaemon({ fleetOwnership: fleetPorts, commandHandlerSlot });
     // The runtime's signal handlers exist by now: startup is inside the
     // agent-config bootstrap step, before command readiness.
-    await listLatestEntered;
+    await getHeadEntered;
 
     process.emit('SIGTERM', 'SIGTERM');
     // Let the signal path finish shutdown while the effect is still awaiting.
     // `releaseLock` is shutdown's last step before it resolves the run.
     await vi.waitFor(() => expect(mocks.releaseLock).toHaveBeenCalled(), { timeout: 5_000 });
-    releaseListLatest();
+    releaseGetHead();
 
     await settlesWithin(daemonPromise, 2_000);
 

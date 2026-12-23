@@ -63,9 +63,7 @@ describe('AgentConfigRegistry boot acknowledgement cost', () => {
       },
     };
     const registry = createAgentConfigRegistry({
-      sessionId: 'session-1',
       machineId: 'machine-1',
-      backend,
       store,
     });
     const stream = createMachineActionStream({

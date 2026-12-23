@@ -1,12 +1,10 @@
 import { z } from 'zod';
 
-import type { AgentConfigInboxEvent } from '../../../../infrastructure/mappers/map-agent-config-inbox-rows.js';
 import {
   applyConfigEvent,
   configSlotKey,
   configStateForSlot,
   EMPTY_APPLIED_AGENT_CONFIG_STATE,
-  seedLegacyConfig,
   selectAgentConfigEventRejection,
   type AgentConfigEntry,
   type AgentConfigEventFields,
@@ -16,7 +14,6 @@ import {
   type MachineSyncPosition,
 } from '../../../domain/usecase/reconcile-agent-config-inbox.js';
 import type { InboxStateStore } from '../../../infrastructure/inbox/index.js';
-import { createConvexAgentConfigGateway } from '../infrastructure/adapters/convex-agent-config-gateway.js';
 
 export type {
   AgentConfigEntry,
@@ -24,12 +21,7 @@ export type {
 } from '../../../domain/usecase/reconcile-agent-config-inbox.js';
 
 export interface AgentConfigRegistryDependencies {
-  readonly sessionId: string;
   readonly machineId: string;
-  readonly backend: {
-    mutation: (fn: unknown, args: Record<string, unknown>) => Promise<unknown>;
-    query: (fn: unknown, args: Record<string, unknown>) => Promise<unknown>;
-  };
   /** Durable applied configuration map, kept in `inboxes.sqlite` across daemon restarts. */
   readonly store: InboxStateStore;
 }
@@ -60,7 +52,7 @@ const appliedAgentConfigStateSchema: z.ZodType<AppliedAgentConfigState> = z.obje
 /**
  * Restores the durable applied configuration map. A missing record means this
  * machine never synced on this store; a malformed record is dropped so the
- * prefix rebuilds from the stream and the legacy seed.
+ * prefix rebuilds from the stream.
  */
 function loadAppliedState(
   store: InboxStateStore,
@@ -80,18 +72,13 @@ function loadAppliedState(
 
 export interface AgentConfigRegistry {
   /**
-   * Seeds rows written before the stream existed (no `seq`). Runs once on a
-   * first boot, before the stream consumer applies numbered entries.
-   */
-  seedLegacy(): Promise<void>;
-  /**
    * Applies one configuration stream event and persists the applied
    * configuration map before the stream cursor advances.
    */
   applyStreamEvent(event: AgentConfigStreamEvent): void;
   /**
-   * Clears the stream-fed applied configuration map and requests the legacy
-   * seed again for the rebound stream. Runs synchronously before any await.
+   * Clears the stream-fed applied configuration map for the rebound stream.
+   * Runs synchronously before any await.
    */
   reset(): void;
   /**
@@ -130,7 +117,6 @@ export interface AgentConfigRegistry {
 export function createAgentConfigRegistry(
   deps: AgentConfigRegistryDependencies
 ): AgentConfigRegistry {
-  const gateway = createConvexAgentConfigGateway(deps.backend);
   const stateKey = { inboxType: STATE_INBOX_TYPE, scopeKey: deps.machineId };
 
   const restored = loadAppliedState(deps.store, deps.machineId);
@@ -138,8 +124,6 @@ export function createAgentConfigRegistry(
   let appliedState: AppliedAgentConfigState = restored ?? EMPTY_APPLIED_AGENT_CONFIG_STATE;
   /** Cursor and head last reported by the machine action stream. */
   let syncPosition: MachineSyncPosition = { appliedSeq: 0, headSeq: undefined };
-  /** No durable state existed, so rows written before the stream still need a seed. */
-  let needsLegacySeed = restored === null;
 
   /** Logs and classifies one event that must not shape local state. */
   const rejectionOf = (
@@ -159,53 +143,7 @@ export function createAgentConfigRegistry(
     return rejection;
   };
 
-  /** Pre-`seq` rows only: the rows the legacy seed reads. */
-  const legacyRows = (events: readonly AgentConfigInboxEvent[]): readonly AgentConfigInboxEvent[] =>
-    events.filter((event) => event.seq === undefined);
-
-  /** Best-effort ack for a pre-`seq` pending row; the applied map already holds it. */
-  const acknowledgeLegacyEvent = async (eventId: string): Promise<void> => {
-    try {
-      await gateway.markAgentConfigEventProcessed({
-        sessionId: deps.sessionId,
-        machineId: deps.machineId,
-        eventId,
-      });
-    } catch (error) {
-      console.warn('[AgentConfigRegistry] legacy config event acknowledgement failed:', error);
-    }
-  };
-
   return {
-    seedLegacy: async () => {
-      if (!needsLegacySeed) return;
-      const [latest, pending] = await Promise.all([
-        gateway.listLatestAgentConfigEvents({
-          sessionId: deps.sessionId,
-          machineId: deps.machineId,
-        }),
-        gateway.listPendingAgentConfigEvents({
-          sessionId: deps.sessionId,
-          machineId: deps.machineId,
-        }),
-      ]);
-      const legacy = [...legacyRows(latest), ...legacyRows(pending)].sort(
-        (a, b) => a._creationTime - b._creationTime
-      );
-      const seeded = legacy.reduce(
-        (state, event) => seedLegacyConfig(state, event, rejectionOf(event)),
-        appliedState
-      );
-      needsLegacySeed = false;
-      if (seeded !== appliedState) {
-        deps.store.save(stateKey, seeded);
-        appliedState = seeded;
-      }
-      // Legacy pending rows are already in the applied map: ack them so the inbox clears.
-      for (const event of legacyRows(pending)) {
-        await acknowledgeLegacyEvent(event.eventId);
-      }
-    },
     applyStreamEvent: (event) => {
       const next = applyConfigEvent(appliedState, event, rejectionOf(event));
       if (next === appliedState) return;
@@ -216,7 +154,6 @@ export function createAgentConfigRegistry(
       appliedState = EMPTY_APPLIED_AGENT_CONFIG_STATE;
       syncPosition = { appliedSeq: 0, headSeq: undefined };
       deps.store.save(stateKey, appliedState);
-      needsLegacySeed = true;
     },
     updateSyncPosition: (position) => {
       syncPosition = position;

@@ -57,6 +57,17 @@ async function getHead(sessionId: TestSessionId, machineId: string) {
   return await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId });
 }
 
+async function pendingConfigRows(machineId: string) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroomWorkspaceAgentConfigInbox')
+      .withIndex('by_machine_status_seq', (q) =>
+        q.eq('machineId', machineId).eq('status', 'pending')
+      )
+      .order('asc')
+      .collect()
+  );
+}
 describe('machineActionStream queries', () => {
   test('getHead reports a null identity and zero positions before any write, and the last seq after writes', async () => {
     const { sessionId, chatroomId, machineId } = await seed('head');
@@ -170,10 +181,7 @@ describe('machineActionStream queries', () => {
       appliedSeq: 1,
     });
 
-    const pending = await t.query(api.daemon.agentConfigInbox.listPending, {
-      sessionId,
-      machineId,
-    });
+    const pending = await pendingConfigRows(machineId);
     // Undefined `seq` sorts before every number in the index, so the legacy
     // row stays in the pending list ahead of the numbered stream rows.
     expect(pending.map((row) => [row.seq, row.model])).toEqual([
@@ -232,10 +240,7 @@ describe('machineActionStream queries', () => {
     const legacy = await t.run((ctx) => ctx.db.get('chatroomWorkspaceAgentConfigInbox', legacyId));
     expect(legacy?.status).toBe('pending');
 
-    const remaining = await t.query(api.daemon.agentConfigInbox.listPending, {
-      sessionId,
-      machineId,
-    });
+    const remaining = await pendingConfigRows(machineId);
     expect(remaining.map((row) => row.seq)).toEqual([undefined, 3]);
 
     expect(
@@ -247,10 +252,7 @@ describe('machineActionStream queries', () => {
       })
     ).toEqual({ streamId: head.streamId, acknowledgedSeq: 3 });
 
-    const drained = await t.query(api.daemon.agentConfigInbox.listPending, {
-      sessionId,
-      machineId,
-    });
+    const drained = await pendingConfigRows(machineId);
     expect(drained.map((row) => row.seq)).toEqual([undefined]);
   });
 
@@ -314,10 +316,7 @@ describe('machineActionStream queries', () => {
       seq: 2,
       acknowledgedSeq: 2,
     });
-    const pending = await t.query(api.daemon.agentConfigInbox.listPending, {
-      sessionId,
-      machineId,
-    });
+    const pending = await pendingConfigRows(machineId);
     expect(pending).toEqual([]);
   });
 
@@ -398,10 +397,7 @@ describe('machineActionStream queries', () => {
       seq: 2,
       acknowledgedSeq: 0,
     });
-    const pending = await t.query(api.daemon.agentConfigInbox.listPending, {
-      sessionId,
-      machineId,
-    });
+    const pending = await pendingConfigRows(machineId);
     expect(pending.map((row) => row.seq)).toEqual([1, 2]);
 
     // The bound identity still acknowledges normally.

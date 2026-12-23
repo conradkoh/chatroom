@@ -5,7 +5,6 @@ import {
   configSlotKey,
   configStateForSlot,
   EMPTY_APPLIED_AGENT_CONFIG_STATE,
-  seedLegacyConfig,
   selectAgentConfigEventRejection,
   type AgentConfigReconcileEvent,
   type AppliedAgentConfigState,
@@ -113,22 +112,6 @@ describe('applyConfigEvent', () => {
     const next = applyConfigEvent(base, event({ seq: 1 }), 'non-remote');
 
     expect(next).toBe(base);
-  });
-});
-
-describe('seedLegacyConfig', () => {
-  it('writes the slot at position zero', () => {
-    const next = seedLegacyConfig(state(), event({ model: 'legacy-model' }), undefined);
-
-    expect(next.configs['room-1:builder:/repo/a']).toMatchObject({
-      model: 'legacy-model',
-      seq: 0,
-    });
-  });
-
-  it('leaves the map unchanged for a rejected legacy row', () => {
-    const base = state();
-    expect(seedLegacyConfig(base, event(), 'foreign-machine')).toBe(base);
   });
 });
 
