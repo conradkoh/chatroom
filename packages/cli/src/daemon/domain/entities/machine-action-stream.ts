@@ -3,8 +3,10 @@
  * services it feeds.
  *
  * Every kind shares one per-machine monotonic `seq`, so one durable cursor
- * orders all kinds. The consumer applies entries strictly in `seq` order, and
- * a gap waits.
+ * orders all kinds. The consumer applies entries in `seq` order, and a gap
+ * waits. A contiguous run of ordinary start commands applies concurrently
+ * across slots and serially within one slot; every other entry is an ordered
+ * barrier. The cursor advances only after the full run persists.
  *
  * `TaskChangeOrigin` mirrors the backend wire values. `role_placement` marks a
  * task change emitted when a role placement is created or moves machines.

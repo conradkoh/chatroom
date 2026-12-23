@@ -51,8 +51,12 @@ notification channel. `entry/` builds the port and injects the consumer.
 | `task-change-stream-applier.ts`           | Applies task changes to the task store; ignores its own echo  |
 
 - The feed publishes only the head and never a snapshot payload.
+- A bound-consistent feed head replaces the per-sync head read when `seq >= cursor`.
+- A feed head at the cursor skips the page read and keeps acknowledgement retry.
 - A gap in `seq` waits. An entry at or below the cursor is a no-op.
-- The applier persists service state before the cursor advances; the cursor persists before the acknowledgement.
+- Contiguous ordinary `agent.requestStart` entries apply concurrently across slots and serially within one slot.
+- Stop, restart, team-switch, config, task, wake, promotion, and completion entries stay barriers. A `user.restart` start and a team-switch-marked entry stay barriers too.
+- The cursor advances only after every entry in the run persists. The applier persists service state before the cursor advances; the cursor persists before the acknowledgement.
 - Task changes arrive in `seq` order. `daemon.taskStatus.listActive` is a bounded snapshot reconcile source for the task store (boot, agent start, periodic safety net, stream reset, and rejected projections), never a daemon watch.
 
 ### Pending-row sources

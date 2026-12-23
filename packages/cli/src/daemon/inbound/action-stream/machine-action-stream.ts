@@ -2,10 +2,14 @@
  * Machine action stream consumer.
  *
  * Owns the one durable per-machine cursor in `inboxes.sqlite` and the ordered
- * apply loop for every stream kind. Entries apply strictly in `seq` order: a
- * gap waits, and an entry at or below the cursor is a no-op. The applier
- * persists its service state before the cursor advances, and the cursor is
- * persisted before the backend acknowledgement.
+ * apply loop for every stream kind. Entries advance in `seq` order: a gap
+ * waits, and an entry at or below the cursor is a no-op. A contiguous run of
+ * lane entries applies concurrently across distinct lanes and serially within
+ * one lane; every other entry is an ordered barrier. The cursor advances only
+ * after the full run resolves. The applier persists its service state before
+ * the cursor advances, and the cursor is persisted before the backend
+ * acknowledgement. A bound-consistent feed head replaces the per-sync head
+ * read, and a head at the cursor skips the page read.
  *
  * The cursor and the applied prefix are bound to one stream incarnation. A
  * missing, unbound, or malformed cursor, an identity mismatch, or a same-
@@ -45,6 +49,12 @@ export interface MachineActionApplier<TEntry extends MachineActionStreamEntryLik
   reset(): Promise<void> | void;
   /** Applies one entry. The cursor advances only after this resolves. */
   apply(entry: TEntry): Promise<void>;
+  /**
+   * Optional concurrency lane for a non-barrier entry.
+   * Undefined entries act as ordered barriers. A contiguous run of lane entries
+   * applies concurrently across distinct lanes and serially within one lane.
+   */
+  concurrencyKey?(entry: TEntry): string | undefined;
   /** Reports the applied cursor and the last observed head. */
   updateSyncPosition?(position: MachineSyncPosition): void;
 }
@@ -93,8 +103,11 @@ interface PageApplyOutcome {
   readonly reachedGap: boolean;
 }
 
-/** Result of trying to apply one stream entry. */
-type EntryOutcome = 'applied' | 'skip' | 'gap' | 'stopped';
+/** One lane entry with its concurrency lane key. */
+interface LaneEntry<TEntry> {
+  readonly entry: TEntry;
+  readonly lane: string;
+}
 
 /** Outcome of draining pages for one sync attempt. */
 type DrainOutcome = 'complete' | 'reobserve' | 'abort';
@@ -299,30 +312,70 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     }
   };
 
-  /** Applies the contiguous entries of one page; a gap stops the prefix. */
-  const applyPage = async (page: MachineActionStreamPage<TEntry>): Promise<PageApplyOutcome> => {
-    const outcomes: EntryOutcome[] = [];
-    for (const entry of page.entries) {
-      const outcome = await applyPageEntry(entry);
-      outcomes.push(outcome);
-      if (outcome === 'stopped' || outcome === 'gap') break;
+  /** Runs one contiguous lane run; every lane settles before a rejection rethrows. */
+  const applyLaneRun = async (run: readonly LaneEntry<TEntry>[]): Promise<void> => {
+    const lanes = new Map<string, TEntry[]>();
+    for (const { entry, lane } of run) {
+      const existing = lanes.get(lane);
+      if (existing) existing.push(entry);
+      else lanes.set(lane, [entry]);
     }
-    return {
-      appliedAny: outcomes.includes('applied'),
-      reachedGap: outcomes.includes('gap'),
-    };
+    const results = await Promise.allSettled(
+      [...lanes.values()].map(async (laneEntries) => {
+        for (const laneEntry of laneEntries) await deps.applier.apply(laneEntry);
+      })
+    );
+    const rejected = results.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected'
+    );
+    if (rejected) throw rejected.reason;
   };
 
-  /** Applies one entry only when it is the next contiguous position. */
-  const applyPageEntry = async (entry: TEntry): Promise<EntryOutcome> => {
-    if (stopped) return 'stopped';
-    if (entry.seq <= cursor) return 'skip'; // duplicate or replayed entry
-    if (entry.seq !== cursor + 1) return 'gap'; // wait for the missing position
-    await deps.applier.apply(entry);
-    cursor = entry.seq;
-    persistCursor();
-    reportPosition();
-    return 'applied';
+  /** Applies the contiguous entries of one page; a gap stops the prefix. */
+  const applyPage = async (page: MachineActionStreamPage<TEntry>): Promise<PageApplyOutcome> => {
+    let appliedAny = false;
+    let reachedGap = false;
+    const keyOf = deps.applier.concurrencyKey?.bind(deps.applier);
+    let index = 0;
+    while (index < page.entries.length) {
+      if (stopped) break;
+      const entry = page.entries[index];
+      if (entry.seq <= cursor) {
+        index += 1;
+        continue;
+      }
+      if (entry.seq !== cursor + 1) {
+        reachedGap = true;
+        break;
+      }
+      const lane = keyOf?.(entry);
+      if (lane === undefined) {
+        await deps.applier.apply(entry);
+        cursor = entry.seq;
+        persistCursor();
+        reportPosition();
+        appliedAny = true;
+        index += 1;
+        continue;
+      }
+      const run: LaneEntry<TEntry>[] = [];
+      let expectedSeq = entry.seq;
+      while (index + run.length < page.entries.length) {
+        const candidate = page.entries[index + run.length];
+        if (candidate.seq !== expectedSeq) break;
+        const candidateLane = keyOf?.(candidate);
+        if (candidateLane === undefined) break;
+        run.push({ entry: candidate, lane: candidateLane });
+        expectedSeq += 1;
+      }
+      await applyLaneRun(run);
+      cursor = run[run.length - 1].entry.seq;
+      persistCursor();
+      reportPosition();
+      appliedAny = true;
+      index += run.length;
+    }
+    return { appliedAny, reachedGap };
   };
 
   /**
@@ -351,9 +404,9 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
    * One sync: read the head (or reuse a bound-consistent feed head) and reset
    * when the cursor is unbound, the identity changed, or the same stream
    * rewound. Then apply the contiguous prefix, persist the cursor after each
-   * entry, and acknowledge the bound cursor. A page with a changed identity
-   * sends the sync back to read the head again. A gap stops the prefix where
-   * it is.
+   * entry or lane run, and acknowledge the bound cursor. A page with a
+   * changed identity sends the sync back to read the head again. A gap stops
+   * the prefix where it is.
    */
   const syncOnce = async (fedHead?: MachineActionStreamHead): Promise<void> => {
     let reobservations = 0;

@@ -81,13 +81,15 @@ blob.
 ## Daemon dispatch rule
 
 The rule is stated in [the daemon entry README](../../packages/cli/src/daemon/entry/README.md). The
-machine command inbox sets the ordering
-([machine-command-inbox.ts](../../packages/cli/src/daemon/inbound/command-inbox/machine-command-inbox.ts)).
+machine action stream sets the ordering
+([machine-action-stream.ts](../../packages/cli/src/daemon/inbound/action-stream/machine-action-stream.ts)).
 
-- Agent commands serialize per chatroom, role and working directory. They also wait for the
-  machine-wide tail.
-- Every other command runs on the machine-wide tail, and waits for all workspace tails.
-- A command is acknowledged after its handler returns.
+- Ordinary agent start commands serialize per chatroom, role and working directory. Distinct slots
+  run concurrently.
+- Stop, restart, team-switch, config, task, wake, promotion, and completion entries are ordered
+  barriers. A barrier waits for prior start lanes, and a later lane waits for the barrier.
+- The cursor advances only after the full run persists. The cursor persists before the
+  acknowledgement.
 - Long work starts a domain use case without awaiting it, and that use case owns its own dedup.
 
 The inbox is claimed in batches. `claimNextBatch` claims up to `MACHINE_COMMAND_CLAIM_BATCH_SIZE`

@@ -27,6 +27,14 @@ const STREAM_B = 'stream-b';
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 function entry(seq: number, kind: TestEntry['kind'] = 'fake_a', tag = `tag-${seq}`): TestEntry {
   return { seq, kind, tag };
 }
@@ -1320,6 +1328,242 @@ describe('machine action stream feed head reuse', () => {
       errorSpy.mockRestore();
       vi.useRealTimers();
     }
+  });
+});
+
+describe('machine action stream concurrency lanes', () => {
+  test('lane entries with distinct keys overlap and the cursor advances after both resolve', async () => {
+    const harness = createGateway({
+      entries: [entry(1, 'fake_a', 'lane-a'), entry(2, 'fake_a', 'lane-b')],
+    });
+    const memory = createMemoryStore();
+    const started: number[] = [];
+    const gates = new Map([
+      [1, deferred()],
+      [2, deferred()],
+    ]);
+    const applier: MachineActionApplier<TestEntry> = {
+      reset: () => undefined,
+      apply: async (candidate) => {
+        started.push(candidate.seq);
+        await gates.get(candidate.seq)!.promise;
+      },
+      concurrencyKey: (candidate) => candidate.tag,
+      updateSyncPosition: () => undefined,
+    };
+    const stream = createMachineActionStream({
+      machineId: 'machine-1',
+      gateway: harness.gateway,
+      store: memory.store,
+      applier,
+    });
+
+    const running = stream.start();
+    await vi.waitFor(() => expect(started).toEqual([1, 2]));
+    expect(stream.appliedSeq()).toBe(0);
+    expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 0 });
+    expect(harness.acks).toEqual([]);
+
+    gates.get(1)!.resolve();
+    await tick();
+    expect(stream.appliedSeq()).toBe(0);
+    expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 0 });
+
+    gates.get(2)!.resolve();
+    await running;
+
+    expect(stream.appliedSeq()).toBe(2);
+    expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 2 });
+    expect(harness.acks).toEqual([2]);
+    stream.stop();
+  });
+
+  test('lane entries with one key run serially in seq order', async () => {
+    const harness = createGateway({
+      entries: [entry(1, 'fake_a', 'slot'), entry(2, 'fake_a', 'slot')],
+    });
+    const memory = createMemoryStore();
+    const started: number[] = [];
+    const finished: number[] = [];
+    const firstGate = deferred();
+    const applier: MachineActionApplier<TestEntry> = {
+      reset: () => undefined,
+      apply: async (candidate) => {
+        started.push(candidate.seq);
+        if (candidate.seq === 1) await firstGate.promise;
+        finished.push(candidate.seq);
+      },
+      concurrencyKey: () => 'slot',
+    };
+    const stream = createMachineActionStream({
+      machineId: 'machine-1',
+      gateway: harness.gateway,
+      store: memory.store,
+      applier,
+    });
+
+    const running = stream.start();
+    await vi.waitFor(() => expect(started).toEqual([1]));
+    await tick();
+    expect(started).toEqual([1]);
+    expect(finished).toEqual([]);
+    expect(stream.appliedSeq()).toBe(0);
+
+    firstGate.resolve();
+    await running;
+
+    expect(started).toEqual([1, 2]);
+    expect(finished).toEqual([1, 2]);
+    expect(stream.appliedSeq()).toBe(2);
+    expect(harness.acks).toEqual([2]);
+    stream.stop();
+  });
+
+  test('a barrier waits for a prior lane run and a later lane waits for the barrier', async () => {
+    const harness = createGateway({
+      entries: [
+        entry(1, 'fake_a', 'lane-a'),
+        entry(2, 'fake_b', 'barrier'),
+        entry(3, 'fake_a', 'lane-b'),
+      ],
+    });
+    const memory = createMemoryStore();
+    const events: string[] = [];
+    const laneGate = deferred();
+    const barrierGate = deferred();
+    const applier: MachineActionApplier<TestEntry> = {
+      reset: () => undefined,
+      apply: async (candidate) => {
+        events.push(`start:${candidate.seq}`);
+        if (candidate.seq === 1) await laneGate.promise;
+        if (candidate.seq === 2) await barrierGate.promise;
+        events.push(`end:${candidate.seq}`);
+      },
+      concurrencyKey: (candidate) => (candidate.kind === 'fake_a' ? candidate.tag : undefined),
+    };
+    const stream = createMachineActionStream({
+      machineId: 'machine-1',
+      gateway: harness.gateway,
+      store: memory.store,
+      applier,
+    });
+
+    const running = stream.start();
+    await vi.waitFor(() => expect(events).toEqual(['start:1']));
+    await tick();
+    expect(events).toEqual(['start:1']);
+
+    laneGate.resolve();
+    await vi.waitFor(() => expect(events).toEqual(['start:1', 'end:1', 'start:2']));
+    expect(stream.appliedSeq()).toBe(1);
+
+    barrierGate.resolve();
+    await running;
+
+    expect(events).toEqual(['start:1', 'end:1', 'start:2', 'end:2', 'start:3', 'end:3']);
+    expect(stream.appliedSeq()).toBe(3);
+    stream.stop();
+  });
+
+  test('a rejected lane holds the cursor, waits for every lane to settle, and retries the run', async () => {
+    vi.useFakeTimers();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway({
+        entries: [entry(1, 'fake_a', 'lane-a'), entry(2, 'fake_a', 'lane-b')],
+      });
+      const memory = createMemoryStore();
+      const attempts: number[] = [];
+      const laneGate = deferred();
+      let failLaneB = true;
+      const applier: MachineActionApplier<TestEntry> = {
+        reset: () => undefined,
+        apply: async (candidate) => {
+          attempts.push(candidate.seq);
+          if (candidate.seq === 1) {
+            await laneGate.promise;
+            return;
+          }
+          if (failLaneB) {
+            failLaneB = false;
+            throw new Error('lane b failed');
+          }
+        },
+        concurrencyKey: (candidate) => candidate.tag,
+      };
+      const stream = createMachineActionStream({
+        machineId: 'machine-1',
+        gateway: harness.gateway,
+        store: memory.store,
+        applier,
+      });
+
+      const running = stream.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toEqual([1, 2]);
+      // Lane B already rejected, but the run waits for lane A to settle.
+      expect(stream.appliedSeq()).toBe(0);
+      expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 0 });
+
+      laneGate.resolve();
+      await running;
+      expect(stream.appliedSeq()).toBe(0);
+      expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 0 });
+      expect(harness.acks).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(attempts).toEqual([1, 2, 1, 2]);
+      expect(stream.appliedSeq()).toBe(2);
+      expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 2 });
+      expect(harness.acks).toEqual([2]);
+      stream.stop();
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('a gap inside a lane run stops at the prefix and applies the gap later', async () => {
+    const harness = createGateway({
+      entries: [
+        entry(1, 'fake_a', 'lane-a'),
+        entry(2, 'fake_a', 'lane-b'),
+        entry(4, 'fake_a', 'lane-c'),
+      ],
+    });
+    const memory = createMemoryStore();
+    const applied: number[] = [];
+    const applier: MachineActionApplier<TestEntry> = {
+      reset: () => undefined,
+      apply: async (candidate) => {
+        applied.push(candidate.seq);
+      },
+      concurrencyKey: (candidate) => candidate.tag,
+    };
+    const feed = createFeedStub();
+    const stream = createMachineActionStream({
+      machineId: 'machine-1',
+      gateway: harness.gateway,
+      store: memory.store,
+      applier,
+    });
+
+    await stream.start(feed.feed);
+    expect(applied).toEqual([1, 2]);
+    expect(stream.appliedSeq()).toBe(2);
+    expect(harness.acks).toEqual([2]);
+
+    harness.entries.push(entry(3, 'fake_a', 'lane-c'));
+    harness.raiseHead(4);
+    feed.fire({ streamId: STREAM_A, seq: 4, acknowledgedSeq: 2 });
+    await tick();
+    await tick();
+
+    expect(applied).toEqual([1, 2, 3, 4]);
+    expect(stream.appliedSeq()).toBe(4);
+    expect(harness.acks).toEqual([2, 4]);
+    stream.stop();
   });
 });
 
