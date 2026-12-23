@@ -120,7 +120,7 @@ function printApplyResult(result: ApplyAgentConfigResult): void {
   if (note) console.log(`  ${note}`);
 }
 
-/** Sets a role's harness and model; the backend decides save, restart or no-op. */
+/** Sets a role's harness and model; the backend saves the config and requests a start. */
 export async function setAgentConfig(
   chatroomId: string,
   options: { role: string; harness: string; model: string },

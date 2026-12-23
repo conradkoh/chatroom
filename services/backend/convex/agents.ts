@@ -372,7 +372,7 @@ export const requestRestart = mutation({
 
 /**
  * Save-only: persists an agent configuration without starting or restarting anything. The
- * start-with-favourites flow relies on this. Use `applyConfig` to save and restart a changed agent.
+ * start-with-favourites flow relies on this. Use `applyConfig` to save a changed agent and request a start.
  */
 export const saveConfig = mutation({
   args: {
@@ -411,8 +411,9 @@ export const saveConfig = mutation({
 });
 
 /**
- * Saves a role's harness and model and restarts the agent only when the effective harness or model
- * changed. Unchanged → no write; changed and not running → saved; changed and running → restarted.
+ * Saves a role's harness and model and appends a start request only when the effective harness or
+ * model changed. Unchanged → no write; first configuration → saved; changed configuration →
+ * requested, and the daemon decides no-op or restart from its local slot.
  */
 export const applyConfig = mutation({
   args: {

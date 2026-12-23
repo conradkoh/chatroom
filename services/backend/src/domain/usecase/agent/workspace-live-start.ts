@@ -29,12 +29,6 @@ function liveStartKey(role: string, machineId: string, workingDir: string): stri
 }
 
 /**
- * One bounded read per machine; unexpired pending/processing `agent.requestStart`
- * and `agent.restart` for this chatroom. The total across machines and statuses
- * is capped, so an oversized inbox throws the typed limit error instead of
- * scanning without bound.
- */
-/**
  * One bounded read per machine/status returning the live rows themselves. The
  * total is capped, so an oversized inbox throws the typed limit error before
  * the caller can enqueue anything. Callers that also need command dedup carry
