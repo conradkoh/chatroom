@@ -1,23 +1,20 @@
 /**
- * P4 start contract and P5 reactive feed — end-to-end over the real
+ * P4 start contract and task-change ingress — end-to-end over the real
  * AgentWorkManager and the real TaskService.
  *
- * A start must rehydrate the role's tasks from the backend feed before reconcile,
- * even when the local read model is empty and no inbox event was written, and it
- * must clear the role's delivery state. A reconnecting feed must deliver tasks
- * created while the daemon was offline, adopt a new task id, and dedup a
- * duplicate emit.
+ * A start reads the role's tasks from the durable task store before reconcile
+ * and can clear the role's delivery state. An empty store seeds once from the
+ * legacy snapshot query; later task state arrives as ordered `task_change`
+ * entries. A new task id is adopted and a duplicate emit is deduped.
  */
 
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
-import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { api } from '../../../../../api.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
-import { createTaskStatusFeed } from '../../../../inbound/state-feed/task-status-feed.js';
 import {
   AgentWorkManager,
   createAgentTaskStateService,
@@ -25,6 +22,7 @@ import {
 } from '../../../agent-process-service/index.js';
 import { createInMemoryTaskHandoffRepository } from '../../infrastructure/repository/task-handoff-repository.js';
 import { createTaskService } from '../task-service.js';
+import { createTaskChangeFeed } from '../test-fixtures/task-change-feed.js';
 
 const CHATROOM = 'room-1';
 const ROLE = 'builder';
@@ -33,15 +31,6 @@ const TASK_ID = 'task-1';
 const CONFIG = { agentHarness: 'cursor-sdk', model: 'test-model', workingDir: '/test/workspace' };
 const TASK_TIME = 1_700_000_000_000;
 const WARN_TASK_ID = 'task-warn';
-
-/** Real task-status feed over the test's fake Convex client. */
-function statusFeedFor(wsClient: unknown) {
-  return createTaskStatusFeed({
-    wsClient: wsClient as ConvexClient,
-    sessionId: 'session-1',
-    machineId: MACHINE,
-  });
-}
 
 function activeTask(overrides: Record<string, unknown> = {}): AssignedTask {
   return {
@@ -158,6 +147,7 @@ function createHarness(
   return {
     manager,
     taskService,
+    taskChangeFeed: createTaskChangeFeed(taskService),
     feed,
     prompts,
     mutations,
@@ -179,11 +169,15 @@ describe('agent start rehydrates the role before reconciling', () => {
     vi.restoreAllMocks();
   });
 
-  test('a start with a pending task and an empty read model delivers the task without an inbox event', async () => {
+  test('a start rehydrates the role from the task store without a backend feed query', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const harness = createHarness();
+    const harness = createHarness({ feed: [activeTask()] });
     try {
       expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toEqual([]);
+      harness.taskChangeFeed.pushStatuses([activeTask()]);
+      expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
+        { taskId: TASK_ID, status: 'pending' },
+      ]);
 
       await harness.manager.handleAgentStarted({
         chatroomId: CHATROOM,
@@ -192,20 +186,7 @@ describe('agent start rehydrates the role before reconciling', () => {
       } as AgentStartedEvent);
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
 
-      expect(harness.listActiveQueries()).toEqual([
-        {
-          name: getFunctionName(api.daemon.taskStatus.listActive),
-          args: {
-            sessionId: 'session-1',
-            machineId: MACHINE,
-            chatroomId: CHATROOM,
-            role: ROLE,
-          },
-        },
-      ]);
-      expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
-        { taskId: TASK_ID, status: 'pending' },
-      ]);
+      expect(harness.listActiveQueries()).toEqual([]);
       expect(harness.prompts[0]).toContain('DELIVERY OUTPUT');
     } finally {
       harness.dispose();
@@ -234,25 +215,16 @@ describe('agent start rehydrates the role before reconciling', () => {
     }
   });
 
-  test('a new task id is adopted from a later feed emission and a duplicate emit is deduped', async () => {
+  test('a new task id is adopted from a later task change and a duplicate emit is deduped', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const harness = createHarness({ feed: [] });
     try {
-      let onFeed: ((tasks: readonly unknown[]) => void) | undefined;
-      const wsClient = {
-        onUpdate: vi.fn(
-          (_fn: unknown, _args: unknown, callback: (tasks: readonly unknown[]) => void) => {
-            onFeed = callback;
-            return () => undefined;
-          }
-        ),
-      };
-      await harness.taskService.startTaskInbox(statusFeedFor(wsClient));
+      await harness.taskService.startTaskInbox();
       expect(harness.prompts).toEqual([]);
 
       const created = activeTask({ updatedAt: TASK_TIME + 1, createdAt: TASK_TIME + 1 });
       harness.feed.push(created);
-      onFeed?.([created]);
+      harness.taskChangeFeed.pushStatuses([created]);
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
       expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
         { taskId: TASK_ID, status: 'pending' },
@@ -263,7 +235,7 @@ describe('agent start rehydrates the role before reconciling', () => {
       expect(claimsAfterFirst).toBe(1);
 
       // A duplicate emit for the active delivery must not inject again.
-      onFeed?.([created]);
+      harness.taskChangeFeed.pushStatuses([created]);
       await harness.manager.handleTaskServiceNotification({
         kind: 'feed-changed',
         chatroomId: CHATROOM,
@@ -389,23 +361,14 @@ describe('agent start rehydrates the role before reconciling', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const harness = createHarness({ feed: [activeTask()], taskExists: () => false });
     try {
-      let onFeed: ((tasks: readonly unknown[]) => void) | undefined;
-      const wsClient = {
-        onUpdate: vi.fn(
-          (_fn: unknown, _args: unknown, callback: (tasks: readonly unknown[]) => void) => {
-            onFeed = callback;
-            return () => undefined;
-          }
-        ),
-      };
-      await harness.taskService.startTaskInbox(statusFeedFor(wsClient));
+      await harness.taskService.startTaskInbox();
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
       expect(harness.manager.agentTaskState.get({ chatroomId: CHATROOM, role: ROLE })?.taskId).toBe(
         TASK_ID
       );
 
       harness.feed.splice(0);
-      onFeed?.([]);
+      harness.taskChangeFeed.pushStatuses([]);
 
       await vi.waitFor(() =>
         expect(harness.stopAgent).toHaveBeenCalledWith(
@@ -430,20 +393,11 @@ describe('agent start rehydrates the role before reconciling', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const harness = createHarness({ feed: [activeTask()], taskExists: () => true });
     try {
-      let onFeed: ((tasks: readonly unknown[]) => void) | undefined;
-      const wsClient = {
-        onUpdate: vi.fn(
-          (_fn: unknown, _args: unknown, callback: (tasks: readonly unknown[]) => void) => {
-            onFeed = callback;
-            return () => undefined;
-          }
-        ),
-      };
-      await harness.taskService.startTaskInbox(statusFeedFor(wsClient));
+      await harness.taskService.startTaskInbox();
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
 
       harness.feed.splice(0);
-      onFeed?.([]);
+      harness.taskChangeFeed.pushStatuses([]);
 
       await vi.waitFor(() =>
         expect(

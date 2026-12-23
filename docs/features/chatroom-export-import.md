@@ -297,6 +297,7 @@ rebuilt decisions into `omitted`, using these exact reasons:
 - `chatroom_fileStorageUsage` — Storage usage is per-user runtime accounting.
 - `chatroom_integrations` — Integration credentials (bot tokens) are never exported.
 - `chatroom_machineObservedWorkspaceViews` — Runtime machine observation; rebuilt by the daemon.
+- `chatroom_machineTaskChanges` — Machine action stream task changes are runtime delivery state.
 - `chatroom_messageReadModelState` — Read-model counters are derived from imported messages.
 - `chatroom_messageReadModels` — Read models are derived from imported messages.
 - `chatroom_observation` — Runtime observation timestamps; rebuilt by the daemon.

@@ -31,6 +31,7 @@ import {
   hasActiveTaskFromSource,
   reconcileActiveTaskCountsFromSource,
 } from './task-counts';
+import { writeMachineTaskChange } from './write-machine-task-change';
 import { writeTaskStatusSignals } from './write-task-status-signals';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -199,6 +200,11 @@ export async function createTask(
   if (createdTask) {
     await writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskAssigned, createdTask);
     await writeTaskStatusSignals(ctx, createdTask);
+    await writeMachineTaskChange(ctx, {
+      previous: null,
+      next: createdTask,
+      origin: 'ingress',
+    });
   }
 
   return { taskId, status };

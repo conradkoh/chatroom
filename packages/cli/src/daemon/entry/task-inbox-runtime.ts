@@ -9,7 +9,6 @@ import {
   AgentLifecycleOutboxService,
 } from './daemon-services.js';
 import type { AgentLifecycleFact } from '../domain/entities/agent-lifecycle-fact.js';
-import { createTaskStatusFeed } from '../inbound/state-feed/task-status-feed.js';
 import {
   AgentWorkManager,
   type NativeDeliverySessionHandles,
@@ -71,12 +70,7 @@ export const startTaskInboxEffect = (
         }),
       snapshots: session.snapshots,
     });
-    const taskStatusFeed = createTaskStatusFeed({
-      wsClient,
-      sessionId: session.sessionId,
-      machineId: session.machineId,
-    });
-    yield* Effect.tryPromise(() => session.taskService.startTaskInbox(taskStatusFeed)).pipe(
+    yield* Effect.tryPromise(() => session.taskService.startTaskInbox()).pipe(
       Effect.catch((error) => {
         onError?.(error);
         console.warn('[TaskService] task inbox bootstrap failed:', error);

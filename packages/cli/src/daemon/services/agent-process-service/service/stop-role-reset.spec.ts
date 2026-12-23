@@ -5,7 +5,6 @@
  * every role-scoped state holder for role A and role B, runs `stopRole(role A)`,
  * then asserts role A matches the clean baseline while role B is unchanged.
  */
-import type { ConvexClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -13,12 +12,12 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { AgentWorkManager } from './agent-work-manager.js';
 import { api } from '../../../../api.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
-import { createTaskStatusFeed } from '../../../inbound/state-feed/task-status-feed.js';
 import type { TaskInboxState } from '../../../infrastructure/inbox/task-inbox-state.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { createInMemoryTaskHandoffRepository } from '../../task-service/infrastructure/repository/task-handoff-repository.js';
 import { getRoleDeliveryState } from '../../task-service/service/native-delivery/role-delivery-state.js';
 import { createTaskService } from '../../task-service/service/task-service.js';
+import { createTaskChangeFeed } from '../../task-service/service/test-fixtures/task-change-feed.js';
 import { createAgentTaskStateService } from '../index.js';
 
 const CHATROOM = 'room-stop-role-reset';
@@ -26,15 +25,6 @@ const MACHINE = 'machine-stop-role-reset';
 const ROLE_A = 'planner';
 const ROLE_B = 'builder';
 const CONFIG = { agentHarness: 'opencode-sdk', model: 'test-model', workingDir: '/work' };
-
-/** Real task-status feed over the test's fake Convex client. */
-function statusFeedFor(wsClient: unknown) {
-  return createTaskStatusFeed({
-    wsClient: wsClient as ConvexClient,
-    sessionId: 'session-1',
-    machineId: MACHINE,
-  });
-}
 
 const CLEAN_TASK_COUNTS = {
   turnFailureCounts: 0,
@@ -335,25 +325,16 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
     expect(cleanBaselineA.processScope).toEqual(CLEAN_PROCESS_SCOPE);
     expect(cleanBaselineB).toEqual(cleanBaselineA);
 
-    // ── TaskService: start the status feed and adopt tasks for both roles ──
+    // ── TaskService: seed an empty store, then apply an ordered task change ──
     feedStatuses.push(
       task('task-a-pending', ROLE_A, 'pending'),
       task('task-b-pending', ROLE_B, 'pending')
     );
-    let feedCallback: ((rows: unknown[]) => void) | undefined;
-    let onUpdateCalls = 0;
-    const wsClient = {
-      onUpdate: (_fn: unknown, _args: unknown, callback: (rows: unknown[]) => void) => {
-        onUpdateCalls += 1;
-        feedCallback = callback;
-        return () => undefined;
-      },
-    };
-    await taskService.startTaskInbox(statusFeedFor(wsClient));
-    expect(onUpdateCalls).toBe(1);
+    const feed = createTaskChangeFeed(taskService);
+    await taskService.startTaskInbox();
 
-    // The feed adopts one more pending task for role A.
-    feedCallback?.([
+    // The stream adopts one more pending task for role A.
+    feed.pushStatuses([
       task('task-a-pending', ROLE_A, 'pending'),
       task('task-a-block', ROLE_A, 'pending'),
       task('task-b-pending', ROLE_B, 'pending'),
@@ -520,12 +501,6 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       'task-b-pending:pending',
     ]);
     // ── Stop role A ────────────────────────────────────────────────────────
-    feedStatuses.splice(
-      0,
-      feedStatuses.length,
-      task('task-a-inflight', ROLE_A, 'in_progress'),
-      task('task-b-inflight', ROLE_B, 'in_progress')
-    );
     const stopping = manager.stopRole({
       chatroomId: CHATROOM,
       role: ROLE_A,

@@ -115,12 +115,20 @@ describe('inbound-registry duplicate guard (G4)', () => {
     expect(source).toContain('api.daemon.machineCommandInbox.watchNext');
   });
 
-  it('task-service does not WS-subscribe the migrated task-status feed', () => {
+  it('task-service does not watch the retired task-status feed', () => {
     const serviceSource = readRepoFile('src/daemon/services/task-service/service/task-service.ts');
     expect(serviceSource).not.toMatch(/\.onUpdate\(/);
     expect(serviceSource).not.toContain('api.daemon.taskStatus.listActive');
-    const feedSource = readRepoFile('src/daemon/inbound/state-feed/task-status-feed.ts');
-    expect(feedSource).toContain('api.daemon.taskStatus.listActive');
+  });
+
+  it('no inbound source watches daemon.taskStatus.listActive', () => {
+    const sources = listProductionSources(join(cliPackageRoot, 'src/daemon/inbound'));
+    const watchers = sources.filter(
+      ({ source }) =>
+        source.includes('api.daemon.taskStatus.listActive') &&
+        (source.includes('startConvexSubscription') || /\.onUpdate\s*\(/.test(source))
+    );
+    expect(watchers.map(({ path }) => path)).toEqual([]);
   });
 
   it('one inbound source owns each P3 watch query', () => {

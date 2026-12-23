@@ -27,6 +27,11 @@ export class TaskInboxState {
     this.repository.replace(tasks);
   }
 
+  /** Clears the stream-fed mirror (tasks and tombstones) for a stream rebind. */
+  clearStreamState(): void {
+    this.repository.clearStreamState();
+  }
+
   listForRole(chatroomId: string, role: ChatroomRole): AssignedTask[] {
     return this.repository.listForRole(chatroomId, role);
   }

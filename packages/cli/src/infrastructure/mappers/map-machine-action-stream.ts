@@ -1,6 +1,8 @@
+import { assignedTaskRowSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
 import { z } from 'zod';
 
 import { agentConfigStreamEventSchema } from './map-agent-config-inbox-rows.js';
+import { mapAssignedTask } from './map-assigned-task-view.js';
 import type {
   AgentConfigStreamEntry,
   AgentCommandStreamEntry,
@@ -8,6 +10,7 @@ import type {
   MachineActionStreamEntry,
   MachineActionStreamHead,
   MachineActionStreamPage,
+  TaskChangeStreamEntry,
 } from '../../daemon/domain/entities/machine-action-stream.js';
 
 /** Opaque stream identity: the head row `_id`, or null when no head row exists. */
@@ -86,9 +89,49 @@ const commandEntryEnvelopeSchema = z.strictObject({
   teamSwitchChatroomId: z.string().min(1).optional(),
 });
 
+/**
+ * Wire envelope of one task ingress or transitional task change. The `op` fixes
+ * whether a task row is present: an upsert carries the routable row, a delete
+ * carries null.
+ */
+const taskChangeEntryEnvelopeSchema = z
+  .strictObject({
+    seq: z.number().int().nonnegative(),
+    kind: z.literal('task_change'),
+    chatroomId: z.string().min(1),
+    taskId: z.string().min(1),
+    role: z.string().min(1),
+    op: z.enum(['upsert', 'delete']),
+    task: assignedTaskRowSchema.nullable(),
+    origin: z.enum(['ingress', 'legacy_transition', 'daemon_projection']),
+  })
+  .transform((entry, ctx) => {
+    if (entry.op === 'upsert') {
+      if (entry.task === null) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['task'],
+          message: 'An upsert task change must carry a task row',
+        });
+        return z.NEVER;
+      }
+      return { ...entry, op: 'upsert' as const, task: entry.task };
+    }
+    if (entry.task !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['task'],
+        message: 'A delete task change must carry a null task row',
+      });
+      return z.NEVER;
+    }
+    return { ...entry, op: 'delete' as const, task: null };
+  });
+
 const entryEnvelopeSchema = z.discriminatedUnion('kind', [
   configEntryEnvelopeSchema,
   commandEntryEnvelopeSchema,
+  taskChangeEntryEnvelopeSchema,
 ]);
 
 const pageSchema = z.strictObject({
@@ -140,6 +183,23 @@ function toCommandEntry(
   };
 }
 
+/** One task change entry: the wire row plus its shared stream position. */
+function toTaskChangeEntry(
+  entry: z.infer<typeof taskChangeEntryEnvelopeSchema>
+): TaskChangeStreamEntry {
+  const base = {
+    seq: entry.seq,
+    kind: entry.kind,
+    chatroomId: entry.chatroomId,
+    taskId: entry.taskId,
+    role: entry.role,
+    origin: entry.origin,
+  };
+  return entry.op === 'delete'
+    ? { ...base, op: 'delete', task: null }
+    : { ...base, op: 'upsert', task: mapAssignedTask(entry.task) };
+}
+
 /** Parses the `machineActionStream.getHead` response. */
 export function mapMachineActionStreamHead(raw: unknown): MachineActionStreamHead {
   return headSchema.parse(raw);
@@ -160,9 +220,11 @@ export function mapMachineActionStreamPage(
   const page = pageSchema.parse(raw);
   return {
     streamId: page.streamId,
-    entries: page.entries.map((entry) =>
-      entry.kind === 'agent_config' ? toConfigEntry(entry) : toCommandEntry(entry)
-    ),
+    entries: page.entries.map((entry) => {
+      if (entry.kind === 'agent_config') return toConfigEntry(entry);
+      if (entry.kind === 'task_change') return toTaskChangeEntry(entry);
+      return toCommandEntry(entry);
+    }),
     hasMore: page.hasMore,
   };
 }

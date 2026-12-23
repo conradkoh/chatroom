@@ -15,8 +15,8 @@ import { requireMachineOwner } from '../auth/cli/machineAccess';
  * order.
  *
  * Every source table keeps its own rows; `listAfterSeq` merges them by the
- * shared `seq`. Configuration and numbered command rows are the source kinds
- * in this slice.
+ * shared `seq`. Configuration, numbered command, and task change rows are the
+ * source kinds.
  */
 
 /** Upper bound on one page request so one read stays small. */
@@ -105,6 +105,20 @@ function toCommandEntry(row: NumberedCommandRow) {
   };
 }
 
+/** One task ingress or transitional task change on the machine action stream. */
+function toTaskChangeEntry(row: Doc<'chatroom_machineTaskChanges'>) {
+  return {
+    seq: row.seq,
+    kind: 'task_change' as const,
+    chatroomId: row.chatroomId,
+    taskId: row.taskId,
+    role: row.role,
+    op: row.op,
+    task: row.task,
+    origin: row.origin,
+  };
+}
+
 /**
  * Marks numbered pending configuration rows at or below the acknowledged
  * cursor processed. The rows written before `seq` existed hold an undefined
@@ -185,7 +199,8 @@ export const getHead = query({
 /**
  * Entries after the daemon cursor, merged across kinds by the shared `seq` and
  * ordered ascending. Both pending and processed rows are returned: the daemon
- * cursor is the authority for what is applied. A malformed cursor reads from
+ * cursor is the authority for what is applied, and task change rows stay after
+ * acknowledgement for the same reason. A malformed cursor reads from
  * the start instead of an undefined index position. The head row is read in
  * the same query snapshot, so the page carries the identity it belongs to.
  */
@@ -201,7 +216,7 @@ export const listAfterSeq = query({
     const head = await readHeadRow(ctx, args.machineId);
     const afterSeq = isStreamPosition(args.afterSeq) ? args.afterSeq : 0;
     const limit = clampPageLimit(args.limit);
-    const [configRows, commandRows] = await Promise.all([
+    const [configRows, commandRows, taskChangeRows] = await Promise.all([
       ctx.db
         .query('chatroomWorkspaceAgentConfigInbox')
         .withIndex('by_machine_seq', (q) => q.eq('machineId', args.machineId).gt('seq', afterSeq))
@@ -212,10 +227,16 @@ export const listAfterSeq = query({
         .withIndex('by_machine_seq', (q) => q.eq('machineId', args.machineId).gt('seq', afterSeq))
         .order('asc')
         .take(limit + 1),
+      ctx.db
+        .query('chatroom_machineTaskChanges')
+        .withIndex('by_machine_seq', (q) => q.eq('machineId', args.machineId).gt('seq', afterSeq))
+        .order('asc')
+        .take(limit + 1),
     ]);
     const merged = [
       ...configRows.filter(isNumberedConfigRow).map((row) => toConfigEntry(row)),
       ...commandRows.filter(isNumberedCommandRow).map((row) => toCommandEntry(row)),
+      ...taskChangeRows.map((row) => toTaskChangeEntry(row)),
     ].sort((a, b) => a.seq - b.seq);
     return {
       streamId: streamIdOf(head),

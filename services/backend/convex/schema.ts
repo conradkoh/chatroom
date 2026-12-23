@@ -47,6 +47,11 @@ import {
   machineBackupStatusValidator,
 } from '../src/domain/entities/machine-backup';
 import { machineCommandPayloadValidator } from '../src/domain/entities/machine-command';
+import {
+  machineTaskChangeOpValidator,
+  machineTaskChangeOriginValidator,
+  machineTaskChangeTaskValidator,
+} from '../src/domain/entities/machine-task-change';
 import { messageTypeValidator } from '../src/domain/entities/message';
 import {
   promptDeliveryKindValidator,
@@ -2289,6 +2294,28 @@ export default defineSchema({
     acknowledgedSeq: v.optional(v.number()),
     updatedAt: v.number(),
   }).index('by_machineId', ['machineId']),
+
+  /**
+   * Machine task changes on the per-machine action stream. Each row mirrors
+   * one routable active task row for one machine at the shared `seq` position.
+   * A reassignment writes a `delete` for the old machine and role and an
+   * `upsert` for the new one. `origin` marks the write path so the daemon can
+   * ignore its own projection echo (`daemon_projection`).
+   */
+  chatroom_machineTaskChanges: defineTable({
+    machineId: v.string(),
+    seq: v.number(),
+    chatroomId: v.id('chatroom_rooms'),
+    taskId: v.id('chatroom_tasks'),
+    role: v.string(),
+    op: machineTaskChangeOpValidator,
+    task: machineTaskChangeTaskValidator,
+    origin: machineTaskChangeOriginValidator,
+    createdAt: v.number(),
+  })
+    .index('by_machine_seq', ['machineId', 'seq'])
+    .index('by_taskId', ['taskId'])
+    .index('by_machine_createdAt', ['machineId', 'createdAt']),
 
   /**
    * Pre-aggregated agent restart metrics.

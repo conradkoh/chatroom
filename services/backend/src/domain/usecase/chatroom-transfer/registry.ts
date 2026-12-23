@@ -702,6 +702,11 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     reason: 'Machine inbox events are runtime delivery state.',
     rollback: byChatroom('chatroomWorkspaceAgentConfigInbox', 'by_chatroom_role').rollback(1),
   },
+  chatroom_machineTaskChanges: {
+    classification: 'excluded',
+    keyedBy: 'chatroomId',
+    reason: 'Machine action stream task changes are runtime delivery state.',
+  },
 
   // ── Excluded per-user state ────────────────────────────────────────────
   chatroom_favorites: {

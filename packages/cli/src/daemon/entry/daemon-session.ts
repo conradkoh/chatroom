@@ -38,6 +38,7 @@ import { createConvexMachineActionStreamGateway } from '../inbound/action-stream
 import { createMachineActionStreamApplier } from '../inbound/action-stream/machine-action-applier.js';
 import { createMachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
 import { createMachineActionStream } from '../inbound/action-stream/machine-action-stream.js';
+import { createTaskChangeStreamApplier } from '../inbound/action-stream/task-change-stream-applier.js';
 import { createInboundHandlerSlot } from '../inbound/handler-slot.js';
 import {
   createWorkspaceMembershipFeed,
@@ -241,30 +242,6 @@ export function assembleDaemonSessionInit(args: {
     backend: deps.backend,
     store: inboxStateStore,
   });
-  // The runtime registers the command stream handler before the stream starts.
-  const commandStreamHandlerSlot = createInboundHandlerSlot<AgentCommandStreamEntry>();
-  const machineActionStream = createMachineActionStream({
-    machineId,
-    gateway: createConvexMachineActionStreamGateway(deps.backend, typedSessionId, machineId),
-    store: inboxStateStore,
-    applier: createMachineActionStreamApplier({
-      config: createAgentConfigStreamApplier(agentConfigRegistry),
-      command: {
-        reset: () => undefined,
-        apply: (entry) => commandStreamHandlerSlot.dispatch(entry),
-      },
-    }),
-  });
-  const machineActionStreamFeed = createMachineActionStreamFeed({
-    wsClient,
-    sessionId: typedSessionId,
-    machineId,
-  });
-  const workspaceMembershipFeed = createWorkspaceMembershipFeed({
-    wsClient,
-    sessionId: typedSessionId,
-    machineId,
-  });
   const snapshots = createInMemoryTaskDeliverySnapshotStore();
   const taskStateRepository = createTaskStateRepository(resolveTaskStateRepositoryPath(machineId));
   const taskService = createTaskService({
@@ -280,6 +257,31 @@ export function assembleDaemonSessionInit(args: {
     lifecycleOutbox: {
       enqueue: (fact) => enqueueAgentLifecycleFact(agentLifecycleOutbox, machineId, fact),
     },
+  });
+  // The runtime registers the command stream handler before the stream starts.
+  const commandStreamHandlerSlot = createInboundHandlerSlot<AgentCommandStreamEntry>();
+  const machineActionStream = createMachineActionStream({
+    machineId,
+    gateway: createConvexMachineActionStreamGateway(deps.backend, typedSessionId, machineId),
+    store: inboxStateStore,
+    applier: createMachineActionStreamApplier({
+      config: createAgentConfigStreamApplier(agentConfigRegistry),
+      command: {
+        reset: () => undefined,
+        apply: (entry) => commandStreamHandlerSlot.dispatch(entry),
+      },
+      task: createTaskChangeStreamApplier(taskService),
+    }),
+  });
+  const machineActionStreamFeed = createMachineActionStreamFeed({
+    wsClient,
+    sessionId: typedSessionId,
+    machineId,
+  });
+  const workspaceMembershipFeed = createWorkspaceMembershipFeed({
+    wsClient,
+    sessionId: typedSessionId,
+    machineId,
   });
   const { workspaceService, workspaceStateOutbox } = createWorkspaceSync({
     membershipFeed: workspaceMembershipFeed,
