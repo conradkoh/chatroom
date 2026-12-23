@@ -91,6 +91,61 @@ async function applyFacts(
   });
 }
 
+/** Acknowledges then completes a task through the public projection mutation. */
+async function completeTaskByProjection(
+  sessionId: TestSessionId,
+  machineId: string,
+  taskId: Id<'chatroom_tasks'>
+) {
+  return await applyFacts(sessionId, machineId, [
+    claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: 1 } }),
+    claimFact(machineId, taskId, {
+      status: 'completed',
+      occurredAt: TASK_TIME + 20,
+      completedAt: TASK_TIME + 20,
+      order: { journalId: 'journal-a', sequence: 2 },
+    }),
+  ]);
+}
+
+/** Everything a guarded terminal projection fact must leave unchanged. */
+async function readTaskProjectionSnapshot(
+  taskId: Id<'chatroom_tasks'>,
+  chatroomId: Id<'chatroom_rooms'>
+) {
+  return await t.run(async (ctx) => {
+    const task = await ctx.db.get('chatroom_tasks', taskId);
+    const header = await ctx.db
+      .query('chatroom_activeTaskHeaders')
+      .withIndex('by_taskId', (q) => q.eq('taskId', taskId))
+      .first();
+    const counts = await ctx.db
+      .query('chatroom_taskCounts')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .first();
+    const signals = await ctx.db
+      .query('chatroom_timelineTaskStatusSignals')
+      .withIndex('by_chatroom_signalKey', (q) => q.eq('chatroomId', chatroomId))
+      .collect();
+    const changes = await ctx.db
+      .query('chatroom_machineTaskChanges')
+      .withIndex('by_taskId', (q) => q.eq('taskId', taskId))
+      .collect();
+    const message =
+      task?.sourceMessageId === undefined
+        ? null
+        : await ctx.db.get('chatroom_messages', task.sourceMessageId);
+    return {
+      task,
+      header,
+      counts,
+      signals: signals.filter((row) => row.taskId === taskId),
+      changes,
+      message,
+    };
+  });
+}
+
 describe('daemon task projection apply', () => {
   test('a claim fact writes the task status, active header, counts, signal, and message link', async () => {
     const { sessionId, chatroomId, machineId } = await seed('claim');
@@ -414,6 +469,137 @@ describe('daemon task projection apply', () => {
     const result = await applyFacts(sessionId, machineId, [claimFact(machineId, taskId)]);
 
     expect(result.results).toEqual(['task_missing']);
+  });
+
+  test('a late fact in the same journal after completion returns stale without a write', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('terminal-late-same-journal');
+    const taskId = await createEntryPointTask(sessionId, chatroomId);
+
+    const completion = await completeTaskByProjection(sessionId, machineId, taskId);
+    expect(completion.results).toEqual(['applied', 'applied']);
+    const before = await readTaskProjectionSnapshot(taskId, chatroomId);
+
+    const result = await applyFacts(sessionId, machineId, [
+      claimFact(machineId, taskId, {
+        status: 'in_progress',
+        occurredAt: TASK_TIME + 30,
+        startedAt: TASK_TIME + 30,
+        order: { journalId: 'journal-a', sequence: 3 },
+      }),
+    ]);
+
+    expect(result.results).toEqual(['stale']);
+    const after = await readTaskProjectionSnapshot(taskId, chatroomId);
+    expect(after).toEqual(before);
+    expect(after.task).toMatchObject({
+      status: 'completed',
+      completedAt: TASK_TIME + 20,
+      projectionOrder: { journalId: 'journal-a', sequence: 2 },
+    });
+    expect(after.task?.startedAt).toBeUndefined();
+    expect(after.header).toBeNull();
+    expect(after.counts).toMatchObject({
+      pending: 0,
+      acknowledged: 0,
+      inProgress: 0,
+      completed: 1,
+    });
+    expect(after.signals.map((row) => row.taskStatus)).toEqual([
+      'pending',
+      'acknowledged',
+      'completed',
+    ]);
+    expect(
+      after.changes.filter((row) => row.origin === 'daemon_projection').map((row) => row.op)
+    ).toEqual(['upsert', 'delete']);
+    expect(after.message).toMatchObject({
+      acknowledgedAt: TASK_TIME + 10,
+      completedAt: TASK_TIME + 20,
+    });
+    const listed = await t.query(api.tasks.listTasks, {
+      sessionId,
+      chatroomId,
+      statusFilter: 'active',
+    });
+    expect(listed.find((row) => row._id === taskId)).toBeUndefined();
+  });
+
+  test('a fact in a new journal after completion returns stale without a write', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('terminal-late-new-journal');
+    const taskId = await createEntryPointTask(sessionId, chatroomId);
+
+    await completeTaskByProjection(sessionId, machineId, taskId);
+    const before = await readTaskProjectionSnapshot(taskId, chatroomId);
+
+    const result = await applyFacts(sessionId, machineId, [
+      claimFact(machineId, taskId, {
+        status: 'acknowledged',
+        occurredAt: TASK_TIME + 30,
+        order: { journalId: 'journal-b', sequence: 1 },
+      }),
+    ]);
+
+    expect(result.results).toEqual(['stale']);
+    const after = await readTaskProjectionSnapshot(taskId, chatroomId);
+    expect(after).toEqual(before);
+    expect(after.task).toMatchObject({
+      status: 'completed',
+      projectionOrder: { journalId: 'journal-a', sequence: 2 },
+    });
+    expect(after.header).toBeNull();
+  });
+
+  test('a late completed fact does not resolve a pending handoff after completion', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('terminal-late-handoff');
+    const taskId = await createEntryPointTask(sessionId, chatroomId);
+    await completeTaskByProjection(sessionId, machineId, taskId);
+    const before = await readTaskProjectionSnapshot(taskId, chatroomId);
+    const ownerId = await t.run(async (ctx) => {
+      const room = await ctx.db.get('chatroom_rooms', chatroomId);
+      if (room === null) throw new Error('room missing');
+      const existing = await ctx.db
+        .query('chatroom_unreadStatus')
+        .withIndex('by_userId_chatroomId', (q) =>
+          q.eq('userId', room.ownerId).eq('chatroomId', chatroomId)
+        )
+        .first();
+      const pending = { hasUnread: true, hasUnreadHandoff: false, hasPendingHandoff: true };
+      if (existing === null) {
+        await ctx.db.insert('chatroom_unreadStatus', {
+          chatroomId,
+          userId: room.ownerId,
+          ...pending,
+        });
+      } else {
+        await ctx.db.patch('chatroom_unreadStatus', existing._id, pending);
+      }
+      return room.ownerId;
+    });
+
+    const result = await applyFacts(sessionId, machineId, [
+      claimFact(machineId, taskId, {
+        status: 'completed',
+        occurredAt: TASK_TIME + 30,
+        completedAt: TASK_TIME + 30,
+        order: { journalId: 'journal-b', sequence: 1 },
+      }),
+    ]);
+
+    expect(result.results).toEqual(['stale']);
+    expect(await readTaskProjectionSnapshot(taskId, chatroomId)).toEqual(before);
+    const unread = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_unreadStatus')
+        .withIndex('by_userId_chatroomId', (q) =>
+          q.eq('userId', ownerId).eq('chatroomId', chatroomId)
+        )
+        .first()
+    );
+    expect(unread).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: false,
+      hasPendingHandoff: true,
+    });
   });
 });
 
