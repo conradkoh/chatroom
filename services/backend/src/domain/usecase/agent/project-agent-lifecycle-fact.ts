@@ -21,7 +21,6 @@ import { transitionAgentStatus } from './transition-agent-status';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { agentLifecycleFactValidator } from '../../../../convex/validators/agent_lifecycle_fact';
-import { applyTaskReadIntent } from '../task/apply-task-read-intent';
 import { isActiveTeamMemberRole } from '../team/active-team-structure';
 
 /**
@@ -347,19 +346,6 @@ export async function projectAgentLifecycleFact(
       skipped: !result.applied,
       ...(!result.applied ? { rejectionReason: result.reason } : {}),
     };
-  }
-  if (fact.kind === 'task_read') {
-    const outcome = await applyTaskReadIntent(ctx, {
-      chatroomId: fact.chatroomId,
-      role: fact.role,
-      taskId: fact.taskId,
-      expectedStatus: fact.expectedStatus,
-      expectedUpdatedAt: fact.expectedUpdatedAt,
-    });
-    if (outcome.kind === 'skipped') {
-      return { success: true, skipped: true, rejectionReason: outcome.reason };
-    }
-    return { success: true };
   }
   // Spawn facts reached the owner guard above; re-require the verified scope
   // without fabricating it so registration always carries authenticated scope.

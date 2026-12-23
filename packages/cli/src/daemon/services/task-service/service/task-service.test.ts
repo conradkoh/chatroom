@@ -58,7 +58,6 @@ function activeTask(overrides: Record<string, unknown> = {}) {
 }
 
 const PROJECTION_ENDPOINT = getFunctionName(api.daemon.taskProjection.apply);
-const RELEASE_MUTATION = getFunctionName(api.tasks.releaseTaskAfterTurnFailure);
 const COMPLETE_MUTATION = getFunctionName(api.tasks.completeTaskById);
 const PROMOTE_MUTATION = getFunctionName(api.tasks.promoteNextTaskForDaemon);
 
@@ -142,7 +141,7 @@ function recoveryService(
 
 describe('TaskService.recoverInFlightTasks', () => {
   test('reads the stored prefix scoped to the recovered chatroom and role', async () => {
-    const { service, query, mutation, facts } = recoveryService({
+    const { service, query, facts } = recoveryService({
       statuses: [
         activeTask({ taskId: 'task-1' }),
         activeTask({ taskId: 'task-other-room', chatroomId: 'room-2' }),
@@ -169,9 +168,6 @@ describe('TaskService.recoverInFlightTasks', () => {
         assignedTo: 'builder',
       }),
     ]);
-    expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))).not.toContain(
-      RELEASE_MUTATION
-    );
     service.stopTaskInbox();
   });
 
@@ -407,7 +403,7 @@ describe('TaskService.releaseTaskAfterTurnFailure', () => {
   }
 
   test('releases a failed turn locally, keeps attempt metadata, and projects pending once', async () => {
-    const { service, mutation, facts } = releaseService({ now: () => 9_000 });
+    const { service, facts } = releaseService({ now: () => 9_000 });
     const args = { chatroomId: 'room-1', role: 'builder', taskId: 'task-1' };
     await service.recordTurnFailure(args);
     await service.recordTurnFailure(args);
@@ -433,9 +429,6 @@ describe('TaskService.releaseTaskAfterTurnFailure', () => {
     ]);
     expect(facts[0]).not.toHaveProperty('acknowledgedAt');
     expect(facts[0]).not.toHaveProperty('startedAt');
-    expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))).not.toContain(
-      RELEASE_MUTATION
-    );
     // The durable attempt counter survives the release.
     await expect(service.recordTurnFailure(args)).resolves.toEqual({ attempts: 3, parked: false });
     service.stopTaskInbox();
@@ -1174,9 +1167,6 @@ describe('TaskService feed consumption', () => {
       'task-acknowledged:pending',
       'task-in-progress:pending',
     ]);
-    expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))).not.toContain(
-      RELEASE_MUTATION
-    );
     service.stopTaskInbox();
   });
 

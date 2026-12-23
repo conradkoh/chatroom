@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildExitedLifecycleFact, buildTaskReadLifecycleFact } from './agent-lifecycle-fact.js';
+import { buildExitedLifecycleFact } from './agent-lifecycle-fact.js';
 
 describe('agent lifecycle fact helpers', () => {
   it('buildExitedLifecycleFact omits audit-only fields', () => {
@@ -26,29 +26,5 @@ describe('agent lifecycle fact helpers', () => {
     });
     expect(fact).not.toHaveProperty('sessionId');
     expect(fact).not.toHaveProperty('machineId');
-  });
-
-  it('builds a task_read fact with revision and reason', () => {
-    const fact = buildTaskReadLifecycleFact({
-      chatroomId: 'room',
-      role: 'builder',
-      taskId: 'task-1',
-      expectedStatus: 'acknowledged',
-      expectedUpdatedAt: 1_000,
-      reason: 'turn_progress',
-      emittedAt: 5_000,
-    });
-    expect(fact).toEqual({
-      kind: 'task_read',
-      chatroomId: 'room',
-      role: 'builder',
-      taskId: 'task-1',
-      expectedStatus: 'acknowledged',
-      expectedUpdatedAt: 1_000,
-      reason: 'turn_progress',
-      revisionKey:
-        'task_read:chatroomId=room:role=builder:taskId=task-1:expectedStatus=acknowledged:expectedUpdatedAt=1000:reason=turn_progress:emittedAt=5000',
-      emittedAt: 5_000,
-    });
   });
 });

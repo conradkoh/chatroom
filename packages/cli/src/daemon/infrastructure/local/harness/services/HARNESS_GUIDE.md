@@ -29,7 +29,7 @@ Agents without a harness (`agentType: 'custom'`) are not native. They keep the `
 **Participant heartbeat actions** (emitted by the daemon):
 
 - **Native harnesses:** `native:waiting` → WAITING; `native:task-injected` when a task is injected → ACKNOWLEDGED (`task.acknowledged`)
-- **All harnesses:** daemon-local turn progress calls `TaskService.handleAgentTurnProgress`, which records work evidence and enqueues a revision-guarded `task_read` lifecycle fact through the durable lifecycle outbox; `projectAgentLifecycleFact` projects it to `in_progress` / UI **WORKING** through `transitionTask`. A discrepancy watcher repeats the intent when evidence stays fresh and the task stays `acknowledged` past the threshold.
+- **All harnesses:** daemon-local turn progress calls `TaskService.handleAgentTurnProgress`, which records work evidence and starts the task in the durable task store; the task projection outbox publishes `in_progress` with `startedAt`, and the projection writer is the single Convex task-status writer. A discrepancy watcher repeats the intent when evidence stays fresh and the task stays `acknowledged` past the threshold.
 
 Native SDK harnesses with a typed activity emitter report once per turn via `wireTokenActivityReporting`. Used by `AgentProcessManager` (multi-agent team roles only). The enhancer daemon is a one-off worker. It registers an ephemeral `enhancer` participant when `claimForSpawn` starts the job. Then task `pending → in_progress` happens through the same task lifecycle use cases as team agents. Team agents do **not** need to run `task read` to mark work as in progress — producing harness output is the signal.
 

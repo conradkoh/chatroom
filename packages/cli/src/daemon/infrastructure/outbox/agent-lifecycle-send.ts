@@ -44,18 +44,6 @@ function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
               })),
             }),
       };
-    case 'task_read':
-      return {
-        kind: 'task_read',
-        chatroomId,
-        role: fact.role,
-        taskId: fact.taskId as Id<'chatroom_tasks'>,
-        expectedStatus: fact.expectedStatus,
-        expectedUpdatedAt: fact.expectedUpdatedAt,
-        ...(fact.reason === undefined ? {} : { reason: fact.reason }),
-        revisionKey: fact.revisionKey,
-        emittedAt: fact.emittedAt,
-      };
     case 'turn_failed':
       return {
         kind: 'turn_failed',
