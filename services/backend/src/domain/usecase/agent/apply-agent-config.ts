@@ -38,12 +38,8 @@ export interface PrevalidatedApplyPlan {
   };
 }
 
-type ApplyAgentConfigOutcome = 'unchanged' | 'saved' | 'requested';
-
-export interface ApplyAgentConfigResult {
+interface ApplyAgentConfigBase {
   role: string;
-  outcome: ApplyAgentConfigOutcome;
-  previous: { agentHarness: string; model: string } | null;
   effective: {
     agentHarness: string;
     model: string;
@@ -51,9 +47,28 @@ export interface ApplyAgentConfigResult {
     workingDir: string;
     workspaceId: Id<'chatroom_workspaces'>;
   };
-  /** Present when a start action was appended for the daemon to decide. */
-  commandId?: Id<'chatroom_machineCommandInbox'> | undefined;
 }
+
+interface SavedLaunchConfig {
+  agentHarness: string;
+  model: string;
+}
+
+/**
+ * One role's apply decision.
+ *
+ * - `unchanged`: the saved configuration is usable and equals the request.
+ * - `saved`: there was no previous configuration to launch from.
+ * - `requested`: the configuration changed; `commandId` names the appended start action.
+ */
+export type ApplyAgentConfigResult =
+  | (ApplyAgentConfigBase & { outcome: 'unchanged'; previous: SavedLaunchConfig })
+  | (ApplyAgentConfigBase & { outcome: 'saved'; previous: null })
+  | (ApplyAgentConfigBase & {
+      outcome: 'requested';
+      previous: SavedLaunchConfig;
+      commandId: Id<'chatroom_machineCommandInbox'>;
+    });
 
 /** The one text a blocked restart reports while a team-switch stop is outstanding. */
 export const TEAM_STOP_PENDING_MESSAGE = 'A team switch is still stopping the previous agents';
@@ -85,12 +100,9 @@ export async function applyAgentConfig(
     });
   }
 
-  const previous = target.previous
-    ? { agentHarness: target.previous.agentHarness, model: target.previous.model }
-    : null;
+  const previousTarget = target.previous;
   const base = {
     role: target.role,
-    previous,
     effective: {
       agentHarness: effective.agentHarness,
       model: effective.model,
@@ -105,12 +117,19 @@ export async function applyAgentConfig(
     requestedBy: input.requestedBy,
     machine: input.machine,
   });
-  const unchanged =
-    saved.usable &&
-    previous !== null &&
-    previous.agentHarness === effective.agentHarness &&
-    previous.model.trim() === effective.model;
-  if (unchanged) return { ...base, outcome: 'unchanged' };
+  if (previousTarget !== null) {
+    const previous = {
+      agentHarness: previousTarget.agentHarness,
+      model: previousTarget.model,
+    };
+    if (
+      saved.usable &&
+      previous.agentHarness === effective.agentHarness &&
+      previous.model.trim() === effective.model
+    ) {
+      return { ...base, outcome: 'unchanged', previous };
+    }
+  }
 
   await saveAgentConfig(ctx, {
     chatroomId: input.chatroomId,
@@ -126,7 +145,7 @@ export async function applyAgentConfig(
   // No previous configuration can have launched a remote process. A changed
   // saved configuration appends one start action; the daemon decides no-op or
   // restart from its local slot.
-  if (!target.previous) return { ...base, outcome: 'saved' };
+  if (previousTarget === null) return { ...base, outcome: 'saved', previous: null };
 
   const started = await startAgent(
     ctx,
@@ -140,12 +159,17 @@ export async function applyAgentConfig(
       agentHarness: effective.agentHarness,
       workingDir: target.workingDir,
       reason: AgentStartReasonCode.USER_RESTART,
-      wantResume: target.previous.wantResume,
+      wantResume: previousTarget.wantResume,
       configurationSource: 'saved',
     },
     plan.machine
   );
-  return { ...base, outcome: 'requested', commandId: started.commandId };
+  return {
+    ...base,
+    outcome: 'requested',
+    previous: { agentHarness: previousTarget.agentHarness, model: previousTarget.model },
+    commandId: started.commandId,
+  };
 }
 
 /** Validate the requested configuration through the shared resolver. */
