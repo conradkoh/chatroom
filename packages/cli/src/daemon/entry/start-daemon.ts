@@ -47,6 +47,7 @@ import {
   createCliGatewayService,
   snapshotSenderAgent,
 } from '../services/cli-gateway-service/index.js';
+import { createCliGatewayLogStore } from '../services/cli-gateway-service/infrastructure/cli-gateway-log-store.js';
 import type { AgentWorkManager } from '../services/service-interfaces.js';
 
 function errorMessageOf(error: unknown): string {
@@ -159,6 +160,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       localHandoffWake,
       resolveSenderAgent: (chatroomId, role) =>
         snapshotSenderAgent(init.agentProcessManager.getSlot(chatroomId, role)),
+      logStore: createCliGatewayLogStore(logServer),
     });
     // fallow-ignore-next-line complexity
     const debugState = async (chatroomId: string) => {

@@ -33,9 +33,7 @@ const CLEAN_TASK_COUNTS = {
   retryWarnings: 0,
   warningProbed: 0,
   pendingTurnFailureReleases: 0,
-  backendTaskStatuses: 0,
   workEvidence: 0,
-  taskReadIntentTokens: 0,
   feedRoleSignatures: 0,
   pendingTaskReconciliationTimers: 0,
   stagedSnapshots: 0,
@@ -126,7 +124,7 @@ function createHarness(
     handoffRepository,
     snapshots,
     backend: backend as never,
-    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
+    now: () => 2_500,
   });
 
   const processState = {
@@ -197,10 +195,10 @@ function createHarness(
     machineId: MACHINE,
     taskInboxState: taskService.taskInboxState,
     agentTaskState,
-    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
     taskService,
     resetProcessScope,
     snapshots,
+    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
 
   return {
@@ -351,7 +349,7 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
     for (const role of [ROLE_A, ROLE_B]) {
       const suffix = role === ROLE_A ? 'a' : 'b';
       await seedRedeliveryLadder(taskService, role, suffix);
-      // Work evidence and task-read intent from turn progress.
+      // Work evidence and the local start from turn progress.
       await taskService.handleAgentTurnProgress({
         chatroomId: CHATROOM,
         role,
@@ -453,9 +451,7 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       retryWarnings: 1,
       warningProbed: 1,
       pendingTurnFailureReleases: 1,
-      backendTaskStatuses: 2,
       workEvidence: 1,
-      taskReadIntentTokens: 1,
       feedRoleSignatures: 1,
       pendingTaskReconciliationTimers: 2,
       stagedSnapshots: 1,
@@ -482,9 +478,7 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       retryWarnings: 1,
       warningProbed: 1,
       pendingTurnFailureReleases: 1,
-      backendTaskStatuses: 1,
       workEvidence: 1,
-      taskReadIntentTokens: 1,
       feedRoleSignatures: 1,
       pendingTaskReconciliationTimers: 1,
       stagedSnapshots: 1,
@@ -494,11 +488,11 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
     expect(readModelStatuses(harness, ROLE_A)).toEqual([
       'task-a-block:pending',
       'task-a-inflight:in_progress',
-      'task-a-pending:pending',
+      'task-a-pending:in_progress',
     ]);
     expect(readModelStatuses(harness, ROLE_B)).toEqual([
       'task-b-inflight:in_progress',
-      'task-b-pending:pending',
+      'task-b-pending:in_progress',
     ]);
     // ── Stop role A ────────────────────────────────────────────────────────
     const stopping = manager.stopRole({
@@ -509,7 +503,7 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
     });
     await settleTicks();
     pendingSenders.get(ROLE_A)?.();
-    await expect(stopping).resolves.toEqual({ released: 1 });
+    await expect(stopping).resolves.toEqual({ released: 2 });
     await settleTicks();
 
     const stoppedA = snapshotRole(harness, ROLE_A);
@@ -537,7 +531,7 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
     expect(snapshotRole(harness, ROLE_B)).toEqual(seededB);
     expect(readModelStatuses(harness, ROLE_B)).toEqual([
       'task-b-inflight:in_progress',
-      'task-b-pending:pending',
+      'task-b-pending:in_progress',
     ]);
     // ── Cleanup: release pending work and dispose ──────────────────────────
     pendingSenders.get(ROLE_B)?.();
@@ -667,11 +661,9 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
       warningProbed: 1,
       pendingTurnFailureReleases: 1,
       workEvidence: 0,
-      taskReadIntentTokens: 0,
       feedRoleSignatures: 0,
       stagedSnapshots: 0,
       // Automatic recovery re-arms pending tracking for the task it released.
-      backendTaskStatuses: 1,
       pendingTaskReconciliationTimers: 1,
     });
     expect(manager.debugState(CHATROOM).roleScopedCounts[ROLE_A]).toEqual({

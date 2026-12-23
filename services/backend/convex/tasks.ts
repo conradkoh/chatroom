@@ -36,7 +36,10 @@ import {
 } from '../src/domain/usecase/task/create-task';
 import { fetchTaskSourceAttachments } from '../src/domain/usecase/task/fetch-task-source-attachments';
 import { promoteNextTask as promoteNextTaskUsecase } from '../src/domain/usecase/task/promote-next-task';
-import { readTask as readTaskUsecase } from '../src/domain/usecase/task/read-task';
+import {
+  getTaskReadView as getTaskReadViewUsecase,
+  readTask as readTaskUsecase,
+} from '../src/domain/usecase/task/read-task';
 import { releaseTaskAfterTurnFailure as releaseTaskAfterTurnFailureUsecase } from '../src/domain/usecase/task/release-task-after-turn-failure';
 import { requireTaskBacklogChatroom } from '../src/domain/usecase/task/require-task-backlog-chatroom';
 import {
@@ -343,6 +346,30 @@ export const readTask = mutation({
       task ? [task] : []
     );
     return readTaskUsecase(ctx, {
+      chatroomId: args.chatroomId,
+      role: args.role,
+      taskId: args.taskId,
+      backlogChatroomId,
+    });
+  },
+});
+
+/**
+ * Returns the task view for the daemon CLI gateway without a status change.
+ * The daemon applies the start transition locally and projects it.
+ */
+export const getTaskReadView = query({
+  args: singleTaskMutationArgs,
+  handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const task = await ctx.db.get('chatroom_tasks', args.taskId);
+    const backlogChatroomId = await requireTaskBacklogChatroom(
+      ctx,
+      args.sessionId,
+      args.chatroomId,
+      task ? [task] : []
+    );
+    return getTaskReadViewUsecase(ctx, {
       chatroomId: args.chatroomId,
       role: args.role,
       taskId: args.taskId,

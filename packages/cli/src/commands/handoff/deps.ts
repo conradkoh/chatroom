@@ -1,44 +1,12 @@
 /** Handoff Deps — dependency interfaces for the handoff command. */
 
-import type { HandoffTargetDelivery } from '@workspace/backend/src/domain/usecase/message/handoff-target-delivery.js';
-
+import type { HandoffGatewayOps } from '../../infrastructure/cli-gateway/contract.js';
 import type { BackendOps, SessionOps } from '../../infrastructure/deps/index.js';
 
-export type HandoffResult = {
-  success: boolean;
-  error?:
-    | {
-        message: string;
-        code?: string | undefined;
-        suggestedTarget?: string | undefined;
-        suggestedTargets?: string[] | undefined;
-      }
-    | undefined;
-  supportsNativeIntegration?: boolean | undefined;
-  newTaskId?: string | null | undefined;
-  /**
-   * True when a replayed terminal handoff deleted the freshly uploaded files
-   * instead of binding them. The CLI warns because the files were never
-   * delivered to the user.
-   */
-  attachmentsDiscarded?: boolean | undefined;
-  /** Additive delivery snapshot returned when the caller requests it. */
-  targetDelivery?: HandoffTargetDelivery | undefined;
-};
-
-export interface HandoffGatewayOps {
-  handoff(args: {
-    sessionId: string;
-    chatroomId: string;
-    senderRole: string;
-    content: string;
-    targetRole: string;
-    /** Bound attachment ids, in the order the files were supplied. */
-    attachedFileIds?: string[] | undefined;
-    /** Version-pinned artifact ids the handoff references, in the order supplied. */
-    attachedArtifactIds?: string[] | undefined;
-  }): Promise<HandoffResult>;
-}
+export type {
+  HandoffGatewayOps,
+  HandoffResult,
+} from '../../infrastructure/cli-gateway/contract.js';
 
 /** A pending upload reservation returned by `beginUpload`. */
 export interface FileAttachmentUploadReservation {

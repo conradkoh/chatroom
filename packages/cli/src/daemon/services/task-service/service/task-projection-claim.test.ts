@@ -71,7 +71,6 @@ function createService(
     configurationService: { get: () => undefined } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
     taskStateRepository: repository,
-    lifecycleOutbox: { enqueue: vi.fn(async () => ({ success: true })) },
   });
 }
 

@@ -43,7 +43,6 @@ function serviceWithStatuses(
       mutation: mutation as never,
       query: query as never,
     },
-    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
   return { service, mutation, query };
 }

@@ -374,6 +374,62 @@ describe('TaskStateRepository', () => {
     repository.close();
   });
 
+  test.each(adapters)(
+    '%s starts a task locally, projects in_progress once, and treats a repeat as a no-op',
+    (_name, make) => {
+      const repository = make();
+      repository.upsert(task('task-1', 'builder', { status: 'acknowledged', updatedAt: 100 }));
+
+      const first = repository.startTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        occurredAt: 200,
+      });
+
+      expect(first.kind).toBe('started');
+      if (first.kind !== 'started') throw new Error('expected a started outcome');
+      expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+        status: 'in_progress',
+        updatedAt: 200,
+      });
+      expect(first.projection).toMatchObject({
+        machineId: 'machine-1',
+        taskId: 'task-1',
+        status: 'in_progress',
+        occurredAt: 200,
+        assignedTo: 'builder',
+        startedAt: 200,
+      });
+      expect(repository.listPendingProjections()).toHaveLength(1);
+
+      const second = repository.startTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        occurredAt: 300,
+      });
+      expect(second).toEqual({ kind: 'already-started' });
+      expect(repository.listPendingProjections()).toHaveLength(1);
+      repository.close();
+    }
+  );
+
+  test.each(adapters)('%s reports a missing local start for an unknown task', (_name, make) => {
+    const repository = make();
+
+    expect(
+      repository.startTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-missing',
+        occurredAt: 200,
+      })
+    ).toEqual({ kind: 'missing' });
+    expect(repository.listPendingProjections()).toEqual([]);
+    repository.close();
+  });
+
   test('SQLite keeps the pending projection and its journal across a restart', () => {
     const path = tempDbPath();
     const first = createTaskStateRepository(path);

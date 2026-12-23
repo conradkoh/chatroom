@@ -34,7 +34,7 @@ packages/cli/src/daemon/
 │   ├── agent-process-service/      # index.ts, service/, infrastructure/, composition/
 │   ├── workspace-service/          # index.ts, service/, infrastructure/
 │   ├── chatroom-workspace-configuration-service/  # index.ts, service/, infrastructure/
-│   └── cli-gateway-service/        # index.ts, service/
+│   └── cli-gateway-service/        # index.ts, service/, infrastructure/
 ├── infrastructure/                 # shared outbound and machine-local adapters
 │   ├── convex/publishers/
 │   ├── persistence/
