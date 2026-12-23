@@ -21,7 +21,7 @@ const agentConfigInboxRowSchema = z.strictObject({
   model: z.string(),
   workingDir: z.string(),
   slotKey: z.string().optional(),
-  seq: z.number().optional(),
+  seq: z.number().int().nonnegative().optional(),
   status: z.enum(WorkspaceAgentConfigInboxStatus),
   createdAt: z.number(),
   processedAt: z.number().optional(),
@@ -40,14 +40,11 @@ function toEvent<T extends { _id: string; processedAt?: number | undefined }>(ro
 const agentConfigInboxEventSchema = agentConfigInboxRowSchema.transform(toEvent);
 
 /** A stream entry: a row that carries its per-machine `seq` position. */
-const agentConfigStreamEventSchema = agentConfigInboxRowSchema
-  .extend({ seq: z.number() })
+export const agentConfigStreamEventSchema = agentConfigInboxRowSchema
+  .extend({ seq: z.number().int().nonnegative() })
   .transform(toEvent);
 
 export type AgentConfigInboxEvent = z.infer<typeof agentConfigInboxEventSchema>;
-
-/** One configuration stream entry that the daemon can place in `seq` order. */
-export type AgentConfigStreamEvent = z.infer<typeof agentConfigStreamEventSchema>;
 
 /**
  * Parses backend rows into events. Fails early: any row that deviates from
@@ -57,9 +54,4 @@ export type AgentConfigStreamEvent = z.infer<typeof agentConfigStreamEventSchema
  */
 export function mapAgentConfigInboxRows(rows: unknown): AgentConfigInboxEvent[] {
   return z.array(agentConfigInboxEventSchema).parse(rows);
-}
-
-/** Parses cursor-query rows into ordered stream events; a row without `seq` throws. */
-export function mapAgentConfigStreamRows(rows: unknown): AgentConfigStreamEvent[] {
-  return z.array(agentConfigStreamEventSchema).parse(rows);
 }

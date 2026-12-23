@@ -70,8 +70,8 @@ import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
 import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
 import { createRepositoryLedgerService } from '../domain/usecase/repository-ledger-service.js';
 import { createRestartOrchestratorInFlight } from '../domain/usecase/restart-orchestrator.js';
+import type { MachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
-import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
 import { createLogObserverFeed } from '../inbound/state-feed/log-observer-feed.js';
 import { ProcessManager } from '../infrastructure/local/process/manager.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
@@ -101,8 +101,8 @@ export type DaemonRuntimeDeps = {
   workspaceStateOutbox: WorkspaceStateOutboxRegistry;
   agentProcessManagerService: AgentProcessManagerService;
   wsClient: ConvexClient;
-  /** Inbox feed the agent-config registry subscribes on start; the feed owns the watch. */
-  agentConfigInboxFeed: AgentConfigInboxFeed;
+  /** Head feed the machine action stream subscribes on start; the feed owns the Convex watch. */
+  machineActionStreamFeed: MachineActionStreamFeed;
   layers: Layer.Layer<
     | DaemonSessionService
     | DaemonAgentProcessManagerService
@@ -146,7 +146,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
   let folderBrowseHandle: { stop: () => void } | null = null;
   let taskInboxHandle: { stop: () => Promise<void>; nativeDelivery: AgentWorkManager } | null =
     null;
-  let agentConfigRegistryHandle: { stop: () => void } | null = null;
+  let machineActionStreamHandle: { stop: () => void } | null = null;
   const activeSessions = new Map<string, SessionHandle>();
   const harnesses = new Map<string, BoundHarness>();
   /** The one tracked command-process registry for this runtime; started command runs live here. */
@@ -195,7 +195,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     deps.commandHandlerSlot.clear();
     for (const slot of Object.values(deps.pendingRowSlots)) slot.clear();
     gitSubscriptionHandle?.stop();
-    agentConfigRegistryHandle?.stop();
+    machineActionStreamHandle?.stop();
     logObserverSubscriptionHandle?.stop();
     folderBrowseHandle?.stop();
     deps.onNativeDeliveryReady?.(null);
@@ -385,12 +385,12 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       }
     });
 
-    agentConfigRegistryHandle = session.agentConfigRegistry;
+    machineActionStreamHandle = session.machineActionStream;
     deps.startupProgress?.record('agent-config-start', 'agent config bootstrap started');
     const agentConfigStartedAt = Date.now();
     let agentConfigError: unknown;
     yield* Effect.tryPromise({
-      try: () => session.agentConfigRegistry.start(deps.agentConfigInboxFeed),
+      try: () => session.machineActionStream.start(deps.machineActionStreamFeed),
       catch: (error) => error,
     }).pipe(
       Effect.catch((error) => {

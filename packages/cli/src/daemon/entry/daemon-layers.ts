@@ -69,6 +69,7 @@ export function daemonSessionToLayers(init: DaemonSessionInit) {
       taskService: init.taskService,
       snapshots: init.snapshots,
       agentConfigRegistry: init.agentConfigRegistry,
+      machineActionStream: init.machineActionStream,
       workspaceService: init.workspaceService,
       lifecycleOutbox: {
         enqueue: (fact) =>

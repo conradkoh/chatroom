@@ -12,7 +12,8 @@ import type { MachineStateOps, SpawningOps } from './daemon-deps.js';
 import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
 import type { SessionId } from '../../utils/session-id.js';
-import type { AgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
+import type { MachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
+import type { MachineActionStream } from '../inbound/action-stream/machine-action-stream.js';
 import type { WorkspaceMembershipFeed } from '../inbound/state-feed/workspace-membership-feed.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentLifecycleOutboxRegistry } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
@@ -118,8 +119,10 @@ export interface DaemonSessionInit {
   /** Shared in-memory delivery snapshots staged by the CLI gateway. */
   snapshots: TaskDeliverySnapshotStore;
   agentConfigRegistry: AgentConfigRegistry;
-  /** Inbox feed the registry subscribes on start; the feed owns the Convex watch. */
-  agentConfigInboxFeed: AgentConfigInboxFeed;
+  /** One durable machine action cursor and the ordered apply loop for every stream kind. */
+  machineActionStream: MachineActionStream;
+  /** Head watch that nudges the machine action stream sync; the feed owns the Convex watch. */
+  machineActionStreamFeed: MachineActionStreamFeed;
   agentLifecycleOutbox: AgentLifecycleOutboxRegistry;
   /** Sole owner of per-directory monitoring and workspace state sync. */
   workspaceService: WorkspaceService;

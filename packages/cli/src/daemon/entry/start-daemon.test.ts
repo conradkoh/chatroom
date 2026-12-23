@@ -190,7 +190,7 @@ describe('startDaemon', () => {
       sessionId: 'session-1',
       machineId: 'machine-1',
       convexUrl: 'https://chatroom-cloud.duskfare.com',
-      agentConfigInboxFeed: { subscribe: vi.fn(() => () => undefined) },
+      machineActionStreamFeed: { subscribe: vi.fn(() => () => undefined) },
       workspaceMembershipFeed: { subscribe: vi.fn(() => () => undefined) },
       agentProcessManagerService: {
         startProcessing: vi.fn(),
@@ -278,8 +278,8 @@ describe('startDaemon', () => {
     const startArgs = vi.mocked(startAllInboundSources).mock.calls[0]?.[0];
     const runtimeArgs = vi.mocked(createDaemonRuntime).mock.calls[0]?.[0];
     expect(runtimeArgs?.pendingRowSlots).toBe(startArgs?.pendingRowSlots);
-    expect(runtimeArgs?.agentConfigInboxFeed).toBe(
-      (await initDaemon.mock.results[0]?.value)?.agentConfigInboxFeed
+    expect(runtimeArgs?.machineActionStreamFeed).toBe(
+      (await initDaemon.mock.results[0]?.value)?.machineActionStreamFeed
     );
     expect(startArgs?.workspaceMembershipFeed).toBe(
       (await initDaemon.mock.results[0]?.value)?.workspaceMembershipFeed

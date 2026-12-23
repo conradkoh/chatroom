@@ -29,7 +29,6 @@ notification channel. `entry/` builds the port and injects the consumer.
 | Feed (in `state-feed/`)        | Convex query                                         | Consumer                          |
 | ------------------------------ | ---------------------------------------------------- | --------------------------------- |
 | `task-status-feed.ts`          | `api.daemon.taskStatus.listActive`                   | `TaskService`                     |
-| `agent-config-inbox-feed.ts`   | `api.daemon.agentConfigInbox.listPending`            | `AgentConfigRegistry`             |
 | `workspace-membership-feed.ts` | `api.workspaces.listRegisteredWorkingDirsForMachine` | `WorkspaceService`, `git-request` |
 | `log-observer-feed.ts`         | `api.daemon.commands.listRunsWithLogObservers`       | `entry/` log-observer handler     |
 
@@ -38,6 +37,21 @@ notification channel. `entry/` builds the port and injects the consumer.
 - A listener that subscribes to `workspace-membership-feed.ts` after the first snapshot receives
   the current membership at once, so a later service still sees it.
 - A rejected payload keeps the prior state and logs one warning.
+
+### Machine action stream
+
+`action-stream/` owns the per-machine ordered action stream. The consumer holds one durable
+`appliedSeq` cursor in `inboxes.sqlite` and applies every entry kind in `seq` order.
+
+| File                                      | Role                                                          |
+| ----------------------------------------- | ------------------------------------------------------------- |
+| `machine-action-stream.ts`                | Durable cursor, ordered apply loop, monotonic acknowledgement |
+| `machine-action-stream-feed.ts`           | Small `api.daemon.machineActionStream.getHead` watch          |
+| `convex-machine-action-stream-gateway.ts` | Convex read and acknowledge adapter                           |
+
+- The feed publishes only the head and never a snapshot payload.
+- A gap in `seq` waits. An entry at or below the cursor is a no-op.
+- The applier persists service state before the cursor advances; the cursor persists before the acknowledgement.
 
 ### Pending-row sources
 

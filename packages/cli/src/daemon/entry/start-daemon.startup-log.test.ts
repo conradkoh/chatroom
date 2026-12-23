@@ -6,6 +6,10 @@
  * startup entries at the recording log sink.
  */
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -50,6 +54,8 @@ interface RecordedEntry {
 
 const fixture = vi.hoisted(() => ({
   machineId: 'machine-startup-log',
+  /** Per-test directory that holds the durable daemon state for this machine. */
+  daemonStateDir: '',
   machineConfig: {
     machineId: 'machine-startup-log',
     hostname: 'test-host',
@@ -257,11 +263,28 @@ vi.mock('../infrastructure/outbox/workspace-state-outbox.js', async (importOrigi
 }));
 
 vi.mock('./task-handoff-repository-path.js', async () => {
-  const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   return {
     resolveTaskHandoffRepositoryPath: (machineId: string) =>
-      join(tmpdir(), `chatroom-startup-log-test-${process.pid}-${machineId}.sqlite`),
+      join(fixture.daemonStateDir, `${machineId}-task-handoffs.sqlite`),
+  };
+});
+
+// Each case starts with no durable state for its machine, and the real home
+// directory holds no daemon state from this file.
+vi.mock('../infrastructure/inbox/store/inbox-db-path.js', async () => {
+  const { join } = await import('node:path');
+  return {
+    resolveInboxDbPath: (machineId: string) =>
+      join(fixture.daemonStateDir, machineId, 'inboxes.sqlite'),
+  };
+});
+
+vi.mock('../infrastructure/outbox/outbox-db-path.js', async () => {
+  const { join } = await import('node:path');
+  return {
+    resolveOutboxDbPath: (machineId: string, kind: string) =>
+      join(fixture.daemonStateDir, machineId, `outbox-${kind}.sqlite`),
   };
 });
 
@@ -287,6 +310,12 @@ function defaultHttpQuery(fn: unknown): unknown {
   }
   if (endpointIs(fn, api.machines.getMachineModels)) return { availableModels: {} };
   if (endpointIs(fn, api.machineProjectRoots.list)) return { roots: [] };
+  if (endpointIs(fn, api.daemon.machineActionStream.getHead)) {
+    return { streamId: null, seq: 0, acknowledgedSeq: 0 };
+  }
+  if (endpointIs(fn, api.daemon.machineActionStream.listAfterSeq)) {
+    return { streamId: null, entries: [], hasMore: false };
+  }
   return [];
 }
 
@@ -295,6 +324,9 @@ function setupHttpBackend(): void {
   mocks.httpMutation.mockImplementation(async (fn: unknown) => {
     if (endpointIs(fn, api.commands.reapOrphansForDaemonRestart)) return { reapedCount: 0 };
     if (endpointIs(fn, api.daemon.agentConfigInbox.markProcessed)) return { processed: true };
+    if (endpointIs(fn, api.daemon.machineActionStream.acknowledge)) {
+      return { streamId: null, acknowledgedSeq: 0 };
+    }
     return undefined;
   });
 }
@@ -329,6 +361,7 @@ describe('daemon startup progress log', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    fixture.daemonStateDir = mkdtempSync(join(tmpdir(), 'chatroom-startup-log-'));
     mocks.entries.length = 0;
     mocks.unsubscribed.length = 0;
     claimReadiness = [];
@@ -372,6 +405,9 @@ describe('daemon startup progress log', () => {
     }
     consoleLogSpy.mockRestore();
     vi.restoreAllMocks();
+    if (fixture.daemonStateDir !== '') {
+      rmSync(fixture.daemonStateDir, { recursive: true, force: true });
+    }
   });
 
   it('records one entry per startup phase in order and becomes ready', async () => {
@@ -475,12 +511,13 @@ describe('daemon startup progress log', () => {
     ).toBe(true);
     expect(localWebStop).toHaveBeenCalledOnce();
     expect(mocks.logServerClose).toHaveBeenCalledOnce();
+    // The stop arrived inside the agent-config bootstrap step.
+    const phases = mocks.entries
+      .filter((entry) => entry.source === DAEMON_STARTUP_LOG_SOURCE)
+      .map((entry) => entry.metadata?.phase);
+    expect(phases).toContain('agent-config-start');
     // The stop won the race: command readiness never turned on.
-    expect(
-      mocks.entries
-        .filter((entry) => entry.source === DAEMON_STARTUP_LOG_SOURCE)
-        .map((entry) => entry.metadata?.phase)
-    ).not.toContain('command-ready');
+    expect(phases).not.toContain('command-ready');
     expect(commandHandlerSlot.readiness.isReady()).toBe(false);
   });
 

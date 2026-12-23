@@ -32,7 +32,9 @@ import { getErrorMessage } from '../../utils/convex-error.js';
 import { formatTimestamp } from '../../utils/format-timestamp.js';
 import type { SessionId } from '../../utils/session-id.js';
 import { harnessCapabilitiesFingerprint } from '../domain/entities/harness-capabilities-fingerprint.js';
-import { createAgentConfigInboxFeed } from '../inbound/state-feed/agent-config-inbox-feed.js';
+import { createConvexMachineActionStreamGateway } from '../inbound/action-stream/convex-machine-action-stream-gateway.js';
+import { createMachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
+import { createMachineActionStream } from '../inbound/action-stream/machine-action-stream.js';
 import {
   createWorkspaceMembershipFeed,
   type WorkspaceMembershipFeed,
@@ -50,7 +52,10 @@ import {
   AgentProcessManager,
   createAgentProcessService,
 } from '../services/agent-process-service/index.js';
-import { createAgentConfigRegistry } from '../services/chatroom-workspace-configuration-service/index.js';
+import {
+  createAgentConfigRegistry,
+  createAgentConfigStreamApplier,
+} from '../services/chatroom-workspace-configuration-service/index.js';
 import {
   createInMemoryTaskDeliverySnapshotStore,
   createTaskService,
@@ -222,13 +227,20 @@ export function assembleDaemonSessionInit(args: {
   const agentProcessManagerService = createAgentProcessService({
     execution: deps.agentProcessManager,
   });
+  const inboxStateStore = createInboxStateStore(resolveInboxDbPath(machineId));
   const agentConfigRegistry = createAgentConfigRegistry({
     sessionId: typedSessionId,
     machineId,
     backend: deps.backend,
-    store: createInboxStateStore(resolveInboxDbPath(machineId)),
+    store: inboxStateStore,
   });
-  const agentConfigInboxFeed = createAgentConfigInboxFeed({
+  const machineActionStream = createMachineActionStream({
+    machineId,
+    gateway: createConvexMachineActionStreamGateway(deps.backend, typedSessionId, machineId),
+    store: inboxStateStore,
+    applier: createAgentConfigStreamApplier(agentConfigRegistry),
+  });
+  const machineActionStreamFeed = createMachineActionStreamFeed({
     wsClient,
     sessionId: typedSessionId,
     machineId,
@@ -275,7 +287,8 @@ export function assembleDaemonSessionInit(args: {
     taskService,
     snapshots,
     agentConfigRegistry,
-    agentConfigInboxFeed,
+    machineActionStream,
+    machineActionStreamFeed,
     agentLifecycleOutbox,
     workspaceService,
     workspaceMembershipFeed,

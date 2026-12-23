@@ -20,7 +20,6 @@ const V2_SUBSCRIBED_QUERIES = [
   'api.daemon.commands.listActionableCommandRuns',
   'api.daemon.machineCommandInbox.watchNext',
   'api.daemon.taskStatus.listActive',
-  'api.daemon.agentConfigInbox.listPending',
   'api.workspaces.listRegisteredWorkingDirsForMachine',
   'api.daemon.commands.listRunsWithLogObservers',
   'api.folderBrowse.daemonPending',
@@ -28,7 +27,7 @@ const V2_SUBSCRIBED_QUERIES = [
 
 /** Queries that moved into `inbound/` in P3, each with exactly one source. */
 const MOVED_WATCH_QUERIES = [
-  'api.daemon.agentConfigInbox.listPending',
+  'api.daemon.machineActionStream.getHead',
   'api.workspaces.listRegisteredWorkingDirsForMachine',
   'api.daemon.commands.listRunsWithLogObservers',
   'api.folderBrowse.daemonPending',
@@ -127,7 +126,13 @@ describe('inbound-registry duplicate guard (G4)', () => {
   it('one inbound source owns each P3 watch query', () => {
     const sources = listProductionSources(join(cliPackageRoot, 'src/daemon/inbound'));
     for (const query of MOVED_WATCH_QUERIES) {
-      const owners = sources.filter(({ source }) => source.includes(query));
+      // A source owns a watch when it declares the subscription; a read-only
+      // transport adapter that calls the same query is not a second watch.
+      const owners = sources.filter(
+        ({ source }) =>
+          source.includes(query) &&
+          (source.includes('startConvexSubscription') || /\.onUpdate\s*\(/.test(source))
+      );
       expect(
         owners.map(({ path }) => path),
         `${query} must have exactly one inbound source`
