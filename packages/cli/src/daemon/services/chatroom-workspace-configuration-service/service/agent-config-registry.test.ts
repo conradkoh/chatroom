@@ -48,14 +48,6 @@ function row(overrides: Partial<Row> & Pick<Row, '_id' | '_creationTime' | 'work
   };
 }
 
-function slotKeyOf(row: Row): string {
-  return [
-    row.chatroomId,
-    row.role.trim().toLowerCase(),
-    row.workingDir.trim().replace(/[/\\]+$/, ''),
-  ].join('|');
-}
-
 /**
  * Transport fake at the Convex port. Each query/mutation is matched by the
  * generated API reference so the registry and consumer wiring is exercised.
@@ -66,7 +58,6 @@ function createBackend(seed: { rows?: Row[]; acknowledgedSeq?: number; streamId?
   const rows = seed.rows ?? [];
   let streamId = seed.streamId ?? 'stream-1';
   let acknowledgedSeq = seed.acknowledgedSeq ?? 0;
-  const processedEventIds: string[] = [];
   const appliedCursors: number[] = [];
   const ackStreamIds: (string | null)[] = [];
   const afterSeqRequests: number[] = [];
@@ -77,16 +68,6 @@ function createBackend(seed: { rows?: Row[]; acknowledgedSeq?: number; streamId?
 
   const maxSeq = (): number =>
     rows.reduce((max, candidate) => Math.max(max, candidate.seq ?? 0), 0);
-
-  const latestProcessed = (): Row[] => {
-    const bySlot = new Map<string, Row>();
-    for (const candidate of [...rows].sort((a, b) => b._creationTime - a._creationTime)) {
-      if (candidate.status !== 'processed') continue;
-      const key = slotKeyOf(candidate);
-      if (!bySlot.has(key)) bySlot.set(key, candidate);
-    }
-    return [...bySlot.values()];
-  };
 
   const bySeqAsc = (list: readonly Row[]): Row[] =>
     [...list].sort((a, b) => (a.seq ?? -1) - (b.seq ?? -1));
@@ -103,11 +84,6 @@ function createBackend(seed: { rows?: Row[]; acknowledgedSeq?: number; streamId?
   const backend = {
     query: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
       const name = getFunctionName(fn as never);
-      if (name === getFunctionName(api.daemon.agentConfigInbox.listLatest))
-        return latestProcessed();
-      if (name === getFunctionName(api.daemon.agentConfigInbox.listPending)) {
-        return bySeqAsc(rows.filter((candidate) => candidate.status === 'pending'));
-      }
       if (name === getFunctionName(api.daemon.machineActionStream.getHead)) {
         return { streamId, seq: maxSeq(), acknowledgedSeq };
       }
@@ -150,20 +126,12 @@ function createBackend(seed: { rows?: Row[]; acknowledgedSeq?: number; streamId?
         }
         return { streamId, acknowledgedSeq };
       }
-      if (name === getFunctionName(api.daemon.agentConfigInbox.markProcessed)) {
-        const eventId = String(args.eventId);
-        processedEventIds.push(eventId);
-        const target = rows.find((candidate) => candidate._id === eventId);
-        if (target) target.status = 'processed';
-        return { processed: true };
-      }
       throw new Error(`unexpected mutation ${name}`);
     }),
   };
   return {
     backend,
     rows,
-    processedEventIds,
     appliedCursors,
     ackStreamIds,
     afterSeqRequests,
@@ -219,9 +187,7 @@ function createSession(
   store: InboxStateStore = createTestStore()
 ): Session {
   const registry = createAgentConfigRegistry({
-    sessionId: 'session-1',
     machineId: 'machine-1',
-    backend: harness.backend,
     store,
   });
   const stream = createMachineActionStream({
@@ -266,80 +232,6 @@ function createWatchStub() {
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('AgentConfigRegistry on the machine action stream', () => {
-  test('seeds pre-stream processed rows into the applied map and keeps the newest role slot', async () => {
-    const harness = createBackend({
-      rows: [
-        row({
-          _id: 'a',
-          _creationTime: 100,
-          workingDir: '/repo/a',
-          model: 'model-a',
-          status: 'processed',
-        }),
-        row({
-          _id: 'b',
-          _creationTime: 200,
-          workingDir: '/repo/b',
-          model: 'model-b',
-          status: 'processed',
-        }),
-      ],
-    });
-    const { registry, stream } = createSession(harness);
-
-    await stream.start();
-
-    expect(registry.get('room-1', 'builder', '/repo/a')).toMatchObject({ model: 'model-a' });
-    expect(registry.get('room-1', 'builder', '/repo/b')).toMatchObject({ model: 'model-b' });
-    // Role-only reads resolve to the newest seeded directory.
-    expect(registry.get('room-1', 'builder')).toMatchObject({ model: 'model-b' });
-    // Processed legacy rows are already acknowledged: the seed acks nothing.
-    expect(harness.processedEventIds).toEqual([]);
-    expect(harness.appliedCursors).toEqual([]);
-    expect(registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
-    expect(registry.state('room-1', 'builder', '/repo/missing')).toBe('absent');
-  });
-
-  test('a legacy pending row is seeded and acknowledged once, then the durable map replaces it', async () => {
-    const dbPath = tempDbPath();
-    const pendingLegacy = row({
-      _id: 'legacy-pending',
-      _creationTime: 100,
-      workingDir: '/repo/a',
-      model: 'legacy-model',
-      status: 'pending',
-    });
-    const first = createBackend({ rows: [pendingLegacy] });
-    const firstStore = createTestStore(dbPath);
-    const firstSession = createSession(first, firstStore);
-
-    await firstSession.stream.start();
-
-    expect(firstSession.registry.get('room-1', 'builder', '/repo/a')).toMatchObject({
-      model: 'legacy-model',
-    });
-    expect(first.processedEventIds).toEqual(['legacy-pending']);
-    firstSession.stream.stop();
-    firstStore.close();
-
-    // A restart from the durable map re-seeds nothing and re-acks nothing.
-    const second = createBackend({ rows: [pendingLegacy] });
-    const secondStore = createTestStore(dbPath);
-    const secondSession = createSession(second, secondStore);
-    try {
-      await secondSession.stream.start();
-
-      expect(secondSession.registry.get('room-1', 'builder', '/repo/a')).toMatchObject({
-        model: 'legacy-model',
-      });
-      expect(second.processedEventIds).toEqual([]);
-      expect(secondSession.registry.state('room-1', 'builder', '/repo/a')).toBe('ready');
-    } finally {
-      secondSession.stream.stop();
-      secondStore.close();
-    }
-  });
-
   test('applies stream entries in seq order and reports ready when the cursor reaches the head', async () => {
     const harness = createBackend({
       rows: [
@@ -952,9 +844,7 @@ describe('AgentConfigRegistry on the machine action stream', () => {
 
       // The cleared map is durable: a fresh registry over the same store keeps no stale slot.
       const fresh = createAgentConfigRegistry({
-        sessionId: 'session-1',
         machineId: 'machine-1',
-        backend: harness.backend,
         store,
       });
       expect(fresh.get('room-1', 'builder', '/repo/a')).toBeUndefined();

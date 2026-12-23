@@ -17,7 +17,6 @@ import {
 import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
 
 const PROJECTION_ENDPOINT = getFunctionName(api.daemon.taskProjection.apply);
-const RELEASE_MUTATION = getFunctionName(api.tasks.releaseTaskAfterTurnFailure);
 
 function statusRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -82,12 +81,6 @@ function summaryLine(lines: readonly string[]): string {
   return lines.find((line) => line.includes('in-flight recovery complete')) ?? '';
 }
 
-function releaseMutationCalls(mutation: ReturnType<typeof vi.fn>): string[] {
-  return mutation.mock.calls
-    .map(([fn]) => getFunctionName(fn as never))
-    .filter((name) => name === RELEASE_MUTATION);
-}
-
 describe('triage: explicit recovery skip accounting', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -113,7 +106,7 @@ describe('triage: explicit recovery skip accounting', () => {
 
   test('a placement-routed in-flight task for the affected room and role is released locally', async () => {
     const logs = captureLogs();
-    const { service, mutation, query, facts } = serviceWithStatuses([
+    const { service, query, facts } = serviceWithStatuses([
       statusRow({ taskId: 'task-routed', chatroomId: 'room-1' }),
     ]);
 
@@ -132,7 +125,6 @@ describe('triage: explicit recovery skip accounting', () => {
         assignedTo: 'coordinator',
       }),
     ]);
-    expect(releaseMutationCalls(mutation)).toEqual([]);
     expect(skippedLines(logs)).toEqual([]);
     expect(summaryLine(logs)).toContain('statuses=1 released=1 skipped=0');
     service.stopTaskInbox();
@@ -161,7 +153,7 @@ describe('triage: explicit recovery skip accounting', () => {
 
   test('a local release refusal counts as skipped and still reports complete', async () => {
     const logs = captureLogs();
-    const { service, mutation, facts } = serviceWithStatuses(
+    const { service, facts } = serviceWithStatuses(
       [
         statusRow({ taskId: 'stale-header', chatroomId: 'room-1' }),
         statusRow({ taskId: 'other-room', chatroomId: 'room-2' }),
@@ -179,7 +171,6 @@ describe('triage: explicit recovery skip accounting', () => {
     ).resolves.toEqual({ released: 0, skipped: 1 });
     await service.flushTaskProjections();
     expect(facts).toEqual([]);
-    expect(releaseMutationCalls(mutation)).toEqual([]);
     expect(skippedLines(logs)).toEqual([
       expect.stringContaining('task=stale-header taskChatroom=room-1'),
     ]);

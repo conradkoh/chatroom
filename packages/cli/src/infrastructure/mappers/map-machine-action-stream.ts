@@ -1,7 +1,8 @@
+import { AGENT_TYPES } from '@workspace/backend/src/domain/entities/agent.js';
+import { WorkspaceAgentConfigInboxStatus } from '@workspace/backend/src/domain/entities/chatroom-workspace-agent-config-inbox.js';
 import { assignedTaskRowSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
 import { z } from 'zod';
 
-import { agentConfigStreamEventSchema } from './map-agent-config-inbox-rows.js';
 import { mapAssignedTask } from './map-assigned-task-view.js';
 import type {
   AgentConfigStreamEntry,
@@ -12,6 +13,36 @@ import type {
   MachineActionStreamPage,
   TaskChangeStreamEntry,
 } from '../../daemon/domain/entities/machine-action-stream.js';
+
+/**
+ * Declared structure of one `chatroomWorkspaceAgentConfigInbox` row on the
+ * stream. The wire shape and the static type cannot drift apart: `strictObject`
+ * fails parsing on unknown fields so backend additions surface here first.
+ */
+const agentConfigInboxRowSchema = z.strictObject({
+  _id: z.string(),
+  _creationTime: z.number(),
+  machineId: z.string(),
+  chatroomId: z.string(),
+  role: z.string(),
+  agentType: z.enum(AGENT_TYPES),
+  agentHarness: z.string(),
+  model: z.string(),
+  workingDir: z.string(),
+  slotKey: z.string().optional(),
+  seq: z.number().int().nonnegative().optional(),
+  status: z.enum(WorkspaceAgentConfigInboxStatus),
+  createdAt: z.number(),
+  processedAt: z.number().optional(),
+});
+
+/** One stream entry: a row that carries its per-machine `seq` position. */
+const agentConfigStreamEventSchema = agentConfigInboxRowSchema
+  .extend({ seq: z.number().int().nonnegative() })
+  .transform(({ _id: eventId, processedAt: _processedAt, ...rest }) => ({
+    ...rest,
+    eventId,
+  }));
 
 /** Opaque stream identity: the head row `_id`, or null when no head row exists. */
 const streamIdSchema = z.string().min(1).nullable();

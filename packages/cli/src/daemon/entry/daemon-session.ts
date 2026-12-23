@@ -237,9 +237,7 @@ export function assembleDaemonSessionInit(args: {
   });
   const inboxStateStore = createInboxStateStore(resolveInboxDbPath(machineId));
   const agentConfigRegistry = createAgentConfigRegistry({
-    sessionId: typedSessionId,
     machineId,
-    backend: deps.backend,
     store: inboxStateStore,
   });
   const snapshots = createInMemoryTaskDeliverySnapshotStore();

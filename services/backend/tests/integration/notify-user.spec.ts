@@ -301,7 +301,6 @@ describe('messages.notifyUser', () => {
       content: 'All done.',
     });
     expect(handoff.success).toBe(true);
-    expect(handoff.completedTaskIds).toEqual([]);
     // The handoff writes no message link field; the daemon projection does.
     expect(
       (await t.run((ctx) => ctx.db.get('chatroom_messages', handoff.messageId!)))?.completedAt

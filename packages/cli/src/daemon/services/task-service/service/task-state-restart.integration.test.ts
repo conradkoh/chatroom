@@ -44,10 +44,8 @@ function task(taskId: string, status: AssignedTask['status'], updatedAt = 2_000)
 function createBackend(options: { feed?: () => readonly AssignedTask[] } = {}) {
   const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
   const presenceName = getFunctionName(api.daemon.taskStatus.getTaskPresence);
-  const releaseName = getFunctionName(api.tasks.releaseTaskAfterTurnFailure);
   const projectionName = getFunctionName(api.daemon.taskProjection.apply);
   const queryCalls: string[] = [];
-  const releaseCalls: string[] = [];
   const projectionFacts: Record<string, unknown>[] = [];
   const backend = {
     query: vi.fn(async (fn: unknown) => {
@@ -64,14 +62,10 @@ function createBackend(options: { feed?: () => readonly AssignedTask[] } = {}) {
         projectionFacts.push(...batch);
         return { results: batch.map(() => 'applied') };
       }
-      if (name === releaseName) {
-        releaseCalls.push(String(args.taskId));
-        return { released: true, status: 'pending', updatedAt: 3_000 };
-      }
       return { recorded: true, cleared: true, marked: true, processed: true };
     }),
   };
-  return { backend, queryCalls, releaseCalls, projectionFacts, listActiveName };
+  return { backend, queryCalls, projectionFacts, listActiveName };
 }
 
 function createDaemonTaskStore(
@@ -156,7 +150,6 @@ describe('task state restart recovery', () => {
     expect(
       second.service.listTasksForRole(CHATROOM, ROLE).map((entry) => entry.taskId)
     ).not.toContain('task-removed');
-    expect(secondBackend.releaseCalls).toEqual([]);
     expect(
       second.service
         .listTasksForRole(CHATROOM, ROLE)

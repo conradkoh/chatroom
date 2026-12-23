@@ -148,44 +148,7 @@ describe('ordinary stop completion from the fact', () => {
     expect(await t.run((ctx) => ctx.db.get('chatroom_machineCommandInbox', commandId))).toBeNull();
   });
 
-  test('deletes an unnumbered legacy stop command row after reconciling', async () => {
-    const { sessionId, chatroomId, machineId, builderRow } = await seed('unnumbered');
-    const legacyCommandId = await t.run((ctx) =>
-      ctx.db.insert('chatroom_machineCommandInbox', {
-        machineId,
-        command: { type: 'agent.stop', chatroomId, workingDir: '/repo/stop' },
-        createdAt: 1,
-        deadline: Date.now() + 60_000,
-        attemptCount: 1,
-        status: 'processing',
-        claimedBySessionId: sessionId,
-        leaseExpiresAt: Date.now() + 60_000,
-      })
-    );
-
-    const completed = await t.mutation(api.machines.projectAgentLifecycleFact, {
-      sessionId,
-      machineId,
-      outboxOrder: { journalId: 'journal-stop', sequence: 1 },
-      fact: {
-        kind: 'chatroom_shutdown_complete',
-        chatroomId,
-        commandId: legacyCommandId,
-        stoppedTargets: [{ role: 'builder', workingDir: '/repo/stop' }],
-        revisionKey: 'shutdown:unnumbered',
-        emittedAt: 500,
-      },
-    });
-
-    expect(completed).toMatchObject({ success: true, reconciledRoleCount: 1 });
-    expect(
-      await t.run((ctx) => ctx.db.get('chatroom_machineCommandInbox', legacyCommandId))
-    ).toBeNull();
-    const row = await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', builderRow));
-    expect(row?.status).toBe('offline');
-  });
-
-  test('rejects a completion that names another room stop row and deletes nothing', async () => {
+  test('reconciles its reported targets without reading or deleting another room stop row', async () => {
     const { sessionId, chatroomId, machineId, builderRow } = await seed('mismatch');
     const otherChatroomId = await createDuoTeamChatroom(sessionId);
     const otherCommandId = await t.run((ctx) =>
@@ -209,24 +172,20 @@ describe('ordinary stop completion from the fact', () => {
       },
     });
 
-    expect(completed).toMatchObject({
-      success: true,
-      skipped: true,
-      rejectionReason: 'command_mismatch',
-    });
+    expect(completed).toMatchObject({ success: true, reconciledRoleCount: 1 });
     expect(
       await t.run((ctx) => ctx.db.get('chatroom_machineCommandInbox', otherCommandId))
     ).not.toBeNull();
     const row = await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', builderRow));
-    expect(row?.status).toBe('working');
-    expect(row?.observedPid).toBe(4242);
+    expect(row?.status).toBe('offline');
+    expect(row?.observedPid).toBeUndefined();
   });
 
-  test('a legacy completion without targets keeps the command-row lookup', async () => {
-    const { sessionId, chatroomId, machineId, builderRow, commandId } = await seed('legacy');
+  test('rejects an ordinary completion that reports no stopped targets', async () => {
+    const { sessionId, chatroomId, machineId, builderRow, commandId } = await seed('no-targets');
     await acknowledgeAll(sessionId, machineId);
 
-    const legacy = await t.mutation(api.machines.projectAgentLifecycleFact, {
+    const completion = await t.mutation(api.machines.projectAgentLifecycleFact, {
       sessionId,
       machineId,
       outboxOrder: { journalId: 'journal-stop', sequence: 1 },
@@ -234,13 +193,16 @@ describe('ordinary stop completion from the fact', () => {
         kind: 'chatroom_shutdown_complete',
         chatroomId,
         commandId,
-        revisionKey: 'shutdown:legacy',
+        revisionKey: 'shutdown:no-targets',
         emittedAt: 500,
       },
     });
 
-    expect(legacy.skipped).toBe(true);
-    expect(legacy.rejectionReason).toBe('command_not_found');
+    expect(completion).toEqual({
+      success: true,
+      skipped: true,
+      rejectionReason: 'missing_stop_targets',
+    });
     const row = await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', builderRow));
     expect(row?.status).toBe('working');
   });

@@ -25,11 +25,6 @@ export function createMachineActionStreamApplier(
   deps: MachineActionStreamApplierDeps
 ): MachineActionApplier<MachineActionStreamEntry> {
   return {
-    prepare: async () => {
-      await deps.config.prepare?.();
-      await deps.command.prepare?.();
-      await deps.task.prepare?.();
-    },
     reset: async () => {
       await deps.config.reset();
       await deps.command.reset();

@@ -145,18 +145,6 @@ export function applyConfigEvent(
 }
 
 /**
- * Seeds an event written before the stream existed. It takes no stream
- * position: the slot records position zero.
- */
-export function seedLegacyConfig(
-  state: AppliedAgentConfigState,
-  event: AgentConfigEventFields,
-  rejection: AgentConfigEventRejection | undefined
-): AppliedAgentConfigState {
-  return upsertSlotConfig(state, event, rejection, 0);
-}
-
-/**
  * Derives the synced-view state of one slot. Absence is known only when the
  * bound cursor reached the bound stream's head; an unknown head cannot prove
  * absence.

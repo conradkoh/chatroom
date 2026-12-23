@@ -150,20 +150,6 @@ const chatroomShutdownCompleteFact = v.object({
   revisionKey: v.string(),
   emittedAt: v.number(),
 });
-const taskReadFact = v.object({
-  kind: v.literal('task_read'),
-  chatroomId: v.id('chatroom_rooms'),
-  role: v.string(),
-  taskId: v.id('chatroom_tasks'),
-  expectedStatus: v.union(v.literal('pending'), v.literal('acknowledged')),
-  expectedUpdatedAt: v.number(),
-  reason: v.optional(v.union(v.literal('turn_progress'), v.literal('discrepancy'))),
-  revisionKey: v.string(),
-  emittedAt: v.number(),
-});
-
-export type TaskReadFact = Readonly<Infer<typeof taskReadFact>>;
-
 /**
  * Causal position of a daemon lifecycle fact in its durable SQLite outbox.
  * The endpoint validates a positive safe-integer sequence; the journal id is
@@ -182,6 +168,5 @@ export const agentLifecycleFactValidator = v.union(
   agentActivityFactValidator,
   turnFailedFact,
   statusFact,
-  chatroomShutdownCompleteFact,
-  taskReadFact
+  chatroomShutdownCompleteFact
 );

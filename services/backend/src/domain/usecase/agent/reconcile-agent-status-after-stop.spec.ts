@@ -60,11 +60,20 @@ async function claimStop(s: Setup, scope: { role?: string; workingDir?: string }
   return commandId;
 }
 
-function shutdownFact(s: Setup, commandId: Id<'chatroom_machineCommandInbox'>, emittedAt: number) {
+/** Default stopped scope for these tests: both duo roles. */
+const DEFAULT_TARGETS = [{ role: 'builder' }, { role: 'planner' }];
+
+function shutdownFact(
+  s: Setup,
+  commandId: Id<'chatroom_machineCommandInbox'>,
+  emittedAt: number,
+  stoppedTargets: { role: string; workingDir?: string }[] = DEFAULT_TARGETS
+) {
   return {
     kind: 'chatroom_shutdown_complete' as const,
     chatroomId: s.chatroomId,
     commandId,
+    stoppedTargets,
     revisionKey: `shutdown:${commandId}`,
     emittedAt,
   };
@@ -193,7 +202,7 @@ describe('reconcileAgentStatusAfterStop', () => {
     });
 
     const cmd = await claimStop(s);
-    await project(s, shutdownFact(s, cmd, 2000));
+    await project(s, shutdownFact(s, cmd, 2000, [{ role: 'reviewer' }]));
 
     const row = await rowFor(s.chatroomId, 'reviewer');
     expect(row?.status).toBe('offline');
@@ -218,7 +227,7 @@ describe('reconcileAgentStatusAfterStop', () => {
     });
 
     const cmd = await claimStop(s, { role: 'Builder' });
-    const result = await project(s, shutdownFact(s, cmd, 2000));
+    const result = await project(s, shutdownFact(s, cmd, 2000, [{ role: 'Builder' }]));
 
     expect(result).toMatchObject({ success: true, reconciledRoleCount: 1 });
     expect((await rowFor(s.chatroomId, 'builder'))?.status).toBe('offline');
@@ -254,7 +263,10 @@ describe('reconcileAgentStatusAfterStop', () => {
     });
 
     const cmd = await claimStop(s, { workingDir: '/w/a' });
-    const result = await project(s, shutdownFact(s, cmd, 2000));
+    const result = await project(
+      s,
+      shutdownFact(s, cmd, 2000, [{ role: 'builder', workingDir: '/w/a' }])
+    );
 
     expect(result).toMatchObject({ success: true, reconciledRoleCount: 1 });
     expect((await rowFor(s.chatroomId, 'builder'))?.status).toBe('offline');
@@ -304,37 +316,5 @@ describe('reconcileAgentStatusAfterStop', () => {
     const row = await rowFor(s.chatroomId, 'builder');
     expect(row?.status).toBe('working');
     expect(row?.observedPid).toBe(9);
-  });
-
-  test('a legacy unnumbered pending command is skipped', async () => {
-    const s = await setup();
-    await seedRow(s.chatroomId, {
-      role: 'builder',
-      status: 'waiting',
-      machineId: s.machineId,
-      observedPid: 1,
-      lastEventAt: 1000,
-    });
-
-    // A row written before the action stream has no `seq` and keeps the claim
-    // proof: only a processing row may complete.
-    const cmd = await t.run((ctx) =>
-      ctx.db.insert('chatroom_machineCommandInbox', {
-        machineId: s.machineId,
-        command: { type: 'agent.stop', chatroomId: s.chatroomId },
-        createdAt: Date.now(),
-        deadline: Date.now() + 60_000,
-        attemptCount: 0,
-        status: 'pending',
-      })
-    );
-
-    const result = await project(s, shutdownFact(s, cmd, 2000));
-    expect(result).toEqual({
-      success: true,
-      skipped: true,
-      rejectionReason: 'command_not_processing',
-    });
-    expect((await rowFor(s.chatroomId, 'builder'))?.projectedAt).toBe(1);
   });
 });

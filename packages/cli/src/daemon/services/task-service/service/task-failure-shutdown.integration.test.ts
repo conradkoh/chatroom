@@ -49,10 +49,8 @@ function task(taskId: string): AssignedTask {
 function createBackend() {
   const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
   const projectionName = getFunctionName(api.daemon.taskProjection.apply);
-  const releaseName = getFunctionName(api.tasks.releaseTaskAfterTurnFailure);
   const queryCalls: string[] = [];
   const mutationCalls: string[] = [];
-  const releaseCalls: string[] = [];
   const projectionFacts: Record<string, unknown>[] = [];
   const backend = {
     query: vi.fn(async (fn: unknown) => {
@@ -67,14 +65,10 @@ function createBackend() {
         projectionFacts.push(...batch);
         return { results: batch.map(() => 'applied') };
       }
-      if (name === releaseName) {
-        releaseCalls.push(String(args.taskId));
-        return { released: true, status: 'pending', updatedAt: 3_000 };
-      }
       return { cleared: true, recorded: true, marked: true, processed: true };
     }),
   };
-  return { backend, queryCalls, mutationCalls, releaseCalls, projectionFacts, listActiveName };
+  return { backend, queryCalls, mutationCalls, projectionFacts, listActiveName };
 }
 
 /** A provider-failed turn event for one running slot. */
@@ -198,10 +192,6 @@ describe('daemon task failure release and restart recovery', () => {
         assignedTo: ROLE,
       }),
     ]);
-    expect(firstBackend.releaseCalls).toEqual([]);
-    expect(firstBackend.mutationCalls).not.toContain(
-      getFunctionName(api.tasks.releaseTaskAfterTurnFailure)
-    );
 
     // The daemon exits abruptly; task-2 is still in flight in the durable store.
     vi.useRealTimers();
@@ -231,10 +221,6 @@ describe('daemon task failure release and restart recovery', () => {
         assignedTo: ROLE,
       }),
     ]);
-    expect(secondBackend.releaseCalls).toEqual([]);
-    expect(secondBackend.mutationCalls).not.toContain(
-      getFunctionName(api.tasks.releaseTaskAfterTurnFailure)
-    );
     // The store is non-empty, so boot reads no backend status snapshot.
     expect(secondBackend.queryCalls).not.toContain(secondBackend.listActiveName);
 
@@ -283,10 +269,6 @@ describe('daemon task failure release and restart recovery', () => {
         assignedTo: ROLE,
       }),
     ]);
-    expect(backend.releaseCalls).toEqual([]);
-    expect(backend.mutationCalls).not.toContain(
-      getFunctionName(api.tasks.releaseTaskAfterTurnFailure)
-    );
 
     vi.useRealTimers();
     service.stopTaskInbox();

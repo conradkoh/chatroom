@@ -1117,42 +1117,6 @@ describe('machine action stream sync retry', () => {
     }
   });
 
-  test('a prepare failure schedules the same retry', async () => {
-    vi.useFakeTimers();
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      const harness = createGateway({ entries: [entry(1)] });
-      const memory = createMemoryStore();
-      const applier = createApplier();
-      let prepareCalls = 0;
-      applier.prepare = async () => {
-        prepareCalls += 1;
-        if (prepareCalls === 1) throw new Error('prepare failed');
-      };
-      const stream = streamFor(harness, memory.store, applier);
-
-      await stream.start();
-
-      expect(prepareCalls).toBe(1);
-      expect(applier.applied).toEqual([]);
-      expect(harness.acks).toEqual([]);
-      expect(errorSpy).toHaveBeenCalledWith(
-        expect.stringContaining('sync failed at seq 1 (attempt 1); retrying in 1000ms:'),
-        expect.any(Error)
-      );
-
-      await vi.advanceTimersByTimeAsync(1_000);
-
-      expect(prepareCalls).toBe(2);
-      expect(applier.applied).toEqual([1]);
-      expect(harness.acks).toEqual([1]);
-      stream.stop();
-    } finally {
-      errorSpy.mockRestore();
-      vi.useRealTimers();
-    }
-  });
-
   test('a stream read failure schedules the same retry', async () => {
     vi.useFakeTimers();
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);

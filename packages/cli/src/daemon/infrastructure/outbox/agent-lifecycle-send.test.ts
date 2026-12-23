@@ -150,65 +150,6 @@ describe('createAgentLifecycleSend', () => {
     });
   });
 
-  it('sends a task_read fact with branded task id and causal order', async () => {
-    const mutation = vi.fn().mockResolvedValue({ success: true });
-    const session = { sessionId: 'session', machineId: 'machine', backend: { mutation } } as never;
-    const fact = {
-      kind: 'task_read',
-      chatroomId: 'room',
-      role: 'builder',
-      taskId: 'task-send',
-      expectedStatus: 'acknowledged',
-      expectedUpdatedAt: 10_000,
-      reason: 'turn_progress',
-      revisionKey: 'task_read:task-send:acknowledged:10000',
-      emittedAt: 11_000,
-    } satisfies AgentLifecycleFact;
-    const outboxOrder = { journalId: 'task-read-journal', sequence: 31 };
-
-    await createAgentLifecycleSend(session)(fact, outboxOrder);
-
-    expect(mutation).toHaveBeenCalledWith(api.machines.projectAgentLifecycleFact, {
-      sessionId: 'session',
-      machineId: 'machine',
-      fact: {
-        kind: 'task_read',
-        chatroomId: 'room',
-        role: 'builder',
-        taskId,
-        expectedStatus: 'acknowledged',
-        expectedUpdatedAt: 10_000,
-        reason: 'turn_progress',
-        revisionKey: 'task_read:task-send:acknowledged:10000',
-        emittedAt: 11_000,
-      },
-      outboxOrder,
-    });
-  });
-
-  it('omits an absent task_read reason', async () => {
-    const mutation = vi.fn().mockResolvedValue({ success: true });
-    const session = { sessionId: 'session', machineId: 'machine', backend: { mutation } } as never;
-    const fact = {
-      kind: 'task_read',
-      chatroomId: 'room',
-      role: 'builder',
-      taskId: 'task-send',
-      expectedStatus: 'pending',
-      expectedUpdatedAt: 9_000,
-      revisionKey: 'task_read:task-send:pending:9000',
-      emittedAt: 11_000,
-    } satisfies AgentLifecycleFact;
-
-    await createAgentLifecycleSend(session)(fact);
-
-    expect(mutation).toHaveBeenCalledWith(api.machines.projectAgentLifecycleFact, {
-      sessionId: 'session',
-      machineId: 'machine',
-      fact,
-    });
-  });
-
   it('forwards the activity task brand and causal order', async () => {
     const mutation = vi.fn().mockResolvedValue({ success: true });
     const session = { sessionId: 'session', machineId: 'machine', backend: { mutation } } as never;

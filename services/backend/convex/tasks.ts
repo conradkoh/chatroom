@@ -43,7 +43,6 @@ import {
   getTaskReadView as getTaskReadViewUsecase,
   readTask as readTaskUsecase,
 } from '../src/domain/usecase/task/read-task';
-import { releaseTaskAfterTurnFailure as releaseTaskAfterTurnFailureUsecase } from '../src/domain/usecase/task/release-task-after-turn-failure';
 import { requireTaskBacklogChatroom } from '../src/domain/usecase/task/require-task-backlog-chatroom';
 import {
   countActiveTasksFromSource,
@@ -377,19 +376,6 @@ export const getTaskReadView = query({
       role: args.role,
       taskId: args.taskId,
       backlogChatroomId,
-    });
-  },
-});
-
-/** Releases a single in-flight task back to pending after a native turn failure. */
-export const releaseTaskAfterTurnFailure = mutation({
-  args: singleTaskMutationArgs,
-  handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    return releaseTaskAfterTurnFailureUsecase(ctx, {
-      chatroomId: args.chatroomId,
-      role: args.role,
-      taskId: args.taskId,
     });
   },
 });

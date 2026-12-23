@@ -64,14 +64,6 @@ export const agentLifecycleFactSchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     ...agent,
-    kind: z.literal('task_read'),
-    taskId: z.string(),
-    expectedStatus: z.enum(['pending', 'acknowledged']),
-    expectedUpdatedAt: z.number(),
-    reason: z.enum(['turn_progress', 'discrepancy']).optional(),
-  }),
-  z.strictObject({
-    ...agent,
     kind: z.literal('turn_failed'),
     taskId: z.string().optional(),
     harnessSessionId: z.string().optional(),
