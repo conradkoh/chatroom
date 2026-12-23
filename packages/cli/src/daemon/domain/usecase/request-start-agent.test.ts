@@ -141,11 +141,15 @@ describe('requestStartAgent', () => {
     expect(startSpy).not.toHaveBeenCalled();
   });
 
-  test('no-ops a user restart for a slot that is not running', async () => {
+  test.each<[string, { state: AgentSlotState; pid?: number | undefined } | undefined]>([
+    ['no slot', undefined],
+    ['idle', { state: AGENT_SLOT_STATE.IDLE }],
+    ['spawning', { state: AGENT_SLOT_STATE.SPAWNING }],
+    ['stopping', { state: AGENT_SLOT_STATE.STOPPING, pid: 4242 }],
+    ['running without a pid', { state: AGENT_SLOT_STATE.RUNNING }],
+  ])('no-ops a user restart for a slot that is not started (%s)', async (_label, slot) => {
     const startSpy = vi.fn().mockResolvedValue({ status: 'succeeded' });
-    const { deps, restart } = createDeps(startSpy, {
-      slot: { state: AGENT_SLOT_STATE.IDLE },
-    });
+    const { deps, restart } = createDeps(startSpy, { slot });
     const event = createEvent({ reason: AgentStartReasonCode.USER_RESTART });
 
     await requestStartAgent(deps, event);

@@ -10,13 +10,9 @@
  * - every other start starts the slot from the requested configuration.
  */
 
-import { startAgent, type StartAgentDeps, type StartAgentInput } from './start-agent.js';
-import {
-  isAgentSlotStarted,
-  type AgentSlotSnapshot,
-  type AgentSlotState,
-} from '../entities/agent-slot.js';
-import { AgentStartReasonCode } from '../entities/agent-start-reason.js';
+import { startAgent, type StartAgentDeps } from './start-agent.js';
+import { isAgentSlotStarted, type AgentSlotSnapshot } from '../entities/agent-slot.js';
+import { AgentStartReasonCode, type AgentStartReason } from '../entities/agent-start-reason.js';
 import type { AgentHarness } from '../entities/harness-shared-types.js';
 
 export interface RequestStartAgentEvent {
@@ -33,16 +29,12 @@ export interface RequestStartAgentEvent {
 
 /** Local slot facts the daemon decides from. */
 export interface RequestStartAgentSlotPort {
-  getSlot(
-    chatroomId: string,
-    role: string,
-    workingDir: string
-  ): { readonly state: AgentSlotState; readonly pid?: number | undefined } | undefined;
+  getSlot(chatroomId: string, role: string, workingDir: string): AgentSlotSnapshot | undefined;
 }
 
 export interface RequestStartAgentDeps extends StartAgentDeps {
-  /** True when the wire reason is a known agent start reason. */
-  isValidStartReason(reason: string): boolean;
+  /** Narrows the wire reason to a known agent start reason. */
+  isValidStartReason(reason: string): reason is AgentStartReason;
   /** The daemon's own process state; liveness is never read from the backend. */
   slot: RequestStartAgentSlotPort;
   /** Restarts one running slot from the requested configuration. */
@@ -57,15 +49,16 @@ export async function requestStartAgent(
   deps: RequestStartAgentDeps,
   event: RequestStartAgentEvent
 ): Promise<void> {
-  if (!deps.isValidStartReason(event.reason)) {
+  const reason = event.reason;
+  if (!deps.isValidStartReason(reason)) {
     await deps.session.emitAgentStartFailed({
       chatroomId: event.chatroomId,
       role: event.role,
-      error: `Invalid agent start reason: ${event.reason}`,
+      error: `Invalid agent start reason: ${reason}`,
     });
     return;
   }
-  if (event.reason === AgentStartReasonCode.USER_RESTART) {
+  if (reason === AgentStartReasonCode.USER_RESTART) {
     // A config change restarts only a running slot. A stopped slot keeps the
     // saved configuration for its next start.
     const slot = deps.slot.getSlot(event.chatroomId, event.role, event.workingDir);
@@ -79,7 +72,7 @@ export async function requestStartAgent(
     agentHarness: event.agentHarness,
     model: event.model,
     workingDir: event.workingDir,
-    reason: event.reason as StartAgentInput['reason'],
+    reason,
     deadline: event.deadline,
     wantResume: event.wantResume,
   });

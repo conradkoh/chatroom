@@ -1,4 +1,3 @@
-import type { AgentStartReason } from '@workspace/backend/src/domain/entities/agent.js';
 import { isAgentStartReason } from '@workspace/backend/src/domain/entities/agent.js';
 
 import { createRestartOrchestratorDeps } from './restart-orchestrator-bridge.js';
@@ -112,7 +111,7 @@ export function createRequestStartAgentDeps(
     ...createStartAgentDeps(session, processManagerService),
     slot: local.slot,
     restart: local.restart,
-    isValidStartReason: (reason: string): reason is AgentStartReason => isAgentStartReason(reason),
+    isValidStartReason: isAgentStartReason,
   };
 }
 
