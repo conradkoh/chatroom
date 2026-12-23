@@ -11,6 +11,10 @@ import {
   parseAssignedTaskView,
 } from '../../../../../infrastructure/mappers/map-assigned-task-view.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
+import {
+  TASK_PROJECTION_APPLY_RESULTS,
+  type TaskProjectionApplyResult,
+} from '../../../../domain/entities/task-projection.js';
 import type {
   NativeDeliveryPromptRecordHint,
   NativeTaskDeliveryGateway,
@@ -19,6 +23,11 @@ import type {
 
 /** Wire contract for one `daemon.taskStatus.getTaskPresence` response. */
 const taskPresenceSchema = z.object({ exists: z.boolean() }) satisfies z.ZodType<TaskPresence>;
+
+/** Wire contract for one `daemon.taskProjection.apply` response. */
+const taskProjectionApplySchema = z.object({
+  results: z.array(z.enum(TASK_PROJECTION_APPLY_RESULTS)),
+}) satisfies z.ZodType<{ results: readonly TaskProjectionApplyResult[] }>;
 
 type Backend = {
   mutation: (fn: unknown, args: Record<string, unknown>) => Promise<unknown>;
@@ -68,8 +77,30 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
       }
       return parsed.data;
     },
-    claimPendingTask: async (args) => {
-      await backend.mutation(api.tasks.claimTask, args);
+    applyTaskProjection: async (args) => {
+      const raw = await backend.mutation(api.daemon.taskProjection.apply, {
+        sessionId: args.sessionId,
+        machineId: args.machineId,
+        facts: args.facts.map((fact) => ({
+          ...fact,
+          // The daemon keeps ids as plain strings; the wire arg brands task ids.
+          taskId: fact.taskId as Id<'chatroom_tasks'>,
+        })),
+      });
+      const parsed = taskProjectionApplySchema.safeParse(raw);
+      if (!parsed.success) {
+        throw new Error(
+          `Invalid daemon.taskProjection.apply payload: ${z.prettifyError(parsed.error)}`
+        );
+      }
+      // One result per fact: a short or long list is a protocol error, so a
+      // fact is never acknowledged from a mismatched batch.
+      if (parsed.data.results.length !== args.facts.length) {
+        throw new Error(
+          `Invalid daemon.taskProjection.apply payload: expected ${args.facts.length} results, got ${parsed.data.results.length}`
+        );
+      }
+      return parsed.data.results;
     },
     releaseTaskAfterTurnFailure: (args) =>
       backend.mutation(api.tasks.releaseTaskAfterTurnFailure, args) as Promise<{

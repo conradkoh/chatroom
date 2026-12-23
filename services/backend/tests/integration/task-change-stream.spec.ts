@@ -17,6 +17,7 @@ import {
   createDuoTeamChatroom,
   createPlannerBuilderDuoChatroom,
   createTestSession,
+  projectTaskStatus,
   registerMachineWithDaemon,
   setupRemoteAgentConfig,
 } from '../helpers/integration';
@@ -144,11 +145,12 @@ describe('machine task change stream', () => {
     const { sessionId, chatroomId, machineId } = await seed('transition');
     const taskId = await createEntryPointTask(sessionId, chatroomId);
 
-    await t.mutation(api.tasks.claimTask, {
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      role: 'planner',
+      machineId,
       taskId,
+      status: 'acknowledged',
+      assignedTo: 'planner',
     });
     await t.mutation(api.tasks.readTask, {
       sessionId,
@@ -165,7 +167,7 @@ describe('machine task change stream', () => {
     const rows = await listTaskChanges(machineId);
     expect(rows.map((row) => [row.op, row.origin, row.task?.status ?? null])).toEqual([
       ['upsert', 'ingress', 'pending'],
-      ['upsert', 'legacy_transition', 'acknowledged'],
+      ['upsert', 'daemon_projection', 'acknowledged'],
       ['upsert', 'legacy_transition', 'in_progress'],
       ['delete', 'legacy_transition', null],
     ]);
@@ -207,11 +209,12 @@ describe('machine task change stream', () => {
     await setupRemoteAgentConfig(sessionId, chatroomId, newMachineId, 'planner');
 
     const taskId = await createHandoffTask(sessionId, chatroomId, 'planner', 'builder');
-    await t.mutation(api.tasks.claimTask, {
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      role: 'builder',
+      machineId: oldMachineId,
       taskId,
+      status: 'acknowledged',
+      assignedTo: 'builder',
     });
 
     await t.run((ctx) => reassignTasksOnTeamSwitch(ctx, { chatroomId, role: 'builder' }));
@@ -244,11 +247,12 @@ describe('machine task change stream', () => {
   test('reconnect replays offline task changes in shared seq order across kinds', async () => {
     const { sessionId, chatroomId, machineId } = await seed('offline');
     const taskId = await createEntryPointTask(sessionId, chatroomId);
-    await t.mutation(api.tasks.claimTask, {
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      role: 'planner',
+      machineId,
       taskId,
+      status: 'acknowledged',
+      assignedTo: 'planner',
     });
     await t.mutation(api.messages.deleteUserMessageOrTask, {
       sessionId,
@@ -268,7 +272,7 @@ describe('machine task change stream', () => {
       taskChanges.map((entry) => [entry.op, entry.origin, entry.task?.status ?? null])
     ).toEqual([
       ['upsert', 'ingress', 'pending'],
-      ['upsert', 'legacy_transition', 'acknowledged'],
+      ['upsert', 'daemon_projection', 'acknowledged'],
       ['delete', 'ingress', null],
     ]);
 

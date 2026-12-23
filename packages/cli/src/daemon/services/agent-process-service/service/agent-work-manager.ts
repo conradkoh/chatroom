@@ -138,6 +138,7 @@ export type AgentTaskDeliveredHandler = (args: TaskDeliveryLifecycleArgs) => voi
 export type AgentWorkManagerTaskService = Pick<
   TaskService,
   | 'subscribe'
+  | 'claimTaskForDelivery'
   | 'recoverInFlightTasks'
   | 'clearRoleDeliveryState'
   | 'rehydrateRoleTasks'
@@ -301,6 +302,7 @@ export class AgentWorkManager {
             getSlot: (chatroomId, role) => deps.agentMgr.getSlot(chatroomId, role),
             isStopRequested: (chatroomId, role) => deps.agentMgr.isStopRequested(chatroomId, role),
           },
+          claimTask: (args) => deps.taskService.claimTaskForDelivery(args),
           taskGateway: gateway,
           deliveryReader,
           audit,

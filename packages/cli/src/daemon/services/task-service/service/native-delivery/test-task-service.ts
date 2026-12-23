@@ -4,6 +4,8 @@ import { Effect } from 'effect';
 
 import type { NativeDeliveryExecutors } from './native-task-delivery-coordinator.js';
 import type { TaskDeliveryService } from './task-delivery-service.js';
+import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
+import { createInMemoryTaskStateRepository } from '../../../../infrastructure/inbox/task-state-repository.js';
 import type { AgentConfigRegistry } from '../../../chatroom-workspace-configuration-service/service/agent-config-registry.js';
 import {
   createTaskService,
@@ -16,6 +18,8 @@ import {
 } from '../../index.js';
 
 type ReconcileLike = {
+  /** Tasks the delivery pass already holds; seeds the durable task store. */
+  tasks?: AssignedTask[] | undefined;
   sessionDeps: {
     sessionId: string;
     machineId: string;
@@ -42,10 +46,13 @@ export function withTestTaskService<T extends ReconcileLike>(
   configurationService: AgentConfigRegistry;
   executors: NativeDeliveryExecutors;
 } {
+  const taskStateRepository = createInMemoryTaskStateRepository();
+  if (params.tasks && params.tasks.length > 0) taskStateRepository.replace(params.tasks);
   const taskService = createTaskService({
     ...params.sessionDeps,
     configurationService: { get: () => undefined } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
+    taskStateRepository,
     lifecycleOutbox: params.lifecycleOutbox,
   });
   const taskGateway = createConvexNativeTaskDeliveryGateway(params.sessionDeps.backend);
@@ -69,6 +76,7 @@ export function withTestTaskService<T extends ReconcileLike>(
             isStopRequested: params.agentMgr.isStopRequested ?? (() => false),
           },
           runSerializedForAgent: params.runSerializedForAgent as never,
+          claimTask: (args) => taskService.claimTaskForDelivery(args),
           taskGateway,
           audit,
           configurationService: { get: () => undefined } as never,

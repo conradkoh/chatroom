@@ -14,6 +14,7 @@ import { t } from '../../test.setup';
 import {
   createBuilderEntryDuoChatroom,
   createTestSession,
+  projectTaskStatus,
   registerMachineWithDaemon,
   setupRemoteAgentConfig,
 } from '../helpers/integration';
@@ -86,17 +87,19 @@ describe('releaseMachineTasks (daemon shutdown)', () => {
       'builder'
     );
 
-    await t.mutation(api.tasks.claimTask, {
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      role: 'builder',
+      machineId,
       taskId: acknowledgedTaskId,
+      status: 'acknowledged',
+      assignedTo: 'builder',
     });
-    await t.mutation(api.tasks.claimTask, {
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      role: 'builder',
+      machineId,
       taskId: inProgressTaskId,
+      status: 'acknowledged',
+      assignedTo: 'builder',
     });
     // Mark in_progress the same way the daemon applies a read intent.
     await t.mutation(api.tasks.readTask, {
@@ -200,11 +203,12 @@ describe('releaseMachineTasks (daemon shutdown)', () => {
       await ctx.db.patch('chatroom_agentRolePlacements', row._id, { machineId: otherMachineId });
     });
     const taskId = await createAssignedTask(sessionId, chatroomId, 'Other machine task', 'builder');
-    await t.mutation(api.tasks.claimTask, {
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      role: 'builder',
+      machineId: otherMachineId,
       taskId,
+      status: 'acknowledged',
+      assignedTo: 'builder',
     });
 
     const released = await t.mutation(api.daemon.taskStatus.releaseMachineTasks, {

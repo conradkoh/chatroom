@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,6 +12,7 @@ import type { UncoveredTurnLadderEntry } from '../../../../domain/entities/uncov
 import {
   createTaskStateRepositoryFromStorage,
   normalizeTaskRole,
+  type PendingTaskProjectionRow,
   type TaskActiveMarker,
   type TaskAttemptRecord,
   type TaskStateRepository,
@@ -33,6 +35,7 @@ type MarkerRow = {
   started_at: number;
 };
 type MetaRow = { value: string };
+type ProjectionRow = { sequence: number; fact_json: string };
 
 const ladderEntrySchema: z.ZodType<UncoveredTurnLadderEntry> = z.object({
   nudgedSessionKey: z.string().optional(),
@@ -95,6 +98,10 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
     CREATE TABLE IF NOT EXISTS task_state_meta (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS task_state_projection_outbox (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+      fact_json TEXT NOT NULL
     );
   `);
   let closed = false;
@@ -244,6 +251,40 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
         `INSERT INTO task_state_meta (key, value) VALUES ('initialized', '1')
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`
       ).run();
+    },
+    readProjectionJournalId: () => {
+      const row = db
+        .prepare("SELECT value FROM task_state_meta WHERE key = 'projection_journal_id'")
+        .get() as MetaRow | undefined;
+      if (row) return row.value;
+      const journalId = randomUUID();
+      db.prepare(
+        `INSERT OR IGNORE INTO task_state_meta (key, value) VALUES ('projection_journal_id', ?)`
+      ).run(journalId);
+      return (
+        db
+          .prepare("SELECT value FROM task_state_meta WHERE key = 'projection_journal_id'")
+          .get() as MetaRow
+      ).value;
+    },
+    enqueueProjection: (factJson) =>
+      Number(
+        (
+          db
+            .prepare(
+              'INSERT INTO task_state_projection_outbox (fact_json) VALUES (?) RETURNING sequence'
+            )
+            .get(factJson) as { sequence: number }
+        ).sequence
+      ),
+    listPendingProjections: (): PendingTaskProjectionRow[] =>
+      (
+        db
+          .prepare('SELECT sequence, fact_json FROM task_state_projection_outbox ORDER BY sequence')
+          .all() as ProjectionRow[]
+      ).map((row) => ({ sequence: row.sequence, factJson: row.fact_json })),
+    deleteProjection: (sequence) => {
+      db.prepare('DELETE FROM task_state_projection_outbox WHERE sequence = ?').run(sequence);
     },
     close: () => {
       if (closed) return;

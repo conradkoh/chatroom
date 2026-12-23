@@ -289,3 +289,76 @@ describe('prompt observation', () => {
     expect(mutation).toHaveBeenCalledOnce();
   });
 });
+
+describe('createConvexNativeTaskDeliveryGateway.applyTaskProjection', () => {
+  const fact = {
+    machineId: 'machine_1',
+    taskId: 'task_1',
+    status: 'acknowledged' as const,
+    occurredAt: 1000,
+    order: { journalId: 'journal-1', sequence: 3 },
+    assignedTo: 'builder',
+    acknowledgedAt: 1000,
+  };
+
+  test('pushes one fact batch to daemon.taskProjection.apply and returns the results', async () => {
+    const mutation = vi.fn(async () => ({ results: ['applied'] }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.applyTaskProjection({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        facts: [fact],
+      })
+    ).resolves.toEqual(['applied']);
+
+    expect(mutation).toHaveBeenCalledWith(api.daemon.taskProjection.apply, {
+      sessionId: 'session_1',
+      machineId: 'machine_1',
+      facts: [fact],
+    });
+  });
+
+  test('rejects a malformed result payload instead of dropping facts', async () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => ({ results: ['unknown'] })),
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.applyTaskProjection({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        facts: [fact],
+      })
+    ).rejects.toThrow('Invalid daemon.taskProjection.apply payload');
+  });
+
+  test('rejects a result list that does not match the fact count', async () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => ({ results: [] })),
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.applyTaskProjection({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        facts: [fact],
+      })
+    ).rejects.toThrow('expected 1 results, got 0');
+  });
+
+  test('has no legacy backend claim mutation', () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => undefined),
+      query: vi.fn(async () => undefined),
+    });
+
+    expect(gateway).not.toHaveProperty('claimPendingTask');
+  });
+});

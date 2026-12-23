@@ -5,6 +5,7 @@ import { t } from '../../test.setup';
 import {
   createBuilderEntryDuoChatroom,
   createTestSession,
+  projectTaskStatus,
   setupRemoteAgentConfig,
 } from '../helpers/integration';
 import { getInboxCommandsForMachine } from '../helpers/machine-command-inbox';
@@ -37,11 +38,12 @@ describe('restart-agent use case', () => {
     });
     await t.run((ctx) => ctx.db.patch('chatroom_tasks', taskId, { assignedTo: 'builder' }));
 
-    await t.mutation(api.tasks.claimTask, {
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      role: 'builder',
+      machineId,
       taskId,
+      status: 'acknowledged',
+      assignedTo: 'builder',
     });
 
     await t.mutation(api.machines.sendCommand, {

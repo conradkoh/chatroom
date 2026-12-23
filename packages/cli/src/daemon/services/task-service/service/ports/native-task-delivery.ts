@@ -5,6 +5,10 @@ import type {
   AssignedTask,
   AssignedTaskWithContent,
 } from '../../../../domain/entities/assigned-task.js';
+import type {
+  TaskProjectionApplyResult,
+  TaskProjectionFact,
+} from '../../../../domain/entities/task-projection.js';
 import type { AcceptedDeliveryObservation } from '../../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentProcessSlotView } from '../../../agent-process-contracts.js';
 
@@ -70,12 +74,15 @@ export interface NativeTaskDeliveryGateway {
     machineId: string;
     taskId: string;
   }): Promise<TaskPresence>;
-  claimPendingTask(args: {
+  /**
+   * Publishes one batch of daemon task projection facts to the single backend
+   * task status writer. Returns one terminal result per fact in order.
+   */
+  applyTaskProjection(args: {
     sessionId: string;
-    chatroomId: string;
-    role: string;
-    taskId: string;
-  }): Promise<void>;
+    machineId: string;
+    facts: readonly TaskProjectionFact[];
+  }): Promise<readonly TaskProjectionApplyResult[]>;
   /**
    * Requests the backend to release a single in-flight task back to pending
    * after a native turn failure. Scoped to the exact task/role; idempotent

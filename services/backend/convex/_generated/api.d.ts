@@ -70,6 +70,7 @@ import type * as daemon_harnessCapabilities_capabilities from "../daemon/harness
 import type * as daemon_machineActionStream from "../daemon/machineActionStream.js";
 import type * as daemon_machineCommandInbox from "../daemon/machineCommandInbox.js";
 import type * as daemon_machineWorkspaces from "../daemon/machineWorkspaces.js";
+import type * as daemon_taskProjection from "../daemon/taskProjection.js";
 import type * as daemon_taskStatus from "../daemon/taskStatus.js";
 import type * as dev from "../dev.js";
 import type * as discussions from "../discussions.js";
@@ -240,6 +241,7 @@ declare const fullApi: ApiFromModules<{
   "daemon/machineActionStream": typeof daemon_machineActionStream;
   "daemon/machineCommandInbox": typeof daemon_machineCommandInbox;
   "daemon/machineWorkspaces": typeof daemon_machineWorkspaces;
+  "daemon/taskProjection": typeof daemon_taskProjection;
   "daemon/taskStatus": typeof daemon_taskStatus;
   dev: typeof dev;
   discussions: typeof discussions;

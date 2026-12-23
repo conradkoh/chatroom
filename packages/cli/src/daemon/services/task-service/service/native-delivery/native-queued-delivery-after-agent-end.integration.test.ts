@@ -125,7 +125,7 @@ describe('native queued delivery after agent_end', () => {
       [builderTask.taskId, 'in_progress'],
       [reviewerTask.taskId, 'pending'],
     ]);
-    const claims = vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
+    const claims = vi.fn(async (args: Record<string, unknown>) => {
       const taskId = String(args.taskId);
       expect(backendStatuses.get(taskId)).toBe('pending');
       backendStatuses.set(taskId, 'in_progress');
@@ -185,7 +185,7 @@ describe('native queued delivery after agent_end', () => {
       mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
         const taskId = typeof args.taskId === 'string' ? args.taskId : undefined;
         if (taskId && backendStatuses.get(taskId) === 'pending') {
-          await claims(fn, args);
+          await claims(args);
         }
         return { cleared: true, recorded: true, processed: true, marked: true };
       }),
@@ -234,6 +234,9 @@ describe('native queued delivery after agent_end', () => {
       rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
       getTaskWorkEvidence: vi.fn(() => undefined),
+      claimTaskForDelivery: vi.fn((args: { taskId: string }) =>
+        claims(args as Record<string, unknown>)
+      ),
     } satisfies AgentWorkManagerTaskService;
     const configurationService = {
       get: (_room: string, _role: string) => ({
@@ -492,6 +495,9 @@ describe('native queued delivery after agent_end', () => {
         rehydrateRoleTasks: vi.fn(async () => []),
         handleAgentTurnProgress: vi.fn(),
         getTaskWorkEvidence: vi.fn(() => undefined),
+        claimTaskForDelivery: vi.fn((args: { taskId: string }) =>
+          claims(args as Record<string, unknown>)
+        ),
       } satisfies AgentWorkManagerTaskService;
       const acquireNativeDeliverySlot = vi.fn(managerService.acquireNativeDeliverySlot);
       const configurationService = {
@@ -684,6 +690,9 @@ describe('native queued delivery after agent_end', () => {
       rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
       getTaskWorkEvidence: vi.fn(() => undefined),
+      claimTaskForDelivery: vi.fn((args: { taskId: string }) =>
+        claims(args as Record<string, unknown>)
+      ),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({
       configurationService: {
@@ -833,7 +842,7 @@ describe('native queued delivery after agent_end', () => {
     const inbox = new TaskInboxState();
     inbox.replace([task]);
     const backendStatuses = new Map<string, string>([[task.taskId, 'pending']]);
-    const claims = vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
+    const claims = vi.fn(async (args: Record<string, unknown>) => {
       expect(backendStatuses.get(String(args.taskId))).toBe('pending');
       backendStatuses.set(String(args.taskId), 'in_progress');
     });
@@ -847,7 +856,7 @@ describe('native queued delivery after agent_end', () => {
     const backend = {
       mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
         if (typeof args.taskId === 'string' && backendStatuses.get(args.taskId) === 'pending') {
-          await claims(fn, args);
+          await claims(args);
         }
         return {
           cleared: true,
@@ -929,6 +938,9 @@ describe('native queued delivery after agent_end', () => {
       rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
       getTaskWorkEvidence: vi.fn(() => undefined),
+      claimTaskForDelivery: vi.fn((args: { taskId: string }) =>
+        claims(args as Record<string, unknown>)
+      ),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({
       // A lagging config inbox: the entry is acknowledged and ready, but it

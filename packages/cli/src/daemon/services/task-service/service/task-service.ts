@@ -62,6 +62,7 @@ import {
   createInMemoryTaskStateRepository,
   type TaskStateRepository,
 } from '../../../infrastructure/inbox/task-state-repository.js';
+import { createTaskProjectionPublisher } from '../../../infrastructure/outbox/task-projection-publisher.js';
 import type { AgentConfigRegistry } from '../../chatroom-workspace-configuration-service/index.js';
 import { createConvexNativeTaskDeliveryGateway } from '../infrastructure/adapters/convex-native-task-delivery-gateway.js';
 import { createStagedTaskDeliveryReader } from '../infrastructure/adapters/staged-task-delivery-reader.js';
@@ -138,6 +139,11 @@ export interface TaskService extends TaskDeliveryOperations {
   applyTaskChange(entry: TaskChangeStreamEntry): void;
   /** Clears stream-fed task state so a rebound stream replays from zero. */
   resetTaskStreamState(): void;
+  /**
+   * Claims one pending task in the local durable store and queues its
+   * projection fact. Throws when the task is not in the local store.
+   */
+  claimTaskForDelivery(args: { chatroomId: string; role: string; taskId: string }): void;
   /** Subscribes to feed change and delivery wake notifications. */
   subscribe(listener: TaskServiceListener): () => void;
   stopTaskInbox(): void;
@@ -261,6 +267,23 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   });
 
   const taskStateRepository = deps.taskStateRepository ?? createInMemoryTaskStateRepository();
+  const projectionPublisher = createTaskProjectionPublisher({
+    repository: taskStateRepository,
+    machineId: deps.machineId,
+    send: async (fact) => {
+      const results = await gateway.applyTaskProjection({
+        sessionId: deps.sessionId,
+        machineId: deps.machineId,
+        facts: [fact],
+      });
+      const [result] = results;
+      // A missing result is a protocol error; throw so the fact stays pending.
+      if (result === undefined) {
+        throw new Error('daemon.taskProjection.apply returned no result');
+      }
+      return result;
+    },
+  });
   const taskInboxState = new TaskInboxState(taskStateRepository);
   const listeners = new Set<TaskServiceListener>();
   let inboxStopped = false;
@@ -963,6 +986,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     startTaskInbox: async () => {
       inboxStopped = false;
       taskReadDiscrepancyWatcher.start();
+      // Resend any projection fact a previous run left in the durable outbox.
+      projectionPublisher.schedule();
       try {
         // The legacy snapshot query is a one-shot seed for an empty store.
         // Stream-applied changes cover every later task write.
@@ -982,12 +1007,25 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     },
     applyTaskChange,
     resetTaskStreamState,
+    claimTaskForDelivery: (args) => {
+      const outcome = taskStateRepository.claimTaskLocally({
+        chatroomId: args.chatroomId,
+        role: args.role,
+        taskId: args.taskId,
+        occurredAt: now(),
+      });
+      if (outcome.kind === 'missing') {
+        throw new Error('Claim failed: task is not in the local task store');
+      }
+      if (outcome.kind === 'claimed') projectionPublisher.schedule();
+    },
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
     stopTaskInbox: () => {
       inboxStopped = true;
+      projectionPublisher.stop();
       pendingTurnFailureReleases.clear();
       if (bootstrapRecoveryTimer) clearTimeout(bootstrapRecoveryTimer);
       bootstrapRecoveryTimer = undefined;
