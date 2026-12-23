@@ -69,9 +69,13 @@ export async function enqueueMachineCommand(ctx: MutationCtx, input: EnqueueMach
   // Reject a malformed marker before any insert, including anything that would
   // otherwise be caught by the start/restart barrier below.
   assertMarkedCommandIsRoomWideStop(input);
-  // Every new start/restart for a room has to cross the same durable barrier as
-  // the switch itself. Checking here covers non-bulk callers too.
-  if (input.command.type === 'agent.requestStart' || input.command.type === 'agent.restart') {
+  // Every new start, restart, or wake for a room has to cross the same durable
+  // barrier as the switch itself. Checking here covers non-bulk callers too.
+  if (
+    input.command.type === 'agent.requestStart' ||
+    input.command.type === 'agent.restart' ||
+    input.command.type === 'agent_wake'
+  ) {
     await assertTeamSwitchStopComplete(ctx, input.command.chatroomId);
   }
   const now = input.now ?? Date.now();
@@ -79,7 +83,7 @@ export async function enqueueMachineCommand(ctx: MutationCtx, input: EnqueueMach
     input.teamSwitchChatroomId !== undefined
       ? TEAM_SWITCH_STOP_DEADLINE
       : now + MACHINE_COMMAND_TTL_MS[input.command.type];
-  // Start, restart, and stop join the shared per-machine action stream. The
+  // Every action-stream command joins the shared per-machine stream. The
   // position is allocated in this write mutation so the daemon applies every
   // numbered row in strict `seq` order.
   const seq = isActionStreamCommand(input.command)

@@ -2,6 +2,7 @@
  * Tests for _sendMessageHandler — verifies queued user message routing.
  */
 
+import { getBuiltinRolesForTeam } from '@workspace/shared/domain/agent-role';
 import {
   createTaskEnvelope,
   withTaskEnvelopeConversationMode,
@@ -18,6 +19,13 @@ import { recordRolePlacement } from '../src/domain/usecase/agent/record-role-pla
 import { registerWorkspace as registerWorkspaceUseCase } from '../src/domain/usecase/workspace/register-workspace';
 import { getInboxCommandsForMachine } from '../tests/helpers/machine-command-inbox';
 import { TEST_MODEL_OPENCODE } from '../tests/helpers/test-models';
+
+/** The wake set Convex appends for a duo room: every team role in team order. */
+const DUO_WAKE_ROLES = getBuiltinRolesForTeam('duo');
+
+async function wakeCommands(machineId: string) {
+  return getInboxCommandsForMachine(machineId, 'agent_wake');
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -263,7 +271,7 @@ async function saveRoleConfig(
 }
 
 describe('_sendMessageHandler — queued user message routing', () => {
-  test('schedules startup for an offline configured agent after a user message', async () => {
+  test('schedules one agent_wake action after a user message', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId } = await createTestSession('msg-offline-agent-start');
@@ -300,17 +308,6 @@ describe('_sendMessageHandler — queued user message routing', () => {
         model: TEST_MODEL_OPENCODE,
         workingDir: '/tmp/test',
       });
-      await t.run(async (ctx) => {
-        await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
-          chatroomId,
-          role: 'planner',
-          roleKind: 'persistent',
-          status: 'offline',
-          machineId,
-          workspaceId,
-          projectedAt: Date.now(),
-        });
-      });
 
       await t.mutation(api.messages.sendMessage, {
         sessionId,
@@ -319,24 +316,27 @@ describe('_sendMessageHandler — queued user message routing', () => {
         content: 'wake the offline planner',
         type: 'message',
       });
-      expect((await getInboxCommandsForMachine(machineId, 'agent.requestStart')).length).toBe(0);
+      expect((await wakeCommands(machineId)).length).toBe(0);
 
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts).toHaveLength(1);
-      expect(starts[0]?.command).toMatchObject({
-        type: 'agent.requestStart',
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toEqual({
+        type: 'agent_wake',
         chatroomId,
-        role: 'planner',
-        model: TEST_MODEL_OPENCODE,
+        workspaceId,
         workingDir: '/tmp/test',
+        roles: [...DUO_WAKE_ROLES],
       });
+      // The daemon decides wake or no-op from its applied configuration; Convex
+      // enqueues no per-role start command.
+      expect(await getInboxCommandsForMachine(machineId, 'agent.requestStart')).toHaveLength(0);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('starts a never-run configured ephemeral role from a user message', async () => {
+  test('appends the full configured team role set for a never-run room', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId } = await createTestSession('msg-wake-never-run');
@@ -367,32 +367,21 @@ describe('_sendMessageHandler — queued user message routing', () => {
       });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts.map((row) => row.command)).toHaveLength(2);
-      expect(starts.map((row) => row.command)).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            type: 'agent.requestStart',
-            chatroomId,
-            role: 'architect',
-            model: TEST_MODEL_OPENCODE,
-            workingDir: '/tmp/test',
-          }),
-          expect.objectContaining({
-            type: 'agent.requestStart',
-            chatroomId,
-            role: 'builder',
-            model: TEST_MODEL_OPENCODE,
-            workingDir: '/tmp/test',
-          }),
-        ])
-      );
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toEqual({
+        type: 'agent_wake',
+        chatroomId,
+        workspaceId,
+        workingDir: '/tmp/test',
+        roles: [...DUO_WAKE_ROLES],
+      });
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('does not wake roles that are already running and retries errored roles', async () => {
+  test('the wake action names every team role regardless of the projected status', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId } = await createTestSession('msg-wake-running-skip');
@@ -443,15 +432,22 @@ describe('_sendMessageHandler — queued user message routing', () => {
       });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts).toHaveLength(1);
-      expect(starts[0]?.command).toMatchObject({ role: 'architect', workingDir: '/tmp/test' });
+      // A projected status is not a wake filter: the daemon decides wake or no-op.
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toMatchObject({
+        type: 'agent_wake',
+        chatroomId,
+        workspaceId,
+        workingDir: '/tmp/test',
+        roles: [...DUO_WAKE_ROLES],
+      });
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('does not duplicate start commands across consecutive user messages', async () => {
+  test('each user message appends one agent_wake action; the daemon no-ops a live slot', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId } = await createTestSession('msg-wake-no-duplicate');
@@ -488,14 +484,19 @@ describe('_sendMessageHandler — queued user message routing', () => {
       });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts.filter((row) => row.command.role === 'architect')).toHaveLength(1);
+      // One action per message, in stream order. The daemon's ensure start makes
+      // a repeated wake for a live slot a no-op.
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(2);
+      expect(wakes.map((row) => row.seq).sort()).toEqual(
+        [...wakes.map((row) => row.seq)].sort((a, b) => (a ?? 0) - (b ?? 0))
+      );
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('ignores a running row from a non-primary workspace', async () => {
+  test('the wake action names the primary workspace only', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId } = await createTestSession('msg-wake-other-workspace');
@@ -514,7 +515,7 @@ describe('_sendMessageHandler — queued user message routing', () => {
         machineId,
         '/tmp/test'
       );
-      const otherWorkspaceId = await t.run((ctx) =>
+      await t.run((ctx) =>
         registerWorkspaceUseCase(ctx, {
           chatroomId,
           machineId,
@@ -524,17 +525,6 @@ describe('_sendMessageHandler — queued user message routing', () => {
         })
       );
       await saveRoleConfig(sessionId, chatroomId, primaryWorkspaceId, machineId, 'architect');
-      await t.run(async (ctx) => {
-        await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
-          chatroomId,
-          role: 'architect',
-          roleKind: 'ephemeral',
-          status: 'waiting',
-          machineId,
-          workspaceId: otherWorkspaceId,
-          projectedAt: Date.now(),
-        });
-      });
 
       await t.mutation(api.messages.sendMessage, {
         sessionId,
@@ -545,9 +535,14 @@ describe('_sendMessageHandler — queued user message routing', () => {
       });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts).toHaveLength(1);
-      expect(starts[0]?.command).toMatchObject({ role: 'architect', workingDir: '/tmp/test' });
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toMatchObject({
+        type: 'agent_wake',
+        chatroomId,
+        workspaceId: primaryWorkspaceId,
+        workingDir: '/tmp/test',
+      });
     } finally {
       vi.useRealTimers();
     }
