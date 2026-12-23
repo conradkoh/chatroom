@@ -439,7 +439,7 @@ describe('consequence sentences', () => {
 
   it('names the source team in the same-team consequence', () => {
     expect(sameTeamConsequence('Duo')).toBe(
-      'In chatrooms already on Duo, a running agent whose harness or model changes restarts. Agents that are not running are saved only.'
+      'In chatrooms already on Duo, an agent whose harness or model changes saves the new configuration; the daemon restarts it when it is running.'
     );
   });
 

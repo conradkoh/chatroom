@@ -72,14 +72,14 @@ export function describePresetPlanLead(
 }
 
 const PRESET_OUTCOME_LABEL: Record<AgentModelPresetSlotResult['outcome'], string> = {
-  restarted: 'RESTARTED',
+  requested: 'REQUESTED',
   saved: 'SAVED',
   unchanged: 'UNCHANGED',
   failed: 'FAILED',
 };
 
 const PRESET_OUTCOME_CLASS: Record<AgentModelPresetSlotResult['outcome'], string> = {
-  restarted: 'text-chatroom-status-info',
+  requested: 'text-chatroom-status-info',
   saved: 'text-chatroom-status-success',
   unchanged: 'text-chatroom-text-muted',
   failed: 'text-chatroom-status-error',
@@ -100,7 +100,7 @@ export interface PresetApplySummaryRow {
 /** The counts line and per-role rows for the inline summary. */
 function countOutcomes(slots: readonly AgentModelPresetSlotResult[]) {
   return {
-    restarted: slots.filter((slot) => slot.outcome === 'restarted').length,
+    requested: slots.filter((slot) => slot.outcome === 'requested').length,
     saved: slots.filter((slot) => slot.outcome === 'saved').length,
     unchanged: slots.filter((slot) => slot.outcome === 'unchanged').length,
     failed: slots.filter((slot) => slot.outcome === 'failed').length,
@@ -110,8 +110,8 @@ function countOutcomes(slots: readonly AgentModelPresetSlotResult[]) {
 function formatCountsLine(counts: ReturnType<typeof countOutcomes>, allUnchanged: boolean): string {
   if (allUnchanged) return 'Every agent already matched this preset.';
   const parts: [number, string][] = [
-    [counts.restarted, 'restarted'],
-    [counts.saved, 'saved (not running)'],
+    [counts.requested, 'requested'],
+    [counts.saved, 'saved'],
     [counts.unchanged, 'unchanged'],
     [counts.failed, 'failed'],
   ];

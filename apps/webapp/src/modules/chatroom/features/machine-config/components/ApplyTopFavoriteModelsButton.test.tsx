@@ -112,7 +112,7 @@ function defaultApplyResult(reviewed: { role: string; favourite: unknown }[]) {
           workspaceId: 'ws-1',
           workspaceLabel: 'host-a:/repo',
           role: entry.role,
-          outcome: 'restarted' as const,
+          outcome: 'requested' as const,
         }
   );
   return Promise.resolve({
@@ -168,7 +168,7 @@ describe('ApplyTopFavoriteModelsButton', () => {
       ],
     });
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'Applied top favourite model to 2 agent(s): 2 restarted.'
+      'Applied top favourite model to 2 agent(s): 2 requested.'
     );
   });
 
@@ -268,13 +268,13 @@ describe('ApplyTopFavoriteModelsButton', () => {
           workspaceId: 'ws-1',
           workspaceLabel: 'host-a:/repo',
           role: 'planner',
-          outcome: 'restarted',
+          outcome: 'requested',
         },
         {
           workspaceId: 'ws-1',
           workspaceLabel: 'host-a:/repo',
           role: 'builder',
-          outcome: 'restarted',
+          outcome: 'requested',
         },
       ],
     });
@@ -283,7 +283,7 @@ describe('ApplyTopFavoriteModelsButton', () => {
       expect(screen.getByRole('button', { name: 'Apply top favourites' })).toBeEnabled()
     );
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'Applied top favourite model to 2 agent(s): 2 restarted.'
+      'Applied top favourite model to 2 agent(s): 2 requested.'
     );
   });
 
@@ -299,7 +299,7 @@ describe('ApplyTopFavoriteModelsButton', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply top favourites' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Failed to apply top favourite model for planner (harness missing). Applied to 1 other agent(s): 1 restarted.'
+      'Failed to apply top favourite model for planner (harness missing). Applied to 1 other agent(s): 1 requested.'
     );
   });
 
@@ -347,7 +347,7 @@ describe('ApplyTopFavoriteModelsButton', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply top favourites' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'Applied top favourite model to 2 agent(s): 2 restarted.'
+      'Applied top favourite model to 2 agent(s): 2 requested.'
     );
 
     // The second apply never resolves, so the cleared hint is observable while it is in flight.
@@ -376,7 +376,7 @@ describe('ApplyTopFavoriteModelsButton', () => {
       expect(onFeedbackChange).toHaveBeenLastCalledWith({
         kind: 'error',
         message:
-          'Failed to apply top favourite model for planner (harness missing). Applied to 1 other agent(s): 1 restarted.',
+          'Failed to apply top favourite model for planner (harness missing). Applied to 1 other agent(s): 1 requested.',
       })
     );
     expect(onFeedbackChange).toHaveBeenNthCalledWith(1, null);
