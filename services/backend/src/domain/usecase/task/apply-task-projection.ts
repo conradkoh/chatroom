@@ -7,6 +7,10 @@
  * position is a duplicate, a lower sequence in the same journal is stale, and
  * a new journal starts a new generation. There are no FSM gates: the owning
  * daemon decides the transition, and this writer copies the fact.
+ *
+ * Projection facts move active tasks only. Terminal and legacy statuses are
+ * absorbing: a legacy completion wins over any later projection fact, and the
+ * fact returns `stale` without a write.
  */
 import { syncActiveTaskHeader } from './active-task-header';
 import { getChatroomQueueState } from './chatroom-queue-state';
@@ -15,6 +19,7 @@ import { writeMachineTaskChange } from './write-machine-task-change';
 import { writeTaskStatusSignals } from './write-task-status-signals';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { ACTIVE_TASK_STATUSES } from '../../entities/task';
 import type {
   TaskProjectionApplyResult,
   TaskProjectionFact,
@@ -222,6 +227,10 @@ export async function applyTaskProjection(
 
   const position = classifyPosition(task.projectionOrder, fact.order);
   if (position !== null) return position;
+
+  // Projection facts move active tasks only. Terminal and legacy statuses are
+  // absorbing: a completed task wins over any later projection fact.
+  if (!ACTIVE_TASK_STATUSES.has(task.status)) return 'stale';
 
   await ctx.db.patch('chatroom_tasks', task._id, buildProjectionPatch(fact));
   const nextTask = await ctx.db.get('chatroom_tasks', task._id);

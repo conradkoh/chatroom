@@ -64,6 +64,44 @@ function parseLadderEntry(json: string | null): UncoveredTurnLadderEntry | undef
   return parsed.data;
 }
 
+/** One stored row that holds a status the active-only task table rejects. */
+const storedTerminalRowSchema = z.object({
+  status: z.enum(['completed', 'closed']),
+  updatedAt: z.number(),
+});
+
+type StoredTerminalRow = { task_id: string; role: string; task_json: string };
+
+/**
+ * Repairs rows written before the active-only store guard. A stored terminal
+ * row is deleted and its tombstone is raised to its stored revision. Other
+ * invalid rows stay for the read path to reject.
+ */
+function repairStoredTerminalRows(db: DatabaseSync): void {
+  const rows = db
+    .prepare('SELECT task_id, role, task_json FROM task_state_tasks')
+    .all() as StoredTerminalRow[];
+  for (const row of rows) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(row.task_json);
+    } catch {
+      continue;
+    }
+    const parsed = storedTerminalRowSchema.safeParse(raw);
+    if (!parsed.success) continue;
+    db.prepare('DELETE FROM task_state_tasks WHERE task_id = ? AND role = ?').run(
+      row.task_id,
+      row.role
+    );
+    db.prepare(
+      `INSERT INTO task_state_tombstones (task_key, terminal_updated_at) VALUES (?, ?)
+       ON CONFLICT(task_key) DO UPDATE SET
+         terminal_updated_at = MAX(terminal_updated_at, excluded.terminal_updated_at)`
+    ).run(`${row.task_id}:${normalizeTaskRole(row.role)}`, parsed.data.updatedAt);
+  }
+}
+
 function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
   mkdirSync(dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
@@ -104,6 +142,7 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
       fact_json TEXT NOT NULL
     );
   `);
+  repairStoredTerminalRows(db);
   let closed = false;
 
   const mapTask = parseTask;

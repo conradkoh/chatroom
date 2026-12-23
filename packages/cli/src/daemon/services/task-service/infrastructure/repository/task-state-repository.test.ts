@@ -33,6 +33,18 @@ function tempDbPath(): string {
   return join(mkdtempSync(join(tmpdir(), 'task-state-')), 'task-state.sqlite');
 }
 
+/** Inserts one raw stored task row, including a status the active-only store rejects. */
+function seedStoredTaskRow(
+  path: string,
+  row: { taskId: string; role: string; chatroomId: string; taskJson: string }
+): void {
+  const db = new DatabaseSync(path);
+  db.prepare(
+    'INSERT INTO task_state_tasks (task_id, role, chatroom_id, task_json) VALUES (?, ?, ?, ?)'
+  ).run(row.taskId, row.role, row.chatroomId, row.taskJson);
+  db.close();
+}
+
 describe('TaskStateRepository', () => {
   const adapters: [string, () => TaskStateRepository][] = [
     ['SQLite', () => createTaskStateRepository(tempDbPath())],
@@ -244,22 +256,79 @@ describe('TaskStateRepository', () => {
     repository.close();
   });
 
-  test('SQLite rejects a stored task row with a terminal status', () => {
+  test.each(['completed', 'closed'])('SQLite repairs a stored %s row at open', (status) => {
     const path = tempDbPath();
     createTaskStateRepository(path).close();
-    const db = new DatabaseSync(path);
-    db.prepare(
-      'INSERT INTO task_state_tasks (task_id, role, chatroom_id, task_json) VALUES (?, ?, ?, ?)'
-    ).run(
-      'task-completed',
-      'builder',
-      'room-1',
-      JSON.stringify(task('task-completed', 'builder', { status: 'completed' as never }))
-    );
-    db.close();
+    seedStoredTaskRow(path, {
+      taskId: 'task-completed',
+      role: 'builder',
+      chatroomId: 'room-1',
+      taskJson: JSON.stringify({
+        ...task('task-completed', 'builder', { updatedAt: 500 }),
+        status,
+      }),
+    });
 
     const repository = createTaskStateRepository(path);
-    expect(() => repository.listAll()).toThrow('Invalid task state task_json');
+    expect(repository.listAll()).toEqual([]);
+    expect(repository.getForRole('room-1', 'builder', 'task-completed')).toBeNull();
+    expect(repository.listForRole('room-1', 'builder')).toEqual([]);
+    expect(repository.upsert(task('task-completed', 'builder', { updatedAt: 499 }))).toBe(
+      'tombstoned'
+    );
+    expect(repository.upsert(task('task-completed', 'builder', { updatedAt: 500 }))).toBe(
+      'tombstoned'
+    );
+    expect(repository.upsert(task('task-completed', 'builder', { updatedAt: 501 }))).toBe(
+      'applied'
+    );
+    repository.close();
+  });
+
+  test('SQLite repair keeps active rows and attempts while it deletes a terminal row', () => {
+    const path = tempDbPath();
+    const first = createTaskStateRepository(path);
+    first.upsert(task('task-active', 'builder', { updatedAt: 100 }));
+    first.recordFailedTurn('room-1:builder:task-active');
+    first.close();
+    seedStoredTaskRow(path, {
+      taskId: 'task-completed',
+      role: 'builder',
+      chatroomId: 'room-1',
+      taskJson: JSON.stringify({
+        ...task('task-completed', 'builder', { updatedAt: 500 }),
+        status: 'completed',
+      }),
+    });
+
+    const repository = createTaskStateRepository(path);
+    expect(repository.listAll().map((row) => row.taskId)).toEqual(['task-active']);
+    expect(repository.failureCount('room-1:builder:task-active')).toBe(1);
+    expect(repository.upsert(task('task-completed', 'builder', { updatedAt: 500 }))).toBe(
+      'tombstoned'
+    );
+    repository.close();
+  });
+
+  test('SQLite repair keeps a newer stored tombstone', () => {
+    const path = tempDbPath();
+    const first = createTaskStateRepository(path);
+    first.remove('room-1', 'builder', 'task-completed', 700);
+    first.close();
+    seedStoredTaskRow(path, {
+      taskId: 'task-completed',
+      role: 'builder',
+      chatroomId: 'room-1',
+      taskJson: JSON.stringify({
+        ...task('task-completed', 'builder', { updatedAt: 500 }),
+        status: 'completed',
+      }),
+    });
+
+    const repository = createTaskStateRepository(path);
+    expect(repository.upsert(task('task-completed', 'builder', { updatedAt: 700 }))).toBe(
+      'tombstoned'
+    );
     repository.close();
   });
 
