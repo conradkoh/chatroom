@@ -118,4 +118,24 @@ describe('wakeAgentCommand', () => {
 
     expect(spies.startAgent).not.toHaveBeenCalled();
   });
+
+  it.each(['spawning', 'running', 'stopping'] as const)('no-ops a %s slot', async (state) => {
+    const { deps, spies } = createDeps();
+    spies.getSlot.mockReturnValue({ state });
+
+    await wakeAgentCommand(deps, EVENT);
+
+    expect(spies.startAgent).not.toHaveBeenCalled();
+  });
+
+  it('normalizes the role case and surrounding space before the lookup and start', async () => {
+    const { deps, spies } = createDeps();
+
+    await wakeAgentCommand(deps, { ...EVENT, roles: [' Builder '] });
+
+    expect(spies.configState).toHaveBeenCalledWith('room-1', 'builder', '/repo/wake');
+    expect(spies.startAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'builder', workingDir: '/repo/wake' })
+    );
+  });
 });

@@ -10,7 +10,6 @@
 import type { AgentConfigEntry, AgentConfigState } from './reconcile-agent-config-inbox.js';
 import { startAgent, type StartAgentDeps } from './start-agent.js';
 import { AGENT_SLOT_STATE, type AgentSlotState } from '../entities/agent-slot.js';
-import type { AgentHarness } from '../entities/harness-shared-types.js';
 
 export interface WakeAgentCommandDeps {
   /** Durable applied configuration map fed by the machine action stream. */
@@ -64,7 +63,7 @@ export async function wakeAgentCommand(
       commandId: `${event._id}:${normalized}`,
       chatroomId: event.chatroomId,
       role: normalized,
-      agentHarness: config.agentHarness as AgentHarness,
+      agentHarness: config.agentHarness,
       model: config.model,
       workingDir: config.workingDir,
       reason: 'user.start',
