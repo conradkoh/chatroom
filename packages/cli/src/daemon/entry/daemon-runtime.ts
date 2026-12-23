@@ -407,6 +407,12 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       taskComplete: {
         completeTask: (args) => session.taskService.completeTask(args),
       },
+      taskPromote: {
+        requestPromotion: (args) => session.taskService.requestPromotion(args),
+      },
+      teamSwitch: {
+        reassignTasksOnTeamSwitch: (args) => session.taskService.reassignTasksOnTeamSwitch(args),
+      },
       createRequestRestartAgentDeps: (nativeDelivery) =>
         createRestartAgentDeps(
           agentProcessManager,

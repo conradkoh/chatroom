@@ -17,6 +17,7 @@ import type {
   ClaimedMachineCommand,
   CommandInboundEvent,
 } from '../entities/claimed-machine-command.js';
+import type { PromotionRequestOutcome } from '../entities/promotion-request-outcome.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -58,6 +59,12 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
   const drainCommandRuns = vi.fn(async () => undefined);
   const evictStalePendingStops = vi.fn();
   const completeTask = vi.fn(() => true);
+  const requestPromotion = vi.fn(async (): Promise<PromotionRequestOutcome> => ({
+    requested: true,
+    promoted: true,
+    reason: 'success',
+  }));
+  const reassignTasksOnTeamSwitch = vi.fn(() => ['task-1']);
   const startAgent = vi.fn(async () => undefined);
   const emitAgentStartFailed = vi.fn(async () => undefined);
   const runRestart = vi.fn(async () => undefined);
@@ -86,6 +93,8 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
     }),
     ping: { machineId: 'test-machine-id', logEvent, respond },
     taskComplete: { completeTask, log: () => undefined },
+    taskPromote: { requestPromotion, log: () => undefined },
+    teamSwitch: { reassignTasksOnTeamSwitch, log: () => undefined },
     workspace: { refresh: workspaceRefresh },
     localAction: { localAction: { execute: localActionExecute } },
     gitClone: {
@@ -128,6 +137,8 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
       drainCommandRuns,
       evictStalePendingStops,
       completeTask,
+      requestPromotion,
+      reassignTasksOnTeamSwitch,
       startAgent,
       emitAgentStartFailed,
       runRestart,
@@ -202,6 +213,52 @@ describe('createMachineCommandHandler', () => {
       chatroomId: 'room-1',
       role: 'builder',
       taskId: 'task-1',
+    });
+  });
+
+  it('requests one promotion for a task_promote stream action once', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-task-promote-1',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'task_promote' as const,
+        chatroomId: 'room-1',
+      },
+    };
+
+    await handler(event);
+    await handler(event);
+
+    expect(spies.requestPromotion).toHaveBeenCalledTimes(1);
+    expect(spies.requestPromotion).toHaveBeenCalledWith({ chatroomId: 'room-1' });
+  });
+
+  it('reassigns local tasks for a team_switch stream action once', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-team-switch-1',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'team_switch' as const,
+        chatroomId: 'room-1',
+        entryPointRole: 'planner',
+      },
+    };
+
+    await handler(event);
+    await handler(event);
+
+    expect(spies.reassignTasksOnTeamSwitch).toHaveBeenCalledTimes(1);
+    expect(spies.reassignTasksOnTeamSwitch).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      entryPointRole: 'planner',
     });
   });
 

@@ -21,7 +21,6 @@ import { transitionAgentStatus } from './transition-agent-status';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { agentLifecycleFactValidator } from '../../../../convex/validators/agent_lifecycle_fact';
-import { onAgentExited } from '../../../events/agent/on-agent-exited';
 import { applyTaskReadIntent } from '../task/apply-task-read-intent';
 import { isActiveTeamMemberRole } from '../team/active-team-structure';
 
@@ -235,14 +234,8 @@ export async function projectAgentLifecycleFact(
       emittedAt: fact.emittedAt,
       outboxOrder,
     });
-    // Team-switch task reassignment is a side effect of a real team switch, not of the
-    // role-status observation. A `stale_event` drop must not lose it: the daemon treats
-    // `skipped` as delivered and never retries. This narrows the "dropped fact has no
-    // side effects" rule to the read model and participant state. The participant patch
-    // stays applied-only, and the stale fact never touches the read-model row.
-    // `not_configured` and `machine_mismatch` do not reassign: the reporting machine
-    // does not own the role.
-    if (result.applied || result.reason === 'stale_event') await onAgentExited(ctx, fact);
+    // The exit fact writes the participant and read-model state only. In-flight
+    // task recovery and team-switch reassignment are daemon-owned.
     return {
       success: true,
       skipped: !result.applied,

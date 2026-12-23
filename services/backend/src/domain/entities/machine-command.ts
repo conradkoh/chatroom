@@ -62,6 +62,17 @@ export const machineCommandPayloadValidator = v.union(
     role: v.string(),
     taskId: v.id('chatroom_tasks'),
   }),
+  /** Promotes the oldest queued message in one room to a pending task. */
+  v.object({
+    type: v.literal('task_promote'),
+    chatroomId: v.id('chatroom_rooms'),
+  }),
+  /** Reassigns one machine's in-flight tasks to the new team entry point. */
+  v.object({
+    type: v.literal('team_switch'),
+    chatroomId: v.id('chatroom_rooms'),
+    entryPointRole: v.string(),
+  }),
   v.object({ type: v.literal('daemon.ping') }),
   v.object({ type: v.literal('daemon.gitRefresh'), workingDir: v.string() }),
   v.object({
@@ -110,13 +121,21 @@ export type MachineCommandType = MachineCommandPayload['type'];
 /** Machine commands delivered on the shared per-machine action stream. */
 export type ActionStreamMachineCommand = Extract<
   MachineCommandPayload,
-  { type: 'agent.requestStart' | 'agent.restart' | 'agent.stop' | 'task_complete' }
+  {
+    type:
+      | 'agent.requestStart'
+      | 'agent.restart'
+      | 'agent.stop'
+      | 'task_complete'
+      | 'task_promote'
+      | 'team_switch';
+  }
 >;
 
 /**
  * True for the command kinds that carry a stream position. Start, restart,
- * stop, and task completion arrive as stream entries; every other command
- * stays on the legacy claim path.
+ * stop, task completion, promotion, and team switch arrive as stream entries;
+ * every other command stays on the legacy claim path.
  */
 export function isActionStreamCommand(
   command: MachineCommandPayload
@@ -125,7 +144,9 @@ export function isActionStreamCommand(
     command.type === 'agent.requestStart' ||
     command.type === 'agent.restart' ||
     command.type === 'agent.stop' ||
-    command.type === 'task_complete'
+    command.type === 'task_complete' ||
+    command.type === 'task_promote' ||
+    command.type === 'team_switch'
   );
 }
 export const MACHINE_COMMAND_TTL_MS: Record<MachineCommandType, number> = {
@@ -133,6 +154,8 @@ export const MACHINE_COMMAND_TTL_MS: Record<MachineCommandType, number> = {
   'agent.restart': AGENT_REQUEST_DEADLINE_MS,
   'agent.stop': AGENT_REQUEST_DEADLINE_MS,
   task_complete: AGENT_REQUEST_DEADLINE_MS,
+  task_promote: AGENT_REQUEST_DEADLINE_MS,
+  team_switch: AGENT_REQUEST_DEADLINE_MS,
   'daemon.ping': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,
   'daemon.gitRefresh': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,
   'daemon.refreshCapabilities': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,

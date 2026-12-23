@@ -464,7 +464,7 @@ describe('projectAgentLifecycleFact exited branch', () => {
     expect((await rowFor(s.chatroomId, 'builder'))?.observedPid).toBe(4242);
   });
 
-  test('a stale team_switch exit still reassigns in-flight tasks and leaves the row unchanged', async () => {
+  test('a stale team_switch exit leaves the row and task unchanged', async () => {
     const s = await setup();
     await seedRunningBuilder(s, 4242); // row lastEventAt = 200, observedPid = 4242
     const taskId = await seedInFlightTask(s, 'builder', 'in_progress');
@@ -476,9 +476,10 @@ describe('projectAgentLifecycleFact exited branch', () => {
       skipped: true,
       rejectionReason: 'stale_event',
     });
+    // Team-switch reassignment is daemon-owned: the exit fact writes no task.
     const task = await taskById(taskId);
-    expect(task?.status).toBe('pending');
-    expect(task?.assignedTo).toBe('planner');
+    expect(task?.status).toBe('in_progress');
+    expect(task?.assignedTo).toBe('builder');
     const row = await rowFor(s.chatroomId, 'builder');
     expect(row?.status).toBe('waiting');
     expect(row?.observedPid).toBe(4242);
@@ -546,7 +547,7 @@ describe('projectAgentLifecycleFact exited branch', () => {
     expect((await taskById(taskId))?.status).toBe('in_progress');
   });
 
-  test('an applied team_switch exit reassigns in-flight tasks to the entry point', async () => {
+  test('an applied team_switch exit writes no task status (reassignment is daemon-owned)', async () => {
     const s = await setup();
     await seedRunningBuilder(s, 4242);
     const taskId = await seedInFlightTask(s, 'builder', 'acknowledged');
@@ -554,9 +555,10 @@ describe('projectAgentLifecycleFact exited branch', () => {
     const result = await exit(s, 4242, 300, 'platform.team_switch');
 
     expect(result).toMatchObject({ success: true, skipped: false });
+    // The daemon applies the team_switch action and projects the new assignee.
     const task = await taskById(taskId);
-    expect(task?.status).toBe('pending');
-    expect(task?.assignedTo).toBe('planner');
+    expect(task?.status).toBe('acknowledged');
+    expect(task?.assignedTo).toBe('builder');
   });
 });
 

@@ -72,6 +72,19 @@ const taskCompletePayloadSchema = z.strictObject({
   taskId: z.string(),
 });
 
+/** Wire payload of one promotion command. */
+const taskPromotePayloadSchema = z.strictObject({
+  type: z.literal('task_promote'),
+  chatroomId: z.string(),
+});
+
+/** Wire payload of one team-switch command. */
+const teamSwitchPayloadSchema = z.strictObject({
+  type: z.literal('team_switch'),
+  chatroomId: z.string(),
+  entryPointRole: z.string(),
+});
+
 /** Wire payload of one stop command. */
 const stopPayloadSchema = z.strictObject({
   type: z.literal('agent.stop'),
@@ -86,6 +99,8 @@ const commandPayloadSchema = z.discriminatedUnion('type', [
   startPayloadSchema,
   restartPayloadSchema,
   taskCompletePayloadSchema,
+  taskPromotePayloadSchema,
+  teamSwitchPayloadSchema,
   stopPayloadSchema,
 ]);
 

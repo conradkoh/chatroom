@@ -13,7 +13,10 @@ import { t } from '../../test.setup';
 import {
   createTestSession,
   createBuilderEntryDuoChatroom,
+  createPlannerBuilderDuoChatroom,
   joinParticipant,
+  registerMachineWithDaemon,
+  setupRemoteAgentConfig,
 } from '../helpers/integration';
 
 // ---------------------------------------------------------------------------
@@ -78,7 +81,7 @@ describe('Participant Lifecycle', () => {
       });
     });
 
-    test('entry point join promotes queued task when no active tasks exist (regardless of participant state)', async () => {
+    test('entry point join promotes a queued task in an unplaced room when no active task exists', async () => {
       const { sessionId } = await createTestSession('test-non-idle-blocks-promo');
       const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
 
@@ -98,22 +101,52 @@ describe('Participant Lifecycle', () => {
         })) as unknown as string;
       });
 
-      // Now join planner (the static entry point) — queue promotion SHOULD happen
-      // because no active tasks exist. The canPromote guard uses task state
-      // (not participant state) as the source of truth.
+      // An unplaced (custom) room has no daemon, so the entry point join
+      // promotes through the shared guarded usecase.
       await joinParticipant(sessionId, chatroomId, 'planner');
 
-      // Verify the queue record WAS consumed (task created from promotion)
       await t.run(async (ctx) => {
         const queueRecord = await ctx.db.get('chatroom_messageQueue', queuedMessageId as any);
-        expect(queueRecord).toBeNull(); // Promoted — no longer in queue
+        expect(queueRecord).toBeNull();
 
-        // A pending task should have been created from the queued message
         const tasks = await ctx.db
           .query('chatroom_tasks')
           .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
           .collect();
-        expect(tasks.filter((t) => t.status === 'pending').length).toBe(1);
+        expect(tasks.filter((t) => t.status === 'pending')).toHaveLength(1);
+      });
+    });
+
+    test('entry point join does not promote a placed room (promotion is daemon-owned)', async () => {
+      const { sessionId } = await createTestSession('test-placed-join-no-promo');
+      const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
+      const machineId = 'test-placed-join-no-promo-machine';
+      await registerMachineWithDaemon(sessionId, machineId);
+      await setupRemoteAgentConfig(sessionId, chatroomId, machineId, 'planner');
+
+      let queuedMessageId: string | undefined;
+      await t.run(async (ctx) => {
+        queuedMessageId = (await ctx.db.insert('chatroom_messageQueue', {
+          chatroomId,
+          senderRole: 'user',
+          targetRole: 'planner',
+          content: 'Queued message content',
+          type: 'message',
+          queuePosition: 1,
+        })) as unknown as string;
+      });
+
+      await joinParticipant(sessionId, chatroomId, 'planner');
+
+      await t.run(async (ctx) => {
+        const queueRecord = await ctx.db.get('chatroom_messageQueue', queuedMessageId as any);
+        expect(queueRecord).not.toBeNull();
+
+        const tasks = await ctx.db
+          .query('chatroom_tasks')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+          .collect();
+        expect(tasks.filter((t) => t.status === 'pending')).toHaveLength(0);
       });
     });
   });
@@ -281,12 +314,12 @@ describe('queue promotion guard includes acknowledged tasks', () => {
       })) as unknown as string;
     });
 
-    // Builder (entry point) joins with get-next-task:started — this simulates crash recovery
+    // Planner (the entry point) joins with get-next-task:started — this simulates crash recovery
     // or re-registration. The acknowledged task must block queue promotion.
     await t.mutation(require('../../convex/_generated/api').api.participants.join, {
       sessionId,
       chatroomId,
-      role: 'builder',
+      role: 'planner',
       action: 'get-next-task:started',
     });
 

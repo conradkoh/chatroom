@@ -75,6 +75,16 @@ export type LocalTaskCompletionOutcome =
       readonly projection: TaskProjectionFact;
     };
 
+/** Outcome of one local team-switch reassignment written in the durable store. */
+export type LocalTaskReassignmentOutcome =
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'unchanged' }
+  | {
+      readonly kind: 'reassigned';
+      readonly updatedAt: number;
+      readonly projection: TaskProjectionFact;
+    };
+
 /** Persisted draft parsed at the storage boundary: one fact without its order. */
 type TaskProjectionDraft = Omit<TaskProjectionFact, 'order'>;
 
@@ -187,6 +197,19 @@ export interface TaskStateRepository {
     taskId: string;
     occurredAt: number;
   }): LocalTaskCompletionOutcome;
+  /**
+   * Reassigns one local task to a new role under a team switch and queues its
+   * `pending` projection fact with `assignedTo` in the same durable write. An
+   * in-flight task returns to pending; a pending task only changes assignee.
+   * Moves the row to the new role key when the role changes.
+   */
+  reassignTaskLocally(input: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    assignedTo: string;
+    occurredAt: number;
+  }): LocalTaskReassignmentOutcome;
   /** Pending projection facts in durable order, oldest first. */
   listPendingProjections(): readonly TaskProjectionFact[];
   /** Removes one projection fact once the backend reports a terminal result. */
@@ -487,6 +510,47 @@ export function createTaskStateRepositoryFromStorage(
     return { kind: 'completed', updatedAt: occurredAt, projection };
   };
 
+  const reassignTaskLocally = (input: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    assignedTo: string;
+    occurredAt: number;
+  }): LocalTaskReassignmentOutcome => {
+    const task = findLocalTask(input);
+    if (task === null) return { kind: 'missing' };
+    const targetRole = normalizeTaskRole(input.assignedTo);
+    const storedRole = normalizeTaskRole(task.agentConfig.role);
+    const alreadyAssigned =
+      task.assignedTo !== undefined && normalizeTaskRole(task.assignedTo) === targetRole;
+    if (task.status === 'pending' && alreadyAssigned && storedRole === targetRole) {
+      return { kind: 'unchanged' };
+    }
+    // The reassignment revision must be newer than the row it replaces.
+    const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
+    const nextTask: AssignedTask = {
+      ...task,
+      status: 'pending',
+      assignedTo: targetRole,
+      updatedAt: occurredAt,
+      agentConfig: { ...task.agentConfig, role: targetRole },
+    };
+    if (storedRole !== targetRole) {
+      // Tombstone the old role key so a stale feed row cannot resurrect it.
+      writeTombstoneFloor(taskKeyOf(task), occurredAt);
+      storage.deleteTask(task.taskId, task.agentConfig.role);
+    }
+    storage.putTask(nextTask);
+    const projection = queueProjectionDraft({
+      machineId: task.agentConfig.machineId,
+      taskId: task.taskId,
+      status: 'pending',
+      occurredAt,
+      assignedTo: targetRole,
+    });
+    return { kind: 'reassigned', updatedAt: occurredAt, projection };
+  };
+
   const listPendingProjections = (): readonly TaskProjectionFact[] => {
     const rows = storage.listPendingProjections();
     if (rows.length === 0) return [];
@@ -564,6 +628,7 @@ export function createTaskStateRepositoryFromStorage(
     startTaskLocally,
     releaseTaskLocally,
     completeTaskLocally,
+    reassignTaskLocally,
     listPendingProjections,
     acknowledgeProjection,
 

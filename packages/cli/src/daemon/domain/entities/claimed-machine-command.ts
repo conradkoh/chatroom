@@ -68,6 +68,15 @@ export type ClaimedCommandPayload =
       role: string;
       taskId: string;
     }
+  | {
+      type: 'task_promote';
+      chatroomId: string;
+    }
+  | {
+      type: 'team_switch';
+      chatroomId: string;
+      entryPointRole: string;
+    }
   | { type: 'daemon.ping' }
   | { type: 'daemon.gitRefresh'; workingDir: string }
   | { type: 'daemon.refreshCapabilities'; batchId?: string | undefined }
@@ -104,10 +113,12 @@ export type ClaimedMachineCommand = ClaimedCommandEnvelope & ClaimedCommandPaylo
 /** One claimed `agent.stop` command. */
 export type ClaimedStopCommand = Extract<ClaimedMachineCommand, { type: 'agent.stop' }>;
 
-/** Start, restart, or task completion payload delivered on the machine action stream. */
+/** Start, restart, task completion, promotion, or team switch payload delivered on the machine action stream. */
 export type AgentStreamCommandPayload = Extract<
   ClaimedCommandPayload,
-  { type: 'agent.requestStart' | 'agent.restart' | 'task_complete' }
+  {
+    type: 'agent.requestStart' | 'agent.restart' | 'task_complete' | 'task_promote' | 'team_switch';
+  }
 >;
 
 /** Event delivered to the command handler slot. */

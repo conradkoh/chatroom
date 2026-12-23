@@ -17,6 +17,7 @@ import {
 import type {
   NativeDeliveryPromptRecordHint,
   NativeTaskDeliveryGateway,
+  PromoteNextTaskResult,
   TaskPresence,
 } from '../../service/ports/native-task-delivery.js';
 
@@ -27,6 +28,13 @@ const taskPresenceSchema = z.object({ exists: z.boolean() }) satisfies z.ZodType
 const taskProjectionApplySchema = z.object({
   results: z.array(z.enum(TASK_PROJECTION_APPLY_RESULTS)),
 }) satisfies z.ZodType<{ results: readonly TaskProjectionApplyResult[] }>;
+
+/** Wire contract for one `tasks.promoteNextTaskForDaemon` response. */
+const promoteNextTaskResultSchema = z.object({
+  promoted: z.boolean(),
+  reason: z.string(),
+  taskId: z.string().nullable(),
+}) satisfies z.ZodType<PromoteNextTaskResult>;
 
 type Backend = {
   mutation: (fn: unknown, args: Record<string, unknown>) => Promise<unknown>;
@@ -159,6 +167,20 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
       });
       if (!row) return null;
       return parseAssignedTaskView(row);
+    },
+    promoteNextTask: async (args) => {
+      const raw = await backend.mutation(api.tasks.promoteNextTaskForDaemon, {
+        sessionId: args.sessionId,
+        machineId: args.machineId,
+        chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
+      });
+      const parsed = promoteNextTaskResultSchema.safeParse(raw);
+      if (!parsed.success) {
+        throw new Error(
+          `Invalid tasks.promoteNextTaskForDaemon payload: ${z.prettifyError(parsed.error)}`
+        );
+      }
+      return parsed.data;
     },
   };
 }

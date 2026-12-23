@@ -1675,6 +1675,72 @@ describe('_handoffHandler — queued task promotion on handoff-to-user', () => {
     expect(handoffTask?.status).toBe('pending');
     expect(handoffTask?.assignedTo).toBe('planner');
   });
+
+  test('handoff to user promotes the oldest queued message in an unplaced room', async () => {
+    const { sessionId } = await createTestSession('handoff-promote-unplaced');
+    const chatroomId = await createChatroom(sessionId);
+    await seedQueuedMessages(chatroomId, [
+      { content: 'second in order', queuePosition: 2 },
+      { content: 'oldest queued message', queuePosition: 1 },
+    ]);
+
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      content: 'work complete',
+      targetRole: 'user',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.promotedTaskId).toBeTruthy();
+    const promotedTask = await t.run((ctx) => ctx.db.get('chatroom_tasks', result.promotedTaskId!));
+    expect(promotedTask).toMatchObject({
+      status: 'pending',
+      content: 'oldest queued message',
+    });
+
+    const queuedAfter = await t.query(api.messages.listQueued, { sessionId, chatroomId });
+    expect(queuedAfter.map((row) => row.content)).toEqual(['second in order']);
+  });
+
+  test('handoff to user in a placed room leaves queue promotion to the daemon', async () => {
+    const { sessionId } = await createTestSession('handoff-promote-placed');
+    const chatroomId = await createChatroom(sessionId);
+    await t.run((ctx) =>
+      recordRolePlacement(ctx, {
+        chatroomId,
+        role: 'planner',
+        machineId: 'handoff-promote-placed-machine',
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: '/workspace/test',
+        now: 100,
+      })
+    );
+    await seedQueuedMessages(chatroomId, [{ content: 'queued for placed room', queuePosition: 1 }]);
+
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      content: 'work complete',
+      targetRole: 'user',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.promotedTaskId).toBeNull();
+    const pending = await t.run(async (ctx) =>
+      ctx.db
+        .query('chatroom_tasks')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()
+    );
+    expect(pending.filter((task) => task.status === 'pending')).toHaveLength(0);
+    expect(
+      (await t.query(api.messages.listQueued, { sessionId, chatroomId })).map((row) => row.content)
+    ).toEqual(['queued for placed room']);
+  });
 });
 
 describe('_handoffHandler — envelope propagation across agent handoffs', () => {

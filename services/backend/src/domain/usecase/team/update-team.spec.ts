@@ -262,7 +262,7 @@ describe('updateTeam use case', () => {
     expect(row?.status).toBe('working');
   });
 
-  test('confirmed switch records one marked stop per machine, prunes departed roles and reroutes tasks', async () => {
+  test('confirmed switch records one marked stop per machine, prunes departed roles and queues team-switch actions', async () => {
     const { sessionId } = await createTestSession(unique('utu-switch'));
     const chatroomId = await createRoom(sessionId);
     const userId = await ownerOf(chatroomId);
@@ -337,7 +337,6 @@ describe('updateTeam use case', () => {
     expect(result.activeTeam.teamStructureId).toBe('solo@1');
     expect(result.activeTeam.updatedAt).toBeGreaterThan(before!.updatedAt);
     expect(result.unavailableMachineCount).toBe(0);
-    expect(result.reassignedTaskCount).toBe(1);
     expect(result.hadRunningOrStarting).toBe(true);
 
     const commands = await markedCommands(chatroomId);
@@ -374,9 +373,88 @@ describe('updateTeam use case', () => {
       expect(row.observedPid).toBeDefined();
     }
 
+    const teamSwitchCommands = await t.run(async (ctx) => {
+      const rows = await Promise.all(
+        [machineA, machineB].map((machineId) =>
+          ctx.db
+            .query('chatroom_machineCommandInbox')
+            .withIndex('by_machine_seq', (q) => q.eq('machineId', machineId))
+            .collect()
+        )
+      );
+      return rows
+        .flat()
+        .filter(
+          (row) => row.command.type === 'team_switch' && row.command.chatroomId === chatroomId
+        );
+    });
+    expect(teamSwitchCommands).toHaveLength(2);
+    expect(new Set(teamSwitchCommands.map((row) => row.machineId))).toEqual(
+      new Set([machineA, machineB])
+    );
+    for (const command of teamSwitchCommands) {
+      expect(command.command).toMatchObject({
+        type: 'team_switch',
+        chatroomId,
+        entryPointRole: 'solo',
+      });
+      expect(typeof command.seq).toBe('number');
+    }
+
+    // The backend writes no task status: each daemon reassigns its own tasks
+    // from the team_switch action and projects the new assignee.
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(task?.status).toBe('pending');
-    expect(task?.assignedTo).toBe('solo');
+    expect(task?.assignedTo).toBe('builder');
+  });
+
+  test('a switch while a stop barrier is outstanding reuses it and queues a new team-switch action', async () => {
+    const { sessionId } = await createTestSession(unique('utu-switch-barrier'));
+    const chatroomId = await createRoom(sessionId);
+    const userId = await ownerOf(chatroomId);
+    const machineId = unique('machine');
+    await registerMachineWithDaemon(sessionId, machineId);
+    await registerWorkspace(chatroomId, machineId, '/test/a');
+
+    const first = await t.run((ctx) =>
+      updateTeam(ctx, {
+        chatroomId,
+        userId,
+        teamStructureId: 'solo@1',
+        confirmation: 'explicit',
+      })
+    );
+    expect(first.outcome).toBe('switched');
+    const second = await t.run((ctx) =>
+      updateTeam(ctx, {
+        chatroomId,
+        userId,
+        teamStructureId: 'duo@1',
+        confirmation: 'explicit',
+      })
+    );
+    expect(second.outcome).toBe('switched');
+    if (first.outcome !== 'switched' || second.outcome !== 'switched') {
+      throw new Error('expected switched');
+    }
+    expect(second.commandIds).toEqual(first.commandIds);
+
+    const teamSwitchActions = await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_seq', (q) => q.eq('machineId', machineId))
+        .order('asc')
+        .collect();
+      return rows
+        .filter(
+          (row) => row.command.type === 'team_switch' && row.command.chatroomId === chatroomId
+        )
+        .map((row) => row.command);
+    });
+    expect(teamSwitchActions).toEqual([
+      { type: 'team_switch', chatroomId, entryPointRole: 'solo' },
+      { type: 'team_switch', chatroomId, entryPointRole: 'planner' },
+    ]);
   });
 
   test('a stale confirmed token conflicts before any write', async () => {

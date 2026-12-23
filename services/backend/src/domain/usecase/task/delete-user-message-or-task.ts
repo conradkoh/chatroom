@@ -1,4 +1,4 @@
-import { maybePromoteNextQueuedTask } from './maybe-promote-next-queued-task';
+import { autoPromoteUnplacedRoom } from './promote-unplaced-room';
 import {
   resolveMessageForTask,
   resolveUserMessageRef,
@@ -103,7 +103,13 @@ async function deleteTaskAndLinkedMessages(
   await decrementTaskStatusCount(ctx, task);
   await deleteMessagesForTask(ctx, task);
   await ctx.db.delete('chatroom_tasks', task._id);
-  await promoteQueueIfTaskWasActive(ctx, task);
+  // Deleting an active task can leave the room with no active task. An
+  // unplaced (custom) room promotes its queue through the guarded helper; a
+  // placed room returns `daemon_owned` and its daemon requests promotion after
+  // it applies the delete task change.
+  if (ACTIVE_TASK_STATUSES.has(task.status)) {
+    await autoPromoteUnplacedRoom(ctx, task.chatroomId);
+  }
 }
 
 async function decrementTaskStatusCount(
@@ -140,14 +146,4 @@ async function collectMessageIdsForTask(
     messageIds.add(sourceMessage._id);
   }
   return messageIds;
-}
-
-async function promoteQueueIfTaskWasActive(
-  ctx: MutationCtx,
-  task: Doc<'chatroom_tasks'>
-): Promise<void> {
-  if (!ACTIVE_TASK_STATUSES.has(task.status)) {
-    return;
-  }
-  await maybePromoteNextQueuedTask(ctx, task.chatroomId);
 }

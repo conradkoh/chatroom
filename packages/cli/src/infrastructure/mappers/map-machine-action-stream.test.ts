@@ -351,6 +351,78 @@ describe('mapMachineActionStreamPage', () => {
     ]);
   });
 
+  test('maps a task_promote command entry to the daemon contract', () => {
+    const mapped = mapMachineActionStreamPage(
+      page({
+        hasMore: false,
+        entries: [
+          {
+            seq: 12,
+            kind: 'agent_command',
+            commandId: 'cmd-5',
+            deadline: 10_000,
+            timestamp: 1_000,
+            command: {
+              type: 'task_promote',
+              chatroomId: 'room-1',
+            },
+          },
+        ],
+      })
+    );
+
+    expect(mapped.entries).toEqual([
+      {
+        seq: 12,
+        kind: 'agent_command',
+        commandId: 'cmd-5',
+        deadline: 10_000,
+        timestamp: 1_000,
+        command: {
+          type: 'task_promote',
+          chatroomId: 'room-1',
+        },
+      },
+    ]);
+  });
+
+  test('maps a team_switch command entry to the daemon contract', () => {
+    const mapped = mapMachineActionStreamPage(
+      page({
+        hasMore: false,
+        entries: [
+          {
+            seq: 13,
+            kind: 'agent_command',
+            commandId: 'cmd-6',
+            deadline: 10_000,
+            timestamp: 1_000,
+            command: {
+              type: 'team_switch',
+              chatroomId: 'room-1',
+              entryPointRole: 'planner',
+            },
+          },
+        ],
+      })
+    );
+
+    expect(mapped.entries).toEqual([
+      {
+        seq: 13,
+        kind: 'agent_command',
+        commandId: 'cmd-6',
+        deadline: 10_000,
+        timestamp: 1_000,
+        command: {
+          type: 'team_switch',
+          chatroomId: 'room-1',
+          entryPointRole: 'planner',
+        },
+      },
+    ]);
+  });
+
   test('rejects a command entry with an unknown command type or missing id', () => {
     const commandEntry = {
       seq: 8,

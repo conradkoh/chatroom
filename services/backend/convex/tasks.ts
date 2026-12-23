@@ -12,6 +12,7 @@ import { RECOVERY_GRACE_PERIOD_MS } from '../config/reliability';
 import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
+import { requireMachineOwner } from './auth/cli/machineAccess';
 import { getSession } from './auth/session';
 import { withActiveTeamStructure } from './lib/chatroomTeam';
 import { areAllAgentsWaiting, getAndIncrementQueuePosition } from './lib/chatroomUtils';
@@ -25,6 +26,7 @@ import {
 } from '../src/domain/entities/markdown-content';
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { resolveRolePlacement } from '../src/domain/usecase/agent/get-role-placement';
+import { authorizeRoomOwnerMachine } from '../src/domain/usecase/agent/room-owner-machine';
 import { assertTeamSwitchStopComplete } from '../src/domain/usecase/agent/team-switch-stop';
 import { enqueueMachineCommand } from '../src/domain/usecase/machine/enqueue-machine-command';
 import { writeWorkspaceTaskInboxEvent } from '../src/domain/usecase/machine/write-workspace-task-inbox-event';
@@ -445,6 +447,8 @@ export const completeTaskById = mutation({
       // status patch. The agent process may still be running — it will update its own status
       // naturally when it calls get-next-task (→ agent.waiting) or crashes (→ agent.exited).
       // Emitting agent status events here would mislead the UI.
+      // Only a user-origin task keeps automatic promotion on the unplaced path;
+      // an agent-origin completion leaves promotion to the next trigger.
       await transitionTask(ctx, args.taskId, 'completed', 'completeTaskById', undefined, {
         skipAgentStatusUpdate: true,
         skipAutoPromotion: task.createdBy !== 'user',
@@ -458,9 +462,9 @@ export const completeTaskById = mutation({
         );
       }
 
-      // Queue promotion is not triggered by completeTask. Promotion happens on
-      // handoff-to-user, force-complete of user-origin tasks, or manual promote.
-
+      // Queue promotion for a placed room is daemon-owned: the force-complete
+      // routes through the daemon, which requests promotion after the local
+      // completion. The unplaced transition above runs the guarded helper.
       return { success: true, taskId: args.taskId, wasForced: true };
     }
 
@@ -733,7 +737,18 @@ export const getActiveTask = query({
   },
 });
 
-/** Promotes the oldest queued task to pending if no active task exists and all agents are ready. */
+/**
+ * Promotes the oldest queued message in a chatroom.
+ *
+ * The daemon owns the promotion decision. When the room entry point has a
+ * machine placement, this mutation enqueues one `task_promote` action on that
+ * machine's action stream and returns `promotion_requested`. The daemon then
+ * checks its durable store and calls `promoteNextTaskForDaemon` when the room
+ * shows no active task.
+ *
+ * Custom-role rooms have no daemon and keep the legacy guarded synchronous
+ * path.
+ */
 export const promoteNextTask = mutation({
   args: {
     ...SessionIdArg,
@@ -743,7 +758,59 @@ export const promoteNextTask = mutation({
     // Validate session and check chatroom access (chatroom not needed)
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
-    // Delegate to the promote-next-task usecase with deps wired from ctx
+    const rawChatroom = await ctx.db.get('chatroom_rooms', args.chatroomId);
+    const chatroom = rawChatroom ? await withActiveTeamStructure(ctx, rawChatroom) : null;
+    const entryPoint = getTeamEntryPoint(chatroom ?? {});
+    const placement = entryPoint
+      ? await resolveRolePlacement(ctx, { chatroomId: args.chatroomId, role: entryPoint })
+      : null;
+
+    if (placement !== null) {
+      await enqueueMachineCommand(ctx, {
+        machineId: placement.machineId,
+        command: { type: 'task_promote', chatroomId: args.chatroomId },
+      });
+      return { promoted: false, reason: 'promotion_requested', taskId: null };
+    }
+
+    // Legacy custom-role path: the shared usecase guards the room-wide active
+    // task record, so an active task blocks promotion.
+    const result = await promoteNextTaskUsecase(args.chatroomId, makePromoteNextTaskDeps(ctx));
+
+    return result.promoted
+      ? { promoted: true, reason: 'success', taskId: result.promoted }
+      : { promoted: false, reason: result.reason, taskId: null };
+  },
+});
+
+/**
+ * Daemon-callable ingress promotion: promotes the oldest queued message in a
+ * room to a pending task.
+ *
+ * The shared usecase guards the room: it returns `active_task_exists` when any
+ * machine holds an active task. The daemon pre-checks its local durable store
+ * as a cheap filter; Convex stays authoritative across machines. Only the room
+ * owner's machine may call it.
+ */
+export const promoteNextTaskForDaemon = mutation({
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    chatroomId: v.id('chatroom_rooms'),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    const scope = await authorizeRoomOwnerMachine(ctx, {
+      actorUserId: auth.userId,
+      machineId: args.machineId,
+      chatroomId: args.chatroomId,
+    });
+    if (scope === null) {
+      throw new ConvexError({
+        code: 'NOT_AUTHORIZED',
+        message: 'Not authorized to promote work in this chatroom',
+      });
+    }
     const result = await promoteNextTaskUsecase(args.chatroomId, makePromoteNextTaskDeps(ctx));
 
     return result.promoted
@@ -776,8 +843,7 @@ export const checkQueueHealth = query({
     // Only existence is needed, so the indexed lookup uses .first().
     const hasQueuedTasks = firstQueuedMessage !== null;
     // needsPromotion is a UI hint for the manual promote button only.
-    // Do not wire daemon idle detection to auto-call promoteNextTask — duplicate
-    // promotion paths cause race conditions with handoff-to-user.
+    // The daemon owns automatic promotion after terminal transitions.
     // Agent readiness remains diagnostic; explicit manual recovery uses occupancy only.
     const needsPromotion = needsManualQueuePromotion({
       hasActiveTask,

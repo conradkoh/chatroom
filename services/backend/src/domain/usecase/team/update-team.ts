@@ -4,8 +4,9 @@
  * A real switch is a lifecycle operation: it records a durable room-wide stop
  * for every registered owner machine, activates the target team with a
  * monotonic assignment token, purges departed-role projections, marks retained
- * live rows as stopping, and reroutes in-flight tasks to the new entry point.
- * It deliberately starts nothing: the new team waits for an explicit start.
+ * live rows as stopping, and queues a `team_switch` action so each daemon
+ * reassigns its in-flight tasks to the new entry point. It deliberately starts
+ * nothing: the new team waits for an explicit start.
  *
  * The physical stop completes later, on an authenticated daemon shutdown fact.
  * While that marked stop is outstanding, starts, restart authorization and task
@@ -29,12 +30,10 @@ import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AGENT_MODEL_PRESET_SELECTION_CLEANUP_LIMIT } from '../../entities/agent-model-preset';
 import { getTeamStructure } from '../../entities/team-presets';
-import { AGENT_OPERATION_BUDGET, operationLimitError } from '../agent/agent-operation-limits';
 import {
   planChatroomTeamSwitchStop,
   requestChatroomWorkspaceAgentStop,
 } from '../agent/request-chatroom-workspace-agent-stop';
-import { reassignInFlightTasksOnTeamSwitch } from '../task/release-tasks-on-agent-exit';
 
 export type SwitchConfirmation = 'if-idle' | 'confirmed' | 'explicit';
 
@@ -51,7 +50,6 @@ export type UpdateTeamResult =
       activeTeam: AssignmentToken;
       commandIds: Id<'chatroom_machineCommandInbox'>[];
       unavailableMachineCount: number;
-      reassignedTaskCount: number;
     });
 
 export interface UpdateTeamInput {
@@ -142,23 +140,6 @@ export async function updateTeam(
     };
   }
 
-  // Validate the pre-switch task set before writes; the reroute binds to this
-  // exact set so it cannot silently touch a different task.
-  const validatedTaskIds: Id<'chatroom_tasks'>[] = [];
-  for (const status of ['acknowledged', 'in_progress', 'pending'] as const) {
-    const remaining = AGENT_OPERATION_BUDGET.activeTasks - validatedTaskIds.length;
-    // Bound each status at the remaining allowance: an extreme historical queue
-    // becomes the typed error instead of a full collection.
-    const tasks = await ctx.db
-      .query('chatroom_tasks')
-      .withIndex('by_chatroom_status', (q) =>
-        q.eq('chatroomId', input.chatroomId).eq('status', status)
-      )
-      .take(remaining + 1);
-    if (tasks.length > remaining) throw operationLimitError('active task');
-    validatedTaskIds.push(...tasks.map((task) => task._id));
-  }
-
   // Plan the Trio to Trio v2 favourite copy before any write. A budget overflow
   // throws here and leaves the room on Trio with no favourite changed.
   const favouriteCarryover: TrioFavouriteCarryoverWrite[] = isTrioToTrioV2Switch
@@ -166,10 +147,12 @@ export async function updateTeam(
     : [];
 
   // 3. Record the stop intent first so the assignment is never active without
-  //    a durable barrier for the previous team's processes.
+  //    a durable barrier for the previous team's processes. The action payload
+  //    carries the new entry point so the daemon reassigns its in-flight tasks.
   const stop = await requestChatroomWorkspaceAgentStop(ctx, {
     chatroomId: input.chatroomId,
     scope: 'team-switch',
+    teamSwitchEntryPointRole: structure.entryPoint,
     plan,
   });
 
@@ -240,13 +223,7 @@ export async function updateTeam(
     }
   }
 
-  // 6. Reroute in-flight work to the new entry point. No daemon nudge: the
-  //    switch itself must not start anything.
-  const reassignedTaskCount = await reassignInFlightTasksOnTeamSwitch(ctx, input.chatroomId, {
-    validatedTaskIds,
-  });
-
-  // 7. Copy mapped Trio favourites into empty Trio v2 scopes and record the
+  // 6. Copy mapped Trio favourites into empty Trio v2 scopes and record the
   //    owner's one-time answer. The transaction keeps the switch atomic with
   //    the copy: any throw rolls every write back.
   if (isTrioToTrioV2Switch) {
@@ -261,7 +238,6 @@ export async function updateTeam(
     activeTeam: { teamStructureId: active.teamStructureId, updatedAt: active.updatedAt },
     commandIds: stop.commandIds,
     unavailableMachineCount: plan.unavailableMachineIds.length,
-    reassignedTaskCount,
     hadRunningOrStarting: plan.hadRunningOrStarting,
     activeAgentCount: plan.activeAgentCount,
   };

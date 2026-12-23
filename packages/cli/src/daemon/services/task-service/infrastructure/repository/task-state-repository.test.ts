@@ -697,6 +697,85 @@ describe('TaskStateRepository', () => {
     second.close();
   });
 
+  test('SQLite moves a reassigned task to the new role and keeps its projection across a restart', () => {
+    const path = tempDbPath();
+    const first = createTaskStateRepository(path);
+    first.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+    const outcome = first.reassignTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      assignedTo: 'planner',
+      occurredAt: 200,
+    });
+    if (outcome.kind !== 'reassigned') throw new Error('expected a reassigned outcome');
+    first.close();
+
+    const second = createTaskStateRepository(path);
+    expect(second.getForRole('room-1', 'builder', 'task-1')).toBeNull();
+    expect(second.getForRole('room-1', 'planner', 'task-1')).toMatchObject({
+      status: 'pending',
+      assignedTo: 'planner',
+      updatedAt: 200,
+      agentConfig: { role: 'planner', machineId: 'machine-1' },
+    });
+    expect(second.listPendingProjections()).toHaveLength(1);
+    expect(second.listPendingProjections()[0]).toMatchObject({
+      taskId: 'task-1',
+      status: 'pending',
+      assignedTo: 'planner',
+      occurredAt: 200,
+      order: outcome.projection.order,
+    });
+    second.close();
+  });
+
+  test.each(adapters)(
+    '%s keeps a pending entry-point task unchanged on reassignment',
+    (_name, make) => {
+      const repository = make();
+      repository.upsert(task('task-1', 'planner'));
+
+      expect(
+        repository.reassignTaskLocally({
+          chatroomId: 'room-1',
+          role: 'planner',
+          taskId: 'task-1',
+          assignedTo: 'planner',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'unchanged' });
+      expect(repository.listPendingProjections()).toEqual([]);
+      repository.close();
+    }
+  );
+
+  test.each(adapters)(
+    '%s tombstones the old role key when a team-switch reassignment moves the task',
+    (_name, make) => {
+      const repository = make();
+      repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+
+      const outcome = repository.reassignTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        assignedTo: 'planner',
+        occurredAt: 200,
+      });
+
+      expect(outcome).toMatchObject({ kind: 'reassigned', updatedAt: 200 });
+      expect(repository.upsert(task('task-1', 'builder', { updatedAt: 199 }))).toBe('tombstoned');
+      expect(repository.upsert(task('task-1', 'builder', { updatedAt: 200 }))).toBe('tombstoned');
+      expect(repository.listForRole('room-1', 'builder')).toEqual([]);
+      expect(repository.getForRole('room-1', 'planner', 'task-1')).toMatchObject({
+        status: 'pending',
+        assignedTo: 'planner',
+      });
+      repository.close();
+    }
+  );
+
   test('SQLite rejects a stored projection row that is not valid JSON', () => {
     const path = tempDbPath();
     createTaskStateRepository(path).close();

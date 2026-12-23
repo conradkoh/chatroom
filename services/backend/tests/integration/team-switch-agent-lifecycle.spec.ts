@@ -586,7 +586,7 @@ describe('team switch agent lifecycle', () => {
     });
   });
 
-  test('reroutes in-flight tasks to the active team role', async () => {
+  test('queues a team_switch action and writes no task status (reassignment is daemon-owned)', async () => {
     const { sessionId, chatroomId } = await setup('tsw-tasks');
     const machineId = unique('machine');
     await registerMachine(sessionId, machineId);
@@ -613,12 +613,27 @@ describe('team switch agent lifecycle', () => {
     });
     await switchTeam(sessionId, chatroomId);
 
+    // The daemon applies the team_switch action and projects the new assignee.
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
-    expect(task?.status).toBe('pending');
-    expect(task?.assignedTo).toBe('solo');
+    expect(task?.status).toBe('acknowledged');
+    expect(task?.assignedTo).toBe('builder');
+
+    const teamSwitchCommands = await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_seq', (q) => q.eq('machineId', machineId))
+        .collect();
+      return rows.filter((row) => row.command.type === 'team_switch');
+    });
+    expect(teamSwitchCommands).toHaveLength(1);
+    expect(teamSwitchCommands[0]?.command).toMatchObject({
+      type: 'team_switch',
+      chatroomId,
+      entryPointRole: 'solo',
+    });
   });
 
-  test('an oversized active task set returns the typed limit with zero switch writes', async () => {
+  test('a large active task set no longer limits the switch (reassignment is daemon-owned)', async () => {
     const { sessionId, chatroomId } = await setup('tsw-task-limit');
     await t.run(async (ctx) => {
       const now = Date.now();
@@ -642,17 +657,16 @@ describe('team switch agent lifecycle', () => {
         teamStructureId: 'solo@1',
         confirmation: 'explicit',
       })
-    ).rejects.toMatchObject({ data: { code: 'AGENT_OPERATION_LIMIT' } });
+    ).resolves.toMatchObject({ outcome: 'switched' });
 
-    // No assignment change and no stop barrier.
+    // The backend reads no active task rows: the daemon owns reassignment.
     const active = await t.run((ctx) =>
       ctx.db
         .query('chatroom_activeTeamStructures')
         .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
         .first()
     );
-    expect(active?.teamStructureId).toBe('duo@1');
-    expect(await markedCommands(chatroomId)).toHaveLength(0);
+    expect(active?.teamStructureId).toBe('solo@1');
   });
 
   test('a concurrent start and confirmed switch keeps the start ahead of the stop in stream order', async () => {
