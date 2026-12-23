@@ -113,9 +113,7 @@ describe('first-boot task seed on upgrade', () => {
     ]);
     expect(first.projectionFacts).toHaveLength(1);
     // No legacy backend mutation ran; only the single projection writer was called.
-    expect(
-      first.mutationCalls.filter((name) => name !== first.projectionName)
-    ).toEqual([]);
+    expect(first.mutationCalls.filter((name) => name !== first.projectionName)).toEqual([]);
 
     // The daemon claims the seeded task locally and projects acknowledged once.
     service.claimTaskForDelivery({ chatroomId: CHATROOM, role: ROLE, taskId: 'task-inflight' });

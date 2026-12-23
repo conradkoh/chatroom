@@ -877,7 +877,7 @@ export async function runHandoffHandler(
         success: true,
         error: null,
         messageId: existing._id,
-          newTaskId: null,
+        newTaskId: null,
         promotedTaskId: null,
         supportsNativeIntegration,
         attachmentsDiscarded,
