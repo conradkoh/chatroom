@@ -110,6 +110,8 @@ export async function projectAgentLifecycleFact(
   // Shutdown facts are handled before the switch/floor guard: they are the only
   // authority that may complete a marked stop and advance a watermark.
   if (fact.kind === 'chatroom_shutdown_complete') {
+    // The owner scope was resolved above for every kind except `cleared_all_pids`.
+    if (!scope) return { success: true, skipped: true, rejectionReason: 'not_configured' };
     const command = await ctx.db.get('chatroom_machineCommandInbox', fact.commandId);
     if (command && command.machineId !== machineId) {
       return { success: true, skipped: true, rejectionReason: 'command_not_found' };
@@ -154,7 +156,7 @@ export async function projectAgentLifecycleFact(
       if (fact.stopProof !== 'verified-targets')
         return { success: true, skipped: true, rejectionReason: 'missing_stop_proof' };
       const result = await finishTeamSwitchStop(ctx, {
-        scope: scope as RoomOwnerMachineScope,
+        scope,
         command,
         emittedAt: fact.emittedAt,
         outboxOrder,
@@ -173,6 +175,14 @@ export async function projectAgentLifecycleFact(
     // so a cursor acknowledgement that deleted the command row cannot drop the
     // completion.
     if (fact.stoppedTargets !== undefined) {
+      // A retained command row must be this room's stop. A completion that names
+      // an unrelated row never deletes it.
+      if (
+        command &&
+        (command.command.type !== 'agent.stop' || command.command.chatroomId !== fact.chatroomId)
+      ) {
+        return { success: true, skipped: true, rejectionReason: 'command_mismatch' };
+      }
       const reconciled = await reconcileAgentStatusAfterStop(ctx, {
         machineId,
         scope: { chatroomId: fact.chatroomId },
