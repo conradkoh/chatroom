@@ -9,7 +9,7 @@ import {
 
 const slot = (
   role: string,
-  outcome: 'unchanged' | 'saved' | 'restarted' | 'failed',
+  outcome: 'unchanged' | 'saved' | 'requested' | 'failed',
   message?: string
 ) => ({
   role,
@@ -89,19 +89,19 @@ describe('describePresetApplySummary', () => {
   it('joins only non-zero counts in the fixed order', () => {
     const view = describePresetApplySummary({
       name: 'Deep work',
-      slots: [slot('coordinator', 'restarted'), slot('prime', 'saved'), slot('refine', 'failed')],
+      slots: [slot('coordinator', 'requested'), slot('prime', 'saved'), slot('refine', 'failed')],
     });
-    expect(view.countsLine).toBe('1 restarted · 1 saved (not running) · 1 failed');
+    expect(view.countsLine).toBe('1 requested · 1 saved · 1 failed');
     expect(view.hasFailure).toBe(true);
   });
 
   it('labels every role and appends the failure reason', () => {
     const view = describePresetApplySummary({
       name: 'Deep work',
-      slots: [slot('coordinator', 'restarted'), slot('prime', 'failed', 'model unavailable')],
+      slots: [slot('coordinator', 'requested'), slot('prime', 'failed', 'model unavailable')],
     });
     expect(view.rows.map((row) => [row.role, row.label])).toEqual([
-      ['coordinator', 'RESTARTED'],
+      ['coordinator', 'REQUESTED'],
       ['prime', 'FAILED'],
     ]);
     expect(view.rows[1]?.reason).toBe('model unavailable');

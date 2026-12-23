@@ -172,7 +172,7 @@ describe('AgentPanel apply top favourites', () => {
                 workspaceId: 'ws-1',
                 workspaceLabel: 'host-a:/repo',
                 role: entry.role,
-                outcome: 'restarted' as const,
+                outcome: 'requested' as const,
               }
         ),
       })
@@ -221,7 +221,7 @@ describe('AgentPanel apply top favourites', () => {
     });
     // The agent rows' status dots also use role="status", so find this line by its text.
     const feedback = await screen.findByText(
-      'Applied top favourite model to 2 agent(s): 2 restarted.'
+      'Applied top favourite model to 2 agent(s): 2 requested.'
     );
     expect(feedback).toHaveAttribute('role', 'status');
   });
@@ -240,7 +240,7 @@ describe('AgentPanel apply top favourites', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(
-      'Failed to apply top favourite model for planner (harness missing). Applied to 1 other agent(s): 1 restarted.'
+      'Failed to apply top favourite model for planner (harness missing). Applied to 1 other agent(s): 1 requested.'
     );
     // The alert sits below the toolbar row. It must not grow the row.
     expect(group.contains(alert)).toBe(false);

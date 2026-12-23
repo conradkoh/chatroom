@@ -998,7 +998,7 @@ describe('apply to machine: target outcomes', () => {
     expect(await readSnapshot(target, 'specifier')).toBeNull();
   });
 
-  test('saves a changed stopped role, leaves a matching target unchanged, and restarts nothing', async () => {
+  test('saves a changed role with one start request, leaves a matching target unchanged', async () => {
     const actor = await seedActor('sameteam-save');
     const source = await seedRoom(actor, { tag: 'sameteam-save-source' });
     await saveRole(actor, source, 'coordinator');
@@ -1026,7 +1026,15 @@ describe('apply to machine: target outcomes', () => {
       matchingSnapshotBefore?.requestId
     );
 
-    expect(await readLaunchCommands(actor.machineId, stoppedTarget.chatroomId)).toEqual([]);
+    const starts = await readLaunchCommands(actor.machineId, stoppedTarget.chatroomId);
+    expect(starts).toHaveLength(1);
+    expect(starts[0]?.command).toMatchObject({
+      type: 'agent.requestStart',
+      chatroomId: stoppedTarget.chatroomId,
+      role: 'builder',
+      model: ROLE_DEFAULT_MODEL,
+      reason: 'user.restart',
+    });
     expect(await readLaunchCommands(actor.machineId, matchingTarget.chatroomId)).toEqual([]);
     expect((await currentRunFor(actor, source.chatroomId))?.counts).toEqual({
       total: 2,
@@ -1038,7 +1046,7 @@ describe('apply to machine: target outcomes', () => {
     });
   });
 
-  test('restarts a changed running role exactly once', async () => {
+  test('requests a start for a changed running role exactly once and ignores the projection', async () => {
     const actor = await seedActor('sameteam-restart');
     const source = await seedRoom(actor, { tag: 'sameteam-restart-source' });
     await saveRole(actor, source, 'coordinator');
@@ -1051,15 +1059,16 @@ describe('apply to machine: target outcomes', () => {
     await drain();
 
     expect(targetById((await targetsFor(actor, runId)).page, target.chatroomId).outcome).toBe(
-      'restarted'
+      'updated'
     );
     const commands = await readLaunchCommands(actor.machineId, target.chatroomId);
     expect(commands).toHaveLength(1);
     expect(commands[0]?.command).toMatchObject({
-      type: 'agent.restart',
+      type: 'agent.requestStart',
       chatroomId: target.chatroomId,
       role: 'coordinator',
       model: ROLE_DEFAULT_MODEL,
+      reason: 'user.restart',
     });
     expect((await readSnapshot(target, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
     expect((await currentRunFor(actor, source.chatroomId))?.counts.changed).toBe(1);
@@ -1090,7 +1099,7 @@ describe('apply to machine: target outcomes', () => {
     expect((await currentRunFor(actor, source.chatroomId))?.counts.failed).toBe(1);
   });
 
-  test('blocks a running restart on an incomplete saved snapshot while a stopped role still saves', async () => {
+  test('repairs an incomplete saved snapshot and requests a start for it', async () => {
     const actor = await seedActor('sameteam-incomplete');
     const source = await seedRoom(actor, { tag: 'sameteam-incomplete-source' });
     await saveRole(actor, source, 'coordinator');
@@ -1106,12 +1115,27 @@ describe('apply to machine: target outcomes', () => {
 
     const result = targetById((await targetsFor(actor, runId)).page, target.chatroomId);
     expect(result.outcome).toBe('updated');
-    expect(result.failedRoles).toEqual([
-      { role: 'coordinator', reason: 'Saved launch configuration is incomplete' },
-    ]);
-    expect((await readSnapshot(target, 'coordinator'))?.model).toBe('');
+    expect(result.failedRoles).toBeUndefined();
+    expect((await readSnapshot(target, 'coordinator'))?.model).toBe(ROLE_DEFAULT_MODEL);
     expect((await readSnapshot(target, 'builder'))?.model).toBe('anthropic/claude');
-    expect(await readLaunchCommands(actor.machineId, target.chatroomId)).toEqual([]);
+    const commands = await readLaunchCommands(actor.machineId, target.chatroomId);
+    expect(commands).toHaveLength(2);
+    expect(commands.map((row) => row.command)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'agent.requestStart',
+          role: 'coordinator',
+          model: ROLE_DEFAULT_MODEL,
+          reason: 'user.restart',
+        }),
+        expect.objectContaining({
+          type: 'agent.requestStart',
+          role: 'builder',
+          model: 'anthropic/claude',
+          reason: 'user.restart',
+        }),
+      ])
+    );
   });
 
   test('custom agent, unavailable harness, and unavailable model fail per role without aborting other targets', async () => {

@@ -6,10 +6,10 @@
  *   - `mode: 'wake'`   — the message-wake dialog plan (save through start mode)
  *   - `mode: 'apply'`  — the Apply Top Favourites button (save-or-restart per row)
  *
- * Start and wake modes read status and queued-command liveness. Apply mode
- * reads neither in the plan: it never hides a candidate for liveness.
- * `applyTopAgentFavorites` reads the status rows itself, to decide whether a
- * conditional restart would have to wait for an outstanding team-switch stop.
+ * Start and wake modes read queued-command liveness. Apply mode does not read
+ * liveness in the plan: it never hides a candidate for liveness.
+ * `applyTopAgentFavorites` checks the team-switch stop, so a conditional start
+ * request waits for an outstanding switch.
  * Both use `resolveWorkspaceAgentConfig`, so preview, confirmation and start
  * eligibility cannot drift apart. The top entry is the only favourite ever used.
  */
@@ -24,14 +24,11 @@ import {
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
 import {
   applyAgentConfig,
-  blockedRestartReason,
-  isTargetRunningFromRows,
   TEAM_STOP_PENDING_MESSAGE,
   type ApplyAgentConfigResult,
 } from './apply-agent-config';
-import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
+import { availabilityFor, type HarnessAvailability } from './assert-agent-harness-available';
 import { resolveMessageWakeTarget } from './message-wake-target';
-import { readChatroomStatusRows } from './read-chatroom-status-rows';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
 import {
   resolveSavedWorkspaceAgentConfig,
@@ -39,14 +36,13 @@ import {
   validateProposedWorkspaceAgentConfig,
   type AgentConfigReason,
   type FavoriteConfig,
-  type HarnessAvailability,
   type ProposedWorkspaceConfig,
   type SavedWorkspaceConfig,
   readHarnessModels,
 } from './resolve-workspace-agent-config';
 import { saveAgentConfig } from './save-agent-config';
 import { findTeamSwitchStop } from './team-switch-stop';
-import { isSlotLiveOrStarting, loadLiveStartCommands } from './workspace-live-start';
+import { isSlotStarting, loadLiveStartCommands } from './workspace-live-start';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { isActiveWorkspace } from '../../entities/workspace';
@@ -112,7 +108,7 @@ export type FavoriteApplyResult =
       appliedCount: number;
       slots: (FavoriteSlot &
         (
-          | { outcome: 'unchanged' | 'saved' | 'restarted' }
+          | { outcome: 'unchanged' | 'saved' | 'requested' }
           | { outcome: 'failed'; reason: AgentConfigReason }
         ))[];
     };
@@ -176,10 +172,8 @@ export async function getAgentFavoritePlan(
   const labels = buildWorkspaceLabelMap(scoped, machines);
   const availability = new Map<string, HarnessAvailability>();
   const harnessModelCache = new Map<string, string[] | null>();
-  // Status rows only feed the start/wake liveness check. Apply mode is the
-  // reactive subscription: reading them there would re-run the query on every
-  // heartbeat patch for rows the plan never uses.
-  const statusRows = reviewStart ? await readChatroomStatusRows(ctx, args.chatroomId) : [];
+  // Queued commands only: the daemon owns whether a slot is running, so the
+  // plan cannot hide a slot from the status projection.
   const liveStarts = reviewStart
     ? await loadLiveStartCommands(ctx, {
         chatroomId: args.chatroomId,
@@ -254,11 +248,9 @@ export async function getAgentFavoritePlan(
       if (
         reviewStart &&
         liveStarts &&
-        isSlotLiveOrStarting({
-          statusRows,
+        isSlotStarting({
           liveStarts,
           role: role.role,
-          workspaceId: workspace._id,
           machineId: workspace.machineId,
           workingDir: workspace.workingDir,
         })
@@ -360,7 +352,6 @@ export async function applyTopAgentFavorites(
   const labels = buildWorkspaceLabelMap(workspaces, machines);
   const availability = new Map<string, HarnessAvailability>();
   const stopPending = (await findTeamSwitchStop(ctx, { chatroomId: args.chatroomId })) !== null;
-  const statusRows = await readChatroomStatusRows(ctx, args.chatroomId);
   const liveStarts =
     args.mode === 'start'
       ? await loadLiveStartCommands(ctx, {
@@ -372,7 +363,7 @@ export async function applyTopAgentFavorites(
   const results: {
     slot: FavoriteSlot;
     order: { workspace: number; role: number; input: number };
-    outcome: 'unchanged' | 'saved' | 'restarted' | 'failed';
+    outcome: 'unchanged' | 'saved' | 'requested' | 'failed';
     reason?: AgentConfigReason | undefined;
   }[] = [];
   const writes: PlannedWrite[] = [];
@@ -474,26 +465,21 @@ export async function applyTopAgentFavorites(
       }
       if (
         liveStarts &&
-        isSlotLiveOrStarting({
-          statusRows,
+        isSlotStarting({
           liveStarts,
           role: canonicalRole,
-          workspaceId: workspace._id,
           machineId: target.machineId,
           workingDir: target.workingDir,
         })
       ) {
-        fail(reason('already_online', 'The agent is already online or starting'));
+        fail(reason('start_pending', 'A start or restart is already pending for this agent'));
         continue;
       }
-    } else if (target.previous && isTargetRunningFromRows(statusRows, target)) {
-      // A conditional restart is a launch and waits for the team-switch stop.
-      // This is an expected per-slot failure: valid siblings still save.
-      const blocked = blockedRestartReason({ stopPending, previous: target.previous });
-      if (blocked) {
-        fail(blocked);
-        continue;
-      }
+    } else if (target.previous && stopPending) {
+      // A changed saved configuration appends a start request, which is a
+      // launch and waits for the team-switch stop.
+      fail(reason('team_stop_pending', TEAM_STOP_PENDING_MESSAGE));
+      continue;
     }
     writes.push({
       reviewed,
@@ -521,7 +507,7 @@ export async function applyTopAgentFavorites(
   for (const result of results) {
     if (result.outcome !== 'saved' || result.reason !== undefined) continue;
     const outcome = outcomes.get(slotKey(result.slot.workspaceId, result.slot.role));
-    if (outcome === 'restarted') result.outcome = 'restarted';
+    if (outcome === 'requested') result.outcome = 'requested';
   }
 
   results.sort(
@@ -624,19 +610,6 @@ async function loadActiveWorkspaces(
   return rows
     .filter((workspace) => isActiveWorkspace(workspace.removedAt))
     .sort((a, b) => a.registeredAt - b.registeredAt);
-}
-
-// fallow-ignore-next-line complexity
-async function availabilityFor(
-  ctx: DbCtx,
-  machineId: string,
-  cache: Map<string, HarnessAvailability>
-): Promise<HarnessAvailability> {
-  const cached = cache.get(machineId);
-  if (cached) return cached;
-  const entry = { harnesses: await readMachineAvailableHarnesses(ctx, machineId) };
-  cache.set(machineId, entry);
-  return entry;
 }
 
 function sameFavourite(a: FavoriteConfig, b: FavoriteConfig): boolean {

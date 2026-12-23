@@ -503,7 +503,7 @@ describe('agent favourite start — public API', () => {
     expect(await snapshotForTeam(seeded, 'custom-user@1', 'user')).toBeNull();
   });
 
-  test('an incomplete live snapshot is a typed slot failure while a sibling saves', async () => {
+  test('repairs an incomplete saved snapshot and requests a start for it', async () => {
     const seeded = await seedTrio('fav-incomplete-live');
     await setFavourite(seeded, 'builder', TEST_MODEL_OPENCODE);
     await setFavourite(seeded, 'coordinator', TEST_MODEL_OPENCODE);
@@ -522,16 +522,16 @@ describe('agent favourite start — public API', () => {
     expect(applied.outcome).toBe('complete');
     if (applied.outcome !== 'complete') throw new Error('expected complete');
     expect(applied.slots.find((slot) => slot.role === 'builder')).toMatchObject({
-      outcome: 'failed',
-      reason: { code: 'incomplete_saved_configuration' },
+      outcome: 'requested',
     });
     expect(applied.slots.find((slot) => slot.role === 'coordinator')).toMatchObject({
-      outcome: 'saved',
+      outcome: 'requested',
     });
-    expect(applied.appliedCount).toBe(1);
+    expect(applied.appliedCount).toBe(2);
+    expect(await queuedStartCount(seeded)).toBe(2);
 
-    // The incomplete slot was not silently rewritten.
-    expect((await snapshotFor(seeded, 'builder'))?.model).toBe('');
+    // The unusable snapshot is repaired; the projection does not block the save.
+    expect((await snapshotFor(seeded, 'builder'))?.model).toBe(TEST_MODEL_OPENCODE);
     expect((await snapshotFor(seeded, 'coordinator'))?.model).toBe(TEST_MODEL_OPENCODE);
   });
 
@@ -1229,7 +1229,7 @@ describe('agent favourite start — public API', () => {
     expect(otherSnapshotsAfter).toEqual(otherSnapshotsBefore);
   });
 
-  test('classifies an already-online permanent role without queueing or offering it', async () => {
+  test('requests an already-waiting permanent role from the projection-blind plan', async () => {
     const seeded = await seedTrio('fav-start-online');
     await setAllTrioFavourites(seeded);
     await t.run((ctx) =>
@@ -1248,13 +1248,16 @@ describe('agent favourite start — public API', () => {
     );
 
     const preview = await plan(seeded);
-    expect(preview.offers.map((offer) => offer.role)).not.toContain('builder');
+    expect(preview.offers.map((offer) => offer.role)).toContain('builder');
+    const saved = await applyReviewed(seeded, preview.offers);
+    expect(saved.outcome).toBe('complete');
 
     const report = await start(seeded);
     if (report.startReport?.outcome !== 'complete') throw new Error('missing report');
     expect(report.startReport.permanent.find((slot) => slot.role === 'builder')).toMatchObject({
-      outcome: 'already_online',
+      outcome: 'requested',
     });
+    expect(await queuedStartCount(seeded)).toBe(3);
   });
 
   test('returns an empty start plan for a room without an assignment', async () => {
@@ -1272,7 +1275,7 @@ describe('agent favourite start — public API', () => {
     expect(preview).toEqual({ activeTeam: null, workspaceCount: 0, offers: [] });
   });
 
-  test('apply keeps valid siblings when a stopping retained role waits for the team stop', async () => {
+  test('apply fails every changed role while the room-wide team stop is pending', async () => {
     const seeded = await seedTrio('fav-apply-stop-pending');
     await setAllTrioFavourites(seeded);
     await saveSnapshot(seeded, 'builder', seeded.workspaceId, 'older-model');
@@ -1293,19 +1296,23 @@ describe('agent favourite start — public API', () => {
     const applied = await applyReviewed(seeded, [builder!, specifier!], 'apply');
     expect(applied).toMatchObject({
       outcome: 'complete',
-      appliedCount: 1,
+      appliedCount: 0,
       slots: expect.arrayContaining([
         expect.objectContaining({
           role: 'builder',
           outcome: 'failed',
           reason: expect.objectContaining({ code: 'team_stop_pending' }),
         }),
-        expect.objectContaining({ role: 'specifier', outcome: 'saved' }),
+        expect.objectContaining({
+          role: 'specifier',
+          outcome: 'failed',
+          reason: expect.objectContaining({ code: 'team_stop_pending' }),
+        }),
       ]),
     });
-    // The rejected slot keeps its old snapshot; the sibling was saved.
+    // Every changed slot keeps its old snapshot while the barrier is pending.
     expect((await snapshotFor(seeded, 'builder'))?.model).toBe('older-model');
-    expect((await snapshotFor(seeded, 'specifier'))?.model).toBe(TEST_MODEL_OPENCODE);
+    expect((await snapshotFor(seeded, 'specifier'))?.model).toBe('older-model');
   });
 
   test('apply preview lists an invalid top favourite and apply returns its validator reason', async () => {
@@ -1407,7 +1414,7 @@ describe('agent favourite start — public API', () => {
         expect.objectContaining({
           role: 'builder',
           outcome: 'failed',
-          reason: expect.objectContaining({ code: 'already_online' }),
+          reason: expect.objectContaining({ code: 'start_pending' }),
         }),
       ],
     });

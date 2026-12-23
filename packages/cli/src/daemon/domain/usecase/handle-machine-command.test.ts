@@ -5,6 +5,7 @@
  * Dedup, non-blocking job starts, and the no-ack-on-throw contract are observed through
  * those ports.
  */
+import { isAgentStartReason } from '@workspace/backend/src/domain/entities/agent.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LocalActionOutcome } from './execute-local-action.js';
@@ -96,7 +97,9 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
         emitAgentStartFailed,
         registerWorkspace: vi.fn(async () => undefined),
       },
-      isValidStartReason: () => true,
+      slot: { getSlot: () => undefined },
+      restart: vi.fn(async () => undefined),
+      isValidStartReason: isAgentStartReason,
     },
     createRequestRestartAgentDeps: () => ({
       restartOrchestrator: { runRestart },

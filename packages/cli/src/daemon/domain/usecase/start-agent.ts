@@ -1,3 +1,9 @@
+/**
+ * Spawns an agent from a validated start input. The caller decides admission
+ * from the local slot; `request-start-agent` owns the reason-based restart
+ * branch. The process manager no-ops a second start for a running slot.
+ */
+
 import type { AgentStartReason } from '../entities/agent-start-reason.js';
 import type { AgentHarness } from '../entities/harness-shared-types.js';
 

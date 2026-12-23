@@ -23,8 +23,8 @@ describe('PresetApplySummary', () => {
         summary={{
           name: 'Deep work',
           slots: [
-            slot('coordinator', 'restarted'),
-            slot('prime', 'restarted'),
+            slot('coordinator', 'requested'),
+            slot('prime', 'requested'),
             slot('refine', 'saved'),
             slot('specifier', 'unchanged'),
             slot('reviewer', 'failed', 'Model unavailable on this machine'),
@@ -36,9 +36,7 @@ describe('PresetApplySummary', () => {
 
     expect(screen.getByTestId('preset-apply-summary')).toBeInTheDocument();
     expect(screen.getByText('Applied “Deep work”')).toBeInTheDocument();
-    expect(
-      screen.getByText('2 restarted · 1 saved (not running) · 1 unchanged · 1 failed')
-    ).toBeInTheDocument();
+    expect(screen.getByText('2 requested · 1 saved · 1 unchanged · 1 failed')).toBeInTheDocument();
     expect(screen.getByTestId('preset-apply-summary')).toHaveAttribute('role', 'alert');
     expect(container.querySelector('[data-tone="error"]')).not.toBeNull();
   });
@@ -49,7 +47,7 @@ describe('PresetApplySummary', () => {
         summary={{
           name: 'Deep work',
           slots: [
-            slot('coordinator', 'restarted'),
+            slot('coordinator', 'requested'),
             slot('prime', 'saved'),
             slot('refine', 'unchanged'),
             slot('verifier', 'failed', 'Role "verifier" is not part of the active team'),
@@ -67,7 +65,7 @@ describe('PresetApplySummary', () => {
       'preset-summary-slot-verifier',
     ]);
 
-    expect(within(rows[0]!).getByText('RESTARTED')).toHaveClass('text-chatroom-status-info');
+    expect(within(rows[0]!).getByText('REQUESTED')).toHaveClass('text-chatroom-status-info');
     expect(within(rows[1]!).getByText('SAVED')).toHaveClass('text-chatroom-status-success');
     expect(within(rows[2]!).getByText('UNCHANGED')).toHaveClass('text-chatroom-text-muted');
     expect(within(rows[3]!).getByText('FAILED')).toHaveClass('text-chatroom-status-error');

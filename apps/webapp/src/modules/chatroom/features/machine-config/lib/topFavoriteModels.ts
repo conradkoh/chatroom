@@ -1,7 +1,7 @@
 import type { MachineConfigEntry } from '../types/machineConfig';
 
 /** Per-role outcome of `agents.applyConfig`. */
-export type ApplyConfigOutcome = 'unchanged' | 'saved' | 'restarted';
+export type ApplyConfigOutcome = 'unchanged' | 'saved' | 'requested';
 
 /** One role and the favourite that would be applied to it. */
 export interface RoleTopFavorite {
@@ -24,10 +24,10 @@ function describeOutcomes(applied: ApplyTopFavoritesResult['applied']): string[]
   const count = (outcome: ApplyConfigOutcome) =>
     applied.filter((entry) => entry.outcome === outcome).length;
   const parts: string[] = [];
-  const restarted = count('restarted');
-  if (restarted > 0) parts.push(`${restarted} restarted`);
+  const requested = count('requested');
+  if (requested > 0) parts.push(`${requested} requested`);
   const saved = count('saved');
-  if (saved > 0) parts.push(`${saved} saved (not running)`);
+  if (saved > 0) parts.push(`${saved} saved`);
   const unchanged = count('unchanged');
   if (unchanged > 0) parts.push(`${unchanged} already up to date`);
   return parts;

@@ -210,7 +210,7 @@ describe('AgentSettingsModal agents apply top favourites', () => {
           workspaceId: 'ws-1',
           workspaceLabel: 'host-a:/repo',
           role: entry.role,
-          outcome: 'restarted' as const,
+          outcome: 'requested' as const,
         })),
       })
     );
@@ -256,7 +256,7 @@ describe('AgentSettingsModal agents apply top favourites', () => {
       ],
     });
     const feedback = await screen.findByText(
-      'Applied top favourite model to 2 agent(s): 2 restarted.'
+      'Applied top favourite model to 2 agent(s): 2 requested.'
     );
     expect(feedback).toHaveAttribute('role', 'status');
   });

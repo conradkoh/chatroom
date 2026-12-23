@@ -79,7 +79,7 @@ const COMPLETE: Extract<ApplyAgentModelPresetResult, { outcome: 'complete' }> = 
   presetId: 'preset-deep',
   appliedCount: 2,
   slots: [
-    { role: 'coordinator', outcome: 'restarted' },
+    { role: 'coordinator', outcome: 'requested' },
     { role: 'prime', outcome: 'saved' },
     { role: 'refine', outcome: 'unchanged' },
     { role: 'reviewer', outcome: 'failed' },
