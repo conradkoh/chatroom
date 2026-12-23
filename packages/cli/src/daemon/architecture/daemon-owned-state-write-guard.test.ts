@@ -79,7 +79,8 @@ const DIRECT_CALL_RULES: readonly Rule[] = [
     why: 'the machine action stream calls stay in its inbound gateway',
   },
   {
-    pattern: /api\.daemon\.machineCommandInbox\.(claimNext|claimNextBatch|renewClaim|acknowledge)\b/,
+    pattern:
+      /api\.daemon\.machineCommandInbox\.(claimNext|claimNextBatch|renewClaim|acknowledge)\b/,
     allow: new Set(['daemon/inbound/command-inbox/machine-command-inbox.ts']),
     why: 'the legacy command claim path stays in its one inbound source',
   },
