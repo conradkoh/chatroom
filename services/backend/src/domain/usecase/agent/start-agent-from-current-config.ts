@@ -1,9 +1,9 @@
+import type { HarnessAvailability } from './assert-agent-harness-available';
 import { assertMachineBelongsToChatroom } from './assert-machine-belongs-to-chatroom';
 import { buildAgentConfigTarget, type AgentConfigTarget } from './resolve-agent-config-target';
 import {
   resolveSavedWorkspaceAgentConfig,
   type AgentConfigReasonCode,
-  type HarnessAvailability,
 } from './resolve-workspace-agent-config';
 import { startAgent } from './start-agent';
 import type { LiveStartSet } from './workspace-live-start';

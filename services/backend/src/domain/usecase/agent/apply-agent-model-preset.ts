@@ -19,14 +19,16 @@ import {
   type PresetId,
 } from './agent-model-presets';
 import { applyAgentConfig, TEAM_STOP_PENDING_MESSAGE } from './apply-agent-config';
-import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
+import {
+  readMachineAvailableHarnesses,
+  type HarnessAvailability,
+} from './assert-agent-harness-available';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
 import {
   readHarnessModels,
   resolveSavedWorkspaceAgentConfig,
   validateProposedWorkspaceAgentConfig,
   type AgentConfigReason,
-  type HarnessAvailability,
   type ProposedWorkspaceConfig,
 } from './resolve-workspace-agent-config';
 import { findTeamSwitchStop } from './team-switch-stop';

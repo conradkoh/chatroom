@@ -22,13 +22,15 @@ import {
 } from './agent-model-presets';
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
 import { applyAgentConfig, TEAM_STOP_PENDING_MESSAGE } from './apply-agent-config';
-import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
+import {
+  readMachineAvailableHarnesses,
+  type HarnessAvailability,
+} from './assert-agent-harness-available';
 import { buildAgentConfigTarget, type AgentConfigTarget } from './resolve-agent-config-target';
 import {
   readHarnessModels,
   resolveSavedWorkspaceAgentConfig,
   validateProposedWorkspaceAgentConfig,
-  type HarnessAvailability,
   type ProposedWorkspaceConfig,
 } from './resolve-workspace-agent-config';
 import { saveAgentConfig } from './save-agent-config';

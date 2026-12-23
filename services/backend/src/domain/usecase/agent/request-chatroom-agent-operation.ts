@@ -5,7 +5,7 @@ import {
   takeWithinLimit,
 } from './agent-operation-limits';
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
-import { availabilityFor } from './assert-agent-harness-available';
+import { availabilityFor, type HarnessAvailability } from './assert-agent-harness-available';
 import { requestAgentRestart } from './request-agent-restart';
 import { requestChatroomWorkspaceAgentStop } from './request-chatroom-workspace-agent-stop';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
@@ -13,7 +13,6 @@ import {
   resolveSavedWorkspaceAgentConfig,
   validateProposedWorkspaceAgentConfig,
   type AgentConfigReason,
-  type HarnessAvailability,
 } from './resolve-workspace-agent-config';
 import { startAgentFromCurrentWorkspaceConfig } from './start-agent-from-current-config';
 import { findTeamSwitchStop } from './team-switch-stop';

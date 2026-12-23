@@ -24,8 +24,6 @@ import { getMachineHarnessModels } from '../machine/machine-available-models';
 
 type DbCtx = QueryCtx | MutationCtx;
 
-export type { HarnessAvailability };
-
 /** Backend-owned reasons a workspace role cannot be configured or started. */
 export type AgentConfigReasonCode =
   | 'no_saved_configuration'

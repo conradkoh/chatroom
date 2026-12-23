@@ -27,7 +27,7 @@ import {
   TEAM_STOP_PENDING_MESSAGE,
   type ApplyAgentConfigResult,
 } from './apply-agent-config';
-import { availabilityFor } from './assert-agent-harness-available';
+import { availabilityFor, type HarnessAvailability } from './assert-agent-harness-available';
 import { resolveMessageWakeTarget } from './message-wake-target';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
 import {
@@ -36,7 +36,6 @@ import {
   validateProposedWorkspaceAgentConfig,
   type AgentConfigReason,
   type FavoriteConfig,
-  type HarnessAvailability,
   type ProposedWorkspaceConfig,
   type SavedWorkspaceConfig,
   readHarnessModels,

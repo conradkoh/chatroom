@@ -12,13 +12,15 @@
  */
 
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
-import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
+import {
+  readMachineAvailableHarnesses,
+  type HarnessAvailability,
+} from './assert-agent-harness-available';
 import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
 import {
   resolveSavedWorkspaceAgentConfig,
   type AgentConfigReason,
-  type HarnessAvailability,
 } from './resolve-workspace-agent-config';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
