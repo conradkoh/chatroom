@@ -6,6 +6,7 @@ import { getBuiltinRolesForTeam } from '@workspace/shared/domain/agent-role';
 import { describe, expect, test, vi } from 'vitest';
 
 import { api } from '../../convex/_generated/api';
+import type { Id } from '../../convex/_generated/dataModel';
 import { buildMachineFavoriteScopeKey } from '../../convex/utils/machineFavoriteScopeKey';
 import { registerWorkspace } from '../../src/domain/usecase/workspace/register-workspace';
 import { t } from '../../test.setup';
@@ -68,11 +69,11 @@ async function wakeCommands(machineId: string) {
   });
 }
 
-async function savedLaunchModels(chatroomId: string) {
+async function savedLaunchModels(chatroomId: Id<'chatroom_rooms'>) {
   return t.run(async (ctx) => {
     const rows = await ctx.db
       .query('chatroom_agentLastSentLaunchRequests')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId as never))
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
       .collect();
     return rows.map((row) => row.model);
   });
