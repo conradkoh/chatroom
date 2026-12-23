@@ -98,11 +98,26 @@ export type ClaimedMachineCommand = ClaimedCommandEnvelope & ClaimedCommandPaylo
 /** One claimed `agent.stop` command. */
 export type ClaimedStopCommand = Extract<ClaimedMachineCommand, { type: 'agent.stop' }>;
 
+/** Start or restart payload delivered on the machine action stream. */
+export type AgentStreamCommandPayload = Extract<
+  ClaimedCommandPayload,
+  { type: 'agent.requestStart' | 'agent.restart' }
+>;
+
 /** Event delivered to the command handler slot. */
 export type CommandInboundEvent =
   | {
       type: 'command.received';
       commandId: string;
       claimedCommand: ClaimedMachineCommand;
+    }
+  | {
+      /** A start or restart delivered by the machine action stream, not a claim. */
+      type: 'command.stream';
+      commandId: string;
+      machineId: string;
+      deadline: number;
+      timestamp: number;
+      command: AgentStreamCommandPayload;
     }
   | { type: 'command-run.updated'; runId: string };

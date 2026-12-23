@@ -247,8 +247,11 @@ async function requestTeamSwitchStops(
   // Drop pre-switch pending starts/restarts; keep processing rows so the
   // daemon's serial tail drains them before the stop. The planner already read
   // and bounded these rows, so this pass reuses them instead of re-reading.
+  // A stream-numbered row is delivered in `seq` order before the stop, so it is
+  // left in place: deleting it would leave a permanent stream gap.
   for (const row of plan.commandRows) {
     if (row.status !== 'pending') continue;
+    if (row.seq !== undefined) continue;
     if (row.command.type !== 'agent.requestStart' && row.command.type !== 'agent.restart') continue;
     if (row.command.chatroomId !== args.chatroomId) continue;
     await ctx.db.delete('chatroom_machineCommandInbox', row._id);

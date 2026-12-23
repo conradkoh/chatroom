@@ -188,6 +188,9 @@ export async function finishTeamSwitchStop(
     if (row._id === args.command._id) continue;
     if (row.command.type !== 'agent.requestStart' && row.command.type !== 'agent.restart') continue;
     if (row.command.chatroomId !== roomId) continue;
+    // A numbered launch row is already cleared by the cursor acknowledgement or
+    // still belongs to the stream; deleting it here could leave a stream gap.
+    if (row.seq !== undefined) continue;
     await ctx.db.delete('chatroom_machineCommandInbox', row._id);
   }
 

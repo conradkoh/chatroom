@@ -40,6 +40,7 @@ export type AgentLifecycleOutboxResult = { success: true };
 export type AgentLifecycleDeliveryResult = {
   success: true;
   skipped?: boolean | undefined;
+  rejectionReason?: string | undefined;
   clearedCount?: number | undefined;
 };
 
@@ -102,7 +103,14 @@ export function createAgentLifecycleOutboxRegistry(
     onError: options?.onError,
     logger: options?.logger,
     isPermanentError: isOutboxArgumentValidationError,
-    classifyOutcome: () => ({ kind: 'success' }),
+    classifyOutcome: (result, item) =>
+      // A numbered marked stop enqueues its completion fact while the stream
+      // handler still runs, so the fact can reach Convex before the cursor
+      // acknowledgement. The barrier rejects it as `command_not_claimed` until
+      // that acknowledgement lands. Keep the fact pending and retry it.
+      result.skipped === true && result.rejectionReason === 'command_not_claimed'
+        ? { kind: 'retry', item }
+        : { kind: 'success' },
   });
   return {
     ...registry,

@@ -608,6 +608,13 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'MachineActionStream',
     file: MACHINE_ACTION_STREAM,
+    holder: 'syncRetryTimer',
+    reset: 'survives',
+    reason: 'failed sync retry, cleared on stop',
+  },
+  {
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
     holder: 'timer',
     reset: 'survives',
     reason: LOCAL_TIMER_HANDLE,

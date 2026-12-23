@@ -781,7 +781,8 @@ describe('machine action stream incarnation', () => {
     stream.stop();
   });
 
-  test('a reset failure stops the sync without applying entries or acknowledging', async () => {
+  test('a reset failure holds the sync without apply or ack until a retry succeeds after 1 s', async () => {
+    vi.useFakeTimers();
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const harness = createGateway({
@@ -790,8 +791,10 @@ describe('machine action stream incarnation', () => {
       });
       const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 2 });
       const applier = createApplier();
-      applier.reset = async () => {
-        throw new Error('cannot reset');
+      let resetAttempts = 0;
+      applier.reset = () => {
+        resetAttempts += 1;
+        if (resetAttempts === 1) throw new Error('cannot reset');
       };
       const stream = streamFor(harness, memory.store, applier);
 
@@ -803,10 +806,21 @@ describe('machine action stream incarnation', () => {
       // The durable cursor stays untouched, and reads report syncing.
       expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 2 });
       expect(applier.positions.at(-1)).toEqual({ appliedSeq: 0, headSeq: undefined });
-      expect(errorSpy).toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('sync failed at seq 1 (attempt 1); retrying in 1000ms:'),
+        expect.any(Error)
+      );
+
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(resetAttempts).toBe(2);
+      expect(applier.applied).toEqual([1, 2]);
+      expect(harness.acks).toEqual([2]);
+      expect(memory.current()).toEqual({ streamId: STREAM_B, appliedSeq: 2 });
       stream.stop();
     } finally {
       errorSpy.mockRestore();
+      vi.useRealTimers();
     }
   });
 
@@ -878,6 +892,299 @@ describe('machine action stream incarnation', () => {
     expect(applier.appliedTags.at(-1)).toBe('new-stream');
     expect(memory.current()).toEqual({ streamId: STREAM_B, appliedSeq: 1 });
     stream.stop();
+  });
+});
+
+describe('machine action stream sync retry', () => {
+  test('a thrown apply holds the cursor, applies no later entry, and retries after 1 s', async () => {
+    vi.useFakeTimers();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway({ entries: [entry(1), entry(2), entry(3)] });
+      const memory = createMemoryStore();
+      const applier = createApplier();
+      const attempts: number[] = [];
+      const realApply = applier.apply;
+      let failSeq2 = true;
+      applier.apply = async (candidate) => {
+        attempts.push(candidate.seq);
+        if (candidate.seq === 2 && failSeq2) {
+          failSeq2 = false;
+          throw new Error('handler not wired');
+        }
+        await realApply(candidate);
+      };
+      const stream = streamFor(harness, memory.store, applier);
+
+      await stream.start();
+
+      expect(attempts).toEqual([1, 2]);
+      expect(applier.applied).toEqual([1]);
+      expect(stream.appliedSeq()).toBe(1);
+      expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 1 });
+      expect(harness.acks).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('sync failed at seq 2 (attempt 1); retrying in 1000ms:'),
+        expect.any(Error)
+      );
+
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(attempts).toEqual([1, 2, 2, 3]);
+      expect(applier.applied).toEqual([1, 2, 3]);
+      expect(stream.appliedSeq()).toBe(3);
+      expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 3 });
+      expect(harness.acks).toEqual([3]);
+      stream.stop();
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('repeated apply failures double the retry delay to a 60 s cap without skipping', async () => {
+    vi.useFakeTimers();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway({ entries: [entry(1), entry(2)] });
+      const memory = createMemoryStore();
+      const applier = createApplier();
+      let attempts = 0;
+      applier.apply = async () => {
+        attempts += 1;
+        throw new Error('persistent failure');
+      };
+      const stream = streamFor(harness, memory.store, applier);
+
+      await stream.start();
+      expect(attempts).toBe(1);
+      expect(stream.appliedSeq()).toBe(0);
+
+      const retryDelays = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000];
+      let expectedAttempts = 1;
+      for (const delay of retryDelays) {
+        await vi.advanceTimersByTimeAsync(delay - 1);
+        expect(attempts).toBe(expectedAttempts);
+        await vi.advanceTimersByTimeAsync(1);
+        expectedAttempts += 1;
+        expect(attempts).toBe(expectedAttempts);
+      }
+
+      expect(applier.applied).toEqual([]);
+      expect(harness.acks).toEqual([]);
+      expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 0 });
+      expect(errorSpy).toHaveBeenCalledTimes(9);
+      expect(errorSpy).toHaveBeenLastCalledWith(
+        expect.stringContaining('sync failed at seq 1 (attempt 9); retrying in 60000ms:'),
+        expect.any(Error)
+      );
+      stream.stop();
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('a head notification retries the held entry immediately and clears the pending timer', async () => {
+    vi.useFakeTimers();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway({ entries: [entry(1)] });
+      const memory = createMemoryStore();
+      const applier = createApplier();
+      const realApply = applier.apply;
+      let failSeq2 = true;
+      applier.apply = async (candidate) => {
+        if (candidate.seq === 2 && failSeq2) {
+          failSeq2 = false;
+          throw new Error('handler threw');
+        }
+        await realApply(candidate);
+      };
+      const feed = createFeedStub();
+      const stream = streamFor(harness, memory.store, applier);
+
+      await stream.start(feed.feed);
+      expect(applier.applied).toEqual([1]);
+      expect(harness.acks).toEqual([1]);
+
+      // A new entry arrives and its first apply fails: the retry timer starts.
+      harness.addEntries(entry(2));
+      harness.raiseHead(2);
+      feed.fire({ streamId: STREAM_A, seq: 2, acknowledgedSeq: 1 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(applier.applied).toEqual([1]);
+      expect(harness.acks).toEqual([1]);
+
+      // Another head notification runs an immediate sync before the timer fires.
+      feed.fire({ streamId: STREAM_A, seq: 2, acknowledgedSeq: 1 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(applier.applied).toEqual([1, 2]);
+      expect(harness.acks).toEqual([1, 2]);
+
+      // The pending retry timer is cleared: advancing past it runs no further sync.
+      const listCalls = harness.listRequests.length;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(harness.listRequests.length).toBe(listCalls);
+      expect(harness.acks).toEqual([1, 2]);
+      stream.stop();
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('a successful sync resets the delay so a later failure retries after 1 s', async () => {
+    vi.useFakeTimers();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway({ entries: [entry(1), entry(2)] });
+      const memory = createMemoryStore();
+      const applier = createApplier();
+      const realApply = applier.apply;
+      let failingSeq: number | undefined = 2;
+      applier.apply = async (candidate) => {
+        if (candidate.seq === failingSeq) {
+          failingSeq = undefined;
+          throw new Error(`seq ${candidate.seq} threw`);
+        }
+        await realApply(candidate);
+      };
+      const feed = createFeedStub();
+      const stream = streamFor(harness, memory.store, applier);
+
+      await stream.start(feed.feed);
+      expect(applier.applied).toEqual([1]);
+      expect(harness.acks).toEqual([]);
+
+      // The retry after 1 s succeeds and resets the backoff delay.
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(applier.applied).toEqual([1, 2]);
+      expect(harness.acks).toEqual([2]);
+
+      // A later failure at a doubled delay would log 2000ms; the reset makes it 1000ms.
+      failingSeq = 3;
+      harness.addEntries(entry(3));
+      harness.raiseHead(3);
+      feed.fire({ streamId: STREAM_A, seq: 3, acknowledgedSeq: 2 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(applier.applied).toEqual([1, 2]);
+      expect(errorSpy).toHaveBeenLastCalledWith(
+        expect.stringContaining('sync failed at seq 3 (attempt 1); retrying in 1000ms:'),
+        expect.any(Error)
+      );
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(applier.applied).toEqual([1, 2, 3]);
+      expect(harness.acks).toEqual([2, 3]);
+      stream.stop();
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('stop clears the pending sync retry and no apply runs afterwards', async () => {
+    vi.useFakeTimers();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway({ entries: [entry(1), entry(2)] });
+      const memory = createMemoryStore();
+      const applier = createApplier();
+      const realApply = applier.apply;
+      let failSeq2 = true;
+      applier.apply = async (candidate) => {
+        if (candidate.seq === 2 && failSeq2) {
+          failSeq2 = false;
+          throw new Error('handler threw');
+        }
+        await realApply(candidate);
+      };
+      const stream = streamFor(harness, memory.store, applier);
+
+      await stream.start();
+      expect(applier.applied).toEqual([1]);
+
+      stream.stop();
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(applier.applied).toEqual([1]);
+      expect(harness.acks).toEqual([]);
+      expect(stream.appliedSeq()).toBe(1);
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('a prepare failure schedules the same retry', async () => {
+    vi.useFakeTimers();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway({ entries: [entry(1)] });
+      const memory = createMemoryStore();
+      const applier = createApplier();
+      let prepareCalls = 0;
+      applier.prepare = async () => {
+        prepareCalls += 1;
+        if (prepareCalls === 1) throw new Error('prepare failed');
+      };
+      const stream = streamFor(harness, memory.store, applier);
+
+      await stream.start();
+
+      expect(prepareCalls).toBe(1);
+      expect(applier.applied).toEqual([]);
+      expect(harness.acks).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('sync failed at seq 1 (attempt 1); retrying in 1000ms:'),
+        expect.any(Error)
+      );
+
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(prepareCalls).toBe(2);
+      expect(applier.applied).toEqual([1]);
+      expect(harness.acks).toEqual([1]);
+      stream.stop();
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('a stream read failure schedules the same retry', async () => {
+    vi.useFakeTimers();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway({ entries: [entry(1)] });
+      const memory = createMemoryStore();
+      const applier = createApplier();
+      const realList = harness.gateway.listAfterSeq;
+      let listCalls = 0;
+      harness.gateway.listAfterSeq = async (afterSeq, limit) => {
+        listCalls += 1;
+        if (listCalls === 1) throw new Error('stream read failed');
+        return realList(afterSeq, limit);
+      };
+      const stream = streamFor(harness, memory.store, applier);
+
+      await stream.start();
+
+      expect(listCalls).toBe(1);
+      expect(applier.applied).toEqual([]);
+      expect(harness.acks).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(listCalls).toBe(2);
+      expect(applier.applied).toEqual([1]);
+      expect(harness.acks).toEqual([1]);
+      stream.stop();
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
 

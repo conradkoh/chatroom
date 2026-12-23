@@ -237,6 +237,77 @@ describe('agent lifecycle outbox', () => {
     reopened.close();
   });
 
+  it('retries a shutdown fact rejected until the stream cursor acknowledges', async () => {
+    vi.useFakeTimers();
+    try {
+      const machineId = `test-shutdown-ack-${Date.now()}-${Math.random()}`;
+      const fact: AgentLifecycleFact = {
+        kind: 'chatroom_shutdown_complete',
+        chatroomId: 'room',
+        commandId: 'cmd-1',
+        revisionKey: 'shutdown:cmd-1',
+        emittedAt: 1_000,
+        stopProof: 'verified-targets',
+      };
+      const key = agentLifecycleKey(machineId, fact);
+      let attempts = 0;
+      const send = vi.fn(async () => {
+        attempts++;
+        return attempts === 1
+          ? { success: true as const, skipped: true, rejectionReason: 'command_not_claimed' }
+          : { success: true as const };
+      });
+      const registry = createAgentLifecycleOutboxRegistry(machineId, () => send);
+
+      await registry.enqueue(key, fact);
+      await vi.runOnlyPendingTimersAsync();
+      expect(attempts).toBe(1);
+      const pending = openDurableFifoQueueStore(resolveOutboxDbPath(machineId, 'agent-lifecycle'));
+      expect(pending.listPendingForRecovery(key)).toHaveLength(1);
+      pending.close();
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(attempts).toBe(2);
+      const delivered = openDurableFifoQueueStore(
+        resolveOutboxDbPath(machineId, 'agent-lifecycle')
+      );
+      expect(delivered.listPendingForRecovery(key)).toEqual([]);
+      delivered.close();
+      await registry.stopAll();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('marks a shutdown fact skipped for a permanent reason done', async () => {
+    const machineId = `test-shutdown-stale-${Date.now()}-${Math.random()}`;
+    const fact: AgentLifecycleFact = {
+      kind: 'chatroom_shutdown_complete',
+      chatroomId: 'room',
+      commandId: 'cmd-2',
+      revisionKey: 'shutdown:cmd-2',
+      emittedAt: 1_000,
+      stopProof: 'verified-targets',
+    };
+    const key = agentLifecycleKey(machineId, fact);
+    const send = vi.fn(async () => ({
+      success: true as const,
+      skipped: true,
+      rejectionReason: 'stale_order',
+    }));
+    const registry = createAgentLifecycleOutboxRegistry(machineId, () => send);
+
+    await registry.enqueue(key, fact);
+    await registry.flushNow(key);
+    await registry.flushNow(key);
+    await registry.stopAll();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const reopened = openDurableFifoQueueStore(resolveOutboxDbPath(machineId, 'agent-lifecycle'));
+    expect(reopened.listPendingForRecovery(key)).toEqual([]);
+    reopened.close();
+  });
+
   it('retries a transient send failure for task_read and keeps the row pending', async () => {
     vi.useFakeTimers();
     try {

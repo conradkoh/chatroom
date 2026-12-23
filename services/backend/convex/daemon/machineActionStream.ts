@@ -15,21 +15,33 @@ import { requireMachineOwner } from '../auth/cli/machineAccess';
  * order.
  *
  * Every source table keeps its own rows; `listAfterSeq` merges them by the
- * shared `seq`. Configuration is the only source kind in this slice.
+ * shared `seq`. Configuration and numbered command rows are the source kinds
+ * in this slice.
  */
 
 /** Upper bound on one page request so one read stays small. */
 const MAX_PAGE_SIZE = 200;
+
+/** Upper bound on ordinary command rows pruned by one acknowledgement. */
+const MAX_APPLIED_COMMAND_DELETES = 500;
 
 type ReadCtx = QueryCtx | MutationCtx;
 
 /** A configuration row that carries its shared stream position. */
 type NumberedConfigRow = Doc<'chatroomWorkspaceAgentConfigInbox'> & { readonly seq: number };
 
+/** A command row that carries its shared stream position. */
+type NumberedCommandRow = Doc<'chatroom_machineCommandInbox'> & { readonly seq: number };
+
 /** True only for a configuration row allocated a stream position. */
 function isNumberedConfigRow(
   row: Doc<'chatroomWorkspaceAgentConfigInbox'>
 ): row is NumberedConfigRow {
+  return typeof row.seq === 'number';
+}
+
+/** True only for a command row allocated a stream position. */
+function isNumberedCommandRow(row: Doc<'chatroom_machineCommandInbox'>): row is NumberedCommandRow {
   return typeof row.seq === 'number';
 }
 
@@ -78,6 +90,21 @@ function toConfigEntry(row: NumberedConfigRow) {
   return { seq: row.seq, kind: 'agent_config' as const, event: row };
 }
 
+/** One start, restart, or stop command entry on the machine action stream. */
+function toCommandEntry(row: NumberedCommandRow) {
+  return {
+    seq: row.seq,
+    kind: 'agent_command' as const,
+    commandId: row._id,
+    deadline: row.deadline,
+    timestamp: row.createdAt,
+    command: row.command,
+    ...(row.teamSwitchChatroomId === undefined
+      ? {}
+      : { teamSwitchChatroomId: row.teamSwitchChatroomId }),
+  };
+}
+
 /**
  * Marks numbered pending configuration rows at or below the acknowledged
  * cursor processed. The rows written before `seq` existed hold an undefined
@@ -110,6 +137,32 @@ async function markAppliedConfigRowsProcessed(
 /** True only for numbered rows at or below the acknowledged cursor. */
 function isAppliedNumberedRow(seq: number | undefined, acknowledgedSeq: number): boolean {
   return typeof seq === 'number' && seq <= acknowledgedSeq;
+}
+
+/**
+ * Deletes ordinary numbered command rows the daemon confirmed applied. A
+ * marked team-switch stop row stays until its completion fact deletes it, so
+ * the barrier cannot be released by a cursor acknowledgement. Unnumbered legacy
+ * rows sort before every number in the index, so the scan starts above zero and
+ * they cannot consume the delete budget.
+ */
+async function deleteAppliedOrdinaryCommands(
+  ctx: MutationCtx,
+  machineId: string,
+  acknowledgedSeq: number
+): Promise<void> {
+  if (acknowledgedSeq <= 0) return;
+  const rows = await ctx.db
+    .query('chatroom_machineCommandInbox')
+    .withIndex('by_machine_seq', (q) =>
+      q.eq('machineId', machineId).gt('seq', 0).lte('seq', acknowledgedSeq)
+    )
+    .take(MAX_APPLIED_COMMAND_DELETES);
+  for (const row of rows) {
+    if (!isAppliedNumberedRow(row.seq, acknowledgedSeq)) continue;
+    if (row.teamSwitchChatroomId !== undefined) continue;
+    await ctx.db.delete('chatroom_machineCommandInbox', row._id);
+  }
 }
 
 /**
@@ -148,14 +201,27 @@ export const listAfterSeq = query({
     const head = await readHeadRow(ctx, args.machineId);
     const afterSeq = isStreamPosition(args.afterSeq) ? args.afterSeq : 0;
     const limit = clampPageLimit(args.limit);
-    const rows = await ctx.db
-      .query('chatroomWorkspaceAgentConfigInbox')
-      .withIndex('by_machine_seq', (q) => q.eq('machineId', args.machineId).gt('seq', afterSeq))
-      .order('asc')
-      .take(limit + 1);
-    const page = rows.slice(0, limit);
-    const entries = page.filter(isNumberedConfigRow).map((row) => toConfigEntry(row));
-    return { streamId: streamIdOf(head), entries, hasMore: rows.length > limit };
+    const [configRows, commandRows] = await Promise.all([
+      ctx.db
+        .query('chatroomWorkspaceAgentConfigInbox')
+        .withIndex('by_machine_seq', (q) => q.eq('machineId', args.machineId).gt('seq', afterSeq))
+        .order('asc')
+        .take(limit + 1),
+      ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_seq', (q) => q.eq('machineId', args.machineId).gt('seq', afterSeq))
+        .order('asc')
+        .take(limit + 1),
+    ]);
+    const merged = [
+      ...configRows.filter(isNumberedConfigRow).map((row) => toConfigEntry(row)),
+      ...commandRows.filter(isNumberedCommandRow).map((row) => toCommandEntry(row)),
+    ].sort((a, b) => a.seq - b.seq);
+    return {
+      streamId: streamIdOf(head),
+      entries: merged.slice(0, limit),
+      hasMore: merged.length > limit,
+    };
   },
 });
 
@@ -190,6 +256,7 @@ export const acknowledge = mutation({
       });
     }
     await markAppliedConfigRowsProcessed(ctx, args.machineId, acknowledgedSeq);
+    await deleteAppliedOrdinaryCommands(ctx, args.machineId, acknowledgedSeq);
     return { streamId: currentStreamId, acknowledgedSeq };
   },
 });

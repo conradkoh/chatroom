@@ -1,6 +1,11 @@
+import { bumpMachineActionSeqHead } from './bump-machine-action-seq-head';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { MACHINE_COMMAND_TTL_MS, type MachineCommandPayload } from '../../entities/machine-command';
+import {
+  isActionStreamCommand,
+  MACHINE_COMMAND_TTL_MS,
+  type MachineCommandPayload,
+} from '../../entities/machine-command';
 import { assertTeamSwitchStopComplete } from '../agent/team-switch-stop';
 
 /**
@@ -74,6 +79,12 @@ export async function enqueueMachineCommand(ctx: MutationCtx, input: EnqueueMach
     input.teamSwitchChatroomId !== undefined
       ? TEAM_SWITCH_STOP_DEADLINE
       : now + MACHINE_COMMAND_TTL_MS[input.command.type];
+  // Start, restart, and stop join the shared per-machine action stream. The
+  // position is allocated in this write mutation so the daemon applies every
+  // numbered row in strict `seq` order.
+  const seq = isActionStreamCommand(input.command)
+    ? await bumpMachineActionSeqHead(ctx, input.machineId)
+    : undefined;
   return await ctx.db.insert('chatroom_machineCommandInbox', {
     machineId: input.machineId,
     command: input.command,
@@ -81,6 +92,7 @@ export async function enqueueMachineCommand(ctx: MutationCtx, input: EnqueueMach
     deadline,
     attemptCount: 0,
     status: 'pending',
+    ...(seq === undefined ? {} : { seq }),
     ...(input.teamSwitchChatroomId === undefined
       ? {}
       : { teamSwitchChatroomId: input.teamSwitchChatroomId }),

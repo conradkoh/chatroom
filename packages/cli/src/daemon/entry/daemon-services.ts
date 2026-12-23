@@ -18,7 +18,9 @@ import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/t
 import type { TryConsumeResult } from '../../infrastructure/services/harness-spawning/index.js';
 import type { SessionId } from '../../utils/session-id.js';
 import type { AgentLifecycleFact } from '../domain/entities/agent-lifecycle-fact.js';
+import type { AgentCommandStreamEntry } from '../domain/entities/machine-action-stream.js';
 import type { MachineActionStream } from '../inbound/action-stream/machine-action-stream.js';
+import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { TaskStateRepository } from '../infrastructure/inbox/task-state-repository.js';
 import type {
   AcceptedDeliveryObservation,
@@ -272,6 +274,8 @@ export interface DaemonSessionServiceShape {
   agentConfigRegistry: AgentConfigRegistry;
   /** One durable machine action cursor and the ordered apply loop for every stream kind. */
   machineActionStream: MachineActionStream;
+  /** Handler for stream command entries; registered before the stream starts. */
+  commandStreamHandlerSlot: InboundHandlerSlot<AgentCommandStreamEntry>;
   /** Sole owner of per-directory monitoring and workspace state sync. */
   workspaceService: WorkspaceService;
   /** Durable daemon-to-Convex lifecycle/status outbox. */

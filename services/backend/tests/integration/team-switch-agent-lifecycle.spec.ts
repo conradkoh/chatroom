@@ -10,7 +10,7 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
-import { api, internal } from '../../convex/_generated/api';
+import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import { recordLastSentLaunchRequest } from '../../src/domain/usecase/agent/record-last-sent-launch-request';
 import { enqueueMachineCommand } from '../../src/domain/usecase/machine/enqueue-machine-command';
@@ -168,6 +168,17 @@ async function markedCommands(chatroomId: Id<'chatroom_rooms'>) {
   );
 }
 
+/** Simulates the daemon acknowledging the machine action stream up to its head. */
+async function acknowledgeStream(sessionId: SessionId, machineId: string) {
+  const head = await t.query(api.daemon.machineActionStream.getHead, { sessionId, machineId });
+  await t.mutation(api.daemon.machineActionStream.acknowledge, {
+    sessionId,
+    machineId,
+    streamId: head.streamId,
+    appliedSeq: head.seq,
+  });
+}
+
 /** The exact launch snapshot for one room/structure/role/workspace key. */
 async function exactSnapshot(
   chatroomId: Id<'chatroom_rooms'>,
@@ -301,7 +312,7 @@ describe('team switch agent lifecycle', () => {
     expect(staleForeign.some((row) => row.machineId === foreignMachine)).toBe(false);
   });
 
-  test('removes pre-switch pending starts, keeps processing ones, and completes only on shutdown', async () => {
+  test('keeps queued stream starts for the cursor and completes only on shutdown', async () => {
     const { sessionId, chatroomId } = await setup('tsw-inbox');
     const machineId = unique('machine');
     await registerMachine(sessionId, machineId);
@@ -315,50 +326,42 @@ describe('team switch agent lifecycle', () => {
       observedPid: 111,
     });
 
-    const claimedStart = await enqueueStart(chatroomId, machineId, '/test/inbox');
-    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
-    const pendingStart = await enqueueStart(chatroomId, machineId, '/test/inbox');
+    const acknowledgedStart = await enqueueStart(chatroomId, machineId, '/test/inbox');
+    await acknowledgeStream(sessionId, machineId);
+    expect(await t.run((ctx) => ctx.db.get(acknowledgedStart))).toBeNull();
+    const queuedStart = await enqueueStart(chatroomId, machineId, '/test/inbox');
 
     const result = await switchTeam(sessionId, chatroomId);
     if (result.outcome !== 'switched') throw new Error('expected switched');
     const [stopId] = result.commandIds;
 
-    expect(await t.run((ctx) => ctx.db.get(pendingStart))).toBeNull();
-    expect(await t.run((ctx) => ctx.db.get(claimedStart))).not.toBeNull();
+    // A numbered pre-switch start applies before the stop in stream order; it is
+    // not deleted, so the stream stays contiguous.
+    expect(await t.run((ctx) => ctx.db.get(queuedStart))).not.toBeNull();
     const marked = await markedCommands(chatroomId);
     expect(marked).toHaveLength(1);
     expect(marked[0].deadline).toBe(Number.MAX_SAFE_INTEGER);
+    expect(marked[0].seq).toEqual(expect.any(Number));
 
-    // Generic acknowledgement cannot simulate completion.
+    // A claim never returns the numbered stop; only the unnumbered row stays.
     const claimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
       sessionId,
       machineId,
     });
-    expect(claimed?.commandId).toBe(stopId);
-    expect(
-      await t.mutation(api.daemon.machineCommandInbox.acknowledge, {
-        sessionId,
-        commandId: stopId,
-      })
-    ).toEqual({ deleted: false });
+    expect(claimed?.commandId).not.toBe(stopId);
+    const rejected = await completeStop(sessionId, machineId, chatroomId, stopId);
+    expect(rejected.skipped).toBe(true);
+    expect(rejected.rejectionReason).toBe('command_not_claimed');
     expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
 
-    // Lease recovery keeps the same ID, and a reconnecting daemon still claims it.
-    await t.run(async (ctx) => {
-      await ctx.db.patch(stopId, { leaseExpiresAt: Date.now() - 1 });
-    });
-    await t.mutation(internal.machineCommandCleanup.recoverExpiredClaims, {});
-    await registerMachineWithDaemon(sessionId, machineId);
-    const reclaimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
-      sessionId,
-      machineId,
-    });
-    expect(reclaimed?.commandId).toBe(stopId);
+    // The cursor acknowledgement clears the ordinary start and retains the marked
+    // stop until its completion fact deletes it.
+    await acknowledgeStream(sessionId, machineId);
+    expect(await t.run((ctx) => ctx.db.get(queuedStart))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
 
     await completeStop(sessionId, machineId, chatroomId, stopId);
     expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
-    // Older processing launch rows are cleared by the final acknowledgement.
-    expect(await t.run((ctx) => ctx.db.get(claimedStart))).toBeNull();
     const active = await t.run((ctx) =>
       ctx.db
         .query('chatroom_activeTeamStructures')
@@ -369,7 +372,7 @@ describe('team switch agent lifecycle', () => {
     expect(active?.teamStopWatermarks?.some((mark) => mark.machineId === machineId)).toBe(true);
   });
 
-  test('a fresh pending marked stop cannot be completed before any daemon claim', async () => {
+  test('a fresh pending marked stop cannot be completed before the cursor acknowledgement', async () => {
     const { sessionId, chatroomId } = await setup('tsw-unclaimed');
     const machineId = unique('machine');
     await registerMachine(sessionId, machineId);
@@ -385,28 +388,16 @@ describe('team switch agent lifecycle', () => {
     const result = await switchTeam(sessionId, chatroomId);
     if (result.outcome !== 'switched') throw new Error('expected switched');
     const [stopId] = result.commandIds;
-    expect((await t.run((ctx) => ctx.db.get(stopId)))?.attemptCount).toBe(0);
+    expect((await t.run((ctx) => ctx.db.get(stopId)))?.seq).toEqual(expect.any(Number));
 
     const rejected = await completeStop(sessionId, machineId, chatroomId, stopId);
     expect(rejected.skipped).toBe(true);
     expect(rejected.rejectionReason).toBe('command_not_claimed');
     expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
 
-    // Claim, let the finite lease expire, and requeue: the ID and attempt count
-    // survive, so the retried command now carries a prior claim.
-    const claimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
-      sessionId,
-      machineId,
-    });
-    expect(claimed?.commandId).toBe(stopId);
-    await t.run(async (ctx) => {
-      await ctx.db.patch(stopId, { leaseExpiresAt: Date.now() - 1 });
-    });
-    await t.mutation(internal.machineCommandCleanup.recoverExpiredClaims, {});
-    const requeued = await t.run((ctx) => ctx.db.get(stopId));
-    expect(requeued?.status).toBe('pending');
-    expect(requeued?.attemptCount).toBe(1);
-
+    // The stream delivers the stop; the barrier accepts only after the daemon
+    // acknowledges the cursor at or past the command position.
+    await acknowledgeStream(sessionId, machineId);
     await completeStop(sessionId, machineId, chatroomId, stopId);
     expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
   });
@@ -434,7 +425,7 @@ describe('team switch agent lifecycle', () => {
     expect(stopping?.machineId).toBe(machineId);
 
     const [stopId] = result.commandIds;
-    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    await acknowledgeStream(sessionId, machineId);
     await completeStop(sessionId, machineId, chatroomId, stopId);
 
     const offline = await t.run((ctx) =>
@@ -542,7 +533,7 @@ describe('team switch agent lifecycle', () => {
     if (!stopA || !stopB) throw new Error('missing marked stops');
 
     // A confirms first. B's marker is still outstanding.
-    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId: machineA });
+    await acknowledgeStream(sessionId, machineA);
     await completeStop(sessionId, machineA, chatroomId, stopA._id);
 
     await t.mutation(api.agents.saveConfig, {
@@ -570,7 +561,7 @@ describe('team switch agent lifecycle', () => {
     expect(refused).toEqual({ allowed: false, reason: 'stopped' });
 
     // Once B confirms, the room-wide barrier clears and A may launch.
-    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId: machineB });
+    await acknowledgeStream(sessionId, machineB);
     await completeStop(sessionId, machineB, chatroomId, stopB._id);
     const allowed = await t.mutation(api.machines.authorizeAgentStart, {
       sessionId,
@@ -664,7 +655,7 @@ describe('team switch agent lifecycle', () => {
     expect(await markedCommands(chatroomId)).toHaveLength(0);
   });
 
-  test('a concurrent start and confirmed switch never leaves a pre-switch start queued', async () => {
+  test('a concurrent start and confirmed switch keeps the start ahead of the stop in stream order', async () => {
     const { sessionId, chatroomId } = await setup('tsw-concurrent');
     const machineId = unique('machine');
     await registerMachine(sessionId, machineId);
@@ -705,8 +696,15 @@ describe('team switch agent lifecycle', () => {
           row.command.chatroomId === chatroomId
       );
     });
-    expect(pendingStarts).toHaveLength(0);
-    expect(await markedCommands(chatroomId)).not.toHaveLength(0);
+    const marked = await markedCommands(chatroomId);
+    expect(marked).not.toHaveLength(0);
+    const stopSeq = Math.min(...marked.map((row) => row.seq ?? Number.POSITIVE_INFINITY));
+    // A pre-switch start stays numbered ahead of the stop, so the daemon applies
+    // it before the stop that supersedes it. The stream never loses a position.
+    for (const row of pendingStarts) {
+      if (row.seq === undefined) throw new Error('expected a numbered pre-switch start');
+      expect(row.seq).toBeLessThan(stopSeq);
+    }
   });
 
   test('a confirmed switch carrying a pre-competition token conflicts without writes', async () => {
@@ -756,7 +754,7 @@ describe('team switch agent lifecycle', () => {
   });
 
   test('both deterministic start/switch orderings hold', async () => {
-    // Start then switch: the queued start is removed by the switch.
+    // Start then switch: the queued start stays ahead of the stop in stream order.
     const first = await setup('tsw-order-start-first');
     const firstMachine = unique('machine');
     await registerMachine(first.sessionId, firstMachine);
@@ -795,7 +793,13 @@ describe('team switch agent lifecycle', () => {
           row.command.chatroomId === first.chatroomId
       );
     });
-    expect(afterSwitch).toHaveLength(0);
+    const markedFirst = await markedCommands(first.chatroomId);
+    expect(markedFirst).not.toHaveLength(0);
+    const firstStopSeq = Math.min(...markedFirst.map((row) => row.seq ?? Number.POSITIVE_INFINITY));
+    for (const row of afterSwitch) {
+      if (row.seq === undefined) throw new Error('expected a numbered pre-switch start');
+      expect(row.seq).toBeLessThan(firstStopSeq);
+    }
 
     // Switch then start: the start is refused while the stop is outstanding.
     const second = await setup('tsw-order-switch-first');
@@ -878,7 +882,7 @@ describe('team switch agent lifecycle', () => {
       t.mutation(api.tasks.claimTask, { sessionId, chatroomId, role: 'solo', taskId })
     ).rejects.toMatchObject({ data: { code: 'TEAM_SWITCH_IN_PROGRESS' } });
 
-    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    await acknowledgeStream(sessionId, machineId);
     await completeStop(sessionId, machineId, chatroomId, stopId);
 
     // After confirmation the same claim is admitted for the new entry point.
@@ -917,7 +921,7 @@ describe('team switch agent lifecycle', () => {
     const result = await switchTeam(sessionId, chatroomId);
     if (result.outcome !== 'switched') throw new Error('expected switched');
     const [stopId] = result.commandIds;
-    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    await acknowledgeStream(sessionId, machineId);
     const floor = Date.now();
     await completeStop(sessionId, machineId, chatroomId, stopId, floor);
 
@@ -1163,7 +1167,7 @@ describe('verified marked completion and causal ordering', () => {
     if (switched.outcome !== 'switched') throw new Error('expected switched');
     const tokenBefore = switched.activeTeam?.updatedAt;
     const [stopId] = switched.commandIds;
-    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    await acknowledgeStream(sessionId, machineId);
 
     // Shutdown wall time (200) is below the retained row's accepted status (300).
     await completeStop(sessionId, machineId, chatroomId, stopId, 200, {
@@ -1270,7 +1274,7 @@ describe('verified marked completion and causal ordering', () => {
     const switched = await switchTeam(sessionId, chatroomId, 'trio@1');
     if (switched.outcome !== 'switched') throw new Error('expected switched');
     const [stopId] = switched.commandIds;
-    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    await acknowledgeStream(sessionId, machineId);
 
     const proofLess = await completeStop(sessionId, machineId, chatroomId, stopId, 100, {
       proof: false,
@@ -1330,13 +1334,10 @@ describe('verified marked completion and causal ordering', () => {
     const first = await switchTeam(sessionId, chatroomId, 'trio@1');
     if (first.outcome !== 'switched') throw new Error('expected switched');
     // Complete only machine A.
-    const claimedA = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
-      sessionId,
-      machineId: machineA,
-    });
     const stopA = first.commandIds.find((id) => String(id).length > 0);
     if (!stopA) throw new Error('expected command');
-    expect(claimedA?.commandId).toBe(stopA);
+    expect((await t.run((ctx) => ctx.db.get(stopA)))?.seq).toEqual(expect.any(Number));
+    await acknowledgeStream(sessionId, machineA);
     await completeStop(sessionId, machineA, chatroomId, stopA, 500, {
       order: { journalId: 'journal-test', sequence: 1 },
     });
@@ -1347,12 +1348,10 @@ describe('verified marked completion and causal ordering', () => {
     // Switch again. Machine A completes with a lower wall value but a later order.
     const second = await switchTeam(sessionId, chatroomId, 'duo@1');
     if (second.outcome !== 'switched') throw new Error('expected switched');
-    const claimedASecond = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
-      sessionId,
-      machineId: machineA,
-    });
-    if (!claimedASecond) throw new Error('expected machine A marker');
-    await completeStop(sessionId, machineA, chatroomId, claimedASecond.commandId, 100, {
+    const markerA = (await markedCommands(chatroomId)).find((row) => row.machineId === machineA);
+    if (!markerA) throw new Error('expected machine A marker');
+    await acknowledgeStream(sessionId, machineA);
+    await completeStop(sessionId, machineA, chatroomId, markerA._id, 100, {
       order: { journalId: 'journal-test', sequence: 2 },
     });
 
@@ -1398,12 +1397,10 @@ async function setupSwitchedRoom(tag: string) {
   const switched = await switchTeam(sessionId, chatroomId, 'trio@1');
   if (switched.outcome !== 'switched') throw new Error('expected switched');
   const stopId = switched.commandIds[0];
-  const stopClaim = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
-    sessionId,
-    machineId,
-  });
-  expect(stopClaim?.commandId).toBe(stopId);
-  expect(stopClaim?.type).toBe('agent.stop');
+  const stopRow = await t.run((ctx) => ctx.db.get(stopId));
+  expect(stopRow?.command.type).toBe('agent.stop');
+  expect(stopRow?.seq).toEqual(expect.any(Number));
+  await acknowledgeStream(sessionId, machineId);
   await completeStop(sessionId, machineId, chatroomId, stopId, 200, {
     order: { journalId: 'journal-test', sequence: 5 },
   });
@@ -1453,13 +1450,26 @@ async function invokeStartEndpoint(
       });
     }
   }
-  const claim = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
-    sessionId,
+  // The start arrives on the machine action stream, not on a claim.
+  const rows = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_machine_seq', (q) => q.eq('machineId', machineId).gt('seq', 0))
+      .order('asc')
+      .collect()
+  );
+  const start = rows.find((row) => row.command.type === 'agent.requestStart');
+  if (!start || start.command.type !== 'agent.requestStart')
+    throw new Error('missing start command');
+  const command = start.command;
+  await acknowledgeStream(sessionId, machineId);
+  return {
+    commandId: start._id,
     machineId,
-  });
-  if (!claim) throw new Error('missing start claim');
-  if (claim.type !== 'agent.requestStart') throw new Error('expected a start claim');
-  return claim;
+    deadline: start.deadline,
+    timestamp: start.createdAt,
+    ...command,
+  };
 }
 
 async function authorizeFromCommand(
@@ -1756,7 +1766,7 @@ describe('current spawn projection after a verified switch', () => {
     const switched = await switchTeam(sessionId, chatroomId, 'solo@1');
     if (switched.outcome !== 'switched') throw new Error('expected switched');
     const stopId = switched.commandIds[0];
-    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    await acknowledgeStream(sessionId, machineId);
     await completeStop(sessionId, machineId, chatroomId, stopId, 200, {
       order: { journalId: 'journal-test', sequence: 5 },
     });
@@ -1873,12 +1883,10 @@ describe('workspace binding and compatibility controls', () => {
     const first = await switchTeam(sessionId, chatroomId, 'trio@1');
     if (first.outcome !== 'switched') throw new Error('expected switched');
     for (const machine of [machineA, machineB]) {
-      const claimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
-        sessionId,
-        machineId: machine,
-      });
-      if (!claimed) throw new Error('missing marker');
-      await completeStop(sessionId, machine, chatroomId, claimed.commandId, 100, {
+      const marker = (await markedCommands(chatroomId)).find((row) => row.machineId === machine);
+      if (!marker) throw new Error('missing marker');
+      await acknowledgeStream(sessionId, machine);
+      await completeStop(sessionId, machine, chatroomId, marker._id, 100, {
         order: { journalId: 'journal-test', sequence: 1 },
       });
     }
@@ -1911,12 +1919,10 @@ describe('workspace binding and compatibility controls', () => {
     // Second switch back to duo; only machine A confirms.
     const second = await switchTeam(sessionId, chatroomId, 'duo@1');
     if (second.outcome !== 'switched') throw new Error('expected switched');
-    const claimedA = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
-      sessionId,
-      machineId: machineA,
-    });
-    if (!claimedA) throw new Error('missing machine A marker');
-    await completeStop(sessionId, machineA, chatroomId, claimedA.commandId, 100, {
+    const markerA = (await markedCommands(chatroomId)).find((row) => row.machineId === machineA);
+    if (!markerA) throw new Error('missing machine A marker');
+    await acknowledgeStream(sessionId, machineA);
+    await completeStop(sessionId, machineA, chatroomId, markerA._id, 100, {
       order: { journalId: 'journal-test', sequence: 2 },
     });
     const markedAfterA = await markedCommands(chatroomId);

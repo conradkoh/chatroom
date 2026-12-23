@@ -52,6 +52,10 @@ async function cancelRoleCommands(
       )
       .take(AGENT_OPERATION_BUDGET.commands);
     for (const row of rows) {
+      // A stream-numbered row is delivered in `seq` order; deleting it would
+      // leave a stream gap. A stop applied after a start supersedes the start on
+      // the daemon, so the legacy scan keeps only unnumbered rows.
+      if (row.seq !== undefined) continue;
       if (!isRoleStartOrRestartCommand(row.command, args.chatroomId, args.normalizedRole)) continue;
       await ctx.db.delete('chatroom_machineCommandInbox', row._id);
       cancelledCommands += 1;

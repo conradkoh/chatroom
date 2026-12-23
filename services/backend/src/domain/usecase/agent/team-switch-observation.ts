@@ -73,6 +73,19 @@ export async function findTeamSwitchStop(
 }
 
 /**
+ * The machine's acknowledged machine action stream position. Zero before the
+ * daemon acknowledges any entry, so an unacknowledged command cannot complete a
+ * marked stop.
+ */
+export async function readAcknowledgedActionSeq(ctx: DbCtx, machineId: string): Promise<number> {
+  const head = await ctx.db
+    .query('chatroom_machineActionSeqHeads')
+    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+    .first();
+  return head?.acknowledgedSeq ?? 0;
+}
+
+/**
  * True when a daemon observation must be discarded: a marked stop is
  * outstanding for that machine, or the observation is causally at/below the
  * machine's room-local floor.

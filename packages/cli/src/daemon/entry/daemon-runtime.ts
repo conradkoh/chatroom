@@ -53,7 +53,10 @@ import { BufferedJournalFactory } from '../../infrastructure/repos/journal-facto
 import { getErrorMessage } from '../../utils/convex-error.js';
 import { formatTimestamp } from '../../utils/format-timestamp.js';
 import type { BoundHarness } from '../domain/entities/bound-harness.js';
-import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
+import type {
+  ClaimedStopCommand,
+  CommandInboundEvent,
+} from '../domain/entities/claimed-machine-command.js';
 import {
   createCommandRunDispatcher,
   forceKillAllCommands,
@@ -113,6 +116,8 @@ export type DaemonRuntimeDeps = {
   onNativeDeliveryReady?: (nativeDelivery: AgentWorkManager | null) => void;
   /** Composition-root-owned command handler slot; startup sets the handler and shutdown clears it. */
   commandHandlerSlot: InboundHandlerSlot<CommandInboundEvent>;
+  /** Runs one stream-delivered stop command; set by the composition root. */
+  onAgentStopCommand?: ((command: ClaimedStopCommand) => Promise<void>) | undefined;
   /** Composition-root-owned pending-row slots; the runtime sets and clears their drain handlers. */
   pendingRowSlots: PendingRowHandlerSlots;
   /** Records timestamped startup phase entries; omitted in tests. */
@@ -385,6 +390,90 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       }
     });
 
+    const capabilitiesContext = yield* Effect.context<ModelRefreshEnv>();
+    const machineCommandHandler = createMachineCommandHandler({
+      dedupWindowMs: AGENT_REQUEST_DEADLINE_MS,
+      getNativeDelivery: () => taskInboxHandle?.nativeDelivery ?? null,
+      drainCommandRuns: () => commandRunDispatcher.drainActionableRuns(),
+      evictStalePendingStops: () => processManager.evictStalePendingStops(),
+      requestStartAgent: createRequestStartAgentDeps(session, deps.agentProcessManagerService),
+      createRequestRestartAgentDeps: (nativeDelivery) =>
+        createRestartAgentDeps(
+          agentProcessManager,
+          session,
+          deps.agentProcessManagerService,
+          nativeDelivery,
+          restartInFlight
+        ),
+      ping: { machineId: session.machineId, logEvent: session.logEvent, respond: handlePing },
+      workspace: session.workspaceService,
+      localAction: { localAction: { execute: executeLocalAction } },
+      gitClone: { createJobDeps: (requestId) => createGitCloneJobDeps(session, requestId) },
+      projectRoots: { ledger: () => repositoryLedger },
+      repositoryLedger: {
+        ledger: () => ({
+          serveSnapshot: (input) =>
+            repositoryLedger.serveSnapshot({
+              requestId: input.requestId as Id<'chatroom_repositoryLedgerRequests'>,
+              rescan: input.rescan,
+            }),
+        }),
+      },
+      machineBackups: {
+        service: () => ({
+          serveInventory: (input) =>
+            machineBackup.serveInventory({
+              requestId: input.requestId as Id<'chatroom_machineBackupRequests'>,
+            }),
+        }),
+      },
+      uploadMachineBackup: {
+        service: () => ({
+          serveUpload: (input) =>
+            machineBackup.serveUpload({
+              requestId: input.requestId as Id<'chatroom_machineBackupRequests'>,
+              filename: input.filename,
+            }),
+        }),
+      },
+      capabilities: createRefreshCapabilitiesCommandDeps(
+        Layer.succeedContext(capabilitiesContext),
+        session
+      ),
+    });
+
+    // Register the command handlers before the stream syncs: a pending command
+    // entry must not fail its apply because no handler exists yet. A stop that
+    // started during startup must not register handlers that run nothing.
+    if (isShuttingDown) return;
+    deps.commandHandlerSlot.set(machineCommandHandler);
+    session.commandStreamHandlerSlot.set(async (entry) => {
+      if (entry.command.type === 'agent.stop') {
+        if (!deps.onAgentStopCommand) {
+          throw new Error(`agent.stop handler is not wired; ${entry.commandId} not run`);
+        }
+        await deps.onAgentStopCommand({
+          commandId: entry.commandId,
+          machineId: session.machineId,
+          deadline: entry.deadline,
+          timestamp: entry.timestamp,
+          ...(entry.teamSwitchChatroomId === undefined
+            ? {}
+            : { teamSwitchChatroomId: entry.teamSwitchChatroomId }),
+          ...entry.command,
+        });
+        return;
+      }
+      await machineCommandHandler({
+        type: 'command.stream',
+        commandId: entry.commandId,
+        machineId: session.machineId,
+        deadline: entry.deadline,
+        timestamp: entry.timestamp,
+        command: entry.command,
+      });
+    });
+
     machineActionStreamHandle = session.machineActionStream;
     deps.startupProgress?.record('agent-config-start', 'agent config bootstrap started');
     const agentConfigStartedAt = Date.now();
@@ -456,64 +545,6 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       await processPendingAgenticQuerySessions(agenticQuerySession, agenticQueryDeps);
       await drainPendingAgenticQueryMessages(agenticQuerySession, agenticQueryDeps);
     });
-
-    const capabilitiesContext = yield* Effect.context<ModelRefreshEnv>();
-    const machineCommandHandler = createMachineCommandHandler({
-      dedupWindowMs: AGENT_REQUEST_DEADLINE_MS,
-      getNativeDelivery: () => taskInboxHandle?.nativeDelivery ?? null,
-      drainCommandRuns: () => commandRunDispatcher.drainActionableRuns(),
-      evictStalePendingStops: () => processManager.evictStalePendingStops(),
-      requestStartAgent: createRequestStartAgentDeps(session, deps.agentProcessManagerService),
-      createRequestRestartAgentDeps: (nativeDelivery) =>
-        createRestartAgentDeps(
-          agentProcessManager,
-          session,
-          deps.agentProcessManagerService,
-          nativeDelivery,
-          restartInFlight
-        ),
-      ping: { machineId: session.machineId, logEvent: session.logEvent, respond: handlePing },
-      workspace: session.workspaceService,
-      localAction: { localAction: { execute: executeLocalAction } },
-      gitClone: { createJobDeps: (requestId) => createGitCloneJobDeps(session, requestId) },
-      projectRoots: { ledger: () => repositoryLedger },
-      repositoryLedger: {
-        ledger: () => ({
-          serveSnapshot: (input) =>
-            repositoryLedger.serveSnapshot({
-              requestId: input.requestId as Id<'chatroom_repositoryLedgerRequests'>,
-              rescan: input.rescan,
-            }),
-        }),
-      },
-      machineBackups: {
-        service: () => ({
-          serveInventory: (input) =>
-            machineBackup.serveInventory({
-              requestId: input.requestId as Id<'chatroom_machineBackupRequests'>,
-            }),
-        }),
-      },
-      uploadMachineBackup: {
-        service: () => ({
-          serveUpload: (input) =>
-            machineBackup.serveUpload({
-              requestId: input.requestId as Id<'chatroom_machineBackupRequests'>,
-              filename: input.filename,
-            }),
-        }),
-      },
-      capabilities: createRefreshCapabilitiesCommandDeps(
-        Layer.succeedContext(capabilitiesContext),
-        session
-      ),
-    });
-
-    // Command readiness ends here: a stop that started during startup must not
-    // register a handler that claims commands nothing will run.
-    if (isShuttingDown) return;
-
-    deps.commandHandlerSlot.set(machineCommandHandler);
 
     console.log(`\nListening for commands...`);
     console.log(`Press Ctrl+C to stop\n`);

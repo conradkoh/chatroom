@@ -99,6 +99,27 @@ export const machineCommandPayloadValidator = v.union(
 );
 export type MachineCommandPayload = typeof machineCommandPayloadValidator.type;
 export type MachineCommandType = MachineCommandPayload['type'];
+
+/** Machine commands delivered on the shared per-machine action stream. */
+export type ActionStreamMachineCommand = Extract<
+  MachineCommandPayload,
+  { type: 'agent.requestStart' | 'agent.restart' | 'agent.stop' }
+>;
+
+/**
+ * True for the command kinds that carry a stream position. Start, restart, and
+ * stop arrive as stream entries; every other command stays on the legacy claim
+ * path.
+ */
+export function isActionStreamCommand(
+  command: MachineCommandPayload
+): command is ActionStreamMachineCommand {
+  return (
+    command.type === 'agent.requestStart' ||
+    command.type === 'agent.restart' ||
+    command.type === 'agent.stop'
+  );
+}
 export const MACHINE_COMMAND_TTL_MS: Record<MachineCommandType, number> = {
   'agent.requestStart': AGENT_REQUEST_DEADLINE_MS,
   'agent.restart': AGENT_REQUEST_DEADLINE_MS,

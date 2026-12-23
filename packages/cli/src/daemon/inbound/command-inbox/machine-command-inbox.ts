@@ -12,6 +12,9 @@
  * The inbox is claimed in batches with `claimNextBatch`. A short batch ends the drain loop.
  * An older backend without `claimNextBatch` latches to single `claimNext` calls.
  *
+ * Only legacy rows without a stream position reach this loop. Start, restart, and stop
+ * commands carry a shared machine `seq` and arrive on the machine action stream instead.
+ *
  * A claim error schedules a retry after `MACHINE_COMMAND_DRAIN_RETRY_MS`. The retry does not
  * depend on a watch nudge: a watch result can stay unchanged while the claim fails.
  *

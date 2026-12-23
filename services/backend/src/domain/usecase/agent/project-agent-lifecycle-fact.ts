@@ -10,6 +10,7 @@ import {
   registerSpawnedAgentIfAuthorized,
 } from './register-spawned-agent';
 import { authorizeRoomOwnerMachine, type RoomOwnerMachineScope } from './room-owner-machine';
+import { readAcknowledgedActionSeq } from './team-switch-observation';
 import {
   finishTeamSwitchStop,
   shouldDropTeamSwitchObservation,
@@ -102,14 +103,20 @@ export async function projectAgentLifecycleFact(
     }
 
     if (command.teamSwitchChatroomId !== undefined) {
-      // Only a claimed marked stop for the same room and machine may complete.
+      // Only a delivered marked stop for the same room and machine may complete.
       if (command.status !== 'pending' && command.status !== 'processing') {
         return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
       }
       // A pending row with no claim is a fresh queue entry, not evidence that a
-      // daemon ever received the stop. Claiming increments `attemptCount`, and
-      // lease recovery preserves it, so a positive count proves a prior claim.
-      if ((command.attemptCount ?? 0) <= 0) {
+      // daemon ever received the stop. A stream-numbered row completes only
+      // after the daemon acknowledged the cursor at or past its position. A
+      // legacy row keeps the claim proof: claiming increments `attemptCount`,
+      // and lease recovery preserves it.
+      const delivered =
+        command.seq !== undefined
+          ? (await readAcknowledgedActionSeq(ctx, machineId)) >= command.seq
+          : (command.attemptCount ?? 0) > 0;
+      if (!delivered) {
         return { success: true, skipped: true, rejectionReason: 'command_not_claimed' };
       }
       if (
@@ -144,7 +151,7 @@ export async function projectAgentLifecycleFact(
       };
     }
 
-    if (command.status !== 'processing') {
+    if (command.seq === undefined && command.status !== 'processing') {
       return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
     }
     let reconciledRoleCount = 0;

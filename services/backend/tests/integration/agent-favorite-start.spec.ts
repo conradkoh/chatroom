@@ -351,9 +351,15 @@ async function completeMarkedStops(seeded: Seeded): Promise<void> {
       .collect()
   );
   for (const row of marked) {
-    await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+    const head = await t.query(api.daemon.machineActionStream.getHead, {
       sessionId: seeded.sessionId as never,
       machineId: row.machineId,
+    });
+    await t.mutation(api.daemon.machineActionStream.acknowledge, {
+      sessionId: seeded.sessionId as never,
+      machineId: row.machineId,
+      streamId: head.streamId,
+      appliedSeq: head.seq,
     });
     await t.mutation(api.machines.projectAgentLifecycleFact, {
       sessionId: seeded.sessionId as never,

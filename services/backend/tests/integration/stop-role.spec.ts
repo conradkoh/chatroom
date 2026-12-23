@@ -184,7 +184,12 @@ describe('daemon.agentStop.stopRole', () => {
       chatroomId,
       role: 'planner',
     });
-    expect(result).toEqual({ released: 2, cancelledCommands: 2 });
+    // The stream-numbered requestStart stays for the action stream; only the
+    // legacy unnumbered restart command is cancelled.
+    expect(result).toEqual({ released: 2, cancelledCommands: 1 });
+    const remainingCommands = await queuedCommands(machineId);
+    expect(remainingCommands.pending).toHaveLength(1);
+    expect(remainingCommands.pending[0]?.seq).toEqual(expect.any(Number));
 
     const tasks = await t.run((ctx) =>
       ctx.db
@@ -309,7 +314,11 @@ describe('daemon.agentStop.stopRole', () => {
       chatroomId,
       role: 'planner',
     });
-    expect(result).toEqual({ released: 1, cancelledCommands: 1 });
+    // A stream-numbered start is not cancelled: the stop supersedes it in
+    // stream order on the daemon.
+    expect(result).toEqual({ released: 1, cancelledCommands: 0 });
+    const remainingCommands = await queuedCommands(machineId);
+    expect(remainingCommands.pending.map((row) => row.seq)).toEqual([expect.any(Number)]);
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', inProgress));
     expect(task).toMatchObject({ status: 'pending', assignedTo: 'planner' });
     const placements = await t.run((ctx) =>

@@ -48,7 +48,8 @@ async function findMarkedPending(
   machineId: string
 ): Promise<Doc<'chatroom_machineCommandInbox'>[]> {
   // The index orders by `teamSwitchChatroomId` after machine+status; unmarked
-  // rows sort first, so scan the pending group for marked rows.
+  // rows sort first, so scan the pending group for marked rows. A numbered row
+  // belongs to the action stream and is never claimable.
   const rows = await ctx.db
     .query('chatroom_machineCommandInbox')
     .withIndex('by_machine_status_team_switch', (q) =>
@@ -56,7 +57,7 @@ async function findMarkedPending(
     )
     .take(513);
   return rows
-    .filter((row) => row.teamSwitchChatroomId !== undefined)
+    .filter((row) => row.teamSwitchChatroomId !== undefined && row.seq === undefined)
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
@@ -65,7 +66,8 @@ async function findMarkedPending(
  * team-switch stops by `createdAt`, then ordinary pending rows in
  * `by_machine_status_deadline` order (`deadline` ascending, then the appended
  * `_creationTime`). This is the order repeated `claimNext` calls return on the
- * same snapshot. Each index is read at most once.
+ * same snapshot. Each index is read at most once. A row with a stream position
+ * belongs to the action stream and is never claimable.
  */
 async function selectPendingRows(
   ctx: InboxCtx,
@@ -91,6 +93,7 @@ async function selectPendingRows(
   for (const row of rows) {
     if (selected.length >= limit) break;
     if (row.teamSwitchChatroomId !== undefined) continue;
+    if (row.seq !== undefined) continue;
     selected.push(row);
   }
   return selected;
@@ -279,6 +282,13 @@ export const deleteCommand = mutation({
           'This stop is a team-switch barrier; it is cleared only by the daemon confirmation.',
       };
     }
+    if (row.seq !== undefined) {
+      return {
+        deleted: false,
+        reason: 'action_stream_row',
+        message: 'This command is on the machine action stream; the daemon cursor clears it.',
+      };
+    }
     await ctx.db.delete('chatroom_machineCommandInbox', args.commandId);
     return { deleted: true };
   },
@@ -297,6 +307,9 @@ export const deleteAll = mutation({
         retainedStops++;
         continue;
       }
+      // A numbered row is delivered by the action stream and is cleared by the
+      // daemon cursor; deleting it would leave a permanent stream gap.
+      if (row.seq !== undefined) continue;
       await ctx.db.delete('chatroom_machineCommandInbox', row._id);
       deleted++;
     }

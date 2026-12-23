@@ -2223,6 +2223,12 @@ export default defineSchema({
         status: v.literal('pending'),
         /** Present on a durable, room-wide team-switch stop barrier. */
         teamSwitchChatroomId: v.optional(v.id('chatroom_rooms')),
+        /**
+         * Per-machine action stream position, allocated for start, restart, and
+         * stop commands. A numbered row is delivered by the stream and excluded
+         * from claims.
+         */
+        seq: v.optional(v.number()),
       }),
       v.object({
         machineId: v.string(),
@@ -2235,6 +2241,8 @@ export default defineSchema({
         leaseExpiresAt: v.number(),
         /** Present on a durable, room-wide team-switch stop barrier. */
         teamSwitchChatroomId: v.optional(v.id('chatroom_rooms')),
+        /** Per-machine action stream position; see the pending variant. */
+        seq: v.optional(v.number()),
       })
     )
   )
@@ -2242,7 +2250,10 @@ export default defineSchema({
     .index('by_status_leaseExpiresAt', ['status', 'leaseExpiresAt'])
     .index('by_deadline', ['deadline'])
     .index('by_team_switch_chatroom_machine', ['teamSwitchChatroomId', 'machineId'])
-    .index('by_machine_status_team_switch', ['machineId', 'status', 'teamSwitchChatroomId']),
+    .index('by_machine_status_team_switch', ['machineId', 'status', 'teamSwitchChatroomId'])
+    // Stream read order for numbered command rows. Rows written before `seq`
+    // existed hold an undefined position and stay on the legacy claim path.
+    .index('by_machine_seq', ['machineId', 'seq']),
 
   /**
    * Agent configuration events for workspace daemons — the durable sync of
