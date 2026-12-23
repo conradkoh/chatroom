@@ -1,11 +1,11 @@
 /**
  * Queue promotion — Integration Tests
  *
- * The daemon owns the promotion decision. The webapp `promoteNextTask` mutation
- * routes a placed room through the action stream (`task_promote`), and the
- * daemon-callable ingress mutation promotes the oldest queued message without
- * an active-task guard. A custom room with no placement keeps the legacy
- * guarded synchronous path.
+ * The daemon owns promotion for a placed room: the webapp
+ * `promoteNextTask` mutation routes a placed room through the action stream
+ * (`task_promote`), and the daemon-callable ingress mutation calls the shared
+ * guarded usecase. An unplaced (custom) room keeps the guarded synchronous
+ * path and runs the backend automatic triggers.
  */
 
 import { describe, expect, test } from 'vitest';
@@ -130,20 +130,23 @@ describe('task_promote action routing', () => {
     expect(queued.map((row) => row.content)).toEqual(['second in order']);
   });
 
-  test('daemon ingress promote has no active-task guard (the daemon owns the guard)', async () => {
-    const { sessionId } = await createTestSession('task-promote-daemon-no-guard');
+  test('daemon ingress promote returns active_task_exists when the room holds an active task on another machine', async () => {
+    const { sessionId } = await createTestSession('task-promote-daemon-other-machine');
     const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
-    const machineId = 'task-promote-daemon-no-guard-machine';
+    const machineId = 'task-promote-daemon-other-machine-a';
+    const otherMachineId = 'task-promote-daemon-other-machine-b';
     await registerMachineWithDaemon(sessionId, machineId);
+    await registerMachineWithDaemon(sessionId, otherMachineId);
     await setupRemoteAgentConfig(sessionId, chatroomId, machineId, 'planner');
+    await setupRemoteAgentConfig(sessionId, chatroomId, otherMachineId, 'builder');
     await t.run(async (ctx) => {
       const now = Date.now();
       await ctx.db.insert('chatroom_tasks', {
         chatroomId,
         createdBy: 'user',
-        content: 'already active task',
+        content: 'active task on another machine',
         status: 'pending',
-        assignedTo: 'planner',
+        assignedTo: 'builder',
         queuePosition: 0,
         createdAt: now,
         updatedAt: now,
@@ -157,12 +160,41 @@ describe('task_promote action routing', () => {
       chatroomId,
     });
 
-    expect(result).toMatchObject({ promoted: true, reason: 'success' });
+    expect(result).toEqual({ promoted: false, reason: 'active_task_exists', taskId: null });
+    expect(await tasksInRoom(chatroomId)).toHaveLength(1);
+    expect(
+      (await t.query(api.messages.listQueued, { sessionId, chatroomId })).map((row) => row.content)
+    ).toEqual(['queued message']);
+  });
+
+  test('two daemon promote calls with two queued messages create one pending task and leave the second queued', async () => {
+    const { sessionId } = await createTestSession('task-promote-daemon-serialized');
+    const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
+    const machineId = 'task-promote-daemon-serialized-machine';
+    await registerMachineWithDaemon(sessionId, machineId);
+    await setupRemoteAgentConfig(sessionId, chatroomId, machineId, 'planner');
+    await seedQueuedMessage(chatroomId, 'second in order', 2);
+    await seedQueuedMessage(chatroomId, 'oldest queued message', 1);
+
+    const first = await t.mutation(api.tasks.promoteNextTaskForDaemon, {
+      sessionId,
+      machineId,
+      chatroomId,
+    });
+    expect(first).toMatchObject({ promoted: true, reason: 'success' });
+
+    const second = await t.mutation(api.tasks.promoteNextTaskForDaemon, {
+      sessionId,
+      machineId,
+      chatroomId,
+    });
+    expect(second).toEqual({ promoted: false, reason: 'active_task_exists', taskId: null });
+
     const tasks = await tasksInRoom(chatroomId);
-    expect(tasks).toHaveLength(2);
-    expect(tasks.map((task) => task.content)).toEqual(
-      expect.arrayContaining(['already active task', 'queued message'])
-    );
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ status: 'pending', content: 'oldest queued message' });
+    const queued = await t.query(api.messages.listQueued, { sessionId, chatroomId });
+    expect(queued.map((row) => row.content)).toEqual(['second in order']);
   });
 
   test('daemon ingress promote rejects a machine the room owner does not own', async () => {
@@ -197,12 +229,142 @@ describe('task_promote action routing', () => {
       'custom queued message'
     );
 
-    // An active task guards the legacy path from a second promotion.
+    // An active task guards the shared unplaced path from a second promotion.
     await seedQueuedMessage(chatroomId, 'blocked message', 2);
     expect(await t.mutation(api.tasks.promoteNextTask, { sessionId, chatroomId })).toMatchObject({
       promoted: false,
       reason: 'active_task_exists',
       taskId: null,
     });
+  });
+
+  test('an unplaced room promotes on entry-point join when no active task exists', async () => {
+    const { sessionId } = await createTestSession('task-promote-unplaced-join');
+    const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
+    await seedQueuedMessage(chatroomId, 'queued for custom room', 1);
+    await seedQueuedMessage(chatroomId, 'later message', 2);
+
+    // A non-entry-point join does not promote.
+    await t.mutation(api.participants.join, { sessionId, chatroomId, role: 'builder' });
+    expect(await tasksInRoom(chatroomId)).toHaveLength(0);
+    expect(
+      (await t.query(api.messages.listQueued, { sessionId, chatroomId })).map((row) => row.content)
+    ).toEqual(['queued for custom room', 'later message']);
+
+    await t.mutation(api.participants.join, { sessionId, chatroomId, role: 'planner' });
+
+    const tasks = await tasksInRoom(chatroomId);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ status: 'pending', content: 'queued for custom room' });
+    const queued = await t.query(api.messages.listQueued, { sessionId, chatroomId });
+    expect(queued.map((row) => row.content)).toEqual(['later message']);
+  });
+
+  test('an unplaced room promotes on custom completion of a user-origin task', async () => {
+    const { sessionId } = await createTestSession('task-promote-unplaced-complete');
+    const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
+    const { taskId } = await t.mutation(api.tasks.createTask, {
+      sessionId,
+      chatroomId,
+      content: 'user-origin active task',
+      createdBy: 'user',
+    });
+    await seedQueuedMessage(chatroomId, 'queued after completion', 1);
+
+    await t.mutation(api.tasks.completeTaskById, { sessionId, taskId, force: true });
+
+    const pending = (await tasksInRoom(chatroomId)).filter((task) => task.status === 'pending');
+    expect(pending.map((task) => task.content)).toEqual(['queued after completion']);
+    expect(await t.query(api.messages.listQueued, { sessionId, chatroomId })).toHaveLength(0);
+  });
+
+  test('an unplaced room promotes on deleting an active task', async () => {
+    const { sessionId } = await createTestSession('task-promote-unplaced-delete');
+    const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
+    const { taskId } = await t.mutation(api.tasks.createTask, {
+      sessionId,
+      chatroomId,
+      content: 'active task to delete',
+      createdBy: 'user',
+    });
+    await seedQueuedMessage(chatroomId, 'queued after delete', 1);
+
+    await t.mutation(api.messages.deleteUserMessageOrTask, {
+      sessionId,
+      type: 'task',
+      taskId,
+    });
+
+    const pending = (await tasksInRoom(chatroomId)).filter((task) => task.status === 'pending');
+    expect(pending.map((task) => task.content)).toEqual(['queued after delete']);
+  });
+
+  test('an unplaced room stays blocked while another active task exists', async () => {
+    const { sessionId } = await createTestSession('task-promote-unplaced-blocked');
+    const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content: 'active task',
+        status: 'pending',
+        assignedTo: 'planner',
+        queuePosition: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+    await seedQueuedMessage(chatroomId, 'must stay queued', 1);
+
+    await t.mutation(api.participants.join, { sessionId, chatroomId, role: 'planner' });
+
+    expect(
+      (await tasksInRoom(chatroomId)).filter((task) => task.status === 'pending')
+    ).toHaveLength(1);
+    expect(
+      (await t.query(api.messages.listQueued, { sessionId, chatroomId })).map((row) => row.content)
+    ).toEqual(['must stay queued']);
+  });
+
+  test('a placed room triggers no backend automatic promotion on join, custom completion, or delete', async () => {
+    const { sessionId } = await createTestSession('task-promote-placed-triggers');
+    const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
+    const machineId = 'task-promote-placed-triggers-machine';
+    await registerMachineWithDaemon(sessionId, machineId);
+    await setupRemoteAgentConfig(sessionId, chatroomId, machineId, 'planner');
+    await seedQueuedMessage(chatroomId, 'queued for placed room', 1);
+
+    // Entry-point join.
+    await t.mutation(api.participants.join, { sessionId, chatroomId, role: 'planner' });
+
+    // Custom-path terminal transition for a task on an unplaced role.
+    const { taskId } = await t.mutation(api.tasks.createTask, {
+      sessionId,
+      chatroomId,
+      content: 'builder task',
+      createdBy: 'user',
+    });
+    await t.run((ctx) => ctx.db.patch('chatroom_tasks', taskId, { assignedTo: 'builder' }));
+    await t.mutation(api.tasks.completeTaskById, { sessionId, taskId, force: true });
+
+    // Ingress delete of an active task.
+    const { taskId: deleteTaskId } = await t.mutation(api.tasks.createTask, {
+      sessionId,
+      chatroomId,
+      content: 'task to delete',
+      createdBy: 'user',
+    });
+    await t.mutation(api.messages.deleteUserMessageOrTask, {
+      sessionId,
+      type: 'task',
+      taskId: deleteTaskId,
+    });
+
+    const pending = (await tasksInRoom(chatroomId)).filter((task) => task.status === 'pending');
+    expect(pending).toHaveLength(0);
+    expect(
+      (await t.query(api.messages.listQueued, { sessionId, chatroomId })).map((row) => row.content)
+    ).toEqual(['queued for placed room']);
   });
 });

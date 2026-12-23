@@ -447,8 +447,11 @@ export const completeTaskById = mutation({
       // status patch. The agent process may still be running — it will update its own status
       // naturally when it calls get-next-task (→ agent.waiting) or crashes (→ agent.exited).
       // Emitting agent status events here would mislead the UI.
+      // Only a user-origin task keeps automatic promotion on the unplaced path;
+      // an agent-origin completion leaves promotion to the next trigger.
       await transitionTask(ctx, args.taskId, 'completed', 'completeTaskById', undefined, {
         skipAgentStatusUpdate: true,
+        skipAutoPromotion: task.createdBy !== 'user',
       } satisfies TransitionTaskOptions);
 
       // Log force completion (suppress during testing)
@@ -459,8 +462,9 @@ export const completeTaskById = mutation({
         );
       }
 
-      // Queue promotion is daemon-owned: a placed role's force-complete goes
-      // through the daemon, which requests promotion after the local completion.
+      // Queue promotion for a placed room is daemon-owned: the force-complete
+      // routes through the daemon, which requests promotion after the local
+      // completion. The unplaced transition above runs the guarded helper.
       return { success: true, taskId: args.taskId, wasForced: true };
     }
 
@@ -769,11 +773,8 @@ export const promoteNextTask = mutation({
       return { promoted: false, reason: 'promotion_requested', taskId: null };
     }
 
-    // Legacy custom-role path: keep the guarded synchronous promotion until the
-    // legacy callers retire.
-    if (await hasActiveTaskFromSource(ctx, args.chatroomId)) {
-      return { promoted: false, reason: 'active_task_exists', taskId: null };
-    }
+    // Legacy custom-role path: the shared usecase guards the room-wide active
+    // task record, so an active task blocks promotion.
     const result = await promoteNextTaskUsecase(args.chatroomId, makePromoteNextTaskDeps(ctx));
 
     return result.promoted
@@ -786,9 +787,10 @@ export const promoteNextTask = mutation({
  * Daemon-callable ingress promotion: promotes the oldest queued message in a
  * room to a pending task.
  *
- * The daemon owns the active-task guard: it requests promotion only when its
- * durable store shows no active task in the room, so this mutation carries no
- * active-task guard of its own. Only the room owner's machine may call it.
+ * The shared usecase guards the room: it returns `active_task_exists` when any
+ * machine holds an active task. The daemon pre-checks its local durable store
+ * as a cheap filter; Convex stays authoritative across machines. Only the room
+ * owner's machine may call it.
  */
 export const promoteNextTaskForDaemon = mutation({
   args: {

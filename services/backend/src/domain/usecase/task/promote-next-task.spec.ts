@@ -2,8 +2,8 @@
  * Unit tests for the promote-next-task usecase
  *
  * All tests use injected mocks — no Convex runtime, no database.
- * The daemon owns the active-task guard, so this usecase always promotes the
- * oldest queued message it finds.
+ * The shared usecase guards the room through `canPromote` before it reads the
+ * queue.
  */
 
 import { describe, expect, test, vi } from 'vitest';
@@ -25,6 +25,7 @@ function makeQueueMsg(id: Id<'chatroom_messageQueue'>, queuePosition: number): Q
 
 function makeDeps(overrides: Partial<PromoteNextTaskDeps> = {}): PromoteNextTaskDeps {
   return {
+    canPromote: vi.fn().mockResolvedValue(true),
     getOldestQueuedMessage: vi.fn().mockResolvedValue(makeQueueMsg(QUEUE_MSG_ID_A, 1)),
     promoteQueuedMessage: vi.fn().mockResolvedValue({ taskId: TASK_ID_A }),
     ...overrides,
@@ -80,7 +81,38 @@ describe('promoteNextTask — happy path', () => {
 // Tests: guards
 // ---------------------------------------------------------------------------
 
-describe('promoteNextTask — empty queue', () => {
+describe('promoteNextTask — guards', () => {
+  test('returns active_task_exists without reading or promoting the queue when canPromote is false', async () => {
+    const deps = makeDeps({
+      canPromote: vi.fn().mockResolvedValue(false),
+    });
+
+    const result = await promoteNextTask(CHATROOM_ID, deps);
+
+    expect(result).toEqual({ promoted: null, reason: 'active_task_exists' });
+    expect(deps.canPromote).toHaveBeenCalledWith(CHATROOM_ID);
+    expect(deps.getOldestQueuedMessage).not.toHaveBeenCalled();
+    expect(deps.promoteQueuedMessage).not.toHaveBeenCalled();
+  });
+
+  test('reads the queue only after canPromote allows promotion', async () => {
+    const callOrder: string[] = [];
+    const deps = makeDeps({
+      canPromote: vi.fn().mockImplementation(async () => {
+        callOrder.push('canPromote');
+        return true;
+      }),
+      getOldestQueuedMessage: vi.fn().mockImplementation(async () => {
+        callOrder.push('getOldestQueuedMessage');
+        return makeQueueMsg(QUEUE_MSG_ID_A, 1);
+      }),
+    });
+
+    await promoteNextTask(CHATROOM_ID, deps);
+
+    expect(callOrder).toEqual(['canPromote', 'getOldestQueuedMessage']);
+  });
+
   test('returns no_queued_tasks when queue is empty', async () => {
     const deps = makeDeps({
       getOldestQueuedMessage: vi.fn().mockResolvedValue(null),

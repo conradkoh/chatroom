@@ -1,3 +1,4 @@
+import { autoPromoteUnplacedRoom } from './promote-unplaced-room';
 import {
   resolveMessageForTask,
   resolveUserMessageRef,
@@ -8,6 +9,7 @@ import { writeMachineTaskChange } from './write-machine-task-change';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { WorkspaceTaskInboxEventType } from '../../entities/chatroom-workspace-task-inbox';
+import { ACTIVE_TASK_STATUSES } from '../../entities/task';
 import { writeWorkspaceTaskInboxEvent } from '../machine/write-workspace-task-inbox-event';
 import { deleteMessageReadModel } from '../message/message-read-model';
 
@@ -101,8 +103,13 @@ async function deleteTaskAndLinkedMessages(
   await decrementTaskStatusCount(ctx, task);
   await deleteMessagesForTask(ctx, task);
   await ctx.db.delete('chatroom_tasks', task._id);
-  // Queue promotion after the delete is daemon-owned: the daemon applies the
-  // delete task change and requests promotion when the room shows no active task.
+  // Deleting an active task can leave the room with no active task. An
+  // unplaced (custom) room promotes its queue through the guarded helper; a
+  // placed room returns `daemon_owned` and its daemon requests promotion after
+  // it applies the delete task change.
+  if (ACTIVE_TASK_STATUSES.has(task.status)) {
+    await autoPromoteUnplacedRoom(ctx, task.chatroomId);
+  }
 }
 
 async function decrementTaskStatusCount(

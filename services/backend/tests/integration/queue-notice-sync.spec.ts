@@ -275,7 +275,7 @@ describe('Queue Notice Sync — manual promotion recovery', () => {
     ).toHaveLength(1);
   });
 
-  test('force completing a user-origin task does not promote in Convex (daemon-owned)', async () => {
+  test('force completing a user-origin task promotes the queue in an unplaced room', async () => {
     const { sessionId } = await createTestSession('qns-recovery-user');
     const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
     const { taskId } = await t.mutation(api.tasks.createTask, {
@@ -292,16 +292,11 @@ describe('Queue Notice Sync — manual promotion recovery', () => {
 
     await t.mutation(api.tasks.completeTaskById, { sessionId, taskId, force: true });
 
-    // Queue promotion moved to the daemon: the backend leaves the queue intact
-    // until the owning daemon requests promotion after its local completion.
+    // An unplaced (custom) room has no daemon: the user-origin completion runs
+    // the guarded unplaced-room helper and promotes the queued message.
     const counts = await getTaskCounts(sessionId, chatroomId);
-    expect(counts.pending).toBe(0);
-    expect(counts.queued).toBe(1);
-
-    // Manual promotion on the custom (unplaced) path still recovers the queue.
-    const promoted = await t.mutation(api.tasks.promoteNextTask, { sessionId, chatroomId });
-    expect(promoted.reason).toBe('success');
-    expect(promoted.taskId).toBeTruthy();
+    expect(counts.pending).toBe(1);
+    expect(counts.queued).toBe(0);
   });
 
   test.each(ACTIVE_QUEUE_TASK_STATUSES)('%s task blocks manual recovery', async (status) => {

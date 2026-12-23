@@ -13,9 +13,9 @@
  * Use `makePromoteNextTaskDeps(ctx)` from `convex/lib/promoteNextTaskDeps.ts`
  * to create the standard wiring.
  *
- * The daemon owns the promotion decision: it requests promotion only when its
- * durable store holds no active task in the room. This usecase therefore has
- * no active-task guard of its own.
+ * The shared usecase guards the room: it promotes only when the room holds no
+ * active task. Convex holds the room-wide active-task record, so the guard
+ * lives here for every caller, including the daemon ingress mutation.
  */
 
 import type { Id } from '../../../../convex/_generated/dataModel';
@@ -41,6 +41,12 @@ export interface QueuedMessage {
  */
 export interface PromoteNextTaskDeps {
   /**
+   * Returns false when the room holds an active task. The usecase then returns
+   * `active_task_exists` before it reads the queue.
+   */
+  canPromote: (chatroomId: Id<'chatroom_rooms'>) => Promise<boolean>;
+
+  /**
    * Returns the oldest queued message record for a chatroom.
    * Returns null if none exist.
    */
@@ -61,7 +67,7 @@ export interface PromoteNextTaskDeps {
 
 export type PromoteNextTaskResult =
   | { promoted: Id<'chatroom_tasks'>; reason: 'success' }
-  | { promoted: null; reason: 'no_queued_tasks' };
+  | { promoted: null; reason: 'active_task_exists' | 'no_queued_tasks' };
 
 // ============================================================================
 // USECASE
@@ -80,6 +86,11 @@ export async function promoteNextTask(
   chatroomId: Id<'chatroom_rooms'>,
   deps: PromoteNextTaskDeps
 ): Promise<PromoteNextTaskResult> {
+  // 0. Guard: the room must hold no active task.
+  if (!(await deps.canPromote(chatroomId))) {
+    return { promoted: null, reason: 'active_task_exists' };
+  }
+
   // 1. Find the oldest queued message (lowest queuePosition first).
   const nextMessage = await deps.getOldestQueuedMessage(chatroomId);
   if (!nextMessage) {

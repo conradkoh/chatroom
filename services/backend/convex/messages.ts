@@ -86,6 +86,7 @@ import { listActivatedSkills } from '../src/domain/usecase/skills/list-activated
 import { getChatroomQueueState } from '../src/domain/usecase/task/chatroom-queue-state';
 import { createTask as createTaskUsecase } from '../src/domain/usecase/task/create-task';
 import { deleteUserMessageOrTask as deleteUserMessageOrTaskUsecase } from '../src/domain/usecase/task/delete-user-message-or-task';
+import { autoPromoteUnplacedRoom } from '../src/domain/usecase/task/promote-unplaced-room';
 import { resolveUserMessageRef } from '../src/domain/usecase/task/resolve-user-message-task-link';
 import { updateUserMessageOrTask as updateUserMessageOrTaskUsecase } from '../src/domain/usecase/task/update-user-message-or-task';
 
@@ -940,9 +941,10 @@ export async function runHandoffHandler(
   // Completion is daemon-owned: the backend writes no task status here and
   // returns no completed ids. The daemon that owns the sender role completes
   // its active tasks locally and projects `completed` with `completedAt`.
-  // Queue promotion is daemon-owned too: after the local completion the daemon
-  // requests promotion when its durable store shows no active task in the room.
+  // Queue promotion is daemon-owned for a placed room; an unplaced (custom)
+  // room runs the guarded helper after the handoff message is inserted.
   const completedTaskIds: Id<'chatroom_tasks'>[] = [];
+  let promotedTaskId: Id<'chatroom_tasks'> | null = null;
 
   const handoffContent = args.content;
 
@@ -979,6 +981,15 @@ export async function runHandoffHandler(
   await ctx.db.patch('chatroom_rooms', args.chatroomId, {
     lastActivityAt: now,
   });
+
+  // Promote queued user messages only on handoff-to-user, after the handoff
+  // message is inserted so conversation slice ordering stays correct (handoff
+  // must precede the promoted user anchor chronologically). A placed room
+  // returns `daemon_owned` and leaves promotion to its daemon.
+  if (isHandoffToUser) {
+    const promoteResult = await autoPromoteUnplacedRoom(ctx, args.chatroomId);
+    if (promoteResult.promoted) promotedTaskId = promoteResult.promoted;
+  }
 
   // Step 3: Create task for target agent (if not user)
   let newTaskId: Id<'chatroom_tasks'> | null = null;
@@ -1082,7 +1093,7 @@ export async function runHandoffHandler(
     messageId,
     completedTaskIds,
     newTaskId,
-    promotedTaskId: null,
+    promotedTaskId,
     supportsNativeIntegration,
     attachmentsDiscarded: false,
     ...(targetDelivery !== undefined ? { targetDelivery } : {}),
