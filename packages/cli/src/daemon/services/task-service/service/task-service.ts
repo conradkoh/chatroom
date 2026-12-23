@@ -161,8 +161,10 @@ export interface TaskService extends TaskDeliveryOperations {
   completeActiveTasksForRole(args: { chatroomId: string; role: string }): readonly string[];
   /**
    * Requests one ingress queue promotion for a room. Skips the request when the
-   * local durable store holds an active task in the room. A gateway failure is
-   * logged and reported as not promoted.
+   * local durable store holds an active task in the room, flushes pending task
+   * projection facts before the ingress call, and skips the call when facts
+   * remain pending after the flush. A gateway failure is logged and reported
+   * as not promoted.
    */
   requestPromotion(args: { chatroomId: string }): Promise<PromotionRequestOutcome>;
   /**
@@ -639,14 +641,20 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
   /**
    * Requests one ingress queue promotion for a room when the local durable
-   * store shows no active task in it. The daemon owns the promotion decision,
-   * so it calls the ingress mutation only after this local check.
+   * store shows no active task in it. The daemon pre-checks its local store,
+   * then flushes pending task projection facts so the backend room-wide guard
+   * reads the status this daemon just wrote. When facts remain pending after
+   * the flush, it returns `projection_pending` and skips the ingress call.
    */
   const requestPromotion = async (args: {
     chatroomId: string;
   }): Promise<PromotionRequestOutcome> => {
     if (hasActiveLocalTaskInRoom(args.chatroomId)) {
       return { requested: false, reason: 'active_task_exists' };
+    }
+    await projectionPublisher.flushNow();
+    if (taskStateRepository.listPendingProjections().length > 0) {
+      return { requested: false, reason: 'projection_pending' };
     }
     try {
       const result = await gateway.promoteNextTask({

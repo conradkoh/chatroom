@@ -68,23 +68,31 @@ function projectionBackend(
     promoted: true,
     reason: 'success',
     taskId: 'promoted-task',
-  })
+  }),
+  options: { applyError?: Error | undefined } = {}
 ) {
   const facts: Record<string, unknown>[] = [];
   const promotionCalls: Record<string, unknown>[] = [];
+  const callOrder: string[] = [];
   const mutation = vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
     if (getFunctionName(fn as never) === PROJECTION_ENDPOINT) {
+      if (options.applyError) {
+        callOrder.push('apply_failed');
+        throw options.applyError;
+      }
+      callOrder.push('apply');
       const batch = (args.facts as Record<string, unknown>[]) ?? [];
       facts.push(...batch);
       return { results: batch.map(() => 'applied') };
     }
     if (getFunctionName(fn as never) === PROMOTE_MUTATION) {
+      callOrder.push('promote');
       promotionCalls.push(args);
       return await promoteResponse();
     }
     return { cleared: true, recorded: true, marked: true, processed: true };
   });
-  return { mutation, facts, promotionCalls };
+  return { mutation, facts, promotionCalls, callOrder };
 }
 
 function recoveryService(
@@ -580,11 +588,15 @@ describe('TaskService promotion', () => {
   function promotionService(
     statuses: readonly ReturnType<typeof activeTask>[],
     now = 9_000,
-    promoteResponse?: () => Promise<unknown>
+    promoteResponse?: () => Promise<unknown>,
+    applyError?: Error
   ) {
     const repository = createInMemoryTaskStateRepository();
     for (const status of statuses) repository.upsert(status);
-    const { mutation, facts, promotionCalls } = projectionBackend(promoteResponse);
+    const { mutation, facts, promotionCalls, callOrder } = projectionBackend(
+      promoteResponse,
+      applyError ? { applyError } : {}
+    );
     const service = createTaskService({
       sessionId: 'session-1',
       machineId: 'machine-1',
@@ -595,7 +607,7 @@ describe('TaskService promotion', () => {
       backend: { mutation: mutation as never, query: vi.fn(async () => []) as never },
       now: () => now,
     });
-    return { service, mutation, facts, promotionCalls, repository };
+    return { service, mutation, facts, promotionCalls, callOrder, repository };
   }
 
   test('completing the last active task in a room requests one ingress promotion', async () => {
@@ -607,6 +619,7 @@ describe('TaskService promotion', () => {
       true
     );
 
+    await vi.waitFor(() => expect(promotionCalls).toHaveLength(1));
     expect(promotionCalls).toEqual([
       { sessionId: 'session-1', machineId: 'machine-1', chatroomId: 'room-1' },
     ]);
@@ -637,7 +650,21 @@ describe('TaskService promotion', () => {
       true
     );
 
-    expect(promotionCalls).toHaveLength(1);
+    await vi.waitFor(() => expect(promotionCalls).toHaveLength(1));
+    service.stopTaskInbox();
+  });
+
+  test('completing a task applies its projection before requesting promotion', async () => {
+    const { service, callOrder } = promotionService([
+      activeTask({ taskId: 'task-1', status: 'in_progress' }),
+    ]);
+
+    expect(service.completeTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBe(
+      true
+    );
+
+    await vi.waitFor(() => expect(callOrder).toContain('promote'));
+    expect(callOrder).toEqual(['apply', 'promote']);
     service.stopTaskInbox();
   });
 
@@ -683,6 +710,44 @@ describe('TaskService promotion', () => {
     service.stopTaskInbox();
   });
 
+  test('requestPromotion reports an ingress active_task_exists answer without hiding it', async () => {
+    const { service, promotionCalls } = promotionService([], 9_000, async () => ({
+      promoted: false,
+      reason: 'active_task_exists',
+      taskId: null,
+    }));
+
+    await expect(service.requestPromotion({ chatroomId: 'room-1' })).resolves.toEqual({
+      requested: true,
+      promoted: false,
+      reason: 'active_task_exists',
+    });
+    expect(promotionCalls).toHaveLength(1);
+    service.stopTaskInbox();
+  });
+
+  test('requestPromotion returns projection_pending and skips the ingress call when the flush fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { service, promotionCalls, repository } = promotionService(
+      [activeTask({ taskId: 'task-1', status: 'in_progress' })],
+      9_000,
+      undefined,
+      new Error('projection write failed')
+    );
+
+    expect(service.completeTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBe(
+      true
+    );
+    await expect(service.requestPromotion({ chatroomId: 'room-1' })).resolves.toEqual({
+      requested: false,
+      reason: 'projection_pending',
+    });
+    expect(repository.listPendingProjections()).toHaveLength(1);
+    expect(promotionCalls).toEqual([]);
+    error.mockRestore();
+    service.stopTaskInbox();
+  });
+
   test('completing a task that has no local row requests no promotion', () => {
     const { service, promotionCalls } = promotionService([]);
 
@@ -710,7 +775,7 @@ describe('TaskService promotion', () => {
       targetRole: 'user',
       taskIds: ['task-1'],
     });
-    expect(promotionCalls).toHaveLength(1);
+    await vi.waitFor(() => expect(promotionCalls).toHaveLength(1));
     service.stopTaskInbox();
   });
 
@@ -739,7 +804,7 @@ describe('TaskService promotion', () => {
     service.stopTaskInbox();
   });
 
-  test('an ingress delete of the last active task requests promotion', () => {
+  test('an ingress delete of the last active task requests promotion', async () => {
     const { service, promotionCalls } = promotionService([
       activeTask({ taskId: 'task-1', status: 'pending' }),
     ]);
@@ -755,7 +820,7 @@ describe('TaskService promotion', () => {
       origin: 'ingress',
     });
 
-    expect(promotionCalls).toHaveLength(1);
+    await vi.waitFor(() => expect(promotionCalls).toHaveLength(1));
     service.stopTaskInbox();
   });
 
