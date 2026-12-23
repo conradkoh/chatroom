@@ -6,6 +6,7 @@ import {
   createAgentProcessManagerService,
   type AgentProcessManagerService,
   type AgentProcessManagerCommand,
+  type AgentProcessOperationResult,
   type RestartAgentInput,
 } from '../service/index.js';
 
@@ -19,7 +20,7 @@ export interface AgentProcessServiceCompositionDependencies {
 export function createAgentProcessService(
   deps: AgentProcessServiceCompositionDependencies
 ): AgentProcessManagerService {
-  const notifier = createCommandNotifier<AgentProcessManagerCommand>();
+  const notifier = createCommandNotifier<AgentProcessManagerCommand, AgentProcessOperationResult>();
   const commandBus = createAgentProcessCommandBus({
     execution: deps.execution,
     restartAgent: deps.restartAgent,

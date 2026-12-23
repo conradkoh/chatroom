@@ -10,13 +10,13 @@ function defaultSleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-export class CommandQueueConsumer<T> {
+export class CommandQueueConsumer<T, TResult = unknown> {
   private running = false;
   private loopPromise: Promise<void> | undefined;
   private readonly inFlight = new Set<Promise<void>>();
 
   constructor(
-    private readonly deps: CommandQueueConsumerDependencies<T>,
+    private readonly deps: CommandQueueConsumerDependencies<T, TResult>,
     private readonly options: CommandQueueConsumerOptions = {}
   ) {}
 
@@ -77,8 +77,8 @@ export class CommandQueueConsumer<T> {
     renewalTimer.unref?.();
 
     try {
-      await this.deps.dispatch(message);
-      this.publishNotification(message, 'succeeded');
+      const result = await this.deps.dispatch(message);
+      this.publishNotification(message, 'succeeded', undefined, result);
       await this.deps.queue.deleteMessage(message.receiptHandle);
     } catch (error) {
       this.publishNotification(message, 'failed', error);
@@ -91,7 +91,8 @@ export class CommandQueueConsumer<T> {
   private publishNotification(
     message: ReceivedCommandMessage<T>,
     status: 'succeeded' | 'failed',
-    error?: unknown
+    error?: unknown,
+    result?: TResult
   ): void {
     const operationId =
       typeof message.body === 'object' &&
@@ -110,6 +111,7 @@ export class CommandQueueConsumer<T> {
       completedAt: Date.now(),
       receiveCount: message.receiveCount,
       ...(error === undefined ? {} : { error }),
+      ...(result === undefined ? {} : { result }),
     });
   }
 }

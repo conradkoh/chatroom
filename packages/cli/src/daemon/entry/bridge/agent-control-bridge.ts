@@ -29,7 +29,7 @@ export function createStartAgentDeps(
   return {
     agentProcessManager: {
       startAgent: async (args) => {
-        await processManagerService.startAgent({
+        const operation = await processManagerService.startAgent({
           chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
           role: args.role,
           agentHarness: args.agentHarness as AgentHarness,
@@ -38,6 +38,7 @@ export function createStartAgentDeps(
           reason: args.reason,
           wantResume: args.wantResume,
         });
+        return { disposition: operation.result?.disposition };
       },
     },
     session: {

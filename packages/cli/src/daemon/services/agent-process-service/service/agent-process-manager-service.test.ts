@@ -7,10 +7,12 @@ import {
   type AgentProcessManagerService,
   type AgentProcessManagerServiceDependencies,
 } from './agent-process-manager-service.js';
+import type { AgentProcessOperationResult } from './ports/agent-process-lifecycle.js';
 import type {
   EnsureRunningOpts,
   StopOpts,
 } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-types.js';
+import { AGENT_START_DISPOSITION } from '../../../domain/entities/agent-slot.js';
 import { createAgentProcessCommandBus } from '../infrastructure/adapters/agent-process-command-bus.js';
 import { InMemoryCommandNotifier } from '../infrastructure/components/command-notifier/index.js';
 import type { CommandQueueConsumerOptions } from '../infrastructure/components/command-queue/index.js';
@@ -82,7 +84,10 @@ async function waitForEventCount(events: string[], count: number): Promise<void>
 describe('AgentProcessManagerService', () => {
   it('purges queued commands and notifies their callers when reset is requested', async () => {
     const events: string[] = [];
-    const notifier = new InMemoryCommandNotifier<AgentProcessManagerCommand>();
+    const notifier = new InMemoryCommandNotifier<
+      AgentProcessManagerCommand,
+      AgentProcessOperationResult
+    >();
     const service = createAgentProcessManagerService({
       execution: createExecution(events),
       notifier,
@@ -107,7 +112,10 @@ describe('AgentProcessManagerService', () => {
     const events: string[] = [];
     const service = createAgentProcessManagerService({
       execution: createExecution(events),
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
       consumer: { pollIntervalMs: 1, visibilityTimeoutMs: 100 },
     });
 
@@ -126,7 +134,10 @@ describe('AgentProcessManagerService', () => {
     const events: string[] = [];
     const service = createAgentProcessManagerService({
       execution: createExecution(events),
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
       consumer: { pollIntervalMs: 1, visibilityTimeoutMs: 100 },
     });
 
@@ -146,7 +157,10 @@ describe('AgentProcessManagerService', () => {
     const events: string[] = [];
     const service = createAgentProcessManagerService({
       execution: createExecution(events),
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
       consumer: { pollIntervalMs: 1, visibilityTimeoutMs: 100 },
     });
 
@@ -166,7 +180,10 @@ describe('AgentProcessManagerService', () => {
     const events: string[] = [];
     const service = createAgentProcessManagerService({
       execution: createExecution(events),
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
       consumer: { pollIntervalMs: 1, visibilityTimeoutMs: 100 },
     });
 
@@ -193,7 +210,10 @@ describe('AgentProcessManagerService', () => {
     const events: string[] = [];
     const service = createAgentProcessManagerService({
       execution: createExecution(events),
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
       consumer: { pollIntervalMs: 1, visibilityTimeoutMs: 100 },
     });
 
@@ -227,7 +247,10 @@ describe('AgentProcessManagerService', () => {
   it('rejects serialized operations without a positive timeout', async () => {
     const service = createAgentProcessManagerService({
       execution: createExecution([]),
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
     });
 
     await expect(
@@ -245,7 +268,10 @@ describe('AgentProcessManagerService', () => {
     const service = createAgentProcessManagerService({
       execution: createExecution(events),
       restartAgent: vi.fn(async () => undefined),
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
       consumer: { pollIntervalMs: 1, visibilityTimeoutMs: 100 },
     });
 
@@ -271,7 +297,10 @@ describe('AgentProcessManagerService', () => {
     const service = createAgentProcessManagerService({
       execution: createExecution(events),
       restartAgent: vi.fn(async () => undefined),
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
       consumer: { pollIntervalMs: 1, visibilityTimeoutMs: 100 },
     });
 
@@ -289,6 +318,34 @@ describe('AgentProcessManagerService', () => {
     );
   });
 
+  it('resolves the start disposition on a successful operation', async () => {
+    const events: string[] = [];
+    const execution = createExecution(events);
+    execution.ensureRunning = vi.fn(async (input) => {
+      events.push(`start:${input.chatroomId}:${input.role}`);
+      return {
+        success: true,
+        pid: 42,
+        disposition: AGENT_START_DISPOSITION.ALREADY_STARTED,
+      };
+    });
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+      consumer: { pollIntervalMs: 1, visibilityTimeoutMs: 100 },
+    });
+
+    service.startProcessing();
+    const result = await service.startAgent(startInput('room-1', 'builder'));
+    await service.stopProcessing();
+
+    expect(result.status).toBe('succeeded');
+    expect(result.result?.disposition).toBe(AGENT_START_DISPOSITION.ALREADY_STARTED);
+  });
+
   it('starts another agent while a slow start in a different role is still running', async () => {
     const events: string[] = [];
     let releaseSlow!: () => void;
@@ -303,7 +360,10 @@ describe('AgentProcessManagerService', () => {
     });
     const service = createAgentProcessManagerService({
       execution,
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
       consumer: { pollIntervalMs: 1, visibilityTimeoutMs: 100 },
     });
     service.startProcessing();
@@ -334,7 +394,10 @@ describe('AgentProcessManagerService', () => {
     };
     const service = createAgentProcessManagerService({
       execution,
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
     });
 
     await expect(
@@ -361,7 +424,10 @@ describe('AgentProcessManagerService', () => {
     };
     const service = createAgentProcessManagerService({
       execution,
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
     });
     const acquiring = service.acquireNativeDeliverySlot({
       ...startInput('room-1', 'builder'),
@@ -399,7 +465,10 @@ describe('AgentProcessManagerService', () => {
     };
     const service = createAgentProcessManagerService({
       execution,
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
     });
     const acquiring = service.acquireNativeDeliverySlot({
       ...startInput('room-1', 'builder'),
@@ -444,7 +513,10 @@ describe('AgentProcessManagerService', () => {
     };
     const service = createAgentProcessManagerService({
       execution,
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
     });
 
     await expect(
@@ -495,7 +567,10 @@ describe('AgentProcessManagerService', () => {
     };
     const service = createAgentProcessManagerService({
       execution,
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
     });
     await expect(
       service.acquireNativeDeliverySlot({
@@ -532,7 +607,10 @@ describe('AgentProcessManagerService', () => {
     };
     const service = createAgentProcessManagerService({
       execution,
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
     });
 
     await expect(
@@ -569,7 +647,10 @@ describe('AgentProcessManagerService', () => {
     };
     const service = createAgentProcessManagerService({
       execution,
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
     });
 
     await expect(
@@ -587,7 +668,10 @@ describe('AgentProcessManagerService', () => {
     const execution = createExecution(events);
     const service = createAgentProcessManagerService({
       execution,
-      notifier: new InMemoryCommandNotifier(),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
     });
     const onAcceptedDelivery = vi.fn();
 

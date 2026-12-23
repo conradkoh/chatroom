@@ -5,10 +5,10 @@ import type {
 } from './interfaces/command-notifier.js';
 
 /** Constructs the default in-memory command notifier. */
-export function createCommandNotifier<T = unknown>(
+export function createCommandNotifier<T = unknown, TResult = unknown>(
   options: InMemoryCommandNotifierOptions = {}
-): CommandNotifier<T> {
-  return new InMemoryCommandNotifier<T>(options);
+): CommandNotifier<T, TResult> {
+  return new InMemoryCommandNotifier<T, TResult>(options);
 }
 
 export { InMemoryCommandNotifier } from './infra/in-memory-command-notifier.js';
