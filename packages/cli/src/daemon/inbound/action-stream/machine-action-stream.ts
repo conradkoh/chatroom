@@ -109,12 +109,83 @@ interface LaneEntry<TEntry> {
   readonly lane: string;
 }
 
+/** One ordered apply unit: a lane run, or a single barrier entry. */
+type ApplyStep<TEntry> =
+  | { readonly kind: 'run'; readonly lanes: readonly LaneEntry<TEntry>[] }
+  | { readonly kind: 'barrier'; readonly entry: TEntry };
+
+/** Contiguous steps of one page that start at the cursor, and any gap that stopped them. */
+interface PagePlan<TEntry> {
+  readonly steps: readonly ApplyStep<TEntry>[];
+  readonly reachedGap: boolean;
+}
+
 /** Outcome of draining pages for one sync attempt. */
 type DrainOutcome = 'complete' | 'reobserve' | 'abort';
 
 /** A page ends the sync when it was partial, stalled, or stopped at a gap. */
 function shouldStopPaging(outcome: PageApplyOutcome, hasMore: boolean): boolean {
   return !hasMore || !outcome.appliedAny || outcome.reachedGap;
+}
+
+/** Collects the contiguous lane run that starts at `start`; a barrier gives an empty run. */
+function collectLaneRun<TEntry extends MachineActionStreamEntryLike>(
+  entries: readonly TEntry[],
+  start: number,
+  startSeq: MachineActionSeq,
+  laneOf: (entry: TEntry) => string | undefined
+): LaneEntry<TEntry>[] {
+  const run: LaneEntry<TEntry>[] = [];
+  for (let index = start; index < entries.length; index += 1) {
+    const candidate = entries[index];
+    if (candidate.seq !== startSeq + run.length) break;
+    const lane = laneOf(candidate);
+    if (lane === undefined) break;
+    run.push({ entry: candidate, lane });
+  }
+  return run;
+}
+
+/** Builds one step: the lane run at `start`, or the barrier entry there. */
+function nextStep<TEntry extends MachineActionStreamEntryLike>(
+  entries: readonly TEntry[],
+  start: number,
+  startSeq: MachineActionSeq,
+  laneOf: (entry: TEntry) => string | undefined
+): ApplyStep<TEntry> {
+  const lanes = collectLaneRun(entries, start, startSeq, laneOf);
+  if (lanes.length === 0) return { kind: 'barrier', entry: entries[start] };
+  return { kind: 'run', lanes };
+}
+
+/** Counts the contiguous stream positions one step covers. */
+function stepLength<TEntry>(step: ApplyStep<TEntry>): number {
+  return step.kind === 'barrier' ? 1 : step.lanes.length;
+}
+
+/** Plans the contiguous steps for one page from `cursor`; a gap ends the plan. */
+function planPage<TEntry extends MachineActionStreamEntryLike>(
+  entries: readonly TEntry[],
+  cursor: MachineActionSeq,
+  laneOf: (entry: TEntry) => string | undefined
+): PagePlan<TEntry> {
+  const steps: ApplyStep<TEntry>[] = [];
+  let index = 0;
+  let nextSeq = cursor + 1;
+  while (index < entries.length) {
+    const entry = entries[index];
+    if (entry.seq < nextSeq) {
+      index += 1;
+      continue;
+    }
+    if (entry.seq > nextSeq) return { steps, reachedGap: true };
+    const step = nextStep(entries, index, nextSeq, laneOf);
+    steps.push(step);
+    const length = stepLength(step);
+    index += length;
+    nextSeq += length;
+  }
+  return { steps, reachedGap: false };
 }
 
 /**
@@ -131,17 +202,17 @@ function needsReset(
   return observed.seq < cursor;
 }
 
-/** A feed head is usable only when it cannot imply a stale reset. */
+/**
+ * A feed head is usable only when it matches the bound stream identity and
+ * cannot imply a stale reset. A missing bound identity never matches: the feed
+ * stream id is a string or null.
+ */
 function headFromFeed(
   fed: MachineActionStreamHead | undefined,
   boundStreamId: string | null | undefined,
   cursor: MachineActionSeq
 ): MachineActionStreamHead | undefined {
-  if (fed === undefined) return undefined;
-  if (boundStreamId === undefined) return undefined;
-  if (fed.streamId !== boundStreamId) return undefined;
-  if (fed.seq < cursor) return undefined;
-  return fed;
+  return fed !== undefined && fed.streamId === boundStreamId && fed.seq >= cursor ? fed : undefined;
 }
 
 /**
@@ -312,6 +383,13 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     }
   };
 
+  /** Advances the durable cursor and reports the new position. */
+  const advanceCursor = (seq: MachineActionSeq): void => {
+    cursor = seq;
+    persistCursor();
+    reportPosition();
+  };
+
   /** Runs one contiguous lane run; every lane settles before a rejection rethrows. */
   const applyLaneRun = async (run: readonly LaneEntry<TEntry>[]): Promise<void> => {
     const lanes = new Map<string, TEntry[]>();
@@ -331,51 +409,28 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     if (rejected) throw rejected.reason;
   };
 
+  /** Applies one planned step, then advances the cursor past it. */
+  const applyStep = async (step: ApplyStep<TEntry>): Promise<void> => {
+    if (step.kind === 'barrier') {
+      await deps.applier.apply(step.entry);
+      advanceCursor(step.entry.seq);
+      return;
+    }
+    await applyLaneRun(step.lanes);
+    advanceCursor(step.lanes[step.lanes.length - 1].entry.seq);
+  };
+
   /** Applies the contiguous entries of one page; a gap stops the prefix. */
   const applyPage = async (page: MachineActionStreamPage<TEntry>): Promise<PageApplyOutcome> => {
+    const laneOf = (entry: TEntry): string | undefined => deps.applier.concurrencyKey?.(entry);
+    const plan = planPage(page.entries, cursor, laneOf);
     let appliedAny = false;
-    let reachedGap = false;
-    const keyOf = deps.applier.concurrencyKey?.bind(deps.applier);
-    let index = 0;
-    while (index < page.entries.length) {
+    for (const step of plan.steps) {
       if (stopped) break;
-      const entry = page.entries[index];
-      if (entry.seq <= cursor) {
-        index += 1;
-        continue;
-      }
-      if (entry.seq !== cursor + 1) {
-        reachedGap = true;
-        break;
-      }
-      const lane = keyOf?.(entry);
-      if (lane === undefined) {
-        await deps.applier.apply(entry);
-        cursor = entry.seq;
-        persistCursor();
-        reportPosition();
-        appliedAny = true;
-        index += 1;
-        continue;
-      }
-      const run: LaneEntry<TEntry>[] = [];
-      let expectedSeq = entry.seq;
-      while (index + run.length < page.entries.length) {
-        const candidate = page.entries[index + run.length];
-        if (candidate.seq !== expectedSeq) break;
-        const candidateLane = keyOf?.(candidate);
-        if (candidateLane === undefined) break;
-        run.push({ entry: candidate, lane: candidateLane });
-        expectedSeq += 1;
-      }
-      await applyLaneRun(run);
-      cursor = run[run.length - 1].entry.seq;
-      persistCursor();
-      reportPosition();
+      await applyStep(step);
       appliedAny = true;
-      index += run.length;
     }
-    return { appliedAny, reachedGap };
+    return { appliedAny, reachedGap: plan.reachedGap };
   };
 
   /**
