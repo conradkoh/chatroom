@@ -22,6 +22,7 @@ import {
   createBuilderEntryDuoChatroom,
   createDuoTeamChatroom,
   createTestSession,
+  projectTaskStatus,
   registerMachineWithDaemon,
 } from '../helpers/integration';
 import { TEST_MODEL_OPENCODE } from '../helpers/test-models';
@@ -629,5 +630,258 @@ describe('role placements — routing', () => {
       'utf8'
     );
     expect(source).not.toContain('backfillRolePlacements');
+  });
+});
+
+async function createPendingEntryTask(
+  sessionId: SessionId,
+  chatroomId: Id<'chatroom_rooms'>,
+  content = 'start working'
+) {
+  await t.mutation(api.messages.sendMessage, {
+    sessionId,
+    chatroomId,
+    senderRole: 'user',
+    content,
+    type: 'message',
+  });
+  const task = await pendingTask(chatroomId);
+  if (!task) throw new Error('pending entry task was not created');
+  return task;
+}
+
+async function listTaskChangesForMachine(machineId: string) {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machineTaskChanges')
+      .withIndex('by_machine_seq', (q) => q.eq('machineId', machineId))
+      .order('asc')
+      .collect()
+  );
+}
+
+describe('role placements — task mirror stream changes', () => {
+  test('creating a placement emits an upsert task change for an already-pending task', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('placement-task-create');
+    const task = await createPendingEntryTask(sessionId, chatroomId);
+    const role = task.assignedTo;
+    if (!role) throw new Error('pending task has no assigned role');
+
+    // The task was created before any placement, so no machine could mirror it.
+    expect(await listTaskChangesForMachine(machineId)).toEqual([]);
+
+    await t.run((ctx) =>
+      recordRolePlacement(ctx, {
+        chatroomId,
+        role,
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: WORKING_DIR,
+        now: 5_000,
+      })
+    );
+
+    const rows = await listTaskChangesForMachine(machineId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      machineId,
+      chatroomId,
+      taskId: task._id,
+      role: role.toLowerCase(),
+      op: 'upsert',
+      origin: 'role_placement',
+      task: {
+        taskId: task._id,
+        chatroomId,
+        status: 'pending',
+        assignedTo: role,
+        agentConfig: { role: role.toLowerCase(), machineId },
+      },
+    });
+
+    const page = await t.query(api.daemon.machineActionStream.listAfterSeq, {
+      sessionId,
+      machineId,
+      afterSeq: 0,
+      limit: 100,
+    });
+    expect(
+      page.entries.find((entry) => entry.kind === 'task_change' && entry.taskId === task._id)
+    ).toMatchObject({
+      kind: 'task_change',
+      taskId: task._id,
+      role: role.toLowerCase(),
+      op: 'upsert',
+      origin: 'role_placement',
+      task: { taskId: task._id, status: 'pending' },
+    });
+  });
+
+  test('moving a placement to another machine emits a delete on the old machine and an upsert on the new one', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('placement-task-move');
+    const targetMachineId = 'role-placement-task-move-target';
+    await registerMachineWithDaemon(sessionId, targetMachineId);
+    const task = await createPendingEntryTask(sessionId, chatroomId);
+    const role = task.assignedTo;
+    if (!role) throw new Error('pending task has no assigned role');
+    const normalizedRole = role.toLowerCase();
+
+    await t.run((ctx) =>
+      recordRolePlacement(ctx, {
+        chatroomId,
+        role,
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: WORKING_DIR,
+        now: 5_000,
+      })
+    );
+    expect((await listTaskChangesForMachine(machineId)).map((row) => row.op)).toEqual(['upsert']);
+
+    await t.run((ctx) =>
+      recordRolePlacement(ctx, {
+        chatroomId,
+        role,
+        machineId: targetMachineId,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: WORKING_DIR,
+        now: 6_000,
+      })
+    );
+
+    const oldRows = await listTaskChangesForMachine(machineId);
+    expect(oldRows.map((row) => [row.op, row.origin])).toEqual([
+      ['upsert', 'role_placement'],
+      ['delete', 'role_placement'],
+    ]);
+    expect(oldRows[1]).toMatchObject({
+      machineId,
+      chatroomId,
+      taskId: task._id,
+      role: normalizedRole,
+      op: 'delete',
+      task: null,
+      origin: 'role_placement',
+    });
+    expect(oldRows[1]!.seq).toBeGreaterThan(oldRows[0]!.seq);
+
+    const newRows = await listTaskChangesForMachine(targetMachineId);
+    expect(newRows).toHaveLength(1);
+    expect(newRows[0]).toMatchObject({
+      machineId: targetMachineId,
+      chatroomId,
+      taskId: task._id,
+      role: normalizedRole,
+      op: 'upsert',
+      origin: 'role_placement',
+      task: {
+        taskId: task._id,
+        chatroomId,
+        status: 'pending',
+        assignedTo: role,
+        agentConfig: { role: normalizedRole, machineId: targetMachineId },
+      },
+    });
+    expect(newRows[0]!.seq).toBeGreaterThan(0);
+  });
+
+  test('a same-machine config change emits no task change', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('placement-task-same-machine');
+    const task = await createPendingEntryTask(sessionId, chatroomId);
+    const role = task.assignedTo;
+    if (!role) throw new Error('pending task has no assigned role');
+
+    await t.run((ctx) =>
+      recordRolePlacement(ctx, {
+        chatroomId,
+        role,
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: WORKING_DIR,
+        now: 5_000,
+      })
+    );
+    const before = await listTaskChangesForMachine(machineId);
+    expect(before).toHaveLength(1);
+
+    await t.run((ctx) =>
+      recordRolePlacement(ctx, {
+        chatroomId,
+        role,
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: 'anthropic/claude-opus-4',
+        workingDir: '/work/other',
+        now: 6_000,
+      })
+    );
+
+    expect(await listTaskChangesForMachine(machineId)).toEqual(before);
+    await expect(
+      t.run((ctx) => resolveRolePlacement(ctx, { chatroomId, role }))
+    ).resolves.toMatchObject({
+      machineId,
+      model: 'anthropic/claude-opus-4',
+      workingDir: '/work/other',
+    });
+  });
+
+  test('completed tasks emit no task change when a placement is created or moved', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('placement-task-completed');
+    const targetMachineId = 'role-placement-task-completed-target';
+    await registerMachineWithDaemon(sessionId, targetMachineId);
+    const task = await createPendingEntryTask(sessionId, chatroomId);
+    const role = task.assignedTo;
+    if (!role) throw new Error('pending task has no assigned role');
+
+    await t.run((ctx) =>
+      recordRolePlacement(ctx, {
+        chatroomId,
+        role,
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: WORKING_DIR,
+        now: 5_000,
+      })
+    );
+    await expect(
+      projectTaskStatus({
+        sessionId,
+        machineId,
+        taskId: task._id,
+        status: 'completed',
+        assignedTo: role,
+      })
+    ).resolves.toBe('applied');
+
+    const header = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTaskHeaders')
+        .withIndex('by_taskId', (q) => q.eq('taskId', task._id))
+        .first()
+    );
+    expect(header).toBeNull();
+    const oldBeforeMove = await listTaskChangesForMachine(machineId);
+    expect(oldBeforeMove.map((row) => row.op)).toEqual(['upsert', 'delete']);
+
+    await t.run((ctx) =>
+      recordRolePlacement(ctx, {
+        chatroomId,
+        role,
+        machineId: targetMachineId,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: WORKING_DIR,
+        now: 6_000,
+      })
+    );
+
+    expect(await listTaskChangesForMachine(machineId)).toEqual(oldBeforeMove);
+    expect(await listTaskChangesForMachine(targetMachineId)).toEqual([]);
   });
 });

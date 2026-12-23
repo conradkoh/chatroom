@@ -1,10 +1,12 @@
+import { TASK_MIRROR_RECONCILE_INTERVAL_MS } from '@workspace/backend/config/reliability.js';
 import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi } from 'vitest';
 
 import { createTaskService } from './task-service.js';
 import { createTaskChangeFeed } from './test-fixtures/task-change-feed.js';
 import { api } from '../../../../api.js';
-import { TaskAssigneeType } from '../../../domain/entities/assigned-task.js';
+import { TaskAssigneeType, type AssignedTask } from '../../../domain/entities/assigned-task.js';
+import type { TaskProjectionApplyResult } from '../../../domain/entities/task-projection.js';
 import {
   createInMemoryTaskStateRepository,
   type TaskStateRepository,
@@ -68,7 +70,10 @@ function projectionBackend(
     reason: 'success',
     taskId: 'promoted-task',
   }),
-  options: { applyError?: Error | undefined } = {}
+  options: {
+    applyError?: Error | undefined;
+    applyResult?: TaskProjectionApplyResult | undefined;
+  } = {}
 ) {
   const facts: Record<string, unknown>[] = [];
   const promotionCalls: Record<string, unknown>[] = [];
@@ -82,7 +87,7 @@ function projectionBackend(
       callOrder.push('apply');
       const batch = (args.facts as Record<string, unknown>[]) ?? [];
       facts.push(...batch);
-      return { results: batch.map(() => 'applied') };
+      return { results: batch.map(() => options.applyResult ?? 'applied') };
     }
     if (getFunctionName(fn as never) === PROMOTE_MUTATION) {
       callOrder.push('promote');
@@ -102,6 +107,7 @@ function recoveryService(
     seedStore = true,
     wrapRepository,
     now,
+    applyResult,
   }: {
     statuses: readonly ReturnType<typeof activeTask>[];
     query?: ReturnType<typeof vi.fn>;
@@ -110,6 +116,7 @@ function recoveryService(
     seedStore?: boolean;
     wrapRepository?: (repository: TaskStateRepository) => TaskStateRepository;
     now?: () => number;
+    applyResult?: TaskProjectionApplyResult;
   } = { statuses: [] }
 ) {
   const baseRepository = createInMemoryTaskStateRepository();
@@ -117,7 +124,10 @@ function recoveryService(
     for (const status of statuses) baseRepository.upsert(status);
   }
   const taskStateRepository = wrapRepository ? wrapRepository(baseRepository) : baseRepository;
-  const { mutation, facts, promotionCalls } = projectionBackend();
+  const { mutation, facts, promotionCalls } = projectionBackend(
+    undefined,
+    applyResult === undefined ? {} : { applyResult }
+  );
   const service = createTaskService({
     sessionId: 'session-1',
     machineId: 'machine-1',
@@ -1247,6 +1257,208 @@ describe('TaskService feed consumption', () => {
     service.stopTaskInbox();
   });
 
+  test('boot snapshot reconcile adds a pending task missing from a non-empty local store', async () => {
+    const local = activeTask({ taskId: 'task-known', status: 'pending' });
+    const missing = activeTask({
+      taskId: 'task-missing-pending',
+      status: 'pending',
+      updatedAt: 2_100,
+    });
+    const query = vi.fn(async () => [local, missing]);
+    const { service } = recoveryService({
+      statuses: [local],
+      query,
+    });
+
+    await service.startTaskInbox();
+
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(
+      service
+        .listTasksForRole('room-1', 'builder')
+        .map((task) => task.taskId)
+        .sort()
+    ).toEqual(['task-known', 'task-missing-pending']);
+    service.stopTaskInbox();
+  });
+
+  test('a concurrent stream arrival during an in-flight snapshot reconcile is not removed', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const existing = activeTask({ taskId: 'task-existing', status: 'pending', updatedAt: 2_000 });
+      const departed = activeTask({ taskId: 'task-departed', status: 'pending', updatedAt: 2_000 });
+      const arrived = activeTask({
+        taskId: 'task-arrived',
+        status: 'pending',
+        updatedAt: 2_200,
+        createdAt: 2_200,
+      });
+      const addedBySnapshot = activeTask({
+        taskId: 'task-snapshot-add',
+        status: 'pending',
+        updatedAt: 2_100,
+        createdAt: 2_100,
+      });
+      const updatedBySnapshot = activeTask({
+        taskId: 'task-existing',
+        status: 'acknowledged',
+        updatedAt: 2_300,
+      });
+      let resolveSnapshot: ((tasks: readonly AssignedTask[]) => void) | undefined;
+      const query = vi.fn(
+        () =>
+          new Promise<readonly AssignedTask[]>((resolve) => {
+            resolveSnapshot = resolve;
+          })
+      );
+      const { service } = recoveryService({
+        statuses: [existing, departed],
+        query,
+      });
+
+      const reconcile = service.reconcileTasksFromBackend();
+      // Let the snapshot query start, then deliver a stream arrival before it resolves.
+      await vi.waitFor(() => expect(query).toHaveBeenCalledTimes(1));
+      service.applyTaskChange({
+        seq: 1,
+        kind: 'task_change',
+        chatroomId: 'room-1',
+        taskId: 'task-arrived',
+        role: 'builder',
+        op: 'upsert',
+        task: arrived,
+        origin: 'ingress',
+      });
+      resolveSnapshot?.([updatedBySnapshot, addedBySnapshot]);
+      await reconcile;
+
+      const byId = new Map(
+        service.listTasksForRole('room-1', 'builder').map((task) => [task.taskId, task])
+      );
+      expect(byId.get('task-arrived')).toMatchObject({ status: 'pending', updatedAt: 2_200 });
+      expect(byId.get('task-snapshot-add')).toMatchObject({ status: 'pending' });
+      expect(byId.get('task-existing')).toMatchObject({
+        status: 'acknowledged',
+        updatedAt: 2_300,
+      });
+      // The snapshot fetch raced with stream state, so removals are skipped this pass.
+      expect(byId.has('task-departed')).toBe(true);
+      expect(log.mock.calls.join('\n')).toContain('stream epoch changed');
+      service.stopTaskInbox();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test('a failed snapshot reconcile from the backend is logged and swallowed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const existing = activeTask({ taskId: 'task-known', status: 'pending' });
+      const query = vi.fn(async () => {
+        throw new Error('snapshot unavailable');
+      });
+      const { service } = recoveryService({ statuses: [existing], query });
+
+      await expect(service.reconcileTasksFromBackend()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('snapshot reconcile failed'));
+      expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+        { taskId: 'task-known' },
+      ]);
+      service.stopTaskInbox();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('a rejected projection logs context, reconciles the snapshot, and acknowledges the fact', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const stale = activeTask({ taskId: 'task-stale', status: 'pending', updatedAt: 2_000 });
+      const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
+      const presenceName = getFunctionName(api.daemon.taskStatus.getTaskPresence);
+      const query = vi.fn(async (fn: unknown) => {
+        const name = getFunctionName(fn as never);
+        if (name === listActiveName) return [];
+        if (name === presenceName) return { exists: true };
+        return [];
+      });
+      const { service, mutation, repository } = recoveryService({
+        statuses: [stale],
+        query,
+        applyResult: 'rejected',
+      });
+
+      service.startTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-stale' });
+      expect(repository.listPendingProjections()).toHaveLength(1);
+
+      await service.flushTaskProjections();
+
+      // The rejected fact is terminal for the outbox, so it drains.
+      expect(repository.listPendingProjections()).toEqual([]);
+      await vi.waitFor(() =>
+        expect(
+          query.mock.calls.filter(([fn]) => getFunctionName(fn as never) === listActiveName)
+        ).toHaveLength(1)
+      );
+      await vi.waitFor(() => expect(service.listTasksForRole('room-1', 'builder')).toEqual([]));
+
+      const warnings = warn.mock.calls.map((args) => args.join(' ')).join('\n');
+      expect(warnings).toContain('task projection rejected');
+      expect(warnings).toContain('machine=machine-1');
+      expect(warnings).toContain('chatroom=room-1');
+      expect(warnings).toContain('task=task-stale');
+      const applyCalls = mutation.mock.calls.filter(
+        ([fn]) => getFunctionName(fn as never) === PROJECTION_ENDPOINT
+      );
+      expect(applyCalls).toHaveLength(1);
+      service.stopTaskInbox();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('a burst of rejected projections coalesces into one snapshot reconcile', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const staleA = activeTask({ taskId: 'task-a', status: 'pending', updatedAt: 2_000 });
+      const staleB = activeTask({ taskId: 'task-b', status: 'pending', updatedAt: 2_000 });
+      const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
+      const presenceName = getFunctionName(api.daemon.taskStatus.getTaskPresence);
+      const query = vi.fn(async (fn: unknown) => {
+        const name = getFunctionName(fn as never);
+        if (name === listActiveName) return [];
+        if (name === presenceName) return { exists: true };
+        return [];
+      });
+      const { service, mutation, repository } = recoveryService({
+        statuses: [staleA, staleB],
+        query,
+        applyResult: 'rejected',
+      });
+
+      service.startTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-a' });
+      service.startTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-b' });
+      await service.flushTaskProjections();
+      expect(repository.listPendingProjections()).toEqual([]);
+
+      const listActiveCalls = () =>
+        query.mock.calls.filter(([fn]) => getFunctionName(fn as never) === listActiveName);
+      await vi.waitFor(() => expect(listActiveCalls()).toHaveLength(1));
+      await vi.waitFor(() => expect(service.listTasksForRole('room-1', 'builder')).toEqual([]));
+      const applyCalls = () =>
+        mutation.mock.calls.filter(([fn]) => getFunctionName(fn as never) === PROJECTION_ENDPOINT);
+      expect(applyCalls()).toHaveLength(2);
+
+      // Wait past the debounce window to prove neither rejection replays.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(listActiveCalls()).toHaveLength(1);
+      expect(applyCalls()).toHaveLength(2);
+      service.stopTaskInbox();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test('bootstrap recovery keeps handoff-covered and V2 exhausted tasks parked', async () => {
     const tasks = [activeTask({ taskId: 'covered' }), activeTask({ taskId: 'exhausted' })];
     const repository = {
@@ -1257,6 +1469,7 @@ describe('TaskService feed consumption', () => {
     };
     const { service, facts } = recoveryService({
       statuses: tasks,
+      query: vi.fn(async () => tasks),
       handoffRepository: repository,
     });
     const exhaustedArgs = { chatroomId: 'room-1', role: 'builder', taskId: 'exhausted' };
@@ -1721,6 +1934,260 @@ describe('TaskService feed departure check', () => {
     expect(notifications.filter((notification) => notification.kind === 'task-removed')).toEqual(
       []
     );
+  });
+});
+
+describe('TaskService mirror reconcile safety net', () => {
+  test('periodic reconcile fires on the timer and stops after stopTaskInbox', async () => {
+    vi.useFakeTimers();
+    try {
+      const query = vi.fn(async () => []);
+      const { service } = recoveryService({ statuses: [], query });
+
+      await service.startTaskInbox();
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(service.debugState('room-1').mirrorReconcile).toMatchObject({
+        attemptCount: 1,
+        successCount: 1,
+        failureCount: 0,
+      });
+
+      await vi.advanceTimersByTimeAsync(TASK_MIRROR_RECONCILE_INTERVAL_MS);
+      expect(query).toHaveBeenCalledTimes(2);
+      expect(service.debugState('room-1').mirrorReconcile).toMatchObject({
+        attemptCount: 2,
+        successCount: 2,
+        failureCount: 0,
+      });
+
+      service.stopTaskInbox();
+      await vi.advanceTimersByTimeAsync(TASK_MIRROR_RECONCILE_INTERVAL_MS * 2);
+      expect(query).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('periodic reconcile logs a backend failure and continues with the next tick', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const query = vi
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockRejectedValueOnce(new Error('backend unavailable'))
+        .mockResolvedValue([]);
+      const { service } = recoveryService({ statuses: [], query });
+
+      await service.startTaskInbox();
+      await vi.advanceTimersByTimeAsync(TASK_MIRROR_RECONCILE_INTERVAL_MS);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('snapshot reconcile failed'));
+      expect(service.debugState('room-1').mirrorReconcile).toMatchObject({
+        attemptCount: 2,
+        successCount: 1,
+        failureCount: 1,
+        lastError: 'backend unavailable',
+      });
+
+      await vi.advanceTimersByTimeAsync(TASK_MIRROR_RECONCILE_INTERVAL_MS);
+      expect(query).toHaveBeenCalledTimes(3);
+      expect(service.debugState('room-1').mirrorReconcile).toMatchObject({
+        attemptCount: 3,
+        successCount: 2,
+        failureCount: 1,
+      });
+      service.stopTaskInbox();
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('periodic reconcile never overlaps an in-flight pass and coalesces one trailing pass', async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      let active = 0;
+      let maxActive = 0;
+      let releaseSecond: (() => void) | undefined;
+      const secondGate = new Promise<void>((resolve) => {
+        releaseSecond = resolve;
+      });
+      const query = vi.fn(async () => {
+        calls += 1;
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        try {
+          if (calls === 2) await secondGate;
+          return [];
+        } finally {
+          active -= 1;
+        }
+      });
+      const { service } = recoveryService({ statuses: [], query });
+
+      await service.startTaskInbox();
+      await vi.advanceTimersByTimeAsync(TASK_MIRROR_RECONCILE_INTERVAL_MS);
+      expect(calls).toBe(2);
+      expect(service.debugState('room-1').mirrorReconcile.inFlight).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(TASK_MIRROR_RECONCILE_INTERVAL_MS);
+      expect(calls).toBe(2);
+      expect(maxActive).toBe(1);
+
+      releaseSecond?.();
+      for (let i = 0; i < 20; i += 1) {
+        await Promise.resolve();
+        if (calls >= 3 && !service.debugState('room-1').mirrorReconcile.inFlight) break;
+      }
+      expect(calls).toBe(3);
+      expect(maxActive).toBe(1);
+      expect(service.debugState('room-1').mirrorReconcile.inFlight).toBe(false);
+      service.stopTaskInbox();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('stream reset schedules a snapshot reconcile out of band and the epoch guard keeps a concurrent replay', async () => {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      let calls = 0;
+      let resolveSecondSnapshot: ((tasks: readonly AssignedTask[]) => void) | undefined;
+      const query = vi.fn(() => {
+        calls += 1;
+        if (calls === 1) return Promise.resolve<readonly AssignedTask[]>([]);
+        return new Promise<readonly AssignedTask[]>((resolve) => {
+          resolveSecondSnapshot = resolve;
+        });
+      });
+      const { service } = recoveryService({ statuses: [], query });
+
+      await service.startTaskInbox();
+      expect(query).toHaveBeenCalledTimes(1);
+
+      service.resetTaskStreamState();
+      expect(query).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(query).toHaveBeenCalledTimes(2);
+
+      const replayedDuringFetch = activeTask({
+        taskId: 'task-replayed',
+        status: 'pending',
+        updatedAt: 2_500,
+        createdAt: 2_500,
+      });
+      service.applyTaskChange({
+        seq: 1,
+        kind: 'task_change',
+        chatroomId: 'room-1',
+        taskId: 'task-replayed',
+        role: 'builder',
+        op: 'upsert',
+        task: replayedDuringFetch,
+        origin: 'ingress',
+      });
+      const snapshotOnly = activeTask({
+        taskId: 'task-snapshot',
+        status: 'pending',
+        updatedAt: 2_400,
+        createdAt: 2_400,
+      });
+      resolveSecondSnapshot?.([snapshotOnly]);
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+
+      expect(
+        service
+          .listTasksForRole('room-1', 'builder')
+          .map((task) => task.taskId)
+          .sort()
+      ).toEqual(['task-replayed', 'task-snapshot']);
+      expect(service.debugState('room-1').mirrorReconcile).toMatchObject({
+        attemptCount: 2,
+        successCount: 2,
+        failureCount: 0,
+        lastPass: { added: 1, updated: 0, removed: 0, removalsSkippedByEpoch: 1 },
+      });
+      expect(log.mock.calls.join('\n')).toContain('stream epoch changed');
+      service.stopTaskInbox();
+    } finally {
+      log.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('debugState reports mirror reconcile pass counts after boot', async () => {
+    const keptBefore = activeTask({ taskId: 'task-kept', status: 'pending', updatedAt: 2_000 });
+    const removedBefore = activeTask({
+      taskId: 'task-removed',
+      status: 'pending',
+      updatedAt: 2_000,
+    });
+    const keptAfter = activeTask({ taskId: 'task-kept', status: 'in_progress', updatedAt: 2_100 });
+    const addedAfter = activeTask({
+      taskId: 'task-added',
+      status: 'pending',
+      updatedAt: 2_200,
+      createdAt: 2_200,
+    });
+    const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
+    const presenceName = getFunctionName(api.daemon.taskStatus.getTaskPresence);
+    const query = vi.fn(async (fn: unknown) => {
+      const name = getFunctionName(fn as never);
+      if (name === listActiveName) return [keptAfter, addedAfter];
+      if (name === presenceName) return { exists: true };
+      return [];
+    });
+    const { service } = recoveryService({
+      statuses: [keptBefore, removedBefore],
+      query,
+      now: () => 12_345,
+    });
+
+    await service.startTaskInbox();
+
+    expect(service.debugState('room-1').mirrorReconcile).toEqual({
+      attemptCount: 1,
+      successCount: 1,
+      failureCount: 0,
+      inFlight: false,
+      lastAttemptAt: 12_345,
+      lastSuccessAt: 12_345,
+      lastError: null,
+      lastPass: { added: 1, updated: 1, removed: 1, removalsSkippedByEpoch: 0 },
+    });
+    service.stopTaskInbox();
+  });
+
+  test('debugState reports a bounded last error after a failed boot reconcile', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const longMessage = `snapshot-read-failed ${'x'.repeat(400)}`;
+      const query = vi.fn(async () => {
+        throw new Error(longMessage);
+      });
+      const { service } = recoveryService({ statuses: [], query, now: () => 777 });
+
+      await service.startTaskInbox();
+
+      const stats = service.debugState('room-1').mirrorReconcile;
+      expect(stats).toMatchObject({
+        attemptCount: 1,
+        successCount: 0,
+        failureCount: 1,
+        inFlight: false,
+        lastAttemptAt: 777,
+        lastSuccessAt: null,
+        lastPass: null,
+      });
+      expect(stats.lastError).not.toBeNull();
+      expect(stats.lastError?.length).toBeLessThanOrEqual(200);
+      expect(stats.lastError).toContain('snapshot-read-failed');
+      service.stopTaskInbox();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

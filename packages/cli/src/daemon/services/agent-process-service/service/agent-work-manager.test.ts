@@ -77,6 +77,7 @@ function createService(
     readonly stopAgent?: ReturnType<typeof vi.fn>;
     readonly recoverInFlightTasks?: ReturnType<typeof vi.fn>;
     readonly clearRoleDeliveryState?: ReturnType<typeof vi.fn>;
+    readonly reconcileTasksFromBackend?: ReturnType<typeof vi.fn>;
     readonly rehydrateRoleTasks?: ReturnType<typeof vi.fn>;
     readonly configState?: () => 'ready' | 'syncing' | 'absent';
   } = {}
@@ -149,6 +150,7 @@ function createService(
       recoverInFlightTasks:
         options.recoverInFlightTasks ?? (async () => ({ released: 0, skipped: 0 })),
       clearRoleDeliveryState: options.clearRoleDeliveryState ?? vi.fn(),
+      reconcileTasksFromBackend: options.reconcileTasksFromBackend ?? vi.fn(async () => undefined),
       rehydrateRoleTasks: options.rehydrateRoleTasks ?? vi.fn(async () => []),
       releaseTaskAfterTurnFailure: (options.releaseTaskAfterTurnFailure ??
         (async () => ({ released: true, status: 'pending', updatedAt: Date.now() }))) as never,
@@ -1822,10 +1824,13 @@ describe('AgentWorkManager', () => {
     });
   });
 
-  test('a user.start agent start clears role delivery state, rehydrates, then reconciles', async () => {
+  test('a user.start agent start clears role delivery state, reconciles the snapshot, rehydrates, then reconciles', async () => {
     let startedHandler: ((event: never) => Promise<void>) | undefined;
     const order: string[] = [];
     const clearRoleDeliveryState = vi.fn(() => order.push('clearRoleDeliveryState'));
+    const reconcileTasksFromBackend = vi.fn(async () => {
+      order.push('reconcileTasksFromBackend');
+    });
     const rehydrateRoleTasks = vi.fn(async () => {
       order.push('rehydrateRoleTasks');
       return [];
@@ -1835,6 +1840,7 @@ describe('AgentWorkManager', () => {
         startedHandler = handler as never;
       },
       clearRoleDeliveryState,
+      reconcileTasksFromBackend,
       rehydrateRoleTasks,
     });
     vi.spyOn(service, 'requestReconcile').mockImplementation(async () => {
@@ -1857,7 +1863,12 @@ describe('AgentWorkManager', () => {
       chatroomId: 'room-1',
       role: 'builder',
     });
-    expect(order).toEqual(['clearRoleDeliveryState', 'rehydrateRoleTasks', 'requestReconcile']);
+    expect(order).toEqual([
+      'clearRoleDeliveryState',
+      'reconcileTasksFromBackend',
+      'rehydrateRoleTasks',
+      'requestReconcile',
+    ]);
     service.dispose();
   });
 
@@ -1971,6 +1982,42 @@ describe('AgentWorkManager', () => {
         source: 'agent-started',
       });
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('start rehydration failed'));
+      service.dispose();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('a failed start snapshot reconcile still rehydrates and reconciles known tasks', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      let startedHandler: ((event: never) => Promise<void>) | undefined;
+      const reconcileTasksFromBackend = vi.fn(async () => {
+        throw new Error('snapshot unavailable');
+      });
+      const rehydrateRoleTasks = vi.fn(async () => []);
+      const service = createService({
+        onAgentStarted: (handler) => {
+          startedHandler = handler as never;
+        },
+        reconcileTasksFromBackend,
+        rehydrateRoleTasks,
+      });
+      const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+
+      await startedHandler?.({ chatroomId: 'room-1', role: 'builder' } as never);
+
+      expect(reconcileTasksFromBackend).toHaveBeenCalledWith();
+      expect(rehydrateRoleTasks).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+      });
+      expect(requestReconcile).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+        source: 'agent-started',
+      });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('start snapshot reconcile failed'));
       service.dispose();
     } finally {
       warn.mockRestore();

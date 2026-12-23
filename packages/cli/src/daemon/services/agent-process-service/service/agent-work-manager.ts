@@ -141,6 +141,7 @@ export type AgentWorkManagerTaskService = Pick<
   | 'claimTaskForDelivery'
   | 'recoverInFlightTasks'
   | 'clearRoleDeliveryState'
+  | 'reconcileTasksFromBackend'
   | 'rehydrateRoleTasks'
   | 'releaseTaskAfterTurnFailure'
   | 'recordDeliveryFailure'
@@ -399,6 +400,16 @@ export class AgentWorkManager {
       role: event.role,
       mode,
     });
+    try {
+      // Discover tasks missing from the local mirror (created before the
+      // stream existed or missed while offline) before rehydration.
+      await this.deps.taskService.reconcileTasksFromBackend();
+    } catch (error) {
+      // A failed snapshot reconcile must not block delivery of known tasks.
+      console.warn(
+        `[AgentWorkManager] start snapshot reconcile failed room=${event.chatroomId} role=${event.role}: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
     try {
       await this.deps.taskService.rehydrateRoleTasks({
         chatroomId: event.chatroomId,

@@ -7,6 +7,8 @@
  * `upsert` to the new machine; a role change on the same machine writes both in
  * stream order. Each entry takes the next shared per-machine action stream
  * position, so task changes order with configuration and command entries.
+ * Creating or moving a role placement emits the same entries for the role's
+ * already-active tasks, using the slim active task header projection.
  */
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -29,6 +31,36 @@ export interface MachineTaskChangeTaskView {
   readonly createdAt: number;
   readonly agentConfig: { readonly role: string; readonly machineId: string };
   readonly requestsNativeColdSession?: boolean;
+}
+
+/** Fields shared by a task row and its active header that form the slim view. */
+interface MachineTaskChangeViewSource {
+  readonly taskId: Id<'chatroom_tasks'>;
+  readonly chatroomId: Id<'chatroom_rooms'>;
+  readonly status: MachineTaskChangeStatus;
+  readonly assignedTo: string;
+  readonly updatedAt: number;
+  readonly createdAt: number;
+  readonly startInNewSession?: boolean | undefined;
+}
+
+/** Single view builder for task rows and active headers on a placement route. */
+function toTaskChangeTaskView(
+  source: MachineTaskChangeViewSource,
+  route: { machineId: string; role: string }
+): MachineTaskChangeTaskView {
+  return {
+    taskId: source.taskId,
+    chatroomId: source.chatroomId,
+    status: source.status,
+    assignedTo: source.assignedTo,
+    updatedAt: source.updatedAt,
+    createdAt: source.createdAt,
+    agentConfig: { role: route.role, machineId: route.machineId },
+    ...(source.startInNewSession === undefined
+      ? {}
+      : { requestsNativeColdSession: source.startInNewSession }),
+  };
 }
 
 /** One routable active task for one machine, or null when not routable. */
@@ -78,18 +110,18 @@ async function resolveRoutableTask(
   return {
     machineId: placement.machineId,
     role: placement.role,
-    task: {
-      taskId: task._id,
-      chatroomId: task.chatroomId,
-      status: task.status,
-      assignedTo: task.assignedTo,
-      updatedAt: task.updatedAt,
-      createdAt: task.createdAt,
-      agentConfig: { role: placement.role, machineId: placement.machineId },
-      ...(task.startInNewSession === undefined
-        ? {}
-        : { requestsNativeColdSession: task.startInNewSession }),
-    },
+    task: toTaskChangeTaskView(
+      {
+        taskId: task._id,
+        chatroomId: task.chatroomId,
+        status: task.status,
+        assignedTo: task.assignedTo,
+        updatedAt: task.updatedAt,
+        createdAt: task.createdAt,
+        startInNewSession: task.startInNewSession,
+      },
+      { machineId: placement.machineId, role: placement.role }
+    ),
   };
 }
 
@@ -139,6 +171,87 @@ async function insertTaskChange(
     origin: args.origin,
     createdAt: args.createdAt,
   });
+}
+
+/** Active task header rows assigned to one role, matched case-insensitively. */
+async function listActiveTaskHeadersForRole(
+  ctx: MutationCtx,
+  args: { chatroomId: Id<'chatroom_rooms'>; role: string }
+): Promise<Doc<'chatroom_activeTaskHeaders'>[]> {
+  const role = normalizePlacementRole(args.role);
+  const headers = await ctx.db
+    .query('chatroom_activeTaskHeaders')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
+    .collect();
+  return headers
+    .filter((header) => normalizePlacementRole(header.assignedTo) === role)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+async function emitRolePlacementTaskChange(
+  ctx: MutationCtx,
+  args: {
+    readonly header: Doc<'chatroom_activeTaskHeaders'>;
+    readonly role: string;
+    readonly previousMachineId: string | null;
+    readonly machineId: string;
+    readonly createdAt: number;
+  }
+): Promise<void> {
+  const { header, role, previousMachineId, machineId, createdAt } = args;
+  if (previousMachineId !== null) {
+    await insertTaskChange(ctx, {
+      machineId: previousMachineId,
+      chatroomId: header.chatroomId,
+      taskId: header.taskId,
+      role,
+      op: 'delete',
+      task: null,
+      origin: 'role_placement',
+      createdAt,
+    });
+  }
+  await insertTaskChange(ctx, {
+    machineId,
+    chatroomId: header.chatroomId,
+    taskId: header.taskId,
+    role,
+    op: 'upsert',
+    task: toTaskChangeTaskView(header, { machineId, role }),
+    origin: 'role_placement',
+    createdAt,
+  });
+}
+
+/**
+ * Emits task changes for the active tasks assigned to a role when its
+ * placement is created or moves to another machine. A placement change on the
+ * same machine never changes task routing and emits nothing. A move writes a
+ * `delete` to the previous machine and an `upsert` to the next for each task.
+ */
+export async function writeMachineTaskChangesForRolePlacement(
+  ctx: MutationCtx,
+  args: {
+    readonly chatroomId: Id<'chatroom_rooms'>;
+    readonly role: string;
+    readonly previousMachineId: string | null;
+    readonly machineId: string;
+    readonly createdAt?: number | undefined;
+  }
+): Promise<void> {
+  if (args.previousMachineId === args.machineId) return;
+  const role = normalizePlacementRole(args.role);
+  const headers = await listActiveTaskHeadersForRole(ctx, { chatroomId: args.chatroomId, role });
+  const createdAt = args.createdAt ?? Date.now();
+  for (const header of headers) {
+    await emitRolePlacementTaskChange(ctx, {
+      header,
+      role,
+      previousMachineId: args.previousMachineId,
+      machineId: args.machineId,
+      createdAt,
+    });
+  }
 }
 
 /**

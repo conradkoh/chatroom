@@ -192,6 +192,43 @@ describe('mapMachineActionStreamPage', () => {
     ]);
   });
 
+  test('maps a role_placement task change origin', () => {
+    const task = {
+      taskId: 'task-1',
+      chatroomId: 'room-1',
+      status: 'pending',
+      assignedTo: 'builder',
+      updatedAt: 2_000,
+      createdAt: 1_000,
+      agentConfig: { role: 'builder', machineId: 'machine-1' },
+    };
+    const mapped = mapMachineActionStreamPage(
+      page({
+        hasMore: false,
+        entries: [
+          {
+            seq: 13,
+            kind: 'task_change',
+            chatroomId: 'room-1',
+            taskId: 'task-1',
+            role: 'builder',
+            op: 'upsert',
+            task,
+            origin: 'role_placement',
+          },
+        ],
+      })
+    );
+    expect(mapped.entries[0]).toMatchObject({
+      seq: 13,
+      kind: 'task_change',
+      taskId: 'task-1',
+      op: 'upsert',
+      origin: 'role_placement',
+      task: { taskId: 'task-1', status: 'pending' },
+    });
+  });
+
   test('rejects a task change entry with an unknown op or origin', () => {
     const base = {
       seq: 11,

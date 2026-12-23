@@ -28,6 +28,39 @@ export interface TaskServiceRoleStateCounts {
   readonly stagedSnapshots: number;
 }
 
+/** Outcome counts of the last authoritative snapshot reconcile pass. */
+export interface TaskMirrorReconcilePassSummary {
+  readonly added: number;
+  readonly updated: number;
+  readonly removed: number;
+  /** Removals skipped because the stream epoch changed while the snapshot was in flight. */
+  readonly removalsSkippedByEpoch: number;
+}
+
+/** Health of the daemon task-mirror snapshot reconcile safety net. */
+export interface TaskMirrorReconcileDebugState {
+  readonly attemptCount: number;
+  readonly successCount: number;
+  readonly failureCount: number;
+  readonly inFlight: boolean;
+  readonly lastAttemptAt: number | null;
+  readonly lastSuccessAt: number | null;
+  /** Most recent failure message, truncated to a bounded non-sensitive string. */
+  readonly lastError: string | null;
+  readonly lastPass: TaskMirrorReconcilePassSummary | null;
+}
+
+const EMPTY_TASK_MIRROR_RECONCILE_DEBUG_STATE: TaskMirrorReconcileDebugState = {
+  attemptCount: 0,
+  successCount: 0,
+  failureCount: 0,
+  inFlight: false,
+  lastAttemptAt: null,
+  lastSuccessAt: null,
+  lastError: null,
+  lastPass: null,
+};
+
 export interface TaskServiceDebugState {
   /** Tasks in the local read model for this chatroom — the only input delivery reads. */
   readonly tasks: readonly AssignedTask[];
@@ -40,6 +73,8 @@ export interface TaskServiceDebugState {
   readonly deliverySnapshots?: TaskDeliverySnapshotStats | undefined;
   /** Per-role in-memory state counts for this chatroom. */
   readonly roleScopedCounts: Readonly<Record<string, TaskServiceRoleStateCounts>>;
+  /** Snapshot reconcile safety-net health and the last pass outcome. */
+  readonly mirrorReconcile: TaskMirrorReconcileDebugState;
 }
 
 /** Pure projection of an already-loaded read model. */
@@ -48,6 +83,7 @@ export function buildTaskServiceDebugState(input: {
   chatroomId: string;
   snapshotStats?: TaskDeliverySnapshotStats | undefined;
   roleScopedCounts?: Readonly<Record<string, TaskServiceRoleStateCounts>> | undefined;
+  mirrorReconcile?: TaskMirrorReconcileDebugState | undefined;
 }): TaskServiceDebugState {
   const allTasks = input.taskInboxState.listAll();
   return {
@@ -55,5 +91,6 @@ export function buildTaskServiceDebugState(input: {
     knownTaskCount: allTasks.length,
     ...(input.snapshotStats !== undefined ? { deliverySnapshots: input.snapshotStats } : {}),
     roleScopedCounts: input.roleScopedCounts ?? {},
+    mirrorReconcile: input.mirrorReconcile ?? EMPTY_TASK_MIRROR_RECONCILE_DEBUG_STATE,
   };
 }

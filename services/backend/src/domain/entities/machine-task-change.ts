@@ -50,9 +50,15 @@ export const machineTaskChangeOpValidator = v.union(
 /**
  * Which write path emitted the change. The daemon ignores its own projection
  * echoes (`daemon_projection`); legacy status transitions are tagged so later
- * slices can tell them apart from task ingress.
+ * slices can tell them apart from task ingress. A placement create/move emits
+ * task changes for already-active tasks, tagged `role_placement`.
  */
-const MACHINE_TASK_CHANGE_ORIGINS = ['ingress', 'legacy_transition', 'daemon_projection'] as const;
+export const MACHINE_TASK_CHANGE_ORIGINS = [
+  'ingress',
+  'legacy_transition',
+  'daemon_projection',
+  'role_placement',
+] as const;
 
 export type MachineTaskChangeOrigin = (typeof MACHINE_TASK_CHANGE_ORIGINS)[number];
 
