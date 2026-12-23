@@ -14,6 +14,7 @@ export type RoleStateService =
   | 'AgentProcessManager'
   | 'RoleDeliveryState'
   | 'TaskHandoffRepository'
+  | 'TaskStateRepository'
   | 'MachineActionStream';
 
 export type RoleStateReset =
@@ -32,7 +33,7 @@ export const OWNED_STATE_FILES = {
     'packages/cli/src/daemon/services/task-service/service/native-delivery/role-delivery-state.ts',
   inMemoryTaskDeliverySnapshots:
     'packages/cli/src/daemon/services/task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.ts',
-  taskInboxState: 'packages/cli/src/daemon/infrastructure/inbox/task-inbox-state.ts',
+  taskStateRepository: 'packages/cli/src/daemon/infrastructure/inbox/task-state-repository.ts',
   agentWorkManager:
     'packages/cli/src/daemon/services/agent-process-service/service/agent-work-manager.ts',
   agentProcessManagerService:
@@ -113,7 +114,7 @@ const READ_DISCREPANCY_WATCHER = OWNED_STATE_FILES.taskReadDiscrepancyWatcher;
 const DELIVERY_QUEUE = OWNED_STATE_FILES.nativeTaskDeliveryQueue;
 const ROLE_DELIVERY_STATE = OWNED_STATE_FILES.roleDeliveryState;
 const IN_MEMORY_SNAPSHOTS = OWNED_STATE_FILES.inMemoryTaskDeliverySnapshots;
-const TASK_INBOX_STATE = OWNED_STATE_FILES.taskInboxState;
+const TASK_STATE_REPOSITORY = OWNED_STATE_FILES.taskStateRepository;
 const WORK_MANAGER = OWNED_STATE_FILES.agentWorkManager;
 const PROCESS_MANAGER_SERVICE = OWNED_STATE_FILES.agentProcessManagerService;
 const SLOT_REGISTRY = OWNED_STATE_FILES.agentSlotRegistry;
@@ -128,24 +129,6 @@ const LOCAL_TIMER_HANDLE = 'local timer handle owned by its enclosing holder';
 
 export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   // ─── TaskService ──────────────────────────────────────────────────────────
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'turnFailureCounts',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'uncoveredLadder',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'redeliveryExhaustedKeys',
-    reset: 'clearRoleDeliveryState',
-  },
   {
     service: 'TaskService',
     file: TASK_SERVICE,
@@ -216,20 +199,6 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
     holder: 'snapshots',
     reset: 'clearRoleDeliveryState',
     reason: 'evictRole removes the role snapshots',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'taskInboxState (entries)',
-    reset: 'survives',
-    reason: 'pending entries stay; release sets in-flight to pending',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'taskInboxState (tombstones)',
-    reset: 'survives',
-    reason: 'removed-task tombstones stay',
   },
   {
     service: 'TaskService',
@@ -321,27 +290,6 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
     holder: 'entries',
     reset: 'clearRoleDeliveryState',
     reason: 'evictRole removes the role snapshots',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_INBOX_STATE,
-    holder: 'tasks',
-    reset: 'survives',
-    reason: 'pending entries stay; release sets in-flight to pending',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_INBOX_STATE,
-    holder: 'tombstones',
-    reset: 'survives',
-    reason: 'removed-task tombstones stay',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_INBOX_STATE,
-    holder: 'byKey',
-    reset: 'survives',
-    reason: LOCAL_TEMPORARY,
   },
 
   // ─── AgentWorkManager ─────────────────────────────────────────────────────
@@ -572,6 +520,42 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   },
 
   // ─── Surviving durable stores ─────────────────────────────────────────────
+  {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'byKey',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'tasks',
+    reset: 'survives',
+    reason: 'durable task state; the daemon uses task-state.sqlite, Maps are the test default',
+  },
+  {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'tombstones',
+    reset: 'survives',
+    reason: 'durable removed-task tombstones; the daemon uses task-state.sqlite',
+  },
+  {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'attempts',
+    reset: 'survives',
+    reason:
+      'durable failure counts, uncovered ladder, and parked keys; the daemon uses task-state.sqlite',
+  },
+  {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'markers',
+    reset: 'survives',
+    reason: 'durable active-task markers; the daemon uses task-state.sqlite',
+  },
   {
     service: 'TaskHandoffRepository',
     file: HANDOFF_REPOSITORY,

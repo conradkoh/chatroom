@@ -68,6 +68,7 @@ export function daemonSessionToLayers(init: DaemonSessionInit) {
       logEvent: init.logEvent,
       taskService: init.taskService,
       snapshots: init.snapshots,
+      taskStateRepository: init.taskStateRepository,
       agentConfigRegistry: init.agentConfigRegistry,
       machineActionStream: init.machineActionStream,
       workspaceService: init.workspaceService,

@@ -270,6 +270,14 @@ vi.mock('./task-handoff-repository-path.js', async () => {
   };
 });
 
+vi.mock('./task-state-repository-path.js', async () => {
+  const { join } = await import('node:path');
+  return {
+    resolveTaskStateRepositoryPath: (machineId: string) =>
+      join(fixture.daemonStateDir, `${machineId}-task-state.sqlite`),
+  };
+});
+
 // Each case starts with no durable state for its machine, and the real home
 // directory holds no daemon state from this file.
 vi.mock('../infrastructure/inbox/store/inbox-db-path.js', async () => {

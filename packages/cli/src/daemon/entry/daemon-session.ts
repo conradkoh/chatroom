@@ -14,6 +14,7 @@ import {
 import type { DaemonDeps } from './daemon-deps.js';
 import type { DaemonSessionInit } from './daemon-types.js';
 import { resolveTaskHandoffRepositoryPath } from './task-handoff-repository-path.js';
+import { resolveTaskStateRepositoryPath } from './task-state-repository-path.js';
 import type { AgentLogSink } from '../../infrastructure/log-server/index.js';
 import {
   clearAgentPid,
@@ -60,7 +61,10 @@ import {
   createInMemoryTaskDeliverySnapshotStore,
   createTaskService,
 } from '../services/service-interfaces.js';
-import { createTaskHandoffRepository } from '../services/task-service/index.js';
+import {
+  createTaskHandoffRepository,
+  createTaskStateRepository,
+} from '../services/task-service/index.js';
 import {
   createWorkspaceService,
   DEFAULT_WORKSPACE_SYNC_POLICY,
@@ -251,6 +255,7 @@ export function assembleDaemonSessionInit(args: {
     machineId,
   });
   const snapshots = createInMemoryTaskDeliverySnapshotStore();
+  const taskStateRepository = createTaskStateRepository(resolveTaskStateRepositoryPath(machineId));
   const taskService = createTaskService({
     sessionId: typedSessionId,
     machineId,
@@ -258,6 +263,7 @@ export function assembleDaemonSessionInit(args: {
     backend: deps.backend,
     configurationService: agentConfigRegistry,
     handoffRepository: createTaskHandoffRepository(resolveTaskHandoffRepositoryPath(machineId)),
+    taskStateRepository,
     snapshots,
     logEvent,
     lifecycleOutbox: {
@@ -286,6 +292,7 @@ export function assembleDaemonSessionInit(args: {
     agentProcessManagerService,
     taskService,
     snapshots,
+    taskStateRepository,
     agentConfigRegistry,
     machineActionStream,
     machineActionStreamFeed,

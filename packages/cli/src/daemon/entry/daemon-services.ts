@@ -19,6 +19,7 @@ import type { TryConsumeResult } from '../../infrastructure/services/harness-spa
 import type { SessionId } from '../../utils/session-id.js';
 import type { AgentLifecycleFact } from '../domain/entities/agent-lifecycle-fact.js';
 import type { MachineActionStream } from '../inbound/action-stream/machine-action-stream.js';
+import type { TaskStateRepository } from '../infrastructure/inbox/task-state-repository.js';
 import type {
   AcceptedDeliveryObservation,
   RemoteAgentService,
@@ -265,6 +266,8 @@ export interface DaemonSessionServiceShape {
   taskService: TaskService;
   /** Shared in-memory delivery snapshots staged by the CLI gateway. */
   snapshots?: TaskDeliverySnapshotStore | undefined;
+  /** Durable task state shared by the task service and the active-task marker store. */
+  taskStateRepository: TaskStateRepository;
   /** Daemon-local agent config read model fed by the machine action stream. */
   agentConfigRegistry: AgentConfigRegistry;
   /** One durable machine action cursor and the ordered apply loop for every stream kind. */

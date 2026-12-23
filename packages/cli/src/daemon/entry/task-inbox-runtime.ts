@@ -14,7 +14,10 @@ import {
   AgentWorkManager,
   type NativeDeliverySessionHandles,
 } from '../services/service-interfaces.js';
-import { createAgentTaskStateService } from '../services/service-interfaces.js';
+import {
+  createAgentTaskStateService,
+  createDurableActiveTaskStateStore,
+} from '../services/service-interfaces.js';
 
 export const startTaskInboxEffect = (
   wsClient: ConvexClient,
@@ -46,7 +49,9 @@ export const startTaskInboxEffect = (
         query: (fn, args) => session.backend.query(fn, args),
       },
     };
-    const agentTaskState = createAgentTaskStateService();
+    const agentTaskState = createAgentTaskStateService(
+      createDurableActiveTaskStateStore(session.taskStateRepository)
+    );
     const nativeDelivery = new AgentWorkManager({
       configurationService: session.agentConfigRegistry,
       agentMgr,
@@ -85,6 +90,7 @@ export const startTaskInboxEffect = (
         session.taskService.stopTaskInbox();
         await nativeDelivery.disposeAndDrain();
         nativeDelivery.agentTaskState.clearAll();
+        session.taskStateRepository.close();
       },
     };
   });

@@ -51,7 +51,6 @@ import {
 import {
   withNudgeSent,
   type UncoveredTurnDecision,
-  type UncoveredTurnLadderEntry,
 } from '../../../domain/usecase/uncovered-turn-ladder.js';
 import type {
   TaskStatusFeed,
@@ -61,6 +60,10 @@ import {
   TaskInboxState,
   type TaskInboxStateReader,
 } from '../../../infrastructure/inbox/task-inbox-state.js';
+import {
+  createInMemoryTaskStateRepository,
+  type TaskStateRepository,
+} from '../../../infrastructure/inbox/task-state-repository.js';
 import type { AgentConfigRegistry } from '../../chatroom-workspace-configuration-service/index.js';
 import { createConvexNativeTaskDeliveryGateway } from '../infrastructure/adapters/convex-native-task-delivery-gateway.js';
 import { createStagedTaskDeliveryReader } from '../infrastructure/adapters/staged-task-delivery-reader.js';
@@ -233,6 +236,11 @@ export interface TaskServiceCompositionDependencies extends NativeDeliverySessio
   configurationService: AgentConfigRegistry;
   /** Durable latest-handoff repository owned by this task service. */
   handoffRepository: TaskHandoffRepository;
+  /**
+   * Durable task state repository. Defaults to an in-memory store for tests;
+   * the daemon injects the SQLite store so state survives a restart.
+   */
+  taskStateRepository?: TaskStateRepository | undefined;
   /** Shared in-memory delivery snapshots staged by the CLI gateway. */
   snapshots?: TaskDeliverySnapshotStore | undefined;
   /** Durable lifecycle outbox that carries daemon task read intents. */
@@ -252,7 +260,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     machineId: deps.machineId,
   });
 
-  const taskInboxState = new TaskInboxState();
+  const taskStateRepository = deps.taskStateRepository ?? createInMemoryTaskStateRepository();
+  const taskInboxState = new TaskInboxState(taskStateRepository);
   const listeners = new Set<TaskServiceListener>();
   let unsubscribeTaskStatusFeed: (() => void) | undefined;
   let inboxStopped = false;
@@ -265,22 +274,19 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   let bootstrapRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
   let bootstrapRecoveryPromise: Promise<void> | undefined;
 
-  // Turn-end tracking, per (chatroom, role, taskId). In-memory on purpose: a daemon
-  // restart re-bounds the streaks. Two independent counters:
-  //  - turnFailureCounts: consecutive provider failures (failed / timed_out / aborted
+  // Turn-end attempts, per (chatroom, role, taskId), persisted in the task state
+  // repository so they survive a restart. Two independent counters:
+  //  - failure count: consecutive provider failures (failed / timed_out / aborted
   //    turns). Never parks. Each failure schedules the next release with a backoff
   //    capped at 60s (agent work manager). From failure RETRY_WARNING_THRESHOLD + 1
   //    the 'delivery_retrying' warning is recorded, and re-asserted on each later failure.
-  //  - uncoveredLadder: completed turns that end without a covering handoff. Nudge
+  //  - uncovered ladder: completed turns that end without a covering handoff. Nudge
   //    once per session, restart the session once, then park. Only this park writes
   //    'redelivery_exhausted' and stops automatic redelivery, because replaying an
   //    uncovered turn may repeat side effects.
   // Reset on fresh task activity (a new task or reassignment in the feed), on
   // user.start, and on explicit recovery. Daemon-authored transitions (release,
   // claim) reset nothing.
-  const turnFailureCounts = new Map<string, number>();
-  const uncoveredLadder = new Map<string, UncoveredTurnLadderEntry>();
-  const redeliveryExhaustedKeys = new Set<string>();
   // Keys whose retry warning this daemon run wrote, mapped to the taskId. A covered or
   // completed turn clears these. A warning persisted by an earlier run is cleared by the
   // first covered or completed turn for the task in this run (one probe per task per
@@ -486,7 +492,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
    */
   const parkUncoveredTurn = (args: { chatroomId: string; role: string; taskId: string }): void => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    redeliveryExhaustedKeys.add(key);
+    taskStateRepository.markRedeliveryExhausted(key);
     enqueueRetryWarningWrite(() => recordExhaustedOnBackend(args));
     console.log(
       `[NativeDelivery:redelivery-exhausted] chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} reason=uncovered_turn — redelivery stopped; user.start or explicit recovery resets`
@@ -507,22 +513,22 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   }): Promise<{ attempts: number; parked: boolean }> => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
     const plan = planTurnFailure({
-      alreadyParked: redeliveryExhaustedKeys.has(key),
-      failureCount: turnFailureCounts.get(key),
+      alreadyParked: taskStateRepository.isRedeliveryExhausted(key),
+      failureCount: taskStateRepository.failureCount(key),
     });
     if (plan.parked) return { attempts: plan.attempts, parked: true };
     // Synchronous before any await: concurrent failures for one key get distinct attempts.
-    turnFailureCounts.set(key, plan.attempts);
+    const attempts = taskStateRepository.recordFailedTurn(key);
     if (plan.recordRetryWarning) {
       retryWarnings.set(key, args.taskId);
       enqueueRetryWarningWrite(() => recordRetryWarningOnBackend(args.taskId));
       if (plan.warnRetrying) {
         console.warn(
-          `[NativeDelivery:delivery-retrying] chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} attempts=${plan.attempts} — still retrying, backoff capped at 60s`
+          `[NativeDelivery:delivery-retrying] chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} attempts=${attempts} — still retrying, backoff capped at 60s`
         );
       }
     }
-    return { attempts: plan.attempts, parked: false };
+    return { attempts, parked: false };
   };
 
   /**
@@ -540,16 +546,16 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   }): Promise<UncoveredTurnDecision> => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
     const plan = planUncoveredTurnEnd({
-      alreadyParked: redeliveryExhaustedKeys.has(key),
-      failureCount: turnFailureCounts.get(key),
-      ladderEntry: uncoveredLadder.get(key),
+      alreadyParked: taskStateRepository.isRedeliveryExhausted(key),
+      failureCount: taskStateRepository.failureCount(key),
+      ladderEntry: taskStateRepository.ladderEntry(key),
       sessionKey: args.sessionKey,
       nudgeUnavailable: args.nudgeUnavailable ?? false,
     });
     if (plan.alreadyParked) return { action: plan.action };
-    if (plan.clearFailureCount) turnFailureCounts.delete(key);
+    if (plan.clearFailureCount) taskStateRepository.clearFailureCount(key);
     applyRetryWarningAfterTurn(key, args.taskId);
-    if (plan.nextLadderEntry) uncoveredLadder.set(key, plan.nextLadderEntry);
+    if (plan.nextLadderEntry) taskStateRepository.setLadderEntry(key, plan.nextLadderEntry);
     if (plan.parkNow) parkUncoveredTurn(args);
     return { action: plan.action };
   };
@@ -561,14 +567,17 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     sessionKey: string;
   }): void => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    uncoveredLadder.set(key, withNudgeSent(uncoveredLadder.get(key), args.sessionKey));
+    taskStateRepository.setLadderEntry(
+      key,
+      withNudgeSent(taskStateRepository.ladderEntry(key), args.sessionKey)
+    );
   };
 
   /** Covered (handoff-backed) end: clear the ladder entry, the failure counter, and this run's retry warning. Parked marker is kept. */
   const resetTurnTracking = (args: { chatroomId: string; role: string; taskId: string }): void => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    turnFailureCounts.delete(key);
-    uncoveredLadder.delete(key);
+    taskStateRepository.clearFailureCount(key);
+    taskStateRepository.clearLadderEntry(key);
     applyRetryWarningAfterTurn(key, args.taskId);
   };
 
@@ -577,16 +586,16 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     role: string;
     taskId: string;
   }): boolean =>
-    redeliveryExhaustedKeys.has(redeliveryKey(args.chatroomId, args.role, args.taskId));
+    taskStateRepository.isRedeliveryExhausted(
+      redeliveryKey(args.chatroomId, args.role, args.taskId)
+    );
   const clearRedeliveryTrackingForTask = (
     chatroomId: string,
     role: string,
     taskId: string
   ): void => {
     const key = redeliveryKey(chatroomId, role, taskId);
-    turnFailureCounts.delete(key);
-    uncoveredLadder.delete(key);
-    redeliveryExhaustedKeys.delete(key);
+    taskStateRepository.clearAttempt(key);
     warningProbed.delete(key);
     clearRetryWarning(key);
   };
@@ -650,12 +659,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   /** Clears exhausted/redelivery tracking for a whole role (user-initiated agent restart). */
   const clearRoleRedeliveryTracking = (chatroomId: string, role: string): void => {
     const prefix = roleKeyPrefix(chatroomId, role);
-    for (const key of roleScopedKeys(prefix, turnFailureCounts.keys()))
-      turnFailureCounts.delete(key);
-    for (const key of roleScopedKeys(prefix, uncoveredLadder.keys())) uncoveredLadder.delete(key);
-    for (const key of roleScopedKeys(prefix, redeliveryExhaustedKeys)) {
-      redeliveryExhaustedKeys.delete(key);
-    }
+    taskStateRepository.clearAttemptsWithPrefix(prefix);
     for (const key of roleScopedKeys(prefix, retryWarnings.keys())) clearRetryWarning(key);
     for (const key of roleScopedKeys(prefix, warningProbed)) warningProbed.delete(key);
     for (const key of roleScopedKeys(prefix, pendingTurnFailureReleases)) {
@@ -855,7 +859,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     isStopped: () => inboxStopped,
     shouldRecheck: (task, at) => {
       const key = redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId);
-      if (redeliveryExhaustedKeys.has(key)) return false;
+      if (taskStateRepository.isRedeliveryExhausted(key)) return false;
       return !isTaskWorkEvidenceFresh(workEvidence.get(key), at);
     },
   });
@@ -867,10 +871,16 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   });
 
   const roleScopedCountsFor = (chatroomId: string): Record<string, TaskServiceRoleStateCounts> => {
+    const attempts = taskStateRepository.listAttempts();
+    const failureKeys = attempts.filter((entry) => entry.failures > 0).map((entry) => entry.key);
+    const ladderKeys = attempts
+      .filter((entry) => entry.ladder !== undefined)
+      .map((entry) => entry.key);
+    const exhaustedKeys = attempts.filter((entry) => entry.parked).map((entry) => entry.key);
     const roles = rolesInRoleKeys(chatroomId, [
-      ...turnFailureCounts.keys(),
-      ...uncoveredLadder.keys(),
-      ...redeliveryExhaustedKeys,
+      ...failureKeys,
+      ...ladderKeys,
+      ...exhaustedKeys,
       ...retryWarnings.keys(),
       ...warningProbed,
       ...pendingTurnFailureReleases,
@@ -887,9 +897,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     for (const role of [...roles].sort()) {
       const countKeys = (keys: Iterable<string>): number => countRoleKeys(chatroomId, role, keys);
       countsByRole[role] = {
-        turnFailureCounts: countKeys(turnFailureCounts.keys()),
-        uncoveredLadder: countKeys(uncoveredLadder.keys()),
-        redeliveryExhaustedKeys: countKeys(redeliveryExhaustedKeys),
+        turnFailureCounts: countKeys(failureKeys),
+        uncoveredLadder: countKeys(ladderKeys),
+        redeliveryExhaustedKeys: countKeys(exhaustedKeys),
         retryWarnings: countKeys(retryWarnings.keys()),
         warningProbed: countKeys(warningProbed),
         pendingTurnFailureReleases: countKeys(pendingTurnFailureReleases),

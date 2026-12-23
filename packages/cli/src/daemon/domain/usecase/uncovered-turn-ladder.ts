@@ -9,14 +9,13 @@
  * - The restart budget is per task and is never reset by a new session key.
  * - This module holds no state. The caller stores the entry.
  */
+import type { UncoveredTurnLadderEntry } from '../entities/uncovered-turn-ladder.js';
+
+export type { UncoveredTurnLadderEntry };
+
 const MAX_SESSION_RESTARTS_PER_TASK = 1;
 
 const FRESH_ENTRY: UncoveredTurnLadderEntry = { sessionRestarts: 0 };
-
-export interface UncoveredTurnLadderEntry {
-  readonly nudgedSessionKey?: string | undefined;
-  readonly sessionRestarts: number;
-}
 
 export type UncoveredTurnDecision =
   | { readonly action: 'nudge' }

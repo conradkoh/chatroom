@@ -269,8 +269,9 @@ export class AgentWorkManager {
   private respawnRestartSeq = 0;
   /**
    * Provider-failure releases waiting out their exponential backoff, keyed by
-   * `chatroom:role:taskId`. In-memory on purpose: a daemon restart clears both
-   * the timers and the in-memory attempt budget (known limitation).
+   * `chatroom:role:taskId`. The timers are in-memory: a daemon restart clears
+   * them, and the durable attempts in the task state repository bound the next
+   * backoff.
    */
   private readonly turnFailureReleaseTimers = new Map<
     string,
