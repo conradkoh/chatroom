@@ -14,6 +14,10 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { omitUndefined } from '../../../../convex/lib/omitUndefined';
 import { ACTIVE_TASK_STATUSES } from '../../entities/task';
+import { normalizePlacementRole } from '../agent/get-role-placement';
+
+/** Slim projection row type exported for projection-routing writers. */
+export type ActiveTaskHeaderRow = Doc<'chatroom_activeTaskHeaders'>;
 
 /** Active task statuses, matching the `chatroom_activeTaskHeaders.status` validator. */
 type ActiveTaskHeaderStatus = 'pending' | 'acknowledged' | 'in_progress';
@@ -134,4 +138,22 @@ export async function removeActiveTaskHeader(
   taskId: Id<'chatroom_tasks'>
 ): Promise<void> {
   await deleteHeaderRow(ctx, await readHeader(ctx, taskId));
+}
+
+/**
+ * Lists the active task header rows assigned to one role, matched
+ * case-insensitively and ordered deterministically by creation time.
+ */
+export async function listActiveTaskHeadersForRole(
+  ctx: MutationCtx,
+  args: { chatroomId: Id<'chatroom_rooms'>; role: string }
+): Promise<ActiveTaskHeaderRow[]> {
+  const role = normalizePlacementRole(args.role);
+  const headers = await ctx.db
+    .query('chatroom_activeTaskHeaders')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
+    .collect();
+  return headers
+    .filter((header) => normalizePlacementRole(header.assignedTo) === role)
+    .sort((a, b) => a.createdAt - b.createdAt);
 }

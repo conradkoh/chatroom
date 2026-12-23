@@ -10,6 +10,7 @@
  * Creating or moving a role placement emits the same entries for the role's
  * already-active tasks, using the slim active task header projection.
  */
+import { listActiveTaskHeadersForRole, type ActiveTaskHeaderRow } from './active-task-header';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import {
@@ -173,25 +174,10 @@ async function insertTaskChange(
   });
 }
 
-/** Active task header rows assigned to one role, matched case-insensitively. */
-async function listActiveTaskHeadersForRole(
-  ctx: MutationCtx,
-  args: { chatroomId: Id<'chatroom_rooms'>; role: string }
-): Promise<Doc<'chatroom_activeTaskHeaders'>[]> {
-  const role = normalizePlacementRole(args.role);
-  const headers = await ctx.db
-    .query('chatroom_activeTaskHeaders')
-    .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-    .collect();
-  return headers
-    .filter((header) => normalizePlacementRole(header.assignedTo) === role)
-    .sort((a, b) => a.createdAt - b.createdAt);
-}
-
 async function emitRolePlacementTaskChange(
   ctx: MutationCtx,
   args: {
-    readonly header: Doc<'chatroom_activeTaskHeaders'>;
+    readonly header: ActiveTaskHeaderRow;
     readonly role: string;
     readonly previousMachineId: string | null;
     readonly machineId: string;
