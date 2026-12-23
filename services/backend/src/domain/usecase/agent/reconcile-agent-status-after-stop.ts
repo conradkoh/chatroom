@@ -34,7 +34,6 @@ function isSameWorkingDir(rowDir: string | undefined, scopeDir: string): boolean
   }
 }
 
-// fallow-ignore-next-line complexity
 function claimsLiveProcess(row: RoleStatusRow): boolean {
   return LIVE_CLAIM_STATUSES.has(row.status) || row.observedPid !== undefined;
 }

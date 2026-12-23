@@ -123,7 +123,7 @@ function toTaskChangeEntry(row: Doc<'chatroom_machineTaskChanges'>) {
  * Marks numbered pending configuration rows at or below the acknowledged
  * cursor processed. The rows written before `seq` existed hold an undefined
  * position in this index, which an `lte` bound also matches, so they are
- * skipped and stay for the daemon's legacy seed.
+ * skipped and never enter the stream.
  */
 async function markAppliedConfigRowsProcessed(
   ctx: MutationCtx,
@@ -251,8 +251,8 @@ export const listAfterSeq = query({
  * identity. A requested position beyond the allocated head, or not a
  * non-negative integer, never moves the cursor. An acknowledgement for another
  * stream incarnation changes nothing and returns the current identity. Marks
- * applied configuration rows processed so the legacy inbox stays consistent
- * for older daemons.
+ * applied configuration rows processed and deletes applied ordinary command
+ * rows.
  */
 export const acknowledge = mutation({
   args: {
