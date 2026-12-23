@@ -96,6 +96,8 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
         emitAgentStartFailed,
         registerWorkspace: vi.fn(async () => undefined),
       },
+      slot: { getSlot: () => undefined },
+      restart: vi.fn(async () => undefined),
       isValidStartReason: () => true,
     },
     createRequestRestartAgentDeps: () => ({

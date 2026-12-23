@@ -92,17 +92,17 @@ interface StatusRow {
   workingDir: string | null;
 }
 
-/** Runs the server-side apply decision and prints what it did. */
+/** Prints what `agents.applyConfig` requested the daemon to do. */
 function printApplyResult(result: ApplyAgentConfigResult): void {
-  const { role, outcome, running, previous, effective } = result;
+  const { role, outcome, previous, effective } = result;
   if (outcome === 'unchanged') {
     console.log(
       `No change: ${role} already uses ${effective.agentHarness} / ${effective.model}; not restarted`
     );
-  } else if (outcome === 'restarted') {
-    console.log(`✅ Restart requested for ${role}`);
+  } else if (outcome === 'requested') {
+    console.log(`✅ Start requested for ${role}`);
   } else {
-    console.log(running ? `✅ Saved ${role}` : `✅ Saved ${role} (not running)`);
+    console.log(`✅ Saved ${role}`);
   }
   // "(was …)" only when something changed; "none" when there was no previous config.
   const was = (old: string | undefined) =>
@@ -112,13 +112,11 @@ function printApplyResult(result: ApplyAgentConfigResult): void {
   console.log(`  Machine ID: ${effective.machineId}`);
   console.log(`  Working directory: ${effective.workingDir}`);
   const note =
-    outcome === 'restarted'
-      ? 'Agent restarted with the new configuration.'
-      : outcome === 'saved' && !running
-        ? 'The agent is not running; the new configuration is used the next time it starts.'
-        : outcome === 'saved'
-          ? 'The running agent has no managed configuration and was not restarted.'
-          : null;
+    outcome === 'requested'
+      ? 'The daemon restarts a running agent with the new configuration.'
+      : outcome === 'saved'
+        ? 'The new configuration is used the next time the agent starts.'
+        : null;
   if (note) console.log(`  ${note}`);
 }
 

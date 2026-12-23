@@ -73,6 +73,7 @@ import {
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
 import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
 import { createRepositoryLedgerService } from '../domain/usecase/repository-ledger-service.js';
+import { requestRestartAgent } from '../domain/usecase/request-restart-agent.js';
 import { createRestartOrchestratorInFlight } from '../domain/usecase/restart-orchestrator.js';
 import type { MachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
@@ -404,7 +405,37 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       getNativeDelivery: () => taskInboxHandle?.nativeDelivery ?? null,
       drainCommandRuns: () => commandRunDispatcher.drainActionableRuns(),
       evictStalePendingStops: () => processManager.evictStalePendingStops(),
-      requestStartAgent: createRequestStartAgentDeps(session, deps.agentProcessManagerService),
+      requestStartAgent: createRequestStartAgentDeps(session, deps.agentProcessManagerService, {
+        slot: agentProcessManager,
+        restart: (event) => {
+          const nativeDelivery = taskInboxHandle?.nativeDelivery;
+          if (!nativeDelivery) {
+            // Throw, not return: the stream cursor must hold the entry.
+            throw new Error('command received before task inbox started');
+          }
+          return requestRestartAgent(
+            createRestartAgentDeps(
+              agentProcessManager,
+              session,
+              deps.agentProcessManagerService,
+              nativeDelivery,
+              restartInFlight
+            ),
+            {
+              _id: event._id,
+              chatroomId: event.chatroomId,
+              machineId: session.machineId,
+              role: event.role,
+              agentHarness: event.agentHarness,
+              model: event.model,
+              workingDir: event.workingDir,
+              correlationId: event._id,
+              deadline: event.deadline,
+              wantResume: event.wantResume,
+            }
+          );
+        },
+      }),
       taskComplete: {
         completeTask: (args) => session.taskService.completeTask(args),
       },

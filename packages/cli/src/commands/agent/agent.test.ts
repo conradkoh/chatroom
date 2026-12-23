@@ -26,8 +26,7 @@ function deps(configs: unknown[] = []) {
 
 const appliedResult = {
   role: 'solo',
-  outcome: 'restarted' as const,
-  running: true,
+  outcome: 'requested' as const,
   previous: { agentHarness: 'claude-sdk', model: 'old-model' },
   effective: {
     agentHarness: 'codex-sdk',
@@ -36,7 +35,7 @@ const appliedResult = {
     workingDir: '/work/repo',
     workspaceId: 'ws_1',
   },
-  correlationId: 'corr_1',
+  commandId: 'command_1',
 };
 
 function output(spy: { mock: { calls: unknown[][] } }): string {
@@ -85,7 +84,7 @@ describe('agent commands', () => {
     log.mockRestore();
   });
 
-  test('set prints the restarted outcome', async () => {
+  test('set prints the requested outcome', async () => {
     const d = deps();
     d.backend.mutation.mockResolvedValue(appliedResult);
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -93,39 +92,17 @@ describe('agent commands', () => {
     await setAgentConfig('room_1', { role: 'solo', harness: 'codex-sdk', model: 'm' }, d);
 
     const text = output(log);
-    expect(text).toContain('✅ Restart requested for solo');
+    expect(text).toContain('✅ Start requested for solo');
     expect(text).toContain('  Harness: codex-sdk (was claude-sdk)');
-    expect(text).toContain('Agent restarted with the new configuration.');
+    expect(text).toContain('The daemon restarts a running agent with the new configuration.');
     log.mockRestore();
   });
 
-  test('set prints the saved-and-not-running outcome', async () => {
+  test('set prints the saved outcome', async () => {
     const d = deps();
     d.backend.mutation.mockResolvedValue({
       ...appliedResult,
       outcome: 'saved',
-      running: false,
-      previous: null,
-    });
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-
-    await setAgentConfig('room_1', { role: 'solo', harness: 'codex-sdk', model: 'm' }, d);
-
-    const text = output(log);
-    expect(text).toContain('✅ Saved solo (not running)');
-    expect(text).toContain('  Harness: codex-sdk (was none)');
-    expect(text).toContain(
-      'The agent is not running; the new configuration is used the next time it starts.'
-    );
-    log.mockRestore();
-  });
-
-  test('set prints the saved-while-running outcome', async () => {
-    const d = deps();
-    d.backend.mutation.mockResolvedValue({
-      ...appliedResult,
-      outcome: 'saved',
-      running: true,
       previous: null,
     });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -134,8 +111,8 @@ describe('agent commands', () => {
 
     const text = output(log);
     expect(text).toContain('✅ Saved solo');
-    expect(text).not.toContain('✅ Saved solo (not running)');
-    expect(text).toContain('The running agent has no managed configuration and was not restarted.');
+    expect(text).toContain('  Harness: codex-sdk (was none)');
+    expect(text).toContain('The new configuration is used the next time the agent starts.');
     log.mockRestore();
   });
 

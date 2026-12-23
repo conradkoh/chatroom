@@ -6,7 +6,11 @@ import { api } from '../../../api.js';
 import type { Id } from '../../../api.js';
 import { buildAgentStatusFact } from '../../domain/entities/agent-lifecycle-fact.js';
 import type { NativeDeliveryPort } from '../../domain/usecase/request-restart-agent.js';
-import type { RequestStartAgentDeps } from '../../domain/usecase/request-start-agent.js';
+import type {
+  RequestStartAgentDeps,
+  RequestStartAgentEvent,
+  RequestStartAgentSlotPort,
+} from '../../domain/usecase/request-start-agent.js';
 import type { RestartAgentDeps } from '../../domain/usecase/restart-agent.js';
 import { runRestartOrchestrator } from '../../domain/usecase/restart-orchestrator.js';
 import type { RestartOrchestratorInFlight } from '../../domain/usecase/restart-orchestrator.js';
@@ -19,7 +23,6 @@ import type {
 } from '../daemon-services.js';
 import type { AgentHarness } from '../daemon-types.js';
 
-// fallow-ignore-next-line unused-export
 export function createStartAgentDeps(
   session: DaemonSessionServiceShape,
   processManagerService: AgentProcessManagerService
@@ -89,16 +92,26 @@ export function createStartAgentDeps(
   };
 }
 
+/** Local slot and restart ports the start handler decides from. */
+export interface RequestStartAgentLocalPorts {
+  slot: RequestStartAgentSlotPort;
+  /** Restarts one running slot from the requested configuration. */
+  restart: (event: RequestStartAgentEvent) => Promise<void>;
+}
+
 /**
  * Builds the start command ports. The wire reason guard stays on the backend vocabulary,
- * so the adapter supplies it.
+ * so the adapter supplies it. The daemon decides no-op, start, or restart from its local slot.
  */
 export function createRequestStartAgentDeps(
   session: DaemonSessionServiceShape,
-  processManagerService: AgentProcessManagerService
+  processManagerService: AgentProcessManagerService,
+  local: RequestStartAgentLocalPorts
 ): RequestStartAgentDeps {
   return {
     ...createStartAgentDeps(session, processManagerService),
+    slot: local.slot,
+    restart: local.restart,
     isValidStartReason: (reason: string): reason is AgentStartReason => isAgentStartReason(reason),
   };
 }
