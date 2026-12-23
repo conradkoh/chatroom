@@ -51,9 +51,13 @@ function createGateway(initial: { entries?: TestEntry[]; head?: MachineActionStr
   const acks: number[] = [];
   const ackStreamIds: (string | null)[] = [];
   const listRequests: { afterSeq: number; limit: number }[] = [];
+  let getHeadCalls = 0;
 
   const gateway: MachineActionStreamGateway<TestEntry> = {
-    getHead: async () => ({ ...head }),
+    getHead: async () => {
+      getHeadCalls += 1;
+      return { ...head };
+    },
     listAfterSeq: async (afterSeq, limit) => {
       listRequests.push({ afterSeq, limit });
       if (listOverride !== undefined) {
@@ -98,6 +102,7 @@ function createGateway(initial: { entries?: TestEntry[]; head?: MachineActionStr
     acks,
     ackStreamIds,
     listRequests,
+    getHeadCalls: () => getHeadCalls,
     head: () => ({ ...head }),
     setHead(next: MachineActionStreamHead) {
       head = next;
@@ -722,6 +727,7 @@ describe('machine action stream incarnation', () => {
 
     expect(applier.resets()).toBe(1);
     expect(applier.appliedTags).toEqual(['fresh']);
+    expect(harness.getHeadCalls()).toBe(2);
     expect(harness.acks).toEqual([1]);
     expect(harness.ackStreamIds).toEqual([STREAM_B]);
     expect(memory.current()).toEqual({ streamId: STREAM_B, appliedSeq: 1 });
@@ -1142,6 +1148,171 @@ describe('machine action stream sync retry', () => {
       await vi.advanceTimersByTimeAsync(1_000);
 
       expect(listCalls).toBe(2);
+      expect(applier.applied).toEqual([1]);
+      expect(harness.acks).toEqual([1]);
+      stream.stop();
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('machine action stream feed head reuse', () => {
+  test('a bound-consistent feed head skips getHead and still lists new entries', async () => {
+    const harness = createGateway();
+    const memory = createMemoryStore();
+    const applier = createApplier();
+    const feed = createFeedStub();
+    const stream = streamFor(harness, memory.store, applier);
+
+    await stream.start(feed.feed);
+    expect(harness.getHeadCalls()).toBe(1);
+    expect(harness.listRequests).toHaveLength(1);
+
+    harness.addEntries(entry(1));
+    harness.raiseHead(1);
+    feed.fire({ streamId: STREAM_A, seq: 1, acknowledgedSeq: 0 });
+    await tick();
+    await tick();
+
+    expect(harness.getHeadCalls()).toBe(1);
+    expect(harness.listRequests.map((request) => request.afterSeq)).toEqual([0, 0]);
+    expect(applier.applied).toEqual([1]);
+    expect(harness.acks).toEqual([1]);
+    stream.stop();
+  });
+
+  test('a feed head at the cursor skips listAfterSeq and retries a lagging acknowledgement', async () => {
+    vi.useFakeTimers();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway({
+        entries: [entry(1)],
+        head: { streamId: STREAM_A, seq: 1, acknowledgedSeq: 0 },
+      });
+      const originalAck = harness.gateway.acknowledge;
+      let failedOnce = false;
+      harness.gateway.acknowledge = async (streamId, appliedSeq) => {
+        if (!failedOnce) {
+          failedOnce = true;
+          throw new Error('network blip');
+        }
+        return originalAck(streamId, appliedSeq);
+      };
+      const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 1 });
+      const applier = createApplier();
+      const feed = createFeedStub();
+      const stream = streamFor(harness, memory.store, applier);
+
+      await stream.start(feed.feed);
+      expect(harness.getHeadCalls()).toBe(1);
+      expect(harness.listRequests).toEqual([{ afterSeq: 1, limit: 100 }]);
+      expect(harness.acks).toEqual([]);
+
+      // A feed head at the cursor avoids both reads and retries the ack.
+      feed.fire({ streamId: STREAM_A, seq: 1, acknowledgedSeq: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(harness.getHeadCalls()).toBe(1);
+      expect(harness.listRequests).toHaveLength(1);
+      expect(harness.acks).toEqual([1]);
+
+      // The confirmed ack clears the pending retry timer.
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(harness.acks).toEqual([1]);
+      stream.stop();
+    } finally {
+      warnSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test('a feed head with another stream id falls back to getHead before resetting', async () => {
+    const harness = createGateway({
+      entries: [entry(1), entry(2)],
+      head: { streamId: STREAM_A, seq: 2, acknowledgedSeq: 2 },
+    });
+    const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 2 });
+    const applier = createApplier();
+    const feed = createFeedStub();
+    const stream = streamFor(harness, memory.store, applier);
+    await stream.start(feed.feed);
+    expect(harness.getHeadCalls()).toBe(1);
+
+    harness.setStreamId(STREAM_B);
+    harness.setHead({ streamId: STREAM_B, seq: 2, acknowledgedSeq: 0 });
+    feed.fire({ streamId: STREAM_B, seq: 2, acknowledgedSeq: 0 });
+    await tick();
+    await tick();
+
+    expect(harness.getHeadCalls()).toBe(2);
+    expect(applier.resets()).toBe(1);
+    expect(applier.applied).toEqual([1, 2]);
+    expect(harness.acks).toEqual([2]);
+    expect(harness.ackStreamIds).toEqual([STREAM_B]);
+    expect(memory.current()).toEqual({ streamId: STREAM_B, appliedSeq: 2 });
+    stream.stop();
+  });
+
+  test('a feed head behind the cursor falls back to getHead before resetting', async () => {
+    const harness = createGateway({
+      entries: [entry(1), entry(2)],
+      head: { streamId: STREAM_A, seq: 2, acknowledgedSeq: 2 },
+    });
+    const memory = createMemoryStore({ streamId: STREAM_A, appliedSeq: 2 });
+    const applier = createApplier();
+    const feed = createFeedStub();
+    const stream = streamFor(harness, memory.store, applier);
+    await stream.start(feed.feed);
+    expect(harness.getHeadCalls()).toBe(1);
+
+    harness.setHead({ streamId: STREAM_A, seq: 1, acknowledgedSeq: 0 });
+    feed.fire({ streamId: STREAM_A, seq: 1, acknowledgedSeq: 0 });
+    await tick();
+    await tick();
+
+    expect(harness.getHeadCalls()).toBe(2);
+    expect(applier.resets()).toBe(1);
+    expect(applier.applied).toEqual([1, 2]);
+    expect(harness.acks).toEqual([2]);
+    expect(memory.current()).toEqual({ streamId: STREAM_A, appliedSeq: 2 });
+    stream.stop();
+  });
+
+  test('a failed feed-driven sync clears the pending head so the retry reads the head', async () => {
+    vi.useFakeTimers();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const harness = createGateway();
+      const memory = createMemoryStore();
+      const applier = createApplier();
+      const realApply = applier.apply;
+      let failOnce = true;
+      applier.apply = async (candidate) => {
+        if (candidate.seq === 1 && failOnce) {
+          failOnce = false;
+          throw new Error('handler threw');
+        }
+        await realApply(candidate);
+      };
+      const feed = createFeedStub();
+      const stream = streamFor(harness, memory.store, applier);
+
+      await stream.start(feed.feed);
+      expect(harness.getHeadCalls()).toBe(1);
+
+      harness.addEntries(entry(1));
+      harness.raiseHead(1);
+      feed.fire({ streamId: STREAM_A, seq: 1, acknowledgedSeq: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(harness.getHeadCalls()).toBe(1);
+      expect(applier.applied).toEqual([]);
+      expect(harness.acks).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(harness.getHeadCalls()).toBe(2);
       expect(applier.applied).toEqual([1]);
       expect(harness.acks).toEqual([1]);
       stream.stop();

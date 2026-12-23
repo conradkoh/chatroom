@@ -118,6 +118,19 @@ function needsReset(
   return observed.seq < cursor;
 }
 
+/** A feed head is usable only when it cannot imply a stale reset. */
+function headFromFeed(
+  fed: MachineActionStreamHead | undefined,
+  boundStreamId: string | null | undefined,
+  cursor: MachineActionSeq
+): MachineActionStreamHead | undefined {
+  if (fed === undefined) return undefined;
+  if (boundStreamId === undefined) return undefined;
+  if (fed.streamId !== boundStreamId) return undefined;
+  if (fed.seq < cursor) return undefined;
+  return fed;
+}
+
 /**
  * Restores the durable cursor bound to a stream incarnation. A missing record
  * (fresh machine), an unbound record without `streamId`, or a malformed record
@@ -160,6 +173,8 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
   let stopped = false;
   let stopFeed: Unsubscribe | undefined;
   let syncChain = Promise.resolve();
+  /** Feed head delivered while the sync chain was busy; consumed once by the next sync. */
+  let pendingHead: MachineActionStreamHead | undefined;
 
   const reportPosition = (): void => {
     deps.applier.updateSyncPosition?.({ appliedSeq: cursor, headSeq: knownHeadSeq });
@@ -333,21 +348,27 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
   };
 
   /**
-   * One sync: read the head and reset when the cursor is unbound, the identity
-   * changed, or the same stream rewound. Then apply the contiguous prefix,
-   * persist the cursor after each entry, and acknowledge the bound cursor. A
-   * page with a changed identity sends the sync back to read the head again. A
-   * gap stops the prefix where it is.
+   * One sync: read the head (or reuse a bound-consistent feed head) and reset
+   * when the cursor is unbound, the identity changed, or the same stream
+   * rewound. Then apply the contiguous prefix, persist the cursor after each
+   * entry, and acknowledge the bound cursor. A page with a changed identity
+   * sends the sync back to read the head again. A gap stops the prefix where
+   * it is.
    */
-  const syncOnce = async (): Promise<void> => {
+  const syncOnce = async (fedHead?: MachineActionStreamHead): Promise<void> => {
     let reobservations = 0;
+    let candidate = fedHead;
     for (;;) {
-      const head = await deps.gateway.getHead();
+      const fed = headFromFeed(candidate, boundStreamId, cursor);
+      const head = fed ?? (await deps.gateway.getHead());
+      candidate = undefined;
       if (needsReset(boundStreamId, cursor, head)) {
         await resetTo(head);
       } else {
         observeHead(head);
       }
+      // A bound-consistent feed head at the cursor has no new entry to read.
+      if (fed !== undefined && head.seq === cursor) break;
       const outcome = await drainPages();
       if (outcome === 'complete') break;
       if (outcome === 'abort') return;
@@ -360,7 +381,12 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
   /** Queues one sync behind the in-flight one; a failure schedules a capped-backoff retry. */
   const enqueueSync = (): Promise<void> => {
     syncChain = syncChain
-      .then(() => (stopped ? undefined : syncOnce()))
+      .then(() => {
+        if (stopped) return undefined;
+        const fed = pendingHead;
+        pendingHead = undefined;
+        return syncOnce(fed);
+      })
       .then(() => {
         clearSyncRetry();
         syncRetryDelayMs = SYNC_RETRY_BASE_DELAY_MS;
@@ -387,6 +413,7 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
         // A head for a changed or rewound stream must not raise the position;
         // the queued sync resets instead.
         if (!needsReset(boundStreamId, cursor, head)) observeHead(head);
+        pendingHead = head;
         void enqueueSync();
       });
     },
@@ -394,6 +421,7 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
       stopped = true;
       stopFeed?.();
       stopFeed = undefined;
+      pendingHead = undefined;
       clearAckRetry();
       clearSyncRetry();
       syncRetryDelayMs = SYNC_RETRY_BASE_DELAY_MS;
