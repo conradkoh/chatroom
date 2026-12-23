@@ -11,8 +11,8 @@
  * missing, unbound, or malformed cursor, an identity mismatch, or a same-
  * identity rewind clears the stream-fed applier state and replays from zero.
  *
- * A rejected sync (apply, prepare, reset, or read failure) holds the cursor
- * and retries with capped exponential backoff until success or `stop()`.
+ * A rejected sync (apply, reset, or read failure) holds the cursor and retries
+ * with capped exponential backoff until success or `stop()`.
  */
 
 import { z } from 'zod';
@@ -41,8 +41,6 @@ export interface MachineActionStreamGateway<TEntry extends MachineActionStreamEn
 
 /** Routes one stream entry to the handler for its kind. */
 export interface MachineActionApplier<TEntry extends MachineActionStreamEntryLike> {
-  /** Optional one-time preparation before the first sync (for example a legacy prefix seed). */
-  prepare?(): Promise<void>;
   /** Clears stream-fed state. Must clear in-memory state synchronously before any await. */
   reset(): Promise<void> | void;
   /** Applies one entry. The cursor advances only after this resolves. */
@@ -67,7 +65,7 @@ export interface MachineActionStreamDeps<TEntry extends MachineActionStreamEntry
 }
 
 export interface MachineActionStream {
-  /** Prepares the applier, syncs to the head, then follows the feed head watch. */
+  /** Syncs to the head, then follows the feed head watch. */
   start(feed?: MachineActionStreamFeed): Promise<void>;
   /** Detaches the watch and stops acknowledgement retries; the persisted cursor stays. */
   stop(): void;
@@ -159,7 +157,6 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
   let syncFailureCount = 0;
   let ackInFlight = false;
   let ackAgain = false;
-  let prepared = false;
   let stopped = false;
   let stopFeed: Unsubscribe | undefined;
   let syncChain = Promise.resolve();
@@ -241,7 +238,6 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     cursor = 0;
     knownHeadSeq = undefined;
     acknowledgedSeq = 0;
-    prepared = false;
     clearAckRetry();
     // The applier clears its in-memory state synchronously before any await.
     reportPosition();
@@ -338,11 +334,10 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
 
   /**
    * One sync: read the head and reset when the cursor is unbound, the identity
-   * changed, or the same stream rewound. Then prepare the applier (one-time
-   * legacy seed), apply the contiguous prefix, persist the cursor after each
-   * entry, and acknowledge the bound cursor. A page with a changed identity
-   * sends the sync back to read the head again. A gap stops the prefix where it
-   * is.
+   * changed, or the same stream rewound. Then apply the contiguous prefix,
+   * persist the cursor after each entry, and acknowledge the bound cursor. A
+   * page with a changed identity sends the sync back to read the head again. A
+   * gap stops the prefix where it is.
    */
   const syncOnce = async (): Promise<void> => {
     let reobservations = 0;
@@ -353,7 +348,6 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
       } else {
         observeHead(head);
       }
-      await prepareOnce();
       const outcome = await drainPages();
       if (outcome === 'complete') break;
       if (outcome === 'abort') return;
@@ -382,12 +376,6 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
         scheduleSyncRetry();
       });
     return syncChain;
-  };
-
-  const prepareOnce = async (): Promise<void> => {
-    if (prepared) return;
-    await deps.applier.prepare?.();
-    prepared = true;
   };
 
   return {
