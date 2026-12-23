@@ -170,7 +170,7 @@ describe('message wake favourites plan', () => {
     }
   });
 
-  test('the wake plan excludes an online role', async () => {
+  test('the wake plan ignores the status projection and still offers an online role', async () => {
     const { sessionId, chatroomId, workspaceId, machineId } = await seedStoppedTrio('online-role');
     await t.run((ctx) =>
       ctx.db.insert('chatroom_agentRoleStatusReadModel', {
@@ -189,7 +189,11 @@ describe('message wake favourites plan', () => {
       chatroomId,
       mode: 'wake',
     });
-    expect(plan.offers.map((offer) => offer.role).sort()).toEqual(['coordinator', 'specifier']);
+    expect(plan.offers.map((offer) => offer.role).sort()).toEqual([
+      'builder',
+      'coordinator',
+      'specifier',
+    ]);
   });
 
   test('wake plans only the primary workspace and the wake names it', async () => {
@@ -281,28 +285,20 @@ describe('message wake favourites plan', () => {
     ).rejects.toThrow(/Validator error: Expected one of literal, literal, got `.*wake.*`/);
   });
 
-  test('an empty wake returns the active assignment and no offers', async () => {
-    const { sessionId, chatroomId, workspaceId, machineId } = await seedStoppedTrio('empty-wake');
+  test('a wake for a room without an assignment returns no offers', async () => {
+    const { sessionId, chatroomId } = await seedStoppedTrio('empty-wake');
     await t.run(async (ctx) => {
-      for (const role of TRIO_ROLES) {
-        await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
-          chatroomId,
-          workspaceId,
-          role,
-          roleKind: 'persistent',
-          status: 'working',
-          machineId,
-          workingDir: '/repo/trio',
-          projectedAt: Date.now(),
-        });
-      }
+      const active = await ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first();
+      if (active) await ctx.db.delete('chatroom_activeTeamStructures', active._id);
     });
     const plan = await t.query(api.agents.getAgentFavoritePlan, {
       sessionId: sessionId as never,
       chatroomId,
       mode: 'wake',
     });
-    expect(plan.activeTeam).not.toBeNull();
-    expect(plan.offers).toEqual([]);
+    expect(plan).toEqual({ activeTeam: null, workspaceCount: 0, offers: [] });
   });
 });

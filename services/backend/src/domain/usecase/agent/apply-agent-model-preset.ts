@@ -4,8 +4,9 @@
  * The confirming mutation re-resolves the team, the workspace, the preset and
  * every role, decides all expected failures in one read-only preflight, then
  * writes. It reuses `applyAgentConfig`, so an unchanged role gets no write, a
- * changed stopped role is saved only, and a changed running role restarts once.
- * There is no second restart or stop path.
+ * changed role is saved, and a changed saved role appends one start action.
+ * The daemon decides no-op or restart from its local slot. There is no second
+ * restart or stop path.
  */
 
 import {
@@ -17,13 +18,8 @@ import {
   upsertPresetSelection,
   type PresetId,
 } from './agent-model-presets';
-import {
-  applyAgentConfig,
-  blockedRestartReason,
-  isTargetRunningFromRows,
-} from './apply-agent-config';
+import { applyAgentConfig, TEAM_STOP_PENDING_MESSAGE } from './apply-agent-config';
 import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
-import { readChatroomStatusRows } from './read-chatroom-status-rows';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
 import {
   readHarnessModels,
@@ -47,7 +43,7 @@ type WorkspaceId = Id<'chatroom_workspaces'>;
 
 export type AgentModelPresetSlotResult = {
   role: string;
-  outcome: 'unchanged' | 'saved' | 'restarted' | 'failed';
+  outcome: 'unchanged' | 'saved' | 'requested' | 'failed';
   reason?: AgentConfigReason | undefined;
 };
 
@@ -124,8 +120,7 @@ export async function applyAgentModelPreset(
   if (!presetFitsScope(preset, scope, args.requestedBy)) return { outcome: 'stale_preset' };
   if (preset.updatedAt !== args.expectedPresetUpdatedAt) return { outcome: 'stale_preset' };
 
-  // 4. One bounded status read and one team-switch stop read, shared by every entry.
-  const statusRows = await readChatroomStatusRows(ctx, args.chatroomId);
+  // 4. One team-switch stop read, shared by every entry.
   const stopPending = (await findTeamSwitchStop(ctx, { chatroomId: args.chatroomId })) !== null;
   const availability: HarnessAvailability = {
     harnesses: await readMachineAvailableHarnesses(ctx, scope.machine.machineId),
@@ -207,12 +202,15 @@ export async function applyAgentModelPreset(
       continue;
     }
 
-    if (target.previous && isTargetRunningFromRows(statusRows, target)) {
-      const blocked = blockedRestartReason({ stopPending, previous: target.previous });
-      if (blocked) {
-        results.push({ role: canonicalRole, outcome: 'failed', reason: blocked });
-        continue;
-      }
+    if (target.previous && stopPending) {
+      // A changed saved configuration appends a start request, which is a launch
+      // and waits for the team-switch stop.
+      results.push({
+        role: canonicalRole,
+        outcome: 'failed',
+        reason: { code: 'team_stop_pending', message: TEAM_STOP_PENDING_MESSAGE },
+      });
+      continue;
     }
 
     writes.push({ role: canonicalRole, machine: scope.machine, proposed, target });
@@ -221,7 +219,7 @@ export async function applyAgentModelPreset(
 
   // 5. Writes happen only after every entry passed the read-only preflight.
   let appliedCount = 0;
-  const outcomeByRole = new Map<string, 'unchanged' | 'saved' | 'restarted'>();
+  const outcomeByRole = new Map<string, 'unchanged' | 'saved' | 'requested'>();
   for (const write of writes) {
     const applied = await applyAgentConfig(ctx, {
       target: write.target,

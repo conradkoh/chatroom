@@ -24,9 +24,8 @@ const FORBIDDEN_TABLES = [
 ] as const;
 
 /**
- * Files allowed to name a projection table. Projectors write the read model,
- * query assembly renders it, and the PR 12 start-admission files still read it
- * until PR 12 removes those reads.
+ * Files allowed to name a projection table. Projectors write the read model and
+ * query assembly renders it; a domain decision never reads one.
  */
 const ALLOWLIST = new Set([
   // Projectors, stop-completion reconciliation, and the bounded query reader.
@@ -44,14 +43,6 @@ const ALLOWLIST = new Set([
   'usecase/machine/write-workspace-task-inbox-event.ts',
   'usecase/task/active-task-header.ts',
   'usecase/machine/machine-scoped-tables.ts',
-  // Start admission: PR 12 removes these reads.
-  'usecase/agent/agent-model-presets.ts',
-  'usecase/agent/apply-agent-config.ts',
-  'usecase/agent/apply-to-machine.ts',
-  'usecase/agent/authorize-agent-start.ts',
-  'usecase/agent/request-chatroom-agent-operation.ts',
-  'usecase/agent/start-agent-from-current-config.ts',
-  'usecase/agent/workspace-live-start.ts',
 ]);
 
 /** The PR 11 decision paths this check must keep free of projection reads. */
@@ -61,6 +52,20 @@ const PR_11_DECISION_PATHS = [
   'usecase/agent/agent-exited.ts',
   'usecase/team/update-team.ts',
   'usecase/workspace/switch-chatroom-workspace.ts',
+];
+
+/** The PR 12 start and restart admission paths this check must keep free. */
+const PR_12_ADMISSION_PATHS = [
+  'usecase/agent/authorize-agent-start.ts',
+  'usecase/agent/apply-agent-config.ts',
+  'usecase/agent/apply-agent-model-preset.ts',
+  'usecase/agent/apply-to-machine.ts',
+  'usecase/agent/apply-to-machine-run.ts',
+  'usecase/agent/agent-model-presets.ts',
+  'usecase/agent/top-agent-favorites.ts',
+  'usecase/agent/start-agent-from-current-config.ts',
+  'usecase/agent/request-chatroom-agent-operation.ts',
+  'usecase/agent/workspace-live-start.ts',
 ];
 
 function sourceFiles(dir: string): string[] {
@@ -104,6 +109,15 @@ describe('I2 projection decision guard', () => {
       expect(ALLOWLIST.has(rel)).toBe(false);
       const text = readFileSync(join(DOMAIN_ROOT, rel), 'utf8');
       expect(tablesIn(text)).toEqual([]);
+    }
+  });
+
+  test('start and restart admission reads no daemon-fed status projection', () => {
+    for (const rel of PR_12_ADMISSION_PATHS) {
+      expect(ALLOWLIST.has(rel)).toBe(false);
+      const text = readFileSync(join(DOMAIN_ROOT, rel), 'utf8');
+      expect(tablesIn(text)).toEqual([]);
+      expect(text).not.toMatch(/already_online|hasLiveWorker|isTargetRunning/);
     }
   });
 });

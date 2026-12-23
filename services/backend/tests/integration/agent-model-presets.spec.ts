@@ -377,7 +377,7 @@ describe('agent model presets: active selection', () => {
 // ─── R5: apply outcomes with change-only restarts ────────────────────────────
 
 describe('agent model presets: apply outcomes', () => {
-  test('restarts one running changed role, saves one stopped changed role, and skips the unchanged role', async () => {
+  test('requests one start per changed role regardless of the projection and skips the unchanged role', async () => {
     const seeded = await seedTrio('preset-apply');
     await saveAllTrio(seeded);
     const written = await writePreset(seeded, 'Apply me');
@@ -404,14 +404,14 @@ describe('agent model presets: apply outcomes', () => {
     if (applied.outcome !== 'complete') throw new Error('unreachable');
     expect(applied.slots.map((slot) => [slot.role, slot.outcome])).toEqual([
       ['coordinator', 'unchanged'],
-      ['specifier', 'saved'],
-      ['builder', 'restarted'],
+      ['specifier', 'requested'],
+      ['builder', 'requested'],
     ]);
     expect(applied.appliedCount).toBe(2);
 
-    // Exactly one restart command and no start command for the stopped role.
-    expect(await inboxCommandCount(seeded, 'agent.restart')).toBe(1);
-    expect(await inboxCommandCount(seeded, 'agent.requestStart')).toBe(0);
+    // One start action per changed role; the daemon decides no-op or restart.
+    expect(await inboxCommandCount(seeded, 'agent.restart')).toBe(0);
+    expect(await inboxCommandCount(seeded, 'agent.requestStart')).toBe(2);
 
     // Saved snapshots now equal the preset; the unchanged role was not rewritten.
     expect((await snapshotFor(seeded, 'builder'))?.model).toBe(TEST_MODEL_OPENCODE);
@@ -425,13 +425,13 @@ describe('agent model presets: apply outcomes', () => {
     const written = await writePreset(seeded, 'Idempotent');
     const presetId = (written as { presetId: PresetId }).presetId;
     await applyReviewed(seeded, presetId);
-    const restartsBefore = await inboxCommandCount(seeded, 'agent.restart');
+    const startsBefore = await inboxCommandCount(seeded, 'agent.requestStart');
 
     const again = await applyReviewed(seeded, presetId);
     if (again.outcome !== 'complete') throw new Error('unreachable');
     expect(again.appliedCount).toBe(0);
     expect(again.slots.every((slot) => slot.outcome === 'unchanged')).toBe(true);
-    expect(await inboxCommandCount(seeded, 'agent.restart')).toBe(restartsBefore);
+    expect(await inboxCommandCount(seeded, 'agent.requestStart')).toBe(startsBefore);
   });
 });
 
@@ -463,7 +463,7 @@ describe('agent model presets: partial failures', () => {
       outcome: 'failed',
       reason: { code: 'favourite_model_unavailable' },
     });
-    expect(byRole.get('coordinator')).toMatchObject({ outcome: 'saved' });
+    expect(byRole.get('coordinator')).toMatchObject({ outcome: 'requested' });
     expect(byRole.get('builder')).toMatchObject({ outcome: 'unchanged' });
     // The failed role keeps its previous snapshot.
     expect((await snapshotFor(seeded, 'specifier'))?.model).toBe(TEST_MODEL_OPENCODE);
@@ -518,14 +518,13 @@ describe('agent model presets: partial failures', () => {
     expect((await snapshotFor(seeded, 'builder'))?.agentType).toBe('custom');
   });
 
-  test('a pending team stop fails restarting roles only', async () => {
+  test('a pending team stop fails every changed saved role', async () => {
     const seeded = await seedTrio('preset-partial-stop');
     await saveAllTrio(seeded);
     const written = await writePreset(seeded, 'Stop pending');
     const presetId = (written as { presetId: PresetId }).presetId;
     await saveSnapshot(seeded, 'builder', 'opencode/other-model');
     await saveSnapshot(seeded, 'specifier', 'opencode/other-model');
-    await seedStatusRow(seeded, 'builder', 'working');
 
     // A real switch leaves the marked stop outstanding.
     await t.mutation(api.chatrooms.updateTeam, {
@@ -546,7 +545,11 @@ describe('agent model presets: partial failures', () => {
       outcome: 'failed',
       reason: { code: 'team_stop_pending' },
     });
-    expect(byRole.get('specifier')).toMatchObject({ outcome: 'saved' });
+    expect(byRole.get('specifier')).toMatchObject({
+      outcome: 'failed',
+      reason: { code: 'team_stop_pending' },
+    });
+    expect(applied.appliedCount).toBe(0);
   });
 });
 

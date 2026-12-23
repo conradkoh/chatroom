@@ -5,7 +5,7 @@ import {
   takeWithinLimit,
 } from './agent-operation-limits';
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
-import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
+import { availabilityFor } from './assert-agent-harness-available';
 import { requestAgentRestart } from './request-agent-restart';
 import { requestChatroomWorkspaceAgentStop } from './request-chatroom-workspace-agent-stop';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
@@ -56,7 +56,6 @@ export type PermanentStartSlot = FavoriteSlot &
         commandId: Id<'chatroom_machineCommandInbox'>;
         deduplicated: boolean;
       }
-    | { outcome: 'already_online' }
     | { outcome: 'not_requested'; reason: AgentConfigReason }
   );
 
@@ -146,16 +145,10 @@ export async function requestChatroomAgentOperation(
   };
 
   if (input.operation === 'start') {
-    const statusRows = await takeWithinLimit(
-      ctx.db
-        .query('chatroom_agentRoleStatusReadModel')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId)),
-      AGENT_OPERATION_BUDGET.statusRows,
-      'status row'
-    );
     // One aggregate inbox preflight across every target machine and status.
     // Overflow is the typed limit error before any pair is admitted; the same
-    // bounded rows drive both the already-starting decision and command dedup.
+    // bounded rows drive command dedup. The daemon decides whether a slot that
+    // is already running takes the request or no-ops it.
     const liveCommandRows = await loadLiveStartCommandRows(ctx, {
       machineIds: workspaces.map((workspace) => workspace.machineId),
     });
@@ -169,7 +162,6 @@ export async function requestChatroomAgentOperation(
       machines,
       labels,
       availability,
-      statusRows,
       liveStarts,
       liveCommandRows,
       requestedBy: input.requestedBy,
@@ -201,8 +193,6 @@ interface StartAllInput {
   machines: Map<string, Doc<'chatroom_machines'>>;
   labels: Map<Id<'chatroom_workspaces'>, string>;
   availability: Map<string, HarnessAvailability>;
-  /** The room status table read once per operation, shared by every pair. */
-  statusRows: readonly Doc<'chatroom_agentRoleStatusReadModel'>[];
   /** Bounded live start/restart set for these machines. */
   liveStarts: LiveStartSet;
   /** The same bounded rows, carried into command dedup. */
@@ -266,7 +256,6 @@ async function startAllPermanentRoles(
         target,
         machine: machineForTarget,
         availability: harnesses,
-        statusRows: input.statusRows,
         liveStarts: input.liveStarts,
         dedupCandidates: input.liveCommandRows,
       });
@@ -282,15 +271,6 @@ async function startAllPermanentRoles(
             deduplicated: started.deduplicated,
           });
         }
-        continue;
-      }
-
-      if (started.status === 'already_online') {
-        input.result.requested.push({
-          ...context,
-          machineId: started.machineId ?? workspace.machineId,
-        });
-        if (!definition.optional) permanent.push({ ...slotBase, outcome: 'already_online' });
         continue;
       }
 
@@ -468,16 +448,4 @@ function addCommandId(
   id: Id<'chatroom_machineCommandInbox'>
 ): void {
   set.add(id);
-}
-
-async function availabilityFor(
-  ctx: MutationCtx,
-  machineId: string,
-  cache: Map<string, HarnessAvailability>
-): Promise<HarnessAvailability> {
-  const cached = cache.get(machineId);
-  if (cached) return cached;
-  const entry = { harnesses: await readMachineAvailableHarnesses(ctx, machineId) };
-  cache.set(machineId, entry);
-  return entry;
 }

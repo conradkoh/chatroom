@@ -1,6 +1,5 @@
 import { ConvexError } from 'convex/values';
 
-import { requestAgentRestart } from './request-agent-restart';
 import { type AgentConfigTarget } from './resolve-agent-config-target';
 import {
   resolveSavedWorkspaceAgentConfig,
@@ -8,13 +7,11 @@ import {
   type AgentConfigReason,
 } from './resolve-workspace-agent-config';
 import { saveAgentConfig } from './save-agent-config';
-import { assertTeamSwitchStopComplete } from './team-switch-stop';
-import { classifyWorkspaceRoleStatus } from './workspace-role-status';
+import { startAgent } from './start-agent';
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AgentStartReasonCode, type AgentHarness } from '../../entities/agent';
-import { isRunnableRemoteTeamConfig } from '../../entities/agent-restart';
 
 export interface ApplyAgentConfigInput {
   target: AgentConfigTarget;
@@ -29,8 +26,6 @@ export interface ApplyAgentConfigInput {
    * Direct callers omit it and get the same validation inline.
    */
   plan?: PrevalidatedApplyPlan | undefined;
-  /** Pre-read status rows for the same chatroom in this mutation. Omit to read them here. */
-  statusRows?: readonly Doc<'chatroom_agentRoleStatusReadModel'>[] | undefined;
 }
 
 export interface PrevalidatedApplyPlan {
@@ -43,13 +38,11 @@ export interface PrevalidatedApplyPlan {
   };
 }
 
-type ApplyAgentConfigOutcome = 'unchanged' | 'saved' | 'restarted';
+type ApplyAgentConfigOutcome = 'unchanged' | 'saved' | 'requested';
 
 export interface ApplyAgentConfigResult {
   role: string;
   outcome: ApplyAgentConfigOutcome;
-  /** Projected status is online (starting|waiting|working|stopping) for this role in this workspace */
-  running: boolean;
   previous: { agentHarness: string; model: string } | null;
   effective: {
     agentHarness: string;
@@ -58,52 +51,20 @@ export interface ApplyAgentConfigResult {
     workingDir: string;
     workspaceId: Id<'chatroom_workspaces'>;
   };
-  correlationId?: string | undefined;
+  /** Present when a start action was appended for the daemon to decide. */
+  commandId?: Id<'chatroom_machineCommandInbox'> | undefined;
 }
 
 /** The one text a blocked restart reports while a team-switch stop is outstanding. */
 export const TEAM_STOP_PENDING_MESSAGE = 'A team switch is still stopping the previous agents';
 
 /**
- * Why a conditional restart must not run now, or null when it may.
- *
- * A restart is a launch, so it waits for any outstanding team-switch stop, and
- * its saved snapshot must be complete enough to relaunch. Every reviewed apply
- * shares this rule so the two preflights cannot drift.
- */
-export function blockedRestartReason(input: {
-  stopPending: boolean;
-  previous: Doc<'chatroom_agentLastSentLaunchRequests'>;
-}): AgentConfigReason | null {
-  if (input.stopPending) {
-    return {
-      code: 'team_stop_pending',
-      message: TEAM_STOP_PENDING_MESSAGE,
-    };
-  }
-  if (
-    !isRunnableRemoteTeamConfig({
-      type: input.previous.agentType,
-      machineId: input.previous.machineId,
-      agentHarness: input.previous.agentHarness,
-      model: input.previous.model,
-      workingDir: input.previous.workingDir,
-    })
-  ) {
-    return {
-      code: 'incomplete_saved_configuration',
-      message: 'Saved launch configuration is incomplete',
-    };
-  }
-  return null;
-}
-
-/**
- * Persists a role's harness and model and decides, in one transaction, whether a restart is needed.
+ * Persists a role's harness and model and appends the start action for the daemon.
  *
  * - unchanged: the saved configuration is valid and equals the request — nothing is written or queued.
- * - saved: changed (or the saved configuration is unusable) and not running.
- * - restarted: changed and running; exactly one `agent.restart` is enqueued.
+ * - saved: no previous configuration could have launched; the configuration is written only.
+ * - requested: changed; the configuration is saved and one start action is appended.
+ *   The daemon decides no-op or restart from its local slot.
  *
  * Install/model validation is the shared workspace resolver, so favourites, configured starts and
  * this direct surface agree on one rule.
@@ -127,12 +88,8 @@ export async function applyAgentConfig(
   const previous = target.previous
     ? { agentHarness: target.previous.agentHarness, model: target.previous.model }
     : null;
-  const running = input.statusRows
-    ? isTargetRunningFromRows(input.statusRows, target)
-    : await isTargetRunning(ctx, input.chatroomId, target);
   const base = {
     role: target.role,
-    running,
     previous,
     effective: {
       agentHarness: effective.agentHarness,
@@ -155,45 +112,40 @@ export async function applyAgentConfig(
     previous.model.trim() === effective.model;
   if (unchanged) return { ...base, outcome: 'unchanged' };
 
-  // Saved only: nothing to restart from (no previous config), or the agent is not running.
-  if (!target.previous || !running) {
-    await saveAgentConfig(ctx, {
-      chatroomId: input.chatroomId,
-      workspaceId: target.workspace._id,
-      role: target.role,
-      machineId: target.machineId,
-      agentHarness: effective.agentHarness,
-      model: effective.model,
-      workingDir: target.workingDir,
-      requestedBy: input.requestedBy,
-    });
-    return { ...base, outcome: 'saved' };
-  }
+  await saveAgentConfig(ctx, {
+    chatroomId: input.chatroomId,
+    workspaceId: target.workspace._id,
+    role: target.role,
+    machineId: target.machineId,
+    agentHarness: effective.agentHarness,
+    model: effective.model,
+    workingDir: target.workingDir,
+    requestedBy: input.requestedBy,
+  });
 
-  // Changed and running: a conditional restart is a launch, so it waits for any
-  // outstanding team-switch stop to complete before writing.
-  await assertTeamSwitchStopComplete(ctx, input.chatroomId);
-  const restart = await requestAgentRestart(
+  // No previous configuration can have launched a remote process. A changed
+  // saved configuration appends one start action; the daemon decides no-op or
+  // restart from its local slot.
+  if (!target.previous) return { ...base, outcome: 'saved' };
+
+  const started = await startAgent(
     ctx,
     {
+      machineId: target.machineId,
       chatroomId: input.chatroomId,
       workspaceId: target.workspace._id,
       role: target.role,
-      requestedBy: input.requestedBy,
-      request: {
-        reason: AgentStartReasonCode.USER_RESTART,
-        overrides: {
-          machineId: target.machineId,
-          agentHarness: effective.agentHarness,
-          model: effective.model,
-          workingDir: target.workingDir,
-        },
-      },
+      userId: input.requestedBy,
+      model: effective.model,
+      agentHarness: effective.agentHarness,
+      workingDir: target.workingDir,
+      reason: AgentStartReasonCode.USER_RESTART,
+      wantResume: target.previous.wantResume,
+      configurationSource: 'saved',
     },
     plan.machine
   );
-  if (restart.status === 'skipped') throw new Error(`Cannot restart agent: ${restart.reason}`);
-  return { ...base, outcome: 'restarted', correlationId: restart.correlationId };
+  return { ...base, outcome: 'requested', commandId: started.commandId };
 }
 
 /** Validate the requested configuration through the shared resolver. */
@@ -231,41 +183,4 @@ function configError(reason: AgentConfigReason): Error {
     default:
       return new Error(reason.message);
   }
-}
-
-/**
- * Running = online or stopping per the workspace-exact status row for this role
- * (daemon-authoritative projection). Shared with the reviewed apply preflight so
- * a conditional restart and its rejection use the identical predicate.
- *
- * The exact workspace row wins; a legacy row only qualifies on the same machine
- * and normalized directory, so an online row from another workspace cannot force
- * a restart. Stopping rows stay "running" exactly as before: a changed config
- * still queues the conditional restart rather than silently saving.
- */
-export function isTargetRunningFromRows(
-  statusRows: readonly Doc<'chatroom_agentRoleStatusReadModel'>[],
-  target: AgentConfigTarget
-): boolean {
-  return (
-    classifyWorkspaceRoleStatus({
-      statusRows,
-      role: target.role,
-      workspaceId: target.workspace._id,
-      machineId: target.machineId,
-      workingDir: target.workingDir,
-    }) !== null
-  );
-}
-
-async function isTargetRunning(
-  ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
-  target: AgentConfigTarget
-): Promise<boolean> {
-  const statusRows = await ctx.db
-    .query('chatroom_agentRoleStatusReadModel')
-    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-    .collect();
-  return isTargetRunningFromRows(statusRows, target);
 }

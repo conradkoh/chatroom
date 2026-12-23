@@ -1,4 +1,3 @@
-import { AGENT_OPERATION_BUDGET, takeWithinLimit } from './agent-operation-limits';
 import { assertMachineBelongsToChatroom } from './assert-machine-belongs-to-chatroom';
 import { buildAgentConfigTarget, type AgentConfigTarget } from './resolve-agent-config-target';
 import {
@@ -8,7 +7,6 @@ import {
 } from './resolve-workspace-agent-config';
 import { startAgent } from './start-agent';
 import type { LiveStartSet } from './workspace-live-start';
-import { classifyWorkspaceRoleStatus } from './workspace-role-status';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AgentStartReasonCode } from '../../entities/agent';
@@ -24,7 +22,6 @@ export type StartAgentFromCurrentConfigResult =
       /** True when an equivalent pending/processing command already covered the slot. */
       deduplicated: boolean;
     }
-  | { status: 'already_online'; role: string; machineId?: string | undefined }
   | {
       status: 'skipped';
       role: string;
@@ -43,12 +40,10 @@ export interface StartAgentFromCurrentConfigInput {
   machine?: Doc<'chatroom_machines'> | null | undefined;
   /** Preloaded harness availability for the target's machine. */
   availability?: HarnessAvailability | undefined;
-  /** Preloaded room status rows (bulk start reads the table once). */
-  statusRows?: readonly Doc<'chatroom_agentRoleStatusReadModel'>[] | undefined;
   /**
    * Bounded live start/restart set for the target machines. Bulk start uses the
-   * same workspace-exact liveness as preview/confirm, so a pending restart is
-   * already starting and never enqueues a second launch.
+   * same workspace-exact command dedup as preview/confirm, so a pending command
+   * is reported instead of enqueueing a second launch.
    */
   liveStarts?: LiveStartSet | undefined;
   /** Bounded live rows carried into command dedup (no second unbounded read). */
@@ -60,8 +55,9 @@ export interface StartAgentFromCurrentConfigInput {
  *
  * The saved snapshot is authoritative and is never rewritten: this uses the
  * snapshot-preserving `startAgent` mode and only refreshes the daemon's config
- * cache when its last published configuration differs. A role already online
- * (or stopping) is classified without enqueueing anything.
+ * cache when its last published configuration differs. Convex validates
+ * authority only and appends one start action; the daemon decides whether the
+ * slot starts or no-ops because it is already running.
  */
 // fallow-ignore-next-line complexity
 export async function startAgentFromCurrentWorkspaceConfig(
@@ -74,19 +70,6 @@ export async function startAgentFromCurrentWorkspaceConfig(
   const target = input.target ?? (await resolveTarget(ctx, input));
   if ('status' in target) return target;
   const { role: targetRole } = target;
-
-  const online = await findOnlineStatus(ctx, input.chatroomId, target, input.statusRows);
-  if (online === 'stopping') {
-    return {
-      status: 'skipped',
-      role: targetRole,
-      reason: 'Agent is stopping',
-      code: 'stopping',
-    };
-  }
-  if (online === 'online') {
-    return { status: 'already_online', role: targetRole, machineId: target.machineId };
-  }
 
   const saved = await resolveSavedWorkspaceAgentConfig(ctx, {
     target,
@@ -219,32 +202,4 @@ async function resolveTarget(
     });
   }
   return target;
-}
-
-/**
- * Exact workspace row wins; a legacy row (no workspace id) qualifies only on the
- * same machine + normalized directory, matching the strict snapshot lookup.
- */
-async function findOnlineStatus(
-  ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
-  target: AgentConfigTarget,
-  preloaded?: readonly Doc<'chatroom_agentRoleStatusReadModel'>[] | undefined
-): Promise<'online' | 'stopping' | null> {
-  const statusRows =
-    preloaded ??
-    (await takeWithinLimit(
-      ctx.db
-        .query('chatroom_agentRoleStatusReadModel')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId)),
-      AGENT_OPERATION_BUDGET.statusRows,
-      'status row'
-    ));
-  return classifyWorkspaceRoleStatus({
-    statusRows,
-    role: target.role,
-    workspaceId: target.workspace._id,
-    machineId: target.machineId,
-    workingDir: target.workingDir,
-  });
 }

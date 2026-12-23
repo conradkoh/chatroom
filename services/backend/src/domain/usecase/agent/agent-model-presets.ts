@@ -7,8 +7,8 @@
  * directory. Apply targets the active workspace, so those values cannot travel
  * in the preset.
  *
- * The list and preview reads are strictly read-only and never touch
- * `chatroom_agentRoleStatusReadModel`; liveness belongs to the apply mutation.
+ * The list and preview reads are strictly read-only and never read the daemon-fed
+ * role status projection; liveness belongs to the apply mutation and the daemon.
  */
 
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
