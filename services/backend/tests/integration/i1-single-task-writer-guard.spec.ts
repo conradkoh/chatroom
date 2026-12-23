@@ -63,6 +63,16 @@ const RETIRED_CONVEX_EXPORTS: readonly { readonly file: string; readonly name: s
   { file: 'convex/daemon/taskStatus.ts', name: 'releaseMachineTasks' },
 ];
 
+/** Deleted dual-owner use cases that must not return. */
+const RETIRED_LEGACY_FILES: readonly string[] = [
+  'convex/daemon/agentConfigInbox.ts',
+  'src/domain/usecase/agent/read-chatroom-status-rows.ts',
+  'src/domain/usecase/task/apply-task-read-intent.ts',
+  'src/domain/usecase/task/release-task-after-turn-failure.ts',
+  'src/domain/usecase/task/release-tasks-on-agent-exit.ts',
+  'src/domain/usecase/task/release-tasks-on-daemon-shutdown.ts',
+];
+
 function sourceFiles(root: string, skipGenerated: boolean): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -113,9 +123,13 @@ describe('I1 single task writer guard', () => {
     }
   });
 
+  test('the retired legacy use case files are absent', () => {
+    for (const file of RETIRED_LEGACY_FILES) {
+      expect(() => readFileSync(join(BACKEND_ROOT, file), 'utf8'), file).toThrow();
+    }
+  });
+
   test('the pre-stream agent-config inbox and task_read fact are absent', () => {
-    const agentConfigInbox = join(BACKEND_ROOT, 'convex/daemon/agentConfigInbox.ts');
-    expect(() => readFileSync(agentConfigInbox, 'utf8')).toThrow();
     const validator = readFileSync(
       join(BACKEND_ROOT, 'convex/validators/agent_lifecycle_fact.ts'),
       'utf8'
