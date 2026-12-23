@@ -9,13 +9,15 @@
  * projector and query allowlist.
  */
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
-const DOMAIN_ROOT = fileURLToPath(new URL('../../src/domain', import.meta.url));
+const BACKEND_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const DOMAIN_ROOT = join(BACKEND_ROOT, 'src/domain');
+const CONVEX_ROOT = join(BACKEND_ROOT, 'convex');
 
 /** The daemon-fed projection tables a domain decision must never read. */
 const FORBIDDEN_TABLES = [
@@ -33,7 +35,6 @@ const ALLOWLIST = new Set([
   'usecase/agent/project-agent-lifecycle-fact.ts',
   'usecase/agent/reconcile-agent-status-after-stop.ts',
   'usecase/agent/team-switch-stop.ts',
-  'usecase/agent/read-chatroom-status-rows.ts',
   // Query assembly and read-model helpers.
   'usecase/chatroom/get-agent-view-status.ts',
   'usecase/chatroom-transfer/registry.ts',
@@ -41,6 +42,21 @@ const ALLOWLIST = new Set([
   'usecase/machine/write-workspace-task-inbox-event.ts',
   'usecase/task/active-task-header.ts',
   'usecase/machine/machine-scoped-tables.ts',
+]);
+
+/**
+ * Convex-layer files allowed to name a daemon-fed projection: the schema
+ * declaration, migration rollback, test seeding, and web read-model queries
+ * that render the projection for the UI. No mutation or domain decision may
+ * read one.
+ */
+const CONVEX_ALLOWLIST = new Set([
+  'convex/agentWorkspaces.ts',
+  'convex/agents.ts',
+  'convex/chatrooms.ts',
+  'convex/e2e.ts',
+  'convex/migrations.ts',
+  'convex/schema.ts',
 ]);
 
 /** The PR 11 decision paths this check must keep free of projection reads. */
@@ -117,5 +133,37 @@ describe('I2 projection decision guard', () => {
       expect(tablesIn(text)).toEqual([]);
       expect(text).not.toMatch(/already_online|hasLiveWorker|isTargetRunning/);
     }
+  });
+
+  test('every allowlisted domain file still exists', () => {
+    for (const rel of ALLOWLIST) {
+      expect(existsSync(join(DOMAIN_ROOT, rel)), rel).toBe(true);
+    }
+  });
+
+  test('no Convex file outside the render and schema allowlist names a daemon-fed projection', () => {
+    const offenders: string[] = [];
+    const files: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === '_generated') continue;
+          walk(full);
+          continue;
+        }
+        if (!entry.name.endsWith('.ts')) continue;
+        if (entry.name.endsWith('.spec.ts') || entry.name.endsWith('.test.ts')) continue;
+        files.push(full);
+      }
+    };
+    walk(CONVEX_ROOT);
+    for (const file of files) {
+      const rel = relative(BACKEND_ROOT, file).split(sep).join('/');
+      if (CONVEX_ALLOWLIST.has(rel)) continue;
+      const tables = tablesIn(readFileSync(file, 'utf8'));
+      if (tables.length > 0) offenders.push(`${rel} reads ${tables.join(', ')}`);
+    }
+    expect(offenders).toEqual([]);
   });
 });
