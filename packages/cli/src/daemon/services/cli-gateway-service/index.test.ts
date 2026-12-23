@@ -1,6 +1,8 @@
+import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi } from 'vitest';
 
 import { createCliGatewayService, snapshotSenderAgent } from './index.js';
+import { api } from '../../../api.js';
 import type { AssignedTask, AssignedTaskWithContent } from '../../domain/entities/assigned-task.js';
 import type { HandoffWakeOutcome } from '../task-service/index.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
@@ -36,6 +38,7 @@ function createService(
     snapshots?: ReturnType<typeof createInMemoryTaskDeliverySnapshotStore>;
     localHandoffWake?: boolean;
     notifyHandoffCommitted?: (args: { task: AssignedTask }) => Promise<HandoffWakeOutcome>;
+    completeActiveTasksForRole?: (args: { chatroomId: string; role: string }) => readonly string[];
   } = {}
 ) {
   const listTasksForRole = vi.fn((): readonly AssignedTask[] => [inProgressTask]);
@@ -50,6 +53,9 @@ function createService(
   const recordHandoffOutcome = vi.fn(async () => {
     events.push('task-service');
   });
+  const completeActiveTasksForRole = vi.fn(
+    overrides.completeActiveTasksForRole ?? (() => [] as readonly string[])
+  );
   const notifyHandoffCommitted = vi.fn(
     async (_args: { task: AssignedTask }): Promise<HandoffWakeOutcome> => {
       events.push('local-wake');
@@ -71,6 +77,8 @@ function createService(
       ? { localHandoffWake: overrides.localHandoffWake }
       : {}),
     taskService: {
+      completeActiveTasksForRole,
+      startTask: vi.fn(() => ({ kind: 'missing' as const })),
       loadAssignedTaskForAction,
       recordHandoffOutcome,
       listTasksForRole,
@@ -83,6 +91,7 @@ function createService(
     service,
     mutation,
     loadAssignedTaskForAction,
+    completeActiveTasksForRole,
     recordHandoffOutcome,
     notifyHandoffCommitted,
     listTasksForRole,
@@ -121,6 +130,23 @@ describe('CLI gateway service', () => {
     expect(mutation.mock.calls[0]?.[1]).toMatchObject({
       attachedArtifactIds: ['a1', 'a2'],
     });
+  });
+
+  test('returns the locally derived completed task ids after recording the handoff outcome', async () => {
+    const events: string[] = [];
+    const { service, logs } = createService({ success: true, newTaskId: null }, events, {
+      completeActiveTasksForRole: ({ role }) => {
+        events.push(`complete:${role}`);
+        return ['task-before'];
+      },
+    });
+
+    await expect(service.handoff({ ...args, targetRole: 'user' })).resolves.toMatchObject({
+      completedTaskIds: ['task-before'],
+    });
+
+    expect(events).toEqual(['backend', 'complete:planner', 'task-service']);
+    expect(logs).toContain('[CliGateway:completed tasks=task-before chatroom=room-1 role=planner]');
   });
 
   test('updates task service and adopts the next task before resolving', async () => {
@@ -187,6 +213,8 @@ describe('CLI gateway service', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction: vi.fn(async () => {
           events.push('load');
           throw new Error('adoption failed');
@@ -222,6 +250,8 @@ describe('CLI gateway service', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => [inProgressTask]),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(() =>
@@ -258,6 +288,8 @@ describe('CLI gateway service', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => [inProgressTask]),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome,
@@ -287,6 +319,8 @@ describe('CLI gateway service', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(),
       },
@@ -376,6 +410,8 @@ describe('sender agent snapshot', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(async () => undefined),
@@ -411,6 +447,8 @@ describe('sender agent snapshot', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(async () => undefined),
@@ -446,6 +484,8 @@ describe('sender agent snapshot', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(async () => undefined),
@@ -470,6 +510,8 @@ describe('sender agent snapshot', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         listTasksForRole: vi.fn((): readonly AssignedTask[] => []),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(async () => undefined),
@@ -934,6 +976,8 @@ describe('target delivery snapshot staging', () => {
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       localHandoffWake: true,
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome,
         notifyHandoffCommitted,
@@ -967,6 +1011,8 @@ describe('target delivery snapshot staging', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction,
         recordHandoffOutcome: vi.fn(async () => undefined),
       },
@@ -1006,6 +1052,8 @@ describe('target delivery snapshot staging', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(async () => undefined),
       },
@@ -1048,6 +1096,8 @@ describe('target delivery snapshot staging', () => {
       convexUrl: 'http://dev.test:3210',
       snapshots: createInMemoryTaskDeliverySnapshotStore(),
       taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: vi.fn(() => ({ kind: 'missing' as const })),
         loadAssignedTaskForAction: vi.fn(),
         recordHandoffOutcome: vi.fn(async () => undefined),
       },
@@ -1072,5 +1122,166 @@ describe('target delivery snapshot staging', () => {
     expect(mutation.mock.calls[2]?.[1]).not.toHaveProperty('senderAgent');
     expect(logs.some((line) => line.includes('target-delivery fallback'))).toBe(true);
     expect(logs.some((line) => line.includes('sender-agent fallback'))).toBe(true);
+  });
+});
+
+describe('CLI gateway task read', () => {
+  const request = {
+    sessionId: 'session-1',
+    chatroomId: 'room-1',
+    role: 'builder',
+    taskId: 'task-1',
+  };
+  const view = {
+    taskId: 'task-1',
+    status: 'acknowledged',
+    content: 'Task content',
+    attachedBacklogItems: [{ id: 'item-1', content: 'Backlog', status: 'pending' }],
+  };
+
+  function createTaskReadService(
+    options: {
+      query?: ReturnType<typeof vi.fn>;
+      startTask?: ReturnType<typeof vi.fn>;
+      logStore?: { append: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn> };
+    } = {}
+  ) {
+    const query = options.query ?? vi.fn(async () => view);
+    const mutation = vi.fn(async () => {
+      throw new Error('no backend mutation expected for task read');
+    });
+    const startTask =
+      options.startTask ??
+      vi.fn(() => ({
+        kind: 'started' as const,
+        projection: { taskId: 'task-1', status: 'in_progress' },
+      }));
+    const logs: string[] = [];
+    const service = createCliGatewayService({
+      backend: { query, mutation } as never,
+      port: 18765,
+      machineId: 'machine-1',
+      convexUrl: 'http://dev.test:3210',
+      snapshots: createInMemoryTaskDeliverySnapshotStore(),
+      taskService: {
+        completeActiveTasksForRole: vi.fn(() => []),
+        startTask: startTask as never,
+        loadAssignedTaskForAction: vi.fn(async () => null),
+        recordHandoffOutcome: vi.fn(async () => undefined),
+      },
+      resolveSenderAgent: () => undefined,
+      log: (line) => logs.push(line),
+      ...(options.logStore ? { logStore: options.logStore as never } : {}),
+    });
+    return { service, query, mutation, startTask, logs };
+  }
+
+  test('reads the view through getTaskReadView and starts the task locally without readTask', async () => {
+    const { service, query, mutation, startTask, logs } = createTaskReadService();
+
+    await expect(service.taskRead(request)).resolves.toEqual({
+      ...view,
+      status: 'in_progress',
+    });
+
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0]?.[1]).toEqual({
+      sessionId: 'session-1',
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+    });
+    expect(mutation).not.toHaveBeenCalled();
+    const callName = getFunctionName((query.mock.calls[0]?.[0] ?? {}) as never);
+    expect(callName).toBe(getFunctionName(api.tasks.getTaskReadView));
+    expect(callName).not.toBe(getFunctionName(api.tasks.readTask));
+    expect(startTask).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+    });
+    expect(logs).toEqual([
+      '[CliGateway:request task-read chatroom=room-1 role=builder task=task-1]',
+      '[CliGateway:task-service start chatroom=room-1 role=builder task=task-1 outcome=started]',
+    ]);
+  });
+
+  test('keeps the task in_progress when the local store reports already-started', async () => {
+    const startTask = vi.fn(() => ({ kind: 'already-started' as const }));
+    const { service, startTask: start } = createTaskReadService({ startTask });
+
+    const first = await service.taskRead(request);
+    const second = await service.taskRead(request);
+
+    expect(first.status).toBe('in_progress');
+    expect(second.status).toBe('in_progress');
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  test('rejects a backend view that breaks the task-read contract without starting the task', async () => {
+    const query = vi.fn(async () => ({
+      taskId: 'task-1',
+      status: 'unknown-status',
+      content: 'Task content',
+    }));
+    const startTask = vi.fn(() => ({ kind: 'started' as const }));
+    const { service, logs } = createTaskReadService({ query, startTask });
+
+    await expect(service.taskRead(request)).rejects.toThrow('Invalid cli.taskRead result: status:');
+    expect(startTask).not.toHaveBeenCalled();
+    expect(
+      logs.some((line) =>
+        line.startsWith('[CliGateway:task-read failure=Invalid cli.taskRead result: status:')
+      )
+    ).toBe(true);
+  });
+
+  test('keeps the backend view status when the local store has no matching task', async () => {
+    const startTask = vi.fn(() => ({ kind: 'missing' as const }));
+    const { service } = createTaskReadService({ startTask });
+
+    await expect(service.taskRead(request)).resolves.toEqual(view);
+  });
+
+  test('logs and rethrows a backend read failure without starting the task', async () => {
+    const error = new Error('Task not found');
+    const query = vi.fn(async () => {
+      throw error;
+    });
+    const startTask = vi.fn(() => ({ kind: 'started' as const }));
+    const { service, logs } = createTaskReadService({ query, startTask });
+
+    await expect(service.taskRead(request)).rejects.toBe(error);
+    expect(startTask).not.toHaveBeenCalled();
+    expect(logs).toContain('[CliGateway:task-read failure=Task not found]');
+  });
+
+  test('persists gateway logs through the log store and lists them in debug state', async () => {
+    const persisted: { timestamp: number; message: string }[] = [];
+    const logStore = {
+      append: vi.fn((entry: { timestamp: number; message: string }) => persisted.push(entry)),
+      list: vi.fn(() => [...persisted]),
+    };
+    const { service } = createTaskReadService({ logStore });
+
+    await service.taskRead(request);
+
+    expect(logStore.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'request task-read chatroom=room-1 role=builder task=task-1',
+      })
+    );
+    expect(logStore.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'task-service start chatroom=room-1 role=builder task=task-1 outcome=started',
+      })
+    );
+    expect(service.debugState().logs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: 'request task-read chatroom=room-1 role=builder task=task-1',
+        }),
+      ])
+    );
   });
 });

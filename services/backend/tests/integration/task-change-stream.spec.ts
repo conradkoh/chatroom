@@ -11,7 +11,6 @@ import { describe, expect, test } from 'vitest';
 
 import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
-import { reassignTasksOnTeamSwitch } from '../../src/domain/usecase/task/release-tasks-on-agent-exit';
 import { t } from '../../test.setup';
 import {
   createDuoTeamChatroom,
@@ -141,7 +140,7 @@ describe('machine task change stream', () => {
     });
   });
 
-  test('task transitions emit ordered legacy_transition upserts and a delete on completion', async () => {
+  test('task transitions emit ordered upserts and a delete on completion', async () => {
     const { sessionId, chatroomId, machineId } = await seed('transition');
     const taskId = await createEntryPointTask(sessionId, chatroomId);
 
@@ -152,24 +151,27 @@ describe('machine task change stream', () => {
       status: 'acknowledged',
       assignedTo: 'planner',
     });
-    await t.mutation(api.tasks.readTask, {
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      role: 'planner',
+      machineId,
       taskId,
+      status: 'in_progress',
+      assignedTo: 'planner',
     });
-    await t.mutation(api.tasks.completeTaskById, {
+    await projectTaskStatus({
       sessionId,
+      machineId,
       taskId,
-      force: true,
+      status: 'completed',
+      assignedTo: 'planner',
     });
 
     const rows = await listTaskChanges(machineId);
     expect(rows.map((row) => [row.op, row.origin, row.task?.status ?? null])).toEqual([
       ['upsert', 'ingress', 'pending'],
       ['upsert', 'daemon_projection', 'acknowledged'],
-      ['upsert', 'legacy_transition', 'in_progress'],
-      ['delete', 'legacy_transition', null],
+      ['upsert', 'daemon_projection', 'in_progress'],
+      ['delete', 'daemon_projection', null],
     ]);
     const seqs = rows.map((row) => row.seq);
     expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
@@ -198,7 +200,7 @@ describe('machine task change stream', () => {
     });
   });
 
-  test('a reassignment writes a delete to the old machine and an upsert to the new machine', async () => {
+  test('a reassignment projection writes a delete to the old machine and an upsert to the new machine', async () => {
     const { sessionId } = await createTestSession('task-change-reassign');
     const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
     const oldMachineId = 'task-change-reassign-old-machine';
@@ -217,7 +219,16 @@ describe('machine task change stream', () => {
       assignedTo: 'builder',
     });
 
-    await t.run((ctx) => reassignTasksOnTeamSwitch(ctx, { chatroomId, role: 'builder' }));
+    // The daemon that owns builder reassigns the task to the new entry point.
+    await expect(
+      projectTaskStatus({
+        sessionId,
+        machineId: oldMachineId,
+        taskId,
+        status: 'pending',
+        assignedTo: 'planner',
+      })
+    ).resolves.toBe('applied');
 
     const oldMachineRows = await listTaskChanges(oldMachineId);
     expect(oldMachineRows.at(-1)).toMatchObject({
@@ -226,6 +237,7 @@ describe('machine task change stream', () => {
       role: 'builder',
       op: 'delete',
       task: null,
+      origin: 'daemon_projection',
     });
 
     const newMachineRows = await listTaskChanges(newMachineId);
@@ -234,7 +246,7 @@ describe('machine task change stream', () => {
       taskId,
       role: 'planner',
       op: 'upsert',
-      origin: 'legacy_transition',
+      origin: 'daemon_projection',
       task: {
         taskId,
         status: 'pending',

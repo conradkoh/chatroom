@@ -77,12 +77,40 @@ const stopActiveAgents = (
     return { stopped, failed };
   });
 
+interface ShutdownTaskService {
+  recoverInFlightTasks(args: { mode: 'automatic' }): Promise<{ released: number }>;
+  flushTaskProjections(): Promise<void>;
+}
+
+/** Releases local in-flight tasks and queues their `pending` projection facts. */
+async function releaseTasksAfterShutdown(taskService: ShutdownTaskService): Promise<void> {
+  try {
+    // TaskService applies the authoritative selector, including automatic
+    // recovery exclusions. Run it with no local slots as well.
+    const { released } = await taskService.recoverInFlightTasks({ mode: 'automatic' });
+    if (released > 0) {
+      console.log(`[${formatTimestamp()}] Released ${released} in-flight task(s) to pending`);
+    }
+  } catch (error) {
+    console.warn(
+      `[${formatTimestamp()}] Failed to recover in-flight tasks on shutdown: ${errorMessage(error)}`
+    );
+  }
+}
+
+/** Sends queued `pending` projection facts before the daemon exits. */
+async function flushTaskProjectionsAfterShutdown(taskService: ShutdownTaskService): Promise<void> {
+  try {
+    await taskService.flushTaskProjections();
+  } catch (error) {
+    console.warn(
+      `[${formatTimestamp()}] Failed to flush task projections on shutdown: ${errorMessage(error)}`
+    );
+  }
+}
+
 const recoverTasksAfterStops = (
-  session: {
-    taskService: {
-      recoverInFlightTasks(args: { mode: 'automatic' }): Promise<{ released: number }>;
-    };
-  },
+  session: { taskService: ShutdownTaskService },
   failedStops: number
 ): Effect.Effect<void> =>
   Effect.promise(async () => {
@@ -90,19 +118,8 @@ const recoverTasksAfterStops = (
       console.warn(`[shutdown] Skipped task recovery because ${failedStops} agent stop(s) failed`);
       return;
     }
-
-    // TaskService applies the authoritative selector, including automatic
-    // recovery exclusions. Run it with no local slots as well.
-    try {
-      const { released } = await session.taskService.recoverInFlightTasks({ mode: 'automatic' });
-      if (released > 0) {
-        console.log(`[${formatTimestamp()}] Released ${released} in-flight task(s) to pending`);
-      }
-    } catch (error) {
-      console.warn(
-        `[${formatTimestamp()}] Failed to recover in-flight tasks on shutdown: ${errorMessage(error)}`
-      );
-    }
+    await releaseTasksAfterShutdown(session.taskService);
+    await flushTaskProjectionsAfterShutdown(session.taskService);
   });
 
 /** Ports the shutdown effect needs beyond the daemon services. */

@@ -2,9 +2,8 @@
  * transitionTask usecase
  *
  * This module is the public API for transitioning task state.
- * It wraps the underlying FSM transition and, after terminal transitions,
- * automatically attempts to promote the next queued task via the
- * promote-next-task usecase.
+ * It wraps the underlying FSM transition, emits the task-change and status
+ * signals, and releases ephemeral agent capacity after terminal transitions.
  *
  * ## Design
  *
@@ -12,8 +11,12 @@
  * all existing callers remain unchanged. Internally it:
  *
  *   1. Delegates the FSM transition to `lib/taskStateMachine.transitionTask`
- *   2. After transitions to `completed`, calls `promoteNextTask`
- *      using deps wired from the Convex mutation context
+ *   2. After terminal transitions, releases ephemeral agent capacity
+ *
+ * Queue promotion is daemon-owned for placed rooms: the daemon projects its
+ * local terminal transition and requests promotion when the room shows no
+ * active task. An unplaced (custom) room has no daemon, so this usecase runs
+ * the guarded unplaced-room helper after terminal transitions.
  *
  * ## Callers
  *
@@ -27,7 +30,7 @@
  * instead of a backend ensure-agent handler.
  */
 
-import { maybePromoteNextQueuedTask } from './maybe-promote-next-queued-task';
+import { autoPromoteUnplacedRoom } from './promote-unplaced-room';
 import { adjustTaskCountsForTransition } from './task-counts';
 import { writeMachineTaskChange } from './write-machine-task-change';
 import { writeTaskStatusSignals } from './write-task-status-signals';
@@ -73,11 +76,8 @@ export interface TransitionTaskOptions {
    * When true, skips automatic queue promotion after terminal transitions.
    * Ephemeral agent roles are still released on terminal transitions.
    *
-   * Use this when the caller manages promotion explicitly (e.g. the handoff
-   * handler has its own promotion logic in Step 6). Without this flag,
-   * transitionTask would auto-promote queued messages immediately after
-   * completing a task, which can conflict with the caller's own promotion
-   * or task creation logic.
+   * Use this when the caller manages promotion explicitly or when the task
+   * origin must not promote (for example an agent-origin custom completion).
    */
   skipAutoPromotion?: boolean | undefined;
 
@@ -100,14 +100,14 @@ export interface TransitionTaskOptions {
 // ============================================================================
 
 /**
- * Transitions a task to a new status via the FSM and, for terminal
- * transitions, automatically promotes the next queued task if all
- * agents are waiting.
+ * Transitions a task to a new status via the FSM, releases ephemeral agent
+ * capacity after terminal transitions, and promotes queued work for unplaced
+ * rooms. A placed room's promotion stays daemon-owned.
  *
  * Exposes the same signature as the underlying FSM function so all
  * callers can use this as a drop-in replacement.
  *
- * @param ctx - Convex mutation context (used to wire `promoteNextTask` deps)
+ * @param ctx - Convex mutation context
  * @param taskId - The task to transition
  * @param newStatus - The desired target status
  * @param trigger - FSM trigger label (must match a valid transition rule)
@@ -142,8 +142,7 @@ export async function transitionTask(
     await writeTaskStatusSignals(ctx, transitionedTask, {
       source: options?.source,
     });
-    // The change stream mirrors every transition, including a team-switch
-    // reassignment that skips the active-header inbox sync.
+    // The change stream mirrors every task transition.
     await writeMachineTaskChange(ctx, {
       previous: taskBeforeTransition,
       next: transitionedTask,
@@ -158,16 +157,15 @@ export async function transitionTask(
 
   // Task row and timeline signals above are authoritative; no audit duplicate is written.
 
-  // 3. After terminal transitions, attempt to promote the next queued task.
-  //    We re-fetch the task to get its chatroomId (the transition has already
-  //    committed, so the status is now `newStatus`).
-  //    Skip when caller manages promotion explicitly (e.g. handoff handler).
+  // 3. After terminal transitions, release ephemeral agent capacity and
+  //    promote queued work in an unplaced room. A placed room returns
+  //    `daemon_owned`, so its daemon keeps the promotion decision.
   if (TERMINAL_TASK_STATUSES.has(newStatus)) {
     const task = await ctx.db.get('chatroom_tasks', taskId);
     if (task) {
       await requestEphemeralAgentRelease(ctx, task);
       if (!options?.skipAutoPromotion) {
-        await maybePromoteNextQueuedTask(ctx, task.chatroomId);
+        await autoPromoteUnplacedRoom(ctx, task.chatroomId);
       }
     }
   }

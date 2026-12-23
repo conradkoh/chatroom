@@ -18,10 +18,9 @@ import {
   type LifecycleOutboxOrder,
 } from './team-switch-stop';
 import { transitionAgentStatus } from './transition-agent-status';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { agentLifecycleFactValidator } from '../../../../convex/validators/agent_lifecycle_fact';
-import { onAgentExited } from '../../../events/agent/on-agent-exited';
 import { applyTaskReadIntent } from '../task/apply-task-read-intent';
 import { isActiveTeamMemberRole } from '../team/active-team-structure';
 
@@ -57,6 +56,20 @@ async function dropReasonForObservation(
 }
 
 export type AgentLifecycleFactInput = Infer<typeof agentLifecycleFactValidator>;
+
+/**
+ * Deletes an ordinary stop command row after its completion fact reconciled.
+ * A stream-numbered row is deleted only by the cursor acknowledgement; deleting
+ * it here before the cursor reaches its position would leave a permanent stream
+ * gap.
+ */
+async function deleteLegacyCommandRow(
+  ctx: MutationCtx,
+  command: Doc<'chatroom_machineCommandInbox'>
+): Promise<void> {
+  if (command.seq !== undefined) return;
+  await ctx.db.delete('chatroom_machineCommandInbox', command._id);
+}
 
 // fallow-ignore-next-line complexity
 export async function projectAgentLifecycleFact(
@@ -97,12 +110,19 @@ export async function projectAgentLifecycleFact(
   // Shutdown facts are handled before the switch/floor guard: they are the only
   // authority that may complete a marked stop and advance a watermark.
   if (fact.kind === 'chatroom_shutdown_complete') {
+    // The owner scope was resolved above for every kind except `cleared_all_pids`.
+    if (!scope) return { success: true, skipped: true, rejectionReason: 'not_configured' };
     const command = await ctx.db.get('chatroom_machineCommandInbox', fact.commandId);
-    if (!command || command.machineId !== machineId) {
+    if (command && command.machineId !== machineId) {
       return { success: true, skipped: true, rejectionReason: 'command_not_found' };
     }
 
-    if (command.teamSwitchChatroomId !== undefined) {
+    // A marked stop completes only through its retained command row. The proof
+    // names a marked fact even if the row is missing.
+    if (command?.teamSwitchChatroomId !== undefined || fact.stopProof === 'verified-targets') {
+      if (!command) {
+        return { success: true, skipped: true, rejectionReason: 'command_not_found' };
+      }
       // Only a delivered marked stop for the same room and machine may complete.
       if (command.status !== 'pending' && command.status !== 'processing') {
         return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
@@ -136,7 +156,7 @@ export async function projectAgentLifecycleFact(
       if (fact.stopProof !== 'verified-targets')
         return { success: true, skipped: true, rejectionReason: 'missing_stop_proof' };
       const result = await finishTeamSwitchStop(ctx, {
-        scope: scope as RoomOwnerMachineScope,
+        scope,
         command,
         emittedAt: fact.emittedAt,
         outboxOrder,
@@ -151,6 +171,34 @@ export async function projectAgentLifecycleFact(
       };
     }
 
+    // An ordinary stop that carries its stopped scope reconciles from the fact,
+    // so a cursor acknowledgement that deleted the command row cannot drop the
+    // completion.
+    if (fact.stoppedTargets !== undefined) {
+      // A retained command row must be this room's stop. A completion that names
+      // an unrelated row never deletes it.
+      if (
+        command &&
+        (command.command.type !== 'agent.stop' || command.command.chatroomId !== fact.chatroomId)
+      ) {
+        return { success: true, skipped: true, rejectionReason: 'command_mismatch' };
+      }
+      const reconciled = await reconcileAgentStatusAfterStop(ctx, {
+        machineId,
+        scope: { chatroomId: fact.chatroomId },
+        targets: fact.stoppedTargets,
+        emittedAt: fact.emittedAt,
+        revisionKey: fact.revisionKey,
+        ...(outboxOrder === undefined ? {} : { outboxOrder }),
+      });
+      if (command) await deleteLegacyCommandRow(ctx, command);
+      return { success: true, reconciledRoleCount: reconciled.reconciledCount };
+    }
+
+    // Legacy fact without a reported scope keeps the command-row lookup.
+    if (!command) {
+      return { success: true, skipped: true, rejectionReason: 'command_not_found' };
+    }
     if (command.seq === undefined && command.status !== 'processing') {
       return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
     }
@@ -166,10 +214,11 @@ export async function projectAgentLifecycleFact(
         },
         emittedAt: fact.emittedAt,
         revisionKey: fact.revisionKey,
+        ...(outboxOrder === undefined ? {} : { outboxOrder }),
       });
       reconciledRoleCount = reconciled.reconciledCount;
     }
-    await ctx.db.delete('chatroom_machineCommandInbox', command._id);
+    await deleteLegacyCommandRow(ctx, command);
     return { success: true, reconciledRoleCount };
   }
 
@@ -235,14 +284,8 @@ export async function projectAgentLifecycleFact(
       emittedAt: fact.emittedAt,
       outboxOrder,
     });
-    // Team-switch task reassignment is a side effect of a real team switch, not of the
-    // role-status observation. A `stale_event` drop must not lose it: the daemon treats
-    // `skipped` as delivered and never retries. This narrows the "dropped fact has no
-    // side effects" rule to the read model and participant state. The participant patch
-    // stays applied-only, and the stale fact never touches the read-model row.
-    // `not_configured` and `machine_mismatch` do not reassign: the reporting machine
-    // does not own the role.
-    if (result.applied || result.reason === 'stale_event') await onAgentExited(ctx, fact);
+    // The exit fact writes the participant and read-model state only. In-flight
+    // task recovery and team-switch reassignment are daemon-owned.
     return {
       success: true,
       skipped: !result.applied,
@@ -309,7 +352,6 @@ export async function projectAgentLifecycleFact(
     const outcome = await applyTaskReadIntent(ctx, {
       chatroomId: fact.chatroomId,
       role: fact.role,
-      machineId,
       taskId: fact.taskId,
       expectedStatus: fact.expectedStatus,
       expectedUpdatedAt: fact.expectedUpdatedAt,

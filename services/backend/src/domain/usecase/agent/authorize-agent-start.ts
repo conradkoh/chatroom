@@ -1,4 +1,3 @@
-import { AGENT_OPERATION_BUDGET } from './agent-operation-limits';
 import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
 import type { RoomOwnerMachineScope } from './room-owner-machine';
 import { findTeamSwitchStop } from './team-switch-stop';
@@ -213,18 +212,8 @@ async function authorizeConfiguredAdmission(
     if (!args.taskId) return { allowed: false, reason: 'stopped' };
     const task = await ctx.db.get('chatroom_tasks', args.taskId);
     if (!task || task.chatroomId !== args.chatroomId) return { allowed: false, reason: 'stopped' };
-    if (task._creationTime <= args.active.updatedAt) {
-      // A pre-assignment task may still be delivered by replacing a worker the
-      // user already has running for this slot (a new-session task delivery).
-      // A stale task after a stop has no live worker and stays refused, so the
-      // task remains pending for a later explicit start.
-      const replacing = await hasLiveWorker(ctx, {
-        chatroomId: args.chatroomId,
-        role: args.role,
-        machineId: args.machineId,
-      });
-      if (!replacing) return { allowed: false, reason: 'stopped' };
-    }
+    // Whether a live worker may take this task is the daemon's decision from
+    // its local slot. Convex authorizes only the task and the snapshot.
   }
 
   return { allowed: true, launchRequest, workspaceId };
@@ -373,28 +362,4 @@ export async function authorizeAgentStart(
     active,
     normalizedRole,
   });
-}
-
-/**
- * Whether an explicitly started worker is currently projected live for this
- * role on this machine. This is the only distinction between "replacing an
- * already started worker" and "waking a stopped slot with a stale task".
- */
-async function hasLiveWorker(
-  ctx: MutationCtx,
-  input: { chatroomId: Id<'chatroom_rooms'>; role: string; machineId: string }
-): Promise<boolean> {
-  const role = input.role.trim().toLowerCase();
-  const rows = await ctx.db
-    .query('chatroom_agentRoleStatusReadModel')
-    .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId))
-    .take(AGENT_OPERATION_BUDGET.statusRows);
-  return rows.some(
-    // fallow-ignore-next-line complexity
-    (row) =>
-      row.role.trim().toLowerCase() === role &&
-      row.machineId === input.machineId &&
-      (row.status === 'starting' || row.status === 'waiting' || row.status === 'working') &&
-      (row.observedPid !== undefined || row.status !== 'starting')
-  );
 }

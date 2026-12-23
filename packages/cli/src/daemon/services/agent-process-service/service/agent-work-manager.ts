@@ -39,11 +39,11 @@ import {
   sessionKeyFor,
   uncoveredNudgeSkipReason as decideUncoveredNudgeSkipReason,
 } from '../../../domain/usecase/decide-task-delivery.js';
-import { isTaskWorkEvidenceFresh } from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
 import {
   explainNativeDeliveryBlock,
   isNativeHarness,
 } from '../../../domain/usecase/native-task-injector-logic.js';
+import { isTaskWorkEvidenceFresh } from '../../../domain/usecase/task-work-evidence.js';
 import {
   recoveryRetryDelay,
   respawnRetryDelay,
@@ -818,7 +818,7 @@ export class AgentWorkManager {
   }
 
   /**
-   * A failed backend release is accounted like another provider failure. It never
+   * A failed local release is accounted like another provider failure. It never
    * parks; a task is parked only by the uncovered-turn ladder. Nothing is left
    * without a timer.
    */

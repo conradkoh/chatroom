@@ -1293,6 +1293,8 @@ export default defineSchema({
     userId: v.string(),
     hasUnread: v.boolean(),
     hasUnreadHandoff: v.boolean(),
+    /** A handoff-to-user waits for the work queue to empty before notifying. */
+    hasPendingHandoff: v.optional(v.boolean()),
   })
     .index('by_userId', ['userId'])
     .index('by_userId_chatroomId', ['userId', 'chatroomId']),

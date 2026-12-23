@@ -210,9 +210,9 @@ export class ChatroomScenario {
   }
 
   /**
-   * Claim + read a task so handoff preconditions are met. A configured role
-   * has a machine placement, so its claim comes through the daemon projection
-   * writer; an unplaced role keeps the custom claim path.
+   * Claim + start a task so handoff preconditions are met. A configured role
+   * has a machine placement, so its claim and start come through the daemon
+   * projection writer; an unplaced role keeps the custom claim + read path.
    */
   async startTask(role: string, taskId: Id<'chatroom_tasks'>): Promise<void> {
     const machineId = this.machineByRole.get(role.toLowerCase());
@@ -223,21 +223,27 @@ export class ChatroomScenario {
         role,
         taskId,
       });
-    } else {
-      await projectTaskStatus({
+      await t.mutation(api.tasks.readTask, {
         sessionId: this.sessionId,
-        machineId,
+        chatroomId: this.chatroomId,
+        role,
         taskId,
-        status: 'acknowledged',
-        assignedTo: role,
       });
+      return;
     }
-
-    await t.mutation(api.tasks.readTask, {
+    await projectTaskStatus({
       sessionId: this.sessionId,
-      chatroomId: this.chatroomId,
-      role,
+      machineId,
       taskId,
+      status: 'acknowledged',
+      assignedTo: role,
+    });
+    await projectTaskStatus({
+      sessionId: this.sessionId,
+      machineId,
+      taskId,
+      status: 'in_progress',
+      assignedTo: role,
     });
   }
 

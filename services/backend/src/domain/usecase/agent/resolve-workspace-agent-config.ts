@@ -11,7 +11,10 @@
  * liveness and never touch favourites.
  */
 
-import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
+import {
+  readMachineAvailableHarnesses,
+  type HarnessAvailability,
+} from './assert-agent-harness-available';
 import type { AgentConfigTarget } from './resolve-agent-config-target';
 import { normalizeWorkingDir } from './workspace-match';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -39,8 +42,7 @@ export type AgentConfigReasonCode =
   | 'favourite_changed'
   | 'configuration_changed'
   | 'workspace_machine_unavailable'
-  | 'already_online'
-  | 'stopping'
+  | 'start_pending'
   | 'team_stop_pending';
 
 /** A typed, backend-owned explanation the UI can render verbatim. */
@@ -84,11 +86,6 @@ export type ProposedWorkspaceConfig =
       };
     }
   | { usable: false; reason: AgentConfigReason };
-
-/** Preloaded capability read so one operation validates every slot once. */
-export interface HarnessAvailability {
-  harnesses: readonly string[];
-}
 
 export interface ResolveSavedWorkspaceConfigInput {
   target: AgentConfigTarget;

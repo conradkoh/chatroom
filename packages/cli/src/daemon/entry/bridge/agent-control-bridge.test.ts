@@ -81,7 +81,10 @@ describe('createRequestStartAgentDeps invalid start reason', () => {
   it('enqueues an error status fact with the invalid reason message', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const { enqueue, session, processManagerService } = setup();
-    const deps = createRequestStartAgentDeps(session, processManagerService);
+    const deps = createRequestStartAgentDeps(session, processManagerService, {
+      slot: { getSlot: () => undefined },
+      restart: async () => undefined,
+    });
 
     await deps.session.emitAgentStartFailed({
       chatroomId: 'room-1',

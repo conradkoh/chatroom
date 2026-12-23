@@ -19,7 +19,7 @@ import {
 import { getAgentViewStatus } from '../src/domain/usecase/chatroom/get-agent-view-status';
 import { getTeamRolesFromChatroom } from '../src/domain/usecase/chatroom/get-team-roles';
 import { findActiveAssignedTaskForRole } from '../src/domain/usecase/task/find-acknowledged-task-for-role';
-import { maybePromoteNextQueuedTask } from '../src/domain/usecase/task/maybe-promote-next-queued-task';
+import { autoPromoteUnplacedRoom } from '../src/domain/usecase/task/promote-unplaced-room';
 
 async function getParticipantByChatroomRole(
   ctx: QueryCtx | MutationCtx,
@@ -33,9 +33,11 @@ async function getParticipantByChatroomRole(
 }
 
 /** Upserts a chatroom participant record.
- * Emits agent.waiting and enables queue promotion only when action is 'get-next-task:started',
+ * Emits agent.waiting when action is 'get-next-task:started',
  * which is sent AFTER the WebSocket subscription is established (not before).
  * Use 'get-next-task:connecting' for the initial registration before the subscription is ready.
+ * Queue promotion is daemon-owned for a placed room; an entry-point join runs
+ * the guarded unplaced-room helper for a custom room.
  */
 export const join = mutation({
   args: {
@@ -146,12 +148,9 @@ export const join = mutation({
       });
     }
 
-    // Auto-promote queued tasks when the entry point role joins.
-    // maybePromoteNextQueuedTask skips non-entry-point roles internally.
-    const normalizedRole = args.role.toLowerCase();
-    await maybePromoteNextQueuedTask(ctx, args.chatroomId, {
-      entryPointRole: normalizedRole,
-    });
+    // Auto-promote queued tasks when the entry point role joins an unplaced
+    // (custom) room. The helper skips non-entry-point roles and placed rooms.
+    await autoPromoteUnplacedRoom(ctx, args.chatroomId, { entryPointRole: args.role });
 
     if (args.action === NATIVE_WAITING_ACTION) {
       const activeTask = await findActiveAssignedTaskForRole(ctx, {

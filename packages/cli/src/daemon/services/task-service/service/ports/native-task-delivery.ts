@@ -45,6 +45,13 @@ export interface TaskPresence {
   readonly exists: boolean;
 }
 
+/** Result of one daemon ingress promotion request. */
+export interface PromoteNextTaskResult {
+  readonly promoted: boolean;
+  readonly reason: string;
+  readonly taskId: string | null;
+}
+
 export interface NativeTaskDeliveryGateway {
   recordDeliveryFailure(args: {
     sessionId: string;
@@ -84,20 +91,14 @@ export interface NativeTaskDeliveryGateway {
     facts: readonly TaskProjectionFact[];
   }): Promise<readonly TaskProjectionApplyResult[]>;
   /**
-   * Requests the backend to release a single in-flight task back to pending
-   * after a native turn failure. Scoped to the exact task/role; idempotent
-   * for already-pending/completed tasks.
+   * Requests one ingress promotion for a room. The daemon calls this only when
+   * its durable store shows no active task in the room.
    */
-  releaseTaskAfterTurnFailure(args: {
+  promoteNextTask(args: {
     sessionId: string;
+    machineId: string;
     chatroomId: string;
-    role: string;
-    taskId: string;
-  }): Promise<{
-    released: boolean;
-    status: AssignedTask['status'];
-    updatedAt: number;
-  }>;
+  }): Promise<PromoteNextTaskResult>;
   loadDeliveryPrompt(args: {
     sessionId: string;
     chatroomId: string;

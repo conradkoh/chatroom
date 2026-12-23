@@ -4,12 +4,8 @@
  * One authoritative status-feed emission tells the service which tasks are
  * active, what their revision is, and which tasks left the feed. This module
  * holds the pure decisions: role feed grouping, adopted and departed tasks,
- * tracked backend status revisions, read-token pruning, and watch coverage.
+ * work-evidence cleanup, and watch coverage.
  */
-import {
-  shouldPruneTaskReadIntentToken,
-  type BackendTaskStatusView,
-} from './evaluate-task-read-discrepancies.js';
 import {
   diffRoleTaskFeed,
   groupRoleTaskFeed,
@@ -18,11 +14,9 @@ import {
 } from './role-task-feed.js';
 import { redeliveryKey } from './task-redelivery-policy.js';
 import {
-  isActiveTaskStatus,
   isDeliverableTaskStatus,
   type ActiveTaskStatus,
   type AssignedTask,
-  type DeliverableTaskStatus,
 } from '../entities/assigned-task.js';
 
 /** Status and revision of one task row, compared to decide a staged snapshot eviction. */
@@ -39,58 +33,6 @@ export function shouldEvictStagedSnapshot(
   return staged.status !== incoming.status || staged.updatedAt !== incoming.updatedAt;
 }
 
-/**
- * Tracked backend status for a backend-confirmed transition, or null when the
- * status is not an active status the daemon tracks.
- */
-export function trackedBackendStatusFor(
-  status: string,
-  updatedAt: number
-): BackendTaskStatusView | null {
-  if (!isActiveTaskStatus(status)) return null;
-  return { status, updatedAt };
-}
-
-interface TrackedRevision {
-  readonly status: DeliverableTaskStatus;
-  readonly updatedAt: number;
-}
-
-/** How one feed row changes the tracked status, the read token, and the work evidence. */
-export interface TaskStatusTracking {
-  readonly view: BackendTaskStatusView;
-  /** Present when the read token must match this deliverable revision. */
-  readonly readTokenRevision?: TrackedRevision | undefined;
-  readonly clearEvidenceToken: boolean;
-}
-
-/**
- * Tracks one feed task row. An older revision keeps the tracked view unchanged.
- * A deliverable status also moves the read-token revision; in_progress ends the
- * work-evidence episode.
- */
-// fallow-ignore-next-line unused-export
-export function planTaskStatusTracking(args: {
-  tracked: BackendTaskStatusView | undefined;
-  status: ActiveTaskStatus;
-  updatedAt: number;
-}): TaskStatusTracking {
-  if (args.tracked !== undefined && args.updatedAt < args.tracked.updatedAt) {
-    return { view: args.tracked, clearEvidenceToken: false };
-  }
-  if (args.status === 'in_progress') {
-    return {
-      view: { status: 'in_progress', updatedAt: args.updatedAt },
-      clearEvidenceToken: true,
-    };
-  }
-  return {
-    view: { status: args.status, updatedAt: args.updatedAt },
-    readTokenRevision: { status: args.status, updatedAt: args.updatedAt },
-    clearEvidenceToken: false,
-  };
-}
-
 /** Which reconciliation timers cover one feed task. */
 export interface TaskWatchDecision {
   readonly task: AssignedTask;
@@ -105,12 +47,8 @@ export interface ReconcileTaskStatusesPlan {
   readonly adoptedTasks: readonly AssignedTask[];
   /** Local tasks absent from the feed: each needs end-of-task cleanup. */
   readonly departedTasks: readonly AssignedTask[];
-  /** Tracked backend status view after the feed is applied. */
-  readonly nextBackendStatuses: ReadonlyMap<string, BackendTaskStatusView>;
-  /** Keys whose work evidence and read token must be cleared. */
-  readonly clearedEvidenceTokenKeys: readonly string[];
-  /** Keys whose read token must be pruned because the revision changed. */
-  readonly prunedReadTokenKeys: readonly string[];
+  /** Keys whose work evidence must be cleared: departed tasks and in_progress rows. */
+  readonly clearedEvidenceKeys: readonly string[];
   readonly watchDecisions: readonly TaskWatchDecision[];
 }
 
@@ -147,72 +85,24 @@ function findDepartedTasks(
   return departed;
 }
 
-function planDroppedTrackingKeys(args: {
-  trackedBackendStatuses: ReadonlyMap<string, BackendTaskStatusView>;
-  readIntentTokens: ReadonlyMap<string, string>;
+/**
+ * Keys whose work-evidence episode ends: tasks that left the feed, and feed
+ * tasks that arrived as in_progress. Ordered for a stable test comparison.
+ */
+function planClearedEvidenceKeys(args: {
+  tasks: readonly AssignedTask[];
   workEvidenceKeys: Iterable<string>;
   snapshotKeys: ReadonlySet<string>;
-}): { nextBackendStatuses: Map<string, BackendTaskStatusView>; droppedKeys: string[] } {
-  const nextBackendStatuses = new Map(args.trackedBackendStatuses);
-  const trackedKeys = new Set<string>([
-    ...args.trackedBackendStatuses.keys(),
-    ...args.workEvidenceKeys,
-    ...args.readIntentTokens.keys(),
-  ]);
-  const droppedKeys: string[] = [];
-  for (const key of trackedKeys) {
-    if (args.snapshotKeys.has(key)) continue;
-    nextBackendStatuses.delete(key);
-    droppedKeys.push(key);
+}): string[] {
+  const cleared = new Set<string>();
+  for (const key of args.workEvidenceKeys) {
+    if (!args.snapshotKeys.has(key)) cleared.add(key);
   }
-  return { nextBackendStatuses, droppedKeys };
-}
-
-function writeTrackedStatus(
-  statuses: Map<string, BackendTaskStatusView>,
-  key: string,
-  view: BackendTaskStatusView
-): void {
-  statuses.set(key, view);
-}
-
-function addStaleReadToken(args: {
-  pruned: Set<string>;
-  readIntentTokens: ReadonlyMap<string, string>;
-  key: string;
-  revision: TrackedRevision | undefined;
-}): void {
-  if (args.revision === undefined) return;
-  const token = args.readIntentTokens.get(args.key);
-  if (shouldPruneTaskReadIntentToken(token, args.revision.status, args.revision.updatedAt)) {
-    args.pruned.add(args.key);
-  }
-}
-
-function planTaskTransitions(args: {
-  tasks: readonly AssignedTask[];
-  nextBackendStatuses: Map<string, BackendTaskStatusView>;
-  readIntentTokens: ReadonlyMap<string, string>;
-}): { clearedKeys: string[]; prunedReadTokenKeys: string[] } {
-  const clearedKeys = new Set<string>();
-  const prunedReadTokenKeys = new Set<string>();
   for (const task of args.tasks) {
-    const key = redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId);
-    const tracking = planTaskStatusTracking({
-      tracked: args.nextBackendStatuses.get(key),
-      status: task.status,
-      updatedAt: task.updatedAt,
-    });
-    writeTrackedStatus(args.nextBackendStatuses, key, tracking.view);
-    if (tracking.clearEvidenceToken) clearedKeys.add(key);
-    addStaleReadToken({
-      pruned: prunedReadTokenKeys,
-      readIntentTokens: args.readIntentTokens,
-      key,
-      revision: tracking.readTokenRevision,
-    });
+    if (task.status !== 'in_progress') continue;
+    cleared.add(redeliveryKey(task.chatroomId, task.agentConfig.role, task.taskId));
   }
-  return { clearedKeys: [...clearedKeys], prunedReadTokenKeys: [...prunedReadTokenKeys] };
+  return [...cleared];
 }
 
 function planWatchDecisions(tasks: readonly AssignedTask[]): TaskWatchDecision[] {
@@ -224,40 +114,29 @@ function planWatchDecisions(tasks: readonly AssignedTask[]): TaskWatchDecision[]
 }
 
 /**
- * Plans one status-feed reconciliation from the previous local entries, the
- * tracked revision maps, and the incoming feed rows.
+ * Plans one status-feed reconciliation from the previous local entries and the
+ * incoming feed rows.
  */
 export function planReconcileTaskStatuses(args: {
   feedGroups: RoleTaskFeedGroups;
   previousTasks: readonly AssignedTask[];
   tasks: readonly AssignedTask[];
-  trackedBackendStatuses: ReadonlyMap<string, BackendTaskStatusView>;
-  readIntentTokens: ReadonlyMap<string, string>;
   workEvidenceKeys: Iterable<string>;
 }): ReconcileTaskStatusesPlan {
   const nextGroups = groupRoleTaskFeed(args.tasks);
   const changedGroups = diffRoleTaskFeed(args.feedGroups, nextGroups);
   const previousByKey = previousTasksByKey(args.previousTasks);
   const { snapshotKeys, adoptedTasks } = collectSnapshotKeys(args.tasks, previousByKey);
-  const { nextBackendStatuses, droppedKeys } = planDroppedTrackingKeys({
-    trackedBackendStatuses: args.trackedBackendStatuses,
-    readIntentTokens: args.readIntentTokens,
-    workEvidenceKeys: args.workEvidenceKeys,
-    snapshotKeys,
-  });
-  const { clearedKeys, prunedReadTokenKeys } = planTaskTransitions({
-    tasks: args.tasks,
-    nextBackendStatuses,
-    readIntentTokens: args.readIntentTokens,
-  });
   return {
     nextGroups,
     changedGroups,
     adoptedTasks,
     departedTasks: findDepartedTasks(previousByKey, snapshotKeys),
-    nextBackendStatuses,
-    clearedEvidenceTokenKeys: [...droppedKeys, ...clearedKeys],
-    prunedReadTokenKeys,
+    clearedEvidenceKeys: planClearedEvidenceKeys({
+      tasks: args.tasks,
+      workEvidenceKeys: args.workEvidenceKeys,
+      snapshotKeys,
+    }),
     watchDecisions: planWatchDecisions(args.tasks),
   };
 }

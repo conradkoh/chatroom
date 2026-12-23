@@ -101,12 +101,13 @@ describe('releaseMachineTasks (daemon shutdown)', () => {
       status: 'acknowledged',
       assignedTo: 'builder',
     });
-    // Mark in_progress the same way the daemon applies a read intent.
-    await t.mutation(api.tasks.readTask, {
+    // Mark in_progress the same way the daemon projects a local start.
+    await projectTaskStatus({
       sessionId,
-      chatroomId,
-      role: 'builder',
+      machineId,
       taskId: inProgressTaskId,
+      status: 'in_progress',
+      assignedTo: 'builder',
     });
 
     const released = await t.mutation(api.daemon.taskStatus.releaseMachineTasks, {

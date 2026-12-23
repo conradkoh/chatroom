@@ -2,6 +2,7 @@
  * Tests for _sendMessageHandler — verifies queued user message routing.
  */
 
+import { getBuiltinRolesForTeam } from '@workspace/shared/domain/agent-role';
 import {
   createTaskEnvelope,
   withTaskEnvelopeConversationMode,
@@ -18,6 +19,13 @@ import { recordRolePlacement } from '../src/domain/usecase/agent/record-role-pla
 import { registerWorkspace as registerWorkspaceUseCase } from '../src/domain/usecase/workspace/register-workspace';
 import { getInboxCommandsForMachine } from '../tests/helpers/machine-command-inbox';
 import { TEST_MODEL_OPENCODE } from '../tests/helpers/test-models';
+
+/** The wake set Convex appends for a duo room: every team role in team order. */
+const DUO_WAKE_ROLES = getBuiltinRolesForTeam('duo');
+
+async function wakeCommands(machineId: string) {
+  return getInboxCommandsForMachine(machineId, 'agent_wake');
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -80,6 +88,17 @@ async function seedActiveTask(chatroomId: Id<'chatroom_rooms'>) {
       pendingReviewCount: 0,
     });
     return taskId;
+  });
+}
+
+/**
+ * Simulates the owning daemon's completion: the task leaves the active set.
+ * The backend handoff writes no task status, so a later handoff in the same
+ * room sees only the sender's still-active tasks.
+ */
+async function completeTaskAsDaemon(taskId: Id<'chatroom_tasks'>): Promise<void> {
+  await t.run(async (ctx) => {
+    await ctx.db.patch('chatroom_tasks', taskId, { status: 'completed' });
   });
 }
 
@@ -252,7 +271,7 @@ async function saveRoleConfig(
 }
 
 describe('_sendMessageHandler — queued user message routing', () => {
-  test('schedules startup for an offline configured agent after a user message', async () => {
+  test('schedules one agent_wake action after a user message', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId } = await createTestSession('msg-offline-agent-start');
@@ -289,17 +308,6 @@ describe('_sendMessageHandler — queued user message routing', () => {
         model: TEST_MODEL_OPENCODE,
         workingDir: '/tmp/test',
       });
-      await t.run(async (ctx) => {
-        await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
-          chatroomId,
-          role: 'planner',
-          roleKind: 'persistent',
-          status: 'offline',
-          machineId,
-          workspaceId,
-          projectedAt: Date.now(),
-        });
-      });
 
       await t.mutation(api.messages.sendMessage, {
         sessionId,
@@ -308,24 +316,27 @@ describe('_sendMessageHandler — queued user message routing', () => {
         content: 'wake the offline planner',
         type: 'message',
       });
-      expect((await getInboxCommandsForMachine(machineId, 'agent.requestStart')).length).toBe(0);
+      expect((await wakeCommands(machineId)).length).toBe(0);
 
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts).toHaveLength(1);
-      expect(starts[0]?.command).toMatchObject({
-        type: 'agent.requestStart',
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toEqual({
+        type: 'agent_wake',
         chatroomId,
-        role: 'planner',
-        model: TEST_MODEL_OPENCODE,
+        workspaceId,
         workingDir: '/tmp/test',
+        roles: [...DUO_WAKE_ROLES],
       });
+      // The daemon decides wake or no-op from its applied configuration; Convex
+      // enqueues no per-role start command.
+      expect(await getInboxCommandsForMachine(machineId, 'agent.requestStart')).toHaveLength(0);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('starts a never-run configured ephemeral role from a user message', async () => {
+  test('appends the full configured team role set for a never-run room', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId } = await createTestSession('msg-wake-never-run');
@@ -356,32 +367,21 @@ describe('_sendMessageHandler — queued user message routing', () => {
       });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts.map((row) => row.command)).toHaveLength(2);
-      expect(starts.map((row) => row.command)).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            type: 'agent.requestStart',
-            chatroomId,
-            role: 'architect',
-            model: TEST_MODEL_OPENCODE,
-            workingDir: '/tmp/test',
-          }),
-          expect.objectContaining({
-            type: 'agent.requestStart',
-            chatroomId,
-            role: 'builder',
-            model: TEST_MODEL_OPENCODE,
-            workingDir: '/tmp/test',
-          }),
-        ])
-      );
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toEqual({
+        type: 'agent_wake',
+        chatroomId,
+        workspaceId,
+        workingDir: '/tmp/test',
+        roles: [...DUO_WAKE_ROLES],
+      });
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('does not wake roles that are already running and retries errored roles', async () => {
+  test('the wake action names every team role regardless of the projected status', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId } = await createTestSession('msg-wake-running-skip');
@@ -432,15 +432,22 @@ describe('_sendMessageHandler — queued user message routing', () => {
       });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts).toHaveLength(1);
-      expect(starts[0]?.command).toMatchObject({ role: 'architect', workingDir: '/tmp/test' });
+      // A projected status is not a wake filter: the daemon decides wake or no-op.
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toMatchObject({
+        type: 'agent_wake',
+        chatroomId,
+        workspaceId,
+        workingDir: '/tmp/test',
+        roles: [...DUO_WAKE_ROLES],
+      });
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('does not duplicate start commands across consecutive user messages', async () => {
+  test('each user message appends one agent_wake action; the daemon no-ops a live slot', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId } = await createTestSession('msg-wake-no-duplicate');
@@ -477,14 +484,19 @@ describe('_sendMessageHandler — queued user message routing', () => {
       });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts.filter((row) => row.command.role === 'architect')).toHaveLength(1);
+      // One action per message, in stream order. The daemon's ensure start makes
+      // a repeated wake for a live slot a no-op.
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(2);
+      expect(wakes.map((row) => row.seq).sort()).toEqual(
+        [...wakes.map((row) => row.seq)].sort((a, b) => (a ?? 0) - (b ?? 0))
+      );
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('ignores a running row from a non-primary workspace', async () => {
+  test('the wake action names the primary workspace only', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId } = await createTestSession('msg-wake-other-workspace');
@@ -503,7 +515,7 @@ describe('_sendMessageHandler — queued user message routing', () => {
         machineId,
         '/tmp/test'
       );
-      const otherWorkspaceId = await t.run((ctx) =>
+      await t.run((ctx) =>
         registerWorkspaceUseCase(ctx, {
           chatroomId,
           machineId,
@@ -513,17 +525,6 @@ describe('_sendMessageHandler — queued user message routing', () => {
         })
       );
       await saveRoleConfig(sessionId, chatroomId, primaryWorkspaceId, machineId, 'architect');
-      await t.run(async (ctx) => {
-        await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
-          chatroomId,
-          role: 'architect',
-          roleKind: 'ephemeral',
-          status: 'waiting',
-          machineId,
-          workspaceId: otherWorkspaceId,
-          projectedAt: Date.now(),
-        });
-      });
 
       await t.mutation(api.messages.sendMessage, {
         sessionId,
@@ -534,9 +535,14 @@ describe('_sendMessageHandler — queued user message routing', () => {
       });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts).toHaveLength(1);
-      expect(starts[0]?.command).toMatchObject({ role: 'architect', workingDir: '/tmp/test' });
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toMatchObject({
+        type: 'agent_wake',
+        chatroomId,
+        workspaceId: primaryWorkspaceId,
+        workingDir: '/tmp/test',
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -1422,7 +1428,7 @@ describe('listQueued query', () => {
 });
 
 describe('_handoffHandler — queued task promotion on handoff-to-user', () => {
-  test('builder→planner handoff completes sender work and creates pending target task', async () => {
+  test('builder→planner handoff creates a pending target task and leaves the sender task untouched', async () => {
     const { sessionId } = await createTestSession('handoff-sender-waiting');
     const chatroomId = await createChatroom(sessionId);
     await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
@@ -1467,18 +1473,22 @@ describe('_handoffHandler — queued task promotion on handoff-to-user', () => {
 
     expect(result.success).toBe(true);
     expect(result.newTaskId).toBeTruthy();
-    expect(result.completedTaskIds).toContain(builderTaskId);
+    expect(result.completedTaskIds).toEqual([]);
+    // The daemon owns completion: the handoff writes no task status.
+    expect((await t.run((ctx) => ctx.db.get('chatroom_tasks', builderTaskId)))?.status).toBe(
+      'in_progress'
+    );
 
     const plannerTask = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', result.newTaskId!));
     expect(plannerTask?.status).toBe('pending');
     expect(plannerTask?.assignedTo).toBe('planner');
   });
 
-  test('when handing off to user and queued tasks exist, promotes first queued task to pending', async () => {
+  test('when handing off to user and queued tasks exist, the sender task and the queue stay untouched', async () => {
     const { sessionId } = await createTestSession('handoff-promote-1');
     const chatroomId = await createChatroom(sessionId);
 
-    // Create an in_progress task for the builder (will be completed by handoff)
+    // Create an in_progress task for the builder (the daemon completes it)
     const activeTaskId = await t.run(async (ctx) => {
       const now = Date.now();
       return await ctx.db.insert('chatroom_tasks', {
@@ -1521,7 +1531,9 @@ describe('_handoffHandler — queued task promotion on handoff-to-user', () => {
       }
     });
 
-    // Builder hands off to user (should complete the task + promote queued task)
+    // Builder hands off to user. The daemon owns completion, so the sender task
+    // stays active until the completion is projected and the handoff promotes
+    // nothing; daemon-triggered promotion lands in PR 10.
     const result = await t.mutation(api.messages.handoff, {
       sessionId,
       chatroomId,
@@ -1530,84 +1542,17 @@ describe('_handoffHandler — queued task promotion on handoff-to-user', () => {
       targetRole: 'user',
     });
 
-    // Verify promotion happened
     expect(result.success).toBe(true);
-    expect(result.promotedTaskId).toBeDefined();
+    expect(result.promotedTaskId).toBeNull();
 
-    // Verify the queued message is now promoted to chatroom_messages
     const queuedAfter = await t.query(api.messages.listQueued, {
       sessionId,
       chatroomId,
     });
-    expect(queuedAfter.length).toBe(0);
+    expect(queuedAfter.length).toBe(1);
 
-    // Verify the task status is now pending
-    const promotedTask = await t.run(async (ctx) => {
-      return await ctx.db.get(result.promotedTaskId!);
-    });
-    expect(promotedTask?.status).toBe('pending');
-  });
-
-  test('handoff-to-user promotes queue after handoff message so All-tab slice ordering is correct', async () => {
-    const { sessionId } = await createTestSession('handoff-promote-order');
-    const chatroomId = await createChatroom(sessionId);
-
-    const activeTaskId = await t.run(async (ctx) => {
-      const now = Date.now();
-      return await ctx.db.insert('chatroom_tasks', {
-        chatroomId,
-        createdBy: 'user',
-        content: 'task in progress',
-        status: 'in_progress',
-        createdAt: now,
-        updatedAt: now,
-        queuePosition: 0,
-        assignedTo: 'builder',
-      });
-    });
-
-    await t.mutation(api.messages.sendMessage, {
-      sessionId,
-      chatroomId,
-      senderRole: 'user',
-      content: 'queued message',
-      type: 'message',
-    });
-
-    await t.run(async (ctx) => {
-      const msg = await ctx.db
-        .query('chatroom_messages')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-        .filter((q) => q.eq(q.field('content'), 'task in progress'))
-        .first();
-      if (msg) await ctx.db.patch(activeTaskId, { sourceMessageId: msg._id });
-    });
-
-    const result = await t.mutation(api.messages.handoff, {
-      sessionId,
-      chatroomId,
-      senderRole: 'builder',
-      content: 'work complete',
-      targetRole: 'user',
-    });
-
-    expect(result.success).toBe(true);
-    expect(result.messageId).toBeTruthy();
-    expect(result.promotedTaskId).toBeTruthy();
-
-    const { handoffMsg, promotedUserMsg } = await t.run(async (ctx) => {
-      const handoff = await ctx.db.get('chatroom_messages', result.messageId!);
-      const promotedTask = await ctx.db.get('chatroom_tasks', result.promotedTaskId!);
-      const promotedUser = promotedTask?.sourceMessageId
-        ? await ctx.db.get('chatroom_messages', promotedTask.sourceMessageId)
-        : null;
-      return { handoffMsg: handoff, promotedUserMsg: promotedUser };
-    });
-
-    expect(handoffMsg?.type).toBe('handoff');
-    expect(promotedUserMsg?.senderRole).toBe('user');
-    expect(promotedUserMsg?.content).toBe('queued message');
-    expect(handoffMsg!._creationTime).toBeLessThan(promotedUserMsg!._creationTime);
+    const senderTask = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', activeTaskId));
+    expect(senderTask?.status).toBe('in_progress');
   });
 
   test('when handing off to user and no queued tasks, no promotion happens', async () => {
@@ -1725,6 +1670,72 @@ describe('_handoffHandler — queued task promotion on handoff-to-user', () => {
     expect(handoffTask?.status).toBe('pending');
     expect(handoffTask?.assignedTo).toBe('planner');
   });
+
+  test('handoff to user promotes the oldest queued message in an unplaced room', async () => {
+    const { sessionId } = await createTestSession('handoff-promote-unplaced');
+    const chatroomId = await createChatroom(sessionId);
+    await seedQueuedMessages(chatroomId, [
+      { content: 'second in order', queuePosition: 2 },
+      { content: 'oldest queued message', queuePosition: 1 },
+    ]);
+
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      content: 'work complete',
+      targetRole: 'user',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.promotedTaskId).toBeTruthy();
+    const promotedTask = await t.run((ctx) => ctx.db.get('chatroom_tasks', result.promotedTaskId!));
+    expect(promotedTask).toMatchObject({
+      status: 'pending',
+      content: 'oldest queued message',
+    });
+
+    const queuedAfter = await t.query(api.messages.listQueued, { sessionId, chatroomId });
+    expect(queuedAfter.map((row) => row.content)).toEqual(['second in order']);
+  });
+
+  test('handoff to user in a placed room leaves queue promotion to the daemon', async () => {
+    const { sessionId } = await createTestSession('handoff-promote-placed');
+    const chatroomId = await createChatroom(sessionId);
+    await t.run((ctx) =>
+      recordRolePlacement(ctx, {
+        chatroomId,
+        role: 'planner',
+        machineId: 'handoff-promote-placed-machine',
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: '/workspace/test',
+        now: 100,
+      })
+    );
+    await seedQueuedMessages(chatroomId, [{ content: 'queued for placed room', queuePosition: 1 }]);
+
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'builder',
+      content: 'work complete',
+      targetRole: 'user',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.promotedTaskId).toBeNull();
+    const pending = await t.run(async (ctx) =>
+      ctx.db
+        .query('chatroom_tasks')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()
+    );
+    expect(pending.filter((task) => task.status === 'pending')).toHaveLength(0);
+    expect(
+      (await t.query(api.messages.listQueued, { sessionId, chatroomId })).map((row) => row.content)
+    ).toEqual(['queued for placed room']);
+  });
 });
 
 describe('_handoffHandler — envelope propagation across agent handoffs', () => {
@@ -1790,7 +1801,7 @@ describe('_handoffHandler — envelope propagation across agent handoffs', () =>
     });
 
     expect(result.success).toBe(true);
-    expect(result.completedTaskIds).toContain(builderTaskId);
+    expect(result.completedTaskIds).toEqual([]);
 
     const plannerTask = await t.run(async (ctx) => ctx.db.get(result.newTaskId!));
     // Full copied + advanced envelope: team/entry -> team/implementation, session preserved.
@@ -2069,6 +2080,8 @@ describe('trio handoff graph and session policy', () => {
     const continuedTask = await t.run(async (ctx) => ctx.db.get(continued.newTaskId!));
     expect(continuedTask?.taskEnvelope?.sessionPolicy).toBe('continue');
     expect(continuedTask?.startInNewSession).toBe(false);
+    // The daemon completes the sender task the handoff covered.
+    await completeTaskAsDaemon(continueTaskId);
 
     const freshTaskId = await seedTrioTask(chatroomId, {
       assignedTo: 'coordinator',
@@ -2333,6 +2346,8 @@ describe('trio handoff graph and session policy', () => {
     const freshTask = await t.run(async (ctx) => ctx.db.get(fresh.newTaskId!));
     expect(freshTask?.taskEnvelope?.sessionPolicy).toBe('new');
     expect(freshTask?.startInNewSession).toBe(true);
+    // The daemon completes the sender task the handoff covered.
+    await completeTaskAsDaemon(freshSourceId);
 
     const continueSourceId = await t.run(async (ctx) => {
       const now = Date.now();
@@ -2534,7 +2549,7 @@ describe('trio-v2 handoff graph and session policy', () => {
     const chatroomId = await createTrioV2Chatroom(sessionId);
     await joinParticipants(sessionId, chatroomId, ['reviewer']);
 
-    await seedV2Task(chatroomId, {
+    const continuedSourceId = await seedV2Task(chatroomId, {
       assignedTo: 'coordinator',
       createdBy: 'user',
       queuePosition: 0,
@@ -2544,6 +2559,8 @@ describe('trio-v2 handoff graph and session policy', () => {
     expect(continued.success).toBe(true);
     const continuedTask = await t.run(async (ctx) => ctx.db.get(continued.newTaskId!));
     expect(continuedTask?.taskEnvelope?.sessionPolicy).toBe('continue');
+    // The daemon completes the sender task the handoff covered.
+    await completeTaskAsDaemon(continuedSourceId);
 
     await seedV2Task(chatroomId, {
       assignedTo: 'coordinator',
@@ -3146,7 +3163,7 @@ describe('generic configured-role handoff authorization', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.completedTaskIds).toContain(sourceTaskId);
+    expect(result.completedTaskIds).toEqual([]);
 
     const targetTask = await t.run(async (ctx) => ctx.db.get(result.newTaskId!));
     expect(targetTask?.assignedTo).toBe('architect');
@@ -3157,6 +3174,9 @@ describe('generic configured-role handoff authorization', () => {
       sessionPolicy: 'continue',
       handoffWorkflow: { preset: 'team', phase: 'implementation' },
     });
+    const sourceTask = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', sourceTaskId));
+    expect(sourceTask?.taskEnvelope).toEqual(sourceEnvelope);
+    expect(sourceTask?.status).toBe('in_progress');
   });
 });
 
@@ -3677,6 +3697,7 @@ describe('messages.handoff — staged target delivery snapshot', () => {
       targetRole: 'user',
       content: 'done',
       includeTargetDelivery: true,
+      hasActiveSenderWork: false,
     });
     expect(retry.success).toBe(true);
     expect(retry.messageId).toBe(first.messageId);

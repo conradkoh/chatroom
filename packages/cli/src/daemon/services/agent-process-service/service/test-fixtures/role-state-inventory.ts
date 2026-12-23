@@ -25,8 +25,6 @@ export const OWNED_STATE_FILES = {
   taskService: 'packages/cli/src/daemon/services/task-service/service/task-service.ts',
   perTaskIntervalWatcher:
     'packages/cli/src/daemon/services/task-service/service/watchers/per-task-interval-watcher.ts',
-  taskReadDiscrepancyWatcher:
-    'packages/cli/src/daemon/services/task-service/service/watchers/task-read-discrepancy-watcher.ts',
   nativeTaskDeliveryQueue:
     'packages/cli/src/daemon/services/task-service/service/native-task-delivery-queue.ts',
   roleDeliveryState:
@@ -110,7 +108,6 @@ export function findUnclassifiedStateDeclarations(
 
 const TASK_SERVICE = OWNED_STATE_FILES.taskService;
 const PER_TASK_INTERVAL_WATCHER = OWNED_STATE_FILES.perTaskIntervalWatcher;
-const READ_DISCREPANCY_WATCHER = OWNED_STATE_FILES.taskReadDiscrepancyWatcher;
 const DELIVERY_QUEUE = OWNED_STATE_FILES.nativeTaskDeliveryQueue;
 const ROLE_DELIVERY_STATE = OWNED_STATE_FILES.roleDeliveryState;
 const IN_MEMORY_SNAPSHOTS = OWNED_STATE_FILES.inMemoryTaskDeliverySnapshots;
@@ -150,19 +147,7 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'TaskService',
     file: TASK_SERVICE,
-    holder: 'backendTaskStatuses',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
     holder: 'workEvidence',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'taskReadIntentTokens',
     reset: 'clearRoleDeliveryState',
   },
   {
@@ -185,13 +170,6 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
     holder: 'inProgressTaskReconciliationWatcher',
     reset: 'clearRoleDeliveryState',
     reason: 'clearRole stops every role timer',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'taskReadDiscrepancyWatcher',
-    reset: 'clearRoleDeliveryState',
-    reason: 'clearRole clears the role evidence it evaluates',
   },
   {
     service: 'TaskService',
@@ -276,13 +254,6 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
     holder: 'timer',
     reset: 'survives',
     reason: LOCAL_TIMER_HANDLE,
-  },
-  {
-    service: 'TaskService',
-    file: READ_DISCREPANCY_WATCHER,
-    holder: 'timer',
-    reset: 'survives',
-    reason: 'daemon-scoped interval; role evidence lives in TaskService maps',
   },
   {
     service: 'TaskService',

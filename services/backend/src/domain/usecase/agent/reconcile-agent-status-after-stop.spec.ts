@@ -124,8 +124,21 @@ describe('reconcileAgentStatusAfterStop', () => {
       expect(row?.projectedAt).not.toBe(1);
     }
 
-    const command = await t.run((ctx) => ctx.db.get('chatroom_machineCommandInbox', cmd));
-    expect(command).toBeNull();
+    // A stream-numbered row stays for the cursor acknowledgement; the completion
+    // never deletes it, so a fact that arrives before the acknowledgement cannot
+    // leave a stream gap.
+    expect(await t.run((ctx) => ctx.db.get('chatroom_machineCommandInbox', cmd))).not.toBeNull();
+    const head = await t.query(api.daemon.machineActionStream.getHead, {
+      sessionId: s.sessionId,
+      machineId: s.machineId,
+    });
+    await t.mutation(api.daemon.machineActionStream.acknowledge, {
+      sessionId: s.sessionId,
+      machineId: s.machineId,
+      streamId: head.streamId,
+      appliedSeq: head.seq,
+    });
+    expect(await t.run((ctx) => ctx.db.get('chatroom_machineCommandInbox', cmd))).toBeNull();
   });
 
   test('newer rows, other machines, and rows without a pid are untouched', async () => {
@@ -265,11 +278,8 @@ describe('reconcileAgentStatusAfterStop', () => {
     const afterFirst = await rowFor(s.chatroomId, 'builder');
 
     const replay = await project(s, shutdownFact(s, cmd1, 2000));
-    expect(replay).toEqual({
-      success: true,
-      skipped: true,
-      rejectionReason: 'command_not_found',
-    });
+    // A replay reconciles again and finds no live row to reset.
+    expect(replay).toEqual({ success: true, reconciledRoleCount: 0 });
     expect((await rowFor(s.chatroomId, 'builder'))?.projectedAt).toBe(afterFirst?.projectedAt);
 
     const cmd2 = await claimStop(s);

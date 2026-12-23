@@ -90,7 +90,7 @@ function toConfigEntry(row: NumberedConfigRow) {
   return { seq: row.seq, kind: 'agent_config' as const, event: row };
 }
 
-/** One start, restart, or stop command entry on the machine action stream. */
+/** One start, restart, task-completion, or stop command entry on the machine action stream. */
 function toCommandEntry(row: NumberedCommandRow) {
   return {
     seq: row.seq,

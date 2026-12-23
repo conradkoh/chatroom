@@ -317,17 +317,71 @@ describe('projectAgentLifecycleFact exited branch', () => {
     expect(row?.observedPid).toBeUndefined();
   });
 
-  test('non-zero pid mismatch is skipped and leaves the row unchanged', async () => {
+  test('a non-zero pid exit applies: Convex keeps no pid guard', async () => {
     const s = await setup();
     await seedRunningBuilder(s, 4242);
 
     const result = await exit(s, 9999, 300);
 
-    expect(result).toMatchObject({ success: true, skipped: true });
-    expect(result.rejectionReason).toBe('pid_mismatch');
+    expect(result).toMatchObject({ success: true, skipped: false });
     const row = await rowFor(s.chatroomId, 'builder');
-    expect(row?.status).toBe('waiting');
-    expect(row?.observedPid).toBe(4242);
+    expect(row?.status).toBe('offline');
+    expect(row?.observedPid).toBeUndefined();
+  });
+
+  test('a stale exit is rejected by causal order', async () => {
+    const s = await setup();
+    await seedRunningBuilder(s, 4242);
+    // Record a newer causal position on the row than the exit fact carries.
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('chatroom_agentRoleStatusReadModel')
+        .withIndex('by_chatroom_role', (q) =>
+          q.eq('chatroomId', s.chatroomId).eq('role', 'builder')
+        )
+        .first();
+      await ctx.db.patch('chatroom_agentRoleStatusReadModel', row!._id, {
+        lastLifecycleOrder: { journalId: 'journal-exit', sequence: 5 },
+      });
+    });
+
+    const stale = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: s.sessionId,
+      machineId: s.machineId,
+      outboxOrder: { journalId: 'journal-exit', sequence: 4 },
+      fact: {
+        kind: 'exited' as const,
+        chatroomId: s.chatroomId,
+        role: 'builder',
+        pid: 4242,
+        revisionKey: 'exit:400',
+        emittedAt: 400,
+      },
+    });
+
+    expect(stale).toMatchObject({ success: true, skipped: true, rejectionReason: 'stale_event' });
+    const unchanged = await rowFor(s.chatroomId, 'builder');
+    expect(unchanged?.status).toBe('waiting');
+    expect(unchanged?.observedPid).toBe(4242);
+
+    const later = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: s.sessionId,
+      machineId: s.machineId,
+      outboxOrder: { journalId: 'journal-exit', sequence: 6 },
+      fact: {
+        kind: 'exited' as const,
+        chatroomId: s.chatroomId,
+        role: 'builder',
+        pid: 4242,
+        revisionKey: 'exit:500',
+        emittedAt: 500,
+      },
+    });
+
+    expect(later).toMatchObject({ success: true, skipped: false });
+    const applied = await rowFor(s.chatroomId, 'builder');
+    expect(applied?.status).toBe('offline');
+    expect(applied?.observedPid).toBeUndefined();
   });
 
   test('an exit for a role without a launch request reports not_configured', async () => {
@@ -464,7 +518,7 @@ describe('projectAgentLifecycleFact exited branch', () => {
     expect((await rowFor(s.chatroomId, 'builder'))?.observedPid).toBe(4242);
   });
 
-  test('a stale team_switch exit still reassigns in-flight tasks and leaves the row unchanged', async () => {
+  test('a stale team_switch exit leaves the row and task unchanged', async () => {
     const s = await setup();
     await seedRunningBuilder(s, 4242); // row lastEventAt = 200, observedPid = 4242
     const taskId = await seedInFlightTask(s, 'builder', 'in_progress');
@@ -476,9 +530,10 @@ describe('projectAgentLifecycleFact exited branch', () => {
       skipped: true,
       rejectionReason: 'stale_event',
     });
+    // Team-switch reassignment is daemon-owned: the exit fact writes no task.
     const task = await taskById(taskId);
-    expect(task?.status).toBe('pending');
-    expect(task?.assignedTo).toBe('planner');
+    expect(task?.status).toBe('in_progress');
+    expect(task?.assignedTo).toBe('builder');
     const row = await rowFor(s.chatroomId, 'builder');
     expect(row?.status).toBe('waiting');
     expect(row?.observedPid).toBe(4242);
@@ -546,7 +601,7 @@ describe('projectAgentLifecycleFact exited branch', () => {
     expect((await taskById(taskId))?.status).toBe('in_progress');
   });
 
-  test('an applied team_switch exit reassigns in-flight tasks to the entry point', async () => {
+  test('an applied team_switch exit writes no task status (reassignment is daemon-owned)', async () => {
     const s = await setup();
     await seedRunningBuilder(s, 4242);
     const taskId = await seedInFlightTask(s, 'builder', 'acknowledged');
@@ -554,9 +609,10 @@ describe('projectAgentLifecycleFact exited branch', () => {
     const result = await exit(s, 4242, 300, 'platform.team_switch');
 
     expect(result).toMatchObject({ success: true, skipped: false });
+    // The daemon applies the team_switch action and projects the new assignee.
     const task = await taskById(taskId);
-    expect(task?.status).toBe('pending');
-    expect(task?.assignedTo).toBe('planner');
+    expect(task?.status).toBe('acknowledged');
+    expect(task?.assignedTo).toBe('builder');
   });
 });
 
@@ -666,9 +722,57 @@ describe('projectAgentLifecycleFact task_read branch', () => {
     vi.restoreAllMocks();
   });
 
-  test('transitions an acknowledged task at the expected revision to in_progress', async () => {
+  test('skips a placed role as daemon_owned without changing the task', async () => {
     const s = await setup();
     await recordLaunchRequestFor(s, 'builder');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'daemon_owned',
+    });
+    const task = await taskById(taskId);
+    expect(task?.status).toBe('acknowledged');
+    expect(task?.updatedAt).toBe(10_000);
+    expect(await signalsForTask(taskId)).toEqual([]);
+  });
+
+  test('skips a placed role from a placement with no launch request as daemon_owned', async () => {
+    const s = await setup();
+    await recordPlacementFor(s, 'builder');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'daemon_owned',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test('skips a placed role whose placement overrides a launch request on another machine', async () => {
+    const s = await setup();
+    await recordLaunchRequestFor(s, 'builder', 'other-machine');
+    await recordPlacementFor(s, 'builder');
+    const taskId = await seedTask(s);
+
+    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      rejectionReason: 'daemon_owned',
+    });
+    expect((await taskById(taskId))?.status).toBe('acknowledged');
+  });
+
+  test("transitions a custom role's acknowledged task at the expected revision to in_progress", async () => {
+    const s = await setup();
     const taskId = await seedTask(s);
 
     const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
@@ -684,9 +788,8 @@ describe('projectAgentLifecycleFact task_read branch', () => {
     expect(signals.map((row) => row.taskStatus)).toEqual(['in_progress']);
   });
 
-  test('treats a repeated fact as idempotent and does not transition twice', async () => {
+  test('treats a repeated fact for a custom role as idempotent and does not transition twice', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s);
     const fact = taskReadFact(s, taskId);
 
@@ -705,9 +808,8 @@ describe('projectAgentLifecycleFact task_read branch', () => {
     expect(await signalsForTask(taskId)).toHaveLength(signalsAfterFirst.length);
   });
 
-  test('transitions a pending task at the expected revision to in_progress', async () => {
+  test('transitions a custom role pending task at the expected revision to in_progress', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'pending', updatedAt: 10_000 });
 
     const result = await project(
@@ -724,7 +826,6 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a stale updatedAt without changing the task', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { updatedAt: 20_000 });
 
     const result = await project(s, taskReadFact(s, taskId, { expectedUpdatedAt: 10_000 }));
@@ -742,7 +843,6 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a stale status without changing the task', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'acknowledged', updatedAt: 10_000 });
 
     const result = await project(
@@ -760,7 +860,6 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a completed task as task_terminal', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'completed' });
 
     const result = await project(s, taskReadFact(s, taskId));
@@ -775,7 +874,6 @@ describe('projectAgentLifecycleFact task_read branch', () => {
 
   test('skips a legacy status as status_not_startable', async () => {
     const s = await setup();
-    await recordLaunchRequestFor(s, 'builder');
     const taskId = await seedTask(s, { status: 'closed' });
 
     const result = await project(s, taskReadFact(s, taskId));
@@ -873,64 +971,5 @@ describe('projectAgentLifecycleFact task_read branch', () => {
       rejectionReason: 'role_not_in_team',
     });
     expect((await taskById(taskId))?.status).toBe('acknowledged');
-  });
-
-  test('skips an assigned task whose role placement is on a different machine', async () => {
-    const s = await setup();
-    await recordPlacementFor(s, 'builder', 'other-machine');
-    const taskId = await seedTask(s);
-
-    const result = await project(s, taskReadFact(s, taskId));
-
-    expect(result).toMatchObject({
-      success: true,
-      skipped: true,
-      rejectionReason: 'not_configured',
-    });
-    expect((await taskById(taskId))?.status).toBe('acknowledged');
-  });
-
-  test('skips an assigned task when the role has no placement', async () => {
-    const s = await setup();
-    const taskId = await seedTask(s);
-
-    const result = await project(s, taskReadFact(s, taskId));
-
-    expect(result).toMatchObject({
-      success: true,
-      skipped: true,
-      rejectionReason: 'not_configured',
-    });
-    expect((await taskById(taskId))?.status).toBe('acknowledged');
-  });
-
-  test('applies an assigned task from a placement with no launch request', async () => {
-    const s = await setup();
-    await recordPlacementFor(s, 'builder');
-    const taskId = await seedTask(s);
-
-    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
-
-    expect(result).toEqual({ success: true });
-    expect((await taskById(taskId))?.status).toBe('in_progress');
-    const launchRequests = await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_agentLastSentLaunchRequests')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', s.chatroomId))
-        .collect()
-    );
-    expect(launchRequests).toEqual([]);
-  });
-
-  test('applies an assigned task when the placement overrides a launch request on another machine', async () => {
-    const s = await setup();
-    await recordLaunchRequestFor(s, 'builder', 'other-machine');
-    await recordPlacementFor(s, 'builder');
-    const taskId = await seedTask(s);
-
-    const result = await project(s, taskReadFact(s, taskId, { reason: 'turn_progress' }));
-
-    expect(result).toEqual({ success: true });
-    expect((await taskById(taskId))?.status).toBe('in_progress');
   });
 });

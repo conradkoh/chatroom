@@ -272,6 +272,7 @@ describe('team switch agent lifecycle', () => {
     await registerMachine(sessionId, machineA);
     await registerMachine(sessionId, machineB);
     const workspaceA = await registerWorkspace(chatroomId, machineA, '/test/a');
+    await registerWorkspace(chatroomId, machineB, '/test/b');
     await seedStatusRow({
       chatroomId,
       role: 'builder',
@@ -286,13 +287,33 @@ describe('team switch agent lifecycle', () => {
       status: 'waiting',
       machineId: machineB,
     });
-    // Not registered to this owner: no barrier, stale projection cleared.
+    // Not registered to this owner: no barrier. The switch writes no status row.
     await seedStatusRow({
       chatroomId,
       role: 'coordinator',
       status: 'working',
       machineId: foreignMachine,
       observedPid: 999,
+    });
+    // A launch snapshot makes the foreign machine a discovered stop target.
+    await t.run(async (ctx) => {
+      const room = await ctx.db.get('chatroom_rooms', chatroomId);
+      await recordLastSentLaunchRequest(ctx, {
+        requestId: unique('foreign-request'),
+        commandId: unique('foreign-command'),
+        chatroomId,
+        teamStructureId: 'duo@1',
+        role: 'coordinator',
+        agentType: 'remote',
+        machineId: foreignMachine,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: '/test/foreign',
+        reason: 'user.start',
+        wantResume: false,
+        requestedBy: room!.ownerId,
+        requestedAt: Date.now(),
+      });
     });
 
     const result = await switchTeam(sessionId, chatroomId);
@@ -303,13 +324,16 @@ describe('team switch agent lifecycle', () => {
 
     const marked = await markedCommands(chatroomId);
     expect(new Set(marked.map((row) => row.machineId))).toEqual(new Set([machineA, machineB]));
-    const staleForeign = await t.run((ctx) =>
+    const rows = await t.run((ctx) =>
       ctx.db
         .query('chatroom_agentRoleStatusReadModel')
         .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
         .collect()
     );
-    expect(staleForeign.some((row) => row.machineId === foreignMachine)).toBe(false);
+    // The switch deletes and patches no status row; the daemon stop completion
+    // projects the stopped targets offline.
+    expect(rows.some((row) => row.machineId === foreignMachine)).toBe(true);
+    expect(rows.find((row) => row.machineId === machineA)?.status).toBe('working');
   });
 
   test('keeps queued stream starts for the cursor and completes only on shutdown', async () => {
@@ -402,7 +426,7 @@ describe('team switch agent lifecycle', () => {
     expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
   });
 
-  test('a legacy stopping row without a machine id recovers and no longer refuses a start', async () => {
+  test('a legacy row without a machine id is reset by the stop completion and no longer refuses a start', async () => {
     const { sessionId, chatroomId } = await setup('tsw-legacy-stopping');
     const machineId = unique('machine');
     await registerMachine(sessionId, machineId);
@@ -418,21 +442,24 @@ describe('team switch agent lifecycle', () => {
     // duo -> trio keeps `builder`, so the row is retained across the switch.
     const result = await switchTeam(sessionId, chatroomId, 'trio@1');
     if (result.outcome !== 'switched') throw new Error('expected switched');
-    const stopping = await t.run((ctx) =>
+    const afterSwitch = await t.run((ctx) =>
       ctx.db.get('chatroom_agentRoleStatusReadModel', legacyRow)
     );
-    expect(stopping?.status).toBe('stopping');
-    expect(stopping?.machineId).toBe(machineId);
+    // Convex writes no status row on a switch: the row keeps its legacy shape.
+    expect(afterSwitch?.status).toBe('working');
+    expect(afterSwitch?.machineId).toBeUndefined();
 
     const [stopId] = result.commandIds;
     await acknowledgeStream(sessionId, machineId);
     await completeStop(sessionId, machineId, chatroomId, stopId);
 
-    const offline = await t.run((ctx) =>
+    // The completion fact names the reporting machine; an unattributed legacy
+    // row matches the reported target and is reset offline.
+    const afterStop = await t.run((ctx) =>
       ctx.db.get('chatroom_agentRoleStatusReadModel', legacyRow)
     );
-    expect(offline?.status).toBe('offline');
-    expect(offline?.observedPid).toBeUndefined();
+    expect(afterStop?.status).toBe('offline');
+    expect(afterStop?.observedPid).toBeUndefined();
 
     await t.mutation(api.agents.saveConfig, {
       sessionId,
@@ -453,6 +480,66 @@ describe('team switch agent lifecycle', () => {
     const builder = started.startReport.permanent.find((slot) => slot.role === 'builder');
     expect(builder?.outcome).toBe('requested');
     expect(started.skipped.map((slot) => slot.reason)).not.toContain('Agent is stopping');
+  });
+
+  test('discovers stop machines from workspaces, launch snapshots, and participants only', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-discovery');
+    const workspaceMachine = unique('machine-workspace');
+    const participantMachine = unique('machine-participant');
+    const snapshotMachine = unique('machine-snapshot');
+    const statusOnlyMachine = unique('machine-status-only');
+    for (const machineId of [
+      workspaceMachine,
+      participantMachine,
+      snapshotMachine,
+      statusOnlyMachine,
+    ]) {
+      await registerMachine(sessionId, machineId);
+    }
+    await registerWorkspace(chatroomId, workspaceMachine, '/test/discovery');
+    await t.run(async (ctx) => {
+      const room = await ctx.db.get('chatroom_rooms', chatroomId);
+      await ctx.db.insert('chatroom_participants', {
+        chatroomId,
+        role: 'builder',
+        agentType: 'remote',
+        machineId: participantMachine,
+        lastSeenAt: Date.now(),
+      });
+      await recordLastSentLaunchRequest(ctx, {
+        requestId: unique('discovery-request'),
+        commandId: unique('discovery-command'),
+        chatroomId,
+        teamStructureId: 'duo@1',
+        role: 'planner',
+        agentType: 'remote',
+        machineId: snapshotMachine,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: '/test/discovery-snapshot',
+        reason: 'user.start',
+        wantResume: false,
+        requestedBy: room!.ownerId,
+        requestedAt: Date.now(),
+      });
+    });
+    // A status row alone is a projection, not a stop target.
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId: statusOnlyMachine,
+      observedPid: 909,
+    });
+
+    const result = await switchTeam(sessionId, chatroomId);
+    expect(result.outcome).toBe('switched');
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    const marked = await markedCommands(chatroomId);
+    expect(new Set(marked.map((row) => row.machineId))).toEqual(
+      new Set([workspaceMachine, participantMachine, snapshotMachine])
+    );
+    expect(marked.some((row) => row.machineId === statusOnlyMachine)).toBe(false);
   });
 
   test('only the source team snapshot creates a barrier for an offline machine', async () => {
@@ -586,7 +673,7 @@ describe('team switch agent lifecycle', () => {
     });
   });
 
-  test('reroutes in-flight tasks to the active team role', async () => {
+  test('queues a team_switch action and writes no task status (reassignment is daemon-owned)', async () => {
     const { sessionId, chatroomId } = await setup('tsw-tasks');
     const machineId = unique('machine');
     await registerMachine(sessionId, machineId);
@@ -613,12 +700,27 @@ describe('team switch agent lifecycle', () => {
     });
     await switchTeam(sessionId, chatroomId);
 
+    // The daemon applies the team_switch action and projects the new assignee.
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
-    expect(task?.status).toBe('pending');
-    expect(task?.assignedTo).toBe('solo');
+    expect(task?.status).toBe('acknowledged');
+    expect(task?.assignedTo).toBe('builder');
+
+    const teamSwitchCommands = await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_seq', (q) => q.eq('machineId', machineId))
+        .collect();
+      return rows.filter((row) => row.command.type === 'team_switch');
+    });
+    expect(teamSwitchCommands).toHaveLength(1);
+    expect(teamSwitchCommands[0]?.command).toMatchObject({
+      type: 'team_switch',
+      chatroomId,
+      entryPointRole: 'solo',
+    });
   });
 
-  test('an oversized active task set returns the typed limit with zero switch writes', async () => {
+  test('a large active task set no longer limits the switch (reassignment is daemon-owned)', async () => {
     const { sessionId, chatroomId } = await setup('tsw-task-limit');
     await t.run(async (ctx) => {
       const now = Date.now();
@@ -642,17 +744,16 @@ describe('team switch agent lifecycle', () => {
         teamStructureId: 'solo@1',
         confirmation: 'explicit',
       })
-    ).rejects.toMatchObject({ data: { code: 'AGENT_OPERATION_LIMIT' } });
+    ).resolves.toMatchObject({ outcome: 'switched' });
 
-    // No assignment change and no stop barrier.
+    // The backend reads no active task rows: the daemon owns reassignment.
     const active = await t.run((ctx) =>
       ctx.db
         .query('chatroom_activeTeamStructures')
         .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
         .first()
     );
-    expect(active?.teamStructureId).toBe('duo@1');
-    expect(await markedCommands(chatroomId)).toHaveLength(0);
+    expect(active?.teamStructureId).toBe('solo@1');
   });
 
   test('a concurrent start and confirmed switch keeps the start ahead of the stop in stream order', async () => {
@@ -711,15 +812,9 @@ describe('team switch agent lifecycle', () => {
     const { sessionId, chatroomId } = await setup('tsw-confirmed-race');
     const machineId = unique('machine');
     await registerMachine(sessionId, machineId);
-    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/confirmed-race');
-    await seedStatusRow({
-      chatroomId,
-      role: 'builder',
-      status: 'working',
-      machineId,
-      workspaceId,
-      observedPid: 777,
-    });
+    await registerWorkspace(chatroomId, machineId, '/test/confirmed-race');
+    // A pending start is the only Convex-owned busy signal.
+    await enqueueStart(chatroomId, machineId, '/test/confirmed-race');
 
     // The guarded confirmation token is captured while the room is still duo.
     const idle = await switchIfIdle(sessionId, chatroomId, 'solo@1');
@@ -1105,7 +1200,7 @@ describe('team switch agent lifecycle', () => {
     expect(await markedCommands(chatroomId)).toEqual([]);
   });
 
-  test('a preflight limit failure rolls the whole switch back', async () => {
+  test('a switch succeeds when the room holds more than 512 status rows', async () => {
     const { sessionId, chatroomId } = await setup('tsw-rollback');
     const machineId = unique('machine');
     await registerMachine(sessionId, machineId);
@@ -1124,9 +1219,11 @@ describe('team switch agent lifecycle', () => {
       }
     });
 
-    await expect(switchTeam(sessionId, chatroomId)).rejects.toMatchObject({
-      data: { code: 'AGENT_OPERATION_LIMIT' },
-    });
+    // The switch reads no status row, so 513 rows cannot block or fail it.
+    const result = await switchTeam(sessionId, chatroomId);
+    expect(result.outcome).toBe('switched');
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    expect(result.commandIds).toHaveLength(1);
 
     const active = await t.run((ctx) =>
       ctx.db
@@ -1134,8 +1231,8 @@ describe('team switch agent lifecycle', () => {
         .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
         .first()
     );
-    expect(active?.teamStructureId).toBe('duo@1');
-    expect(await markedCommands(chatroomId)).toEqual([]);
+    expect(active?.teamStructureId).toBe('solo@1');
+    expect(await markedCommands(chatroomId)).toHaveLength(1);
     const rows = await t.run((ctx) =>
       ctx.db
         .query('chatroom_agentRoleStatusReadModel')
@@ -1288,11 +1385,11 @@ describe('verified marked completion and causal ordering', () => {
     });
     expect(unstamped.skipped).toBe(true);
     expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
-    // The switch already moved the retained live row to `stopping`; a
-    // proof-less completion must not reset it.
+    // The switch writes no status row, so a proof-less completion leaves the
+    // retained row in its daemon-projected status.
     expect(
       (await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', retained)))?.status
-    ).toBe('stopping');
+    ).toBe('working');
 
     await completeStop(sessionId, machineId, chatroomId, stopId, 100, {
       order: { journalId: 'journal-test', sequence: 1 },

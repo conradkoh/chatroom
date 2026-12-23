@@ -9,6 +9,11 @@ import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server
 
 type Ctx = QueryCtx | MutationCtx;
 
+/** Preloaded capability read so one operation validates every slot once. */
+export interface HarnessAvailability {
+  harnesses: readonly string[];
+}
+
 /** The host machine's own harness report; empty when the machine has not reported yet. */
 export async function readMachineAvailableHarnesses(
   ctx: Ctx,
@@ -19,6 +24,19 @@ export async function readMachineAvailableHarnesses(
     .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
     .first();
   return capabilities?.availableHarnesses ?? [];
+}
+
+/** One harness-availability read per machine, shared by one bulk operation. */
+export async function availabilityFor(
+  ctx: Ctx,
+  machineId: string,
+  cache: Map<string, HarnessAvailability>
+): Promise<HarnessAvailability> {
+  const cached = cache.get(machineId);
+  if (cached) return cached;
+  const entry = { harnesses: await readMachineAvailableHarnesses(ctx, machineId) };
+  cache.set(machineId, entry);
+  return entry;
 }
 
 /** Throws AGENT_CONFIG_HARNESS_UNAVAILABLE with the message the call sites already used. */

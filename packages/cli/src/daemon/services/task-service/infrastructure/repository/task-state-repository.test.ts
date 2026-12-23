@@ -374,6 +374,305 @@ describe('TaskStateRepository', () => {
     repository.close();
   });
 
+  test.each(adapters)(
+    '%s starts a task locally, projects in_progress once, and treats a repeat as a no-op',
+    (_name, make) => {
+      const repository = make();
+      repository.upsert(task('task-1', 'builder', { status: 'acknowledged', updatedAt: 100 }));
+
+      const first = repository.startTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        occurredAt: 200,
+      });
+
+      expect(first.kind).toBe('started');
+      if (first.kind !== 'started') throw new Error('expected a started outcome');
+      expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+        status: 'in_progress',
+        updatedAt: 200,
+      });
+      expect(first.projection).toMatchObject({
+        machineId: 'machine-1',
+        taskId: 'task-1',
+        status: 'in_progress',
+        occurredAt: 200,
+        assignedTo: 'builder',
+        startedAt: 200,
+      });
+      expect(repository.listPendingProjections()).toHaveLength(1);
+
+      const second = repository.startTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        occurredAt: 300,
+      });
+      expect(second).toEqual({ kind: 'already-started' });
+      expect(repository.listPendingProjections()).toHaveLength(1);
+      repository.close();
+    }
+  );
+
+  test.each(adapters)('%s reports a missing local start for an unknown task', (_name, make) => {
+    const repository = make();
+
+    expect(
+      repository.startTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-missing',
+        occurredAt: 200,
+      })
+    ).toEqual({ kind: 'missing' });
+    expect(repository.listPendingProjections()).toEqual([]);
+    repository.close();
+  });
+
+  test.each(adapters)(
+    '%s releases an in-flight task locally and queues one pending projection',
+    (_name, make) => {
+      for (const status of ['acknowledged', 'in_progress'] as const) {
+        const repository = make();
+        repository.upsert(
+          task('task-1', 'builder', { status, assignedTo: 'Builder', updatedAt: 100 })
+        );
+
+        const outcome = repository.releaseTaskLocally({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 50,
+        });
+
+        expect(outcome).toMatchObject({
+          kind: 'released',
+          updatedAt: 101,
+          projection: {
+            machineId: 'machine-1',
+            taskId: 'task-1',
+            status: 'pending',
+            occurredAt: 101,
+            assignedTo: 'Builder',
+          },
+        });
+        expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+          status: 'pending',
+          assignedTo: 'Builder',
+          updatedAt: 101,
+        });
+        const pending = repository.listPendingProjections();
+        expect(pending).toHaveLength(1);
+        expect(pending[0]).toMatchObject({
+          taskId: 'task-1',
+          status: 'pending',
+          occurredAt: 101,
+          assignedTo: 'Builder',
+          order: { sequence: 1 },
+        });
+        // The pending fact carries no attempt timestamps: Convex clears them.
+        expect(pending[0]).not.toHaveProperty('acknowledgedAt');
+        expect(pending[0]).not.toHaveProperty('startedAt');
+        repository.close();
+      }
+    }
+  );
+
+  test.each(adapters)(
+    '%s reports a missing or already pending task on release without a projection',
+    (_name, make) => {
+      const repository = make();
+      expect(
+        repository.releaseTaskLocally({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'missing',
+          occurredAt: 100,
+        })
+      ).toEqual({ kind: 'missing' });
+
+      repository.upsert(task('task-1', 'builder', { status: 'pending', updatedAt: 100 }));
+      expect(
+        repository.releaseTaskLocally({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'already-pending', updatedAt: 100 });
+      // A task in another chatroom or role is outside the release scope.
+      expect(
+        repository.releaseTaskLocally({
+          chatroomId: 'room-2',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'missing' });
+      expect(
+        repository.releaseTaskLocally({
+          chatroomId: 'room-1',
+          role: 'planner',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'missing' });
+      expect(repository.listPendingProjections()).toEqual([]);
+      repository.close();
+    }
+  );
+
+  test.each(adapters)(
+    '%s completes a local task, drops the row, and queues one completed projection',
+    (_name, make) => {
+      for (const status of ['pending', 'acknowledged', 'in_progress'] as const) {
+        const repository = make();
+        repository.upsert(
+          task('task-1', 'builder', { status, assignedTo: 'Builder', updatedAt: 100 })
+        );
+
+        const outcome = repository.completeTaskLocally({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 50,
+        });
+
+        expect(outcome).toMatchObject({
+          kind: 'completed',
+          updatedAt: 101,
+          projection: {
+            machineId: 'machine-1',
+            taskId: 'task-1',
+            status: 'completed',
+            occurredAt: 101,
+            assignedTo: 'Builder',
+            completedAt: 101,
+          },
+        });
+        expect(repository.getForRole('room-1', 'builder', 'task-1')).toBeNull();
+        // The completion revision is tombstoned, so a replayed active row cannot return.
+        expect(
+          repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 101 }))
+        ).toBe('tombstoned');
+        const pending = repository.listPendingProjections();
+        expect(pending).toHaveLength(1);
+        expect(pending[0]).toMatchObject({
+          taskId: 'task-1',
+          status: 'completed',
+          occurredAt: 101,
+          completedAt: 101,
+          order: { sequence: 1 },
+        });
+
+        // A repeated completion finds no active row and queues no second fact.
+        expect(
+          repository.completeTaskLocally({
+            chatroomId: 'room-1',
+            role: 'builder',
+            taskId: 'task-1',
+            occurredAt: 200,
+          })
+        ).toEqual({ kind: 'missing' });
+        expect(repository.listPendingProjections()).toHaveLength(1);
+        repository.close();
+      }
+    }
+  );
+
+  test.each(adapters)(
+    '%s reports a missing local completion outside the chatroom and role',
+    (_name, make) => {
+      const repository = make();
+      expect(
+        repository.completeTaskLocally({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'missing',
+          occurredAt: 100,
+        })
+      ).toEqual({ kind: 'missing' });
+
+      repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+      expect(
+        repository.completeTaskLocally({
+          chatroomId: 'room-2',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'missing' });
+      expect(
+        repository.completeTaskLocally({
+          chatroomId: 'room-1',
+          role: 'planner',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'missing' });
+      expect(repository.listPendingProjections()).toEqual([]);
+      repository.close();
+    }
+  );
+
+  test('SQLite keeps the completed projection across a restart', () => {
+    const path = tempDbPath();
+    const first = createTaskStateRepository(path);
+    first.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+    const outcome = first.completeTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      occurredAt: 200,
+    });
+    if (outcome.kind !== 'completed') throw new Error('expected a completed outcome');
+    first.close();
+
+    const second = createTaskStateRepository(path);
+    expect(second.getForRole('room-1', 'builder', 'task-1')).toBeNull();
+    expect(second.listPendingProjections()).toHaveLength(1);
+    expect(second.listPendingProjections()[0]).toMatchObject({
+      taskId: 'task-1',
+      status: 'completed',
+      occurredAt: 200,
+      completedAt: 200,
+      order: outcome.projection.order,
+    });
+    second.close();
+  });
+
+  test('SQLite keeps attempt metadata and the pending projection across a restart', () => {
+    const path = tempDbPath();
+    const first = createTaskStateRepository(path);
+    first.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+    first.recordFailedTurn('room-1:builder:task-1');
+    first.recordFailedTurn('room-1:builder:task-1');
+    const outcome = first.releaseTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      occurredAt: 200,
+    });
+    if (outcome.kind !== 'released') throw new Error('expected a released outcome');
+    first.close();
+
+    const second = createTaskStateRepository(path);
+    expect(second.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+      status: 'pending',
+      updatedAt: 200,
+    });
+    expect(second.failureCount('room-1:builder:task-1')).toBe(2);
+    expect(second.listPendingProjections()).toHaveLength(1);
+    expect(second.listPendingProjections()[0]).toMatchObject({
+      taskId: 'task-1',
+      status: 'pending',
+      occurredAt: 200,
+      order: outcome.projection.order,
+    });
+    second.close();
+  });
+
   test('SQLite keeps the pending projection and its journal across a restart', () => {
     const path = tempDbPath();
     const first = createTaskStateRepository(path);
@@ -397,6 +696,85 @@ describe('TaskStateRepository', () => {
     });
     second.close();
   });
+
+  test('SQLite moves a reassigned task to the new role and keeps its projection across a restart', () => {
+    const path = tempDbPath();
+    const first = createTaskStateRepository(path);
+    first.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+    const outcome = first.reassignTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      assignedTo: 'planner',
+      occurredAt: 200,
+    });
+    if (outcome.kind !== 'reassigned') throw new Error('expected a reassigned outcome');
+    first.close();
+
+    const second = createTaskStateRepository(path);
+    expect(second.getForRole('room-1', 'builder', 'task-1')).toBeNull();
+    expect(second.getForRole('room-1', 'planner', 'task-1')).toMatchObject({
+      status: 'pending',
+      assignedTo: 'planner',
+      updatedAt: 200,
+      agentConfig: { role: 'planner', machineId: 'machine-1' },
+    });
+    expect(second.listPendingProjections()).toHaveLength(1);
+    expect(second.listPendingProjections()[0]).toMatchObject({
+      taskId: 'task-1',
+      status: 'pending',
+      assignedTo: 'planner',
+      occurredAt: 200,
+      order: outcome.projection.order,
+    });
+    second.close();
+  });
+
+  test.each(adapters)(
+    '%s keeps a pending entry-point task unchanged on reassignment',
+    (_name, make) => {
+      const repository = make();
+      repository.upsert(task('task-1', 'planner'));
+
+      expect(
+        repository.reassignTaskLocally({
+          chatroomId: 'room-1',
+          role: 'planner',
+          taskId: 'task-1',
+          assignedTo: 'planner',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'unchanged' });
+      expect(repository.listPendingProjections()).toEqual([]);
+      repository.close();
+    }
+  );
+
+  test.each(adapters)(
+    '%s tombstones the old role key when a team-switch reassignment moves the task',
+    (_name, make) => {
+      const repository = make();
+      repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+
+      const outcome = repository.reassignTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        assignedTo: 'planner',
+        occurredAt: 200,
+      });
+
+      expect(outcome).toMatchObject({ kind: 'reassigned', updatedAt: 200 });
+      expect(repository.upsert(task('task-1', 'builder', { updatedAt: 199 }))).toBe('tombstoned');
+      expect(repository.upsert(task('task-1', 'builder', { updatedAt: 200 }))).toBe('tombstoned');
+      expect(repository.listForRole('room-1', 'builder')).toEqual([]);
+      expect(repository.getForRole('room-1', 'planner', 'task-1')).toMatchObject({
+        status: 'pending',
+        assignedTo: 'planner',
+      });
+      repository.close();
+    }
+  );
 
   test('SQLite rejects a stored projection row that is not valid JSON', () => {
     const path = tempDbPath();

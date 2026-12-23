@@ -254,9 +254,6 @@ export function assembleDaemonSessionInit(args: {
     taskStateRepository,
     snapshots,
     logEvent,
-    lifecycleOutbox: {
-      enqueue: (fact) => enqueueAgentLifecycleFact(agentLifecycleOutbox, machineId, fact),
-    },
   });
   // The runtime registers the command stream handler before the stream starts.
   const commandStreamHandlerSlot = createInboundHandlerSlot<AgentCommandStreamEntry>();

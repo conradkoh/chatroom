@@ -9,26 +9,19 @@
 import type { PromoteNextTaskDeps } from '../../src/domain/usecase/task/promote-next-task';
 import { promoteQueuedMessage } from '../../src/domain/usecase/task/promote-queued-message';
 import { hasActiveTaskFromSource } from '../../src/domain/usecase/task/task-counts';
-import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 
 /**
- * Checks that no tasks with an active status (pending, acknowledged, in_progress)
- * exist in the chatroom — the authoritative guard against premature promotion.
- */
-export async function canPromote(
-  ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>
-): Promise<boolean> {
-  return !(await hasActiveTaskFromSource(ctx, chatroomId));
-}
-
-/**
  * Creates PromoteNextTaskDeps wired to the given Convex mutation context.
+ *
+ * The shared usecase guards the room: `canPromote` reads the room-wide active
+ * task record from `chatroom_tasks`. The daemon pre-checks its own durable
+ * store before it calls the ingress mutation, but that check covers only its
+ * machine, so the Convex guard stays authoritative for the room.
  */
 export function makePromoteNextTaskDeps(ctx: MutationCtx): PromoteNextTaskDeps {
   return {
-    canPromote: (chatroomId) => canPromote(ctx, chatroomId),
+    canPromote: async (chatroomId) => !(await hasActiveTaskFromSource(ctx, chatroomId)),
     getOldestQueuedMessage: async (chatroomId) => {
       return await ctx.db
         .query('chatroom_messageQueue')

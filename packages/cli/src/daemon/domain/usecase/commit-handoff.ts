@@ -32,6 +32,11 @@ export interface CommitHandoffPayload extends HandoffRequest {
   readonly senderAgent?: SenderAgentSnapshot | undefined;
   readonly includeTargetDelivery?: boolean | undefined;
   readonly convexUrl?: string | undefined;
+  /**
+   * True when the local task store holds active work for the sender role. The
+   * backend dedups a terminal handoff only when this flag is false.
+   */
+  readonly hasActiveSenderWork?: boolean | undefined;
 }
 
 /** Backend handoff result fields the commit policy reads. */
@@ -40,6 +45,11 @@ export interface CommitHandoffResult {
   readonly newTaskId?: string | null | undefined;
   readonly targetDelivery?: unknown;
 }
+
+/** Backend handoff result plus the task ids this daemon completed locally. */
+export type CommittedHandoffResult<TResult extends CommitHandoffResult> = TResult & {
+  readonly completedTaskIds: readonly string[];
+};
 
 /** Outcome reported by the local wake after a committed handoff. */
 export type HandoffWakeOutcome =
@@ -62,6 +72,11 @@ export interface HandoffTaskServicePort {
     role: string;
     taskId: string;
   }) => Promise<AssignedTask | null>;
+  /**
+   * Completes the role's active tasks in the local durable store and queues
+   * their `completed` projection facts. Returns the ids this call completed.
+   */
+  completeActiveTasksForRole: (args: { chatroomId: string; role: string }) => readonly string[];
   recordHandoffOutcome: (args: {
     chatroomId: string;
     role: string;
@@ -121,21 +136,27 @@ export interface CommitHandoffDeps<
 export async function commitHandoff<
   TSnapshot extends { readonly task: AssignedTask },
   TResult extends CommitHandoffResult,
->(deps: CommitHandoffDeps<TSnapshot, TResult>, request: HandoffRequest): Promise<TResult> {
+>(
+  deps: CommitHandoffDeps<TSnapshot, TResult>,
+  request: HandoffRequest
+): Promise<CommittedHandoffResult<TResult>> {
   deps.writeLog(`request handoff chatroom=${request.chatroomId} role=${request.senderRole}`);
   const senderAgent = captureSenderAgent(deps, request);
   const taskIdsBeforeCommit = getActiveTaskIdsForRole(deps, request);
   const result = await commitHandoffMutation(deps, {
     ...withoutClientOwnedFields(request),
     ...(senderAgent ? { senderAgent } : {}),
+    hasActiveSenderWork: taskIdsBeforeCommit.length > 0,
     includeTargetDelivery: true,
     convexUrl: deps.convexUrl,
   });
   deps.writeLog(`backend result success=${result.success}`);
-  if (result.success) {
-    await syncTaskServiceAfterHandoff(deps, request, result, taskIdsBeforeCommit);
-  }
-  return result;
+  if (!result.success) return { ...result, completedTaskIds: [] };
+  // The daemon owns completion: one local transition and one projection fact
+  // per active sender task. A deduped duplicate handoff has none to complete.
+  const completedTaskIds = completeSenderTasks(deps, request);
+  await syncTaskServiceAfterHandoff(deps, request, result, taskIdsBeforeCommit);
+  return { ...result, completedTaskIds };
 }
 
 /** Resolves the snapshot without ever throwing: a resolver failure only drops the snapshot. */
@@ -200,6 +221,36 @@ function errorMessage(error: unknown): string {
 }
 
 /**
+ * Completes the sender's active tasks in the local durable store after the
+ * handoff commits. A completion failure never fails the committed handoff.
+ */
+function completeSenderTasks<
+  TSnapshot extends { readonly task: AssignedTask },
+  TResult extends CommitHandoffResult,
+>(
+  deps: Pick<CommitHandoffDeps<TSnapshot, TResult>, 'taskService' | 'writeLog'>,
+  request: HandoffRequest
+): readonly string[] {
+  try {
+    const completed = deps.taskService.completeActiveTasksForRole({
+      chatroomId: request.chatroomId,
+      role: request.senderRole,
+    });
+    if (completed.length > 0) {
+      deps.writeLog(
+        `completed tasks=${completed.join(',')} chatroom=${request.chatroomId} role=${request.senderRole}`
+      );
+    }
+    return completed;
+  } catch (error) {
+    deps.writeLog(
+      `local completion failure chatroom=${request.chatroomId} role=${request.senderRole} error=${errorMessage(error)}`
+    );
+    return [];
+  }
+}
+
+/**
  * True when Convex rejected the call because the backend's `messages.handoff`
  * validator has no named field (a backend older than this CLI).
  */
@@ -245,6 +296,16 @@ function retryArgsAfterUnknownArg(
     );
     const { convexUrl: _url, ...withoutConvexUrl } = args;
     return withoutConvexUrl;
+  }
+  if (
+    args.hasActiveSenderWork !== undefined &&
+    isUnknownHandoffArgError(error, 'hasActiveSenderWork')
+  ) {
+    writeLog(
+      `active-sender-work fallback chatroom=${args.chatroomId} role=${args.senderRole} error=${errorMessage(error)}`
+    );
+    const { hasActiveSenderWork: _flag, ...withoutFlag } = args;
+    return withoutFlag;
   }
   return undefined;
 }

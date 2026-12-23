@@ -53,7 +53,6 @@ export function withTestTaskService<T extends ReconcileLike>(
     configurationService: { get: () => undefined } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
     taskStateRepository,
-    lifecycleOutbox: params.lifecycleOutbox,
   });
   const taskGateway = createConvexNativeTaskDeliveryGateway(params.sessionDeps.backend);
   const audit = createDaemonAuditPort(params.sessionDeps.logEvent ?? (async () => undefined));

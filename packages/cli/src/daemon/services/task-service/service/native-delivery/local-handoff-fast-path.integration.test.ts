@@ -149,7 +149,6 @@ function createHarness(options: {
     configurationService: { get: () => CONFIG, state: () => configState } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
     snapshots,
-    lifecycleOutbox: { enqueue: vi.fn(async () => ({ success: true })) },
   });
   const claimTaskForDelivery = taskService.claimTaskForDelivery.bind(taskService);
   vi.spyOn(taskService, 'claimTaskForDelivery').mockImplementation((args) => {
@@ -201,10 +200,10 @@ function createHarness(options: {
     machineId: MACHINE_ID,
     taskInboxState: taskService.taskInboxState,
     agentTaskState: createAgentTaskStateService(),
-    lifecycleOutbox: { enqueue: async () => undefined },
     resetProcessScope: async () => undefined,
     taskService: taskServiceForWorkManager,
     snapshots,
+    lifecycleOutbox: { enqueue: vi.fn(async () => ({ success: true })) },
   });
   const gateway = createCliGatewayService({
     backend: backend as never,

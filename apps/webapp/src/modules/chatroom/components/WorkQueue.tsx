@@ -230,7 +230,9 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
       // Success is not announced: the task state shows it.
       if (result.reason === 'active_task_exists') {
         showQueueFeedback('info', 'A task is already active');
-      } else if (result.reason !== 'success') {
+        // `promotion_requested` means the daemon owns the request: the task
+        // state shows the result, so announce nothing.
+      } else if (result.reason !== 'success' && result.reason !== 'promotion_requested') {
         showQueueFeedback('info', 'No queued tasks remain');
       }
     } catch (error) {

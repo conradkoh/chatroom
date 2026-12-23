@@ -3,11 +3,14 @@ import { Effect, Layer } from 'effect';
 
 import type { BackendService } from './backend.js';
 import { BackendServiceLive } from './backend.js';
-import type { CliGatewayService } from './cli-gateway.js';
-import { CliGatewayServiceLive } from './cli-gateway.js';
+import type { CliGatewayService, TaskReadGatewayService } from './cli-gateway.js';
+import { CliGatewayServiceLive, TaskReadGatewayServiceLive } from './cli-gateway.js';
 import { SessionService, SessionServiceLive } from './session.js';
-import type { HandoffGatewayOps } from '../../commands/handoff/deps.js';
+import type { HandoffGatewayOps, TaskReadGatewayOps } from '../cli-gateway/contract.js';
 import type { BackendOps, SessionOps } from '../deps/index.js';
+
+/** Gateway methods a command supplies; a missing method fails when called. */
+export type CommandGatewayDeps = Partial<HandoffGatewayOps> & Partial<TaskReadGatewayOps>;
 
 export type CommandServicesDeps = {
   backend: BackendOps & {
@@ -15,19 +18,20 @@ export type CommandServicesDeps = {
     action?: ((endpoint: any, args: any) => Promise<any>) | undefined;
   };
   session: SessionOps;
-  gateway?: HandoffGatewayOps;
+  gateway?: CommandGatewayDeps;
+};
+
+const unavailable = async (): Promise<never> => {
+  throw new Error('CLI gateway is unavailable');
 };
 
 export function commandServicesLayerFromDeps(
   deps: CommandServicesDeps
-): Layer.Layer<BackendService | CliGatewayService | SessionService> {
-  const gateway: HandoffGatewayOps = deps.gateway ?? {
-    handoff: async () => {
-      throw new Error('CLI gateway is unavailable');
-    },
-  };
+): Layer.Layer<BackendService | CliGatewayService | TaskReadGatewayService | SessionService> {
+  const gateway: CommandGatewayDeps = deps.gateway ?? {};
   return Layer.mergeAll(
-    CliGatewayServiceLive(gateway),
+    CliGatewayServiceLive({ handoff: gateway.handoff ?? unavailable }),
+    TaskReadGatewayServiceLive({ taskRead: gateway.taskRead ?? unavailable }),
     BackendServiceLive({
       query: deps.backend.query,
       mutation: deps.backend.mutation,

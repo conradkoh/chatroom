@@ -1,7 +1,10 @@
 // fallow-ignore-file complexity
 
 import type { NativeDeliverySessionHandles } from './native-task-injector.js';
-import type { TaskDeliveryOperations } from './ports/task-delivery-operations.js';
+import type {
+  TaskDeliveryOperations,
+  TaskReleaseResult,
+} from './ports/task-delivery-operations.js';
 import type { TaskDeliverySnapshotStore } from './ports/task-delivery-snapshot.js';
 import {
   buildTaskServiceDebugState,
@@ -10,28 +13,14 @@ import {
 } from './task-service-debug-state.js';
 import { createInProgressTaskReconciliationWatcher } from './watchers/in-progress-task-reconciliation-watcher.js';
 import { createPendingTaskReconciliationWatcher } from './watchers/pending-task-reconciliation-watcher.js';
-import { createTaskReadDiscrepancyWatcher } from './watchers/task-read-discrepancy-watcher.js';
-import type {
-  AgentLifecycleFact,
-  TaskReadReason,
-} from '../../../domain/entities/agent-lifecycle-fact.js';
-import { buildTaskReadLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import type { TaskChangeStreamEntry } from '../../../domain/entities/machine-action-stream.js';
+import type { PromotionRequestOutcome } from '../../../domain/entities/promotion-request-outcome.js';
 import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
 import { applyTaskChangeToSnapshot } from '../../../domain/usecase/apply-task-change.js';
 import {
-  evaluateTaskReadDiscrepancies,
-  isTaskWorkEvidenceFresh,
-  nextTaskWorkEvidence,
-  planTaskReadIntent,
-  type BackendTaskStatusView,
-  type TaskWorkEvidence,
-} from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
-import {
   planReconcileTaskStatuses,
   shouldEvictStagedSnapshot,
-  trackedBackendStatusFor,
 } from '../../../domain/usecase/reconcile-task-statuses.js';
 import {
   bootstrapRecoveryDelay,
@@ -51,6 +40,11 @@ import {
   roleScopedKeys,
 } from '../../../domain/usecase/task-redelivery-policy.js';
 import {
+  isTaskWorkEvidenceFresh,
+  nextTaskWorkEvidence,
+  type TaskWorkEvidence,
+} from '../../../domain/usecase/task-work-evidence.js';
+import {
   withNudgeSent,
   type UncoveredTurnDecision,
 } from '../../../domain/usecase/uncovered-turn-ladder.js';
@@ -60,6 +54,7 @@ import {
 } from '../../../infrastructure/inbox/task-inbox-state.js';
 import {
   createInMemoryTaskStateRepository,
+  type LocalTaskStartOutcome,
   type TaskStateRepository,
 } from '../../../infrastructure/inbox/task-state-repository.js';
 import { createTaskProjectionPublisher } from '../../../infrastructure/outbox/task-projection-publisher.js';
@@ -144,9 +139,53 @@ export interface TaskService extends TaskDeliveryOperations {
    * projection fact. Throws when the task is not in the local store.
    */
   claimTaskForDelivery(args: { chatroomId: string; role: string; taskId: string }): void;
+  /**
+   * Starts one acknowledged or pending task in the local durable store and
+   * queues its `in_progress` projection fact with `startedAt`. A repeated
+   * start of an in_progress task queues no second fact.
+   */
+  startTask(args: { chatroomId: string; role: string; taskId: string }): LocalTaskStartOutcome;
+  /**
+   * Completes one task in the local durable store and queues its `completed`
+   * projection fact with `completedAt`. Returns false when the task has no
+   * local row, so no second fact is queued. Requests one promotion when the
+   * completed task leaves the room with no active local task.
+   */
+  completeTask(args: { chatroomId: string; role: string; taskId: string }): boolean;
+  /**
+   * Completes every acknowledged or in_progress task the role holds in one
+   * chatroom and queues one `completed` projection fact per task. Returns the
+   * ids this call completed. The caller requests promotion after the handoff
+   * adopts any target task.
+   */
+  completeActiveTasksForRole(args: { chatroomId: string; role: string }): readonly string[];
+  /**
+   * Requests one ingress queue promotion for a room. Skips the request when the
+   * local durable store holds an active task in the room, flushes pending task
+   * projection facts before the ingress call, and skips the call when facts
+   * remain pending after the flush. A gateway failure is logged and reported
+   * as not promoted.
+   */
+  requestPromotion(args: { chatroomId: string }): Promise<PromotionRequestOutcome>;
+  /**
+   * Reassigns this machine's active tasks in one room to the new team entry
+   * point after a team switch, returns the reassigned task ids, and queues one
+   * `pending` projection fact with `assignedTo` per task. In-flight tasks return
+   * to pending; pending tasks assigned to a stale role change assignee.
+   */
+  reassignTasksOnTeamSwitch(args: {
+    chatroomId: string;
+    entryPointRole: string;
+  }): readonly string[];
   /** Subscribes to feed change and delivery wake notifications. */
   subscribe(listener: TaskServiceListener): () => void;
   stopTaskInbox(): void;
+  /**
+   * Sends every queued task projection fact now. A daemon shutdown calls this
+   * after local release so the pending facts leave before exit; unsent facts
+   * stay in the durable outbox for the next run.
+   */
+  flushTaskProjections(): Promise<void>;
   listTasksForRole(chatroomId: string, role: string): readonly AssignedTask[];
   listAllTasks(): readonly AssignedTask[];
   /** Current backend task roles assigned to this machine within one chatroom. */
@@ -159,11 +198,6 @@ export interface TaskService extends TaskDeliveryOperations {
    */
   debugState(chatroomId: string): TaskServiceDebugState;
   readonly taskInboxState: TaskInboxStateReader;
-  /**
-   * Releases a single in-flight task back to backend `pending` after a native
-   * turn failure, then patches the local state from the authoritative
-   * backend response. The cache update happens only after backend success.
-   */
   recordHandoffOutcome(args: {
     chatroomId: string;
     role: string;
@@ -181,7 +215,10 @@ export interface TaskService extends TaskDeliveryOperations {
   getLatestHandoff(chatroomId: string, role: string): Promise<TaskHandoffRecord | null>;
   /** Deletes the role's durable latest-handoff row for one chatroom. */
   clearRoleHandoff(args: { chatroomId: string; role: string }): Promise<void>;
-  /** Releases authoritative machine-owned in-flight tasks after agent loss. */
+  /**
+   * Releases in-flight tasks this machine owns in the local durable store and
+   * queues their `pending` projection facts.
+   */
   recoverInFlightTasks(args: {
     chatroomId?: string;
     role?: string;
@@ -207,12 +244,11 @@ export interface TaskService extends TaskDeliveryOperations {
   /**
    * Notifies the task service that a delivered task's agent turn is producing
    * output (agent process service reports first and throttled ongoing turn
-   * progress). The task service records work evidence and enqueues a durable
-   * read intent through the lifecycle outbox; the backend never infers state
-   * from raw signals. First progress also marks the open delivery receipt
-   * started and clears a stale transport delivery failure (best-effort, after
-   * the receipt mark). An unconditional clear leaves a `delivery_retrying`
-   * warning in place.
+   * progress). The task service records work evidence and, on first progress,
+   * starts the task locally and queues its `in_progress` projection fact. First
+   * progress also marks the open delivery receipt started and clears a stale
+   * transport delivery failure (best-effort, after the receipt mark). An
+   * unconditional clear leaves a `delivery_retrying` warning in place.
    */
   handleAgentTurnProgress(args: {
     chatroomId: string;
@@ -232,10 +268,6 @@ export interface TaskService extends TaskDeliveryOperations {
   }): TaskWorkEvidence | undefined;
 }
 
-export interface TaskLifecycleOutboxPort {
-  enqueue(fact: AgentLifecycleFact): Promise<unknown>;
-}
-
 export interface TaskServiceCompositionDependencies extends NativeDeliverySessionHandles {
   convexUrl: string;
   /** Daemon-local source of the latest agent harness/model/workingDir config. */
@@ -249,8 +281,6 @@ export interface TaskServiceCompositionDependencies extends NativeDeliverySessio
   taskStateRepository?: TaskStateRepository | undefined;
   /** Shared in-memory delivery snapshots staged by the CLI gateway. */
   snapshots?: TaskDeliverySnapshotStore | undefined;
-  /** Durable lifecycle outbox that carries daemon task read intents. */
-  lifecycleOutbox: TaskLifecycleOutboxPort;
   /** Clock override for tests. */
   now?: (() => number) | undefined;
 }
@@ -327,13 +357,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   // Automatic recovery must not release these early; explicit recovery still may.
   const pendingTurnFailureReleases = new Set<string>();
   const now = deps.now ?? (() => Date.now());
-  const backendTaskStatuses = new Map<string, BackendTaskStatusView>();
   const workEvidence = new Map<string, TaskWorkEvidence>();
-  const taskReadIntentTokens = new Map<string, string>();
 
-  const clearWorkEvidenceAndToken = (key: string): void => {
+  const clearWorkEvidence = (key: string): void => {
     workEvidence.delete(key);
-    taskReadIntentTokens.delete(key);
   };
 
   const clearTaskProgressTracking = (args: {
@@ -341,16 +368,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     role: string;
     taskId: string;
   }): void => {
-    const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    backendTaskStatuses.delete(key);
-    clearWorkEvidenceAndToken(key);
+    clearWorkEvidence(redeliveryKey(args.chatroomId, args.role, args.taskId));
   };
 
   const clearRoleProgressState = (chatroomId: string, role: string): void => {
     const prefix = roleKeyPrefix(chatroomId, role);
-    for (const map of [backendTaskStatuses, workEvidence, taskReadIntentTokens]) {
-      for (const key of roleScopedKeys(prefix, map.keys())) map.delete(key);
-    }
+    for (const key of roleScopedKeys(prefix, workEvidence.keys())) workEvidence.delete(key);
   };
 
   const recordWorkEvidence = (args: {
@@ -361,70 +384,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   }): void => {
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
     workEvidence.set(key, nextTaskWorkEvidence(workEvidence.get(key), args));
-  };
-
-  const requestTaskReadIntent = async (args: {
-    chatroomId: string;
-    role: string;
-    taskId: string;
-    reason: TaskReadReason;
-  }): Promise<boolean> => {
-    const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    const plan = planTaskReadIntent({
-      backendStatus: backendTaskStatuses.get(key),
-      requestedToken: taskReadIntentTokens.get(key),
-    });
-    if (!plan.request) return false;
-    taskReadIntentTokens.set(key, plan.token);
-    const fact = buildTaskReadLifecycleFact({
-      chatroomId: args.chatroomId,
-      role: args.role,
-      taskId: args.taskId,
-      expectedStatus: plan.expectedStatus,
-      expectedUpdatedAt: plan.expectedUpdatedAt,
-      reason: args.reason,
-      emittedAt: now(),
-    });
-    try {
-      await deps.lifecycleOutbox.enqueue(fact);
-      console.log(
-        `[TaskService] task-read intent enqueued chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} expectedStatus=${plan.expectedStatus} expectedUpdatedAt=${plan.expectedUpdatedAt} reason=${args.reason}`
-      );
-      return true;
-    } catch (error) {
-      if (taskReadIntentTokens.get(key) === plan.token) taskReadIntentTokens.delete(key);
-      console.warn(
-        `[TaskService] task-read intent enqueue failed chatroom=${args.chatroomId} role=${args.role} task=${args.taskId}: ${error instanceof Error ? error.message : String(error)}`
-      );
-      return false;
-    }
-  };
-
-  const applyTaskReadDiscrepancyDecisions = async (): Promise<void> => {
-    const evaluations = evaluateTaskReadDiscrepancies({
-      now: now(),
-      workEvidence,
-      backendStatuses: backendTaskStatuses,
-      readIntentTokens: taskReadIntentTokens,
-    });
-    for (const { key, evidence, decision } of evaluations) {
-      try {
-        if (decision.action === 'drop-evidence') {
-          workEvidence.delete(key);
-        } else if (decision.action === 'enqueue') {
-          await requestTaskReadIntent({
-            chatroomId: evidence.chatroomId,
-            role: evidence.role,
-            taskId: evidence.taskId,
-            reason: 'discrepancy',
-          });
-        }
-      } catch (error) {
-        console.warn(
-          `[TaskService] task-read discrepancy failed chatroom=${evidence.chatroomId} role=${evidence.role} task=${evidence.taskId}: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
-    }
   };
 
   /** Writes (or re-writes) the backend exhaustion record. Best effort; the in-memory key is authoritative. */
@@ -638,34 +597,32 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     snapshots.evict({ chatroomId, role, taskId });
   };
 
-  /** Releases a single task back to `pending` via the backend, then patches
-   *  the local read model from the authoritative result. */
+  /**
+   * Releases a single task to `pending` in the durable task store and queues
+   * its `pending` projection fact. The durable attempt metadata stays in the
+   * store. A task already pending queues no second fact.
+   */
   const releaseTask = async (
     args: { chatroomId: string; role: string; taskId: string },
-    options: { trackBackendStatus?: boolean; watchPending?: boolean } = {}
-  ) => {
-    const result = await gateway.releaseTaskAfterTurnFailure({
-      sessionId: deps.sessionId,
+    options: { watchPending?: boolean } = {}
+  ): Promise<TaskReleaseResult> => {
+    const outcome = taskStateRepository.releaseTaskLocally({
       chatroomId: args.chatroomId,
       role: args.role,
       taskId: args.taskId,
+      occurredAt: now(),
     });
-    taskInboxState.markStatus(
-      args.chatroomId,
-      args.role,
-      args.taskId,
-      result.status,
-      result.updatedAt
-    );
-    const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
-    // Explicit stop recovery leaves the role at the clean baseline: the next
-    // start rehydrates the pending task and re-arms its transient tracking.
-    if (options.trackBackendStatus !== false) {
-      const view = trackedBackendStatusFor(result.status, result.updatedAt);
-      if (view) backendTaskStatuses.set(key, view);
-      else backendTaskStatuses.delete(key);
+    if (outcome.kind === 'missing') {
+      throw new Error('Release failed: task is not in the local task store');
     }
-    clearWorkEvidenceAndToken(key);
+    if (outcome.kind === 'released') projectionPublisher.schedule();
+    const result: TaskReleaseResult = {
+      released: outcome.kind === 'released',
+      status: 'pending',
+      updatedAt: outcome.updatedAt,
+    };
+    const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
+    clearWorkEvidence(key);
     const currentTask = taskInboxState.getForRole(args.chatroomId, args.role, args.taskId);
     inProgressTaskReconciliationWatcher.clear(args.chatroomId, args.role, args.taskId);
     if (options.watchPending === false) {
@@ -676,6 +633,90 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       pendingTaskReconciliationWatcher.clear(args.chatroomId, args.role, args.taskId);
     }
     return result;
+  };
+
+  /** True when the local durable store holds any active task in the room. */
+  const hasActiveLocalTaskInRoom = (chatroomId: string): boolean =>
+    taskInboxState.listAll().some((task) => task.chatroomId === chatroomId);
+
+  /**
+   * Requests one ingress queue promotion for a room when the local durable
+   * store shows no active task in it. The daemon pre-checks its local store,
+   * then flushes pending task projection facts so the backend room-wide guard
+   * reads the status this daemon just wrote. When facts remain pending after
+   * the flush, it returns `projection_pending` and skips the ingress call.
+   */
+  const requestPromotion = async (args: {
+    chatroomId: string;
+  }): Promise<PromotionRequestOutcome> => {
+    if (hasActiveLocalTaskInRoom(args.chatroomId)) {
+      return { requested: false, reason: 'active_task_exists' };
+    }
+    await projectionPublisher.flushNow();
+    if (taskStateRepository.listPendingProjections().length > 0) {
+      return { requested: false, reason: 'projection_pending' };
+    }
+    try {
+      const result = await gateway.promoteNextTask({
+        sessionId: deps.sessionId,
+        machineId: deps.machineId,
+        chatroomId: args.chatroomId,
+      });
+      return { requested: true, promoted: result.promoted, reason: result.reason };
+    } catch (error) {
+      console.warn(
+        `[TaskService] promotion request failed chatroom=${args.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return { requested: true, promoted: false, reason: 'error' };
+    }
+  };
+
+  /**
+   * Completes one task locally. A terminal transition requests promotion when
+   * the completion leaves the room with no active local task; a handoff batch
+   * completes without that request because the handoff may create a target
+   * task before it requests promotion.
+   */
+  const completeTaskInStore = (
+    args: { chatroomId: string; role: string; taskId: string },
+    options: { promote: boolean }
+  ): boolean => {
+    const outcome = taskStateRepository.completeTaskLocally({
+      chatroomId: args.chatroomId,
+      role: args.role,
+      taskId: args.taskId,
+      occurredAt: now(),
+    });
+    if (outcome.kind !== 'completed') return false;
+    projectionPublisher.schedule();
+    // The completed row is already gone from the store; drop its role state.
+    forgetStaleTask(args);
+    if (options.promote) void requestPromotion({ chatroomId: args.chatroomId });
+    return true;
+  };
+
+  /**
+   * Completes one task in the local durable store and queues its `completed`
+   * projection fact. A task with no local row queues no fact.
+   */
+  const completeTask = (args: { chatroomId: string; role: string; taskId: string }): boolean =>
+    completeTaskInStore(args, { promote: true });
+
+  /** Completes every active task the role holds and returns the completed ids. */
+  const completeActiveTasksForRole = (args: {
+    chatroomId: string;
+    role: string;
+  }): readonly string[] => {
+    const activeTaskIds = taskInboxState
+      .listForRole(args.chatroomId, args.role)
+      .filter((task) => task.status === 'acknowledged' || task.status === 'in_progress')
+      .map((task) => task.taskId);
+    return activeTaskIds.filter((taskId) =>
+      completeTaskInStore(
+        { chatroomId: args.chatroomId, role: args.role, taskId },
+        { promote: false }
+      )
+    );
   };
 
   /** Clears exhausted/redelivery tracking for a whole role (user-initiated agent restart). */
@@ -750,13 +791,14 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
    * manager only for roles whose task set or revision changed. A new task id
    * for a role is adopted here from the feed.
    */
-  const reconcileTaskStatuses = (tasks: readonly AssignedTask[]): void => {
+  const reconcileTaskStatuses = (
+    tasks: readonly AssignedTask[],
+    previousTasks: readonly AssignedTask[] = taskInboxState.listAll()
+  ): void => {
     const plan = planReconcileTaskStatuses({
       feedGroups,
-      previousTasks: taskInboxState.listAll(),
+      previousTasks,
       tasks,
-      trackedBackendStatuses: backendTaskStatuses,
-      readIntentTokens: taskReadIntentTokens,
       workEvidenceKeys: workEvidence.keys(),
     });
     feedGroups.clear();
@@ -828,10 +870,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           );
         });
     }
-    backendTaskStatuses.clear();
-    for (const [key, view] of plan.nextBackendStatuses) backendTaskStatuses.set(key, view);
-    for (const key of plan.clearedEvidenceTokenKeys) clearWorkEvidenceAndToken(key);
-    for (const key of plan.prunedReadTokenKeys) taskReadIntentTokens.delete(key);
+    for (const key of plan.clearedEvidenceKeys) clearWorkEvidence(key);
     taskInboxState.reconcileStatuses(tasks);
     void runBootstrapRecovery();
     for (const decision of plan.watchDecisions) {
@@ -873,6 +912,49 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const applyTaskChange = (entry: TaskChangeStreamEntry): void => {
     const nextTasks = applyTaskChangeToSnapshot(taskInboxState.listAll(), entry);
     reconcileTaskStatuses(nextTasks);
+    // An ingress delete can leave the room with no active task. The daemon then
+    // requests promotion so queued messages drain, matching the old backend
+    // delete-triggered promotion.
+    if (entry.op === 'delete' && entry.origin === 'ingress') {
+      void requestPromotion({ chatroomId: entry.chatroomId });
+    }
+  };
+
+  /**
+   * Applies a team switch to this machine's local tasks: every in-flight task
+   * returns to pending under the new entry point, and every pending task
+   * assigned to another role changes assignee. Each change queues one `pending`
+   * projection fact carrying `assignedTo`.
+   */
+  const reassignTasksOnTeamSwitch = (args: {
+    chatroomId: string;
+    entryPointRole: string;
+  }): readonly string[] => {
+    const entryPoint = args.entryPointRole.trim().toLowerCase();
+    if (entryPoint.length === 0) return [];
+    const previousTasks = taskInboxState.listAll();
+    const reassigned: string[] = [];
+    for (const task of previousTasks) {
+      if (task.chatroomId !== args.chatroomId) continue;
+      const inFlight = task.status === 'acknowledged' || task.status === 'in_progress';
+      const stalePending =
+        task.status === 'pending' &&
+        task.assignedTo !== undefined &&
+        task.assignedTo.trim().toLowerCase() !== entryPoint;
+      if (!inFlight && !stalePending) continue;
+      const outcome = taskStateRepository.reassignTaskLocally({
+        chatroomId: args.chatroomId,
+        role: task.agentConfig.role,
+        taskId: task.taskId,
+        assignedTo: entryPoint,
+        occurredAt: now(),
+      });
+      if (outcome.kind === 'reassigned') reassigned.push(task.taskId);
+    }
+    if (reassigned.length === 0) return [];
+    projectionPublisher.schedule();
+    reconcileTaskStatuses(taskInboxState.listAll(), previousTasks);
+    return reassigned;
   };
 
   const pendingTaskReconciliationWatcher = createPendingTaskReconciliationWatcher({
@@ -892,12 +974,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     },
   });
 
-  const taskReadDiscrepancyWatcher = createTaskReadDiscrepancyWatcher({
-    evaluate: applyTaskReadDiscrepancyDecisions,
-    isStopped: () => inboxStopped,
-    clearRoleEvidence: clearRoleProgressState,
-  });
-
   const roleScopedCountsFor = (chatroomId: string): Record<string, TaskServiceRoleStateCounts> => {
     const attempts = taskStateRepository.listAttempts();
     const failureKeys = attempts.filter((entry) => entry.failures > 0).map((entry) => entry.key);
@@ -912,9 +988,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       ...retryWarnings.keys(),
       ...warningProbed,
       ...pendingTurnFailureReleases,
-      ...backendTaskStatuses.keys(),
       ...workEvidence.keys(),
-      ...taskReadIntentTokens.keys(),
       ...feedGroups.keys(),
     ]);
     for (const task of taskInboxState.listAll()) {
@@ -931,9 +1005,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         retryWarnings: countKeys(retryWarnings.keys()),
         warningProbed: countKeys(warningProbed),
         pendingTurnFailureReleases: countKeys(pendingTurnFailureReleases),
-        backendTaskStatuses: countKeys(backendTaskStatuses.keys()),
         workEvidence: countKeys(workEvidence.keys()),
-        taskReadIntentTokens: countKeys(taskReadIntentTokens.keys()),
         feedRoleSignatures: countKeys(feedGroups.keys()),
         pendingTaskReconciliationTimers: pendingTaskReconciliationWatcher.countForRole(
           chatroomId,
@@ -955,7 +1027,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     feedGroups.delete(roleTaskFeedKey(args.chatroomId, args.role));
     pendingTaskReconciliationWatcher.clearRole(args.chatroomId, args.role);
     inProgressTaskReconciliationWatcher.clearRole(args.chatroomId, args.role);
-    taskReadDiscrepancyWatcher.clearRole(args.chatroomId, args.role);
     snapshots.evictRole({ chatroomId: args.chatroomId, role: args.role });
   };
 
@@ -985,7 +1056,6 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const service: TaskService = {
     startTaskInbox: async () => {
       inboxStopped = false;
-      taskReadDiscrepancyWatcher.start();
       // Resend any projection fact a previous run left in the durable outbox.
       projectionPublisher.schedule();
       try {
@@ -1019,6 +1089,20 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       }
       if (outcome.kind === 'claimed') projectionPublisher.schedule();
     },
+    startTask: (args) => {
+      const outcome = taskStateRepository.startTaskLocally({
+        chatroomId: args.chatroomId,
+        role: args.role,
+        taskId: args.taskId,
+        occurredAt: now(),
+      });
+      if (outcome.kind === 'started') projectionPublisher.schedule();
+      return outcome;
+    },
+    completeTask,
+    completeActiveTasksForRole,
+    requestPromotion,
+    reassignTasksOnTeamSwitch,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -1031,13 +1115,11 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       bootstrapRecoveryTimer = undefined;
       pendingTaskReconciliationWatcher.stop();
       inProgressTaskReconciliationWatcher.stop();
-      taskReadDiscrepancyWatcher.stop();
-      backendTaskStatuses.clear();
       workEvidence.clear();
-      taskReadIntentTokens.clear();
       feedGroups.clear();
       handoffRepository.close();
     },
+    flushTaskProjections: () => projectionPublisher.flushNow(),
     listTasksForRole: (chatroomId, role) => taskInboxState.listForRole(chatroomId, role),
     listAllTasks: () => taskInboxState.listAll(),
     listMachineTaskRolesForChatroom: async (chatroomId) => [
@@ -1089,6 +1171,10 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         snapshots.evict({ chatroomId, role, taskId });
       }
       if (nextTask) taskInboxState.upsert([nextTask]);
+      // Promotion runs after the handoff target is adopted: a handoff to an
+      // agent keeps its new active task, while a handoff to user leaves no
+      // active task and drains the queue.
+      void requestPromotion({ chatroomId });
     },
     notifyHandoffCommitted: async ({ task }) => {
       if (inboxStopped) return { status: 'skipped', reason: 'inbox_stopped' };
@@ -1214,7 +1300,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
               role: task.agentConfig.role,
               taskId: task.taskId,
             },
-            { trackBackendStatus: mode !== 'explicit', watchPending: mode !== 'explicit' }
+            { watchPending: mode !== 'explicit' }
           );
           if (result.released) {
             released += 1;
@@ -1249,12 +1335,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       recordWorkEvidence({ chatroomId, role, taskId, at });
       if (!isFirstForTurn) return;
 
-      await requestTaskReadIntent({
-        chatroomId,
-        role,
-        taskId,
-        reason: 'turn_progress',
-      });
+      // First progress starts the task in the local store and queues its
+      // in_progress projection fact.
+      service.startTask({ chatroomId, role, taskId });
 
       // The receipt may still be open — markStarted is a no-op when nothing is open.
       try {

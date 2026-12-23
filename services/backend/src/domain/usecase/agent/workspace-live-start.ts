@@ -1,15 +1,13 @@
 /**
- * Shared workspace-exact liveness for the favourites preview and confirmation.
+ * Shared queued-start dedup for the favourites plan and confirmation.
  *
- * A projected status row is not the only way a slot can be starting: a queued
- * pending/processing start or restart has no projection yet. Both surfaces must
- * classify that slot as starting or a user confirmation can invalidate the
- * command the daemon is about to run.
+ * A projected status row is not matched here: liveness belongs to the daemon.
+ * A queued pending or processing start/restart command has no projection yet, so
+ * both surfaces still see it and can deduplicate against it.
  */
 
 import { AGENT_OPERATION_BUDGET, operationLimitError } from './agent-operation-limits';
 import { normalizeWorkingDir } from './workspace-match';
-import { classifyWorkspaceRoleStatus } from './workspace-role-status';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 
@@ -30,12 +28,6 @@ function liveStartKey(role: string, machineId: string, workingDir: string): stri
   return `${role.trim().toLowerCase()}|${machineId}|${normalizeWorkingDir(workingDir)}`;
 }
 
-/**
- * One bounded read per machine; unexpired pending/processing `agent.requestStart`
- * and `agent.restart` for this chatroom. The total across machines and statuses
- * is capped, so an oversized inbox throws the typed limit error instead of
- * scanning without bound.
- */
 /**
  * One bounded read per machine/status returning the live rows themselves. The
  * total is capped, so an oversized inbox throws the typed limit error before
@@ -98,26 +90,13 @@ export async function loadLiveStartCommands(
   return buildLiveStartSet(rows, args.chatroomId);
 }
 
-/** online|stopping per the status projection OR a live queued start/restart. */
-export function isSlotLiveOrStarting(input: {
-  statusRows: readonly Doc<'chatroom_agentRoleStatusReadModel'>[];
+/** True when a queued start or restart already covers this exact slot. */
+export function isSlotStarting(input: {
   liveStarts: LiveStartSet;
   role: string;
-  workspaceId: Id<'chatroom_workspaces'>;
   machineId: string;
   workingDir: string;
 }): boolean {
-  if (
-    classifyWorkspaceRoleStatus({
-      statusRows: input.statusRows,
-      role: input.role,
-      workspaceId: input.workspaceId,
-      machineId: input.machineId,
-      workingDir: input.workingDir,
-    }) !== null
-  ) {
-    return true;
-  }
   return input.liveStarts.has({
     role: input.role,
     machineId: input.machineId,

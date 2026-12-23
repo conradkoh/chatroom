@@ -16,6 +16,7 @@ import type { AgenticQuerySubscriptionSession } from './agentic-query/types.js';
 import {
   createRequestStartAgentDeps,
   createRestartAgentDeps,
+  createStartAgentDeps,
 } from './bridge/agent-control-bridge.js';
 import { createRefreshCapabilitiesCommandDeps } from './bridge/capabilities-bridge.js';
 import { createCommandRunDeps } from './bridge/command-run-bridge.js';
@@ -72,6 +73,7 @@ import {
 import type { SessionHandle } from '../domain/usecase/open-harness-session.js';
 import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
 import { createRepositoryLedgerService } from '../domain/usecase/repository-ledger-service.js';
+import { requestRestartAgent } from '../domain/usecase/request-restart-agent.js';
 import { createRestartOrchestratorInFlight } from '../domain/usecase/restart-orchestrator.js';
 import type { MachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
@@ -204,7 +206,6 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     logObserverSubscriptionHandle?.stop();
     folderBrowseHandle?.stop();
     deps.onNativeDeliveryReady?.(null);
-    await taskInboxHandle?.stop();
     livenessSweepOwner?.stopLivenessSweep();
     // Monitors stop before the outbox so no unit is enqueued after the final flush.
     await workspaceServiceHandle?.stopAll();
@@ -213,6 +214,10 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       DEFAULT_WORKSPACE_SYNC_POLICY.outbox.shutdownFlushTimeoutMs
     );
     await deps.workspaceStateOutbox.stopAll().catch(() => undefined);
+    // Cancel armed turn-failure backoff timers and clear their pending-release
+    // markers before the shutdown effect releases in-flight tasks. Keep the
+    // task store and projection publisher open for that effect.
+    taskInboxHandle?.nativeDelivery.dispose();
   };
 
   // fallow-ignore-next-line complexity
@@ -249,6 +254,10 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       ),
       PROCESS_KILL_TIMEOUT_MS
     );
+
+    // The shutdown effect released in-flight tasks and flushed their pending
+    // projection facts while the store and publisher were open. Stop them now.
+    await taskInboxHandle?.stop();
 
     // Shutdown stops enqueue lifecycle facts; keep the outbox alive until that
     // effect has completed so confirmed exits are not silently discarded.
@@ -396,7 +405,51 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       getNativeDelivery: () => taskInboxHandle?.nativeDelivery ?? null,
       drainCommandRuns: () => commandRunDispatcher.drainActionableRuns(),
       evictStalePendingStops: () => processManager.evictStalePendingStops(),
-      requestStartAgent: createRequestStartAgentDeps(session, deps.agentProcessManagerService),
+      requestStartAgent: createRequestStartAgentDeps(session, deps.agentProcessManagerService, {
+        slot: agentProcessManager,
+        restart: (event) => {
+          const nativeDelivery = taskInboxHandle?.nativeDelivery;
+          if (!nativeDelivery) {
+            // Throw, not return: the stream cursor must hold the entry.
+            throw new Error('command received before task inbox started');
+          }
+          return requestRestartAgent(
+            createRestartAgentDeps(
+              agentProcessManager,
+              session,
+              deps.agentProcessManagerService,
+              nativeDelivery,
+              restartInFlight
+            ),
+            {
+              _id: event._id,
+              chatroomId: event.chatroomId,
+              machineId: session.machineId,
+              role: event.role,
+              agentHarness: event.agentHarness,
+              model: event.model,
+              workingDir: event.workingDir,
+              correlationId: event._id,
+              deadline: event.deadline,
+              wantResume: event.wantResume,
+            }
+          );
+        },
+      }),
+      taskComplete: {
+        completeTask: (args) => session.taskService.completeTask(args),
+      },
+      taskPromote: {
+        requestPromotion: (args) => session.taskService.requestPromotion(args),
+      },
+      teamSwitch: {
+        reassignTasksOnTeamSwitch: (args) => session.taskService.reassignTasksOnTeamSwitch(args),
+      },
+      agentWake: {
+        config: session.agentConfigRegistry,
+        slots: deps.agentProcessManagerService,
+        start: createStartAgentDeps(session, deps.agentProcessManagerService),
+      },
       createRequestRestartAgentDeps: (nativeDelivery) =>
         createRestartAgentDeps(
           agentProcessManager,

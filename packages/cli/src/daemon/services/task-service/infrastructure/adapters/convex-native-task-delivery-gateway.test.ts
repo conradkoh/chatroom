@@ -361,4 +361,56 @@ describe('createConvexNativeTaskDeliveryGateway.applyTaskProjection', () => {
 
     expect(gateway).not.toHaveProperty('claimPendingTask');
   });
+
+  test('has no legacy backend release mutation', () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => undefined),
+      query: vi.fn(async () => undefined),
+    });
+
+    expect(gateway).not.toHaveProperty('releaseTaskAfterTurnFailure');
+  });
+});
+
+describe('createConvexNativeTaskDeliveryGateway.promoteNextTask', () => {
+  test('calls the daemon ingress promotion endpoint and returns the parsed outcome', async () => {
+    const mutation = vi.fn(async () => ({
+      promoted: true,
+      reason: 'success',
+      taskId: 'task-promoted',
+    }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.promoteNextTask({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        chatroomId: 'room_1',
+      })
+    ).resolves.toEqual({ promoted: true, reason: 'success', taskId: 'task-promoted' });
+
+    expect(mutation).toHaveBeenCalledWith(api.tasks.promoteNextTaskForDaemon, {
+      sessionId: 'session_1',
+      machineId: 'machine_1',
+      chatroomId: 'room_1',
+    });
+  });
+
+  test('rejects a malformed promotion payload', async () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => ({ promoted: 'yes' })),
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.promoteNextTask({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        chatroomId: 'room_1',
+      })
+    ).rejects.toThrow('Invalid tasks.promoteNextTaskForDaemon payload');
+  });
 });

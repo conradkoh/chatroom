@@ -62,6 +62,28 @@ export type ClaimedCommandPayload =
       workingDir?: string | undefined;
       finalizeChatroom?: boolean | undefined;
     }
+  | {
+      type: 'task_complete';
+      chatroomId: string;
+      role: string;
+      taskId: string;
+    }
+  | {
+      type: 'task_promote';
+      chatroomId: string;
+    }
+  | {
+      type: 'team_switch';
+      chatroomId: string;
+      entryPointRole: string;
+    }
+  | {
+      type: 'agent_wake';
+      chatroomId: string;
+      workspaceId: string;
+      workingDir: string;
+      roles: string[];
+    }
   | { type: 'daemon.ping' }
   | { type: 'daemon.gitRefresh'; workingDir: string }
   | { type: 'daemon.refreshCapabilities'; batchId?: string | undefined }
@@ -98,10 +120,18 @@ export type ClaimedMachineCommand = ClaimedCommandEnvelope & ClaimedCommandPaylo
 /** One claimed `agent.stop` command. */
 export type ClaimedStopCommand = Extract<ClaimedMachineCommand, { type: 'agent.stop' }>;
 
-/** Start or restart payload delivered on the machine action stream. */
+/** Start, restart, task completion, promotion, team switch, or wake payload delivered on the machine action stream. */
 export type AgentStreamCommandPayload = Extract<
   ClaimedCommandPayload,
-  { type: 'agent.requestStart' | 'agent.restart' }
+  {
+    type:
+      | 'agent.requestStart'
+      | 'agent.restart'
+      | 'task_complete'
+      | 'task_promote'
+      | 'team_switch'
+      | 'agent_wake';
+  }
 >;
 
 /** Event delivered to the command handler slot. */
@@ -112,7 +142,7 @@ export type CommandInboundEvent =
       claimedCommand: ClaimedMachineCommand;
     }
   | {
-      /** A start or restart delivered by the machine action stream, not a claim. */
+      /** A start, restart, or task completion delivered by the machine action stream, not a claim. */
       type: 'command.stream';
       commandId: string;
       machineId: string;

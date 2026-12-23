@@ -37,7 +37,12 @@ function process_(role: string, pid: number, workingDir?: string): PhysicalProce
   return { role, pid, ...(workingDir === undefined ? {} : { workingDir }) };
 }
 
-function isShutdownComplete(fact: unknown): fact is { kind: 'chatroom_shutdown_complete' } {
+function isShutdownComplete(fact: unknown): fact is {
+  kind: 'chatroom_shutdown_complete';
+  chatroomId: string;
+  commandId: string;
+  stoppedTargets?: { role: string; workingDir?: string }[];
+} {
   return (
     typeof fact === 'object' &&
     fact !== null &&
@@ -272,6 +277,30 @@ describe('executeChatroomStopCommand', () => {
     expect(state.recoveredRoles).toEqual(['tester']);
     expect(state.harnessService.stop).not.toHaveBeenCalled();
     expect(state.shutdownCompletions()).toHaveLength(1);
+  });
+
+  it('carries the stopped target scope on the shutdown completion fact', async () => {
+    const state = setup({ physical: [process_('Builder', 111, '/a')] });
+    await state.run({ workingDir: '/a' });
+    const [fact] = state.shutdownCompletions();
+    expect(fact).toMatchObject({
+      kind: 'chatroom_shutdown_complete',
+      chatroomId: ROOM,
+      commandId: 'command-1',
+      stoppedTargets: [{ role: 'builder', workingDir: '/a' }],
+    });
+  });
+
+  it('carries the room-wide stopped targets including task-only roles', async () => {
+    const state = setup({
+      physical: [process_('Builder', 111, '/a')],
+      feedRoles: ['Tester'],
+    });
+    await state.run();
+    const [fact] = state.shutdownCompletions();
+    expect(fact.stoppedTargets).toEqual(
+      expect.arrayContaining([{ role: 'builder' }, { role: 'tester' }])
+    );
   });
 
   it('deduplicates discovered and task-only roles for a full stop', async () => {

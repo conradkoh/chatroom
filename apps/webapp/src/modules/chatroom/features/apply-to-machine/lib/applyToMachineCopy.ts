@@ -179,7 +179,7 @@ export function switchConsequence(teamName: string): string {
 }
 
 export function sameTeamConsequence(teamName: string): string {
-  return `In chatrooms already on ${teamName}, a running agent whose harness or model changes restarts. Agents that are not running are saved only.`;
+  return `In chatrooms already on ${teamName}, an agent whose harness or model changes saves the new configuration; the daemon restarts it when it is running.`;
 }
 
 const OUTCOME_LABEL: Record<ApplyToMachineTargetOutcome, string> = {

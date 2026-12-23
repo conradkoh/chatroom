@@ -17,7 +17,7 @@ import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import {
   TASK_WORK_EVIDENCE_FRESHNESS_MS,
   type TaskWorkEvidence,
-} from '../../../domain/usecase/evaluate-task-read-discrepancies.js';
+} from '../../../domain/usecase/task-work-evidence.js';
 import { TaskInboxState } from '../../../infrastructure/inbox/task-inbox-state.js';
 import {
   createAgentLifecycleOutboxRegistry,

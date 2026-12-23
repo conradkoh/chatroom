@@ -113,7 +113,6 @@ function createHarness(
     configurationService: { get: () => CONFIG } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
     backend: backend as never,
-    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
 
   const manager = new AgentWorkManager({
@@ -142,9 +141,9 @@ function createHarness(
     machineId: MACHINE,
     taskInboxState: taskService.taskInboxState,
     agentTaskState: createAgentTaskStateService(),
-    lifecycleOutbox: { enqueue: async () => undefined },
     resetProcessScope: async () => undefined,
     taskService,
+    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
 
   return {

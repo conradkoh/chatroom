@@ -1,10 +1,11 @@
 /**
  * Backend stop contract: `daemon.agentStop.stopRole`.
  *
- * The mutation is placement-aware: it cancels queued start/restart commands on
- * the machine that routes the role, releases in-flight tasks to `pending`, and
- * clears the delivery failure record. A stop from a machine the role is not
- * routed to is a no-op. The placement and pending tasks survive.
+ * The mutation is placement-aware: it cancels queued legacy start/restart
+ * commands on the machine that routes the role and clears the delivery failure
+ * record. It changes no task status: the daemon releases in-flight tasks
+ * locally and projects `pending`. A stop from a machine the role is not routed
+ * to is a no-op. The placement and all task statuses survive.
  */
 import { describe, expect, test } from 'vitest';
 
@@ -135,7 +136,7 @@ describe('daemon.agentStop.stopRole', () => {
       chatroomId,
       role: 'Planner',
     });
-    expect(result).toEqual({ released: 0, cancelledCommands: 2 });
+    expect(result).toEqual({ cancelledCommands: 2 });
 
     const commands = await queuedCommands(machineId);
     expect(commands.processing).toEqual([]);
@@ -144,7 +145,7 @@ describe('daemon.agentStop.stopRole', () => {
     expect(remaining && 'role' in remaining ? remaining.role : undefined).toBe('builder');
   });
 
-  test('releases in-flight tasks, clears delivery failures and keeps pending tasks and the launch request', async () => {
+  test('clears delivery failures, keeps every task status, and keeps the launch request', async () => {
     const { sessionId, chatroomId, machineId } = await seed('release-tasks');
     await t.mutation(api.agents.requestStart, {
       sessionId,
@@ -186,7 +187,7 @@ describe('daemon.agentStop.stopRole', () => {
     });
     // The stream-numbered requestStart stays for the action stream; only the
     // legacy unnumbered restart command is cancelled.
-    expect(result).toEqual({ released: 2, cancelledCommands: 1 });
+    expect(result).toEqual({ cancelledCommands: 1 });
     const remainingCommands = await queuedCommands(machineId);
     expect(remainingCommands.pending).toHaveLength(1);
     expect(remainingCommands.pending[0]?.seq).toEqual(expect.any(Number));
@@ -198,8 +199,9 @@ describe('daemon.agentStop.stopRole', () => {
         .collect()
     );
     const byId = new Map(tasks.map((task) => [task._id, task]));
-    expect(byId.get(acknowledged)).toMatchObject({ status: 'pending', assignedTo: 'planner' });
-    expect(byId.get(inProgress)).toMatchObject({ status: 'pending', assignedTo: 'planner' });
+    // The daemon owns task status: stopRole changes no task status.
+    expect(byId.get(acknowledged)).toMatchObject({ status: 'acknowledged', assignedTo: 'planner' });
+    expect(byId.get(inProgress)).toMatchObject({ status: 'in_progress', assignedTo: 'planner' });
     expect(byId.get(pending)).toMatchObject({ status: 'pending', assignedTo: 'planner' });
     expect(byId.get(otherRole)).toMatchObject({ status: 'in_progress', assignedTo: 'builder' });
 
@@ -269,7 +271,7 @@ describe('daemon.agentStop.stopRole', () => {
       chatroomId,
       role: 'planner',
     });
-    expect(result).toEqual({ released: 0, cancelledCommands: 0 });
+    expect(result).toEqual({ cancelledCommands: 0 });
 
     const machineCommands = await queuedCommands(machineId);
     const otherCommands = await queuedCommands(otherMachineId);
@@ -316,11 +318,11 @@ describe('daemon.agentStop.stopRole', () => {
     });
     // A stream-numbered start is not cancelled: the stop supersedes it in
     // stream order on the daemon.
-    expect(result).toEqual({ released: 1, cancelledCommands: 0 });
+    expect(result).toEqual({ cancelledCommands: 0 });
     const remainingCommands = await queuedCommands(machineId);
     expect(remainingCommands.pending.map((row) => row.seq)).toEqual([expect.any(Number)]);
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', inProgress));
-    expect(task).toMatchObject({ status: 'pending', assignedTo: 'planner' });
+    expect(task).toMatchObject({ status: 'in_progress', assignedTo: 'planner' });
     const placements = await t.run((ctx) =>
       ctx.db
         .query('chatroom_agentRolePlacements')

@@ -67,7 +67,6 @@ async function createHarness() {
     convexUrl: 'http://test:3210',
     configurationService: { get: () => undefined } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
-    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
     backend: { mutation: vi.fn(), query: vi.fn(async () => []) } as never,
   });
   await service.startTaskInbox();

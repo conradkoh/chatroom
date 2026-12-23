@@ -1,29 +1,55 @@
 import { validateTargetDelivery } from './handoff-target-delivery.js';
 import { api } from '../../../../api.js';
-import type { HandoffGatewayOps, HandoffResult } from '../../../../commands/handoff/deps.js';
+import {
+  parseCliTaskReadResult,
+  type CliTaskReadRequest,
+  type CliTaskReadResult,
+  type HandoffGatewayOps,
+  type HandoffResult,
+  type TaskReadGatewayOps,
+  type TaskReadStatus,
+} from '../../../../infrastructure/cli-gateway/contract.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import { commitHandoff, type SenderAgentSnapshot } from '../../../domain/usecase/commit-handoff.js';
+import type { LocalTaskStartOutcome } from '../../../infrastructure/inbox/task-state-repository.js';
 import type { TaskDeliverySnapshotStore, TaskService } from '../../service-interfaces.js';
 
 export type CliGatewayLog = { timestamp: number; message: string };
 
-type HandoffArgs = Parameters<HandoffGatewayOps['handoff']>[0];
+/** Durable gateway log store port. The daemon backs it with the log server. */
+export interface CliGatewayLogStore {
+  append(entry: CliGatewayLog): void;
+  /** Newest entries last. */
+  list(limit: number): readonly CliGatewayLog[];
+}
 
-export interface CliGatewayService {
-  handoff(args: HandoffArgs): Promise<HandoffResult>;
+export interface CliGatewayService extends HandoffGatewayOps, TaskReadGatewayOps {
   debugState(): { port: number; logs: readonly CliGatewayLog[] };
 }
 
-/** Narrow task-service surface the gateway uses after a handoff commits. */
-type HandoffGatewayTaskService = Pick<
+/** Narrow task-service surface the gateway uses for its CLI requests. */
+type CliGatewayTaskService = Pick<
   TaskService,
-  'recordHandoffOutcome' | 'loadAssignedTaskForAction'
+  'recordHandoffOutcome' | 'loadAssignedTaskForAction' | 'startTask' | 'completeActiveTasksForRole'
 > &
   Partial<Pick<TaskService, 'listTasksForRole' | 'notifyHandoffCommitted'>>;
 
+/** Task status a read returns: a local start or an existing start is in_progress. */
+function statusAfterStart(
+  viewStatus: TaskReadStatus,
+  outcome: LocalTaskStartOutcome
+): TaskReadStatus {
+  if (outcome.kind === 'started' || outcome.kind === 'already-started') return 'in_progress';
+  return viewStatus;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
- * Daemon-side CLI gateway: owns the handoff log ring and the debug state, and
- * delegates one handoff commit to the `commit-handoff` use case.
+ * Daemon-side CLI gateway: owns the gateway log store, the debug state, the
+ * handoff commit, and the task-read start transition for a placed role.
  */
 export function createCliGatewayService(deps: {
   backend: BackendOps;
@@ -32,7 +58,7 @@ export function createCliGatewayService(deps: {
   /** Deployment this daemon reads; the staged prompt names the same backend. */
   convexUrl: string;
   snapshots: TaskDeliverySnapshotStore;
-  taskService: HandoffGatewayTaskService;
+  taskService: CliGatewayTaskService;
   /**
    * In-process target wake after a committed handoff with a staged snapshot.
    * Default off; the Convex inbox wake remains active in both modes.
@@ -44,13 +70,50 @@ export function createCliGatewayService(deps: {
    */
   resolveSenderAgent: (chatroomId: string, role: string) => SenderAgentSnapshot | undefined;
   log?: (message: string) => void;
+  /** Durable log store; when absent the debug state lists the in-memory ring. */
+  logStore?: CliGatewayLogStore | undefined;
 }): CliGatewayService {
   const logs: CliGatewayLog[] = [];
   const writeLog = (message: string) => {
-    logs.push({ timestamp: Date.now(), message });
+    const entry = { timestamp: Date.now(), message };
+    logs.push(entry);
     if (logs.length > 100) logs.shift();
+    deps.logStore?.append(entry);
     (deps.log ?? console.log)(`[CliGateway:${message}]`);
   };
+
+  /**
+   * Reads the task view without a backend status change, then starts the task
+   * locally and queues its in_progress projection fact. A duplicate read of an
+   * in_progress task queues no second fact.
+   */
+  const taskRead = async (args: CliTaskReadRequest): Promise<CliTaskReadResult> => {
+    writeLog(`request task-read chatroom=${args.chatroomId} role=${args.role} task=${args.taskId}`);
+    let view: CliTaskReadResult;
+    try {
+      view = parseCliTaskReadResult(
+        await deps.backend.query(api.tasks.getTaskReadView, {
+          sessionId: args.sessionId,
+          chatroomId: args.chatroomId,
+          role: args.role,
+          taskId: args.taskId,
+        })
+      );
+    } catch (error) {
+      writeLog(`task-read failure=${errorMessage(error)}`);
+      throw error;
+    }
+    const outcome = deps.taskService.startTask({
+      chatroomId: args.chatroomId,
+      role: args.role,
+      taskId: args.taskId,
+    });
+    writeLog(
+      `task-service start chatroom=${args.chatroomId} role=${args.role} task=${args.taskId} outcome=${outcome.kind}`
+    );
+    return { ...view, status: statusAfterStart(view.status, outcome) };
+  };
+
   return {
     handoff: (args) =>
       commitHandoff(
@@ -68,7 +131,11 @@ export function createCliGatewayService(deps: {
         },
         args
       ),
-    debugState: () => ({ port: deps.port, logs: [...logs] }),
+    taskRead,
+    debugState: () => ({
+      port: deps.port,
+      logs: deps.logStore ? deps.logStore.list(100) : [...logs],
+    }),
   };
 }
 

@@ -67,6 +67,7 @@ function createDeps(
       TestSnapshot,
       CommitHandoffResult
     >['taskService']['recordHandoffOutcome'];
+    completeActiveTasksForRole?: (args: { chatroomId: string; role: string }) => readonly string[];
   } = {}
 ) {
   const events: string[] = [];
@@ -88,6 +89,13 @@ function createDeps(
     overrides.recordHandoffOutcome ??
       (async () => {
         events.push('task-service');
+      })
+  );
+  const completeActiveTasksForRole = vi.fn(
+    overrides.completeActiveTasksForRole ??
+      (() => {
+        events.push('complete');
+        return ['task-before'];
       })
   );
   const notifyHandoffCommitted = vi.fn(
@@ -122,6 +130,7 @@ function createDeps(
     taskService: {
       listTasksForRole,
       loadAssignedTaskForAction,
+      completeActiveTasksForRole,
       recordHandoffOutcome,
       notifyHandoffCommitted,
     },
@@ -134,6 +143,7 @@ function createDeps(
     committed,
     commitBackend,
     loadAssignedTaskForAction,
+    completeActiveTasksForRole,
     recordHandoffOutcome,
     notifyHandoffCommitted,
     put,
@@ -151,15 +161,68 @@ describe('commitHandoff', () => {
       chatroomId: 'room-1',
       senderRole: 'planner',
       targetRole: 'builder',
+      hasActiveSenderWork: true,
       includeTargetDelivery: true,
       convexUrl: 'http://dev.test:3210',
     });
-    expect(events).toEqual(['backend', 'task-service']);
+    expect(events).toEqual(['backend', 'complete', 'task-service']);
     expect(logs).toEqual([
       'request handoff chatroom=room-1 role=planner',
       'backend result success=true',
+      'completed tasks=task-before chatroom=room-1 role=planner',
       'task-service updated chatroom=room-1 role=planner',
     ]);
+  });
+
+  it('returns the completed task ids from the local completion', async () => {
+    const { deps, completeActiveTasksForRole } = createDeps({
+      success: true,
+      newTaskId: null,
+    });
+
+    await expect(commitHandoff(deps, request)).resolves.toMatchObject({
+      success: true,
+      completedTaskIds: ['task-before'],
+    });
+    expect(completeActiveTasksForRole).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'planner',
+    });
+  });
+
+  it('sends hasActiveSenderWork false and completes nothing when the sender holds no active task', async () => {
+    const { deps, committed, completeActiveTasksForRole, events } = createDeps(
+      { success: true, newTaskId: null },
+      { completeActiveTasksForRole: () => [] }
+    );
+    deps.taskService.listTasksForRole = () => [];
+
+    await expect(commitHandoff(deps, request)).resolves.toMatchObject({
+      success: true,
+      completedTaskIds: [],
+    });
+    expect(committed[0]).toMatchObject({ hasActiveSenderWork: false });
+    expect(completeActiveTasksForRole).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(['backend', 'task-service']);
+  });
+
+  it('keeps the committed handoff when the local completion throws', async () => {
+    const { deps, logs } = createDeps(
+      { success: true, newTaskId: null },
+      {
+        completeActiveTasksForRole: () => {
+          throw new Error('sqlite busy');
+        },
+      }
+    );
+
+    await expect(commitHandoff(deps, request)).resolves.toMatchObject({
+      success: true,
+      completedTaskIds: [],
+    });
+    expect(logs).toContain(
+      'local completion failure chatroom=room-1 role=planner error=sqlite busy'
+    );
   });
 
   it('drops client-supplied daemon-owned fields before the commit', async () => {
@@ -222,6 +285,7 @@ describe('commitHandoff', () => {
       .mockRejectedValueOnce(rejection('senderAgent'))
       .mockRejectedValueOnce(rejection('includeTargetDelivery'))
       .mockRejectedValueOnce(rejection('convexUrl'))
+      .mockRejectedValueOnce(rejection('hasActiveSenderWork'))
       .mockResolvedValueOnce({ success: true, newTaskId: null });
     const { deps, logs } = createDeps(
       { success: true },
@@ -230,17 +294,20 @@ describe('commitHandoff', () => {
 
     await expect(commitHandoff(deps, request)).resolves.toMatchObject({ success: true });
 
-    expect(commitBackend).toHaveBeenCalledTimes(4);
+    expect(commitBackend).toHaveBeenCalledTimes(5);
     expect(commitBackend.mock.calls[0]?.[0]).toMatchObject({
       senderAgent: senderSnapshot,
       includeTargetDelivery: true,
       convexUrl: 'http://dev.test:3210',
+      hasActiveSenderWork: true,
     });
     expect(commitBackend.mock.calls[1]?.[0]).not.toHaveProperty('senderAgent');
     expect(commitBackend.mock.calls[1]?.[0]).toMatchObject({ includeTargetDelivery: true });
     expect(commitBackend.mock.calls[2]?.[0]).not.toHaveProperty('includeTargetDelivery');
     expect(commitBackend.mock.calls[2]?.[0]).toMatchObject({ convexUrl: 'http://dev.test:3210' });
     expect(commitBackend.mock.calls[3]?.[0]).not.toHaveProperty('convexUrl');
+    expect(commitBackend.mock.calls[3]?.[0]).toMatchObject({ hasActiveSenderWork: true });
+    expect(commitBackend.mock.calls[4]?.[0]).not.toHaveProperty('hasActiveSenderWork');
     expect(logs).toContain(
       `sender-agent fallback chatroom=room-1 role=planner error=${rejection('senderAgent').message}`
     );
@@ -249,6 +316,9 @@ describe('commitHandoff', () => {
     );
     expect(logs).toContain(
       `convex-url fallback chatroom=room-1 role=planner error=${rejection('convexUrl').message}`
+    );
+    expect(logs).toContain(
+      `active-sender-work fallback chatroom=room-1 role=planner error=${rejection('hasActiveSenderWork').message}`
     );
   });
 
@@ -269,13 +339,18 @@ describe('commitHandoff', () => {
   });
 
   it('skips the post-commit sync when the backend reports failure', async () => {
-    const { deps, recordHandoffOutcome, loadAssignedTaskForAction } = createDeps({
+    const { deps, recordHandoffOutcome, loadAssignedTaskForAction, completeActiveTasksForRole } =
+      createDeps({
+        success: false,
+      });
+
+    await expect(commitHandoff(deps, request)).resolves.toMatchObject({
       success: false,
+      completedTaskIds: [],
     });
 
-    await commitHandoff(deps, request);
-
     expect(recordHandoffOutcome).not.toHaveBeenCalled();
+    expect(completeActiveTasksForRole).not.toHaveBeenCalled();
     expect(loadAssignedTaskForAction).not.toHaveBeenCalled();
   });
 
@@ -290,7 +365,7 @@ describe('commitHandoff', () => {
 
     await commitHandoff(deps, request);
 
-    expect(events).toEqual(['backend', 'task-service']);
+    expect(events).toEqual(['backend', 'complete', 'task-service']);
     expect(put).toHaveBeenCalledWith(stagedDelivery());
     expect(recordHandoffOutcome).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -312,7 +387,7 @@ describe('commitHandoff', () => {
 
     await commitHandoff(deps, request);
 
-    expect(events).toEqual(['backend', 'load', 'task-service']);
+    expect(events).toEqual(['backend', 'complete', 'load', 'task-service']);
     expect(put).not.toHaveBeenCalled();
     expect(recordHandoffOutcome).toHaveBeenCalledWith(expect.objectContaining({ nextTask }));
   });
@@ -337,7 +412,7 @@ describe('commitHandoff', () => {
 
     await commitHandoff(deps, request);
 
-    expect(events).toEqual(['backend', 'task-service']);
+    expect(events).toEqual(['backend', 'complete', 'task-service']);
     expect(notifyHandoffCommitted).not.toHaveBeenCalled();
   });
 
@@ -357,7 +432,7 @@ describe('commitHandoff', () => {
 
     await expect(commitHandoff(deps, request)).resolves.toMatchObject({ success: true });
 
-    expect(events).toEqual(['backend', 'task-service']);
+    expect(events).toEqual(['backend', 'complete', 'task-service']);
     expect(logs.some((line) => line.includes('local-wake delivered='))).toBe(false);
     releaseWake();
     await vi.waitFor(() =>

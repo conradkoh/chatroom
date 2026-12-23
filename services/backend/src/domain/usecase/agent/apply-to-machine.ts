@@ -21,20 +21,16 @@ import {
   type ScopeResult,
 } from './agent-model-presets';
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
+import { applyAgentConfig, TEAM_STOP_PENDING_MESSAGE } from './apply-agent-config';
 import {
-  applyAgentConfig,
-  blockedRestartReason,
-  isTargetRunningFromRows,
-  TEAM_STOP_PENDING_MESSAGE,
-} from './apply-agent-config';
-import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
-import { readChatroomStatusRows } from './read-chatroom-status-rows';
+  readMachineAvailableHarnesses,
+  type HarnessAvailability,
+} from './assert-agent-harness-available';
 import { buildAgentConfigTarget, type AgentConfigTarget } from './resolve-agent-config-target';
 import {
   readHarnessModels,
   resolveSavedWorkspaceAgentConfig,
   validateProposedWorkspaceAgentConfig,
-  type HarnessAvailability,
   type ProposedWorkspaceConfig,
 } from './resolve-workspace-agent-config';
 import { saveAgentConfig } from './save-agent-config';
@@ -59,7 +55,6 @@ import { updateTeam } from '../team/update-team';
 import { getPrimaryWorkspaceForChatroom } from '../workspace/get-primary-workspace-for-chatroom';
 
 type DbCtx = QueryCtx | MutationCtx;
-type StatusRow = Doc<'chatroom_agentRoleStatusReadModel'>;
 type LaunchSnapshot = Doc<'chatroom_agentLastSentLaunchRequests'>;
 type EffectiveConfig = Extract<ProposedWorkspaceConfig, { usable: true }>['effective'];
 
@@ -336,7 +331,6 @@ type RoleDecision =
 interface PlannedSameTeam {
   kind: 'same_team';
   chatroomId: Id<'chatroom_rooms'>;
-  statusRows: readonly StatusRow[];
   writes: PlannedWrite[];
   failedRoles: ApplyToMachineFailedRole[];
 }
@@ -449,32 +443,17 @@ async function decideSameTeamRoles(
   return decisions;
 }
 
-function blockedSameTeamRestart(
-  decision: Extract<RoleDecision, { kind: 'changed' }>,
-  statusRows: readonly StatusRow[]
-): ApplyToMachineFailedRole | null {
-  const previous = decision.target.previous;
-  if (!previous || !isTargetRunningFromRows(statusRows, decision.target)) return null;
-  const blocked = blockedRestartReason({ stopPending: false, previous });
-  return blocked ? { role: decision.role, reason: blocked.message } : null;
-}
-
 // fallow-ignore-next-line complexity
-function collectSameTeamWrites(
-  decisions: readonly RoleDecision[],
-  statusRows: readonly StatusRow[]
-): { writes: PlannedWrite[]; failedRoles: ApplyToMachineFailedRole[] } {
+function collectSameTeamWrites(decisions: readonly RoleDecision[]): {
+  writes: PlannedWrite[];
+  failedRoles: ApplyToMachineFailedRole[];
+} {
   const writes: PlannedWrite[] = [];
   const failedRoles: ApplyToMachineFailedRole[] = [];
   for (const decision of decisions) {
     if (decision.kind === 'unchanged') continue;
     if (decision.kind === 'failed') {
       failedRoles.push({ role: decision.role, reason: decision.reason });
-      continue;
-    }
-    const blocked = blockedSameTeamRestart(decision, statusRows);
-    if (blocked) {
-      failedRoles.push(blocked);
       continue;
     }
     writes.push({
@@ -496,15 +475,10 @@ async function planSameTeamTarget(
   }
 ): Promise<PlannedSameTeam> {
   const decisions = await decideSameTeamRoles(ctx, input);
-  const needsStatusRows = decisions.some(
-    (decision) => decision.kind === 'changed' && decision.target.previous !== null
-  );
-  const statusRows = needsStatusRows ? await readChatroomStatusRows(ctx, input.chatroomId) : [];
-  const { writes, failedRoles } = collectSameTeamWrites(decisions, statusRows);
+  const { writes, failedRoles } = collectSameTeamWrites(decisions);
   return {
     kind: 'same_team',
     chatroomId: input.chatroomId,
-    statusRows,
     writes,
     failedRoles,
   };
@@ -517,12 +491,7 @@ function withFailedRoles(
   return failedRoles.length === 0 ? base : { ...base, failedRoles: [...failedRoles] };
 }
 
-function sameTeamOutcome(input: {
-  restarted: boolean;
-  saved: boolean;
-  failed: boolean;
-}): ApplyToMachineTargetOutcome {
-  if (input.restarted) return 'restarted';
+function sameTeamOutcome(input: { saved: boolean; failed: boolean }): ApplyToMachineTargetOutcome {
   if (input.saved) return 'updated';
   return input.failed ? 'failed' : 'unchanged';
 }
@@ -563,7 +532,6 @@ async function applySameTeamTarget(
   plan: PlannedSameTeam,
   context: ApplyTargetContext
 ): Promise<ExecuteApplyToMachineTargetResult> {
-  let restarted = false;
   let saved = false;
   for (const write of plan.writes) {
     const applied = await applyAgentConfig(ctx, {
@@ -574,15 +542,12 @@ async function applySameTeamTarget(
       requestedBy: context.requestedBy,
       machine: context.machine,
       plan: { machine: context.machine, effective: write.effective },
-      statusRows: plan.statusRows,
     });
-    if (applied.outcome === 'restarted') restarted = true;
-    if (applied.outcome === 'saved') saved = true;
+    if (applied.outcome !== 'unchanged') saved = true;
   }
   return withFailedRoles(
     {
       outcome: sameTeamOutcome({
-        restarted,
         saved,
         failed: plan.failedRoles.length > 0,
       }),

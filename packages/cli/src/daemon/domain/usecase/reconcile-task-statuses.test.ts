@@ -1,12 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import type { BackendTaskStatusView } from './evaluate-task-read-discrepancies.js';
-import {
-  planReconcileTaskStatuses,
-  planTaskStatusTracking,
-  shouldEvictStagedSnapshot,
-  trackedBackendStatusFor,
-} from './reconcile-task-statuses.js';
+import { planReconcileTaskStatuses, shouldEvictStagedSnapshot } from './reconcile-task-statuses.js';
 import { groupRoleTaskFeed } from './role-task-feed.js';
 import type { AssignedTask } from '../entities/assigned-task.js';
 
@@ -39,8 +33,6 @@ function emptyInput(overrides: Partial<Parameters<typeof planReconcileTaskStatus
     feedGroups: new Map(),
     previousTasks: [],
     tasks: [],
-    trackedBackendStatuses: new Map<string, BackendTaskStatusView>(),
-    readIntentTokens: new Map<string, string>(),
     workEvidenceKeys: [],
     ...overrides,
   };
@@ -66,83 +58,6 @@ describe('shouldEvictStagedSnapshot', () => {
         task({ taskId: 'a', updatedAt: 3_000 })
       )
     ).toBe(true);
-  });
-});
-
-describe('trackedBackendStatusFor', () => {
-  test('tracks each active status with its revision', () => {
-    expect(trackedBackendStatusFor('pending', 10)).toEqual({ status: 'pending', updatedAt: 10 });
-    expect(trackedBackendStatusFor('acknowledged', 11)).toEqual({
-      status: 'acknowledged',
-      updatedAt: 11,
-    });
-    expect(trackedBackendStatusFor('in_progress', 12)).toEqual({
-      status: 'in_progress',
-      updatedAt: 12,
-    });
-  });
-
-  test('does not track a non-active status', () => {
-    expect(trackedBackendStatusFor('completed', 10)).toBeNull();
-  });
-});
-
-describe('planTaskStatusTracking', () => {
-  test('keeps the tracked view for a row older than that revision', () => {
-    expect(
-      planTaskStatusTracking({
-        tracked: { status: 'acknowledged', updatedAt: 5_000 },
-        status: 'pending',
-        updatedAt: 4_999,
-      })
-    ).toEqual({
-      view: { status: 'acknowledged', updatedAt: 5_000 },
-      clearEvidenceToken: false,
-    });
-  });
-
-  test('tracks a startable status at the same or a newer revision', () => {
-    expect(
-      planTaskStatusTracking({
-        tracked: { status: 'pending', updatedAt: 5_000 },
-        status: 'pending',
-        updatedAt: 5_000,
-      })
-    ).toEqual({
-      view: { status: 'pending', updatedAt: 5_000 },
-      readTokenRevision: { status: 'pending', updatedAt: 5_000 },
-      clearEvidenceToken: false,
-    });
-    expect(
-      planTaskStatusTracking({
-        tracked: { status: 'pending', updatedAt: 5_000 },
-        status: 'acknowledged',
-        updatedAt: 6_000,
-      })
-    ).toEqual({
-      view: { status: 'acknowledged', updatedAt: 6_000 },
-      readTokenRevision: { status: 'acknowledged', updatedAt: 6_000 },
-      clearEvidenceToken: false,
-    });
-  });
-
-  test('tracks in_progress and ends the work-evidence episode', () => {
-    expect(
-      planTaskStatusTracking({ tracked: undefined, status: 'in_progress', updatedAt: 3_000 })
-    ).toEqual({
-      view: { status: 'in_progress', updatedAt: 3_000 },
-      clearEvidenceToken: true,
-    });
-    expect(
-      planTaskStatusTracking({
-        tracked: { status: 'pending', updatedAt: 2_000 },
-        status: 'in_progress',
-        updatedAt: 3_000,
-      })
-    ).toEqual({
-      view: { status: 'in_progress', updatedAt: 3_000 },
-      clearEvidenceToken: true,
-    });
   });
 });
 
@@ -193,94 +108,37 @@ describe('planReconcileTaskStatuses', () => {
     expect(plan.departedTasks).toEqual([departed]);
   });
 
-  test('clears tracking for keys that left the feed', () => {
+  test('clears work evidence for keys that left the feed', () => {
     const plan = planReconcileTaskStatuses(
       emptyInput({
         tasks: [],
-        trackedBackendStatuses: new Map([
-          [key('room-1', 'builder', 'status-only'), { status: 'pending', updatedAt: 1 }],
-        ]),
-        readIntentTokens: new Map([[key('room-1', 'builder', 'token-only'), 'pending:1']]),
         workEvidenceKeys: [key('room-1', 'builder', 'evidence-only')],
       })
     );
 
-    expect(plan.nextBackendStatuses.size).toBe(0);
-    expect(plan.clearedEvidenceTokenKeys).toEqual([
-      key('room-1', 'builder', 'status-only'),
-      key('room-1', 'builder', 'evidence-only'),
-      key('room-1', 'builder', 'token-only'),
-    ]);
+    expect(plan.clearedEvidenceKeys).toEqual([key('room-1', 'builder', 'evidence-only')]);
   });
 
-  test('keeps the tracked view when the feed row is older', () => {
-    const staleRow = task({ taskId: 'task-1', status: 'pending', updatedAt: 1_000 });
-    const plan = planReconcileTaskStatuses(
-      emptyInput({
-        tasks: [staleRow],
-        trackedBackendStatuses: new Map([
-          [key('room-1', 'builder', 'task-1'), { status: 'in_progress', updatedAt: 2_000 }],
-        ]),
-        readIntentTokens: new Map([[key('room-1', 'builder', 'task-1'), 'pending:1']]),
-      })
-    );
-
-    expect(plan.nextBackendStatuses.get(key('room-1', 'builder', 'task-1'))).toEqual({
-      status: 'in_progress',
-      updatedAt: 2_000,
-    });
-    expect(plan.prunedReadTokenKeys).toEqual([]);
-    expect(plan.clearedEvidenceTokenKeys).toEqual([]);
-  });
-
-  test('a deliverable row updates the view and prunes a token for another revision', () => {
+  test('keeps work evidence for a deliverable task in the feed', () => {
     const plan = planReconcileTaskStatuses(
       emptyInput({
         tasks: [task({ taskId: 'task-1', status: 'acknowledged', updatedAt: 2_000 })],
-        trackedBackendStatuses: new Map([
-          [key('room-1', 'builder', 'task-1'), { status: 'pending', updatedAt: 1_000 }],
-        ]),
-        readIntentTokens: new Map([[key('room-1', 'builder', 'task-1'), 'pending:1000']]),
+        workEvidenceKeys: [key('room-1', 'builder', 'task-1')],
       })
     );
 
-    expect(plan.nextBackendStatuses.get(key('room-1', 'builder', 'task-1'))).toEqual({
-      status: 'acknowledged',
-      updatedAt: 2_000,
-    });
-    expect(plan.prunedReadTokenKeys).toEqual([key('room-1', 'builder', 'task-1')]);
-    expect(plan.clearedEvidenceTokenKeys).toEqual([]);
-  });
-
-  test('a deliverable row at the same revision keeps its token', () => {
-    const plan = planReconcileTaskStatuses(
-      emptyInput({
-        tasks: [task({ taskId: 'task-1', status: 'acknowledged', updatedAt: 2_000 })],
-        readIntentTokens: new Map([[key('room-1', 'builder', 'task-1'), 'acknowledged:2000']]),
-      })
-    );
-
-    expect(plan.prunedReadTokenKeys).toEqual([]);
+    expect(plan.clearedEvidenceKeys).toEqual([]);
   });
 
   test('an in_progress row ends the work-evidence episode', () => {
     const plan = planReconcileTaskStatuses(
       emptyInput({
         tasks: [task({ taskId: 'task-1', status: 'in_progress', updatedAt: 2_000 })],
-        trackedBackendStatuses: new Map([
-          [key('room-1', 'builder', 'task-1'), { status: 'pending', updatedAt: 1_000 }],
-        ]),
-        readIntentTokens: new Map([[key('room-1', 'builder', 'task-1'), 'pending:1000']]),
         workEvidenceKeys: [key('room-1', 'builder', 'task-1')],
       })
     );
 
-    expect(plan.nextBackendStatuses.get(key('room-1', 'builder', 'task-1'))).toEqual({
-      status: 'in_progress',
-      updatedAt: 2_000,
-    });
-    expect(plan.clearedEvidenceTokenKeys).toEqual([key('room-1', 'builder', 'task-1')]);
-    expect(plan.prunedReadTokenKeys).toEqual([]);
+    expect(plan.clearedEvidenceKeys).toEqual([key('room-1', 'builder', 'task-1')]);
   });
 
   test('watches startable tasks for pending reconciliation and in-progress tasks for rechecks', () => {

@@ -5,6 +5,7 @@
  * Dedup, non-blocking job starts, and the no-ack-on-throw contract are observed through
  * those ports.
  */
+import { isAgentStartReason } from '@workspace/backend/src/domain/entities/agent.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LocalActionOutcome } from './execute-local-action.js';
@@ -12,11 +13,13 @@ import {
   createMachineCommandHandler,
   type MachineCommandHandlerDeps,
 } from './handle-machine-command.js';
+import type { AgentConfigState } from './reconcile-agent-config-inbox.js';
 import type { GitCloneJobDeps } from './run-git-clone-job.js';
 import type {
   ClaimedMachineCommand,
   CommandInboundEvent,
 } from '../entities/claimed-machine-command.js';
+import type { PromotionRequestOutcome } from '../entities/promotion-request-outcome.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -57,6 +60,22 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
   const getMachineBackupUpload = vi.fn(() => ({ serveUpload }));
   const drainCommandRuns = vi.fn(async () => undefined);
   const evictStalePendingStops = vi.fn();
+  const completeTask = vi.fn(() => true);
+  const requestPromotion = vi.fn(async (): Promise<PromotionRequestOutcome> => ({
+    requested: true,
+    promoted: true,
+    reason: 'success',
+  }));
+  const reassignTasksOnTeamSwitch = vi.fn(() => ['task-1']);
+  const wakeStartAgent = vi.fn(async () => undefined);
+  const wakeRegisterWorkspace = vi.fn(async () => undefined);
+  const wakeConfigGet = vi.fn((_chatroomId: string, _role: string, workingDir?: string) => ({
+    agentHarness: 'opencode-sdk',
+    model: 'wake-model',
+    workingDir: workingDir ?? '/repo/wake',
+  }));
+  const wakeConfigState = vi.fn((): AgentConfigState => 'ready');
+  const wakeGetSlot = vi.fn(() => undefined);
   const startAgent = vi.fn(async () => undefined);
   const emitAgentStartFailed = vi.fn(async () => undefined);
   const runRestart = vi.fn(async () => undefined);
@@ -78,12 +97,32 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
         emitAgentStartFailed,
         registerWorkspace: vi.fn(async () => undefined),
       },
-      isValidStartReason: () => true,
+      slot: { getSlot: () => undefined },
+      restart: vi.fn(async () => undefined),
+      isValidStartReason: isAgentStartReason,
     },
     createRequestRestartAgentDeps: () => ({
       restartOrchestrator: { runRestart },
     }),
     ping: { machineId: 'test-machine-id', logEvent, respond },
+    taskComplete: { completeTask, log: () => undefined },
+    taskPromote: { requestPromotion, log: () => undefined },
+    teamSwitch: { reassignTasksOnTeamSwitch, log: () => undefined },
+    agentWake: {
+      config: { get: wakeConfigGet, state: wakeConfigState },
+      slots: { getSlot: wakeGetSlot },
+      start: {
+        agentProcessManager: { startAgent: wakeStartAgent },
+        session: {
+          sessionId: 'test-session',
+          machineId: 'test-machine-id',
+          hostname: 'test-host',
+          emitAgentStartFailed,
+          registerWorkspace: wakeRegisterWorkspace,
+        },
+      },
+      log: () => undefined,
+    },
     workspace: { refresh: workspaceRefresh },
     localAction: { localAction: { execute: localActionExecute } },
     gitClone: {
@@ -125,6 +164,14 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
       getMachineBackupUpload,
       drainCommandRuns,
       evictStalePendingStops,
+      completeTask,
+      requestPromotion,
+      reassignTasksOnTeamSwitch,
+      wakeStartAgent,
+      wakeRegisterWorkspace,
+      wakeConfigGet,
+      wakeConfigState,
+      wakeGetSlot,
       startAgent,
       emitAgentStartFailed,
       runRestart,
@@ -175,6 +222,132 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('createMachineCommandHandler', () => {
+  it('completes the named task for a task_complete stream action once', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-task-complete-1',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'task_complete' as const,
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      },
+    };
+
+    await handler(event);
+    await handler(event);
+
+    expect(spies.completeTask).toHaveBeenCalledTimes(1);
+    expect(spies.completeTask).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+    });
+  });
+
+  it('requests one promotion for a task_promote stream action once', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-task-promote-1',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'task_promote' as const,
+        chatroomId: 'room-1',
+      },
+    };
+
+    await handler(event);
+    await handler(event);
+
+    expect(spies.requestPromotion).toHaveBeenCalledTimes(1);
+    expect(spies.requestPromotion).toHaveBeenCalledWith({ chatroomId: 'room-1' });
+  });
+
+  it('reassigns local tasks for a team_switch stream action once', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-team-switch-1',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'team_switch' as const,
+        chatroomId: 'room-1',
+        entryPointRole: 'planner',
+      },
+    };
+
+    await handler(event);
+    await handler(event);
+
+    expect(spies.reassignTasksOnTeamSwitch).toHaveBeenCalledTimes(1);
+    expect(spies.reassignTasksOnTeamSwitch).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      entryPointRole: 'planner',
+    });
+  });
+
+  it('starts each configured role for an agent_wake stream action once', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-agent-wake-1',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'agent_wake' as const,
+        chatroomId: 'room-1',
+        workspaceId: 'workspace-1',
+        workingDir: '/repo/wake',
+        roles: ['builder', 'coordinator'],
+      },
+    };
+
+    await handler(event);
+    await handler(event);
+
+    expect(spies.wakeConfigState).toHaveBeenCalledWith('room-1', 'builder', '/repo/wake');
+    expect(spies.wakeStartAgent).toHaveBeenCalledTimes(2);
+    expect(spies.wakeStartAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ chatroomId: 'room-1', role: 'builder', model: 'wake-model' })
+    );
+    expect(spies.wakeStartAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ chatroomId: 'room-1', role: 'coordinator', model: 'wake-model' })
+    );
+  });
+
+  it('skips an agent_wake role without a ready configuration', async () => {
+    const { handler, spies } = createHandler();
+    spies.wakeConfigState.mockReturnValue('syncing');
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-agent-wake-2',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'agent_wake' as const,
+        chatroomId: 'room-1',
+        workspaceId: 'workspace-1',
+        workingDir: '/repo/wake',
+        roles: ['builder'],
+      },
+    };
+
+    await handler(event);
+
+    expect(spies.wakeStartAgent).not.toHaveBeenCalled();
+  });
+
   it('processes daemon.ping and logs daemon.pong via the audit port', async () => {
     const { handler, spies } = createHandler();
     const event = { _id: 'evt-d5-ping-1', type: 'daemon.ping' };

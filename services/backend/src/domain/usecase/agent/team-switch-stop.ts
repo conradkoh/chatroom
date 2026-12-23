@@ -53,7 +53,9 @@ async function legacyRoomStopRows(
   const members = await getActiveTeamMemberRoles(ctx, args.roomId);
   return roomRows.filter((row) => {
     if (row.chatroomId !== args.roomId) return false;
-    if (row.machineId !== args.machineId) return false;
+    // A legacy row with no machine id is unattributed: the reporting machine's
+    // completion resets it. A row that names another machine is not its own.
+    if (row.machineId !== undefined && row.machineId !== args.machineId) return false;
     const role = row.role.trim().toLowerCase();
     if (role === 'user') return false;
     return members === null || members.has(role);

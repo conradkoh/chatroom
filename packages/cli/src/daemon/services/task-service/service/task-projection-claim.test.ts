@@ -71,7 +71,6 @@ function createService(
     configurationService: { get: () => undefined } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
     taskStateRepository: repository,
-    lifecycleOutbox: { enqueue: vi.fn(async () => ({ success: true })) },
   });
 }
 
@@ -144,6 +143,8 @@ describe('daemon-owned task claim projection', () => {
     await vi.waitFor(() => expect(first.log.attempts).toBeGreaterThanOrEqual(1));
     expect(first.log.facts).toEqual([]);
     expect(firstRepository.listPendingProjections()).toHaveLength(1);
+    // Keep boot recovery from adding a pending fact; this case covers the resend only.
+    firstRepository.markRedeliveryExhausted(`${CHATROOM}:${ROLE}:${TASK_ID}`);
     firstService.stopTaskInbox();
     firstRepository.close();
 

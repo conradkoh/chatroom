@@ -257,6 +257,82 @@ describe('daemon task projection apply', () => {
     expect(changes.filter((row) => row.origin === 'daemon_projection')).toHaveLength(0);
   });
 
+  test('a machine owning the task current role may reassign it to an unplaced role', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('reassign-unplaced');
+    const taskId = await t.run(async (ctx) => {
+      const now = Date.now();
+      return await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content: 'builder task',
+        status: 'in_progress',
+        assignedTo: 'builder',
+        queuePosition: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    const result = await applyFacts(sessionId, machineId, [
+      claimFact(machineId, taskId, {
+        status: 'pending',
+        assignedTo: 'planner',
+        order: { journalId: 'journal-a', sequence: 1 },
+      }),
+    ]);
+
+    expect(result.results).toEqual(['applied']);
+    const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(task).toMatchObject({ status: 'pending', assignedTo: 'planner' });
+  });
+
+  test('a pending release projection clears the attempt timestamps and keeps assignedTo', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('pending-release');
+    const taskId = await createEntryPointTask(sessionId, chatroomId);
+
+    await applyFacts(sessionId, machineId, [
+      claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: 1 } }),
+      claimFact(machineId, taskId, {
+        status: 'in_progress',
+        occurredAt: TASK_TIME + 20,
+        startedAt: TASK_TIME + 20,
+        order: { journalId: 'journal-a', sequence: 2 },
+      }),
+    ]);
+    const beforeRelease = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(beforeRelease).toMatchObject({
+      status: 'in_progress',
+      acknowledgedAt: TASK_TIME + 10,
+      startedAt: TASK_TIME + 20,
+    });
+
+    const result = await applyFacts(sessionId, machineId, [
+      claimFact(machineId, taskId, {
+        status: 'pending',
+        occurredAt: TASK_TIME + 30,
+        order: { journalId: 'journal-a', sequence: 3 },
+      }),
+    ]);
+
+    expect(result.results).toEqual(['applied']);
+    const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(task).toMatchObject({
+      status: 'pending',
+      assignedTo: 'builder',
+      updatedAt: TASK_TIME + 30,
+      projectionOrder: { journalId: 'journal-a', sequence: 3 },
+    });
+    // The attempt timestamps are cleared by the pending projection.
+    expect(task?.acknowledgedAt).toBeUndefined();
+    expect(task?.startedAt).toBeUndefined();
+    const listed = await t.query(api.tasks.listTasks, {
+      sessionId,
+      chatroomId,
+      statusFilter: 'active',
+    });
+    expect(listed.find((row) => row._id === taskId)).toMatchObject({ status: 'pending' });
+  });
+
   test('applies acknowledged, in_progress, and completed in one batch and links the message', async () => {
     const { sessionId, chatroomId, machineId } = await seed('progress');
     const taskId = await createEntryPointTask(sessionId, chatroomId);

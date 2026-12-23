@@ -9,6 +9,7 @@
  * daemon decides the transition, and this writer copies the fact.
  */
 import { syncActiveTaskHeader } from './active-task-header';
+import { getChatroomQueueState } from './chatroom-queue-state';
 import { adjustTaskCountsForTransition } from './task-counts';
 import { writeMachineTaskChange } from './write-machine-task-change';
 import { writeTaskStatusSignals } from './write-task-status-signals';
@@ -21,6 +22,7 @@ import type {
   TaskProjectionStatus,
 } from '../../entities/task-projection';
 import { resolveRolePlacement } from '../agent/get-role-placement';
+import { flagUnreadHandoffIfPending } from '../chatroom/unread-status';
 import { syncMessageReadModel } from '../message/message-read-model';
 
 /** True for a non-negative integer outbox sequence. */
@@ -136,17 +138,33 @@ async function syncSourceMessageLink(
   await syncMessageReadModel(ctx, target.messageId);
 }
 
-/** True when the authorized machine holds the role placement of the task. */
+/**
+ * True when the authorized machine owns the task's current role placement or
+ * the role a projection fact reassigns it to. A team-switch reassignment is
+ * emitted by the machine that owns the task before the new entry point has a
+ * placement.
+ */
 async function ownsTask(
   ctx: MutationCtx,
   machineId: string,
   fact: TaskProjectionFact,
   task: Doc<'chatroom_tasks'>
 ): Promise<boolean> {
-  const role = fact.assignedTo ?? task.assignedTo;
-  if (role === undefined) return false;
-  const placement = await resolveRolePlacement(ctx, { chatroomId: task.chatroomId, role });
-  return placement?.machineId === machineId;
+  const currentRole = task.assignedTo;
+  if (currentRole !== undefined) {
+    const current = await resolveRolePlacement(ctx, {
+      chatroomId: task.chatroomId,
+      role: currentRole,
+    });
+    if (current?.machineId === machineId) return true;
+  }
+  const targetRole = fact.assignedTo ?? currentRole;
+  if (targetRole === undefined) return false;
+  const target = await resolveRolePlacement(ctx, {
+    chatroomId: task.chatroomId,
+    role: targetRole,
+  });
+  return target?.machineId === machineId;
 }
 
 /** Rewrites the derived projections for one already-patched task row. */
@@ -167,6 +185,21 @@ async function writeProjectionEffects(
     next,
     origin: 'daemon_projection',
   });
+}
+
+/**
+ * Turns a pending handoff-to-user notification into an unread handoff flag when
+ * the completion leaves no active task and no queued message.
+ */
+async function flagHandoffIfQueueEmpty(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<void> {
+  const room = await ctx.db.get('chatroom_rooms', chatroomId);
+  if (room === null) return;
+  const { isWorkQueueEmpty } = await getChatroomQueueState(ctx, chatroomId);
+  if (!isWorkQueueEmpty) return;
+  await flagUnreadHandoffIfPending(ctx, chatroomId, room.ownerId);
 }
 
 /**
@@ -195,5 +228,8 @@ export async function applyTaskProjection(
   if (nextTask === null) return 'task_missing';
 
   await writeProjectionEffects(ctx, task, nextTask, fact);
+  if (fact.status === 'completed') {
+    await flagHandoffIfQueueEmpty(ctx, nextTask.chatroomId);
+  }
   return 'applied';
 }
