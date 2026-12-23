@@ -8,12 +8,15 @@ import type {
   InMemoryCommandNotifierOptions,
 } from '../interfaces/command-notifier.js';
 
-interface Subscription<T> {
+interface Subscription<T, TResult> {
   filter: CommandNotificationFilter;
-  listener: CommandNotificationListener<T>;
+  listener: CommandNotificationListener<T, TResult>;
 }
 
-function matchesFilter(event: CommandNotification, filter: CommandNotificationFilter): boolean {
+function matchesFilter<T, TResult>(
+  event: CommandNotification<T, TResult>,
+  filter: CommandNotificationFilter
+): boolean {
   return (
     (filter.messageId === undefined || filter.messageId === event.messageId) &&
     (filter.messageGroupId === undefined || filter.messageGroupId === event.messageGroupId) &&
@@ -27,12 +30,15 @@ function matchesFilter(event: CommandNotification, filter: CommandNotificationFi
  * Listener failures are isolated from publishers and other listeners. Events
  * are intentionally not retained; subscribers must be active when published.
  */
-export class InMemoryCommandNotifier<T = unknown> implements CommandNotifier<T> {
-  private readonly subscriptions = new Set<Subscription<T>>();
+export class InMemoryCommandNotifier<T = unknown, TResult = unknown> implements CommandNotifier<
+  T,
+  TResult
+> {
+  private readonly subscriptions = new Set<Subscription<T, TResult>>();
 
   constructor(private readonly options: InMemoryCommandNotifierOptions = {}) {}
 
-  publish(event: CommandNotification<T>): void {
+  publish(event: CommandNotification<T, TResult>): void {
     for (const subscription of [...this.subscriptions]) {
       if (!matchesFilter(event, subscription.filter)) continue;
 
@@ -48,9 +54,9 @@ export class InMemoryCommandNotifier<T = unknown> implements CommandNotifier<T> 
 
   subscribe(
     filter: CommandNotificationFilter,
-    listener: CommandNotificationListener<T>
+    listener: CommandNotificationListener<T, TResult>
   ): () => void {
-    const subscription: Subscription<T> = { filter, listener };
+    const subscription: Subscription<T, TResult> = { filter, listener };
     this.subscriptions.add(subscription);
     return () => this.subscriptions.delete(subscription);
   }

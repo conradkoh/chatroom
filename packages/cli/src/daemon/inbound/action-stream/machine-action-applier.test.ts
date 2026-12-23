@@ -117,6 +117,47 @@ function stopCommand(seq: number, marked = false): AgentCommandStreamEntry {
   };
 }
 
+function startCommandFor(
+  seq: number,
+  role: string,
+  reason: string,
+  teamSwitchChatroomId?: string
+): AgentCommandStreamEntry {
+  return {
+    seq,
+    kind: 'agent_command',
+    commandId: `start-${seq}`,
+    deadline: 10_000,
+    timestamp: 1_000,
+    ...(teamSwitchChatroomId === undefined ? {} : { teamSwitchChatroomId }),
+    command: {
+      type: 'agent.requestStart',
+      requestId: `request-${seq}`,
+      chatroomId: 'room-1',
+      role,
+      agentHarness: 'opencode-sdk',
+      model: 'model-a',
+      workingDir: '/repo/a',
+      reason,
+      wantResume: false,
+    },
+  };
+}
+
+function otherCommand(
+  seq: number,
+  command: AgentCommandStreamEntry['command']
+): AgentCommandStreamEntry {
+  return {
+    seq,
+    kind: 'agent_command',
+    commandId: `command-${seq}`,
+    deadline: 10_000,
+    timestamp: 1_000,
+    command,
+  };
+}
+
 /** In-memory gateway over one stream incarnation. */
 function createGateway(entries: MachineActionStreamEntry[]) {
   let acknowledgedSeq = 0;
@@ -413,6 +454,179 @@ describe('machine action stream command dispatch', () => {
       'task:4:upsert',
     ]);
     expect(stream.appliedSeq()).toBe(4);
+    stream.stop();
+  });
+});
+
+describe('machine action stream applier concurrency lanes', () => {
+  function classifier() {
+    return createMachineActionStreamApplier({
+      config: { reset: () => undefined, apply: async () => undefined },
+      command: { reset: () => undefined, apply: async () => undefined },
+      task: { reset: () => undefined, apply: async () => undefined },
+    });
+  }
+
+  test('returns the slot lane key only for an ordinary start command', () => {
+    const applier = classifier();
+    expect(applier.concurrencyKey?.(startCommand(1))).toBe('agent:room-1:builder:/repo/a');
+    expect(applier.concurrencyKey?.(startCommandFor(2, 'Reviewer', 'user.start'))).toBe(
+      'agent:room-1:reviewer:/repo/a'
+    );
+  });
+
+  test('keeps restart-reason starts and every other entry kind as barriers', () => {
+    const applier = classifier();
+    expect(applier.concurrencyKey?.(startCommandFor(1, 'builder', 'user.restart'))).toBeUndefined();
+    expect(
+      applier.concurrencyKey?.(startCommandFor(2, 'builder', 'user.start', 'room-1'))
+    ).toBeUndefined();
+    expect(applier.concurrencyKey?.(restartCommand(3))).toBeUndefined();
+    expect(applier.concurrencyKey?.(stopCommand(4))).toBeUndefined();
+    expect(
+      applier.concurrencyKey?.(
+        otherCommand(5, {
+          type: 'agent_wake',
+          chatroomId: 'room-1',
+          workspaceId: 'workspace-1',
+          workingDir: '/repo/a',
+          roles: ['builder'],
+        })
+      )
+    ).toBeUndefined();
+    expect(
+      applier.concurrencyKey?.(
+        otherCommand(6, { type: 'team_switch', chatroomId: 'room-1', entryPointRole: 'builder' })
+      )
+    ).toBeUndefined();
+    expect(
+      applier.concurrencyKey?.(
+        otherCommand(7, {
+          type: 'task_complete',
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'task-1',
+        })
+      )
+    ).toBeUndefined();
+    expect(
+      applier.concurrencyKey?.(otherCommand(8, { type: 'task_promote', chatroomId: 'room-1' }))
+    ).toBeUndefined();
+    expect(applier.concurrencyKey?.(configEntry(9))).toBeUndefined();
+    expect(applier.concurrencyKey?.(taskChange(10))).toBeUndefined();
+  });
+
+  test('two contiguous starts for different roles overlap through the composite applier', async () => {
+    const ops: string[] = [];
+    const entries: MachineActionStreamEntry[] = [
+      startCommandFor(1, 'builder', 'user.start'),
+      startCommandFor(2, 'reviewer', 'user.start'),
+    ];
+    const harness = createGateway(entries);
+    const memory = createStore();
+    const { config, task } = createAppliers(ops);
+    const started: number[] = [];
+    let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    const stream = createMachineActionStream({
+      machineId: 'machine-1',
+      gateway: harness.gateway,
+      store: memory.store,
+      applier: createMachineActionStreamApplier({
+        config,
+        task,
+        command: {
+          reset: () => undefined,
+          apply: async (entry) => {
+            started.push(entry.seq);
+            if (entry.seq === 1) await firstGate;
+            else await secondGate;
+          },
+        },
+      }),
+    });
+
+    const running = stream.start();
+    await vi.waitFor(() => expect(started).toEqual([1, 2]));
+    expect(stream.appliedSeq()).toBe(0);
+    expect(memory.saved).toEqual([0]);
+
+    releaseFirst();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stream.appliedSeq()).toBe(0);
+    expect(memory.saved).toEqual([0]);
+
+    releaseSecond();
+    await running;
+
+    expect(stream.appliedSeq()).toBe(2);
+    expect(memory.saved).toEqual([0, 2]);
+    expect(harness.acknowledged()).toBe(2);
+    stream.stop();
+  });
+
+  test('a stop after a start run waits for the run to resolve', async () => {
+    const ops: string[] = [];
+    const entries: MachineActionStreamEntry[] = [
+      startCommandFor(1, 'builder', 'user.start'),
+      startCommandFor(2, 'reviewer', 'user.start'),
+      stopCommand(3),
+    ];
+    const harness = createGateway(entries);
+    const memory = createStore();
+    const { config, task } = createAppliers(ops);
+    const events: string[] = [];
+    let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    const stream = createMachineActionStream({
+      machineId: 'machine-1',
+      gateway: harness.gateway,
+      store: memory.store,
+      applier: createMachineActionStreamApplier({
+        config,
+        task,
+        command: {
+          reset: () => undefined,
+          apply: async (entry) => {
+            if (entry.command.type === 'agent.requestStart') {
+              events.push(`start:${entry.seq}`);
+              if (entry.seq === 1) await firstGate;
+              else await secondGate;
+              events.push(`end:${entry.seq}`);
+              return;
+            }
+            events.push(`stop:${entry.seq}`);
+          },
+        },
+      }),
+    });
+
+    const running = stream.start();
+    await vi.waitFor(() => expect(events).toEqual(['start:1', 'start:2']));
+    expect(events).not.toContain('stop:3');
+
+    releaseFirst();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(events).toEqual(['start:1', 'start:2', 'end:1']);
+    expect(stream.appliedSeq()).toBe(0);
+
+    releaseSecond();
+    await running;
+
+    expect(events).toEqual(['start:1', 'start:2', 'end:1', 'end:2', 'stop:3']);
+    expect(stream.appliedSeq()).toBe(3);
     stream.stop();
   });
 });

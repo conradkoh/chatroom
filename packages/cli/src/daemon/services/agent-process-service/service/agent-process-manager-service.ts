@@ -70,7 +70,10 @@ export type AgentProcessManagerCommand =
   | { readonly operationId: string; readonly type: 'stop'; readonly input: StopAgentProcessInput }
   | { readonly operationId: string; readonly type: 'restart'; readonly input: RestartAgentInput };
 
-export type AgentOperationResult = AgentProcessNotification<AgentProcessManagerCommand>;
+export type AgentOperationResult = AgentProcessNotification<
+  AgentProcessManagerCommand,
+  AgentProcessOperationResult
+>;
 
 export interface AgentProcessManagerExecutionPort {
   runSerializedForAgent<T>(key: AgentKey, operation: () => Promise<T>): Promise<T>;
@@ -188,7 +191,7 @@ export interface AgentProcessManagerResetResult {
 export interface AgentProcessManagerServiceDependencies {
   execution: AgentProcessManagerExecutionPort;
   commandBus: AgentProcessCommandBus;
-  notifier: AgentProcessNotifier<AgentProcessManagerCommand>;
+  notifier: AgentProcessNotifier<AgentProcessManagerCommand, AgentProcessOperationResult>;
 }
 
 const NATIVE_DELIVERY_SLOT_WAIT_MS = 120_000;

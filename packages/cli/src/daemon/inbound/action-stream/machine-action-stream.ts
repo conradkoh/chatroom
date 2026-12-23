@@ -2,10 +2,14 @@
  * Machine action stream consumer.
  *
  * Owns the one durable per-machine cursor in `inboxes.sqlite` and the ordered
- * apply loop for every stream kind. Entries apply strictly in `seq` order: a
- * gap waits, and an entry at or below the cursor is a no-op. The applier
- * persists its service state before the cursor advances, and the cursor is
- * persisted before the backend acknowledgement.
+ * apply loop for every stream kind. Entries advance in `seq` order: a gap
+ * waits, and an entry at or below the cursor is a no-op. A contiguous run of
+ * lane entries applies concurrently across distinct lanes and serially within
+ * one lane; every other entry is an ordered barrier. The cursor advances only
+ * after the full run resolves. The applier persists its service state before
+ * the cursor advances, and the cursor is persisted before the backend
+ * acknowledgement. A bound-consistent feed head replaces the per-sync head
+ * read, and a head at the cursor skips the page read.
  *
  * The cursor and the applied prefix are bound to one stream incarnation. A
  * missing, unbound, or malformed cursor, an identity mismatch, or a same-
@@ -45,6 +49,12 @@ export interface MachineActionApplier<TEntry extends MachineActionStreamEntryLik
   reset(): Promise<void> | void;
   /** Applies one entry. The cursor advances only after this resolves. */
   apply(entry: TEntry): Promise<void>;
+  /**
+   * Optional concurrency lane for a non-barrier entry.
+   * Undefined entries act as ordered barriers. A contiguous run of lane entries
+   * applies concurrently across distinct lanes and serially within one lane.
+   */
+  concurrencyKey?(entry: TEntry): string | undefined;
   /** Reports the applied cursor and the last observed head. */
   updateSyncPosition?(position: MachineSyncPosition): void;
 }
@@ -93,8 +103,22 @@ interface PageApplyOutcome {
   readonly reachedGap: boolean;
 }
 
-/** Result of trying to apply one stream entry. */
-type EntryOutcome = 'applied' | 'skip' | 'gap' | 'stopped';
+/** One lane entry with its concurrency lane key. */
+interface LaneEntry<TEntry> {
+  readonly entry: TEntry;
+  readonly lane: string;
+}
+
+/** One ordered apply unit: a lane run, or a single barrier entry. */
+type ApplyStep<TEntry> =
+  | { readonly kind: 'run'; readonly lanes: readonly LaneEntry<TEntry>[] }
+  | { readonly kind: 'barrier'; readonly entry: TEntry };
+
+/** Contiguous steps of one page that start at the cursor, and any gap that stopped them. */
+interface PagePlan<TEntry> {
+  readonly steps: readonly ApplyStep<TEntry>[];
+  readonly reachedGap: boolean;
+}
 
 /** Outcome of draining pages for one sync attempt. */
 type DrainOutcome = 'complete' | 'reobserve' | 'abort';
@@ -102,6 +126,66 @@ type DrainOutcome = 'complete' | 'reobserve' | 'abort';
 /** A page ends the sync when it was partial, stalled, or stopped at a gap. */
 function shouldStopPaging(outcome: PageApplyOutcome, hasMore: boolean): boolean {
   return !hasMore || !outcome.appliedAny || outcome.reachedGap;
+}
+
+/** Collects the contiguous lane run that starts at `start`; a barrier gives an empty run. */
+function collectLaneRun<TEntry extends MachineActionStreamEntryLike>(
+  entries: readonly TEntry[],
+  start: number,
+  startSeq: MachineActionSeq,
+  laneOf: (entry: TEntry) => string | undefined
+): LaneEntry<TEntry>[] {
+  const run: LaneEntry<TEntry>[] = [];
+  for (let index = start; index < entries.length; index += 1) {
+    const candidate = entries[index];
+    if (candidate.seq !== startSeq + run.length) break;
+    const lane = laneOf(candidate);
+    if (lane === undefined) break;
+    run.push({ entry: candidate, lane });
+  }
+  return run;
+}
+
+/** Builds one step: the lane run at `start`, or the barrier entry there. */
+function nextStep<TEntry extends MachineActionStreamEntryLike>(
+  entries: readonly TEntry[],
+  start: number,
+  startSeq: MachineActionSeq,
+  laneOf: (entry: TEntry) => string | undefined
+): ApplyStep<TEntry> {
+  const lanes = collectLaneRun(entries, start, startSeq, laneOf);
+  if (lanes.length === 0) return { kind: 'barrier', entry: entries[start] };
+  return { kind: 'run', lanes };
+}
+
+/** Counts the contiguous stream positions one step covers. */
+function stepLength<TEntry>(step: ApplyStep<TEntry>): number {
+  return step.kind === 'barrier' ? 1 : step.lanes.length;
+}
+
+/** Plans the contiguous steps for one page from `cursor`; a gap ends the plan. */
+function planPage<TEntry extends MachineActionStreamEntryLike>(
+  entries: readonly TEntry[],
+  cursor: MachineActionSeq,
+  laneOf: (entry: TEntry) => string | undefined
+): PagePlan<TEntry> {
+  const steps: ApplyStep<TEntry>[] = [];
+  let index = 0;
+  let nextSeq = cursor + 1;
+  while (index < entries.length) {
+    const entry = entries[index];
+    if (entry.seq < nextSeq) {
+      index += 1;
+      continue;
+    }
+    if (entry.seq > nextSeq) return { steps, reachedGap: true };
+    const step = nextStep(entries, index, nextSeq, laneOf);
+    steps.push(step);
+    const length = stepLength(step);
+    index += length;
+    nextSeq += length;
+  }
+  return { steps, reachedGap: false };
 }
 
 /**
@@ -116,6 +200,19 @@ function needsReset(
   if (boundStreamId === undefined) return true;
   if (boundStreamId !== observed.streamId) return true;
   return observed.seq < cursor;
+}
+
+/**
+ * A feed head is usable only when it matches the bound stream identity and
+ * cannot imply a stale reset. A missing bound identity never matches: the feed
+ * stream id is a string or null.
+ */
+function headFromFeed(
+  fed: MachineActionStreamHead | undefined,
+  boundStreamId: string | null | undefined,
+  cursor: MachineActionSeq
+): MachineActionStreamHead | undefined {
+  return fed !== undefined && fed.streamId === boundStreamId && fed.seq >= cursor ? fed : undefined;
 }
 
 /**
@@ -160,6 +257,8 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
   let stopped = false;
   let stopFeed: Unsubscribe | undefined;
   let syncChain = Promise.resolve();
+  /** Feed head delivered while the sync chain was busy; consumed once by the next sync. */
+  let pendingHead: MachineActionStreamHead | undefined;
 
   const reportPosition = (): void => {
     deps.applier.updateSyncPosition?.({ appliedSeq: cursor, headSeq: knownHeadSeq });
@@ -284,30 +383,54 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
     }
   };
 
-  /** Applies the contiguous entries of one page; a gap stops the prefix. */
-  const applyPage = async (page: MachineActionStreamPage<TEntry>): Promise<PageApplyOutcome> => {
-    const outcomes: EntryOutcome[] = [];
-    for (const entry of page.entries) {
-      const outcome = await applyPageEntry(entry);
-      outcomes.push(outcome);
-      if (outcome === 'stopped' || outcome === 'gap') break;
-    }
-    return {
-      appliedAny: outcomes.includes('applied'),
-      reachedGap: outcomes.includes('gap'),
-    };
-  };
-
-  /** Applies one entry only when it is the next contiguous position. */
-  const applyPageEntry = async (entry: TEntry): Promise<EntryOutcome> => {
-    if (stopped) return 'stopped';
-    if (entry.seq <= cursor) return 'skip'; // duplicate or replayed entry
-    if (entry.seq !== cursor + 1) return 'gap'; // wait for the missing position
-    await deps.applier.apply(entry);
-    cursor = entry.seq;
+  /** Advances the durable cursor and reports the new position. */
+  const advanceCursor = (seq: MachineActionSeq): void => {
+    cursor = seq;
     persistCursor();
     reportPosition();
-    return 'applied';
+  };
+
+  /** Runs one contiguous lane run; every lane settles before a rejection rethrows. */
+  const applyLaneRun = async (run: readonly LaneEntry<TEntry>[]): Promise<void> => {
+    const lanes = new Map<string, TEntry[]>();
+    for (const { entry, lane } of run) {
+      const existing = lanes.get(lane);
+      if (existing) existing.push(entry);
+      else lanes.set(lane, [entry]);
+    }
+    const results = await Promise.allSettled(
+      [...lanes.values()].map(async (laneEntries) => {
+        for (const laneEntry of laneEntries) await deps.applier.apply(laneEntry);
+      })
+    );
+    const rejected = results.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected'
+    );
+    if (rejected) throw rejected.reason;
+  };
+
+  /** Applies one planned step, then advances the cursor past it. */
+  const applyStep = async (step: ApplyStep<TEntry>): Promise<void> => {
+    if (step.kind === 'barrier') {
+      await deps.applier.apply(step.entry);
+      advanceCursor(step.entry.seq);
+      return;
+    }
+    await applyLaneRun(step.lanes);
+    advanceCursor(step.lanes[step.lanes.length - 1].entry.seq);
+  };
+
+  /** Applies the contiguous entries of one page; a gap stops the prefix. */
+  const applyPage = async (page: MachineActionStreamPage<TEntry>): Promise<PageApplyOutcome> => {
+    const laneOf = (entry: TEntry): string | undefined => deps.applier.concurrencyKey?.(entry);
+    const plan = planPage(page.entries, cursor, laneOf);
+    let appliedAny = false;
+    for (const step of plan.steps) {
+      if (stopped) break;
+      await applyStep(step);
+      appliedAny = true;
+    }
+    return { appliedAny, reachedGap: plan.reachedGap };
   };
 
   /**
@@ -333,21 +456,27 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
   };
 
   /**
-   * One sync: read the head and reset when the cursor is unbound, the identity
-   * changed, or the same stream rewound. Then apply the contiguous prefix,
-   * persist the cursor after each entry, and acknowledge the bound cursor. A
-   * page with a changed identity sends the sync back to read the head again. A
-   * gap stops the prefix where it is.
+   * One sync: read the head (or reuse a bound-consistent feed head) and reset
+   * when the cursor is unbound, the identity changed, or the same stream
+   * rewound. Then apply the contiguous prefix, persist the cursor after each
+   * entry or lane run, and acknowledge the bound cursor. A page with a
+   * changed identity sends the sync back to read the head again. A gap stops
+   * the prefix where it is.
    */
-  const syncOnce = async (): Promise<void> => {
+  const syncOnce = async (fedHead?: MachineActionStreamHead): Promise<void> => {
     let reobservations = 0;
+    let candidate = fedHead;
     for (;;) {
-      const head = await deps.gateway.getHead();
+      const fed = headFromFeed(candidate, boundStreamId, cursor);
+      const head = fed ?? (await deps.gateway.getHead());
+      candidate = undefined;
       if (needsReset(boundStreamId, cursor, head)) {
         await resetTo(head);
       } else {
         observeHead(head);
       }
+      // A bound-consistent feed head at the cursor has no new entry to read.
+      if (fed !== undefined && head.seq === cursor) break;
       const outcome = await drainPages();
       if (outcome === 'complete') break;
       if (outcome === 'abort') return;
@@ -360,7 +489,12 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
   /** Queues one sync behind the in-flight one; a failure schedules a capped-backoff retry. */
   const enqueueSync = (): Promise<void> => {
     syncChain = syncChain
-      .then(() => (stopped ? undefined : syncOnce()))
+      .then(() => {
+        if (stopped) return undefined;
+        const fed = pendingHead;
+        pendingHead = undefined;
+        return syncOnce(fed);
+      })
       .then(() => {
         clearSyncRetry();
         syncRetryDelayMs = SYNC_RETRY_BASE_DELAY_MS;
@@ -387,6 +521,7 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
         // A head for a changed or rewound stream must not raise the position;
         // the queued sync resets instead.
         if (!needsReset(boundStreamId, cursor, head)) observeHead(head);
+        pendingHead = head;
         void enqueueSync();
       });
     },
@@ -394,6 +529,7 @@ export function createMachineActionStream<TEntry extends MachineActionStreamEntr
       stopped = true;
       stopFeed?.();
       stopFeed = undefined;
+      pendingHead = undefined;
       clearAckRetry();
       clearSyncRetry();
       syncRetryDelayMs = SYNC_RETRY_BASE_DELAY_MS;

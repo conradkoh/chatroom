@@ -625,4 +625,11 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
     reset: 'survives',
     reason: LOCAL_TIMER_HANDLE,
   },
+  {
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
+    holder: 'lanes',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
 ];
