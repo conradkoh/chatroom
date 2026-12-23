@@ -110,6 +110,16 @@ describe('mapMachineActionStreamPage', () => {
     ).toThrow();
   });
 
+  test('rejects a configuration row with an unknown field', () => {
+    expect(() =>
+      mapMachineActionStreamPage(
+        page({
+          entries: [{ seq: 7, kind: 'agent_config', event: configRow({ unexpectedField: true }) }],
+        })
+      )
+    ).toThrow(/unexpectedField/);
+  });
+
   test('maps task change upsert and delete entries to the daemon task contract', () => {
     const task = {
       taskId: 'task-1',
