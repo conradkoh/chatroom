@@ -35,8 +35,6 @@ const ALLOWLIST = new Set([
   'usecase/agent/team-switch-stop.ts',
   'usecase/agent/read-chatroom-status-rows.ts',
   // Query assembly and read-model helpers.
-  'usecase/agent/workspace-role-row.ts',
-  'usecase/agent/workspace-role-status.ts',
   'usecase/chatroom/get-agent-view-status.ts',
   'usecase/chatroom-transfer/registry.ts',
   'usecase/machine/list-assigned-task-status-for-machine.ts',
