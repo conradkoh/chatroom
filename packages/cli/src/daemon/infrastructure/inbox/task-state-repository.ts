@@ -56,6 +56,16 @@ export type LocalTaskStartOutcome =
   | { readonly kind: 'already-started' }
   | { readonly kind: 'started'; readonly projection: TaskProjectionFact };
 
+/** Outcome of one local release written in the durable store. */
+export type LocalTaskReleaseOutcome =
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'already-pending'; readonly updatedAt: number }
+  | {
+      readonly kind: 'released';
+      readonly updatedAt: number;
+      readonly projection: TaskProjectionFact;
+    };
+
 /** Persisted draft parsed at the storage boundary: one fact without its order. */
 type TaskProjectionDraft = Omit<TaskProjectionFact, 'order'>;
 
@@ -143,6 +153,19 @@ export interface TaskStateRepository {
     taskId: string;
     occurredAt: number;
   }): LocalTaskStartOutcome;
+  /**
+   * Releases one in-flight task back to `pending` in the local store
+   * (acknowledged / in_progress → pending) and queues its projection fact in
+   * the same durable write. Preserves `assignedTo` and the durable attempt
+   * metadata. Returns `missing` when no task matches the chatroom and role,
+   * and `already-pending` when the task is already pending.
+   */
+  releaseTaskLocally(input: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    occurredAt: number;
+  }): LocalTaskReleaseOutcome;
   /** Pending projection facts in durable order, oldest first. */
   listPendingProjections(): readonly TaskProjectionFact[];
   /** Removes one projection fact once the backend reports a terminal result. */
@@ -389,6 +412,36 @@ export function createTaskStateRepositoryFromStorage(
     return { kind: 'started', projection };
   };
 
+  const releaseTaskLocally = (input: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    occurredAt: number;
+  }): LocalTaskReleaseOutcome => {
+    const task = findLocalTask(input);
+    if (task === null) return { kind: 'missing' };
+    if (task.status === 'pending') {
+      return { kind: 'already-pending', updatedAt: task.updatedAt };
+    }
+    // The release revision must be newer than the row it replaces.
+    const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
+    const assignedTo = task.assignedTo ?? input.role;
+    storage.putTask({
+      ...task,
+      status: 'pending',
+      assignedTo,
+      updatedAt: occurredAt,
+    });
+    const projection = queueProjectionDraft({
+      machineId: task.agentConfig.machineId,
+      taskId: task.taskId,
+      status: 'pending',
+      occurredAt,
+      assignedTo,
+    });
+    return { kind: 'released', updatedAt: occurredAt, projection };
+  };
+
   const listPendingProjections = (): readonly TaskProjectionFact[] => {
     const rows = storage.listPendingProjections();
     if (rows.length === 0) return [];
@@ -464,6 +517,7 @@ export function createTaskStateRepositoryFromStorage(
     markStatus,
     claimTaskLocally,
     startTaskLocally,
+    releaseTaskLocally,
     listPendingProjections,
     acknowledgeProjection,
 

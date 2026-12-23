@@ -1,7 +1,10 @@
 // fallow-ignore-file complexity
 
 import type { NativeDeliverySessionHandles } from './native-task-injector.js';
-import type { TaskDeliveryOperations } from './ports/task-delivery-operations.js';
+import type {
+  TaskDeliveryOperations,
+  TaskReleaseResult,
+} from './ports/task-delivery-operations.js';
 import type { TaskDeliverySnapshotStore } from './ports/task-delivery-snapshot.js';
 import {
   buildTaskServiceDebugState,
@@ -144,6 +147,12 @@ export interface TaskService extends TaskDeliveryOperations {
   /** Subscribes to feed change and delivery wake notifications. */
   subscribe(listener: TaskServiceListener): () => void;
   stopTaskInbox(): void;
+  /**
+   * Sends every queued task projection fact now. A daemon shutdown calls this
+   * after local release so the pending facts leave before exit; unsent facts
+   * stay in the durable outbox for the next run.
+   */
+  flushTaskProjections(): Promise<void>;
   listTasksForRole(chatroomId: string, role: string): readonly AssignedTask[];
   listAllTasks(): readonly AssignedTask[];
   /** Current backend task roles assigned to this machine within one chatroom. */
@@ -156,11 +165,6 @@ export interface TaskService extends TaskDeliveryOperations {
    */
   debugState(chatroomId: string): TaskServiceDebugState;
   readonly taskInboxState: TaskInboxStateReader;
-  /**
-   * Releases a single in-flight task back to backend `pending` after a native
-   * turn failure, then patches the local state from the authoritative
-   * backend response. The cache update happens only after backend success.
-   */
   recordHandoffOutcome(args: {
     chatroomId: string;
     role: string;
@@ -178,7 +182,10 @@ export interface TaskService extends TaskDeliveryOperations {
   getLatestHandoff(chatroomId: string, role: string): Promise<TaskHandoffRecord | null>;
   /** Deletes the role's durable latest-handoff row for one chatroom. */
   clearRoleHandoff(args: { chatroomId: string; role: string }): Promise<void>;
-  /** Releases authoritative machine-owned in-flight tasks after agent loss. */
+  /**
+   * Releases in-flight tasks this machine owns in the local durable store and
+   * queues their `pending` projection facts.
+   */
   recoverInFlightTasks(args: {
     chatroomId?: string;
     role?: string;
@@ -557,25 +564,30 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     snapshots.evict({ chatroomId, role, taskId });
   };
 
-  /** Releases a single task back to `pending` via the backend, then patches
-   *  the local read model from the authoritative result. */
+  /**
+   * Releases a single task to `pending` in the durable task store and queues
+   * its `pending` projection fact. The durable attempt metadata stays in the
+   * store. A task already pending queues no second fact.
+   */
   const releaseTask = async (
     args: { chatroomId: string; role: string; taskId: string },
     options: { watchPending?: boolean } = {}
-  ) => {
-    const result = await gateway.releaseTaskAfterTurnFailure({
-      sessionId: deps.sessionId,
+  ): Promise<TaskReleaseResult> => {
+    const outcome = taskStateRepository.releaseTaskLocally({
       chatroomId: args.chatroomId,
       role: args.role,
       taskId: args.taskId,
+      occurredAt: now(),
     });
-    taskInboxState.markStatus(
-      args.chatroomId,
-      args.role,
-      args.taskId,
-      result.status,
-      result.updatedAt
-    );
+    if (outcome.kind === 'missing') {
+      throw new Error('Release failed: task is not in the local task store');
+    }
+    if (outcome.kind === 'released') projectionPublisher.schedule();
+    const result: TaskReleaseResult = {
+      released: outcome.kind === 'released',
+      status: 'pending',
+      updatedAt: outcome.updatedAt,
+    };
     const key = redeliveryKey(args.chatroomId, args.role, args.taskId);
     clearWorkEvidence(key);
     const currentTask = taskInboxState.getForRole(args.chatroomId, args.role, args.taskId);
@@ -940,6 +952,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       feedGroups.clear();
       handoffRepository.close();
     },
+    flushTaskProjections: () => projectionPublisher.flushNow(),
     listTasksForRole: (chatroomId, role) => taskInboxState.listForRole(chatroomId, role),
     listAllTasks: () => taskInboxState.listAll(),
     listMachineTaskRolesForChatroom: async (chatroomId) => [

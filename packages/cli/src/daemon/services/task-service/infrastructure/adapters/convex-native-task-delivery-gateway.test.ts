@@ -361,4 +361,13 @@ describe('createConvexNativeTaskDeliveryGateway.applyTaskProjection', () => {
 
     expect(gateway).not.toHaveProperty('claimPendingTask');
   });
+
+  test('has no legacy backend release mutation', () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => undefined),
+      query: vi.fn(async () => undefined),
+    });
+
+    expect(gateway).not.toHaveProperty('releaseTaskAfterTurnFailure');
+  });
 });

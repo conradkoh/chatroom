@@ -430,6 +430,130 @@ describe('TaskStateRepository', () => {
     repository.close();
   });
 
+  test.each(adapters)(
+    '%s releases an in-flight task locally and queues one pending projection',
+    (_name, make) => {
+      for (const status of ['acknowledged', 'in_progress'] as const) {
+        const repository = make();
+        repository.upsert(
+          task('task-1', 'builder', { status, assignedTo: 'Builder', updatedAt: 100 })
+        );
+
+        const outcome = repository.releaseTaskLocally({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 50,
+        });
+
+        expect(outcome).toMatchObject({
+          kind: 'released',
+          updatedAt: 101,
+          projection: {
+            machineId: 'machine-1',
+            taskId: 'task-1',
+            status: 'pending',
+            occurredAt: 101,
+            assignedTo: 'Builder',
+          },
+        });
+        expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+          status: 'pending',
+          assignedTo: 'Builder',
+          updatedAt: 101,
+        });
+        const pending = repository.listPendingProjections();
+        expect(pending).toHaveLength(1);
+        expect(pending[0]).toMatchObject({
+          taskId: 'task-1',
+          status: 'pending',
+          occurredAt: 101,
+          assignedTo: 'Builder',
+          order: { sequence: 1 },
+        });
+        // The pending fact carries no attempt timestamps: Convex clears them.
+        expect(pending[0]).not.toHaveProperty('acknowledgedAt');
+        expect(pending[0]).not.toHaveProperty('startedAt');
+        repository.close();
+      }
+    }
+  );
+
+  test.each(adapters)(
+    '%s reports a missing or already pending task on release without a projection',
+    (_name, make) => {
+      const repository = make();
+      expect(
+        repository.releaseTaskLocally({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'missing',
+          occurredAt: 100,
+        })
+      ).toEqual({ kind: 'missing' });
+
+      repository.upsert(task('task-1', 'builder', { status: 'pending', updatedAt: 100 }));
+      expect(
+        repository.releaseTaskLocally({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'already-pending', updatedAt: 100 });
+      // A task in another chatroom or role is outside the release scope.
+      expect(
+        repository.releaseTaskLocally({
+          chatroomId: 'room-2',
+          role: 'builder',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'missing' });
+      expect(
+        repository.releaseTaskLocally({
+          chatroomId: 'room-1',
+          role: 'planner',
+          taskId: 'task-1',
+          occurredAt: 200,
+        })
+      ).toEqual({ kind: 'missing' });
+      expect(repository.listPendingProjections()).toEqual([]);
+      repository.close();
+    }
+  );
+
+  test('SQLite keeps attempt metadata and the pending projection across a restart', () => {
+    const path = tempDbPath();
+    const first = createTaskStateRepository(path);
+    first.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+    first.recordFailedTurn('room-1:builder:task-1');
+    first.recordFailedTurn('room-1:builder:task-1');
+    const outcome = first.releaseTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      occurredAt: 200,
+    });
+    if (outcome.kind !== 'released') throw new Error('expected a released outcome');
+    first.close();
+
+    const second = createTaskStateRepository(path);
+    expect(second.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+      status: 'pending',
+      updatedAt: 200,
+    });
+    expect(second.failureCount('room-1:builder:task-1')).toBe(2);
+    expect(second.listPendingProjections()).toHaveLength(1);
+    expect(second.listPendingProjections()[0]).toMatchObject({
+      taskId: 'task-1',
+      status: 'pending',
+      occurredAt: 200,
+      order: outcome.projection.order,
+    });
+    second.close();
+  });
+
   test('SQLite keeps the pending projection and its journal across a restart', () => {
     const path = tempDbPath();
     const first = createTaskStateRepository(path);

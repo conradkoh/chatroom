@@ -83,21 +83,6 @@ export interface NativeTaskDeliveryGateway {
     machineId: string;
     facts: readonly TaskProjectionFact[];
   }): Promise<readonly TaskProjectionApplyResult[]>;
-  /**
-   * Requests the backend to release a single in-flight task back to pending
-   * after a native turn failure. Scoped to the exact task/role; idempotent
-   * for already-pending/completed tasks.
-   */
-  releaseTaskAfterTurnFailure(args: {
-    sessionId: string;
-    chatroomId: string;
-    role: string;
-    taskId: string;
-  }): Promise<{
-    released: boolean;
-    status: AssignedTask['status'];
-    updatedAt: number;
-  }>;
   loadDeliveryPrompt(args: {
     sessionId: string;
     chatroomId: string;

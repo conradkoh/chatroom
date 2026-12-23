@@ -2,29 +2,21 @@
  * Backend half of the role-scoped stop contract.
  *
  * An explicit stop cancels queued start/restart commands for the role on the
- * machine that routes the role, releases in-flight tasks to `pending`, and
- * clears the delivery failure record. The placement survives: a stop is not a
- * placement change, so the next start can deliver the pending tasks.
+ * machine that routes the role and clears the delivery failure record. The
+ * daemon owns task status: it releases the role's in-flight tasks locally and
+ * projects `pending`, so this use case changes no task status. The placement
+ * survives: a stop is not a placement change, so the next start can deliver
+ * the pending tasks.
  */
 
 import { AGENT_OPERATION_BUDGET } from './agent-operation-limits';
 import { resolveRolePlacement } from './get-role-placement';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { releaseTaskAfterTurnFailure } from '../task/release-task-after-turn-failure';
 import { syncTaskDeliveryFailure } from '../task/task-delivery-failure-projection';
 
-type TaskStatusToReset = 'pending' | 'acknowledged' | 'in_progress';
-
-const TASK_STATUSES_TO_RESET: readonly TaskStatusToReset[] = [
-  'pending',
-  'acknowledged',
-  'in_progress',
-];
-const RELEASABLE_STATUSES: ReadonlySet<TaskStatusToReset> = new Set([
-  'acknowledged',
-  'in_progress',
-]);
+/** Statuses whose delivery failure record belongs to the stopped role. */
+const TASK_STATUSES_TO_CLEAR_FAILURE = ['pending', 'acknowledged', 'in_progress'] as const;
 const COMMAND_STATUSES_TO_CANCEL = ['pending', 'processing'] as const;
 
 type MachineCommand = Doc<'chatroom_machineCommandInbox'>['command'];
@@ -77,36 +69,12 @@ async function clearTaskDeliveryFailure(
   await syncTaskDeliveryFailure(ctx, taskId, undefined);
 }
 
-/** Resets one role-assigned task; returns 1 when it released an in-flight task. */
-async function resetRoleTask(
-  ctx: MutationCtx,
-  args: {
-    chatroomId: Id<'chatroom_rooms'>;
-    assignedTo: string;
-    taskId: Id<'chatroom_tasks'>;
-    releasable: boolean;
-  }
-): Promise<number> {
-  let released = 0;
-  if (args.releasable) {
-    const result = await releaseTaskAfterTurnFailure(ctx, {
-      chatroomId: args.chatroomId,
-      role: args.assignedTo,
-      taskId: args.taskId,
-    });
-    released = result.released ? 1 : 0;
-  }
-  await clearTaskDeliveryFailure(ctx, args.taskId);
-  return released;
-}
-
-/** Releases one role's in-flight tasks and clears its active delivery failures. */
-async function resetRoleTasks(
+/** Clears the delivery failure record for one role's tasks. */
+async function clearRoleTaskDeliveryFailures(
   ctx: MutationCtx,
   args: { chatroomId: Id<'chatroom_rooms'>; normalizedRole: string }
-): Promise<number> {
-  let released = 0;
-  for (const status of TASK_STATUSES_TO_RESET) {
+): Promise<void> {
+  for (const status of TASK_STATUSES_TO_CLEAR_FAILURE) {
     const tasks = await ctx.db
       .query('chatroom_tasks')
       .withIndex('by_chatroom_status', (q) =>
@@ -114,41 +82,34 @@ async function resetRoleTasks(
       )
       .collect();
     for (const task of tasks) {
-      const assignedTo = task.assignedTo;
-      if (assignedTo?.toLowerCase() !== args.normalizedRole) continue;
-      released += await resetRoleTask(ctx, {
-        chatroomId: args.chatroomId,
-        assignedTo,
-        taskId: task._id,
-        releasable: RELEASABLE_STATUSES.has(status),
-      });
+      if (task.assignedTo?.toLowerCase() !== args.normalizedRole) continue;
+      await clearTaskDeliveryFailure(ctx, task._id);
     }
   }
-  return released;
 }
 
 export async function stopRole(
   ctx: MutationCtx,
   args: { chatroomId: Id<'chatroom_rooms'>; role: string; machineId: string }
-): Promise<{ released: number; cancelledCommands: number }> {
+): Promise<{ cancelledCommands: number }> {
   const normalizedRole = args.role.trim().toLowerCase();
   // A role routed to another machine is not this machine's to stop: its
-  // queued commands and in-flight tasks belong to the placement's machine.
+  // queued commands belong to the placement's machine.
   const target = await resolveRolePlacement(ctx, {
     chatroomId: args.chatroomId,
     role: normalizedRole,
   });
   if (target && target.machineId !== args.machineId) {
-    return { released: 0, cancelledCommands: 0 };
+    return { cancelledCommands: 0 };
   }
   const cancelledCommands = await cancelRoleCommands(ctx, {
     chatroomId: args.chatroomId,
     machineId: args.machineId,
     normalizedRole,
   });
-  const released = await resetRoleTasks(ctx, {
+  await clearRoleTaskDeliveryFailures(ctx, {
     chatroomId: args.chatroomId,
     normalizedRole,
   });
-  return { released, cancelledCommands };
+  return { cancelledCommands };
 }
