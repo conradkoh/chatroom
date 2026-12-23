@@ -199,7 +199,8 @@ describe('team switch stop completion with reported targets', () => {
     const reviewer = await t.run((ctx) =>
       ctx.db.get('chatroom_agentRoleStatusReadModel', reviewerRow)
     );
-    expect(reviewer?.status).toBe('stopping');
+    // The switch writes no status row; an untargeted row keeps its projected status.
+    expect(reviewer?.status).toBe('working');
     expect(reviewer?.observedPid).toBe(202);
     expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
   });
@@ -332,7 +333,8 @@ describe('team switch stop completion legacy room scope', () => {
   test('completes when the switched room itself has 512 status rows', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-room-512');
     const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
-    await seedOfflineStatusRows(chatroomId, machineId, 512);
+    // 1 seeded `builder` row plus 511 filler rows: 512 rows in the switched room.
+    await seedOfflineStatusRows(chatroomId, machineId, 511);
 
     const completed = await completeStop(sessionId, machineId, chatroomId, stopId);
 
@@ -343,7 +345,8 @@ describe('team switch stop completion legacy room scope', () => {
   test('throws AGENT_OPERATION_LIMIT when the switched room itself has 513 status rows', async () => {
     const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-room-513');
     const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
-    await seedOfflineStatusRows(chatroomId, machineId, 513);
+    // 1 seeded `builder` row plus 512 filler rows: 513 rows in the switched room.
+    await seedOfflineStatusRows(chatroomId, machineId, 512);
 
     await expect(completeStop(sessionId, machineId, chatroomId, stopId)).rejects.toMatchObject({
       data: { code: 'AGENT_OPERATION_LIMIT' },

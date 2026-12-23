@@ -1,12 +1,11 @@
 /**
  * Bounded read of one chatroom's role-status projection rows.
  *
- * Two consumers share this reader: the reviewed favourites apply preflight and
- * the agent model preset apply preflight. Both decide whether a conditional
- * restart would have to wait for an outstanding team-switch stop.
- *
- * The reader is mutation-only in practice: the plan queries deliberately do not
- * call it, so a heartbeat patch does not re-run a preview subscription.
+ * Query assembly and the legacy room-scan stop path share this reader. The
+ * stop planner, message wake, exit guard, and user-action row writes read no
+ * status row. The reader stays mutation-only in practice: the plan queries
+ * deliberately do not call it, so a heartbeat patch does not re-run a preview
+ * subscription.
  */
 
 import { AGENT_OPERATION_BUDGET, takeWithinLimit } from './agent-operation-limits';

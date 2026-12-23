@@ -224,6 +224,15 @@ export async function executeChatroomStopCommand({
     throw new AggregateError(failures, `chatroom stop failed room=${chatroomId}`);
 
   const confirmedDeps = deps.apm.getConfirmedStopAdapterDeps();
+  // The exact stopped scope: every role this stop handled, scoped to the
+  // requested directory when the command named one. Convex reconciles only
+  // these targets, so the completion survives a deleted command row.
+  const stoppedTargets = buildStoppedTargets([
+    [...roles].map((role) => ({
+      role,
+      ...(requestedWorkingDir === undefined ? {} : { workingDir: requestedWorkingDir }),
+    })),
+  ]);
   // Persist the backend acknowledgement only after every process stop and role
   // recovery has succeeded. Delivery can finish after reconnect.
   await confirmedDeps.lifecycleOutbox.enqueue({
@@ -231,6 +240,7 @@ export async function executeChatroomStopCommand({
     chatroomId,
     commandId,
     ...(finalizeChatroom === undefined ? {} : { finalizeChatroom }),
+    stoppedTargets,
     revisionKey: `shutdown:${commandId}`,
     emittedAt: Date.now(),
   });

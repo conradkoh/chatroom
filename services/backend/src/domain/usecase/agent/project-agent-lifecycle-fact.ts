@@ -18,7 +18,7 @@ import {
   type LifecycleOutboxOrder,
 } from './team-switch-stop';
 import { transitionAgentStatus } from './transition-agent-status';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { agentLifecycleFactValidator } from '../../../../convex/validators/agent_lifecycle_fact';
 import { applyTaskReadIntent } from '../task/apply-task-read-intent';
@@ -56,6 +56,20 @@ async function dropReasonForObservation(
 }
 
 export type AgentLifecycleFactInput = Infer<typeof agentLifecycleFactValidator>;
+
+/**
+ * Deletes an ordinary stop command row after its completion fact reconciled.
+ * A stream-numbered row is deleted only by the cursor acknowledgement; deleting
+ * it here before the cursor reaches its position would leave a permanent stream
+ * gap.
+ */
+async function deleteLegacyCommandRow(
+  ctx: MutationCtx,
+  command: Doc<'chatroom_machineCommandInbox'>
+): Promise<void> {
+  if (command.seq !== undefined) return;
+  await ctx.db.delete('chatroom_machineCommandInbox', command._id);
+}
 
 // fallow-ignore-next-line complexity
 export async function projectAgentLifecycleFact(
@@ -97,11 +111,16 @@ export async function projectAgentLifecycleFact(
   // authority that may complete a marked stop and advance a watermark.
   if (fact.kind === 'chatroom_shutdown_complete') {
     const command = await ctx.db.get('chatroom_machineCommandInbox', fact.commandId);
-    if (!command || command.machineId !== machineId) {
+    if (command && command.machineId !== machineId) {
       return { success: true, skipped: true, rejectionReason: 'command_not_found' };
     }
 
-    if (command.teamSwitchChatroomId !== undefined) {
+    // A marked stop completes only through its retained command row. The proof
+    // names a marked fact even if the row is missing.
+    if (command?.teamSwitchChatroomId !== undefined || fact.stopProof === 'verified-targets') {
+      if (!command) {
+        return { success: true, skipped: true, rejectionReason: 'command_not_found' };
+      }
       // Only a delivered marked stop for the same room and machine may complete.
       if (command.status !== 'pending' && command.status !== 'processing') {
         return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
@@ -150,6 +169,26 @@ export async function projectAgentLifecycleFact(
       };
     }
 
+    // An ordinary stop that carries its stopped scope reconciles from the fact,
+    // so a cursor acknowledgement that deleted the command row cannot drop the
+    // completion.
+    if (fact.stoppedTargets !== undefined) {
+      const reconciled = await reconcileAgentStatusAfterStop(ctx, {
+        machineId,
+        scope: { chatroomId: fact.chatroomId },
+        targets: fact.stoppedTargets,
+        emittedAt: fact.emittedAt,
+        revisionKey: fact.revisionKey,
+        ...(outboxOrder === undefined ? {} : { outboxOrder }),
+      });
+      if (command) await deleteLegacyCommandRow(ctx, command);
+      return { success: true, reconciledRoleCount: reconciled.reconciledCount };
+    }
+
+    // Legacy fact without a reported scope keeps the command-row lookup.
+    if (!command) {
+      return { success: true, skipped: true, rejectionReason: 'command_not_found' };
+    }
     if (command.seq === undefined && command.status !== 'processing') {
       return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
     }
@@ -165,10 +204,11 @@ export async function projectAgentLifecycleFact(
         },
         emittedAt: fact.emittedAt,
         revisionKey: fact.revisionKey,
+        ...(outboxOrder === undefined ? {} : { outboxOrder }),
       });
       reconciledRoleCount = reconciled.reconciledCount;
     }
-    await ctx.db.delete('chatroom_machineCommandInbox', command._id);
+    await deleteLegacyCommandRow(ctx, command);
     return { success: true, reconciledRoleCount };
   }
 
