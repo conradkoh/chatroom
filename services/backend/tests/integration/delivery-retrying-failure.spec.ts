@@ -12,6 +12,7 @@ import { t } from '../../test.setup';
 import {
   createBuilderEntryDuoChatroom,
   createTestSession,
+  projectTaskStatus,
   registerMachineWithDaemon,
   setupRemoteAgentConfig,
 } from '../helpers/integration';
@@ -85,7 +86,13 @@ describe('delivery_retrying delivery failure', () => {
     });
     expect(control.recorded).toBe(true);
 
-    await t.mutation(api.tasks.completeTaskById, { sessionId, taskId, force: true });
+    await projectTaskStatus({
+      sessionId,
+      machineId,
+      taskId,
+      status: 'completed',
+      assignedTo: 'builder',
+    });
     const completed = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(completed?.status).toBe('completed');
 

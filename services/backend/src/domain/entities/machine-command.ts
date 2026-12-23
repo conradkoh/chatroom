@@ -55,6 +55,13 @@ export const machineCommandPayloadValidator = v.union(
     workingDir: v.optional(v.string()),
     finalizeChatroom: v.optional(v.boolean()),
   }),
+  /** Completes one task the daemon owns and projects its `completed` status. */
+  v.object({
+    type: v.literal('task_complete'),
+    chatroomId: v.id('chatroom_rooms'),
+    role: v.string(),
+    taskId: v.id('chatroom_tasks'),
+  }),
   v.object({ type: v.literal('daemon.ping') }),
   v.object({ type: v.literal('daemon.gitRefresh'), workingDir: v.string() }),
   v.object({
@@ -103,13 +110,13 @@ export type MachineCommandType = MachineCommandPayload['type'];
 /** Machine commands delivered on the shared per-machine action stream. */
 export type ActionStreamMachineCommand = Extract<
   MachineCommandPayload,
-  { type: 'agent.requestStart' | 'agent.restart' | 'agent.stop' }
+  { type: 'agent.requestStart' | 'agent.restart' | 'agent.stop' | 'task_complete' }
 >;
 
 /**
- * True for the command kinds that carry a stream position. Start, restart, and
- * stop arrive as stream entries; every other command stays on the legacy claim
- * path.
+ * True for the command kinds that carry a stream position. Start, restart,
+ * stop, and task completion arrive as stream entries; every other command
+ * stays on the legacy claim path.
  */
 export function isActionStreamCommand(
   command: MachineCommandPayload
@@ -117,13 +124,15 @@ export function isActionStreamCommand(
   return (
     command.type === 'agent.requestStart' ||
     command.type === 'agent.restart' ||
-    command.type === 'agent.stop'
+    command.type === 'agent.stop' ||
+    command.type === 'task_complete'
   );
 }
 export const MACHINE_COMMAND_TTL_MS: Record<MachineCommandType, number> = {
   'agent.requestStart': AGENT_REQUEST_DEADLINE_MS,
   'agent.restart': AGENT_REQUEST_DEADLINE_MS,
   'agent.stop': AGENT_REQUEST_DEADLINE_MS,
+  task_complete: AGENT_REQUEST_DEADLINE_MS,
   'daemon.ping': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,
   'daemon.gitRefresh': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,
   'daemon.refreshCapabilities': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,

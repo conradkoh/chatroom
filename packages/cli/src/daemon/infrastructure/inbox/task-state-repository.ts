@@ -66,6 +66,15 @@ export type LocalTaskReleaseOutcome =
       readonly projection: TaskProjectionFact;
     };
 
+/** Outcome of one local completion written in the durable store. */
+export type LocalTaskCompletionOutcome =
+  | { readonly kind: 'missing' }
+  | {
+      readonly kind: 'completed';
+      readonly updatedAt: number;
+      readonly projection: TaskProjectionFact;
+    };
+
 /** Persisted draft parsed at the storage boundary: one fact without its order. */
 type TaskProjectionDraft = Omit<TaskProjectionFact, 'order'>;
 
@@ -166,6 +175,18 @@ export interface TaskStateRepository {
     taskId: string;
     occurredAt: number;
   }): LocalTaskReleaseOutcome;
+  /**
+   * Completes one task in the local store and queues its `completed`
+   * projection fact with `completedAt` in the same durable write. The row
+   * leaves the active read model and is tombstoned at the completion revision.
+   * Returns `missing` when no task matches the chatroom and role.
+   */
+  completeTaskLocally(input: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    occurredAt: number;
+  }): LocalTaskCompletionOutcome;
   /** Pending projection facts in durable order, oldest first. */
   listPendingProjections(): readonly TaskProjectionFact[];
   /** Removes one projection fact once the backend reports a terminal result. */
@@ -442,6 +463,30 @@ export function createTaskStateRepositoryFromStorage(
     return { kind: 'released', updatedAt: occurredAt, projection };
   };
 
+  const completeTaskLocally = (input: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+    occurredAt: number;
+  }): LocalTaskCompletionOutcome => {
+    const task = findLocalTask(input);
+    if (task === null) return { kind: 'missing' };
+    // The completion revision must be newer than the row it replaces.
+    const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
+    const assignedTo = task.assignedTo ?? input.role;
+    writeTombstoneFloor(taskKeyOf(task), occurredAt);
+    storage.deleteTask(task.taskId, task.agentConfig.role);
+    const projection = queueProjectionDraft({
+      machineId: task.agentConfig.machineId,
+      taskId: task.taskId,
+      status: 'completed',
+      occurredAt,
+      assignedTo,
+      completedAt: occurredAt,
+    });
+    return { kind: 'completed', updatedAt: occurredAt, projection };
+  };
+
   const listPendingProjections = (): readonly TaskProjectionFact[] => {
     const rows = storage.listPendingProjections();
     if (rows.length === 0) return [];
@@ -518,6 +563,7 @@ export function createTaskStateRepositoryFromStorage(
     claimTaskLocally,
     startTaskLocally,
     releaseTaskLocally,
+    completeTaskLocally,
     listPendingProjections,
     acknowledgeProjection,
 

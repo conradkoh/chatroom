@@ -1399,6 +1399,7 @@ describe('handoff replay cleanup', () => {
       content: 'Done — files attached.',
       targetRole: 'user',
       attachedFileIds: [retriedFirst, retriedSecond],
+      hasActiveSenderWork: false,
     });
 
     expect(replay.success).toBe(true);
@@ -1457,7 +1458,10 @@ describe('handoff replay cleanup', () => {
     expect(first.success).toBe(true);
     expect(first.attachmentsDiscarded).toBe(false);
 
-    const replay = await t.mutation(api.messages.handoff, request);
+    const replay = await t.mutation(api.messages.handoff, {
+      ...request,
+      hasActiveSenderWork: false,
+    });
     expect(replay.success).toBe(true);
     expect(replay.messageId).toBe(first.messageId);
     expect(replay.attachmentsDiscarded).toBe(false);

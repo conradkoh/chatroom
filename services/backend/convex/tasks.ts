@@ -26,6 +26,7 @@ import {
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { resolveRolePlacement } from '../src/domain/usecase/agent/get-role-placement';
 import { assertTeamSwitchStopComplete } from '../src/domain/usecase/agent/team-switch-stop';
+import { enqueueMachineCommand } from '../src/domain/usecase/machine/enqueue-machine-command';
 import { writeWorkspaceTaskInboxEvent } from '../src/domain/usecase/machine/write-workspace-task-inbox-event';
 import { acknowledgePendingTask } from '../src/domain/usecase/task/acknowledge-pending-task';
 import { syncActiveTaskHeader } from '../src/domain/usecase/task/active-task-header';
@@ -415,6 +416,28 @@ export const completeTaskById = mutation({
     ) {
       if (!args.force) {
         throw new Error(`Task is ${task.status}. Use --force to complete an active task.`);
+      }
+
+      // For every role with a machine placement the daemon owns completion:
+      // it completes locally and projects `completed` with `completedAt`.
+      // Only the custom-role path without a placement still completes here.
+      const placement = task.assignedTo
+        ? await resolveRolePlacement(ctx, {
+            chatroomId: task.chatroomId,
+            role: task.assignedTo,
+          })
+        : null;
+      if (placement !== null) {
+        await enqueueMachineCommand(ctx, {
+          machineId: placement.machineId,
+          command: {
+            type: 'task_complete',
+            chatroomId: task.chatroomId,
+            role: placement.role,
+            taskId: task._id,
+          },
+        });
+        return { success: true, taskId: args.taskId, wasForced: true };
       }
 
       // Use FSM for transition.

@@ -2,7 +2,9 @@
  * Terminal handoff idempotency — Integration Tests
  *
  * Verifies repeated handoff-to-user for the same originating user message
- * returns the original message ID without duplicating side effects.
+ * returns the original message ID without duplicating side effects. The daemon
+ * supplies `hasActiveSenderWork` from its local task store: a terminal handoff
+ * is deduped only when the sender holds no active work.
  */
 
 import { describe, expect, test } from 'vitest';
@@ -69,10 +71,11 @@ describe('Terminal handoff idempotency', () => {
       senderRole: 'builder',
       targetRole: 'user',
       content: handoffContent,
+      hasActiveSenderWork: true,
     });
     expect(first.success).toBe(true);
     expect(first.messageId).toBeTruthy();
-    expect(first.completedTaskIds.length).toBeGreaterThan(0);
+    expect(first.completedTaskIds).toEqual([]);
 
     const second = await t.mutation(api.messages.handoff, {
       sessionId,
@@ -80,6 +83,7 @@ describe('Terminal handoff idempotency', () => {
       senderRole: 'builder',
       targetRole: 'user',
       content: handoffContent,
+      hasActiveSenderWork: false,
     });
     expect(second.success).toBe(true);
     expect(second.messageId).toBe(first.messageId);
@@ -108,13 +112,87 @@ describe('Terminal handoff idempotency', () => {
         .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
         .collect()
     );
-    const completedBuilderTasks = tasks.filter(
-      (task) => task.assignedTo === 'builder' && task.status === 'completed'
-    );
-    expect(completedBuilderTasks).toHaveLength(1);
-    expect(
-      tasks.filter((task) => task.assignedTo === 'builder' && task.status === 'pending')
-    ).toHaveLength(0);
+    // The handoff writes no task status: the builder task stays pending.
+    const builderTasks = tasks.filter((task) => task.assignedTo === 'builder');
+    expect(builderTasks).toHaveLength(1);
+    expect(builderTasks[0]!.status).toBe('pending');
+    // The handoff writes no message link field; the daemon projection does.
+    const handoffMessage = await t.run((ctx) => ctx.db.get('chatroom_messages', first.messageId!));
+    expect(handoffMessage?.completedAt).toBeUndefined();
+  });
+
+  test('a daemon-supplied hasActiveSenderWork false dedups even when the sender still holds active work', async () => {
+    const { sessionId } = await createTestSession('terminal-handoff-flag-false');
+    const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
+    await joinParticipant(sessionId, chatroomId, 'planner');
+
+    await createUserOriginPlannerTask(chatroomId, 'Build feature Y');
+    const first = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'planner',
+      targetRole: 'user',
+      content: 'Done.',
+      hasActiveSenderWork: true,
+    });
+    expect(first.success).toBe(true);
+
+    const duplicate = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'planner',
+      targetRole: 'user',
+      content: 'Done.',
+      hasActiveSenderWork: false,
+    });
+
+    expect(duplicate.success).toBe(true);
+    expect(duplicate.messageId).toBe(first.messageId);
+    expect(duplicate.completedTaskIds).toEqual([]);
+  });
+
+  test('a daemon-supplied hasActiveSenderWork true skips the dedup even when the sender holds no active task', async () => {
+    const { sessionId } = await createTestSession('terminal-handoff-flag-true');
+    const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
+    await joinParticipant(sessionId, chatroomId, 'planner');
+    // An acknowledged user message resolves the origin without an active
+    // sender task, so the backend sees no active sender work.
+    await t.run(async (ctx) => {
+      await ctx.db.insert('chatroom_messages', {
+        chatroomId,
+        senderRole: 'user',
+        content: 'Build feature Z',
+        targetRole: 'planner',
+        type: 'message',
+        acknowledgedAt: Date.now(),
+      });
+    });
+
+    const first = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'planner',
+      targetRole: 'user',
+      content: 'Done.',
+    });
+    expect(first.success).toBe(true);
+    const originMessageId = await t.run(async (ctx) => {
+      const message = await ctx.db.get('chatroom_messages', first.messageId!);
+      return message?.taskOriginMessageId;
+    });
+    expect(originMessageId).toBeTruthy();
+
+    const later = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'planner',
+      targetRole: 'user',
+      content: 'Done again.',
+      hasActiveSenderWork: true,
+    });
+
+    expect(later.success).toBe(true);
+    expect(later.messageId).not.toBe(first.messageId);
   });
 
   test('handoff-to-user without resolved origin remains successful and is not deduped', async () => {
@@ -180,6 +258,7 @@ describe('Terminal handoff idempotency', () => {
       senderRole: 'planner',
       targetRole: 'user',
       content: 'Initial result.',
+      hasActiveSenderWork: true,
     });
     expect(first.success).toBe(true);
 
@@ -212,13 +291,15 @@ describe('Terminal handoff idempotency', () => {
       senderRole: 'planner',
       targetRole: 'user',
       content: 'Follow-up review complete.',
+      hasActiveSenderWork: true,
     });
 
     expect(second.success).toBe(true);
     expect(second.messageId).not.toBe(first.messageId);
-    expect(second.completedTaskIds).toContain(laterTaskId);
+    expect(second.completedTaskIds).toEqual([]);
+    // The handoff writes no task status: the later task stays in_progress.
     expect((await t.run((ctx) => ctx.db.get('chatroom_tasks', laterTaskId)))?.status).toBe(
-      'completed'
+      'in_progress'
     );
 
     const retry = await t.mutation(api.messages.handoff, {
@@ -227,6 +308,7 @@ describe('Terminal handoff idempotency', () => {
       senderRole: 'planner',
       targetRole: 'user',
       content: 'Follow-up review complete.',
+      hasActiveSenderWork: false,
     });
     expect(retry.messageId).toBe(second.messageId);
     expect(retry.completedTaskIds).toEqual([]);

@@ -239,7 +239,8 @@ describe('Context Read — Pinned Context', () => {
       triggerMessageId: messageAId as Id<'chatroom_messages'>,
     });
 
-    // Planner hands off back to user (completing the task)
+    // Planner hands off back to user. The daemon owns completion, so the test
+    // completes the task the way the daemon projection would.
     await t.mutation(api.messages.handoff, {
       sessionId,
       chatroomId,
@@ -247,6 +248,7 @@ describe('Context Read — Pinned Context', () => {
       content: 'Done with message A work',
       targetRole: 'user',
     });
+    await t.run((ctx) => ctx.db.patch('chatroom_tasks', claimed.taskId, { status: 'completed' }));
 
     // User sends a NEW message E (a follow-up after message A was handled)
     // This new user message would become the latest acknowledged user message
