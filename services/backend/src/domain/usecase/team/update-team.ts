@@ -3,10 +3,12 @@
  *
  * A real switch is a lifecycle operation: it records a durable room-wide stop
  * for every registered owner machine, activates the target team with a
- * monotonic assignment token, purges departed-role projections, marks retained
- * live rows as stopping, and queues a `team_switch` action so each daemon
+ * monotonic assignment token, and queues a `team_switch` action so each daemon
  * reassigns its in-flight tasks to the new entry point. It deliberately starts
  * nothing: the new team waits for an explicit start.
+ *
+ * Convex writes no status row. The daemon's marked stop projects the stopped
+ * roles offline when its completion fact arrives.
  *
  * The physical stop completes later, on an authenticated daemon shutdown fact.
  * While that marked stop is outstanding, starts, restart authorization and task
@@ -60,15 +62,6 @@ export interface UpdateTeamInput {
   /** undefined = no expectation; null = expect the room to be unassigned. */
   expectedTeam?: AssignmentToken | null | undefined;
 }
-
-type RetainedRowStatus = 'offline' | 'starting' | 'waiting' | 'working' | 'stopping' | 'error';
-
-const RETAINED_LIVE_STATUSES: ReadonlySet<RetainedRowStatus> = new Set([
-  'starting',
-  'waiting',
-  'working',
-  'stopping',
-]);
 
 function noOpContext(activeTeam: AssignmentToken | null): ConfirmContext {
   return { activeTeam, hadRunningOrStarting: false, activeAgentCount: 0 };
@@ -186,44 +179,7 @@ export async function updateTeam(
     await ctx.db.delete('chatroom_agentModelPresetSelections', selection._id);
   }
 
-  // 5. Prune departed roles, clear unavailable machines' stale projections,
-  //    and mark retained live rows as stopping.
-  const memberRoles = new Set(structure.roles.map(({ role }) => role.toLowerCase()));
-  const unavailableMachines = new Set(plan.unavailableMachineIds);
-  const workspaceMachineById = new Map(
-    plan.workspaces.map((workspace) => [workspace._id, workspace.machineId])
-  );
-  for (const row of plan.statusRows) {
-    const departed = !memberRoles.has(row.role.trim().toLowerCase());
-    const unavailableMachine =
-      row.machineId !== undefined && unavailableMachines.has(row.machineId);
-    if (departed || unavailableMachine) {
-      await ctx.db.delete('chatroom_agentRoleStatusReadModel', row._id);
-      continue;
-    }
-    if (RETAINED_LIVE_STATUSES.has(row.status)) {
-      // Legacy rows may omit the machine id. Resolve it through the row's own
-      // workspace so the daemon's completion can reconcile it; a row whose
-      // machine cannot be resolved would stay stuck in `stopping` and refuse
-      // every later start, so remove the stale projection instead.
-      let machineId = row.machineId;
-      if (machineId === undefined) {
-        machineId =
-          row.workspaceId === undefined ? undefined : workspaceMachineById.get(row.workspaceId);
-        if (machineId === undefined || unavailableMachines.has(machineId)) {
-          await ctx.db.delete('chatroom_agentRoleStatusReadModel', row._id);
-          continue;
-        }
-      }
-      await ctx.db.patch('chatroom_agentRoleStatusReadModel', row._id, {
-        status: 'stopping',
-        activeWork: undefined,
-        ...(row.machineId === undefined ? { machineId } : {}),
-      });
-    }
-  }
-
-  // 6. Copy mapped Trio favourites into empty Trio v2 scopes and record the
+  // 5. Copy mapped Trio favourites into empty Trio v2 scopes and record the
   //    owner's one-time answer. The transaction keeps the switch atomic with
   //    the copy: any throw rolls every write back.
   if (isTrioToTrioV2Switch) {

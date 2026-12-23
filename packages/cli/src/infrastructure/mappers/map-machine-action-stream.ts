@@ -85,6 +85,15 @@ const teamSwitchPayloadSchema = z.strictObject({
   entryPointRole: z.string(),
 });
 
+/** Wire payload of one message-wake command. */
+const wakePayloadSchema = z.strictObject({
+  type: z.literal('agent_wake'),
+  chatroomId: z.string(),
+  workspaceId: z.string(),
+  workingDir: z.string(),
+  roles: z.array(z.string()),
+});
+
 /** Wire payload of one stop command. */
 const stopPayloadSchema = z.strictObject({
   type: z.literal('agent.stop'),
@@ -101,10 +110,11 @@ const commandPayloadSchema = z.discriminatedUnion('type', [
   taskCompletePayloadSchema,
   taskPromotePayloadSchema,
   teamSwitchPayloadSchema,
+  wakePayloadSchema,
   stopPayloadSchema,
 ]);
 
-/** Wire envelope of one start, restart, task-completion, or stop command entry. */
+/** Wire envelope of one start, restart, task-completion, wake, or stop command entry. */
 const commandEntryEnvelopeSchema = z.strictObject({
   seq: z.number().int().nonnegative(),
   kind: z.literal('agent_command'),

@@ -14,49 +14,12 @@ import { isActiveWorkspace } from '../../entities/workspace';
 import { enqueueMachineCommand } from '../machine/enqueue-machine-command';
 import { listActiveWorkspaces } from '../workspace/list-active-workspaces';
 
-const LIVE_ROLES = new Set(['starting', 'waiting', 'working']);
-
 /**
- * Confirmation slot identity: normalized role, machine and directory. A status
- * row (workspace-scoped or legacy) and a queued command for the same physical
- * slot must produce exactly one key.
+ * Confirmation slot identity: normalized role, machine and directory. A queued
+ * command for the same physical slot must produce exactly one key.
  */
 function slotKey(role: string, machineId: string, workingDir: string): string {
   return `${role.trim().toLowerCase()}|${machineId}|${normalizeWorkingDir(workingDir)}`;
-}
-
-/** True when a status row holds a live or still-pid process the switch must stop. */
-function isLiveSwitchRow(row: Doc<'chatroom_agentRoleStatusReadModel'>): boolean {
-  const live = LIVE_ROLES.has(row.status);
-  const pidOutsideStopping = row.observedPid !== undefined && row.status !== 'stopping';
-  return live || pidOutsideStopping;
-}
-
-/** The physical slot key of one status row, resolving its workspace when it has one. */
-// fallow-ignore-next-line complexity
-function liveSlotKey(
-  row: Doc<'chatroom_agentRoleStatusReadModel'>,
-  workspacesById: ReadonlyMap<Id<'chatroom_workspaces'>, Doc<'chatroom_workspaces'>>
-): string {
-  const workspace = row.workspaceId === undefined ? undefined : workspacesById.get(row.workspaceId);
-  return slotKey(
-    row.role,
-    workspace?.machineId ?? row.machineId ?? '',
-    workspace?.workingDir ?? row.workingDir ?? ''
-  );
-}
-
-/** Distinct physical slots with a live or still-pid process in the room's status rows. */
-export function liveSwitchSlotKeys(
-  statusRows: readonly Doc<'chatroom_agentRoleStatusReadModel'>[],
-  workspacesById: ReadonlyMap<Id<'chatroom_workspaces'>, Doc<'chatroom_workspaces'>>
-): Set<string> {
-  const slots = new Set<string>();
-  for (const row of statusRows) {
-    if (!isLiveSwitchRow(row)) continue;
-    slots.add(liveSlotKey(row, workspacesById));
-  }
-  return slots;
 }
 
 // fallow-ignore-next-line complexity
@@ -64,19 +27,16 @@ function addObservedMachineIds(
   target: Set<string>,
   sources: {
     launchRequests: readonly Doc<'chatroom_agentLastSentLaunchRequests'>[];
-    statusRows: readonly Doc<'chatroom_agentRoleStatusReadModel'>[];
     participants: readonly Doc<'chatroom_participants'>[];
   }
 ): void {
   for (const request of sources.launchRequests) target.add(request.machineId);
-  for (const status of sources.statusRows) if (status.machineId) target.add(status.machineId);
   for (const participant of sources.participants)
     if (participant.machineId) target.add(participant.machineId);
 }
 
 export interface TeamSwitchStopPlan {
   readonly workspaces: Doc<'chatroom_workspaces'>[];
-  readonly statusRows: Doc<'chatroom_agentRoleStatusReadModel'>[];
   /** Every pending/processing inbox row read while bounding the command budget. */
   readonly commandRows: Doc<'chatroom_machineCommandInbox'>[];
   /** Machines owned by this room's owner; only these receive a barrier. */
@@ -88,10 +48,14 @@ export interface TeamSwitchStopPlan {
 }
 
 /**
- * Active workspaces, source-team snapshots, status rows and participants
- * identify stop targets. Without an assignment, include legacy room snapshots.
- * Bounds each read and throws the typed limit error before any write. Reused by
- * the switch transaction.
+ * Active workspaces, source-team snapshots and participants identify stop
+ * targets. Without an assignment, include legacy room snapshots. Bounds each
+ * read and throws the typed limit error before any write. Reused by the switch
+ * transaction.
+ *
+ * Activity counts only Convex-owned pending start or restart commands. Convex
+ * never reads the daemon-fed status projection to decide whether a room is
+ * busy; the daemon owns live process state.
  */
 // fallow-ignore-next-line complexity
 export async function planChatroomTeamSwitchStop(
@@ -109,15 +73,7 @@ export async function planChatroomTeamSwitchStop(
     'workspace'
   );
   const workspaces = workspaceRows.filter((workspace) => isActiveWorkspace(workspace.removedAt));
-  const workspaceById = new Map(workspaces.map((workspace) => [workspace._id, workspace]));
 
-  const statusRows = await takeWithinLimit(
-    ctx.db
-      .query('chatroom_agentRoleStatusReadModel')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId)),
-    AGENT_OPERATION_BUDGET.statusRows,
-    'status row'
-  );
   const allLaunchRequests = await takeWithinLimit(
     ctx.db
       .query('chatroom_agentLastSentLaunchRequests')
@@ -144,7 +100,7 @@ export async function planChatroomTeamSwitchStop(
 
   const machineIds = new Set<string>();
   for (const workspace of workspaces) machineIds.add(workspace.machineId);
-  addObservedMachineIds(machineIds, { launchRequests, statusRows, participants });
+  addObservedMachineIds(machineIds, { launchRequests, participants });
 
   // Resolve registration/ownership BEFORE reading any queue partition. A
   // foreign or unregistered machine has no authorized room claimant, so its
@@ -157,16 +113,10 @@ export async function planChatroomTeamSwitchStop(
     else unavailableMachineIds.push(machineId);
   }
 
-  // Activity is room-wide: a role outside the source team still holds a process
-  // the switch must stop. Only qualifying slots are counted; idle snapshots are
-  // not agents, and a status row plus a queued start for the same physical slot
-  // count once.
-  const slots = liveSwitchSlotKeys(statusRows, workspaceById);
-  let hadRunningOrStarting = slots.size > 0;
-
-  // Pending/processing start or restart commands that are still live also count
-  // as "starting" for the confirmation decision. The running total bounds all
-  // target machines and both statuses together.
+  // Pending/processing start or restart commands that are still live are the
+  // only Convex-owned "starting" signal. The running total bounds all target
+  // machines and both statuses together.
+  const slots = new Set<string>();
   const now = Date.now();
   const commandRows: Doc<'chatroom_machineCommandInbox'>[] = [];
   let examined = 0;
@@ -188,7 +138,6 @@ export async function planChatroomTeamSwitchStop(
           continue;
         if (row.command.chatroomId !== args.chatroomId) continue;
         if (row.deadline <= now) continue;
-        hadRunningOrStarting = true;
         slots.add(slotKey(row.command.role, machineId, row.command.workingDir));
       }
     }
@@ -196,11 +145,10 @@ export async function planChatroomTeamSwitchStop(
 
   return {
     workspaces,
-    statusRows,
     commandRows,
     registeredMachineIds,
     unavailableMachineIds,
-    hadRunningOrStarting,
+    hadRunningOrStarting: slots.size > 0,
     activeAgentCount: slots.size,
   };
 }
@@ -311,19 +259,15 @@ async function requestWorkspaceScopedStops(
 
   const workspaces = await listActiveWorkspaces(ctx, args.chatroomId);
 
-  const [launchRequests, statusRows, participants] = await Promise.all([
+  const [launchRequests, participants] = await Promise.all([
     listLastSentLaunchRequestsForChatroom(ctx, { chatroomId: args.chatroomId }),
-    ctx.db
-      .query('chatroom_agentRoleStatusReadModel')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-      .collect(),
     ctx.db
       .query('chatroom_participants')
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
       .collect(),
   ]);
   const machineIds = new Set<string>();
-  addObservedMachineIds(machineIds, { launchRequests, statusRows, participants });
+  addObservedMachineIds(machineIds, { launchRequests, participants });
   for (const workspace of workspaces) machineIds.add(workspace.machineId);
 
   if (machineIds.size === 0) {

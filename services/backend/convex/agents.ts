@@ -33,7 +33,6 @@ import {
   getLastSentLaunchRequestForRole,
   listLastSentLaunchRequestsForChatroom,
 } from '../src/domain/usecase/agent/get-last-sent-launch-request';
-import { resolveMessageWakeTarget } from '../src/domain/usecase/agent/message-wake-target';
 import { pickBestRoleStatusRow } from '../src/domain/usecase/agent/pick-role-status-row';
 import { requestAgentRestart } from '../src/domain/usecase/agent/request-agent-restart';
 import { requestChatroomAgentOperation as requestChatroomAgentOperationUseCase } from '../src/domain/usecase/agent/request-chatroom-agent-operation';
@@ -41,14 +40,11 @@ import {
   requestChatroomWorkspaceAgentStop,
   requestWorkspaceAgentStop,
 } from '../src/domain/usecase/agent/request-chatroom-workspace-agent-stop';
+import { requestMessageWake } from '../src/domain/usecase/agent/request-message-wake';
 import { resolveAgentConfigTarget } from '../src/domain/usecase/agent/resolve-agent-config-target';
 import { saveAgentConfig } from '../src/domain/usecase/agent/save-agent-config';
 import { startAgent as startAgentUseCase } from '../src/domain/usecase/agent/start-agent';
-import {
-  startAgentFromCurrentWorkspaceConfig,
-  startAgentsFromCurrentConfig,
-  type StartAgentsResult,
-} from '../src/domain/usecase/agent/start-agent-from-current-config';
+import { startAgentFromCurrentWorkspaceConfig } from '../src/domain/usecase/agent/start-agent-from-current-config';
 import {
   applyTopAgentFavorites as applyTopAgentFavoritesUseCase,
   getAgentFavoritePlan as getAgentFavoritePlanUseCase,
@@ -297,23 +293,13 @@ export const applyTopAgentFavorites = mutation({
 });
 
 /**
- * Message-triggered wake-up. Starts every configured role in the chatroom's
- * primary workspace that is not running, permanent or ephemeral. The status read
- * model is only a filter; the daemon decides whether each queued request is
- * already satisfied.
+ * Message-triggered wake-up. Convex appends one `agent_wake` action for every
+ * configured role on the room's routing machine. The daemon decides per role
+ * whether to start or skip from its applied configuration and local slots.
  */
 export const startNonRunningAgentsForChatroom = internalMutation({
   args: { chatroomId: v.id('chatroom_rooms') },
-  handler: async (ctx, args): Promise<StartAgentsResult> => {
-    const target = await resolveMessageWakeTarget(ctx, args.chatroomId);
-    if (!target) return { started: [], skipped: [], failed: [] };
-    return startAgentsFromCurrentConfig(ctx, {
-      chatroomId: args.chatroomId,
-      workspaceId: target.workspace._id,
-      roles: target.roles,
-      requestedBy: target.ownerId,
-    });
-  },
+  handler: async (ctx, args) => requestMessageWake(ctx, { chatroomId: args.chatroomId }),
 });
 
 /** Canonical one-time restart command from the webapp. */

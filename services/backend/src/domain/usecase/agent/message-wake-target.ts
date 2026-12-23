@@ -1,4 +1,3 @@
-import { selectWakeableAgentRoles } from './select-wakeable-agent-roles';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { resolveActiveTeam } from '../team/active-team-structure';
@@ -15,10 +14,14 @@ export interface MessageWakeTarget {
 }
 
 /**
- * Single owner of the message-wake set. The message wake starts it, and the
- * wake favourites plan previews it. Do not recompute it elsewhere.
+ * Single owner of the message-wake set. The message wake appends it to the
+ * machine action stream, and the wake favourites plan previews it. Do not
+ * recompute it elsewhere.
+ *
+ * Every configured team role is returned. The daemon decides which slots to
+ * start or skip from its applied configuration and local slots, so Convex
+ * never reads the daemon-fed status projection to pick wakeable roles.
  */
-// fallow-ignore-next-line complexity
 export async function resolveMessageWakeTarget(
   ctx: DbCtx,
   chatroomId: Id<'chatroom_rooms'>
@@ -31,21 +34,13 @@ export async function resolveMessageWakeTarget(
     fallbackToNewest: false,
   });
   if (!workspace) return null;
-  const configuredRoles = resolved.structure.roles
+  const roles = resolved.structure.roles
     .map(({ role }) => role)
     // Match the plan filter and getActiveTeamMemberRoles.
     .filter((role) => role.trim().toLowerCase() !== 'user');
-  const statusRows = await ctx.db
-    .query('chatroom_agentRoleStatusReadModel')
-    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-    .collect();
   return {
     ownerId: chatroom.ownerId,
     workspace,
-    roles: selectWakeableAgentRoles({
-      roles: configuredRoles,
-      workspaceId: workspace._id,
-      statusRows,
-    }),
+    roles,
   };
 }

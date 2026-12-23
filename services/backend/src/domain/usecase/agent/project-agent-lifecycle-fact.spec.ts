@@ -317,17 +317,71 @@ describe('projectAgentLifecycleFact exited branch', () => {
     expect(row?.observedPid).toBeUndefined();
   });
 
-  test('non-zero pid mismatch is skipped and leaves the row unchanged', async () => {
+  test('a non-zero pid exit applies: Convex keeps no pid guard', async () => {
     const s = await setup();
     await seedRunningBuilder(s, 4242);
 
     const result = await exit(s, 9999, 300);
 
-    expect(result).toMatchObject({ success: true, skipped: true });
-    expect(result.rejectionReason).toBe('pid_mismatch');
+    expect(result).toMatchObject({ success: true, skipped: false });
     const row = await rowFor(s.chatroomId, 'builder');
-    expect(row?.status).toBe('waiting');
-    expect(row?.observedPid).toBe(4242);
+    expect(row?.status).toBe('offline');
+    expect(row?.observedPid).toBeUndefined();
+  });
+
+  test('a stale exit is rejected by causal order', async () => {
+    const s = await setup();
+    await seedRunningBuilder(s, 4242);
+    // Record a newer causal position on the row than the exit fact carries.
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('chatroom_agentRoleStatusReadModel')
+        .withIndex('by_chatroom_role', (q) =>
+          q.eq('chatroomId', s.chatroomId).eq('role', 'builder')
+        )
+        .first();
+      await ctx.db.patch('chatroom_agentRoleStatusReadModel', row!._id, {
+        lastLifecycleOrder: { journalId: 'journal-exit', sequence: 5 },
+      });
+    });
+
+    const stale = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: s.sessionId,
+      machineId: s.machineId,
+      outboxOrder: { journalId: 'journal-exit', sequence: 4 },
+      fact: {
+        kind: 'exited' as const,
+        chatroomId: s.chatroomId,
+        role: 'builder',
+        pid: 4242,
+        revisionKey: 'exit:400',
+        emittedAt: 400,
+      },
+    });
+
+    expect(stale).toMatchObject({ success: true, skipped: true, rejectionReason: 'stale_event' });
+    const unchanged = await rowFor(s.chatroomId, 'builder');
+    expect(unchanged?.status).toBe('waiting');
+    expect(unchanged?.observedPid).toBe(4242);
+
+    const later = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: s.sessionId,
+      machineId: s.machineId,
+      outboxOrder: { journalId: 'journal-exit', sequence: 6 },
+      fact: {
+        kind: 'exited' as const,
+        chatroomId: s.chatroomId,
+        role: 'builder',
+        pid: 4242,
+        revisionKey: 'exit:500',
+        emittedAt: 500,
+      },
+    });
+
+    expect(later).toMatchObject({ success: true, skipped: false });
+    const applied = await rowFor(s.chatroomId, 'builder');
+    expect(applied?.status).toBe('offline');
+    expect(applied?.observedPid).toBeUndefined();
   });
 
   test('an exit for a role without a launch request reports not_configured', async () => {

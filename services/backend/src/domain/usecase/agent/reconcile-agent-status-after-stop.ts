@@ -55,9 +55,11 @@ function claimsLiveProcess(row: RoleStatusRow): boolean {
  * Bounded status rows for the targets a marked team-switch stop reported.
  *
  * Each target reads one role through `by_chatroom_role`, so unrelated roles are
- * never read and their row count cannot block the stop. A row is kept only when
- * it belongs to the reporting machine and, when the target names a directory,
- * that directory. The role `user` is never a stopped agent target.
+ * never read and their row count cannot block the stop. A row is kept when it
+ * belongs to the reporting machine, or when it is a legacy row with no machine
+ * id (no machine can claim it, so the reporting machine's completion resets
+ * it). When the target names a directory, the row's directory must match. The
+ * role `user` is never a stopped agent target.
  */
 export async function readStatusRowsForTargets(
   ctx: QueryCtx | MutationCtx,
@@ -80,7 +82,7 @@ export async function readStatusRowsForTargets(
       'status row'
     );
     for (const row of candidates) {
-      if (row.machineId !== args.machineId) continue;
+      if (row.machineId !== undefined && row.machineId !== args.machineId) continue;
       if (target.workingDir !== undefined && !isSameWorkingDir(row.workingDir, target.workingDir))
         continue;
       rows.set(row._id, row);
@@ -95,6 +97,9 @@ export async function readStatusRowsForTargets(
  * a live process. Called only after the daemon confirmed every process in scope
  * is stopped (`chatroom_shutdown_complete`). Ordering and machine guards live in
  * `projectAgentRoleStatusReadModel`.
+ *
+ * A fact that reports its stopped targets reads only those target rows. A
+ * legacy fact without targets keeps the bounded room scan.
  */
 // fallow-ignore-next-line complexity
 export async function reconcileAgentStatusAfterStop(
@@ -102,18 +107,31 @@ export async function reconcileAgentStatusAfterStop(
   args: {
     machineId: string;
     scope: StopScope;
+    /** Exact targets the stop reported. Absent on a legacy fact. */
+    targets?: readonly StopTarget[] | undefined;
     emittedAt: number;
     revisionKey: string;
+    /** Durable causal position from the daemon outbox, when the fact carries one. */
+    outboxOrder?: LifecycleOutboxOrder | undefined;
   }
 ): Promise<{ reconciledCount: number }> {
-  const rows = await ctx.db
-    .query('chatroom_agentRoleStatusReadModel')
-    .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.scope.chatroomId))
-    .collect();
+  const rows =
+    args.targets === undefined
+      ? await ctx.db
+          .query('chatroom_agentRoleStatusReadModel')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.scope.chatroomId))
+          .collect()
+      : await readStatusRowsForTargets(ctx, {
+          chatroomId: args.scope.chatroomId,
+          machineId: args.machineId,
+          targets: args.targets,
+        });
 
   let reconciledCount = 0;
   for (const row of rows) {
-    if (row.machineId !== args.machineId) continue;
+    // A target-scoped read already filtered by machine, including unattributed
+    // legacy rows. The legacy room scan still filters by the reporting machine.
+    if (args.targets === undefined && row.machineId !== args.machineId) continue;
     if (!claimsLiveProcess(row)) continue;
     if (!isInStopScope(row, args.scope)) continue;
     const result = await projectAgentRoleStatusReadModel(ctx, {
@@ -124,6 +142,7 @@ export async function reconcileAgentStatusAfterStop(
       sourceMachineId: args.machineId,
       sourceEventAt: args.emittedAt,
       sourceRevisionKey: args.revisionKey,
+      ...(args.outboxOrder === undefined ? {} : { sourceOutboxOrder: args.outboxOrder }),
       clearObservedPid: true,
       observedAt: args.emittedAt,
     });

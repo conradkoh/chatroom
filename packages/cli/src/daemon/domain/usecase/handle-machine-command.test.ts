@@ -12,6 +12,7 @@ import {
   createMachineCommandHandler,
   type MachineCommandHandlerDeps,
 } from './handle-machine-command.js';
+import type { AgentConfigState } from './reconcile-agent-config-inbox.js';
 import type { GitCloneJobDeps } from './run-git-clone-job.js';
 import type {
   ClaimedMachineCommand,
@@ -65,6 +66,15 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
     reason: 'success',
   }));
   const reassignTasksOnTeamSwitch = vi.fn(() => ['task-1']);
+  const wakeStartAgent = vi.fn(async () => undefined);
+  const wakeRegisterWorkspace = vi.fn(async () => undefined);
+  const wakeConfigGet = vi.fn((_chatroomId: string, _role: string, workingDir?: string) => ({
+    agentHarness: 'opencode-sdk',
+    model: 'wake-model',
+    workingDir: workingDir ?? '/repo/wake',
+  }));
+  const wakeConfigState = vi.fn((): AgentConfigState => 'ready');
+  const wakeGetSlot = vi.fn(() => undefined);
   const startAgent = vi.fn(async () => undefined);
   const emitAgentStartFailed = vi.fn(async () => undefined);
   const runRestart = vi.fn(async () => undefined);
@@ -95,6 +105,21 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
     taskComplete: { completeTask, log: () => undefined },
     taskPromote: { requestPromotion, log: () => undefined },
     teamSwitch: { reassignTasksOnTeamSwitch, log: () => undefined },
+    agentWake: {
+      config: { get: wakeConfigGet, state: wakeConfigState },
+      slots: { getSlot: wakeGetSlot },
+      start: {
+        agentProcessManager: { startAgent: wakeStartAgent },
+        session: {
+          sessionId: 'test-session',
+          machineId: 'test-machine-id',
+          hostname: 'test-host',
+          emitAgentStartFailed,
+          registerWorkspace: wakeRegisterWorkspace,
+        },
+      },
+      log: () => undefined,
+    },
     workspace: { refresh: workspaceRefresh },
     localAction: { localAction: { execute: localActionExecute } },
     gitClone: {
@@ -139,6 +164,11 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
       completeTask,
       requestPromotion,
       reassignTasksOnTeamSwitch,
+      wakeStartAgent,
+      wakeRegisterWorkspace,
+      wakeConfigGet,
+      wakeConfigState,
+      wakeGetSlot,
       startAgent,
       emitAgentStartFailed,
       runRestart,
@@ -260,6 +290,59 @@ describe('createMachineCommandHandler', () => {
       chatroomId: 'room-1',
       entryPointRole: 'planner',
     });
+  });
+
+  it('starts each configured role for an agent_wake stream action once', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-agent-wake-1',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'agent_wake' as const,
+        chatroomId: 'room-1',
+        workspaceId: 'workspace-1',
+        workingDir: '/repo/wake',
+        roles: ['builder', 'coordinator'],
+      },
+    };
+
+    await handler(event);
+    await handler(event);
+
+    expect(spies.wakeConfigState).toHaveBeenCalledWith('room-1', 'builder', '/repo/wake');
+    expect(spies.wakeStartAgent).toHaveBeenCalledTimes(2);
+    expect(spies.wakeStartAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ chatroomId: 'room-1', role: 'builder', model: 'wake-model' })
+    );
+    expect(spies.wakeStartAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ chatroomId: 'room-1', role: 'coordinator', model: 'wake-model' })
+    );
+  });
+
+  it('skips an agent_wake role without a ready configuration', async () => {
+    const { handler, spies } = createHandler();
+    spies.wakeConfigState.mockReturnValue('syncing');
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-agent-wake-2',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'agent_wake' as const,
+        chatroomId: 'room-1',
+        workspaceId: 'workspace-1',
+        workingDir: '/repo/wake',
+        roles: ['builder'],
+      },
+    };
+
+    await handler(event);
+
+    expect(spies.wakeStartAgent).not.toHaveBeenCalled();
   });
 
   it('processes daemon.ping and logs daemon.pong via the audit port', async () => {

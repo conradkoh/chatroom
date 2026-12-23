@@ -16,6 +16,7 @@ import type { AgenticQuerySubscriptionSession } from './agentic-query/types.js';
 import {
   createRequestStartAgentDeps,
   createRestartAgentDeps,
+  createStartAgentDeps,
 } from './bridge/agent-control-bridge.js';
 import { createRefreshCapabilitiesCommandDeps } from './bridge/capabilities-bridge.js';
 import { createCommandRunDeps } from './bridge/command-run-bridge.js';
@@ -412,6 +413,11 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       },
       teamSwitch: {
         reassignTasksOnTeamSwitch: (args) => session.taskService.reassignTasksOnTeamSwitch(args),
+      },
+      agentWake: {
+        config: session.agentConfigRegistry,
+        slots: deps.agentProcessManagerService,
+        start: createStartAgentDeps(session, deps.agentProcessManagerService),
       },
       createRequestRestartAgentDeps: (nativeDelivery) =>
         createRestartAgentDeps(

@@ -31,6 +31,7 @@ import {
 import { syncProjectRoots, type SyncProjectRootsDeps } from './sync-project-roots.js';
 import { teamSwitchCommand, type TeamSwitchCommandDeps } from './team-switch-command.js';
 import { uploadMachineBackup, type UploadMachineBackupDeps } from './upload-machine-backup.js';
+import { wakeAgentCommand, type WakeAgentCommandDeps } from './wake-agent-command.js';
 import { formatTimestamp } from '../../../utils/format-timestamp.js';
 import type {
   ClaimedMachineCommand,
@@ -76,6 +77,8 @@ export interface MachineCommandHandlerDeps {
   taskPromote: TaskPromoteCommandDeps;
   /** Reassigns local in-flight tasks for the `team_switch` action. */
   teamSwitch: TeamSwitchCommandDeps;
+  /** Wakes the configured roles of the `agent_wake` action. */
+  agentWake: WakeAgentCommandDeps;
   ping: HandleDaemonPingDeps;
   workspace: WorkspaceRefreshPort;
   localAction: Omit<ExecuteLocalActionDeps, 'workspace'>;
@@ -193,6 +196,16 @@ async function handleTeamSwitchCommand(
 ): Promise<void> {
   if (tracker.commandIds.has(event._id)) return;
   teamSwitchCommand(deps.teamSwitch, event as Extract<CommandEvent, { type: 'team_switch' }>);
+  tracker.commandIds.set(event._id, Date.now());
+}
+
+async function handleAgentWakeCommand(
+  event: CommandEvent,
+  tracker: DedupTracker,
+  deps: MachineCommandHandlerDeps
+): Promise<void> {
+  if (tracker.commandIds.has(event._id)) return;
+  await wakeAgentCommand(deps.agentWake, event as Extract<CommandEvent, { type: 'agent_wake' }>);
   tracker.commandIds.set(event._id, Date.now());
 }
 
@@ -330,6 +343,7 @@ const commandEventHandlers: {
   task_complete: handleTaskCompleteCommand,
   task_promote: handleTaskPromoteCommand,
   team_switch: handleTeamSwitchCommand,
+  agent_wake: handleAgentWakeCommand,
   'daemon.ping': handlePingCommand,
   'daemon.gitRefresh': handleGitRefreshCommand,
   'daemon.localAction': handleLocalActionCommand,
