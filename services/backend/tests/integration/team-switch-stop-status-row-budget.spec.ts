@@ -155,7 +155,7 @@ async function completeStop(
   machineId: string,
   chatroomId: Id<'chatroom_rooms'>,
   commandId: Id<'chatroom_machineCommandInbox'>,
-  stoppedTargets?: { role: string; workingDir?: string }[]
+  stoppedTargets: { role: string; workingDir?: string }[]
 ) {
   return await t.mutation(api.machines.projectAgentLifecycleFact, {
     sessionId,
@@ -165,7 +165,7 @@ async function completeStop(
       chatroomId,
       commandId,
       stopProof: 'verified-targets',
-      ...(stoppedTargets === undefined ? {} : { stoppedTargets }),
+      stoppedTargets,
       revisionKey: `shutdown:${commandId}`,
       emittedAt: Date.now(),
     },
@@ -305,52 +305,6 @@ describe('team switch stop completion with reported targets', () => {
     await expect(
       completeStop(sessionId, machineId, chatroomId, stopId, [{ role: 'builder' }])
     ).rejects.toMatchObject({ data: { code: 'AGENT_OPERATION_LIMIT' } });
-    expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
-  });
-});
-
-describe('team switch stop completion legacy room scope', () => {
-  test.each([512, 513])(
-    'completes a marked stop when the machine holds %i status rows in another room',
-    async (machineRowsInOtherRoom) => {
-      const { sessionId, chatroomId, machineId } = await setupSwitchedRoom(
-        `tsb-other-${machineRowsInOtherRoom}`
-      );
-      const otherChatroomId = await t.mutation(api.chatrooms.create, {
-        sessionId,
-        teamStructureId: 'duo@1',
-      });
-      await seedOfflineStatusRows(otherChatroomId, machineId, machineRowsInOtherRoom);
-
-      const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
-      const completed = await completeStop(sessionId, machineId, chatroomId, stopId);
-
-      expect(completed.skipped).toBeFalsy();
-      expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
-    }
-  );
-
-  test('completes when the switched room itself has 512 status rows', async () => {
-    const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-room-512');
-    const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
-    // 1 seeded `builder` row plus 511 filler rows: 512 rows in the switched room.
-    await seedOfflineStatusRows(chatroomId, machineId, 511);
-
-    const completed = await completeStop(sessionId, machineId, chatroomId, stopId);
-
-    expect(completed.skipped).toBeFalsy();
-    expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
-  });
-
-  test('throws AGENT_OPERATION_LIMIT when the switched room itself has 513 status rows', async () => {
-    const { sessionId, chatroomId, machineId } = await setupSwitchedRoom('tsb-room-513');
-    const stopId = await switchTeamAndAcknowledgeStop(sessionId, chatroomId, machineId);
-    // 1 seeded `builder` row plus 512 filler rows: 513 rows in the switched room.
-    await seedOfflineStatusRows(chatroomId, machineId, 512);
-
-    await expect(completeStop(sessionId, machineId, chatroomId, stopId)).rejects.toMatchObject({
-      data: { code: 'AGENT_OPERATION_LIMIT' },
-    });
     expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
   });
 });

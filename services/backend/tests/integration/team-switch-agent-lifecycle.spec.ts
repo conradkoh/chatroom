@@ -232,6 +232,9 @@ async function roomState(chatroomId: Id<'chatroom_rooms'>) {
   return { rows: sort(rows), metrics: sort(metrics) };
 }
 
+/** Roles seeded in these fixtures; the stop reports each role it stopped. */
+const STOPPED_TARGETS = [{ role: 'builder' }, { role: 'planner' }, { role: 'solo' }];
+
 async function completeStop(
   sessionId: SessionId,
   machineId: string,
@@ -242,6 +245,7 @@ async function completeStop(
     proof?: boolean;
     /** `null` omits the position entirely; absent uses the default first slot. */
     order?: { journalId: string; sequence: number } | null | undefined;
+    stoppedTargets?: { role: string; workingDir?: string }[];
   }
 ) {
   const order =
@@ -256,6 +260,7 @@ async function completeStop(
       chatroomId,
       commandId,
       ...(options?.proof === false ? {} : { stopProof: 'verified-targets' }),
+      stoppedTargets: options?.stoppedTargets ?? STOPPED_TARGETS,
       revisionKey: `shutdown:${commandId}`,
       emittedAt,
     },

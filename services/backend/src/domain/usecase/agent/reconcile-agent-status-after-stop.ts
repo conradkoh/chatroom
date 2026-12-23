@@ -19,12 +19,6 @@ const LIVE_CLAIM_STATUSES: ReadonlySet<RoleStatusRow['status']> = new Set([
   'stopping',
 ]);
 
-export interface StopScope {
-  chatroomId: Id<'chatroom_rooms'>;
-  role?: string | undefined;
-  workingDir?: string | undefined;
-}
-
 /** One role and optional directory that the daemon reported as stopped. */
 export interface StopTarget {
   role: string;
@@ -41,12 +35,6 @@ function isSameWorkingDir(rowDir: string | undefined, scopeDir: string): boolean
 }
 
 // fallow-ignore-next-line complexity
-function isInStopScope(row: RoleStatusRow, scope: StopScope): boolean {
-  if (scope.role && row.role !== scope.role.trim().toLowerCase()) return false;
-  if (scope.workingDir && !isSameWorkingDir(row.workingDir, scope.workingDir)) return false;
-  return true;
-}
-
 function claimsLiveProcess(row: RoleStatusRow): boolean {
   return LIVE_CLAIM_STATUSES.has(row.status) || row.observedPid !== undefined;
 }
@@ -98,42 +86,32 @@ export async function readStatusRowsForTargets(
  * is stopped (`chatroom_shutdown_complete`). Ordering and machine guards live in
  * `projectAgentRoleStatusReadModel`.
  *
- * A fact that reports its stopped targets reads only those target rows. A
- * legacy fact without targets keeps the bounded room scan.
+ * The fact names its exact stopped targets, so only those target rows are read
+ * and reset. No room scan runs.
  */
 // fallow-ignore-next-line complexity
 export async function reconcileAgentStatusAfterStop(
   ctx: MutationCtx,
   args: {
     machineId: string;
-    scope: StopScope;
-    /** Exact targets the stop reported. Absent on a legacy fact. */
-    targets?: readonly StopTarget[] | undefined;
+    chatroomId: Id<'chatroom_rooms'>;
+    /** Exact targets the stop reported. */
+    targets: readonly StopTarget[];
     emittedAt: number;
     revisionKey: string;
     /** Durable causal position from the daemon outbox, when the fact carries one. */
     outboxOrder?: LifecycleOutboxOrder | undefined;
   }
 ): Promise<{ reconciledCount: number }> {
-  const rows =
-    args.targets === undefined
-      ? await ctx.db
-          .query('chatroom_agentRoleStatusReadModel')
-          .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.scope.chatroomId))
-          .collect()
-      : await readStatusRowsForTargets(ctx, {
-          chatroomId: args.scope.chatroomId,
-          machineId: args.machineId,
-          targets: args.targets,
-        });
+  const rows = await readStatusRowsForTargets(ctx, {
+    chatroomId: args.chatroomId,
+    machineId: args.machineId,
+    targets: args.targets,
+  });
 
   let reconciledCount = 0;
   for (const row of rows) {
-    // A target-scoped read already filtered by machine, including unattributed
-    // legacy rows. The legacy room scan still filters by the reporting machine.
-    if (args.targets === undefined && row.machineId !== args.machineId) continue;
     if (!claimsLiveProcess(row)) continue;
-    if (!isInStopScope(row, args.scope)) continue;
     const result = await projectAgentRoleStatusReadModel(ctx, {
       chatroomId: row.chatroomId,
       workspaceId: row.workspaceId,

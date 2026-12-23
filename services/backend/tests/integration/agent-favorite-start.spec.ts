@@ -370,6 +370,7 @@ async function completeMarkedStops(seeded: Seeded): Promise<void> {
         chatroomId: seeded.chatroomId,
         commandId: row._id,
         stopProof: 'verified-targets',
+        stoppedTargets: [],
         revisionKey: `shutdown:${row._id}`,
         emittedAt: Date.now(),
       },
