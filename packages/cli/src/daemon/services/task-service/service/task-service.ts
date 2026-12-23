@@ -1,5 +1,7 @@
 // fallow-ignore-file complexity
 
+import { TASK_MIRROR_RECONCILE_INTERVAL_MS } from '@workspace/backend/config/reliability.js';
+
 import type { NativeDeliverySessionHandles } from './native-task-injector.js';
 import type {
   TaskDeliveryOperations,
@@ -8,6 +10,7 @@ import type {
 import type { TaskDeliverySnapshotStore } from './ports/task-delivery-snapshot.js';
 import {
   buildTaskServiceDebugState,
+  type TaskMirrorReconcileDebugState,
   type TaskServiceDebugState,
   type TaskServiceRoleStateCounts,
 } from './task-service-debug-state.js';
@@ -18,6 +21,11 @@ import type { TaskChangeStreamEntry } from '../../../domain/entities/machine-act
 import type { PromotionRequestOutcome } from '../../../domain/entities/promotion-request-outcome.js';
 import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
 import { applyTaskChangeToSnapshot } from '../../../domain/usecase/apply-task-change.js';
+import {
+  mergeSnapshotWithLocalTasks,
+  summarizeMirrorReconcilePass,
+  type MirrorReconcilePassCounts,
+} from '../../../domain/usecase/reconcile-task-mirror-snapshot.js';
 import {
   planReconcileTaskStatuses,
   shouldEvictStagedSnapshot,
@@ -66,6 +74,10 @@ import {
   type TaskHandoffRepository,
   type TaskHandoffRecord,
 } from '../infrastructure/repository/task-handoff-repository.js';
+
+const REJECTED_PROJECTION_RECONCILE_DELAY_MS = 100;
+/** Upper bound on the diagnostic last-error string kept in mirror reconcile stats. */
+const MAX_MIRROR_RECONCILE_ERROR_LENGTH = 200;
 
 export type TaskServiceNotification =
   | {
@@ -128,8 +140,18 @@ export type TaskServiceListener = (
 ) => Promise<TaskServiceDeliveryConfirmation | void> | TaskServiceDeliveryConfirmation | void;
 
 export interface TaskService extends TaskDeliveryOperations {
-  /** Seeds an empty durable store from the legacy snapshot query, then starts recovery. */
+  /**
+   * Reconciles the durable store from the authoritative machine-wide snapshot
+   * query, then starts recovery.
+   */
   startTaskInbox(): Promise<void>;
+  /**
+   * Fetches the authoritative machine-wide active task snapshot and reconciles
+   * it into the local mirror through the same path as a stream feed emission.
+   * A fetch failure is logged and swallowed so boot and agent start still
+   * deliver already-known tasks.
+   */
+  reconcileTasksFromBackend(): Promise<void>;
   /** Applies one ordered task change from the machine action stream. */
   applyTaskChange(entry: TaskChangeStreamEntry): void;
   /** Clears stream-fed task state so a rebound stream replays from zero. */
@@ -297,6 +319,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   });
 
   const taskStateRepository = deps.taskStateRepository ?? createInMemoryTaskStateRepository();
+  const taskInboxState = new TaskInboxState(taskStateRepository);
+  const listeners = new Set<TaskServiceListener>();
+  let inboxStopped = false;
   const projectionPublisher = createTaskProjectionPublisher({
     repository: taskStateRepository,
     machineId: deps.machineId,
@@ -311,12 +336,16 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       if (result === undefined) {
         throw new Error('daemon.taskProjection.apply returned no result');
       }
+      if (result === 'rejected') {
+        const localTask = taskInboxState.listAll().find((task) => task.taskId === fact.taskId);
+        console.warn(
+          `[TaskService] task projection rejected machine=${deps.machineId} chatroom=${localTask?.chatroomId ?? 'unknown'} task=${fact.taskId} role=${localTask?.agentConfig.role ?? fact.assignedTo ?? 'unknown'} status=${fact.status} order=${fact.order.journalId}:${fact.order.sequence}; reconciling task snapshot`
+        );
+        requestRejectedProjectionReconcile();
+      }
       return result;
     },
   });
-  const taskInboxState = new TaskInboxState(taskStateRepository);
-  const listeners = new Set<TaskServiceListener>();
-  let inboxStopped = false;
   // Last observed placement-derived feed group per (chatroom, role). A role
   // is woken for reconciliation only when its feed entry changes. A restart
   // starts empty so the first feed read adopts every existing task.
@@ -325,6 +354,26 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   let bootstrapRecoveryAttempts = 0;
   let bootstrapRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
   let bootstrapRecoveryPromise: Promise<void> | undefined;
+  // Monotonic task-stream epoch, bumped by every applied action-stream change
+  // and by a stream-state reset. A snapshot reconcile captures it before the
+  // fetch and skips removals when it changed, so a task that arrived on the
+  // stream while the fetch was in flight is never deleted by a stale snapshot.
+  let taskStreamEpoch = 0;
+
+  // Task-mirror snapshot reconcile safety net: counters exposed by debugState,
+  // plus the single-flight/coalesced runner shared by boot, periodic, stream
+  // reset, rejected-projection and explicit reconcile requests.
+  let mirrorReconcileAttempts = 0;
+  let mirrorReconcileSuccesses = 0;
+  let mirrorReconcileFailures = 0;
+  let mirrorReconcileLastAttemptAt: number | null = null;
+  let mirrorReconcileLastSuccessAt: number | null = null;
+  let mirrorReconcileLastError: string | null = null;
+  let mirrorReconcileLastPass: MirrorReconcilePassCounts | null = null;
+  let activeSnapshotReconcile: Promise<void> | undefined;
+  let queuedSnapshotReconcile: Promise<void> | undefined;
+  let periodicMirrorReconcileTimer: ReturnType<typeof setInterval> | undefined;
+  let streamResetReconcileTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Turn-end attempts, per (chatroom, role, taskId), persisted in the task state
   // repository so they survive a restart. Two independent counters:
@@ -905,11 +954,135 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   };
 
   /**
+   * Fetches the machine-wide active snapshot and reconciles it through the
+   * same status-feed path. Records reconcile stats and throws on fetch failure
+   * so boot keeps its bootstrap failure handling; background callers log.
+   */
+  const performSnapshotReconcile = async (): Promise<void> => {
+    const epoch = taskStreamEpoch;
+    mirrorReconcileAttempts += 1;
+    mirrorReconcileLastAttemptAt = now();
+    try {
+      const snapshot = await gateway.listActiveTaskStatuses({
+        sessionId: deps.sessionId,
+        machineId: deps.machineId,
+      });
+      if (inboxStopped) return;
+      let tasksToApply: readonly AssignedTask[] = snapshot;
+      let removalsSkippedByEpoch = 0;
+      if (taskStreamEpoch !== epoch) {
+        const merged = mergeSnapshotWithLocalTasks({
+          snapshot,
+          localTasks: taskInboxState.listAll(),
+        });
+        tasksToApply = merged.tasks;
+        removalsSkippedByEpoch = merged.removalsSkippedByEpoch;
+        console.log(
+          `[TaskService] task-status snapshot reconcile skipped removals: stream epoch changed ${epoch}->${taskStreamEpoch}`
+        );
+      }
+      const pass = summarizeMirrorReconcilePass({
+        previousTasks: taskInboxState.listAll(),
+        nextTasks: tasksToApply,
+        removalsSkippedByEpoch,
+      });
+      reconcileTaskStatuses(tasksToApply);
+      mirrorReconcileSuccesses += 1;
+      mirrorReconcileLastSuccessAt = now();
+      mirrorReconcileLastPass = pass;
+    } catch (error) {
+      mirrorReconcileFailures += 1;
+      const message = error instanceof Error ? error.message : String(error);
+      mirrorReconcileLastError = message.slice(0, MAX_MIRROR_RECONCILE_ERROR_LENGTH);
+      throw error;
+    }
+  };
+
+  /**
+   * Single-flight snapshot reconcile with trailing coalescing: concurrent
+   * requests never overlap, and any request that arrives while a pass is in
+   * flight shares one follow-up pass after it settles.
+   */
+  const enqueueSnapshotReconcile = (): Promise<void> => {
+    if (inboxStopped) return Promise.resolve();
+    if (activeSnapshotReconcile === undefined) {
+      const run = performSnapshotReconcile().finally(() => {
+        if (activeSnapshotReconcile === run) activeSnapshotReconcile = undefined;
+      });
+      activeSnapshotReconcile = run;
+      return run;
+    }
+    if (queuedSnapshotReconcile === undefined) {
+      queuedSnapshotReconcile = activeSnapshotReconcile
+        .catch(() => undefined)
+        .then(() => {
+          queuedSnapshotReconcile = undefined;
+          if (inboxStopped) return;
+          return enqueueSnapshotReconcile();
+        });
+    }
+    return queuedSnapshotReconcile;
+  };
+
+  const reconcileTasksFromBackend = async (): Promise<void> => {
+    try {
+      await enqueueSnapshotReconcile();
+    } catch (error) {
+      console.warn(
+        `[TaskService] task-status snapshot reconcile failed: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  };
+
+  // A rejected projection is terminal for the outbox, but it means the local
+  // mirror may be stale (for example the role placement moved machines).
+  // Coalesce a burst of rejections into one trailing snapshot reconcile, run
+  // fire-and-forget so the publisher's send path never awaits itself.
+  let rejectedProjectionReconcileTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const requestRejectedProjectionReconcile = (): void => {
+    if (inboxStopped) return;
+    if (rejectedProjectionReconcileTimer !== undefined) {
+      clearTimeout(rejectedProjectionReconcileTimer);
+    }
+    rejectedProjectionReconcileTimer = setTimeout(() => {
+      rejectedProjectionReconcileTimer = undefined;
+      if (inboxStopped) return;
+      void reconcileTasksFromBackend();
+    }, REJECTED_PROJECTION_RECONCILE_DELAY_MS);
+    rejectedProjectionReconcileTimer.unref?.();
+  };
+
+  // A stream rebind clears the mirror and replays from zero. Schedule one
+  // snapshot reconcile out of band so replay never waits on a backend read;
+  // the saved stream epoch guard keeps concurrent replay and snapshot removals
+  // from deleting each other's arrivals.
+  const scheduleStreamResetReconcile = (): void => {
+    if (inboxStopped || streamResetReconcileTimer !== undefined) return;
+    streamResetReconcileTimer = setTimeout(() => {
+      streamResetReconcileTimer = undefined;
+      if (inboxStopped) return;
+      void reconcileTasksFromBackend();
+    }, 0);
+    streamResetReconcileTimer.unref?.();
+  };
+
+  const startPeriodicMirrorReconcile = (): void => {
+    if (periodicMirrorReconcileTimer !== undefined) return;
+    periodicMirrorReconcileTimer = setInterval(() => {
+      if (inboxStopped) return;
+      void reconcileTasksFromBackend();
+    }, TASK_MIRROR_RECONCILE_INTERVAL_MS);
+    periodicMirrorReconcileTimer.unref?.();
+  };
+
+  /**
    * Applies one ordered task change from the machine action stream. The
    * resulting snapshot runs the same reconciliation as the legacy seed, so
    * adopted and departed tasks, watchers, and notifications stay unchanged.
    */
   const applyTaskChange = (entry: TaskChangeStreamEntry): void => {
+    taskStreamEpoch += 1;
     const nextTasks = applyTaskChangeToSnapshot(taskInboxState.listAll(), entry);
     reconcileTaskStatuses(nextTasks);
     // An ingress delete can leave the room with no active task. The daemon then
@@ -974,6 +1147,17 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     },
   });
 
+  const mirrorReconcileDebugState = (): TaskMirrorReconcileDebugState => ({
+    attemptCount: mirrorReconcileAttempts,
+    successCount: mirrorReconcileSuccesses,
+    failureCount: mirrorReconcileFailures,
+    inFlight: activeSnapshotReconcile !== undefined,
+    lastAttemptAt: mirrorReconcileLastAttemptAt,
+    lastSuccessAt: mirrorReconcileLastSuccessAt,
+    lastError: mirrorReconcileLastError,
+    lastPass: mirrorReconcileLastPass,
+  });
+
   const roleScopedCountsFor = (chatroomId: string): Record<string, TaskServiceRoleStateCounts> => {
     const attempts = taskStateRepository.listAttempts();
     const failureKeys = attempts.filter((entry) => entry.failures > 0).map((entry) => entry.key);
@@ -1036,6 +1220,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
    * delivery state from the old stream incarnation must not survive.
    */
   const resetTaskStreamState = (): void => {
+    taskStreamEpoch += 1;
     const roles = new Map<string, { chatroomId: string; role: string }>();
     for (const task of taskInboxState.listAll()) {
       roles.set(roleTaskFeedKey(task.chatroomId, task.agentConfig.role), {
@@ -1051,6 +1236,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     }
     feedGroups.clear();
     taskInboxState.clearStreamState();
+    scheduleStreamResetReconcile();
   };
 
   const service: TaskService = {
@@ -1058,16 +1244,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       inboxStopped = false;
       // Resend any projection fact a previous run left in the durable outbox.
       projectionPublisher.schedule();
+      startPeriodicMirrorReconcile();
       try {
-        // The legacy snapshot query is a one-shot seed for an empty store.
-        // Stream-applied changes cover every later task write.
-        if (taskInboxState.listAll().length === 0) {
-          const statusTasks = await gateway.listActiveTaskStatuses({
-            sessionId: deps.sessionId,
-            machineId: deps.machineId,
-          });
-          reconcileTaskStatuses(statusTasks);
-        }
+        // Always reconcile the whole machine from the authoritative snapshot,
+        // even when the store already holds tasks: a task created before the
+        // stream existed or missed while offline is adopted here.
+        await enqueueSnapshotReconcile();
         await runBootstrapRecovery();
       } catch (error) {
         console.warn('[TaskService] task-status bootstrap failed:', error);
@@ -1075,6 +1257,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         await runBootstrapRecovery();
       }
     },
+    reconcileTasksFromBackend,
     applyTaskChange,
     resetTaskStreamState,
     claimTaskForDelivery: (args) => {
@@ -1113,6 +1296,18 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       pendingTurnFailureReleases.clear();
       if (bootstrapRecoveryTimer) clearTimeout(bootstrapRecoveryTimer);
       bootstrapRecoveryTimer = undefined;
+      if (rejectedProjectionReconcileTimer !== undefined) {
+        clearTimeout(rejectedProjectionReconcileTimer);
+        rejectedProjectionReconcileTimer = undefined;
+      }
+      if (streamResetReconcileTimer !== undefined) {
+        clearTimeout(streamResetReconcileTimer);
+        streamResetReconcileTimer = undefined;
+      }
+      if (periodicMirrorReconcileTimer !== undefined) {
+        clearInterval(periodicMirrorReconcileTimer);
+        periodicMirrorReconcileTimer = undefined;
+      }
       pendingTaskReconciliationWatcher.stop();
       inProgressTaskReconciliationWatcher.stop();
       workEvidence.clear();
@@ -1141,6 +1336,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         chatroomId,
         snapshotStats: snapshots.stats(),
         roleScopedCounts: roleScopedCountsFor(chatroomId),
+        mirrorReconcile: mirrorReconcileDebugState(),
       }),
     taskInboxState,
     recordHandoffOutcome: async ({

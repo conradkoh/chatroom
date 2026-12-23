@@ -4,14 +4,15 @@ import { assignedTaskRowSchema } from '@workspace/backend/src/domain/usecase/mac
 import { z } from 'zod';
 
 import { mapAssignedTask } from './map-assigned-task-view.js';
-import type {
-  AgentConfigStreamEntry,
-  AgentCommandStreamEntry,
-  MachineActionStreamAck,
-  MachineActionStreamEntry,
-  MachineActionStreamHead,
-  MachineActionStreamPage,
-  TaskChangeStreamEntry,
+import {
+  TASK_CHANGE_ORIGINS,
+  type AgentConfigStreamEntry,
+  type AgentCommandStreamEntry,
+  type MachineActionStreamAck,
+  type MachineActionStreamEntry,
+  type MachineActionStreamHead,
+  type MachineActionStreamPage,
+  type TaskChangeStreamEntry,
 } from '../../daemon/domain/entities/machine-action-stream.js';
 
 /**
@@ -170,7 +171,7 @@ const taskChangeEntryEnvelopeSchema = z
     role: z.string().min(1),
     op: z.enum(['upsert', 'delete']),
     task: assignedTaskRowSchema.nullable(),
-    origin: z.enum(['ingress', 'legacy_transition', 'daemon_projection']),
+    origin: z.enum(TASK_CHANGE_ORIGINS),
   })
   .transform((entry, ctx) => {
     if (entry.op === 'upsert') {

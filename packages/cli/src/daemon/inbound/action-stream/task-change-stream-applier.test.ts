@@ -61,16 +61,18 @@ function createHandler() {
 }
 
 describe('createTaskChangeStreamApplier', () => {
-  test('applies ingress and legacy_transition task changes', async () => {
+  test('applies ingress, legacy_transition, and role_placement task changes', async () => {
     const { handler, applied } = createHandler();
     const applier = createTaskChangeStreamApplier(handler);
 
     await applier.apply(upsert('ingress'));
     await applier.apply(remove('legacy_transition'));
+    await applier.apply(upsert('role_placement'));
 
     expect(applied.map((change) => [change.origin, change.op])).toEqual([
       ['ingress', 'upsert'],
       ['legacy_transition', 'delete'],
+      ['role_placement', 'upsert'],
     ]);
   });
 

@@ -5,6 +5,9 @@
  * Every kind shares one per-machine monotonic `seq`, so one durable cursor
  * orders all kinds. The consumer applies entries strictly in `seq` order, and
  * a gap waits.
+ *
+ * `TaskChangeOrigin` mirrors the backend wire values. `role_placement` marks a
+ * task change emitted when a role placement is created or moves machines.
  */
 
 import type { AssignedTask } from './assigned-task.js';
@@ -65,7 +68,14 @@ export interface AgentCommandStreamEntry {
 }
 
 /** Which write path emitted a task change; the daemon ignores its own projection echo. */
-export type TaskChangeOrigin = 'ingress' | 'legacy_transition' | 'daemon_projection';
+export const TASK_CHANGE_ORIGINS = [
+  'ingress',
+  'legacy_transition',
+  'daemon_projection',
+  'role_placement',
+] as const;
+
+export type TaskChangeOrigin = (typeof TASK_CHANGE_ORIGINS)[number];
 
 /** Shared fields of one task ingress or transitional task change. */
 interface TaskChangeStreamEntryBase {

@@ -12,6 +12,7 @@ import {
   AgentStartReasonCode as BackendAgentStartReasonCode,
   DaemonStartReasonCode as BackendDaemonStartReasonCode,
 } from '@workspace/backend/src/domain/entities/agent.js';
+import { MACHINE_TASK_CHANGE_ORIGINS as BACKEND_TASK_CHANGE_ORIGINS } from '@workspace/backend/src/domain/entities/machine-task-change.js';
 import {
   TASK_PROJECTION_APPLY_RESULTS as BACKEND_TASK_PROJECTION_APPLY_RESULTS,
   TASK_PROJECTION_STATUSES as BACKEND_TASK_PROJECTION_STATUSES,
@@ -24,6 +25,7 @@ import {
 } from '../domain/entities/agent-start-reason.js';
 import { AGENT_STOP_REASONS } from '../domain/entities/agent-stop-reason.js';
 import { AGENT_HARNESSES } from '../domain/entities/harness-shared-types.js';
+import { TASK_CHANGE_ORIGINS } from '../domain/entities/machine-action-stream.js';
 import {
   TASK_PROJECTION_APPLY_RESULTS,
   TASK_PROJECTION_STATUSES,
@@ -44,6 +46,10 @@ describe('daemon wire vocabulary parity', () => {
 
   it('agent stop reasons match the backend wire list', () => {
     expect([...AGENT_STOP_REASONS]).toEqual([...BACKEND_STOP_REASONS]);
+  });
+
+  it('task change origins match the backend wire list', () => {
+    expect([...TASK_CHANGE_ORIGINS]).toEqual([...BACKEND_TASK_CHANGE_ORIGINS]);
   });
 
   it('task projection statuses match the backend wire list', () => {

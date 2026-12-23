@@ -2,10 +2,10 @@
  * P4 start contract and task-change ingress — end-to-end over the real
  * AgentWorkManager and the real TaskService.
  *
- * A start reads the role's tasks from the durable task store before reconcile
- * and can clear the role's delivery state. An empty store seeds once from the
- * legacy snapshot query; later task state arrives as ordered `task_change`
- * entries. A new task id is adopted and a duplicate emit is deduped.
+ * A start reconciles the authoritative machine snapshot into the durable task
+ * store, rehydrates the role from the store, and can clear the role's delivery
+ * state. Later task state arrives as ordered `task_change` entries. A new task
+ * id is adopted and a duplicate emit is deduped.
  */
 
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
@@ -172,7 +172,7 @@ describe('agent start rehydrates the role before reconciling', () => {
     vi.restoreAllMocks();
   });
 
-  test('a start rehydrates the role from the task store without a backend feed query', async () => {
+  test('a start reconciles the snapshot, rehydrates the role, and delivers known tasks', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const harness = createHarness({ feed: [activeTask()] });
     try {
@@ -189,7 +189,45 @@ describe('agent start rehydrates the role before reconciling', () => {
       } as AgentStartedEvent);
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
 
-      expect(harness.listActiveQueries()).toEqual([]);
+      expect(harness.listActiveQueries()).toHaveLength(1);
+      expect(harness.listActiveQueries()[0]?.args).toMatchObject({
+        sessionId: 'session-1',
+        machineId: MACHINE,
+      });
+      expect(harness.prompts[0]).toContain('DELIVERY OUTPUT');
+    } finally {
+      harness.dispose();
+      log.mockRestore();
+    }
+  });
+
+  test('a start discovers and delivers a pending task missing from a non-empty local store', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const harness = createHarness({ feed: [activeTask()] });
+    try {
+      // The local store already has another task, but not the pending backend task.
+      harness.taskChangeFeed.pushStatuses([
+        activeTask({
+          taskId: 'task-local-other',
+          updatedAt: TASK_TIME - 1,
+          createdAt: TASK_TIME - 1,
+        }),
+      ]);
+      expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
+        { taskId: 'task-local-other' },
+      ]);
+
+      await harness.manager.handleAgentStarted({
+        chatroomId: CHATROOM,
+        role: ROLE,
+        reason: AgentStartReasonCode.PLATFORM_PENDING_TASK_WAKE,
+      } as AgentStartedEvent);
+      await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
+
+      expect(harness.listActiveQueries()).toHaveLength(1);
+      expect(
+        harness.taskService.listTasksForRole(CHATROOM, ROLE).find((task) => task.taskId === TASK_ID)
+      ).toMatchObject({ status: 'acknowledged' });
       expect(harness.prompts[0]).toContain('DELIVERY OUTPUT');
     } finally {
       harness.dispose();

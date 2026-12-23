@@ -46,7 +46,7 @@ function task(taskId: string): AssignedTask {
   };
 }
 
-function createBackend() {
+function createBackend(options: { feed?: () => readonly AssignedTask[] } = {}) {
   const listActiveName = getFunctionName(api.daemon.taskStatus.listActive);
   const projectionName = getFunctionName(api.daemon.taskProjection.apply);
   const queryCalls: string[] = [];
@@ -54,7 +54,9 @@ function createBackend() {
   const projectionFacts: Record<string, unknown>[] = [];
   const backend = {
     query: vi.fn(async (fn: unknown) => {
-      queryCalls.push(getFunctionName(fn as never));
+      const name = getFunctionName(fn as never);
+      queryCalls.push(name);
+      if (name === listActiveName) return options.feed?.() ?? [];
       return [];
     }),
     mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
@@ -200,7 +202,7 @@ describe('daemon task failure release and restart recovery', () => {
     firstRepository.close();
 
     // ── Second daemon: bootstrap recovery releases task-2 locally ───────────
-    const secondBackend = createBackend();
+    const secondBackend = createBackend({ feed: () => [task('task-1'), task('task-2')] });
     const secondRepository = createTaskStateRepository(path);
     const second = openTaskService(secondRepository, secondBackend.backend);
     await second.service.startTaskInbox();
@@ -221,8 +223,10 @@ describe('daemon task failure release and restart recovery', () => {
         assignedTo: ROLE,
       }),
     ]);
-    // The store is non-empty, so boot reads no backend status snapshot.
-    expect(secondBackend.queryCalls).not.toContain(secondBackend.listActiveName);
+    // Boot reconciles the authoritative status snapshot even over a non-empty store.
+    expect(
+      secondBackend.queryCalls.filter((name) => name === secondBackend.listActiveName)
+    ).toHaveLength(1);
 
     second.service.stopTaskInbox();
     secondRepository.close();

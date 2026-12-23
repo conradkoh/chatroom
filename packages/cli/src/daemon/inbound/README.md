@@ -53,7 +53,7 @@ notification channel. `entry/` builds the port and injects the consumer.
 - The feed publishes only the head and never a snapshot payload.
 - A gap in `seq` waits. An entry at or below the cursor is a no-op.
 - The applier persists service state before the cursor advances; the cursor persists before the acknowledgement.
-- Task changes arrive in `seq` order. `daemon.taskStatus.listActive` is a one-shot seed for an empty task store, never a daemon watch.
+- Task changes arrive in `seq` order. `daemon.taskStatus.listActive` is a bounded snapshot reconcile source for the task store (boot, agent start, periodic safety net, stream reset, and rejected projections), never a daemon watch.
 
 ### Pending-row sources
 

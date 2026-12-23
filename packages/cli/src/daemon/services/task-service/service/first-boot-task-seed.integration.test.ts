@@ -1,12 +1,13 @@
 /**
- * First-boot task seed for an upgrade with in-flight tasks.
+ * Boot snapshot reconciliation for an upgrade with in-flight tasks.
  *
  * A daemon that upgrades from the pre-stream stack has an empty durable task
  * store while the backend still holds in-flight tasks. The first boot seeds
- * the store once from the legacy snapshot query (`daemon.taskStatus.listActive`)
- * so no in-flight task is lost. A later boot reads the non-empty store and
- * never seeds again, so the task is not delivered twice. The stream then
- * updates the same task entry without duplicating it.
+ * the store from the authoritative snapshot query
+ * (`daemon.taskStatus.listActive`) so no in-flight task is lost. A later boot
+ * always reconciles the snapshot again; reconciling the same task is a no-op,
+ * so the task is not delivered twice. The stream then updates the same task
+ * entry without duplicating it.
  */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -131,7 +132,7 @@ describe('first-boot task seed on upgrade', () => {
     firstRepository.close();
   });
 
-  test('a second boot over the seeded store does not seed again or re-deliver the task', async () => {
+  test('a second boot over the seeded store reconciles the snapshot without duplicating or re-delivering the task', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'task-first-boot-restart-')), 'task-state.sqlite');
     const feed = [inFlightTask('task-inflight', 'in_progress')];
 
@@ -145,14 +146,15 @@ describe('first-boot task seed on upgrade', () => {
     firstService.stopTaskInbox();
     firstRepository.close();
 
-    // Second boot: the store is non-empty, so no seed query and no second projection.
+    // Second boot: the store is non-empty, but boot still reconciles the
+    // authoritative snapshot; the same task is a no-op with no second projection.
     const second = createBackend({ feed: () => feed });
     const secondRepository = createTaskStateRepository(path);
     const secondService = openService(secondRepository, second.backend);
     await secondService.startTaskInbox();
     await secondService.flushTaskProjections();
 
-    expect(second.queryCalls.filter((name) => name === second.listActiveName)).toEqual([]);
+    expect(second.queryCalls.filter((name) => name === second.listActiveName)).toHaveLength(1);
     expect(second.projectionFacts).toEqual([]);
     expect(secondService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
       { taskId: 'task-inflight', status: 'pending' },

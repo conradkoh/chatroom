@@ -170,6 +170,16 @@ function createDaemon(options: { agents?: ReturnType<typeof createFakeAgents> } 
       };
     }),
     query: vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
+      // Machine-wide active task snapshot reconciled on boot and agent start.
+      if (
+        'machineId' in args &&
+        'sessionId' in args &&
+        !('taskId' in args) &&
+        !('chatroomId' in args) &&
+        !('role' in args)
+      ) {
+        return [task];
+      }
       if ('machineId' in args && 'taskId' in args && !('chatroomId' in args)) return task;
       if ('chatroomId' in args && 'taskId' in args) return { fullCliOutput: 'DELIVERY OUTPUT' };
       if ('chatroomId' in args && 'role' in args) {

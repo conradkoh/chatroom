@@ -171,6 +171,11 @@
         "syncAllPackageVersions",
       ],
     },
+    // Exported for the daemon wire-vocabulary parity spec. Spec files are not analysis entries.
+    {
+      "file": "**/src/domain/entities/machine-task-change.ts",
+      "exports": ["MACHINE_TASK_CHANGE_ORIGINS"],
+    },
     // Exported for the chatroom transfer specs. Spec files are not analysis entries.
     {
       "file": "**/src/domain/usecase/chatroom-transfer/registry.ts",

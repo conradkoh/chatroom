@@ -38,6 +38,9 @@ export const NATIVE_DELIVERY_RECONCILE_MS = 10_000;
 /** Tick for the periodic re-check of an in_progress task with no fresh work evidence. */
 export const IN_PROGRESS_TASK_RECHECK_MS = 60_000;
 
+/** Low-frequency safety-net snapshot reconcile of the daemon-local task mirror (ms). */
+export const TASK_MIRROR_RECONCILE_INTERVAL_MS = 5 * 60_000;
+
 // ─── Daemon Heartbeat ────────────────────────────────────────────────────────
 
 /** How often the daemon sends a heartbeat to refresh lastSeenAt (ms). */

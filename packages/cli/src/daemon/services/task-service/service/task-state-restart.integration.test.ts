@@ -146,7 +146,10 @@ describe('task state restart recovery', () => {
 
     await second.service.startTaskInbox();
 
-    expect(secondBackend.queryCalls).not.toContain(secondBackend.listActiveName);
+    // Boot reconciles the authoritative snapshot even over a non-empty store.
+    expect(
+      secondBackend.queryCalls.filter((name) => name === secondBackend.listActiveName)
+    ).toHaveLength(1);
     expect(
       second.service.listTasksForRole(CHATROOM, ROLE).map((entry) => entry.taskId)
     ).not.toContain('task-removed');
