@@ -84,15 +84,13 @@ function relativeToBackend(file: string): string {
 }
 
 const TRANSITION_CALL = /\btransitionTask\s*\(/;
-const TASK_TABLE_WRITE = /\bdb\s*\.\s*(?:patch|insert|replace|delete)\s*\(\s*['"]chatroom_tasks['"]/;
+const TASK_TABLE_WRITE =
+  /\bdb\s*\.\s*(?:patch|insert|replace|delete)\s*\(\s*['"]chatroom_tasks['"]/;
 
 describe('I1 single task writer guard', () => {
   test('transitionTask callers are the single projection path and the custom-role exception', () => {
     const callers: string[] = [];
-    for (const file of [
-      ...sourceFiles(DOMAIN_ROOT, false),
-      ...sourceFiles(CONVEX_ROOT, true),
-    ]) {
+    for (const file of [...sourceFiles(DOMAIN_ROOT, false), ...sourceFiles(CONVEX_ROOT, true)]) {
       if (!TRANSITION_CALL.test(readFileSync(file, 'utf8'))) continue;
       callers.push(relativeToBackend(file));
     }
@@ -101,10 +99,7 @@ describe('I1 single task writer guard', () => {
 
   test('chatroom_tasks writers stay inside the documented owners', () => {
     const writers: string[] = [];
-    for (const file of [
-      ...sourceFiles(DOMAIN_ROOT, false),
-      ...sourceFiles(CONVEX_ROOT, true),
-    ]) {
+    for (const file of [...sourceFiles(DOMAIN_ROOT, false), ...sourceFiles(CONVEX_ROOT, true)]) {
       if (!TASK_TABLE_WRITE.test(readFileSync(file, 'utf8'))) continue;
       writers.push(relativeToBackend(file));
     }

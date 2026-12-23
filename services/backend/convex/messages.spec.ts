@@ -1473,7 +1473,6 @@ describe('_handoffHandler — queued task promotion on handoff-to-user', () => {
 
     expect(result.success).toBe(true);
     expect(result.newTaskId).toBeTruthy();
-    expect(result.completedTaskIds).toEqual([]);
     // The daemon owns completion: the handoff writes no task status.
     expect((await t.run((ctx) => ctx.db.get('chatroom_tasks', builderTaskId)))?.status).toBe(
       'in_progress'
@@ -1801,7 +1800,6 @@ describe('_handoffHandler — envelope propagation across agent handoffs', () =>
     });
 
     expect(result.success).toBe(true);
-    expect(result.completedTaskIds).toEqual([]);
 
     const plannerTask = await t.run(async (ctx) => ctx.db.get(result.newTaskId!));
     // Full copied + advanced envelope: team/entry -> team/implementation, session preserved.
@@ -3163,7 +3161,6 @@ describe('generic configured-role handoff authorization', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.completedTaskIds).toEqual([]);
 
     const targetTask = await t.run(async (ctx) => ctx.db.get(result.newTaskId!));
     expect(targetTask?.assignedTo).toBe('architect');

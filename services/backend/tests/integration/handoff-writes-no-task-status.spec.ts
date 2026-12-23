@@ -60,7 +60,6 @@ describe('Handoff writes no task status', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.completedTaskIds).toEqual([]);
 
     const task = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(task?.status).toBe('pending');
@@ -112,7 +111,6 @@ describe('Handoff writes no task status', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.completedTaskIds).toEqual([]);
 
     const task = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', seeded.taskId));
     expect(task?.status).toBe('in_progress');

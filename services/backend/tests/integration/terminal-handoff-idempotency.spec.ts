@@ -75,7 +75,6 @@ describe('Terminal handoff idempotency', () => {
     });
     expect(first.success).toBe(true);
     expect(first.messageId).toBeTruthy();
-    expect(first.completedTaskIds).toEqual([]);
 
     const second = await t.mutation(api.messages.handoff, {
       sessionId,
@@ -87,7 +86,6 @@ describe('Terminal handoff idempotency', () => {
     });
     expect(second.success).toBe(true);
     expect(second.messageId).toBe(first.messageId);
-    expect(second.completedTaskIds).toEqual([]);
     expect(second.newTaskId).toBeNull();
     expect(second.promotedTaskId).toBeNull();
 
@@ -148,7 +146,6 @@ describe('Terminal handoff idempotency', () => {
 
     expect(duplicate.success).toBe(true);
     expect(duplicate.messageId).toBe(first.messageId);
-    expect(duplicate.completedTaskIds).toEqual([]);
   });
 
   test('a daemon-supplied hasActiveSenderWork true skips the dedup even when the sender holds no active task', async () => {
@@ -296,7 +293,6 @@ describe('Terminal handoff idempotency', () => {
 
     expect(second.success).toBe(true);
     expect(second.messageId).not.toBe(first.messageId);
-    expect(second.completedTaskIds).toEqual([]);
     // The handoff writes no task status: the later task stays in_progress.
     expect((await t.run((ctx) => ctx.db.get('chatroom_tasks', laterTaskId)))?.status).toBe(
       'in_progress'
@@ -311,6 +307,5 @@ describe('Terminal handoff idempotency', () => {
       hasActiveSenderWork: false,
     });
     expect(retry.messageId).toBe(second.messageId);
-    expect(retry.completedTaskIds).toEqual([]);
   });
 });

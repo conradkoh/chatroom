@@ -462,15 +462,10 @@ type HandoffResult = {
     suggestedTargets?: string[];
   } | null;
   messageId: Id<'chatroom_messages'> | null;
-  /**
-   * Always empty: completion is daemon-owned and the daemon derives its own
-   * completed task ids. Kept so older CLI callers read the same shape.
-   */
-  completedTaskIds: Id<'chatroom_tasks'>[];
   newTaskId: Id<'chatroom_tasks'> | null;
   /**
-   * Always null: queue promotion is daemon-owned. Kept so older CLI callers
-   * read the same shape.
+   * The task an unplaced (custom) room promoted. Placed rooms promote from the
+   * daemon's `task_promote` request, so this stays null for them.
    */
   promotedTaskId: Id<'chatroom_tasks'> | null;
   supportsNativeIntegration: boolean;
@@ -493,7 +488,6 @@ function handoffFailure(
     success: false,
     error: { code, message },
     messageId: null,
-    completedTaskIds: [] as Id<'chatroom_tasks'>[],
     newTaskId: null,
     promotedTaskId: null,
     supportsNativeIntegration: false,
@@ -730,7 +724,6 @@ export async function runHandoffHandler(
         message: error instanceof Error ? error.message : 'Authentication failed',
       },
       messageId: null,
-      completedTaskIds: [],
       newTaskId: null,
       promotedTaskId: null,
       supportsNativeIntegration: false,
@@ -756,7 +749,6 @@ export async function runHandoffHandler(
         message: `Invalid senderRole: "${args.senderRole}" is not in team configuration. Allowed roles: ${teamRoles.join(', ')}`,
       },
       messageId: null,
-      completedTaskIds: [],
       newTaskId: null,
       promotedTaskId: null,
       supportsNativeIntegration: false,
@@ -774,7 +766,6 @@ export async function runHandoffHandler(
         suggestedTargets: ['user', ...teamRoles],
       },
       messageId: null,
-      completedTaskIds: [],
       newTaskId: null,
       promotedTaskId: null,
       supportsNativeIntegration: false,
@@ -793,7 +784,6 @@ export async function runHandoffHandler(
       success: false,
       error: rejection,
       messageId: null,
-      completedTaskIds: [],
       newTaskId: null,
       promotedTaskId: null,
       supportsNativeIntegration: false,
@@ -887,8 +877,7 @@ export async function runHandoffHandler(
         success: true,
         error: null,
         messageId: existing._id,
-        completedTaskIds: [],
-        newTaskId: null,
+          newTaskId: null,
         promotedTaskId: null,
         supportsNativeIntegration,
         attachmentsDiscarded,
@@ -943,7 +932,6 @@ export async function runHandoffHandler(
   // its active tasks locally and projects `completed` with `completedAt`.
   // Queue promotion is daemon-owned for a placed room; an unplaced (custom)
   // room runs the guarded helper after the handoff message is inserted.
-  const completedTaskIds: Id<'chatroom_tasks'>[] = [];
   let promotedTaskId: Id<'chatroom_tasks'> | null = null;
 
   const handoffContent = args.content;
@@ -1091,7 +1079,6 @@ export async function runHandoffHandler(
     success: true,
     error: null,
     messageId,
-    completedTaskIds,
     newTaskId,
     promotedTaskId,
     supportsNativeIntegration,

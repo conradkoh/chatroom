@@ -1140,7 +1140,6 @@ describe('handoff binding to user', () => {
 
     expect(result.success).toBe(false);
     expect(result.error?.code).toBe('FILE_ATTACHMENTS_REQUIRE_USER_TARGET');
-    expect(result.completedTaskIds).toEqual([]);
     expect(await captureState(user.chatroomId)).toEqual(before);
     expect((await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId)))?.status).toBe(
       'in_progress'
@@ -1178,7 +1177,6 @@ describe('handoff attachment validation', () => {
 
     expect(result.success).toBe(false);
     expect(result.error?.code).toBe('FILE_ATTACHMENT_INVALID');
-    expect(result.completedTaskIds).toEqual([]);
     expect(await captureState(user.chatroomId)).toEqual(before);
     expect((await getRow(foreignAttachmentId))?.status).toBe('uploaded');
 
@@ -1405,7 +1403,6 @@ describe('handoff replay cleanup', () => {
     expect(replay.success).toBe(true);
     expect(replay.attachmentsDiscarded).toBe(true);
     expect(replay.messageId).toBe(messageId);
-    expect(replay.completedTaskIds).toEqual([]);
     expect(replay.newTaskId).toBeNull();
     expect(replay.promotedTaskId).toBeNull();
 
