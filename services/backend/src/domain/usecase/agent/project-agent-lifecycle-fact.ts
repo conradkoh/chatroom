@@ -121,7 +121,9 @@ export async function projectAgentLifecycleFact(
       }
       // A marked stop needs both the durable causal position and the executor's
       // verified-target proof. A proof-less completion (old daemon or a replayed
-      // old payload) leaves the marker and every retained row untouched.
+      // old payload) leaves the marker and every retained row untouched. The
+      // stopped targets scope the completion; a legacy fact without them keeps
+      // the room-scoped preflight.
       if (outboxOrder === undefined || !isValidOutboxOrder(outboxOrder))
         return { success: true, skipped: true, rejectionReason: 'missing_order' };
       if (fact.stopProof !== 'verified-targets')
@@ -131,6 +133,7 @@ export async function projectAgentLifecycleFact(
         command,
         emittedAt: fact.emittedAt,
         outboxOrder,
+        ...(fact.stoppedTargets === undefined ? {} : { stoppedTargets: fact.stoppedTargets }),
       });
       return {
         success: true,

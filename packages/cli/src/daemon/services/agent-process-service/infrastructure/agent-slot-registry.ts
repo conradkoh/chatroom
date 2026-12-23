@@ -19,7 +19,10 @@ import type {
   OperationResult,
 } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-types.js';
 import type { Signals } from '../../../../infrastructure/types/signals.js';
-import type { AgentLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
+import type {
+  AgentLifecycleFact,
+  StoppedTarget,
+} from '../../../domain/entities/agent-lifecycle-fact.js';
 import type {
   AgentPresenceChangedHandler,
   AgentProcessSlotState,
@@ -561,6 +564,22 @@ export class AgentSlotRegistry {
         this.markStopIntent(chatroomId, role, reason, slot.pid, slot.workingDir);
       }
     }
+  }
+
+  /**
+   * Roles that hold stop intent in one room, including slots that own no
+   * process. The identity directory is reported when the slot key names one.
+   */
+  listStopIntentTargets(chatroomId: string): StoppedTarget[] {
+    const targets: StoppedTarget[] = [];
+    for (const [key, slot] of this.slots) {
+      if (slot.stopRequested !== true) continue;
+      const identity = parseAgentKey(key);
+      if (identity.chatroomId !== chatroomId) continue;
+      const workingDir = identity.workingDir ?? slot.workingDir;
+      targets.push({ role: identity.role, ...(workingDir === undefined ? {} : { workingDir }) });
+    }
+    return targets;
   }
 
   isStopRequested(

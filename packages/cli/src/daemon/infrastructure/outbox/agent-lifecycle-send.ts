@@ -35,6 +35,14 @@ function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
         emittedAt: fact.emittedAt,
         ...(fact.finalizeChatroom === undefined ? {} : { finalizeChatroom: fact.finalizeChatroom }),
         ...(fact.stopProof === undefined ? {} : { stopProof: fact.stopProof }),
+        ...(fact.stoppedTargets === undefined
+          ? {}
+          : {
+              stoppedTargets: fact.stoppedTargets.map((target) => ({
+                role: target.role,
+                ...(target.workingDir === undefined ? {} : { workingDir: target.workingDir }),
+              })),
+            }),
       };
     case 'task_read':
       return {

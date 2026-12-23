@@ -62,7 +62,7 @@ function isShutdownCompleteFact(fact: unknown): fact is { kind: 'chatroom_shutdo
   );
 }
 
-function setup(options: { persisted?: PersistedProcess[] } = {}) {
+function setup(options: { persisted?: PersistedProcess[]; taskRoles?: readonly string[] } = {}) {
   const persisted = options.persisted ?? [];
   const alive = new Set<number>([PID, ...persisted.map((entry) => entry.pid)]);
   const events: string[] = [];
@@ -183,7 +183,7 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
   } satisfies Pick<AgentWorkManager, 'stopRole'>;
 
   const taskService = {
-    listMachineTaskRolesForChatroom: vi.fn(async () => []),
+    listMachineTaskRolesForChatroom: vi.fn(async () => options.taskRoles ?? []),
   } satisfies Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
 
   const agentStop = {
@@ -241,6 +241,13 @@ function shutdownCompletions(lifecycleEnqueue: ReturnType<typeof setup>['lifecyc
   return lifecycleEnqueue.mock.calls.map(([fact]) => fact).filter(isShutdownCompleteFact);
 }
 
+/** The reported stopped scope of the one enqueued marked completion. */
+function stoppedTargetsOf(lifecycleEnqueue: ReturnType<typeof setup>['lifecycleEnqueue']) {
+  const completions = shutdownCompletions(lifecycleEnqueue) as { stoppedTargets?: unknown }[];
+  expect(completions).toHaveLength(1);
+  return completions[0]?.stoppedTargets;
+}
+
 beforeEach(() => {
   resetChatroomScopeBarrierForTests();
 });
@@ -263,6 +270,7 @@ describe('executeChatroomStopCommand marked team-switch verification', () => {
       expect.objectContaining({
         commandId: 'switch-command',
         stopProof: 'verified-targets',
+        stoppedTargets: [{ role: 'builder', workingDir: '/tmp/test' }],
       })
     );
     expect(isChatroomStopScopeActive(ROOM)).toBe(false);
@@ -304,6 +312,7 @@ describe('executeChatroomStopCommand marked team-switch verification', () => {
       expect.objectContaining({
         commandId: 'switch-command',
         stopProof: 'verified-targets',
+        stoppedTargets: [{ role: 'builder', workingDir: '/tmp/test' }],
       })
     );
   });
@@ -326,6 +335,41 @@ describe('executeChatroomStopCommand marked team-switch verification', () => {
     expect(completions[0]).toEqual(
       expect.objectContaining({ commandId: 'switch-command', stopProof: 'verified-targets' })
     );
+    expect(stoppedTargetsOf(state.lifecycleEnqueue)).toEqual([
+      { role: 'builder', workingDir: '/tmp/test' },
+      { role: 'reviewer', workingDir: '/tmp/second' },
+    ]);
+  });
+
+  it('reports a task-only role with no captured process as a stopped target', async () => {
+    const state = setup({ taskRoles: ['reviewer'] });
+
+    await state.run();
+
+    expect(state.nativeDelivery.stopRole).toHaveBeenCalledWith(
+      expect.objectContaining({ chatroomId: ROOM, role: 'reviewer', reconcile: false })
+    );
+    expect(stoppedTargetsOf(state.lifecycleEnqueue)).toEqual([{ role: 'reviewer' }]);
+  });
+
+  it('reports a stop-intent slot with no process as a stopped target', async () => {
+    const state = setup();
+    state.apm.markStopIntent(ROOM, 'reviewer', 'user.stop', undefined, '/tmp/reviewer');
+
+    await state.run();
+
+    expect(stoppedTargetsOf(state.lifecycleEnqueue)).toEqual([
+      { role: 'reviewer', workingDir: '/tmp/reviewer' },
+    ]);
+  });
+
+  it('drops the user role and a blank role from the reported targets', async () => {
+    const state = setup({ taskRoles: ['user', '  '] });
+    state.apm.markStopIntent(ROOM, 'user', 'user.stop', undefined, '/tmp/user');
+
+    await state.run();
+
+    expect(stoppedTargetsOf(state.lifecycleEnqueue)).toEqual([]);
   });
 
   it.each([

@@ -1,5 +1,5 @@
 // fallow-ignore-file complexity
-import type { AgentLifecycleFact } from '../entities/agent-lifecycle-fact.js';
+import type { AgentLifecycleFact, StoppedTarget } from '../entities/agent-lifecycle-fact.js';
 import type { AgentStopTargetDescriptor } from '../entities/agent-stop.js';
 import type { ClaimedStopCommand } from '../entities/claimed-machine-command.js';
 import { normalizeWorkingDirForLookup } from '../entities/workspace.js';
@@ -14,6 +14,8 @@ export interface AgentProcessManagerStopPort {
     workingDir?: string
   ): void;
   markChatroomStopIntent(chatroomId: string, reason: string): void;
+  /** Roles that hold stop intent in the room, including slots with no process. */
+  listStopIntentTargets(chatroomId: string): StoppedTarget[];
   discoverStopTargets(
     chatroomId: string,
     options?: { failureMode?: 'best-effort' | 'strict' }
@@ -281,8 +283,16 @@ async function executeMarkedTeamSwitchStop(
 
     const affectedRoles = new Set(captured.map((target) => target.role.toLowerCase()));
     // Task-only roles have no process but may still hold a recovery gate.
-    for (const role of await args.taskService.listMachineTaskRolesForChatroom(args.chatroomId))
-      affectedRoles.add(role.toLowerCase());
+    const taskRoles = await args.taskService.listMachineTaskRolesForChatroom(args.chatroomId);
+    for (const role of taskRoles) affectedRoles.add(role.toLowerCase());
+
+    // The exact stopped scope: captured processes, task-only roles, and every
+    // slot that holds stop intent. Convex resets only these target rows.
+    const stoppedTargets = buildStoppedTargets([
+      captured,
+      taskRoles.map((role) => ({ role })),
+      args.apm.listStopIntentTargets(args.chatroomId),
+    ]);
 
     // 4. Stop, reset and recover each affected role through the one stop
     //    contract. The switch must not kick native task delivery itself.
@@ -323,12 +333,13 @@ async function executeMarkedTeamSwitchStop(
       throw markStopFailed(args.chatroomId, error);
     }
 
-    // 6. Durable completion, carrying the protocol proof.
+    // 6. Durable completion, carrying the protocol proof and the stopped scope.
     await confirmedDeps.lifecycleOutbox.enqueue({
       kind: 'chatroom_shutdown_complete',
       chatroomId: args.chatroomId,
       commandId: args.commandId,
       ...(args.finalizeChatroom === undefined ? {} : { finalizeChatroom: args.finalizeChatroom }),
+      stoppedTargets,
       revisionKey: `shutdown:${args.commandId}`,
       emittedAt: Date.now(),
       stopProof: 'verified-targets',
@@ -338,6 +349,28 @@ async function executeMarkedTeamSwitchStop(
   } finally {
     release();
   }
+}
+
+/**
+ * Merges the target sources into one stopped scope, deduplicated by lowercased
+ * role and normalized directory. `user` is never a stopped agent target.
+ */
+function buildStoppedTargets(sources: readonly (readonly StoppedTarget[])[]): StoppedTarget[] {
+  const byKey = new Map<string, StoppedTarget>();
+  for (const target of sources.flat()) {
+    const role = target.role.trim().toLowerCase();
+    if (role === '' || role === 'user') continue;
+    const workingDir =
+      target.workingDir === undefined
+        ? undefined
+        : normalizeWorkingDirForLookup(target.workingDir) || undefined;
+    const normalized: StoppedTarget = {
+      role,
+      ...(workingDir === undefined ? {} : { workingDir }),
+    };
+    byKey.set(`${role}\u0000${workingDir ?? ''}`, normalized);
+  }
+  return [...byKey.values()];
 }
 
 /** Fails the proof when a captured or newly discovered target is still live. */
