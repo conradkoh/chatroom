@@ -46,6 +46,17 @@ describe('retired conversation modes still validate stored rows', () => {
   });
 });
 
+describe('retired task projection order still validates stored rows', () => {
+  test('chatroom_tasks.projectionOrder is an optional { journalId, sequence } member', () => {
+    const validator = tableField('chatroom_tasks', 'projectionOrder');
+
+    expect(validator.isOptional).toBe('optional');
+    expect(Object.keys(validator.fields).sort()).toEqual(['journalId', 'sequence']);
+    expect(validator.fields.journalId.isOptional).toBe('required');
+    expect(validator.fields.sequence.isOptional).toBe('required');
+  });
+});
+
 describe('retired handoff workflow values still validate stored envelopes', () => {
   const workflowFields = (table: string) =>
     tableField(table, 'taskEnvelope').fields.handoffWorkflow.fields;
