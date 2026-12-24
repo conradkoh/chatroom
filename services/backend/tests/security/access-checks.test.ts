@@ -55,6 +55,10 @@ const ACCESS_CHECK_PATTERNS = [
   'requireBacklogChatroom',
   // savedCommandsAuth.ts — scope-aware access for saved commands
   'requireSavedCommandAccess',
+  // src/domain/usecase/saved-command — resolves an ephemeral room to its parent,
+  // then calls requireChatroomAccess on both
+  'requireSavedCommandChatroom',
+  'requireAvailableSavedCommandChatroom',
   // scheduledPrompts.ts — delegates to requireChatroomAccess
   'requireScheduledPromptAccess',
   'validateSession',

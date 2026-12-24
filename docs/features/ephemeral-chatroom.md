@@ -463,6 +463,27 @@ by construction: no `chatroom_backlog` row stores an ephemeral chatroom id.
 The caller may address the child, and access is checked on both the child and
 the parent.
 
+## Saved command inheritance
+
+An ephemeral chatroom owns no saved commands.
+
+`requireSavedCommandChatroom` resolves the addressed chatroom to its main parent
+before a saved-command write. `requireAvailableSavedCommandChatroom` does the
+same for a read. List, create, edit and delete work on the main chatroom's
+chatroom-scoped commands, and the `user` scope is unchanged. Duplicate names are
+checked against the main chatroom. The caller may address the child, and access
+is checked on both the child and the parent.
+
+A read on a child with a missing parent returns the caller's user-scoped
+commands only. A write that resolves to a missing parent fails with
+`INVALID_STATE`.
+
+Deleting or archiving a child keeps the main chatroom's commands.
+`migrations:moveEphemeralSavedCommandsToMainParent` moves every existing
+chatroom-scoped row stored against an ephemeral chatroom to its main parent. It
+leaves a row untouched when the parent is missing or the name collides on the
+parent. A second run changes nothing.
+
 ## Run a backlog item
 
 "Run in Chatroom" lists only the item's runnable ephemeral children. It never
