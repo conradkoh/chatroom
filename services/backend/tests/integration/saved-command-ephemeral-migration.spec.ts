@@ -6,9 +6,10 @@
  * name stay untouched, and a second run patches zero rows.
  */
 
+import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
-import { internal } from '../../convex/_generated/api';
+import { api, internal } from '../../convex/_generated/api';
 import type { Doc, Id } from '../../convex/_generated/dataModel';
 import { t } from '../../test.setup';
 import { createTestSession } from '../helpers/integration';
@@ -26,9 +27,9 @@ async function runMigration() {
   });
 }
 
-async function setupUser(suffix: string): Promise<{ userId: Id<'users'> }> {
-  const { userId } = await createTestSession(`migrate-saved-cmds-${suffix}`);
-  return { userId };
+async function setupUser(suffix: string): Promise<{ sessionId: SessionId; userId: Id<'users'> }> {
+  const { sessionId, userId } = await createTestSession(`migrate-saved-cmds-${suffix}`);
+  return { sessionId, userId };
 }
 
 async function seedRoom(
@@ -190,5 +191,52 @@ describe('migration: moveEphemeralSavedCommandsToMainParent', () => {
 
     expect((await readCommand(mainCommandId))?.chatroomId).toBe(mainId);
     expect((await readCommand(legacyCommandId))?.chatroomId).toBe(legacyId);
+  });
+
+  test('end-to-end: create, list, edit and delete from a child, then run the migration twice', async () => {
+    const { sessionId, userId } = await setupUser('end-to-end');
+    const parentId = await seedRoom(userId, { name: 'parent', type: 'main' });
+    const childId = await seedChild(userId, parentId);
+
+    const commandId = await t.mutation(api.savedCommands.createSavedCommand, {
+      sessionId,
+      chatroomId: childId,
+      command: { type: 'prompt', scope: 'chatroom', name: 'Shared', prompt: 'Hello' },
+    });
+    expect((await readCommand(commandId))?.chatroomId).toBe(parentId);
+
+    const fromParent = await t.query(api.savedCommands.listSavedCommands, {
+      sessionId,
+      chatroomId: parentId,
+    });
+    const fromChild = await t.query(api.savedCommands.listSavedCommands, {
+      sessionId,
+      chatroomId: childId,
+    });
+    expect(fromParent.map((c) => c._id)).toEqual([commandId]);
+    expect(fromChild.map((c) => c._id)).toEqual([commandId]);
+
+    await t.mutation(api.savedCommands.updateSavedCommand, {
+      sessionId,
+      commandId,
+      name: 'Renamed',
+      command: { type: 'prompt', prompt: 'Updated' },
+    });
+    expect(await readCommand(commandId)).toMatchObject({
+      name: 'Renamed',
+      prompt: 'Updated',
+      chatroomId: parentId,
+    });
+
+    await t.mutation(api.savedCommands.deleteSavedCommand, { sessionId, commandId });
+    expect(await readCommand(commandId)).toBeNull();
+
+    const legacyId = await seedCommand({ chatroomId: childId, name: 'Legacy' });
+    await runMigration();
+    expect((await readCommand(legacyId))?.chatroomId).toBe(parentId);
+    const afterFirstRun = await allCommandIds();
+
+    await runMigration();
+    expect(await allCommandIds()).toEqual(afterFirstRun);
   });
 });
