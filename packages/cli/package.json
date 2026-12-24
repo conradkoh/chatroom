@@ -20,6 +20,9 @@
     "proof:ephemeral-chatroom": "bun run scripts/proof-ephemeral-chatroom.ts",
     "proof:local-handoff-wake": "bun run scripts/proof-local-handoff-wake.ts"
   },
+  "engines": {
+    "node": ">=22.16.0"
+  },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.352",
     "@anthropic-ai/sdk": "0.93.0",
@@ -39,6 +42,7 @@
     "commander": "^14.0.0",
     "convex": "^1.31.0",
     "convex-helpers": "^0.1.108",
+    "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.0",
     "fflate": "0.8.3",
     "ignore": "^7.0.0",
