@@ -386,6 +386,12 @@ export const completeTaskById = mutation({
     ...SessionIdArg,
     taskId: v.id('chatroom_tasks'),
     force: v.optional(v.boolean()),
+    /**
+     * Complete the task directly in Convex and send no machine command.
+     * Valid only for `acknowledged` tasks. Omitted keeps placement routing:
+     * a placed role sends one `task_complete` command to its daemon.
+     */
+    direct: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const task = await ctx.db.get('chatroom_tasks', args.taskId);
@@ -406,36 +412,50 @@ export const completeTaskById = mutation({
         throw new Error(`Task is ${task.status}. Use --force to complete an active task.`);
       }
 
-      const placement = task.assignedTo
-        ? await resolveRolePlacement(ctx, {
-            chatroomId: task.chatroomId,
-            role: task.assignedTo,
-          })
-        : null;
-      let machineOnline = false;
-      if (placement !== null) {
-        const machineStatus = await ctx.db
-          .query('chatroom_machineStatus')
-          .withIndex('by_machineId', (q) => q.eq('machineId', placement.machineId))
-          .first();
-        machineOnline = machineStatus?.status === 'online';
-      }
+      if (args.direct === true) {
+        // The Close All Acknowledged exception: write completion here and
+        // send no machine command. Keep the exception to acknowledged tasks
+        // so a stale UI selection cannot close in-progress work.
+        if (task.status !== 'acknowledged') {
+          throw new ConvexError({
+            code: 'INVALID_TASK_STATUS',
+            message: 'Direct completion is only valid for acknowledged tasks',
+          });
+        }
+      } else {
+        const placement = task.assignedTo
+          ? await resolveRolePlacement(ctx, {
+              chatroomId: task.chatroomId,
+              role: task.assignedTo,
+            })
+          : null;
+        let machineOnline = false;
+        if (placement !== null) {
+          const machineStatus = await ctx.db
+            .query('chatroom_machineStatus')
+            .withIndex('by_machineId', (q) => q.eq('machineId', placement.machineId))
+            .first();
+          machineOnline = machineStatus?.status === 'online';
+        }
 
-      // The daemon owns completion for a placed role while its machine is online:
-      // it completes locally and projects `completed` with `completedAt`.
-      // A machine with no live daemon cannot apply the action, so Convex completes
-      // the task directly and the machine stream receives a task_change delete.
-      if (placement !== null && machineOnline) {
-        await enqueueMachineCommand(ctx, {
-          machineId: placement.machineId,
-          command: {
-            type: 'task_complete',
-            chatroomId: task.chatroomId,
-            role: placement.role,
-            taskId: task._id,
-          },
-        });
-        return { success: true, taskId: args.taskId, wasForced: true };
+        // The daemon owns completion for a placed role while its machine is online:
+        // it completes locally and projects `completed` with `completedAt`.
+        // A machine with no live daemon cannot apply the action, so Convex completes
+        // the task directly and the machine stream receives a task_change delete.
+        // Only the custom-role path without a placement, an offline machine, and
+        // an explicit `direct: true` call complete here.
+        if (placement !== null && machineOnline) {
+          await enqueueMachineCommand(ctx, {
+            machineId: placement.machineId,
+            command: {
+              type: 'task_complete',
+              chatroomId: task.chatroomId,
+              role: placement.role,
+              taskId: task._id,
+            },
+          });
+          return { success: true, taskId: args.taskId, wasForced: true };
+        }
       }
 
       // Use FSM for transition. This direct completion covers a custom role with
@@ -446,6 +466,10 @@ export const completeTaskById = mutation({
       // Emitting agent status events here would mislead the UI.
       // Only a user-origin task keeps automatic promotion on the direct path;
       // an agent-origin completion leaves promotion to the next trigger.
+      // Do not set skipWorkspaceTaskInbox: its header sync removes the slim
+      // active-task header row that daemon.taskStatus.listActive reads.
+      // autoPromoteUnplacedRoom returns daemon_owned for a placed room, so a
+      // placed room promotes nothing after a direct close.
       await transitionTask(ctx, args.taskId, 'completed', 'completeTaskById', undefined, {
         skipAgentStatusUpdate: true,
         skipAutoPromotion: task.createdBy !== 'user',
