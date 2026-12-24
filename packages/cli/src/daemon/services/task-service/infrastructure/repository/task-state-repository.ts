@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -15,7 +14,7 @@ import type { UncoveredTurnLadderEntry } from '../../../../domain/entities/uncov
 import {
   createTaskStateRepositoryFromStorage,
   normalizeTaskRole,
-  type PendingTaskProjectionRow,
+  type PendingSyncRow,
   type TaskActiveMarker,
   type TaskAttemptRecord,
   type TaskStateRepository,
@@ -23,7 +22,7 @@ import {
 } from '../../../../infrastructure/inbox/task-state-repository.js';
 
 /** Local task-state SQLite schema version stored in `task_state_meta`. */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /** Durable task state in `task-state.sqlite`, owned by the daemon task service. */
 export function createTaskStateRepository(dbPath: string): TaskStateRepository {
@@ -40,7 +39,8 @@ type MarkerRow = {
   started_at: number;
 };
 type MetaRow = { value: string };
-type ProjectionRow = { sequence: number; fact_json: string };
+type SyncRow = { task_id: string; revision: number };
+type LegacyProjectionRow = { fact_json: string };
 type TaskTableRow = { task_id: string; role: string; chatroom_id: string; task_json: string };
 
 const ladderEntrySchema: z.ZodType<UncoveredTurnLadderEntry> = z.object({
@@ -65,6 +65,9 @@ const storedTaskRowSchema = z
     participant: assignedTaskParticipantSchema.optional(),
     requestsNativeColdSession: z.boolean().optional(),
     assignee: assignedTaskAssigneeSchema.optional(),
+    acknowledgedAt: z.number().optional(),
+    startedAt: z.number().optional(),
+    completedAt: z.number().optional(),
   })
   .transform((task): AssignedTask => ({ ...task, assignedTo: task.assignedTo }));
 
@@ -96,8 +99,8 @@ function parseLadderEntry(json: string | null): UncoveredTurnLadderEntry | undef
   return parsed.data;
 }
 
-/** Revision of a version 1 row, or null when its status is not a local TaskStatus. */
-function parseLegacyTaskRevision(taskJson: string): number | null {
+/** Revision of a stored row, or null when its status is not a local TaskStatus. */
+function parseStoredTaskRevision(taskJson: string): number | null {
   let raw: unknown;
   try {
     raw = JSON.parse(taskJson);
@@ -109,9 +112,8 @@ function parseLegacyTaskRevision(taskJson: string): number | null {
 }
 
 function readSchemaVersion(db: DatabaseSync): number | undefined {
-  const row = db
-    .prepare("SELECT value FROM task_state_meta WHERE key = 'schema_version'")
-    .get() as MetaRow | undefined;
+  const row = db.prepare("SELECT value FROM task_state_meta WHERE key = 'schema_version'").get() as
+    MetaRow | undefined;
   if (row === undefined) return undefined;
   const version = Number(row.value);
   return Number.isInteger(version) ? version : undefined;
@@ -124,11 +126,15 @@ function writeSchemaVersion(db: DatabaseSync, version: number): void {
   ).run(String(version));
 }
 
-function hasTaskTable(db: DatabaseSync): boolean {
+function hasTable(db: DatabaseSync, name: string): boolean {
   const row = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'task_state_tasks'")
-    .get() as { name: string } | undefined;
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(name) as { name: string } | undefined;
   return row !== undefined;
+}
+
+function hasTaskTable(db: DatabaseSync): boolean {
+  return hasTable(db, 'task_state_tasks');
 }
 
 /**
@@ -142,7 +148,7 @@ function migrateTaskStateV1ToV2(db: DatabaseSync): void {
     .all() as TaskTableRow[];
   const latestByTaskId = new Map<string, { row: TaskTableRow; updatedAt: number }>();
   for (const row of rows) {
-    const updatedAt = parseLegacyTaskRevision(row.task_json);
+    const updatedAt = parseStoredTaskRevision(row.task_json);
     if (updatedAt === null) continue;
     const current = latestByTaskId.get(row.task_id);
     if (current === undefined || updatedAt >= current.updatedAt) {
@@ -173,6 +179,64 @@ function migrateTaskStateV1ToV2(db: DatabaseSync): void {
         ON task_state_tasks (chatroom_id, role);
       DROP TABLE IF EXISTS task_state_tombstones;
     `);
+    writeSchemaVersion(db, 2);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/** Task ids named by the version 2 pending ordered outbox rows. */
+function readLegacyPendingTaskIds(db: DatabaseSync): readonly string[] {
+  if (!hasTable(db, 'task_state_projection_outbox')) return [];
+  const rows = db
+    .prepare('SELECT fact_json FROM task_state_projection_outbox ORDER BY sequence')
+    .all() as LegacyProjectionRow[];
+  const taskIds = new Set<string>();
+  for (const row of rows) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(row.fact_json);
+    } catch {
+      continue;
+    }
+    const taskId = (raw as { taskId?: unknown } | null)?.taskId;
+    if (typeof taskId === 'string' && taskId.length > 0) taskIds.add(taskId);
+  }
+  return [...taskIds];
+}
+
+/**
+ * Replaces the version 2 ordered projection outbox with the version 3 dirty
+ * sync set. Every task with a pending outbox row and a stored task row gets
+ * one dirty row at the local row's revision; the legacy outbox and journal
+ * marker are dropped. Runs in one transaction and records `schema_version = 3`.
+ */
+function migrateTaskStateV2ToV3(db: DatabaseSync): void {
+  const pendingTaskIds = readLegacyPendingTaskIds(db);
+  db.exec('BEGIN');
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS task_state_sync_outbox (
+        task_id TEXT PRIMARY KEY,
+        revision INTEGER NOT NULL
+      );
+    `);
+    const selectTask = db.prepare('SELECT task_json FROM task_state_tasks WHERE task_id = ?');
+    const insertSync = db.prepare(
+      `INSERT INTO task_state_sync_outbox (task_id, revision) VALUES (?, ?)
+       ON CONFLICT(task_id) DO UPDATE SET revision = excluded.revision`
+    );
+    for (const taskId of pendingTaskIds) {
+      const row = selectTask.get(taskId) as TaskJsonRow | undefined;
+      if (row === undefined) continue;
+      const revision = parseStoredTaskRevision(row.task_json);
+      if (revision === null) continue;
+      insertSync.run(taskId, revision);
+    }
+    db.exec('DROP TABLE IF EXISTS task_state_projection_outbox;');
+    db.prepare("DELETE FROM task_state_meta WHERE key = 'projection_journal_id'").run();
     writeSchemaVersion(db, SCHEMA_VERSION);
     db.exec('COMMIT');
   } catch (error) {
@@ -210,9 +274,9 @@ function createCurrentSchema(db: DatabaseSync): void {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS task_state_projection_outbox (
-      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-      fact_json TEXT NOT NULL
+    CREATE TABLE IF NOT EXISTS task_state_sync_outbox (
+      task_id TEXT PRIMARY KEY,
+      revision INTEGER NOT NULL
     );
   `);
 }
@@ -226,10 +290,18 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
       value TEXT NOT NULL
     );
   `);
-  const schemaVersion = readSchemaVersion(db);
-  if (hasTaskTable(db) && (schemaVersion === undefined || schemaVersion < SCHEMA_VERSION)) {
-    migrateTaskStateV1ToV2(db);
-  } else if (schemaVersion === undefined || schemaVersion < SCHEMA_VERSION) {
+  let schemaVersion = readSchemaVersion(db);
+  if (hasTaskTable(db)) {
+    if (schemaVersion === undefined || schemaVersion < 2) {
+      migrateTaskStateV1ToV2(db);
+      schemaVersion = 2;
+    }
+    if (schemaVersion === undefined || schemaVersion < 3) {
+      migrateTaskStateV2ToV3(db);
+      schemaVersion = 3;
+    }
+  }
+  if (schemaVersion === undefined || schemaVersion < SCHEMA_VERSION) {
     writeSchemaVersion(db, SCHEMA_VERSION);
   }
   createCurrentSchema(db);
@@ -352,39 +424,27 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`
       ).run();
     },
-    readProjectionJournalId: () => {
-      const row = db
-        .prepare("SELECT value FROM task_state_meta WHERE key = 'projection_journal_id'")
-        .get() as MetaRow | undefined;
-      if (row) return row.value;
-      const journalId = randomUUID();
+    markPendingSync: (taskId, revision) => {
       db.prepare(
-        `INSERT OR IGNORE INTO task_state_meta (key, value) VALUES ('projection_journal_id', ?)`
-      ).run(journalId);
-      return (
-        db
-          .prepare("SELECT value FROM task_state_meta WHERE key = 'projection_journal_id'")
-          .get() as MetaRow
-      ).value;
+        `INSERT INTO task_state_sync_outbox (task_id, revision) VALUES (?, ?)
+         ON CONFLICT(task_id) DO UPDATE SET revision = excluded.revision`
+      ).run(taskId, revision);
     },
-    enqueueProjection: (factJson) =>
-      Number(
-        (
-          db
-            .prepare(
-              'INSERT INTO task_state_projection_outbox (fact_json) VALUES (?) RETURNING sequence'
-            )
-            .get(factJson) as { sequence: number }
-        ).sequence
-      ),
-    listPendingProjections: (): PendingTaskProjectionRow[] =>
+    listPendingSync: (): PendingSyncRow[] =>
       (
         db
-          .prepare('SELECT sequence, fact_json FROM task_state_projection_outbox ORDER BY sequence')
-          .all() as ProjectionRow[]
-      ).map((row) => ({ sequence: row.sequence, factJson: row.fact_json })),
-    deleteProjection: (sequence) => {
-      db.prepare('DELETE FROM task_state_projection_outbox WHERE sequence = ?').run(sequence);
+          .prepare('SELECT task_id, revision FROM task_state_sync_outbox ORDER BY rowid')
+          .all() as SyncRow[]
+      ).map((row) => ({ taskId: row.task_id, revision: row.revision })),
+    deletePendingSync: (taskId, revision) => {
+      if (revision === undefined) {
+        db.prepare('DELETE FROM task_state_sync_outbox WHERE task_id = ?').run(taskId);
+        return;
+      }
+      db.prepare('DELETE FROM task_state_sync_outbox WHERE task_id = ? AND revision = ?').run(
+        taskId,
+        revision
+      );
     },
     close: () => {
       if (closed) return;

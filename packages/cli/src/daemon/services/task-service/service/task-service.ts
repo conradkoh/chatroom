@@ -79,7 +79,7 @@ import {
   type TaskHandoffRecord,
 } from '../infrastructure/repository/task-handoff-repository.js';
 
-const REJECTED_PROJECTION_RECONCILE_DELAY_MS = 100;
+const PROJECTION_RECONCILE_DELAY_MS = 100;
 /** Upper bound on the diagnostic last-error string kept in mirror reconcile stats. */
 const MAX_MIRROR_RECONCILE_ERROR_LENGTH = 200;
 
@@ -368,7 +368,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
             firstFailureAt: report.firstFailureAt,
             lastAttemptAt: report.lastAttemptAt,
           },
-          order: report.order,
+          revision: report.revision,
           daemonStatus: report.daemonStatus,
         });
       } catch (error) {
@@ -421,13 +421,20 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       if (result === 'rejected') {
         const localTask = taskInboxState.listAll().find((task) => task.taskId === fact.taskId);
         console.warn(
-          `[TaskService] task projection rejected machine=${deps.machineId} chatroom=${localTask?.chatroomId ?? 'unknown'} task=${fact.taskId} role=${localTask?.agentConfig.role ?? fact.assignedTo ?? 'unknown'} status=${fact.status} order=${fact.order.journalId}:${fact.order.sequence}; reconciling task snapshot`
+          `[TaskService] task projection rejected machine=${deps.machineId} chatroom=${localTask?.chatroomId ?? 'unknown'} task=${fact.taskId} role=${localTask?.agentConfig.role ?? fact.assignedTo ?? 'unknown'} status=${fact.status} revision=${fact.updatedAt}; reconciling task snapshot`
         );
-        requestRejectedProjectionReconcile();
+        requestProjectionReconcile();
+      }
+      if (result === 'stale') {
+        const localTask = taskInboxState.listAll().find((task) => task.taskId === fact.taskId);
+        console.warn(
+          `[TaskService] task projection stale machine=${deps.machineId} chatroom=${localTask?.chatroomId ?? 'unknown'} task=${fact.taskId} role=${localTask?.agentConfig.role ?? fact.assignedTo ?? 'unknown'} status=${fact.status} revision=${fact.updatedAt}; reconciling task snapshot`
+        );
+        requestProjectionReconcile();
       }
       if (result === 'task_missing') {
         console.warn(
-          `[TaskService] task projection target missing machine=${deps.machineId} task=${fact.taskId} status=${fact.status} order=${fact.order.journalId}:${fact.order.sequence}`
+          `[TaskService] task projection target missing machine=${deps.machineId} task=${fact.taskId} status=${fact.status} revision=${fact.updatedAt}`
         );
       }
       return result;
@@ -809,7 +816,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       return { requested: false, reason: 'active_task_exists' };
     }
     await projectionPublisher.flushNow();
-    if (taskStateRepository.listPendingProjections().length > 0) {
+    if (taskStateRepository.listPendingSync().length > 0) {
       return { requested: false, reason: 'projection_pending' };
     }
     try {
@@ -1162,23 +1169,23 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     }
   };
 
-  // A rejected projection is terminal for the outbox, but it means the local
-  // mirror may be stale (for example the role placement moved machines).
-  // Coalesce a burst of rejections into one trailing snapshot reconcile, run
+  // A rejected or stale projection is terminal for the dirty sync row, but it
+  // means the local mirror may be stale (for example the role placement moved
+  // machines). Coalesce a burst into one trailing snapshot reconcile, run
   // fire-and-forget so the publisher's send path never awaits itself.
-  let rejectedProjectionReconcileTimer: ReturnType<typeof setTimeout> | undefined;
+  let projectionReconcileTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const requestRejectedProjectionReconcile = (): void => {
+  const requestProjectionReconcile = (): void => {
     if (inboxStopped) return;
-    if (rejectedProjectionReconcileTimer !== undefined) {
-      clearTimeout(rejectedProjectionReconcileTimer);
+    if (projectionReconcileTimer !== undefined) {
+      clearTimeout(projectionReconcileTimer);
     }
-    rejectedProjectionReconcileTimer = setTimeout(() => {
-      rejectedProjectionReconcileTimer = undefined;
+    projectionReconcileTimer = setTimeout(() => {
+      projectionReconcileTimer = undefined;
       if (inboxStopped) return;
       void reconcileTasksFromBackend();
-    }, REJECTED_PROJECTION_RECONCILE_DELAY_MS);
-    rejectedProjectionReconcileTimer.unref?.();
+    }, PROJECTION_RECONCILE_DELAY_MS);
+    projectionReconcileTimer.unref?.();
   };
 
   // A stream rebind clears the mirror and replays from zero. Schedule one
@@ -1370,7 +1377,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const service: TaskService = {
     startTaskInbox: async () => {
       inboxStopped = false;
-      // Resend any projection fact a previous run left in the durable outbox.
+      // Resend every task a previous run left in the durable dirty sync set.
       projectionPublisher.schedule();
       startPeriodicMirrorReconcile();
       try {
@@ -1424,9 +1431,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       pendingTurnFailureReleases.clear();
       if (bootstrapRecoveryTimer) clearTimeout(bootstrapRecoveryTimer);
       bootstrapRecoveryTimer = undefined;
-      if (rejectedProjectionReconcileTimer !== undefined) {
-        clearTimeout(rejectedProjectionReconcileTimer);
-        rejectedProjectionReconcileTimer = undefined;
+      if (projectionReconcileTimer !== undefined) {
+        clearTimeout(projectionReconcileTimer);
+        projectionReconcileTimer = undefined;
       }
       if (streamResetReconcileTimer !== undefined) {
         clearTimeout(streamResetReconcileTimer);

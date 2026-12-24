@@ -8,6 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { createTaskStateRepository } from './task-state-repository.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
 import {
+  buildTaskProjectionFact,
   createInMemoryTaskStateRepository,
   type TaskStateRepository,
 } from '../../../../infrastructure/inbox/task-state-repository.js';
@@ -87,11 +88,106 @@ function seedV1Store(
   for (const row of rows) {
     insert.run(row.taskId, row.role, row.chatroomId, JSON.stringify(row.task));
   }
-  db.prepare(
-    'INSERT INTO task_state_tombstones (task_key, terminal_updated_at) VALUES (?, ?)'
-  ).run('task-retired:builder', 900);
+  db.prepare('INSERT INTO task_state_tombstones (task_key, terminal_updated_at) VALUES (?, ?)').run(
+    'task-retired:builder',
+    900
+  );
   db.close();
 }
+
+/** Creates a version 2 store with a task table and pending ordered projection rows. */
+function seedV2Store(
+  path: string,
+  rows: readonly {
+    taskId: string;
+    role: string;
+    chatroomId: string;
+    task: AssignedTask;
+  }[],
+  pendingFacts: readonly Record<string, unknown>[],
+  journalId: string
+): void {
+  const db = new DatabaseSync(path);
+  db.exec(`
+    CREATE TABLE task_state_tasks (
+      task_id TEXT PRIMARY KEY,
+      chatroom_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      task_json TEXT NOT NULL
+    );
+    CREATE INDEX task_state_tasks_by_chatroom_role ON task_state_tasks (chatroom_id, role);
+    CREATE TABLE task_state_attempts (
+      task_key TEXT PRIMARY KEY,
+      failures INTEGER NOT NULL,
+      ladder_json TEXT,
+      parked INTEGER NOT NULL
+    );
+    CREATE TABLE task_state_markers (
+      chatroom_id TEXT NOT NULL,
+      role_key TEXT NOT NULL,
+      role TEXT NOT NULL,
+      task_id TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      PRIMARY KEY (chatroom_id, role_key)
+    );
+    CREATE TABLE task_state_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+    CREATE TABLE task_state_projection_outbox (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+      fact_json TEXT NOT NULL
+    );
+    INSERT INTO task_state_meta (key, value) VALUES ('initialized', '1');
+    INSERT INTO task_state_meta (key, value) VALUES ('schema_version', '2');
+  `);
+  const insertTaskRow = db.prepare(
+    'INSERT INTO task_state_tasks (task_id, role, chatroom_id, task_json) VALUES (?, ?, ?, ?)'
+  );
+  for (const row of rows) {
+    insertTaskRow.run(row.taskId, row.role, row.chatroomId, JSON.stringify(row.task));
+  }
+  db.prepare("INSERT INTO task_state_meta (key, value) VALUES ('projection_journal_id', ?)").run(
+    journalId
+  );
+  const insertProjection = db.prepare(
+    'INSERT INTO task_state_projection_outbox (fact_json) VALUES (?)'
+  );
+  for (const fact of pendingFacts) {
+    insertProjection.run(JSON.stringify(fact));
+  }
+  db.close();
+}
+
+describe('buildTaskProjectionFact', () => {
+  test('maps the row fields and carries only present timestamps', () => {
+    const row = task('task-1', 'builder', {
+      status: 'completed',
+      updatedAt: 400,
+      acknowledgedAt: 200,
+      startedAt: 300,
+      completedAt: 400,
+    });
+
+    expect(buildTaskProjectionFact(row)).toEqual({
+      machineId: 'machine-1',
+      taskId: 'task-1',
+      status: 'completed',
+      updatedAt: 400,
+      assignedTo: 'builder',
+      acknowledgedAt: 200,
+      startedAt: 300,
+      completedAt: 400,
+    });
+    expect(buildTaskProjectionFact(task('task-2', 'builder', { updatedAt: 100 }))).toEqual({
+      machineId: 'machine-1',
+      taskId: 'task-2',
+      status: 'pending',
+      updatedAt: 100,
+      assignedTo: 'builder',
+    });
+  });
+});
 
 describe('TaskStateRepository', () => {
   const adapters: [string, () => TaskStateRepository][] = [
@@ -232,7 +328,7 @@ describe('TaskStateRepository', () => {
       updatedAt: 200,
       agentConfig: { role: 'builder' },
     });
-    expect(repository.listPendingProjections()).toHaveLength(1);
+    expect(repository.listPendingSync()).toHaveLength(1);
     repository.close();
   });
 
@@ -258,7 +354,7 @@ describe('TaskStateRepository', () => {
 
     // Both completed rows stay while their projections are pending.
     expect(repository.pruneSyncedCompleted()).toBe(0);
-    repository.acknowledgeProjection(first.projection.order);
+    repository.acknowledgeSync('task-1', 200);
     expect(repository.pruneSyncedCompleted()).toBe(1);
     expect(repository.getForRole('room-1', 'builder', 'task-1')).toBeNull();
     expect(repository.getForRole('room-1', 'builder', 'task-2')).toMatchObject({
@@ -266,7 +362,7 @@ describe('TaskStateRepository', () => {
     });
     expect(repository.listAll()).toEqual([]);
 
-    repository.acknowledgeProjection(second.projection.order);
+    repository.acknowledgeSync('task-2', 200);
     expect(repository.pruneSyncedCompleted()).toBe(1);
     expect(repository.getForRole('room-1', 'builder', 'task-2')).toBeNull();
     expect(repository.pruneSyncedCompleted()).toBe(0);
@@ -291,7 +387,7 @@ describe('TaskStateRepository', () => {
       occurredAt: 200,
     });
     if (synced.kind !== 'completed') throw new Error('expected a completed outcome');
-    repository.acknowledgeProjection(synced.projection.order);
+    repository.acknowledgeSync('task-3', 200);
 
     repository.clearStreamState();
 
@@ -301,7 +397,60 @@ describe('TaskStateRepository', () => {
     });
     expect(repository.getForRole('room-1', 'builder', 'task-3')).toBeNull();
     expect(repository.listAll()).toEqual([]);
-    expect(repository.listPendingProjections().map((fact) => fact.taskId)).toEqual(['task-2']);
+    expect(repository.listPendingSync().map((fact) => fact.taskId)).toEqual(['task-2']);
+    repository.close();
+  });
+
+  test.each(adapters)(
+    '%s keeps one dirty row per task and acks only its current revision',
+    (_name, make) => {
+      const repository = make();
+      repository.upsert(task('task-1', 'builder', { updatedAt: 100 }));
+      repository.claimTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        occurredAt: 200,
+      });
+      repository.startTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        occurredAt: 300,
+      });
+
+      const pending = repository.listPendingSync();
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toMatchObject({
+        taskId: 'task-1',
+        status: 'in_progress',
+        updatedAt: 300,
+        startedAt: 300,
+      });
+
+      // An acknowledgement for the older revision leaves the newer dirty row.
+      repository.acknowledgeSync('task-1', 200);
+      expect(repository.listPendingSync()).toHaveLength(1);
+
+      repository.acknowledgeSync('task-1', 300);
+      expect(repository.listPendingSync()).toEqual([]);
+      repository.close();
+    }
+  );
+
+  test.each(adapters)('%s drops a dirty row whose task row is missing', (_name, make) => {
+    const repository = make();
+    repository.upsert(task('task-1', 'builder', { updatedAt: 100 }));
+    repository.claimTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      occurredAt: 200,
+    });
+
+    repository.replace([]);
+
+    expect(repository.listPendingSync()).toEqual([]);
     repository.close();
   });
 
@@ -478,7 +627,7 @@ describe('TaskStateRepository', () => {
     repository.close();
   });
 
-  test('SQLite migrates a version 1 store to a task-id keyed version 2', () => {
+  test('SQLite migrates a version 1 store through version 2 to version 3', () => {
     const path = tempDbPath();
     seedV1Store(path, [
       {
@@ -544,6 +693,8 @@ describe('TaskStateRepository', () => {
       }[]
     ).map((row) => row.name);
     expect(tables).not.toContain('task_state_tombstones');
+    expect(tables).not.toContain('task_state_projection_outbox');
+    expect(tables).toContain('task_state_sync_outbox');
     const columns = db.prepare('PRAGMA table_info(task_state_tasks)').all() as {
       name: string;
       pk: number;
@@ -554,11 +705,73 @@ describe('TaskStateRepository', () => {
     const version = db
       .prepare("SELECT value FROM task_state_meta WHERE key = 'schema_version'")
       .get() as { value: string };
-    expect(version.value).toBe('2');
+    expect(version.value).toBe('3');
     db.close();
   });
 
-  test('SQLite reopens a version 2 store without migrating', () => {
+  test('SQLite migrates a version 2 store and converts pending outbox rows to dirty sync rows', () => {
+    const path = tempDbPath();
+    seedV2Store(
+      path,
+      [
+        {
+          taskId: 'task-1',
+          role: 'builder',
+          chatroomId: 'room-1',
+          task: task('task-1', 'builder', { updatedAt: 200 }),
+        },
+        {
+          taskId: 'task-2',
+          role: 'builder',
+          chatroomId: 'room-1',
+          task: task('task-2', 'builder', { updatedAt: 300 }),
+        },
+      ],
+      [
+        { taskId: 'task-1', occurredAt: 9_000 },
+        { taskId: 'task-2', occurredAt: 9_100 },
+        { taskId: 'task-missing', occurredAt: 9_200 },
+        { noTaskId: true },
+      ],
+      'journal-v2'
+    );
+
+    const repository = createTaskStateRepository(path);
+    const pending = repository.listPendingSync();
+    expect(pending.map((fact) => [fact.taskId, fact.updatedAt])).toEqual([
+      ['task-1', 200],
+      ['task-2', 300],
+    ]);
+    repository.close();
+
+    const db = new DatabaseSync(path);
+    const tables = (
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
+        name: string;
+      }[]
+    ).map((row) => row.name);
+    expect(tables).toContain('task_state_sync_outbox');
+    expect(tables).not.toContain('task_state_projection_outbox');
+    expect(tables).not.toContain('task_state_tombstones');
+    const columns = db.prepare('PRAGMA table_info(task_state_sync_outbox)').all() as {
+      name: string;
+      pk: number;
+    }[];
+    expect(columns.filter((column) => column.pk > 0).map((column) => column.name)).toEqual([
+      'task_id',
+    ]);
+    const journal = db
+      .prepare("SELECT value FROM task_state_meta WHERE key = 'projection_journal_id'")
+      .get() as { value: string } | undefined;
+    expect(journal).toBeUndefined();
+    const version = db
+      .prepare("SELECT value FROM task_state_meta WHERE key = 'schema_version'")
+      .get() as { value: string };
+    expect(version.value).toBe('3');
+    db.close();
+  });
+
+  test('SQLite reopens a version 3 store without migrating', () => {
     const path = tempDbPath();
     const first = createTaskStateRepository(path);
     first.replace([
@@ -578,7 +791,7 @@ describe('TaskStateRepository', () => {
     const version = db
       .prepare("SELECT value FROM task_state_meta WHERE key = 'schema_version'")
       .get() as { value: string };
-    expect(version.value).toBe('2');
+    expect(version.value).toBe('3');
     db.close();
   });
 
@@ -601,7 +814,7 @@ describe('TaskStateRepository', () => {
           machineId: 'machine-1',
           taskId: 'task-1',
           status: 'acknowledged',
-          occurredAt: 101,
+          updatedAt: 101,
           assignedTo: 'builder',
           acknowledgedAt: 101,
         },
@@ -610,15 +823,13 @@ describe('TaskStateRepository', () => {
         status: 'acknowledged',
         updatedAt: 101,
       });
-      const pending = repository.listPendingProjections();
+      const pending = repository.listPendingSync();
       expect(pending).toHaveLength(1);
       expect(pending[0]).toMatchObject({
         taskId: 'task-1',
         status: 'acknowledged',
-        occurredAt: 101,
-        order: { sequence: 1 },
+        updatedAt: 101,
       });
-      expect(pending[0]?.order.journalId).toBeTruthy();
       repository.close();
     }
   );
@@ -643,15 +854,15 @@ describe('TaskStateRepository', () => {
         occurredAt: 200,
       })
     ).toEqual({ kind: 'already-claimed' });
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(repository.listPendingSync()).toEqual([]);
     repository.close();
   });
 
-  test.each(adapters)('%s acknowledges a pending projection by its order', (_name, make) => {
+  test.each(adapters)('%s acknowledges a pending sync by its task and revision', (_name, make) => {
     const repository = make();
     repository.upsert(task('task-1', 'builder', { updatedAt: 100 }));
     repository.upsert(task('task-2', 'builder', { updatedAt: 100 }));
-    const first = repository.claimTaskLocally({
+    repository.claimTaskLocally({
       chatroomId: 'room-1',
       role: 'builder',
       taskId: 'task-1',
@@ -663,33 +874,27 @@ describe('TaskStateRepository', () => {
       taskId: 'task-2',
       occurredAt: 200,
     });
-    if (first.kind !== 'claimed') throw new Error('expected a claimed outcome');
 
-    repository.acknowledgeProjection(first.projection.order);
+    repository.acknowledgeSync('task-1', 200);
 
-    const pending = repository.listPendingProjections();
+    const pending = repository.listPendingSync();
     expect(pending.map((fact) => fact.taskId)).toEqual(['task-2']);
-    expect(pending[0]?.order.sequence).toBeGreaterThan(first.projection.order.sequence);
     repository.close();
   });
 
-  test.each(adapters)('%s ignores an acknowledgement that names another journal', (_name, make) => {
+  test.each(adapters)('%s ignores an acknowledgement for another revision', (_name, make) => {
     const repository = make();
     repository.upsert(task('task-1', 'builder', { updatedAt: 100 }));
-    const outcome = repository.claimTaskLocally({
+    repository.claimTaskLocally({
       chatroomId: 'room-1',
       role: 'builder',
       taskId: 'task-1',
       occurredAt: 200,
     });
-    if (outcome.kind !== 'claimed') throw new Error('expected a claimed outcome');
 
-    repository.acknowledgeProjection({
-      journalId: 'another-journal',
-      sequence: outcome.projection.order.sequence,
-    });
+    repository.acknowledgeSync('task-1', 199);
 
-    expect(repository.listPendingProjections()).toHaveLength(1);
+    expect(repository.listPendingSync()).toHaveLength(1);
     repository.close();
   });
 
@@ -716,11 +921,11 @@ describe('TaskStateRepository', () => {
         machineId: 'machine-1',
         taskId: 'task-1',
         status: 'in_progress',
-        occurredAt: 200,
+        updatedAt: 200,
         assignedTo: 'builder',
         startedAt: 200,
       });
-      expect(repository.listPendingProjections()).toHaveLength(1);
+      expect(repository.listPendingSync()).toHaveLength(1);
 
       const second = repository.startTaskLocally({
         chatroomId: 'room-1',
@@ -729,7 +934,7 @@ describe('TaskStateRepository', () => {
         occurredAt: 300,
       });
       expect(second).toEqual({ kind: 'already-started' });
-      expect(repository.listPendingProjections()).toHaveLength(1);
+      expect(repository.listPendingSync()).toHaveLength(1);
       repository.close();
     }
   );
@@ -745,7 +950,7 @@ describe('TaskStateRepository', () => {
         occurredAt: 200,
       })
     ).toEqual({ kind: 'missing' });
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(repository.listPendingSync()).toEqual([]);
     repository.close();
   });
 
@@ -772,7 +977,7 @@ describe('TaskStateRepository', () => {
             machineId: 'machine-1',
             taskId: 'task-1',
             status: 'pending',
-            occurredAt: 101,
+            updatedAt: 101,
             assignedTo: 'Builder',
           },
         });
@@ -781,14 +986,13 @@ describe('TaskStateRepository', () => {
           assignedTo: 'Builder',
           updatedAt: 101,
         });
-        const pending = repository.listPendingProjections();
+        const pending = repository.listPendingSync();
         expect(pending).toHaveLength(1);
         expect(pending[0]).toMatchObject({
           taskId: 'task-1',
           status: 'pending',
-          occurredAt: 101,
+          updatedAt: 101,
           assignedTo: 'Builder',
-          order: { sequence: 1 },
         });
         // The pending fact carries no attempt timestamps: Convex clears them.
         expect(pending[0]).not.toHaveProperty('acknowledgedAt');
@@ -837,7 +1041,7 @@ describe('TaskStateRepository', () => {
           occurredAt: 200,
         })
       ).toEqual({ kind: 'missing' });
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       repository.close();
     }
   );
@@ -865,7 +1069,7 @@ describe('TaskStateRepository', () => {
             machineId: 'machine-1',
             taskId: 'task-1',
             status: 'completed',
-            occurredAt: 101,
+            updatedAt: 101,
             assignedTo: 'Builder',
             completedAt: 101,
           },
@@ -881,14 +1085,13 @@ describe('TaskStateRepository', () => {
         expect(
           repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 101 }))
         ).toBe('stale');
-        const pending = repository.listPendingProjections();
+        const pending = repository.listPendingSync();
         expect(pending).toHaveLength(1);
         expect(pending[0]).toMatchObject({
           taskId: 'task-1',
           status: 'completed',
-          occurredAt: 101,
+          updatedAt: 101,
           completedAt: 101,
-          order: { sequence: 1 },
         });
 
         // A repeated completion returns already-completed and queues no second fact.
@@ -900,7 +1103,7 @@ describe('TaskStateRepository', () => {
             occurredAt: 200,
           })
         ).toEqual({ kind: 'already-completed', updatedAt: 101 });
-        expect(repository.listPendingProjections()).toHaveLength(1);
+        expect(repository.listPendingSync()).toHaveLength(1);
         repository.close();
       }
     }
@@ -936,7 +1139,7 @@ describe('TaskStateRepository', () => {
           occurredAt: 200,
         })
       ).toEqual({ kind: 'missing' });
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       repository.close();
     }
   );
@@ -960,13 +1163,12 @@ describe('TaskStateRepository', () => {
       updatedAt: 200,
     });
     expect(second.listForRole('room-1', 'builder')).toEqual([]);
-    expect(second.listPendingProjections()).toHaveLength(1);
-    expect(second.listPendingProjections()[0]).toMatchObject({
+    expect(second.listPendingSync()).toHaveLength(1);
+    expect(second.listPendingSync()[0]).toMatchObject({
       taskId: 'task-1',
       status: 'completed',
-      occurredAt: 200,
+      updatedAt: 200,
       completedAt: 200,
-      order: outcome.projection.order,
     });
     second.close();
   });
@@ -992,36 +1194,35 @@ describe('TaskStateRepository', () => {
       updatedAt: 200,
     });
     expect(second.failureCount('room-1:builder:task-1')).toBe(2);
-    expect(second.listPendingProjections()).toHaveLength(1);
-    expect(second.listPendingProjections()[0]).toMatchObject({
+    expect(second.listPendingSync()).toHaveLength(1);
+    expect(second.listPendingSync()[0]).toMatchObject({
       taskId: 'task-1',
       status: 'pending',
-      occurredAt: 200,
-      order: outcome.projection.order,
+      updatedAt: 200,
     });
     second.close();
   });
 
-  test('SQLite keeps the pending projection and its journal across a restart', () => {
+  test('SQLite keeps the dirty sync row across a restart', () => {
     const path = tempDbPath();
     const first = createTaskStateRepository(path);
     first.upsert(task('task-1', 'builder', { updatedAt: 100 }));
-    const outcome = first.claimTaskLocally({
+    first.claimTaskLocally({
       chatroomId: 'room-1',
       role: 'builder',
       taskId: 'task-1',
       occurredAt: 200,
     });
-    if (outcome.kind !== 'claimed') throw new Error('expected a claimed outcome');
     first.close();
 
     const second = createTaskStateRepository(path);
-    const pending = second.listPendingProjections();
+    const pending = second.listPendingSync();
     expect(pending).toHaveLength(1);
     expect(pending[0]).toMatchObject({
       taskId: 'task-1',
       status: 'acknowledged',
-      order: outcome.projection.order,
+      updatedAt: 200,
+      acknowledgedAt: 200,
     });
     second.close();
   });
@@ -1048,13 +1249,12 @@ describe('TaskStateRepository', () => {
       updatedAt: 200,
       agentConfig: { role: 'planner', machineId: 'machine-1' },
     });
-    expect(second.listPendingProjections()).toHaveLength(1);
-    expect(second.listPendingProjections()[0]).toMatchObject({
+    expect(second.listPendingSync()).toHaveLength(1);
+    expect(second.listPendingSync()[0]).toMatchObject({
       taskId: 'task-1',
       status: 'pending',
       assignedTo: 'planner',
-      occurredAt: 200,
-      order: outcome.projection.order,
+      updatedAt: 200,
     });
     second.close();
   });
@@ -1074,7 +1274,7 @@ describe('TaskStateRepository', () => {
           occurredAt: 200,
         })
       ).toEqual({ kind: 'unchanged' });
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       repository.close();
     }
   );
@@ -1110,24 +1310,10 @@ describe('TaskStateRepository', () => {
         status: 'pending',
         agentConfig: { role: 'planner' },
       });
-      expect(repository.listPendingProjections()).toHaveLength(1);
+      expect(repository.listPendingSync()).toHaveLength(1);
       repository.close();
     }
   );
-
-  test('SQLite rejects a stored projection row that is not valid JSON', () => {
-    const path = tempDbPath();
-    createTaskStateRepository(path).close();
-    const db = new DatabaseSync(path);
-    db.prepare('INSERT INTO task_state_projection_outbox (fact_json) VALUES (?)').run('{not json');
-    db.close();
-
-    const repository = createTaskStateRepository(path);
-    expect(() => repository.listPendingProjections()).toThrow(
-      'Invalid task projection outbox fact_json'
-    );
-    repository.close();
-  });
 
   test('SQLite rejects a stored ladder row that is not valid JSON', () => {
     const path = tempDbPath();

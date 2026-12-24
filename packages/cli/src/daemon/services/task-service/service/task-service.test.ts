@@ -321,7 +321,7 @@ describe('TaskService.recoverInFlightTasks', () => {
     expect(facts[0]).toMatchObject({
       taskId: 'task-1',
       status: 'pending',
-      occurredAt: 4_001,
+      updatedAt: 4_001,
       assignedTo: 'builder',
     });
     service.stopTaskInbox();
@@ -433,7 +433,7 @@ describe('TaskService.releaseTaskAfterTurnFailure', () => {
         machineId: 'machine-1',
         taskId: 'task-1',
         status: 'pending',
-        occurredAt: 9_000,
+        updatedAt: 9_000,
         assignedTo: 'builder',
       }),
     ]);
@@ -460,7 +460,7 @@ describe('TaskService.releaseTaskAfterTurnFailure', () => {
     });
     await service.flushTaskProjections();
     expect(facts).toHaveLength(1);
-    expect(facts[0]).toMatchObject({ taskId: 'task-1', status: 'pending', occurredAt: 9_000 });
+    expect(facts[0]).toMatchObject({ taskId: 'task-1', status: 'pending', updatedAt: 9_000 });
     service.stopTaskInbox();
   });
 
@@ -528,7 +528,7 @@ describe('TaskService completion', () => {
         machineId: 'machine-1',
         taskId: 'task-1',
         status: 'completed',
-        occurredAt: 9_000,
+        updatedAt: 9_000,
         assignedTo: 'builder',
         completedAt: 9_000,
       }),
@@ -624,7 +624,7 @@ describe('TaskService completion', () => {
       expect.objectContaining({
         taskId: 'task-1',
         status: 'completed',
-        occurredAt: 9_000,
+        updatedAt: 9_000,
         completedAt: 9_000,
       }),
     ]);
@@ -734,7 +734,7 @@ describe('TaskService completion', () => {
       updatedAt: 9_000,
     });
     expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
-    expect(repository.listPendingProjections()).toHaveLength(1);
+    expect(repository.listPendingSync()).toHaveLength(1);
     service.stopTaskInbox();
   });
 });
@@ -897,7 +897,7 @@ describe('TaskService promotion', () => {
       requested: false,
       reason: 'projection_pending',
     });
-    expect(repository.listPendingProjections()).toHaveLength(1);
+    expect(repository.listPendingSync()).toHaveLength(1);
     expect(promotionCalls).toEqual([]);
     error.mockRestore();
     service.stopTaskInbox();
@@ -1048,14 +1048,14 @@ describe('TaskService team switch reassignment', () => {
         taskId: 'task-ack',
         status: 'pending',
         assignedTo: 'planner',
-        occurredAt: 9_000,
+        updatedAt: 9_000,
       }),
       expect.objectContaining({
         machineId: 'machine-1',
         taskId: 'task-work',
         status: 'pending',
         assignedTo: 'planner',
-        occurredAt: 9_000,
+        updatedAt: 9_000,
       }),
     ]);
     service.stopTaskInbox();
@@ -1571,12 +1571,12 @@ describe('TaskService feed consumption', () => {
       });
 
       service.startTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-stale' });
-      expect(repository.listPendingProjections()).toHaveLength(1);
+      expect(repository.listPendingSync()).toHaveLength(1);
 
       await service.flushTaskProjections();
 
       // The rejected fact is terminal for the outbox, so it drains.
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       await vi.waitFor(() =>
         expect(
           query.mock.calls.filter(([fn]) => getFunctionName(fn as never) === listActiveName)
@@ -1621,7 +1621,7 @@ describe('TaskService feed consumption', () => {
       service.startTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-a' });
       service.startTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-b' });
       await service.flushTaskProjections();
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
 
       const listActiveCalls = () =>
         query.mock.calls.filter(([fn]) => getFunctionName(fn as never) === listActiveName);
@@ -3054,7 +3054,7 @@ describe('TaskService local task start on turn progress', () => {
       machineId: 'machine-1',
       taskId: 'task-1',
       status: 'in_progress',
-      occurredAt: 5_000,
+      updatedAt: 5_000,
       assignedTo: 'builder',
       startedAt: 5_000,
     });
@@ -3138,7 +3138,7 @@ describe('TaskService local task start on turn progress', () => {
     expect(facts[0]).toMatchObject({
       taskId: 'task-1',
       status: 'in_progress',
-      occurredAt: 7_000,
+      updatedAt: 7_000,
       startedAt: 7_000,
     });
     expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([

@@ -134,7 +134,7 @@ describe('task sync failure reporting', () => {
     await service.flushTaskProjections();
     await flushMicrotasks();
 
-    expect(repository.listPendingProjections()).toHaveLength(1);
+    expect(repository.listPendingSync()).toHaveLength(1);
     expect(fake.recordCalls).toEqual([
       {
         sessionId: SESSION,
@@ -148,7 +148,7 @@ describe('task sync failure reporting', () => {
           firstFailureAt: 10_000,
           lastAttemptAt: 10_000,
         },
-        order: { journalId: expect.any(String), sequence: 1 },
+        revision: 1_000,
         daemonStatus: 'acknowledged',
       },
     ]);
@@ -157,7 +157,7 @@ describe('task sync failure reporting', () => {
     fake.state.applyError = undefined;
     await vi.advanceTimersByTimeAsync(500);
 
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(repository.listPendingSync()).toEqual([]);
     expect(fake.applyCalls).toHaveLength(2);
     expect(fake.recordCalls).toHaveLength(1);
   });
@@ -202,7 +202,7 @@ describe('task sync failure reporting', () => {
       await flushMicrotasks();
 
       expect(fake.recordCalls).toHaveLength(1);
-      expect(repository.listPendingProjections()).toHaveLength(1);
+      expect(repository.listPendingSync()).toHaveLength(1);
       const warnings = warn.mock.calls.map((args) => args.join(' ')).join('\n');
       expect(warnings).toContain('task sync-failure report failed');
 
@@ -210,7 +210,7 @@ describe('task sync failure reporting', () => {
       fake.state.applyError = undefined;
       await vi.advanceTimersByTimeAsync(500);
 
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       expect(fake.applyCalls).toHaveLength(2);
       expect(fake.recordCalls).toHaveLength(1);
     } finally {
@@ -232,7 +232,7 @@ describe('task sync failure reporting', () => {
       await service.flushTaskProjections();
       await flushMicrotasks();
 
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       expect(fake.recordCalls).toEqual([]);
       expect(fake.clearCalls).toEqual([]);
       expect(fake.mutationNames).toEqual([APPLY_ENDPOINT]);
@@ -253,14 +253,14 @@ describe('task sync failure reporting', () => {
       await service.flushTaskProjections();
       await flushMicrotasks();
 
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       expect(fake.recordCalls).toEqual([]);
       const warnings = warn.mock.calls.map((args) => args.join(' ')).join('\n');
       expect(warnings).toContain('task projection target missing');
       expect(warnings).toContain('machine=machine-1');
       expect(warnings).toContain('task=task-1');
       expect(warnings).toContain('status=acknowledged');
-      expect(warnings).toContain('order=');
+      expect(warnings).toContain('revision=1000');
     } finally {
       warn.mockRestore();
     }
@@ -278,7 +278,7 @@ describe('task sync failure reporting', () => {
     await service.flushTaskProjections();
     await flushMicrotasks();
 
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(repository.listPendingSync()).toEqual([]);
     expect(fake.recordCalls).toEqual([
       expect.objectContaining({
         taskId: TASK_ID,
@@ -292,29 +292,58 @@ describe('task sync failure reporting', () => {
     ]);
   });
 
-  test('a stale result reports failed superseded and acknowledges the fact', async () => {
-    const repository = createInMemoryTaskStateRepository();
-    repository.replace([taskRow()]);
-    const fake = createBackend();
-    fake.state.applyResult = 'stale';
-    const service = createService(repository, fake.backend);
-    services.push(service);
+  test('a stale result reports failed superseded, logs, and requests a snapshot reconcile', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(5_000);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const repository = createInMemoryTaskStateRepository();
+      repository.replace([taskRow()]);
+      const fake = createBackend(() => [taskRow({ status: 'acknowledged', updatedAt: 1_000 })]);
+      fake.state.applyResult = 'stale';
+      const service = createService(repository, fake.backend);
+      services.push(service);
 
-    service.claimTaskForDelivery({ chatroomId: CHATROOM, role: ROLE, taskId: TASK_ID });
-    await service.flushTaskProjections();
-    await flushMicrotasks();
+      service.claimTaskForDelivery({ chatroomId: CHATROOM, role: ROLE, taskId: TASK_ID });
+      await service.flushTaskProjections();
+      await flushMicrotasks();
 
-    expect(repository.listPendingProjections()).toEqual([]);
-    expect(fake.recordCalls).toEqual([
-      expect.objectContaining({
-        taskId: TASK_ID,
-        failure: expect.objectContaining({
-          state: 'failed',
-          reason: 'superseded',
-          error: 'daemon.taskProjection.apply returned stale',
+      expect(repository.listPendingSync()).toEqual([]);
+      expect(fake.recordCalls).toEqual([
+        expect.objectContaining({
+          taskId: TASK_ID,
+          revision: 1_000,
+          failure: expect.objectContaining({
+            state: 'failed',
+            reason: 'superseded',
+            error: 'daemon.taskProjection.apply returned stale',
+          }),
         }),
-      }),
-    ]);
+      ]);
+      const warnings = warn.mock.calls.map((args) => args.join(' ')).join('\n');
+      expect(warnings).toContain('task projection stale');
+      expect(warnings).toContain('revision=1000');
+
+      const listActiveCalls = () =>
+        fake.backend.query.mock.calls.filter(
+          ([fn]) => getFunctionName(fn as never) === LIST_ACTIVE_ENDPOINT
+        );
+      expect(listActiveCalls()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(100);
+      await flushMicrotasks();
+      expect(listActiveCalls()).toHaveLength(1);
+      expect(fake.clearCalls).toEqual([
+        {
+          sessionId: SESSION,
+          machineId: MACHINE,
+          taskId: TASK_ID,
+          expectedReason: 'superseded',
+          expectedFirstFailureAt: 5_000,
+        },
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test('a rejected result reports backend_rejected, reconciles, and clears with the tracked expectations', async () => {
@@ -334,7 +363,7 @@ describe('task sync failure reporting', () => {
       await service.flushTaskProjections();
       await flushMicrotasks();
 
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       expect(fake.recordCalls).toEqual([
         expect.objectContaining({
           taskId: TASK_ID,

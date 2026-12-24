@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { TaskInboxState } from './task-inbox-state.js';
+import { createInMemoryTaskStateRepository } from './task-state-repository.js';
 
 function row(taskId: string, role = 'builder') {
   return {
@@ -211,6 +212,25 @@ describe('TaskInboxState', () => {
       expect(state.pruneSyncedCompleted()).toBe(1);
       expect(state.getForRole('room-1', 'builder', 'done')).toBeNull();
       expect(state.getForRole('room-1', 'builder', 'active')).toMatchObject({ taskId: 'active' });
+    });
+
+    it('keeps a completed row that still has a pending sync', () => {
+      const repository = createInMemoryTaskStateRepository();
+      repository.upsert({ ...row('done'), status: 'in_progress', updatedAt: 100 });
+      repository.completeTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'done',
+        occurredAt: 200,
+      });
+      const state = new TaskInboxState(repository);
+
+      expect(state.pruneSyncedCompleted()).toBe(0);
+      expect(state.getForRole('room-1', 'builder', 'done')).not.toBeNull();
+
+      repository.acknowledgeSync('done', 200);
+      expect(state.pruneSyncedCompleted()).toBe(1);
+      expect(state.getForRole('room-1', 'builder', 'done')).toBeNull();
     });
   });
 

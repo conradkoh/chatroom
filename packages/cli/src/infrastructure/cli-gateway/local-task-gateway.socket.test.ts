@@ -32,10 +32,9 @@ const startedProjection: TaskProjectionFact = {
   machineId: 'machine-1',
   taskId: 'task-1',
   status: 'in_progress',
-  occurredAt: 5_000,
+  updatedAt: 5_000,
   startedAt: 5_000,
   assignedTo: 'builder',
-  order: { journalId: 'journal-1', sequence: 1 },
 };
 
 const servers: Awaited<ReturnType<typeof startLocalWebServer>>[] = [];

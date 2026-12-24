@@ -1,11 +1,12 @@
 /**
- * Durable task projection outbox publisher.
+ * Durable task projection publisher.
  *
- * The task state repository queues one projection fact per local transition.
- * This publisher drains the queue in durable order through one injected send
- * function and retries a failed send with exponential backoff. A row stays in
- * the durable store until the backend reports a terminal result, so a daemon
- * restart resends every fact the previous run did not deliver.
+ * The task state repository keeps one dirty sync row per local task
+ * transition. This publisher drains the dirty set through one injected send
+ * function and retries a failed send with exponential backoff. A fact is built
+ * from the task's local row, so a retry sends the current state. The dirty row
+ * stays in the durable store until the backend acknowledges that revision, so
+ * a daemon restart resends every task the previous run did not deliver.
  */
 import { isOutboxArgumentValidationError, reportOutboxFailure } from './lib/outbox-failure.js';
 import { computeExponentialRetryDelayMs } from './lib/outbox-retry-backoff.js';
@@ -21,10 +22,7 @@ import type { TaskStateRepository } from '../inbox/task-state-repository.js';
 
 export interface TaskProjectionPublisherDeps {
   /** The durable queue surface owned by the task state repository. */
-  readonly repository: Pick<
-    TaskStateRepository,
-    'listPendingProjections' | 'acknowledgeProjection'
-  >;
+  readonly repository: Pick<TaskStateRepository, 'listPendingSync' | 'acknowledgeSync'>;
   /** Machine id used as the outbox delivery key in failure reports. */
   readonly machineId: string;
   /**
@@ -44,8 +42,7 @@ export interface TaskProjectionPublisherDeps {
 /** Consecutive failed attempts for the head fact. */
 interface PendingFailure {
   readonly taskId: string;
-  readonly journalId: string;
-  readonly sequence: number;
+  readonly revision: number;
   readonly attempts: number;
   readonly firstFailureAt: number;
 }
@@ -103,11 +100,7 @@ export function createTaskProjectionPublisher(
   /** Resets the attempt tracker when the head fact is not the one that failed before. */
   const forgetPendingFailureOutside = (fact: TaskProjectionFact): void => {
     if (pendingFailure === undefined) return;
-    if (
-      pendingFailure.taskId === fact.taskId &&
-      pendingFailure.journalId === fact.order.journalId &&
-      pendingFailure.sequence === fact.order.sequence
-    ) {
+    if (pendingFailure.taskId === fact.taskId && pendingFailure.revision === fact.updatedAt) {
       return;
     }
     pendingFailure = undefined;
@@ -126,15 +119,14 @@ export function createTaskProjectionPublisher(
     const firstFailureAt = pendingFailure?.firstFailureAt ?? at;
     pendingFailure = {
       taskId: fact.taskId,
-      journalId: fact.order.journalId,
-      sequence: fact.order.sequence,
+      revision: fact.updatedAt,
       attempts,
       firstFailureAt,
     };
     try {
       deps.reportSyncFailure({
         taskId: fact.taskId,
-        order: fact.order,
+        revision: fact.updatedAt,
         daemonStatus: fact.status,
         state,
         reason,
@@ -152,7 +144,7 @@ export function createTaskProjectionPublisher(
   // fallow-ignore-next-line complexity
   const drainLoop = async (): Promise<void> => {
     while (!stopped) {
-      const fact = deps.repository.listPendingProjections()[0];
+      const fact = deps.repository.listPendingSync()[0];
       if (fact === undefined) {
         retryAttempt = 0;
         pendingFailure = undefined;
@@ -173,7 +165,7 @@ export function createTaskProjectionPublisher(
             'invalid_fact',
             summarizeSyncFailureError(error, deps.redactSecrets)
           );
-          deps.repository.acknowledgeProjection(fact.order);
+          deps.repository.acknowledgeSync(fact.taskId, fact.updatedAt);
           continue;
         }
         report(error, 'retrying');
@@ -202,7 +194,7 @@ export function createTaskProjectionPublisher(
           'daemon.taskProjection.apply returned stale'
         );
       }
-      deps.repository.acknowledgeProjection(fact.order);
+      deps.repository.acknowledgeSync(fact.taskId, fact.updatedAt);
     }
   };
 

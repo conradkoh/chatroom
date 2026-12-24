@@ -7,13 +7,8 @@
  * supply the raw rows (SQLite in the daemon, Maps as the test default). A
  * restarted daemon reads the same state from `task-state.sqlite`.
  */
-import { z } from 'zod';
-
 import type { AssignedTask, TaskStatus } from '../../domain/entities/assigned-task.js';
-import type {
-  TaskProjectionFact,
-  TaskProjectionOrder,
-} from '../../domain/entities/task-projection.js';
+import type { TaskProjectionFact } from '../../domain/entities/task-projection.js';
 import type { UncoveredTurnLadderEntry } from '../../domain/entities/uncovered-turn-ladder.js';
 
 export type TaskStateApplicationResult = 'applied' | 'stale';
@@ -38,10 +33,10 @@ export interface TaskActiveMarker {
   readonly startedAt: number;
 }
 
-/** One pending projection row exactly as the storage adapter keeps it. */
-export interface PendingTaskProjectionRow {
-  readonly sequence: number;
-  readonly factJson: string;
+/** One task id with a pending sync at its current revision. */
+export interface PendingSyncRow {
+  readonly taskId: string;
+  readonly revision: number;
 }
 
 /** Outcome of one local claim written in the durable store. */
@@ -89,37 +84,6 @@ export type LocalTaskReassignmentOutcome =
       readonly updatedAt: number;
       readonly projection: TaskProjectionFact;
     };
-
-/** Persisted draft parsed at the storage boundary: one fact without its order. */
-type TaskProjectionDraft = Omit<TaskProjectionFact, 'order'>;
-
-// The schema annotation fails the type check if the enum drifts from the entity.
-const taskProjectionDraftSchema: z.ZodType<TaskProjectionDraft> = z.object({
-  machineId: z.string(),
-  taskId: z.string(),
-  status: z.enum(['pending', 'acknowledged', 'in_progress', 'completed']),
-  occurredAt: z.number(),
-  assignedTo: z.string().optional(),
-  acknowledgedAt: z.number().optional(),
-  startedAt: z.number().optional(),
-  completedAt: z.number().optional(),
-});
-
-/** Parses one persisted projection draft and attaches its durable order. */
-function parsePendingProjection(
-  row: PendingTaskProjectionRow,
-  journalId: string
-): TaskProjectionFact {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(row.factJson);
-  } catch {
-    throw new Error('Invalid task projection outbox fact_json');
-  }
-  const parsed = taskProjectionDraftSchema.safeParse(raw);
-  if (!parsed.success) throw new Error('Invalid task projection outbox fact_json');
-  return { ...parsed.data, order: { journalId, sequence: row.sequence } };
-}
 
 /**
  * Durable task state behind the task service and active-task marker service.
@@ -224,10 +188,10 @@ export interface TaskStateRepository {
     assignedTo: string;
     occurredAt: number;
   }): LocalTaskReassignmentOutcome;
-  /** Pending projection facts in durable order, oldest first. */
-  listPendingProjections(): readonly TaskProjectionFact[];
-  /** Removes one projection fact once the backend reports a terminal result. */
-  acknowledgeProjection(order: TaskProjectionOrder): void;
+  /** One current-state fact per task with a pending sync, oldest dirty first. */
+  listPendingSync(): readonly TaskProjectionFact[];
+  /** Deletes one dirty row only when it still holds the acknowledged revision. */
+  acknowledgeSync(taskId: string, revision: number): void;
 
   /** Increments one task key's failure count and returns the new count. */
   recordFailedTurn(taskKey: string): number;
@@ -273,14 +237,12 @@ export interface TaskStateStorage {
   clearMarkers(): number;
   readInitialized(): boolean;
   writeInitialized(): void;
-  /** Durable outbox journal id, created on first use. */
-  readProjectionJournalId(): string;
-  /** Appends one pending projection fact and returns its durable sequence. */
-  enqueueProjection(factJson: string): number;
-  /** Pending projection rows, oldest first. */
-  listPendingProjections(): PendingTaskProjectionRow[];
-  /** Deletes one projection row after a terminal backend result. */
-  deleteProjection(sequence: number): void;
+  /** Upserts one task with a pending sync at its current revision. */
+  markPendingSync(taskId: string, revision: number): void;
+  /** Dirty task rows, oldest dirty first. */
+  listPendingSync(): PendingSyncRow[];
+  /** Deletes one dirty row, optionally only when its revision still matches. */
+  deletePendingSync(taskId: string, revision?: number): void;
   close(): void;
 }
 
@@ -318,6 +280,20 @@ function mergeIncomingRow(current: AssignedTask, incoming: AssignedTask): Assign
   };
 }
 
+/** Builds the one wire fact from a local task row. */
+export function buildTaskProjectionFact(task: AssignedTask): TaskProjectionFact {
+  return {
+    machineId: task.agentConfig.machineId,
+    taskId: task.taskId,
+    status: task.status,
+    updatedAt: task.updatedAt,
+    ...(task.assignedTo === undefined ? {} : { assignedTo: task.assignedTo }),
+    ...(task.acknowledgedAt === undefined ? {} : { acknowledgedAt: task.acknowledgedAt }),
+    ...(task.startedAt === undefined ? {} : { startedAt: task.startedAt }),
+    ...(task.completedAt === undefined ? {} : { completedAt: task.completedAt }),
+  };
+}
+
 /** Builds the repository policy over one storage adapter. */
 export function createTaskStateRepositoryFromStorage(
   storage: TaskStateStorage
@@ -328,8 +304,7 @@ export function createTaskStateRepositoryFromStorage(
       .listTasks()
       .filter(
         (task) =>
-          task.chatroomId === chatroomId &&
-          normalizeTaskRole(task.agentConfig.role) === roleLower
+          task.chatroomId === chatroomId && normalizeTaskRole(task.agentConfig.role) === roleLower
       );
   };
 
@@ -362,6 +337,7 @@ export function createTaskStateRepositoryFromStorage(
     const task = getTaskForRole(chatroomId, role, taskId);
     if (task === null) return false;
     storage.deleteTask(taskId);
+    storage.deletePendingSync(taskId);
     return true;
   };
 
@@ -402,13 +378,6 @@ export function createTaskStateRepositoryFromStorage(
     taskId: string;
   }): AssignedTask | null => getTaskForRole(input.chatroomId, input.role, input.taskId);
 
-  /** Queues one projection draft in the durable outbox and returns the ordered fact. */
-  const queueProjectionDraft = (draft: TaskProjectionDraft): TaskProjectionFact => {
-    const journalId = storage.readProjectionJournalId();
-    const sequence = storage.enqueueProjection(JSON.stringify(draft));
-    return { ...draft, order: { journalId, sequence } };
-  };
-
   const claimTaskLocally = (input: {
     chatroomId: string;
     role: string;
@@ -422,21 +391,16 @@ export function createTaskStateRepositoryFromStorage(
     // The claim revision must be newer than the row it replaces.
     const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
     const assignedTo = task.assignedTo ?? input.role;
-    storage.putTask({
+    const row: AssignedTask = {
       ...task,
       status: 'acknowledged',
       assignedTo,
       updatedAt: occurredAt,
-    });
-    const projection = queueProjectionDraft({
-      machineId: task.agentConfig.machineId,
-      taskId: task.taskId,
-      status: 'acknowledged',
-      occurredAt,
-      assignedTo,
       acknowledgedAt: occurredAt,
-    });
-    return { kind: 'claimed', projection };
+    };
+    storage.putTask(row);
+    storage.markPendingSync(row.taskId, occurredAt);
+    return { kind: 'claimed', projection: buildTaskProjectionFact(row) };
   };
 
   const startTaskLocally = (input: {
@@ -452,21 +416,16 @@ export function createTaskStateRepositoryFromStorage(
     // The start revision must be newer than the row it replaces.
     const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
     const assignedTo = task.assignedTo ?? input.role;
-    storage.putTask({
+    const row: AssignedTask = {
       ...task,
       status: 'in_progress',
       assignedTo,
       updatedAt: occurredAt,
-    });
-    const projection = queueProjectionDraft({
-      machineId: task.agentConfig.machineId,
-      taskId: task.taskId,
-      status: 'in_progress',
-      occurredAt,
-      assignedTo,
       startedAt: occurredAt,
-    });
-    return { kind: 'started', projection };
+    };
+    storage.putTask(row);
+    storage.markPendingSync(row.taskId, occurredAt);
+    return { kind: 'started', projection: buildTaskProjectionFact(row) };
   };
 
   const releaseTaskLocally = (input: {
@@ -484,20 +443,17 @@ export function createTaskStateRepositoryFromStorage(
     // The release revision must be newer than the row it replaces.
     const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
     const assignedTo = task.assignedTo ?? input.role;
-    storage.putTask({
+    const row: AssignedTask = {
       ...task,
       status: 'pending',
       assignedTo,
       updatedAt: occurredAt,
-    });
-    const projection = queueProjectionDraft({
-      machineId: task.agentConfig.machineId,
-      taskId: task.taskId,
-      status: 'pending',
-      occurredAt,
-      assignedTo,
-    });
-    return { kind: 'released', updatedAt: occurredAt, projection };
+      acknowledgedAt: undefined,
+      startedAt: undefined,
+    };
+    storage.putTask(row);
+    storage.markPendingSync(row.taskId, occurredAt);
+    return { kind: 'released', updatedAt: occurredAt, projection: buildTaskProjectionFact(row) };
   };
 
   const completeTaskLocally = (input: {
@@ -514,21 +470,16 @@ export function createTaskStateRepositoryFromStorage(
     // The completion revision must be newer than the row it replaces.
     const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
     const assignedTo = task.assignedTo ?? input.role;
-    storage.putTask({
+    const row: AssignedTask = {
       ...task,
       status: 'completed',
       assignedTo,
       updatedAt: occurredAt,
-    });
-    const projection = queueProjectionDraft({
-      machineId: task.agentConfig.machineId,
-      taskId: task.taskId,
-      status: 'completed',
-      occurredAt,
-      assignedTo,
       completedAt: occurredAt,
-    });
-    return { kind: 'completed', updatedAt: occurredAt, projection };
+    };
+    storage.putTask(row);
+    storage.markPendingSync(row.taskId, occurredAt);
+    return { kind: 'completed', updatedAt: occurredAt, projection: buildTaskProjectionFact(row) };
   };
 
   const reassignTaskLocally = (input: {
@@ -555,35 +506,41 @@ export function createTaskStateRepositoryFromStorage(
       status: 'pending',
       assignedTo: targetRole,
       updatedAt: occurredAt,
+      acknowledgedAt: undefined,
+      startedAt: undefined,
       agentConfig: { ...task.agentConfig, role: targetRole },
     };
     // The store is keyed by task id, so the row moves to the new role in place.
     storage.putTask(nextTask);
-    const projection = queueProjectionDraft({
-      machineId: task.agentConfig.machineId,
-      taskId: task.taskId,
-      status: 'pending',
-      occurredAt,
-      assignedTo: targetRole,
-    });
-    return { kind: 'reassigned', updatedAt: occurredAt, projection };
+    storage.markPendingSync(nextTask.taskId, occurredAt);
+    return {
+      kind: 'reassigned',
+      updatedAt: occurredAt,
+      projection: buildTaskProjectionFact(nextTask),
+    };
   };
 
-  const listPendingProjections = (): readonly TaskProjectionFact[] => {
-    const rows = storage.listPendingProjections();
-    if (rows.length === 0) return [];
-    const journalId = storage.readProjectionJournalId();
-    return rows.map((row) => parsePendingProjection(row, journalId));
+  const listPendingSync = (): readonly TaskProjectionFact[] => {
+    const facts: TaskProjectionFact[] = [];
+    for (const row of storage.listPendingSync()) {
+      const task = storage.getTask(row.taskId);
+      // A missing or replaced row makes the dirty entry obsolete.
+      if (task === null || task.updatedAt !== row.revision) {
+        storage.deletePendingSync(row.taskId);
+        continue;
+      }
+      facts.push(buildTaskProjectionFact(task));
+    }
+    return facts;
   };
 
-  const acknowledgeProjection = (order: TaskProjectionOrder): void => {
-    if (order.journalId !== storage.readProjectionJournalId()) return;
-    storage.deleteProjection(order.sequence);
+  const acknowledgeSync = (taskId: string, revision: number): void => {
+    storage.deletePendingSync(taskId, revision);
   };
 
-  /** Task ids whose projection fact is still waiting for a terminal backend result. */
-  const pendingProjectionTaskIds = (): Set<string> =>
-    new Set(listPendingProjections().map((fact) => fact.taskId));
+  /** Task ids whose sync fact is still waiting for a terminal backend result. */
+  const pendingSyncTaskIds = (): Set<string> =>
+    new Set(storage.listPendingSync().map((row) => row.taskId));
 
   return {
     isInitialized: () => storage.readInitialized(),
@@ -593,7 +550,7 @@ export function createTaskStateRepositoryFromStorage(
       storage.writeInitialized();
     },
     clearStreamState: () => {
-      const pending = pendingProjectionTaskIds();
+      const pending = pendingSyncTaskIds();
       for (const task of storage.listTasks()) {
         if (!pending.has(task.taskId)) storage.deleteTask(task.taskId);
       }
@@ -608,6 +565,7 @@ export function createTaskStateRepositoryFromStorage(
       for (const current of storage.listTasks()) {
         if (!isActiveLocalTaskStatus(current.status) || incomingIds.has(current.taskId)) continue;
         storage.deleteTask(current.taskId);
+        storage.deletePendingSync(current.taskId);
       }
       for (const task of tasks) {
         const current = storage.getTask(task.taskId);
@@ -639,7 +597,7 @@ export function createTaskStateRepositoryFromStorage(
     },
     remove,
     pruneSyncedCompleted: () => {
-      const pending = pendingProjectionTaskIds();
+      const pending = pendingSyncTaskIds();
       let pruned = 0;
       for (const task of storage.listTasks()) {
         if (task.status !== 'completed' || pending.has(task.taskId)) continue;
@@ -654,8 +612,8 @@ export function createTaskStateRepositoryFromStorage(
     releaseTaskLocally,
     completeTaskLocally,
     reassignTaskLocally,
-    listPendingProjections,
-    acknowledgeProjection,
+    listPendingSync,
+    acknowledgeSync,
 
     recordFailedTurn: (taskKey) => {
       const current = storage.readAttempt(taskKey) ?? { failures: 0, parked: false };
@@ -716,9 +674,7 @@ function createInMemoryTaskStateStorage(): TaskStateStorage {
   const tasks = new Map<string, AssignedTask>();
   const attempts = new Map<string, TaskAttemptRecord>();
   const markers = new Map<string, TaskActiveMarker>();
-  const projectionOutbox: PendingTaskProjectionRow[] = [];
-  let projectionJournalId: string | undefined;
-  let nextProjectionSequence = 0;
+  const pendingSync = new Map<string, number>();
   let initialized = false;
 
   const markerKey = (chatroomId: string, role: string): string =>
@@ -758,19 +714,14 @@ function createInMemoryTaskStateStorage(): TaskStateStorage {
     writeInitialized: () => {
       initialized = true;
     },
-    readProjectionJournalId: () => {
-      projectionJournalId ??= 'in-memory-projection-journal';
-      return projectionJournalId;
+    markPendingSync: (taskId, revision) => {
+      pendingSync.set(taskId, revision);
     },
-    enqueueProjection: (factJson) => {
-      nextProjectionSequence += 1;
-      projectionOutbox.push({ sequence: nextProjectionSequence, factJson });
-      return nextProjectionSequence;
-    },
-    listPendingProjections: () => projectionOutbox.map((row) => ({ ...row })),
-    deleteProjection: (sequence) => {
-      const index = projectionOutbox.findIndex((row) => row.sequence === sequence);
-      if (index >= 0) projectionOutbox.splice(index, 1);
+    listPendingSync: () =>
+      [...pendingSync.entries()].map(([taskId, revision]) => ({ taskId, revision })),
+    deletePendingSync: (taskId, revision) => {
+      if (revision !== undefined && pendingSync.get(taskId) !== revision) return;
+      pendingSync.delete(taskId);
     },
     close: () => undefined,
   };

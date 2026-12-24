@@ -168,6 +168,7 @@ describe('task state restart recovery', () => {
         machineId: MACHINE,
         taskId: 'task-inflight',
         status: 'pending',
+        updatedAt: expect.any(Number),
         assignedTo: ROLE,
       }),
     ]);

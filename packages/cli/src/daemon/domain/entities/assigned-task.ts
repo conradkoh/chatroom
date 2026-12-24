@@ -47,6 +47,10 @@ export interface AssignedTask {
   participant?: AssignedTaskParticipant | undefined;
   /** Explicit native cold-restart intent projected at write time. */
   requestsNativeColdSession?: boolean | undefined;
+  /** Daemon-owned timestamps carried by the projection fact. */
+  acknowledgedAt?: number | undefined;
+  startedAt?: number | undefined;
+  completedAt?: number | undefined;
 }
 
 export function isActiveTaskStatus(value: string): value is ActiveTaskStatus {

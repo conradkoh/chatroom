@@ -195,9 +195,9 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'TaskService',
     file: TASK_SERVICE,
-    holder: 'rejectedProjectionReconcileTimer',
+    holder: 'projectionReconcileTimer',
     reset: 'survives',
-    reason: 'daemon-scoped rejected projection reconcile timer, cleared on stop, not role-scoped',
+    reason: 'daemon-scoped projection reconcile timer, cleared on stop, not role-scoped',
   },
   {
     service: 'TaskService',
@@ -583,6 +583,13 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
     holder: 'markers',
     reset: 'survives',
     reason: 'durable active-task markers; the daemon uses task-state.sqlite',
+  },
+  {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'pendingSync',
+    reset: 'survives',
+    reason: 'durable dirty sync set; the daemon uses task-state.sqlite',
   },
   {
     service: 'TaskHandoffRepository',
