@@ -8,10 +8,11 @@
 ## Overview
 
 Chatroom history has one canonical message shape and two first-class groupings: the
-**page** and the **conversation session**. Agents read history by conversation
-session; pages remain the webapp's navigation grouping. This document defines both,
-plus the wire projection and the attachment model. It also records which parts of
-the legacy shape are retained only so existing documents still validate.
+**page** and the **conversation session**. Agents and the webapp timeline read history
+by conversation session; the page API serves older published CLI versions and agent
+history surfaces. This document defines both, plus the wire projection and the
+attachment model. It also records which parts of the legacy shape are retained only so
+existing documents still validate.
 
 The canonical code lives in:
 
@@ -140,9 +141,9 @@ wire payload.
 ## 7. Page
 
 A **page** is one user message plus every timeline message from that message up to
-the next user message (exclusive). A page is the history navigation unit in the
-webapp. Agents read history by conversation session (the "Conversation session"
-subsection in section 7), not by page.
+the next user message (exclusive). The page API serves older published CLI versions
+and agent history surfaces. The webapp timeline navigates by conversation session
+(the "Conversation session" subsection below), not by page.
 
 ### Page invariants
 
@@ -234,7 +235,33 @@ Session invariants:
    The list reports a capped count as `<n>+`. Complete-download manifests report actual exported counts.
 
 Pages and sessions are both derived spans over the same rows. Page identity is
-unchanged, and the webapp keeps using the page API.
+unchanged. The webapp timeline paginates by conversation session, and the page API
+serves older published CLI versions and agent history surfaces.
+
+### Webapp timeline pages
+
+The webapp timeline shows one page per conversation session plus one optional
+pre-session page:
+
+- A **session page** covers one conversation session. Its range is the session range
+  `[marker._creationTime, nextMarker._creationTime)` and its first row is the marker
+  message row. Its page id is the marker `_id`. A session page holds exactly one New
+  Session marker.
+- A **pre-session page** covers every timeline row before the first New Session
+  marker, or every timeline row when the chatroom has no marker. Its range ends at
+  the first marker `_creationTime`, or at the chatroom end when no marker exists. Its
+  page id is the webapp sentinel `'pre-session'`. The pre-session page is not a
+  session and holds no marker.
+- The pre-session page exists only when at least one timeline row precedes the first
+  marker. When the first timeline row is the first marker, the timeline has session
+  pages only.
+- `pageId` is `null` only when the chatroom has no timeline row.
+- A selected session marker that is deleted, foreign or no longer a marker selects
+  the latest page through `listSessions` with `fallbackToLatest: true`.
+
+The webapp reads the window with `listSessions`, the selected session rows with
+`listSessionMessages`, the pre-session rows with `listPreSessionMessages`, and the
+live tail with `subscribePageTail` bounded by the page `endExclusive`.
 
 ### Start-message identity and `endExclusive`
 
@@ -249,7 +276,7 @@ fresh user message closes the previous latest page by supplying its
 The latest page is open: its `endExclusive` is `null` because no later start
 message exists yet. Readers that download it guard against a new start arriving
 mid-read. They stop at the first message where `startsPage(m)` is true and
-`m._id !== pageId` (the CLI download does this). The webapp re-resolves the page
+`m._id !== pageId` (the CLI download does this). The webapp re-resolves the session
 window reactively, so the selected page flips to the new latest page.
 
 ## 8. Fetch batch vs page
@@ -273,21 +300,27 @@ Page API, in `services/backend/convex/conversation.ts`:
   → `Message[] | null` (≤100 rows).
 
 `listPages` and `listPageMessages` are deprecated for new agent and CLI use. Older
-published CLI versions still call them, and the webapp timeline still calls them
-through
-`apps/webapp/src/modules/chatroom/features/conversation/hooks/useConversation.ts`.
-New agent and CLI code must use `listSessions` and `listSessionMessages`. Removal
-waits for the webapp to migrate and for the team to confirm that older CLI
-versions no longer need them. `subscribePageTail` has no deprecation notice: no
-CLI version calls it, and the webapp is its only caller.
+published CLI versions still call them, and agent history surfaces still call
+`listPages` with `includeNewSessionMarkers`. The webapp timeline no longer calls
+them. New agent and CLI code must use `listSessions` and `listSessionMessages`.
+Removal waits for the team to confirm that older CLI versions and those agent
+history surfaces no longer need them. `subscribePageTail` has no deprecation
+notice: no CLI version calls it, and it bounds the live tail for a webapp session
+page and the pre-session page by the page `endExclusive`.
 
 Session API, in the same module:
 
-- `conversation.listSessions({ sessionId, chatroomId, selectedSessionMarkerId?, before?, after? })`
+- `conversation.listSessions({ sessionId, chatroomId, selectedSessionMarkerId?, before?, after?, fallbackToLatest? })`
   → `SessionWindow` (`sessions`, `selectedSessionId`, `prevSessionId`,
-  `nextSessionId`, `hasTimelineMessages`). Each session summary carries
-  `sessionId`, `startedAt`, `endExclusive` and `contentPreview`. It carries no
-  message count, so one query never reads the row range of every visible session.
+  `nextSessionId`, `hasTimelineMessages`, `preSession`). Each session summary
+  carries `sessionId`, `startedAt`, `endExclusive` and `contentPreview`. It carries
+  no message count, so one query never reads the row range of every visible
+  session. `preSession` is `{ endExclusive, nextSessionId }` when at least one
+  timeline row precedes the first marker, and `null` otherwise. A `nextSessionId`
+  of `null` with an `endExclusive` of `null` means the chatroom has no marker.
+  When `fallbackToLatest` is `true`, a missing, foreign or non-marker
+  `selectedSessionMarkerId` resolves the latest session instead of throwing. The
+  default still throws `SESSION_NOT_FOUND` and `NOT_A_SESSION_START`.
 - `conversation.getSessionMessageCount({ sessionId, chatroomId, sessionMarkerId })`
   → `{ messageCount, capped }`. Reads one session's row range. The CLI calls it
   once per visible row, one call at a time.
@@ -298,8 +331,14 @@ Session API, in the same module:
   closed session. A missing, deleted or foreign marker rejects with
   `SESSION_NOT_FOUND`; a row that is not a marker rejects with
   `NOT_A_SESSION_START`.
+- `conversation.listPreSessionMessages({ sessionId, chatroomId, endExclusive, paginationOpts })`
+  → `{ page: Message[], isDone, continueCursor }`. The range starts at the chatroom
+  start and ends at the first New Session marker, or at the chatroom end when the
+  chatroom has no marker. The backend derives the end and clamps a supplied
+  `endExclusive` with `narrowEndExclusive`, so a caller can narrow the range but
+  never widen it. `join` and `progress` rows are excluded.
 
-Both session queries are read-only and take the auth `sessionId` through
+The session queries are read-only and take the auth `sessionId` through
 `SessionIdArg`. The selector argument is `selectedSessionMarkerId`, so it cannot be
 confused with the auth session id.
 

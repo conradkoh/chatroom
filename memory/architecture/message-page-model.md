@@ -1,7 +1,7 @@
 ---
 type: decision-log
 title: Message page model
-description: One canonical flat message entity, one page entity derived from the existing table, one page API for webapp and CLI, and no data migration.
+description: One canonical flat message entity, session-based webapp timeline navigation, one page entity derived from the existing table, and no data migration.
 tags: [chatroom, messages, pages, cli]
 status: active
 ---
@@ -67,7 +67,10 @@ resolvedAttachments)` picks exactly the `Message` fields. Internal columns
    start message id; `startsPage` is `senderRole === 'user' && type ===
 'message'` with exact lowercase comparison, matching the index prefix. The
    latest page is open (`endExclusive: null`). Convex pagination's result field
-   `page` is a **fetch batch**, never a domain page.
+   `page` is a **fetch batch**, never a domain page. The webapp timeline navigates
+   by conversation session, with one pre-session page for timeline rows before the
+   first New Session marker. The page API serves older published CLI versions and
+   agent history surfaces.
 
 ## No-migration rationale
 
@@ -86,12 +89,14 @@ Pages are derived from existing rows through the
 
 ## Consequences
 
-- One page API (`conversation.listPages`, `listPageMessages`,
-  `subscribePageTail`) serves the webapp. The CLI reads history through the
-  conversation-session queries (`conversation.listSessions`,
-  `conversation.listSessionMessages`) and the `messages sessions | download |
-send` commands. `listPages` and `listPageMessages` stay for older CLI versions
-  and the webapp.
+- The webapp timeline navigates by conversation session through
+  `conversation.listSessions`, `listSessionMessages` and `listPreSessionMessages`,
+  with one optional pre-session page for rows before the first marker. The CLI
+  reads history through the same session queries and the
+  `messages sessions | download | send` commands. The page API (`conversation.listPages`,
+  `listPageMessages`, `subscribePageTail`) stays for older published CLI versions
+  and agent history surfaces; `subscribePageTail` also bounds the webapp session
+  and pre-session page tails.
 - Dead endpoints and the whole `messageList` module are removed, along with
   index `chatroom_messages.by_chatroom_senderRole_createdAt`.
 - Prompts and docs use conversation-session vocabulary for agent history.
