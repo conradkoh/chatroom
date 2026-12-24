@@ -192,6 +192,15 @@ async function writeProjectionEffects(
   });
 }
 
+/** Clears the recorded sync failure when the fact proves the row is in sync. */
+async function clearSyncFailureOnAccepted(
+  ctx: MutationCtx,
+  task: Doc<'chatroom_tasks'>
+): Promise<void> {
+  if (task.syncFailure === undefined) return;
+  await ctx.db.patch('chatroom_tasks', task._id, { syncFailure: undefined });
+}
+
 /**
  * Turns a pending handoff-to-user notification into an unread handoff flag when
  * the completion leaves no active task and no queued message.
@@ -226,13 +235,26 @@ export async function applyTaskProjection(
   if (!(await ownsTask(ctx, machineId, fact, task))) return 'rejected';
 
   const position = classifyPosition(task.projectionOrder, fact.order);
-  if (position !== null) return position;
+  if (position === 'duplicate') {
+    await clearSyncFailureOnAccepted(ctx, task);
+    return 'duplicate';
+  }
+  if (position === 'stale') {
+    if (task.status === fact.status) await clearSyncFailureOnAccepted(ctx, task);
+    return 'stale';
+  }
 
   // Projection facts move active tasks only. Terminal and legacy statuses are
   // absorbing: a completed task wins over any later projection fact.
-  if (!ACTIVE_TASK_STATUSES.has(task.status)) return 'stale';
+  if (!ACTIVE_TASK_STATUSES.has(task.status)) {
+    if (task.status === fact.status) await clearSyncFailureOnAccepted(ctx, task);
+    return 'stale';
+  }
 
-  await ctx.db.patch('chatroom_tasks', task._id, buildProjectionPatch(fact));
+  await ctx.db.patch('chatroom_tasks', task._id, {
+    ...buildProjectionPatch(fact),
+    syncFailure: undefined,
+  });
   const nextTask = await ctx.db.get('chatroom_tasks', task._id);
   if (nextTask === null) return 'task_missing';
 
