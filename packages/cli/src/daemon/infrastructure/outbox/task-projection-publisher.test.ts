@@ -376,6 +376,65 @@ describe('createTaskProjectionPublisher sync-failure reports', () => {
     }
   });
 
+  test('a new journal for the same task resets attempts and firstFailureAt', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(5_000);
+      const reports: TaskSyncFailureReport[] = [];
+      const journalFact = (journalId: string): TaskProjectionFact => ({
+        machineId: 'machine-1',
+        taskId: 'task-1',
+        status: 'acknowledged',
+        occurredAt: 100,
+        order: { journalId, sequence: 1 },
+      });
+      let pending: TaskProjectionFact[] = [journalFact('journal-a')];
+      let sendCount = 0;
+      const publisher = createTaskProjectionPublisher({
+        repository: {
+          listPendingProjections: () => pending,
+          acknowledgeProjection: (order) => {
+            pending = pending.filter(
+              (fact) =>
+                fact.order.journalId !== order.journalId || fact.order.sequence !== order.sequence
+            );
+          },
+        },
+        machineId: 'machine-1',
+        retryDelayMs: 10,
+        maxRetryDelayMs: 40,
+        reportSyncFailure: (report) => reports.push(report),
+        send: async () => {
+          sendCount += 1;
+          if (sendCount <= 2) throw new Error('offline');
+          return 'applied';
+        },
+      });
+
+      await publisher.flushNow();
+
+      pending = [journalFact('journal-b')];
+      vi.setSystemTime(6_000);
+      await vi.advanceTimersByTimeAsync(10);
+      await vi.advanceTimersByTimeAsync(20);
+
+      expect(
+        reports.map((report) => ({
+          journalId: report.order.journalId,
+          attempts: report.attempts,
+          firstFailureAt: report.firstFailureAt,
+        }))
+      ).toEqual([
+        { journalId: 'journal-a', attempts: 1, firstFailureAt: 5_000 },
+        { journalId: 'journal-b', attempts: 1, firstFailureAt: 6_010 },
+      ]);
+      expect(pending).toEqual([]);
+      publisher.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('reports each fact separately when a terminal result drains the queue', async () => {
     const repository = seedRepository();
     const reports: TaskSyncFailureReport[] = [];
