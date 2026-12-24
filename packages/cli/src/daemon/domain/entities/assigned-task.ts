@@ -50,7 +50,7 @@ export interface AssignedTask {
 }
 
 export function isActiveTaskStatus(value: string): value is ActiveTaskStatus {
-  return (ACTIVE_TASK_STATUSES as readonly string[]).includes(value);
+  return ACTIVE_TASK_STATUSES.some((status) => status === value);
 }
 
 export function isDeliverableTaskStatus(status: TaskStatus): status is DeliverableTaskStatus {

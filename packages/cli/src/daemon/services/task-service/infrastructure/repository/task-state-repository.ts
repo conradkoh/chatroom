@@ -50,20 +50,23 @@ const ladderEntrySchema: z.ZodType<UncoveredTurnLadderEntry> = z.object({
 
 /**
  * Local stored task row: the wire task contract plus the local `completed`
- * status a kept row holds until its sync confirms and it is pruned.
+ * status a kept row holds until its sync confirms and it is pruned. The
+ * transform return type keeps the schema and `AssignedTask` fields aligned.
  */
-const storedTaskRowSchema = z.object({
-  taskId: z.string().min(1),
-  chatroomId: z.string().min(1),
-  status: z.enum(TASK_STATUSES),
-  assignedTo: z.string().optional(),
-  updatedAt: z.number(),
-  createdAt: z.number(),
-  agentConfig: assignedTaskAgentConfigSchema,
-  participant: assignedTaskParticipantSchema.optional(),
-  requestsNativeColdSession: z.boolean().optional(),
-  assignee: assignedTaskAssigneeSchema.optional(),
-});
+const storedTaskRowSchema = z
+  .object({
+    taskId: z.string().min(1),
+    chatroomId: z.string().min(1),
+    status: z.enum(TASK_STATUSES),
+    assignedTo: z.string().optional(),
+    updatedAt: z.number(),
+    createdAt: z.number(),
+    agentConfig: assignedTaskAgentConfigSchema,
+    participant: assignedTaskParticipantSchema.optional(),
+    requestsNativeColdSession: z.boolean().optional(),
+    assignee: assignedTaskAssigneeSchema.optional(),
+  })
+  .transform((task): AssignedTask => ({ ...task, assignedTo: task.assignedTo }));
 
 /** Header fields a version 1 row must carry to survive the v2 migration. */
 const storedTaskHeaderSchema = z.object({
@@ -83,21 +86,7 @@ function parseStoredJson(json: string, field: string): unknown {
 function parseTask(row: TaskJsonRow): AssignedTask {
   const parsed = storedTaskRowSchema.safeParse(parseStoredJson(row.task_json, 'task_json'));
   if (!parsed.success) throw new Error('Invalid task state task_json');
-  const task = parsed.data;
-  return {
-    taskId: task.taskId,
-    chatroomId: task.chatroomId,
-    status: task.status,
-    assignedTo: task.assignedTo,
-    updatedAt: task.updatedAt,
-    createdAt: task.createdAt,
-    agentConfig: task.agentConfig,
-    ...(task.assignee === undefined ? {} : { assignee: task.assignee }),
-    ...(task.participant === undefined ? {} : { participant: task.participant }),
-    ...(task.requestsNativeColdSession === undefined
-      ? {}
-      : { requestsNativeColdSession: task.requestsNativeColdSession }),
-  };
+  return parsed.data;
 }
 
 function parseLadderEntry(json: string | null): UncoveredTurnLadderEntry | undefined {
@@ -240,7 +229,7 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
   const schemaVersion = readSchemaVersion(db);
   if (hasTaskTable(db) && (schemaVersion === undefined || schemaVersion < SCHEMA_VERSION)) {
     migrateTaskStateV1ToV2(db);
-  } else if (schemaVersion === undefined) {
+  } else if (schemaVersion === undefined || schemaVersion < SCHEMA_VERSION) {
     writeSchemaVersion(db, SCHEMA_VERSION);
   }
   createCurrentSchema(db);
