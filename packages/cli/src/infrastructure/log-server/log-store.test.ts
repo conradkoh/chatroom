@@ -71,14 +71,56 @@ describe('log store', () => {
         (x) => x.message
       )
     ).toEqual(['three']);
-    expect(listLogDimensions(db, 'room-a')).toEqual({
+    expect(
+      listLogDimensions(db, { chatroomId: 'room-a', fromTimestamp: 0, toTimestamp: 10 })
+    ).toEqual({
       roles: ['builder'],
       harnesses: ['claude-sdk'],
     });
-    expect(listLogDimensions(db, 'room-b')).toEqual({
+    expect(
+      listLogDimensions(db, { chatroomId: 'room-b', fromTimestamp: 0, toTimestamp: 10 })
+    ).toEqual({
       roles: ['planner'],
       harnesses: ['codex'],
     });
+    db.close();
+  });
+
+  it('lists only roles and harnesses inside the window and the chatroom', () => {
+    const db = openLogDatabase(join(tmpdir(), `logs-${randomUUID()}.sqlite`));
+    appendBatch(db, [
+      {
+        timestamp: 100,
+        level: 'info',
+        source: 'harness:old-harness',
+        message: 'old',
+        metadata: { chatroomId: 'room-a', role: 'old-role', harness: 'old-harness' },
+      },
+      {
+        timestamp: 1000,
+        level: 'info',
+        source: 'harness:new-harness',
+        message: 'new',
+        metadata: { chatroomId: 'room-a', role: 'new-role', harness: 'new-harness' },
+      },
+      {
+        timestamp: 1000,
+        level: 'info',
+        source: 'harness:source-only',
+        message: 'source prefix',
+        metadata: { chatroomId: 'room-a', role: 'new-role' },
+      },
+      {
+        timestamp: 1000,
+        level: 'info',
+        source: 'harness:other-harness',
+        message: 'other room',
+        metadata: { chatroomId: 'room-b', role: 'other-role', harness: 'other-harness' },
+      },
+    ]);
+    expect(
+      listLogDimensions(db, { chatroomId: 'room-a', fromTimestamp: 900, toTimestamp: 1100 })
+    ).toEqual({ roles: ['new-role'], harnesses: ['new-harness', 'source-only'] });
     db.close();
   });
 

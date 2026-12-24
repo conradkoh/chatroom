@@ -14,8 +14,12 @@ type Props = {
   isLoading: boolean;
   error: string | null;
   hasChatroom: boolean;
+  role?: string | undefined;
+  harness?: string | undefined;
+  onClearRole?: (() => void) | undefined;
+  onClearHarness?: (() => void) | undefined;
   selectedLine?: LogLine | null | undefined;
-  onSelectLine?:( (line: LogLine) => void) | undefined;
+  onSelectLine?: ((line: LogLine) => void) | undefined;
   getChatroomName?: ((id: string) => string | undefined) | undefined;
 };
 export function LogViewer({
@@ -23,6 +27,10 @@ export function LogViewer({
   isLoading,
   error,
   hasChatroom,
+  role,
+  harness,
+  onClearRole,
+  onClearHarness,
   selectedLine,
   onSelectLine,
   getChatroomName,
@@ -40,7 +48,16 @@ export function LogViewer({
       </div>
     );
   if (error) return <LogErrorState message={error} />;
-  if (lines.length === 0) return <LogEmptyState hasChatroom={hasChatroom} />;
+  if (lines.length === 0)
+    return (
+      <LogEmptyState
+        hasChatroom={hasChatroom}
+        role={role}
+        harness={harness}
+        onClearRole={onClearRole}
+        onClearHarness={onClearHarness}
+      />
+    );
   const selectedKey = selectedLine
     ? (selectedLine.id ?? `${selectedLine.timestamp}-${selectedLine.message.slice(0, 32)}`)
     : null;

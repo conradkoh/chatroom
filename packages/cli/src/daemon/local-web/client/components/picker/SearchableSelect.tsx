@@ -14,7 +14,7 @@ import { usePickerSearchState } from './usePickerSearchState';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
-export type SearchableSelectOption = { value: string; label: string };
+export type SearchableSelectOption = { value: string; label: string; hint?: string | undefined };
 export interface SearchableSelectProps {
   options: SearchableSelectOption[];
   value?: string | undefined;
@@ -26,6 +26,7 @@ export interface SearchableSelectProps {
   allLabel?: string | undefined;
   searchPlaceholder?: string | undefined;
   emptyLabel?: string | undefined;
+  noOptionsLabel?: string | undefined;
   ariaLabel: string;
   triggerClassName?: string | undefined;
   contentClassName?: string | undefined;
@@ -42,6 +43,7 @@ export function SearchableSelect({
   allLabel = 'All',
   searchPlaceholder = 'Search…',
   emptyLabel = 'No results',
+  noOptionsLabel,
   ariaLabel,
   triggerClassName,
   contentClassName,
@@ -60,6 +62,8 @@ export function SearchableSelect({
     [options, searchTerm]
   );
   const isDisabled = disabled || isLoading || isError;
+  const hasSearch = searchTerm.trim().length > 0;
+  const emptyMessage = hasSearch ? emptyLabel : (noOptionsLabel ?? emptyLabel);
   const trigger = (
     <button
       type="button"
@@ -68,7 +72,9 @@ export function SearchableSelect({
       aria-label={ariaLabel}
       aria-busy={isLoading}
     >
-      <span className="truncate">{triggerText}</span>
+      <span className="truncate" title={triggerText}>
+        {triggerText}
+      </span>
       <ChevronDown size={12} className={filterSelectTriggerChevronClassName} />
     </button>
   );
@@ -99,10 +105,11 @@ export function SearchableSelect({
               }}
             >
               {o.label}
+              {o.hint ? <span className="text-chatroom-text-muted"> · {o.hint}</span> : null}
             </PickerOptionRow>
           ))}
           {!filtered.length && (
-            <div className="px-3 py-2 text-xs text-chatroom-text-muted">{emptyLabel}</div>
+            <div className="px-3 py-2 text-xs text-chatroom-text-muted">{emptyMessage}</div>
           )}
         </PickerScrollBody>
       </PopoverContent>

@@ -8,6 +8,7 @@ import {
   type SqlQuery,
 } from './log-queries.js';
 import type { EventStreamQuery } from '../../daemon/domain/entities/event-stream-query.js';
+import type { LogDimensionsQuery } from '../../daemon/domain/entities/log-dimensions-query.js';
 
 type LogEntryRow = {
   id: number | bigint;
@@ -211,12 +212,8 @@ export function queryDaemonHistory(
   const query = buildHistoryQuery({ ...filter, scope: { kind: 'daemon' } });
   return selectEntries(db, query).reverse();
 }
-export function listLogDimensions(
-  db: DatabaseSync,
-  chatroomId: string,
-  limit = 100
-): LogDimensions {
-  const queries = buildDimensionQueries(chatroomId, limit);
+export function listLogDimensions(db: DatabaseSync, input: LogDimensionsQuery): LogDimensions {
+  const queries = buildDimensionQueries(input.chatroomId, input, input.limit);
   const values = (query: SqlQuery) =>
     (db.prepare(query.sql).all(...query.params) as StringValueRow[]).map((r) => r.v as string);
   const roles = values(queries.roles);

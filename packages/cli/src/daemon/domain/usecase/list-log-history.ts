@@ -1,3 +1,4 @@
+import type { LogDimensionsQuery } from '../entities/log-dimensions-query.js';
 import type { LogHistoryQuery } from '../entities/log-history-query.js';
 import type { LogDimensions, LogHistoryReader, StoredLogEntry } from '../entities/log-history.js';
 
@@ -31,15 +32,10 @@ export function listLogHistory(reader: LogHistoryReader, input: LogHistoryQuery)
   return { entries };
 }
 export function listLogDimensions(
-  reader: LogHistoryReader & {
-    listDimensions?: ((chatroomId: string, limit?: number) => LogDimensions) | undefined;
-  },
-  chatroomId: string,
-  limit = 100
+  reader: { listDimensions(input: LogDimensionsQuery): LogDimensions },
+  input: LogDimensionsQuery
 ): LogDimensions {
-  return reader.listDimensions
-    ? reader.listDimensions(chatroomId, limit)
-    : { roles: [], harnesses: [] };
+  return reader.listDimensions(input);
 }
 export function listLogSources(reader: LogHistoryReader, limit = 100): { sources: string[] } {
   return { sources: reader.listSources(limit) };

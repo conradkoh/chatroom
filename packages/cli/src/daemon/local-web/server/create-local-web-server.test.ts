@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { get, type IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -8,7 +9,9 @@ import { io as ioClient } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { startLocalWebServer } from './create-local-web-server.js';
+import { openLogDatabase } from '../../../infrastructure/log-server/open-log-database.js';
 import { createPersistenceStore } from '../../infrastructure/persistence/index.js';
+import { createLogRepository } from '../../infrastructure/repository/log-repository.js';
 
 function tempDbPath(): string {
   const dir = mkdtempSync(join(tmpdir(), 'v2-local-web-'));
@@ -178,6 +181,44 @@ describe('startLocalWebServer', () => {
 
     expect(received).toContain(`data: ${JSON.stringify(event)}`);
   }, 10_000);
+
+  it('rejects log viewer reads without both time bounds before any query runs', async () => {
+    const db = openLogDatabase(join(tmpdir(), `logs-${randomUUID()}.sqlite`));
+    const logRepo = createLogRepository(db);
+    const listDimensions = vi.spyOn(logRepo, 'listDimensions');
+    const queryHistory = vi.spyOn(logRepo, 'queryHistory');
+    const server = await startLocalWebServer({ host: '127.0.0.1', port: 0 }, { logRepo });
+    const client = ioClient(`http://127.0.0.1:${server.port}`, { transports: ['websocket'] });
+    try {
+      await connectSocket(client);
+      await expect(
+        client.emitWithAck('logs.dimensions', { chatroomId: 'room1' })
+      ).resolves.toMatchObject({ ok: false, error: { code: 'validation_error' } });
+      await expect(
+        client.emitWithAck('logs.history', { chatroomId: 'room1' })
+      ).resolves.toMatchObject({ ok: false, error: { code: 'validation_error' } });
+      await expect(
+        client.emitWithAck('logs.dimensions', {
+          chatroomId: 'room1',
+          fromTimestamp: 1000,
+          toTimestamp: 2000,
+        })
+      ).resolves.toEqual({ ok: true, data: { roles: [], harnesses: [] } });
+      await expect(
+        client.emitWithAck('logs.history', {
+          chatroomId: 'room1',
+          fromTimestamp: 1000,
+          toTimestamp: 2000,
+        })
+      ).resolves.toEqual({ ok: true, data: { entries: [] } });
+      expect(listDimensions).toHaveBeenCalledTimes(1);
+      expect(queryHistory).toHaveBeenCalledTimes(1);
+    } finally {
+      client.close();
+      await server.stop();
+      db.close();
+    }
+  });
 
   it('responds to health.get over socket.io without auth', async () => {
     const server = await startLocalWebServer({ host: '127.0.0.1' });

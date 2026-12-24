@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { EventStreamQuery } from '../../domain/entities/event-stream-query.js';
 import type { HarnessHistoryQuery } from '../../domain/entities/harness-history-query.js';
+import type { LogDimensionsQuery } from '../../domain/entities/log-dimensions-query.js';
 import type { LogHistoryQuery } from '../../domain/entities/log-history-query.js';
 
 export const harnessHistoryInputSchema = z.object({
@@ -17,8 +18,8 @@ export const logHistoryInputSchema = z.object({
   source: z.string().optional(),
   role: z.string().optional(),
   harness: z.string().optional(),
-  fromTimestamp: z.number().int().nonnegative().optional(),
-  toTimestamp: z.number().int().nonnegative().optional(),
+  fromTimestamp: z.number().int().nonnegative(),
+  toTimestamp: z.number().int().nonnegative(),
   limit: z.number().int().positive().max(1000).optional(),
 }) satisfies z.ZodType<LogHistoryQuery>;
 export const logSourcesInputSchema = z.object({
@@ -26,8 +27,10 @@ export const logSourcesInputSchema = z.object({
 });
 export const logDimensionsInputSchema = z.object({
   chatroomId: z.string().min(1),
+  fromTimestamp: z.number().int().nonnegative(),
+  toTimestamp: z.number().int().nonnegative(),
   limit: z.number().int().positive().max(1000).optional(),
-});
+}) satisfies z.ZodType<LogDimensionsQuery>;
 export const debugStateInputSchema = z.object({
   chatroomId: z.string().min(1),
 });

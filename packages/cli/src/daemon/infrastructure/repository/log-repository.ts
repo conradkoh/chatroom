@@ -15,12 +15,13 @@ import {
   type LogDimensions,
 } from '../../../infrastructure/log-server/log-store.js';
 import type { EventStreamQuery } from '../../domain/entities/event-stream-query.js';
+import type { LogDimensionsQuery } from '../../domain/entities/log-dimensions-query.js';
 import type { LogHistoryReader } from '../../domain/entities/log-history.js';
 
 export type LogRepository = LogHistoryReader & {
   /** Daemon-scoped history: entries that carry no `chatroomId` metadata. */
   queryDaemonHistory(filter?: DaemonHistoryQuery): StoredLogEntry[];
-  listDimensions(chatroomId: string, limit?: number): LogDimensions;
+  listDimensions(input: LogDimensionsQuery): LogDimensions;
   writeChatroomEvent(event: ChatroomEventRecord): EventStreamEntry;
   queryEventStream(input: EventStreamQuery): EventStreamEntry[];
 };
@@ -76,8 +77,8 @@ export function createLogRepository(db: DatabaseSync): LogRepository {
     listSources(limit = 100): string[] {
       return listDistinctSources(db, limit);
     },
-    listDimensions(chatroomId: string, limit = 100): LogDimensions {
-      return listLogDimensions(db, chatroomId, limit);
+    listDimensions(input: LogDimensionsQuery): LogDimensions {
+      return listLogDimensions(db, input);
     },
     writeChatroomEvent(event: ChatroomEventRecord): EventStreamEntry {
       return appendChatroomEvent(db, event);

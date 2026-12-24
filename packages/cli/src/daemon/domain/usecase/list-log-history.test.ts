@@ -10,7 +10,13 @@ describe('listLogHistory', () => {
       queryHistory: vi.fn(() => []),
       listSources: () => [],
     };
-    listLogHistory(reader, { chatroomId, afterId: 4, source: 'agent' });
+    listLogHistory(reader, {
+      chatroomId,
+      afterId: 4,
+      source: 'agent',
+      fromTimestamp: 100,
+      toTimestamp: 200,
+    });
     expect(reader.queryAfterId).toHaveBeenCalledWith(
       4,
       500,
@@ -18,8 +24,8 @@ describe('listLogHistory', () => {
       chatroomId,
       undefined,
       undefined,
-      undefined,
-      undefined
+      100,
+      200
     );
     expect(reader.queryHistory).not.toHaveBeenCalled();
   });
@@ -29,7 +35,13 @@ describe('listLogHistory', () => {
       queryHistory: vi.fn(() => []),
       listSources: () => [],
     };
-    listLogHistory(reader, { chatroomId, beforeId: 9, limit: 20 });
+    listLogHistory(reader, {
+      chatroomId,
+      beforeId: 9,
+      limit: 20,
+      fromTimestamp: 100,
+      toTimestamp: 200,
+    });
     expect(reader.queryHistory).toHaveBeenCalledWith(
       9,
       20,
@@ -37,8 +49,8 @@ describe('listLogHistory', () => {
       chatroomId,
       undefined,
       undefined,
-      undefined,
-      undefined
+      100,
+      200
     );
   });
   it('passes timestamp bounds to queryHistory', () => {
