@@ -174,8 +174,9 @@ export interface TaskService extends TaskDeliveryOperations {
   /**
    * Completes one task in the local durable store and queues its `completed`
    * projection fact with `completedAt`. Returns false when the task has no
-   * local row, so no second fact is queued. Requests one promotion when the
-   * completed task leaves the room with no active local task.
+   * local row or is already completed, so no second fact is queued. Requests
+   * one promotion when the completed task leaves the room with no active local
+   * task.
    */
   completeTask(args: { chatroomId: string; role: string; taskId: string }): boolean;
   /**
@@ -715,6 +716,30 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     warningProbed.delete(key);
     clearRetryWarning(key);
   };
+  /**
+   * Clears the role-scoped delivery state for one task: watchers, redelivery
+   * tracking, work evidence, and staged snapshots.
+   */
+  const clearTaskRoleState = ({
+    chatroomId,
+    role,
+    taskId,
+  }: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+  }): void => {
+    pendingTaskReconciliationWatcher.clear(chatroomId, role, taskId);
+    inProgressTaskReconciliationWatcher.clear(chatroomId, role, taskId);
+    clearRedeliveryTrackingForTask(chatroomId, role, taskId);
+    clearTaskProgressTracking({ chatroomId, role, taskId });
+    snapshots.evict({ chatroomId, role, taskId });
+  };
+
+  /**
+   * Removes a task proven absent from the authoritative backend. A missing task
+   * leaves no tombstone; a later authoritative row can rebuild it.
+   */
   const forgetStaleTask = ({
     chatroomId,
     role,
@@ -724,14 +749,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     role: string;
     taskId: string;
   }): void => {
-    // Tombstone at the local row's observed revision, not the wall clock: a
-    // later authoritative row must still be able to rebuild the task.
     taskInboxState.remove(chatroomId, role, taskId);
-    pendingTaskReconciliationWatcher.clear(chatroomId, role, taskId);
-    inProgressTaskReconciliationWatcher.clear(chatroomId, role, taskId);
-    clearRedeliveryTrackingForTask(chatroomId, role, taskId);
-    clearTaskProgressTracking({ chatroomId, role, taskId });
-    snapshots.evict({ chatroomId, role, taskId });
+    clearTaskRoleState({ chatroomId, role, taskId });
   };
 
   /**
@@ -809,10 +828,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   };
 
   /**
-   * Completes one task locally. A terminal transition requests promotion when
-   * the completion leaves the room with no active local task; a handoff batch
-   * completes without that request because the handoff may create a target
-   * task before it requests promotion.
+   * Completes one task locally. The completed row stays with its revision
+   * guard until its sync confirms and a snapshot reconcile prunes it; only the
+   * task's role-scoped delivery state clears. A terminal transition requests
+   * promotion when the completion leaves the room with no active local task;
+   * a handoff batch completes without that request because the handoff may
+   * create a target task before it requests promotion.
    */
   const completeTaskInStore = (
     args: { chatroomId: string; role: string; taskId: string },
@@ -826,8 +847,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     });
     if (outcome.kind !== 'completed') return false;
     projectionPublisher.schedule();
-    // The completed row is already gone from the store; drop its role state.
-    forgetStaleTask(args);
+    clearTaskRoleState(args);
     if (options.promote) void requestPromotion({ chatroomId: args.chatroomId });
     return true;
   };
@@ -1043,14 +1063,17 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
   /**
    * Fetches the machine-wide active snapshot and reconciles it through the
-   * same status-feed path. Records reconcile stats and throws on fetch failure
-   * so boot keeps its bootstrap failure handling; background callers log.
+   * same status-feed path. Prunes synced completed rows before the fetch so no
+   * snapshot taken before the prune can re-add them. Records reconcile stats
+   * and throws on fetch failure so boot keeps its bootstrap failure handling;
+   * background callers log.
    */
   const performSnapshotReconcile = async (): Promise<void> => {
     const epoch = taskStreamEpoch;
     mirrorReconcileAttempts += 1;
     mirrorReconcileLastAttemptAt = now();
     try {
+      taskInboxState.pruneSyncedCompleted();
       const snapshot = await gateway.listActiveTaskStatuses({
         sessionId: deps.sessionId,
         machineId: deps.machineId,
@@ -1321,8 +1344,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
   /**
    * Clears the stream-fed task mirror and every role's derived delivery state.
-   * A rebound stream replays from zero, so stale tasks, tombstones, and
-   * delivery state from the old stream incarnation must not survive.
+   * A rebound stream replays from zero, so stale tasks and delivery state from
+   * the old stream incarnation must not survive. Rows with a pending sync stay.
    */
   const resetTaskStreamState = (): void => {
     taskStreamEpoch += 1;
@@ -1468,7 +1491,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         handedOffAt,
       });
       for (const taskId of taskIds) {
-        taskInboxState.remove(chatroomId, role, taskId);
+        completeTaskInStore({ chatroomId, role, taskId }, { promote: false });
         clearTaskProgressTracking({ chatroomId, role, taskId });
         snapshots.evict({ chatroomId, role, taskId });
       }

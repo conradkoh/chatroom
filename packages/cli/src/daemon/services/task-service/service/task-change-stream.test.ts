@@ -6,9 +6,11 @@
  * echo, and a stream rebind clears the mirror so a rebound stream replays from
  * zero.
  */
+import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi } from 'vitest';
 
 import { createTaskService } from './task-service.js';
+import { api } from '../../../../api.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import type {
   TaskChangeOrigin,
@@ -61,6 +63,8 @@ function deleteChange(
   };
 }
 
+const PROJECTION_ENDPOINT = getFunctionName(api.daemon.taskProjection.apply);
+
 async function createHarness() {
   const service = createTaskService({
     sessionId: 'session-1',
@@ -68,7 +72,16 @@ async function createHarness() {
     convexUrl: 'http://test:3210',
     configurationService: { get: () => undefined } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
-    backend: { mutation: vi.fn(), query: vi.fn(async () => []) } as never,
+    backend: {
+      mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+        if (getFunctionName(fn as never) === PROJECTION_ENDPOINT) {
+          const batch = (args.facts as unknown[]) ?? [];
+          return { results: batch.map(() => 'applied') };
+        }
+        return { cleared: true, recorded: true, marked: true, processed: true };
+      }),
+      query: vi.fn(async () => []),
+    } as never,
   });
   await service.startTaskInbox();
   return { service, applier: createTaskChangeStreamApplier(service) };
@@ -94,6 +107,27 @@ describe('task change stream apply', () => {
 
     expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
     expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-1')).toBeNull();
+    service.stopTaskInbox();
+  });
+
+  test('a replayed older upsert does not re-add a completed row', async () => {
+    const { service, applier } = await createHarness();
+    await applier.apply(
+      upsertChange({ seq: 1, task: task({ status: 'in_progress', updatedAt: 2_000 }) })
+    );
+    expect(
+      service.completeTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })
+    ).toBe(true);
+    await service.flushTaskProjections();
+
+    await applier.apply(
+      upsertChange({ seq: 2, task: task({ status: 'pending', updatedAt: 2_000 }) })
+    );
+
+    expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
+    expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+      status: 'completed',
+    });
     service.stopTaskInbox();
   });
 
