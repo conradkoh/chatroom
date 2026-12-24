@@ -213,7 +213,7 @@ describe('LifecycleConfirmDialog', () => {
     expect(screen.getByText('Cancel')).toBeDisabled();
   });
 
-  it('main room: shows Loading... and disables Archive until impacts settle', async () => {
+  it('main room: shows Loading... and disables Archive while impacts load', async () => {
     mocks.getLifecycleImpacts.mockReturnValue(undefined);
 
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');

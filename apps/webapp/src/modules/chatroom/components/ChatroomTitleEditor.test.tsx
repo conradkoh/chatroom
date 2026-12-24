@@ -265,7 +265,7 @@ describe('ChatroomTitleEditor menu', () => {
     const archiveItem = screen.getByRole('menuitem', { name: 'Archive Chat' });
     expect(archiveItem).toHaveClass('text-chatroom-status-error');
     expect(archiveItem).toBeEnabled();
-    expect(archiveItem.querySelector('svg')).not.toBeNull();
+    expect(archiveItem.querySelector('svg.lucide-archive')).not.toBeNull();
     expect(document.querySelectorAll('[data-slot="dropdown-menu-separator"]')).toHaveLength(2);
   });
 

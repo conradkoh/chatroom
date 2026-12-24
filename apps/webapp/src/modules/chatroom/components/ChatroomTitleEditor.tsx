@@ -282,6 +282,7 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
       <LifecycleConfirmDialog
         open={archiveDialogOpen}
         onOpenChange={setArchiveDialogOpen}
+        // The route id is a string; the dialog needs the Convex chatroom row id type.
         chatroomId={chatroomId as Id<'chatroom_rooms'>}
         action="archive"
         variant={archiveVariant}
