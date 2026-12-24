@@ -2,6 +2,8 @@
 
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
+import { getPageLabel, type PageKind } from './pageKind';
+
 import { cn } from '@/lib/utils';
 
 const navButtonClass = cn(
@@ -31,6 +33,7 @@ export function PageNavigator({
   hasPrevPage,
   hasNextPage,
   isOnLatestPage,
+  pageKind,
   isLoading = false,
   onPrev,
   onNext,
@@ -39,6 +42,8 @@ export function PageNavigator({
   hasPrevPage: boolean;
   hasNextPage: boolean;
   isOnLatestPage: boolean;
+  /** Names the selected page. `'none'` = empty chatroom or the session window has not resolved. */
+  pageKind: PageKind;
   isLoading?: boolean;
   onPrev: () => void;
   onNext: () => void;
@@ -46,38 +51,53 @@ export function PageNavigator({
 }) {
   return (
     <div
-      className="shrink-0 flex items-center gap-2 px-3 py-1 md:py-2 border-b-2 border-chatroom-border-strong bg-chatroom-bg-surface"
+      className="shrink-0 flex flex-col border-b-2 border-chatroom-border-strong bg-chatroom-bg-surface"
       data-testid="conversation-page-navigator"
     >
-      <button
-        type="button"
-        className={navButtonClass}
-        onClick={onPrev}
-        disabled={isLoading || !hasPrevPage}
-        aria-label="Previous user message"
+      <div className="flex items-center gap-2 px-3 py-1 md:py-2">
+        <button
+          type="button"
+          className={navButtonClass}
+          onClick={onPrev}
+          disabled={isLoading || !hasPrevPage}
+          aria-label="Previous session page"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 md:h-3.5 md:w-3.5" strokeWidth={2.5} />
+          <span className={navLabelClass}>Prev</span>
+        </button>
+        <button
+          type="button"
+          className={getJumpButtonClass(isOnLatestPage)}
+          onClick={onJumpToLatest}
+          disabled={isLoading || isOnLatestPage}
+          aria-label="Jump to latest session page"
+        >
+          Jump to latest
+        </button>
+        <button
+          type="button"
+          className={navButtonClass}
+          onClick={onNext}
+          disabled={isLoading || !hasNextPage}
+          aria-label="Next session page"
+        >
+          <span className={navLabelClass}>Next</span>
+          <ArrowRight className="h-3.5 w-3.5 md:h-3.5 md:w-3.5" strokeWidth={2.5} />
+        </button>
+      </div>
+      <div
+        className="flex items-center h-6 md:h-7 px-3 border-t border-chatroom-border min-w-0"
+        data-testid="conversation-page-label"
       >
-        <ArrowLeft className="h-3.5 w-3.5 md:h-3.5 md:w-3.5" strokeWidth={2.5} />
-        <span className={navLabelClass}>Prev</span>
-      </button>
-      <button
-        type="button"
-        className={getJumpButtonClass(isOnLatestPage)}
-        onClick={onJumpToLatest}
-        disabled={isLoading || isOnLatestPage}
-        aria-label="Jump to latest"
-      >
-        Jump to latest
-      </button>
-      <button
-        type="button"
-        className={navButtonClass}
-        onClick={onNext}
-        disabled={isLoading || !hasNextPage}
-        aria-label="Next user message"
-      >
-        <span className={navLabelClass}>Next</span>
-        <ArrowRight className="h-3.5 w-3.5 md:h-3.5 md:w-3.5" strokeWidth={2.5} />
-      </button>
+        <span
+          className={cn(
+            navLabelClass,
+            'min-w-0 truncate whitespace-nowrap text-chatroom-text-muted'
+          )}
+        >
+          {getPageLabel(pageKind)}
+        </span>
+      </div>
     </div>
   );
 }
