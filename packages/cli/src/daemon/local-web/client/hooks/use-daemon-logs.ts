@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type { LogLine } from '../api/types';
 import { getLogChatroomId, getLogHarness, getLogRole } from '../lib/log-line';
@@ -13,6 +13,7 @@ export type LogFilters = {
   fromMs?: number | undefined;
   toMs?: number | undefined;
 };
+export type LogDimensionsStatus = 'idle' | 'pending' | 'ready' | 'failed';
 function matches(line: LogLine, f: LogFilters) {
   const range = resolveTimeRange(f);
   return (
@@ -26,17 +27,29 @@ function matches(line: LogLine, f: LogFilters) {
 function filterKey(f: LogFilters): string {
   return JSON.stringify([f.chatroomId, f.role, f.harness, f.timeRange, f.fromMs, f.toMs]);
 }
+function windowKey(f: LogFilters): string {
+  return JSON.stringify([f.chatroomId, f.timeRange, f.fromMs, f.toMs]);
+}
 type LoadedLogs = { key: string; lines: LogLine[]; error: string | null };
+type DimensionsSnapshot = { roles: string[]; harnesses: string[] };
+type DimensionsRequest = { key: string; status: 'pending' | 'ready' | 'failed' };
 function useDaemonLogsImpl(filters: LogFilters) {
   const { chatroomId, role, harness, timeRange, fromMs, toMs } = filters;
   const requestKey = filterKey(filters);
-  const [dimensions, setDimensions] = useState({
-    roles: [] as string[],
-    harnesses: [] as string[],
+  const currentWindowKey = windowKey(filters);
+  const range = useMemo(
+    () => resolveTimeRange({ timeRange, fromMs, toMs }),
+    [timeRange, fromMs, toMs]
+  );
+  const [dimensions, setDimensions] = useState<DimensionsSnapshot>({
+    roles: [],
+    harnesses: [],
   });
+  const [dimensionsRequest, setDimensionsRequest] = useState<DimensionsRequest | null>(null);
   const [loaded, setLoaded] = useState<LoadedLogs | null>(null);
   const isLoading = Boolean(chatroomId) && loaded?.key !== requestKey;
   const current = loaded?.key === requestKey ? loaded : null;
+
   useEffect(() => {
     if (!chatroomId) {
       return;
@@ -47,10 +60,6 @@ function useDaemonLogsImpl(filters: LogFilters) {
     let unsub: (() => void) | undefined;
     void (async () => {
       try {
-        const d = await fetchLogDimensions(chatroomId);
-        if (!active) return;
-        if (d.ok) setDimensions(d.data);
-        const range = resolveTimeRange(activeFilters);
         const h = await fetchLogHistory({
           chatroomId,
           role,
@@ -85,10 +94,47 @@ function useDaemonLogsImpl(filters: LogFilters) {
       active = false;
       unsub?.();
     };
-  }, [chatroomId, role, harness, timeRange, fromMs, toMs]);
+  }, [chatroomId, role, harness, timeRange, fromMs, toMs, range]);
+
+  useEffect(() => {
+    if (!chatroomId) return;
+    const key = windowKey({ chatroomId, timeRange, fromMs, toMs });
+    let active = true;
+    setDimensionsRequest({ key, status: 'pending' });
+    void (async () => {
+      try {
+        const d = await fetchLogDimensions({
+          chatroomId,
+          fromTimestamp: range.fromMs,
+          toTimestamp: range.toMs,
+        });
+        if (!active) return;
+        if (!d.ok) {
+          setDimensionsRequest({ key, status: 'failed' });
+          return;
+        }
+        setDimensions({ roles: d.data.roles, harnesses: d.data.harnesses });
+        setDimensionsRequest({ key, status: 'ready' });
+      } catch {
+        if (active) setDimensionsRequest({ key, status: 'failed' });
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [chatroomId, timeRange, fromMs, toMs, range]);
+
+  const dimensionsStatus: LogDimensionsStatus = !chatroomId
+    ? 'idle'
+    : dimensionsRequest === null ||
+        dimensionsRequest.key !== currentWindowKey ||
+        dimensionsRequest.status === 'pending'
+      ? 'pending'
+      : dimensionsRequest.status;
   return {
     lines: chatroomId ? (current?.lines ?? []) : [],
     dimensions: chatroomId ? dimensions : { roles: [], harnesses: [] },
+    dimensionsStatus,
     isLoading,
     error: chatroomId ? (current?.error ?? null) : null,
   };

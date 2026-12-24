@@ -9,6 +9,7 @@ export function LogErrorState({ message }: { message: string }) {
       <AlertCircle className="size-8 text-chatroom-status-error" aria-hidden />
       <p className="text-sm text-chatroom-status-error">Failed to load logs</p>
       <p className="text-xs text-chatroom-text-muted">{message}</p>
+      <p className="text-xs text-chatroom-text-muted">Change a filter to retry</p>
     </div>
   );
 }
