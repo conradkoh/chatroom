@@ -307,7 +307,7 @@ function isStaleIncoming(
 }
 
 /** Keeps local assignee and participant when an incoming feed row omits them. */
-function mergeActiveRow(current: AssignedTask, incoming: AssignedTask): AssignedTask {
+function mergeIncomingRow(current: AssignedTask, incoming: AssignedTask): AssignedTask {
   return {
     ...incoming,
     assignedTo: incoming.assignedTo ?? current.assignedTo,
@@ -354,7 +354,7 @@ export function createTaskStateRepositoryFromStorage(
   const upsertOne = (task: AssignedTask): TaskStateApplicationResult => {
     const current = storage.getTask(task.taskId);
     if (current !== null && isStaleIncoming(current, task)) return 'stale';
-    storage.putTask(current !== null ? mergeActiveRow(current, task) : task);
+    storage.putTask(current !== null ? mergeIncomingRow(current, task) : task);
     return 'applied';
   };
 
@@ -581,6 +581,10 @@ export function createTaskStateRepositoryFromStorage(
     storage.deleteProjection(order.sequence);
   };
 
+  /** Task ids whose projection fact is still waiting for a terminal backend result. */
+  const pendingProjectionTaskIds = (): Set<string> =>
+    new Set(listPendingProjections().map((fact) => fact.taskId));
+
   return {
     isInitialized: () => storage.readInitialized(),
     replace: (tasks) => {
@@ -589,7 +593,7 @@ export function createTaskStateRepositoryFromStorage(
       storage.writeInitialized();
     },
     clearStreamState: () => {
-      const pending = new Set(listPendingProjections().map((fact) => fact.taskId));
+      const pending = pendingProjectionTaskIds();
       for (const task of storage.listTasks()) {
         if (!pending.has(task.taskId)) storage.deleteTask(task.taskId);
       }
@@ -612,7 +616,7 @@ export function createTaskStateRepositoryFromStorage(
           continue;
         }
         if (isStaleIncoming(current, task)) continue;
-        storage.putTask(mergeActiveRow(current, task));
+        storage.putTask(mergeIncomingRow(current, task));
       }
     },
     replaceRole: (chatroomId, role, tasks) => {
@@ -635,7 +639,7 @@ export function createTaskStateRepositoryFromStorage(
     },
     remove,
     pruneSyncedCompleted: () => {
-      const pending = new Set(listPendingProjections().map((fact) => fact.taskId));
+      const pending = pendingProjectionTaskIds();
       let pruned = 0;
       for (const task of storage.listTasks()) {
         if (task.status !== 'completed' || pending.has(task.taskId)) continue;

@@ -565,13 +565,6 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'TaskStateRepository',
     file: TASK_STATE_REPOSITORY,
-    holder: 'pending',
-    reset: 'survives',
-    reason: LOCAL_TEMPORARY,
-  },
-  {
-    service: 'TaskStateRepository',
-    file: TASK_STATE_REPOSITORY,
     holder: 'tasks',
     reset: 'survives',
     reason: 'durable task state; the daemon uses task-state.sqlite, Maps are the test default',
