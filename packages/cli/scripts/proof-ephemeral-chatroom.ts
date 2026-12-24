@@ -525,13 +525,7 @@ async function main(): Promise<void> {
     ),
     'no stored ephemeral machine row exists'
   );
-  assert(
-    convexData('chatroom_machineCredentials').every(
-      (row) => row['userId'] !== (setupRow['userId'] as string)
-    ),
-    'no machine credential exists for the setup owner'
-  );
-  console.log('✅ no ephemeral machine row or machine credential exists');
+  console.log('✅ no ephemeral machine row exists');
 
   // ── workspace-missing and retry ──────────────────────────────────────────
   const movedDir = `${fixtureDir}.moved`;
@@ -673,12 +667,6 @@ async function main(): Promise<void> {
   assert(
     convexData('chatroom_workspaces').every((row) => row['chatroomId'] !== second.chatroomId),
     'the deleted child workspace rows are gone'
-  );
-  assert(
-    convexData('chatroom_machineCredentials').every(
-      (row) => row['userId'] !== (setupRow['userId'] as string)
-    ),
-    'no machine credential was created by delete'
   );
   assertNoDockerCall('delete called no Docker');
   console.log('✅ the user delete removed the copy and all rows');

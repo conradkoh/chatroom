@@ -10,7 +10,7 @@
  * 1. Removing the only workspace purges configs for that machine+chatroom
  * 2. Removing one workspace does NOT purge configs if the machine has another active workspace
  * 3. Removing a workspace does NOT affect configs for other machines
- * 4. Removing a workspace purges only its own unit rows and legacy blob row
+ * 4. Removing a workspace purges only its own unit rows
  * 5. Machine cleanup starts a shared machine deletion: every unit row for that
  *    machine is purged and its workspaces are soft-detached, not deleted
  */
@@ -116,19 +116,6 @@ async function seedUnitRows(machineId: string, workingDir: string) {
   });
 }
 
-/** Insert one legacy git-state blob row for the target. */
-async function seedBlobRow(machineId: string, workingDir: string) {
-  await t.run(async (ctx) => {
-    await ctx.db.insert('chatroom_workspaceGitState', {
-      machineId,
-      workingDir,
-      status: 'available',
-      branch: 'main',
-      updatedAt: Date.now(),
-    });
-  });
-}
-
 /** Unit rows filtered by machine and, optionally, workingDir. */
 async function unitRows(table: UnitTable, machineId: string, workingDir?: string) {
   return t.run(async (ctx) => {
@@ -139,17 +126,6 @@ async function unitRows(table: UnitTable, machineId: string, workingDir?: string
       (row) =>
         row.machineId === machineId && (workingDir === undefined || row.workingDir === workingDir)
     );
-  });
-}
-
-/** Legacy blob rows filtered by machine and, optionally, workingDir. */
-async function blobRows(machineId: string, workingDir?: string) {
-  return t.run(async (ctx) => {
-    const rows = await ctx.db
-      .query('chatroom_workspaceGitState')
-      .withIndex('by_machine_workingDir', (q) => q.eq('machineId', machineId))
-      .collect();
-    return rows.filter((row) => workingDir === undefined || row.workingDir === workingDir);
   });
 }
 
@@ -297,7 +273,7 @@ describe('workspace removal cleanup', () => {
 });
 
 describe('workspace git unit row purge', () => {
-  test('removing a workspace purges its unit rows and blob row only', async () => {
+  test('removing a workspace purges its unit rows only', async () => {
     const { sessionId: sid } = await createTestSession('test-git-unit-remove');
     const chatroomId = await createDuoTeamChatroom(sid);
     const machineId = 'machine-git-unit-remove';
@@ -316,7 +292,6 @@ describe('workspace git unit row purge', () => {
       [otherMachineId, dirA],
     ] as const) {
       await seedUnitRows(machine, dir);
-      await seedBlobRow(machine, dir);
     }
 
     await t.mutation(api.workspaces.removeWorkspace, { sessionId: sid, workspaceId });
@@ -326,9 +301,6 @@ describe('workspace git unit row purge', () => {
       expect(await unitRows(table, machineId, dirB)).toHaveLength(1);
       expect(await unitRows(table, otherMachineId, dirA)).toHaveLength(1);
     }
-    expect(await blobRows(machineId, dirA)).toHaveLength(0);
-    expect(await blobRows(machineId, dirB)).toHaveLength(1);
-    expect(await blobRows(otherMachineId, dirA)).toHaveLength(1);
   });
 
   test('machine cleanup purges all unit rows for that machine only and soft-detaches its workspaces', async () => {
@@ -357,7 +329,6 @@ describe('workspace git unit row purge', () => {
       [otherMachineId, '/test/git-unit-cleanup-a'],
     ] as const) {
       await seedUnitRows(machine, dir);
-      await seedBlobRow(machine, dir);
     }
 
     // Machine cleanup selection is driven by machine capabilities recency.
@@ -377,8 +348,6 @@ describe('workspace git unit row purge', () => {
       expect(await unitRows(table, machineId)).toHaveLength(0);
       expect(await unitRows(table, otherMachineId)).toHaveLength(1);
     }
-    expect(await blobRows(machineId)).toHaveLength(0);
-    expect(await blobRows(otherMachineId)).toHaveLength(1);
 
     // The cleaned machine's workspace survives, soft-detached (not hard-deleted).
     const cleanedWorkspaces = await workspacesFor(machineId);
@@ -391,73 +360,5 @@ describe('workspace git unit row purge', () => {
     expect(survivorWorkspaces).toHaveLength(1);
     expect(survivorWorkspaces[0]!._id).toBe(survivorWorkspaceId);
     expect(survivorWorkspaces[0]!.removedAt).toBeUndefined();
-  });
-});
-
-describe('legacy git-state blob rows', () => {
-  test('a status-less row and a legacy number-only PR row insert, read, and purge on removal', async () => {
-    const { sessionId: sid } = await createTestSession('test-legacy-blob');
-    const chatroomId = await createDuoTeamChatroom(sid);
-    const machineId = 'machine-legacy-blob';
-    const noStatusDir = '/test/legacy-blob-no-status';
-    const legacyPrDir = '/test/legacy-blob-legacy-pr';
-    await registerMachineWithDaemon(sid, machineId);
-
-    const noStatusWorkspaceId = await registerWorkspace(sid, chatroomId, machineId, noStatusDir);
-    const legacyPrWorkspaceId = await seedAdditionalWorkspace(chatroomId, machineId, legacyPrDir);
-
-    // Oldest shape: no `status` at all.
-    await t.run((ctx) =>
-      ctx.db.insert('chatroom_workspaceGitState', {
-        machineId,
-        workingDir: noStatusDir,
-        updatedAt: Date.now(),
-      })
-    );
-    // Legacy PR shape: `number` only, no canonical `prNumber`.
-    await t.run((ctx) =>
-      ctx.db.insert('chatroom_workspaceGitState', {
-        machineId,
-        workingDir: legacyPrDir,
-        status: 'available',
-        openPullRequests: [
-          {
-            number: 55,
-            title: 'legacy all pr',
-            url: 'https://example.test/pulls/55',
-            headRefName: 'feat/legacy',
-            state: 'OPEN',
-          },
-        ],
-        updatedAt: Date.now(),
-      })
-    );
-
-    // Both legacy shapes insert and read back.
-    const noStatusRows = await blobRows(machineId, noStatusDir);
-    expect(noStatusRows).toHaveLength(1);
-    expect(noStatusRows[0]!.status).toBeUndefined();
-
-    const legacyPrRows = await blobRows(machineId, legacyPrDir);
-    expect(legacyPrRows).toHaveLength(1);
-    expect(legacyPrRows[0]!.openPullRequests?.[0]).toMatchObject({
-      number: 55,
-      title: 'legacy all pr',
-    });
-    expect(legacyPrRows[0]!.openPullRequests?.[0]!.prNumber).toBeUndefined();
-
-    // Removal purges the blob row for the removed workspace only.
-    await t.mutation(api.workspaces.removeWorkspace, {
-      sessionId: sid,
-      workspaceId: noStatusWorkspaceId,
-    });
-    expect(await blobRows(machineId, noStatusDir)).toHaveLength(0);
-    expect(await blobRows(machineId, legacyPrDir)).toHaveLength(1);
-
-    await t.mutation(api.workspaces.removeWorkspace, {
-      sessionId: sid,
-      workspaceId: legacyPrWorkspaceId,
-    });
-    expect(await blobRows(machineId, legacyPrDir)).toHaveLength(0);
   });
 });

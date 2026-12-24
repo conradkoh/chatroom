@@ -25,7 +25,8 @@ const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 // ─── Workspace File Tree Cleanup (30-day stale) ────────────────────────────
 
 /**
- * Delete workspaceFileTree rows where scannedAt is older than 30 days.
+ * Delete stale workspace file tree, dir listing, and file search rows where
+ * scannedAt is older than 30 days.
  */
 export const cleanupWorkspaceFileTree = internalMutation({
   args: {},
@@ -33,18 +34,7 @@ export const cleanupWorkspaceFileTree = internalMutation({
   handler: async (ctx) => {
     const cutoff = Date.now() - THIRTY_DAYS_MS;
 
-    const staleRows = await ctx.db
-      .query('chatroom_workspaceFileTree')
-      .filter((q) => q.lt(q.field('scannedAt'), cutoff))
-      .take(BATCH_SIZE);
-
     let deleted = 0;
-    for (const row of staleRows) {
-      await ctx.db.delete('chatroom_workspaceFileTree', row._id);
-      deleted++;
-    }
-
-    // V2 file trees
     const staleRowsV2 = await ctx.db
       .query('chatroom_workspaceFileTreeV2')
       .filter((q) => q.lt(q.field('scannedAt'), cutoff))

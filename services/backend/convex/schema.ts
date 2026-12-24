@@ -1557,37 +1557,6 @@ export default defineSchema({
     .index('by_status_updatedAt', ['status', 'updatedAt']),
 
   /**
-   * @deprecated Retired ephemeral machine credential. Phase 1 keeps the table
-   * so existing rows validate and `purgeEphemeralMachineCredentials` can delete
-   * them. Phase 2 drops the table definition.
-   */
-  chatroom_machineCredentials: defineTable({
-    /** The retired ephemeral machine this credential acted for. */
-    machineId: v.string(),
-    /** Owner, bound at mint from the delegating host CLI session. */
-    userId: v.id('users'),
-    /** SHA-256 hex of the bearer value. The raw value is never stored. */
-    tokenHash: v.string(),
-    /** The host CLI session that minted it. One level of delegation. */
-    delegatingCliSessionId: v.id('cliSessions'),
-    createdAt: v.number(),
-    revokedAt: v.optional(v.number()),
-    /** @deprecated Kept as a schema-local union until Phase 2 drops the table. */
-    revokedReason: v.optional(
-      v.union(
-        v.literal('superseded'),
-        v.literal('machine-deleted'),
-        v.literal('host-session-revoked'),
-        v.literal('start-request-lost'),
-        v.literal('setup-timeout')
-      )
-    ),
-  })
-    .index('by_tokenHash', ['tokenHash'])
-    .index('by_machineId', ['machineId'])
-    .index('by_delegatingCliSessionId', ['delegatingCliSessionId']),
-
-  /**
    * One attempt to prepare an ephemeral chatroom workspace from the backend.
    *
    * Owner-scoped and host-claimed. The host writes progress and the terminal
@@ -1759,30 +1728,6 @@ export default defineSchema({
     .index('by_presetId', ['presetId']),
 
   /**
-   * @deprecated Compatibility-only schema for rows created before launch
-   * requests became the webapp's durable snapshot. No production code reads
-   * or writes this table.
-   */
-  chatroom_agentDesiredConfigs: defineTable({
-    teamRoleKey: v.string(),
-    chatroomId: v.id('chatroom_rooms'),
-    role: v.string(),
-    workspaceId: v.optional(v.id('chatroom_workspaces')),
-    type: agentTypeValidator,
-    machineId: v.optional(v.string()),
-    agentHarness: v.optional(agentHarnessValidator),
-    model: v.optional(v.string()),
-    workingDir: v.optional(v.string()),
-    createdAt: v.number(),
-    updatedAt: v.number(),
-    enabled: v.optional(v.boolean()),
-  })
-    .index('by_teamRoleKey', ['teamRoleKey'])
-    .index('by_chatroom', ['chatroomId'])
-    .index('by_machineId', ['machineId'])
-    .index('by_chatroom_workspace_role', ['chatroomId', 'workspaceId', 'role']),
-
-  /**
    * Latest exact launch request submitted by the webapp for a chatroom role.
    *
    * This is a durable request snapshot, not desired runtime state. The daemon
@@ -1830,51 +1775,6 @@ export default defineSchema({
     .index('by_chatroom_role', ['chatroomId', 'role'])
     .index('by_machineId', ['machineId'])
     .index('by_chatroom', ['chatroomId']),
-
-  /**
-   * @deprecated Compatibility-only schema for rows created by the removed
-   * desired-state reconciler. Daemon lifecycle state is now projected into
-   * chatroom_agentRoleStatusReadModel.
-   */
-  chatroom_agentRuntimeStates: defineTable({
-    desiredConfigId: v.id('chatroom_agentDesiredConfigs'),
-    chatroomId: v.id('chatroom_rooms'),
-    role: v.string(),
-    workspaceId: v.optional(v.id('chatroom_workspaces')),
-    machineId: v.optional(v.string()),
-    status: v.union(
-      v.literal('offline'),
-      v.literal('starting'),
-      v.literal('waiting'),
-      v.literal('working'),
-      v.literal('stopping'),
-      v.literal('error')
-    ),
-    desiredState: v.optional(v.union(v.literal('running'), v.literal('stopped'))),
-    circuitState: v.optional(
-      v.union(v.literal('closed'), v.literal('open'), v.literal('half-open'))
-    ),
-    circuitOpenedAt: v.optional(v.number()),
-    pid: v.optional(v.number()),
-    startedAt: v.optional(v.number()),
-    actualWorkingDir: v.optional(v.string()),
-    actualHarness: v.optional(agentHarnessValidator),
-    actualModel: v.optional(v.string()),
-    wantResume: v.optional(v.boolean()),
-    lastSeenAt: v.optional(v.number()),
-    updatedAt: v.number(),
-    error: v.optional(
-      v.object({
-        code: v.string(),
-        message: v.string(),
-        occurredAt: v.number(),
-      })
-    ),
-  })
-    .index('by_desiredConfig', ['desiredConfigId'])
-    .index('by_chatroom_role', ['chatroomId', 'role'])
-    .index('by_chatroom_workspace_role', ['chatroomId', 'workspaceId', 'role'])
-    .index('by_machineId', ['machineId']),
 
   /**
    * Consumer-facing per-role status read model.
@@ -2366,164 +2266,10 @@ export default defineSchema({
     // Query: workspace (machineId+workingDir) + role, time range (for workspace breakdown)
     .index('by_workspace_role_hour', ['machineId', 'workingDir', 'role', 'hourBucket']),
 
-  /**
-   * @deprecated Legacy whole-blob aggregate. No code reads or writes it on the git-state path.
-   * Rows are only deleted (workspace removal, machine cleanup). Superseded by the per-unit tables
-   * in WORKSPACE_GIT_UNIT_TABLE. Kept so existing rows still validate; no migration is run.
-   */
-  chatroom_workspaceGitState: defineTable({
-    // Identity: unique workspace
-    machineId: v.string(),
-    workingDir: v.string(),
-
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    status: v.optional(v.union(v.literal('available'), v.literal('not_found'), v.literal('error'))),
-
-    // Branch info (only when status === 'available')
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    branch: v.optional(v.string()),
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    isDirty: v.optional(v.boolean()),
-
-    // Diff summary: git diff HEAD --stat (only when status === 'available')
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    diffStat: v.optional(
-      v.object({
-        filesChanged: v.number(),
-        insertions: v.number(),
-        deletions: v.number(),
-      })
-    ),
-
-    /** @deprecated Use chatroom_workspaceRecentCommits. */
-    recentCommits: v.optional(
-      v.array(
-        v.object({
-          sha: v.string(),
-          shortSha: v.string(),
-          message: v.string(),
-          author: v.string(),
-          date: v.string(),
-        })
-      )
-    ),
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    hasMoreCommits: v.optional(v.boolean()),
-
-    // Open pull requests for the current branch (only when status === 'available')
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    openPullRequests: v.optional(
-      v.array(
-        v.object({
-          prNumber: v.optional(v.number()), // may be missing in old documents; use number field instead
-          number: v.optional(v.number()), // GitHub API field name (aliased to prNumber)
-          title: v.string(),
-          url: v.string(),
-          headRefName: v.string(),
-          state: v.string(),
-        })
-      )
-    ),
-
-    // All pull requests (open, closed, merged) for the repository
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    allPullRequests: v.optional(
-      v.array(
-        v.object({
-          prNumber: v.optional(v.number()),
-          number: v.optional(v.number()), // GitHub API field name (aliased to prNumber)
-          title: v.string(),
-          url: v.string(),
-          headRefName: v.string(),
-          baseRefName: v.optional(v.string()),
-          state: v.string(),
-          author: v.optional(v.string()),
-          createdAt: v.optional(v.string()),
-          updatedAt: v.optional(v.string()),
-          mergedAt: v.optional(v.union(v.string(), v.null())),
-          closedAt: v.optional(v.union(v.string(), v.null())),
-          isDraft: v.optional(v.boolean()),
-        })
-      )
-    ),
-
-    // Git remotes (only when status === 'available')
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    remotes: v.optional(
-      v.array(
-        v.object({
-          name: v.string(),
-          url: v.string(),
-        })
-      )
-    ),
-
-    // Commits ahead of upstream tracking branch (unpushed)
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    commitsAhead: v.optional(v.number()),
-    // Commits on upstream not in HEAD (unpulled)
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    commitsBehind: v.optional(v.number()),
-
-    // Default branch name (e.g. 'main', 'master')
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    defaultBranch: v.optional(v.union(v.string(), v.null())),
-
-    // CI/CD status checks for the current branch head commit
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    headCommitStatus: v.optional(
-      v.union(
-        v.object({
-          state: v.string(),
-          checkRuns: v.array(
-            v.object({
-              name: v.string(),
-              status: v.string(),
-              conclusion: v.union(v.string(), v.null()),
-            })
-          ),
-          totalCount: v.number(),
-        }),
-        v.null()
-      )
-    ),
-
-    // CI/CD status checks for the latest default branch commit
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    defaultBranchStatus: v.optional(
-      v.union(
-        v.object({
-          state: v.string(),
-          checkRuns: v.array(
-            v.object({
-              name: v.string(),
-              status: v.string(),
-              conclusion: v.union(v.string(), v.null()),
-            })
-          ),
-          totalCount: v.number(),
-        }),
-        v.null()
-      )
-    ),
-
-    // Error message (only when status === 'error')
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    errorMessage: v.optional(v.string()),
-
-    // Pipeline mode - 'full' (heartbeat) or 'slim' (observed sync)
-    /** @deprecated Legacy blob field; nothing reads or writes it. */
-    pipelineMode: v.optional(v.union(v.literal('full'), v.literal('slim'))),
-
-    // Timestamp
-    updatedAt: v.number(),
-  }).index('by_machine_workingDir', ['machineId', 'workingDir']),
-
   // ─── Per-unit workspace git state ───────────────────────────────────────────
   // One table per git unit (WORKSPACE_GIT_UNIT_TABLE). These per-unit tables are the canonical
   // git-state store: each row holds one unit for one workspace, keyed by machineId + workingDir,
-  // and the git-state path reads and writes only these tables. `chatroom_workspaceGitState` is the
-  // legacy blob and is no longer read or written by the git-state path.
+  // and the git-state path reads and writes only these tables.
 
   /** Branch of the workspace HEAD. Unit `head`. */
   chatroom_workspaceGitHead: defineTable({
@@ -2576,29 +2322,6 @@ export default defineSchema({
     machineId: v.string(),
     workingDir: v.string(),
     headCommitStatus: v.union(commitStatusValidator, v.null()),
-    updatedAt: v.number(),
-  }).index('by_machine_workingDir', ['machineId', 'workingDir']),
-
-  /**
-   * On-demand full diff content for a workspace.
-   * Stores the output of `git diff HEAD` (up to 500KB cap).
-   * Refreshed when the frontend requests an updated diff.
-   */
-  chatroom_workspaceFullDiff: defineTable({
-    machineId: v.string(),
-    workingDir: v.string(),
-
-    // git diff HEAD output (up to 500KB cap)
-    diffContent: v.string(),
-    truncated: v.boolean(),
-
-    // Stats
-    diffStat: v.object({
-      filesChanged: v.number(),
-      insertions: v.number(),
-      deletions: v.number(),
-    }),
-
     updatedAt: v.number(),
   }).index('by_machine_workingDir', ['machineId', 'workingDir']),
 
@@ -2763,46 +2486,6 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index('by_machine_workingDir', ['machineId', 'workingDir']),
 
-  /**
-   * Per-commit diff content fetched on demand.
-   * Stores the output of `git show <sha>` (up to 500KB cap).
-   * Keyed by machineId + workingDir + sha.
-   */
-  chatroom_workspaceCommitDetail: defineTable({
-    machineId: v.string(),
-    workingDir: v.string(),
-    sha: v.string(),
-
-    // Discriminated union status
-    status: v.union(
-      v.literal('available'),
-      v.literal('too_large'),
-      v.literal('error'),
-      v.literal('not_found')
-    ),
-
-    // Only when status === 'available'
-    diffContent: v.optional(v.string()),
-    truncated: v.optional(v.boolean()),
-    diffStat: v.optional(
-      v.object({
-        filesChanged: v.number(),
-        insertions: v.number(),
-        deletions: v.number(),
-      })
-    ),
-
-    // Commit metadata (available when status === 'available' or 'too_large')
-    message: v.optional(v.string()),
-    author: v.optional(v.string()),
-    date: v.optional(v.string()),
-
-    // Only when status === 'error'
-    errorMessage: v.optional(v.string()),
-
-    updatedAt: v.number(),
-  }).index('by_machine_workingDir_sha', ['machineId', 'workingDir', 'sha']),
-
   // ─── Workspace Registry ──────────────────────────────────────────────────────
   // Persistent record of workspaces (machine + working directory pairs) where
   // agents operate. These rows persist daemon-observed capability data.
@@ -2837,43 +2520,6 @@ export default defineSchema({
 
   // ─── Workspace File Tree ─────────────────────────────────────────────────────
   // Stores file tree snapshots and on-demand file content per workspace.
-
-  /**
-   * @deprecated V1 file tree (plain treeJson). Superseded by chatroom_workspaceFileTreeV2 (small repos)
-   * and V3 shard/manifest tables (large repos). Table retained for existing data; do not use in new code.
-   */
-  chatroom_workspaceFileTree: defineTable({
-    machineId: v.string(),
-    workingDir: v.string(),
-
-    // JSON blob of FileTree (entries array + metadata)
-    treeJson: v.string(),
-
-    // Hash of treeJson for server-side dedup (skips write if unchanged)
-    treeHash: v.optional(v.string()),
-
-    // When the tree was last scanned
-    scannedAt: v.number(),
-  }).index('by_machine_workingDir', ['machineId', 'workingDir']),
-
-  /**
-   * On-demand file content cache.
-   * Stores content for individual files fetched by the frontend.
-   * Content capped at 500KB per file.
-   */
-  chatroom_workspaceFileContent: defineTable({
-    machineId: v.string(),
-    workingDir: v.string(),
-    filePath: v.string(),
-
-    // File content (max 500KB)
-    content: v.string(),
-    encoding: v.string(), // 'utf8'
-    truncated: v.boolean(),
-
-    // When the content was fetched
-    fetchedAt: v.number(),
-  }).index('by_machine_workingDir_path', ['machineId', 'workingDir', 'filePath']),
 
   /**
    * Pending file content requests.
@@ -3012,39 +2658,6 @@ export default defineSchema({
     .index('by_chatroom', ['chatroomId'])
     .index('by_chatroom_workflowKey', ['chatroomId', 'workflowKey'])
     .index('by_chatroom_status', ['chatroomId', 'status']),
-
-  /** @deprecated Workflow steps — feature removed; table retained for existing data. */
-  chatroom_workflow_steps: defineTable({
-    chatroomId: v.id('chatroom_rooms'),
-    workflowId: v.id('chatroom_workflows'),
-    stepKey: v.string(), // User-provided unique key within workflow
-    description: v.string(), // Short plain text description
-    status: v.union(
-      v.literal('pending'), // Waiting for dependencies
-      v.literal('in_progress'), // Dependencies met, work in progress
-      v.literal('completed'), // Step finished successfully
-      v.literal('cancelled') // Step cancelled
-    ),
-    assigneeRole: v.optional(v.string()), // Role assigned to this step
-    dependsOn: v.array(v.string()), // stepKeys this step depends on (DAG edges)
-    order: v.number(), // Display order
-    createdAt: v.number(),
-    updatedAt: v.number(),
-    completedAt: v.optional(v.number()),
-    cancelledAt: v.optional(v.number()),
-    cancelReason: v.optional(v.string()),
-    specification: v.optional(
-      v.object({
-        goal: v.string(),
-        requirements: v.string(),
-        warnings: v.optional(v.string()),
-        skills: v.optional(v.string()),
-      })
-    ),
-  })
-    .index('by_workflow', ['workflowId'])
-    .index('by_workflow_stepKey', ['workflowId', 'stepKey'])
-    .index('by_chatroom', ['chatroomId']),
 
   /** Chat platform integrations (e.g. Telegram, Slack) linked to a chatroom. */
   chatroom_integrations: defineTable({

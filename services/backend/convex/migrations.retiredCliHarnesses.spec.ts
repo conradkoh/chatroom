@@ -305,101 +305,7 @@ describe('migrations: retired CLI harness purge', () => {
     expect(after.stop).toEqual(stopBefore);
   });
 
-  test('deletes deprecated desired configs for a retired CLI harness', async () => {
-    const chatroomId = await insertRoom('purge-cli-desired-configs');
-    const { retiredId, sdkId } = await t.run(async (ctx) => ({
-      retiredId: await ctx.db.insert('chatroom_agentDesiredConfigs', {
-        teamRoleKey: 'team_a#role_builder',
-        chatroomId,
-        role: 'builder',
-        type: 'remote',
-        agentHarness: 'opencode',
-        createdAt: 1,
-        updatedAt: 1,
-      }),
-      sdkId: await ctx.db.insert('chatroom_agentDesiredConfigs', {
-        teamRoleKey: 'team_a#role_reviewer',
-        chatroomId,
-        role: 'reviewer',
-        type: 'remote',
-        agentHarness: 'claude-sdk',
-        createdAt: 1,
-        updatedAt: 1,
-      }),
-    }));
-    const sdkBefore = await t.run((ctx) => ctx.db.get(sdkId));
-
-    await t.mutation(internal.migrations.purgeRetiredCliHarnessDesiredConfigs, {
-      cursor: null,
-      batchSize: 100,
-      reset: true,
-    });
-
-    const after = await t.run(async (ctx) => ({
-      retired: await ctx.db.get(retiredId),
-      sdk: await ctx.db.get(sdkId),
-    }));
-    expect(after.retired).toBeNull();
-    expect(after.sdk).toEqual(sdkBefore);
-  });
-
-  test('deletes deprecated runtime states for a retired CLI harness', async () => {
-    const chatroomId = await insertRoom('purge-cli-runtime-states');
-    const { retiredId, sdkId } = await t.run(async (ctx) => {
-      const retiredConfigId = await ctx.db.insert('chatroom_agentDesiredConfigs', {
-        teamRoleKey: 'team_a#role_builder',
-        chatroomId,
-        role: 'builder',
-        type: 'remote',
-        agentHarness: 'opencode',
-        createdAt: 1,
-        updatedAt: 1,
-      });
-      const sdkConfigId = await ctx.db.insert('chatroom_agentDesiredConfigs', {
-        teamRoleKey: 'team_a#role_reviewer',
-        chatroomId,
-        role: 'reviewer',
-        type: 'remote',
-        agentHarness: 'claude-sdk',
-        createdAt: 1,
-        updatedAt: 1,
-      });
-      return {
-        retiredId: await ctx.db.insert('chatroom_agentRuntimeStates', {
-          desiredConfigId: retiredConfigId,
-          chatroomId,
-          role: 'builder',
-          status: 'offline',
-          actualHarness: 'opencode',
-          updatedAt: 1,
-        }),
-        sdkId: await ctx.db.insert('chatroom_agentRuntimeStates', {
-          desiredConfigId: sdkConfigId,
-          chatroomId,
-          role: 'reviewer',
-          status: 'offline',
-          actualHarness: 'claude-sdk',
-          updatedAt: 1,
-        }),
-      };
-    });
-    const sdkBefore = await t.run((ctx) => ctx.db.get(sdkId));
-
-    await t.mutation(internal.migrations.purgeRetiredCliHarnessRuntimeStates, {
-      cursor: null,
-      batchSize: 100,
-      reset: true,
-    });
-
-    const after = await t.run(async (ctx) => ({
-      retired: await ctx.db.get(retiredId),
-      sdk: await ctx.db.get(sdkId),
-    }));
-    expect(after.retired).toBeNull();
-    expect(after.sdk).toEqual(sdkBefore);
-  });
-
-  test('is idempotent: a second run over all seven tables changes nothing', async () => {
+  test('is idempotent: a second run over all five tables changes nothing', async () => {
     const chatroomId = await insertRoom('purge-cli-idempotent');
     const machineId = 'purge-cli-idempotent';
     await t.run(async (ctx) => {
@@ -460,23 +366,6 @@ describe('migrations: retired CLI harness purge', () => {
         attemptCount: 0,
         status: 'pending',
       });
-      const configId = await ctx.db.insert('chatroom_agentDesiredConfigs', {
-        teamRoleKey: 'team_a#role_builder',
-        chatroomId,
-        role: 'builder',
-        type: 'remote',
-        agentHarness: 'opencode',
-        createdAt: 1,
-        updatedAt: 1,
-      });
-      await ctx.db.insert('chatroom_agentRuntimeStates', {
-        desiredConfigId: configId,
-        chatroomId,
-        role: 'builder',
-        status: 'offline',
-        actualHarness: 'opencode',
-        updatedAt: 1,
-      });
     });
 
     const runAll = async () => {
@@ -505,16 +394,6 @@ describe('migrations: retired CLI harness purge', () => {
         batchSize: 100,
         reset: true,
       });
-      await t.mutation(internal.migrations.purgeRetiredCliHarnessDesiredConfigs, {
-        cursor: null,
-        batchSize: 100,
-        reset: true,
-      });
-      await t.mutation(internal.migrations.purgeRetiredCliHarnessRuntimeStates, {
-        cursor: null,
-        batchSize: 100,
-        reset: true,
-      });
     };
 
     const snapshot = () =>
@@ -524,8 +403,6 @@ describe('migrations: retired CLI harness purge', () => {
         favorites: await ctx.db.query('chatroom_machineConfigFavorites').collect(),
         capabilities: await ctx.db.query('chatroom_machineCapabilities').collect(),
         commandInbox: await ctx.db.query('chatroom_machineCommandInbox').collect(),
-        desiredConfigs: await ctx.db.query('chatroom_agentDesiredConfigs').collect(),
-        runtimeStates: await ctx.db.query('chatroom_agentRuntimeStates').collect(),
       }));
 
     await runAll();
@@ -548,8 +425,6 @@ describe('migrations: retired CLI harness purge', () => {
       'purgeRetiredCliHarnessFavorites',
       'purgeRetiredCliHarnessCapabilities',
       'purgeRetiredCliHarnessCommandInbox',
-      'purgeRetiredCliHarnessDesiredConfigs',
-      'purgeRetiredCliHarnessRuntimeStates',
     ]) {
       const index = indexOf(name);
       expect(index).toBeGreaterThan(-1);

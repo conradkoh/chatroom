@@ -8,13 +8,11 @@
  * references that point to a machine that is no longer associated with
  * the chatroom. This includes:
  * - chatroom_agentLastSentLaunchRequests that target the removed workspace
- * - chatroom_workspaceGitState (legacy git state blob for this workspace)
  * - chatroom_workspaceGitHead / Worktree / Upstream / Remotes / PullRequests / Checks
  *   (per-unit git state for this workspace)
- * - chatroom_workspaceFileTree / chatroom_workspaceFileTreeV2 (file tree snapshots)
+ * - chatroom_workspaceFileTreeV2 (file tree snapshots)
  * - chatroom_workspaceFileTreeManifestV3 / chatroom_workspaceFileTreeShardV3 (sharded file trees)
  * - chatroom_workspaceFileTreeRequests (pending file tree requests)
- * - chatroom_workspaceFileContent (cached file content)
  *
  * Throws if the workspace document does not exist.
  */
@@ -112,13 +110,11 @@ async function purgeLastSentLaunchRequestsForWorkspace(
  * workspace registrations or agent restarts.
  *
  * Tables cleaned up:
- * - chatroom_workspaceGitState (legacy git state blob for this workspace)
  * - chatroom_workspaceGitHead / Worktree / Upstream / Remotes / PullRequests / Checks
  *   (per-unit git state for this workspace)
- * - chatroom_workspaceFileTree / chatroom_workspaceFileTreeV2 (file tree snapshots)
+ * - chatroom_workspaceFileTreeV2 (file tree snapshots)
  * - chatroom_workspaceFileTreeManifestV3 / chatroom_workspaceFileTreeShardV3 (sharded file trees)
  * - chatroom_workspaceFileTreeRequests (pending file tree requests)
- * - chatroom_workspaceFileContent (cached file content)
  *
  * @param ctx - Mutation context
  * @param machineId - The machine ID
@@ -130,31 +126,9 @@ async function purgeWorkspaceScopedData(
   machineId: string,
   workingDir: string
 ): Promise<void> {
-  // Purge chatroom_workspaceGitState
-  const gitStates = await ctx.db
-    .query('chatroom_workspaceGitState')
-    .withIndex('by_machine_workingDir', (q) =>
-      q.eq('machineId', machineId).eq('workingDir', workingDir)
-    )
-    .collect();
-  for (const state of gitStates) {
-    await ctx.db.delete('chatroom_workspaceGitState', state._id);
-  }
-
   // Purge the per-unit git state tables (chatroom_workspaceGitHead, Worktree,
   // Upstream, Remotes, PullRequests, Checks) for this workspace.
   await deleteWorkspaceGitUnitRows(ctx, machineId, workingDir);
-
-  // Purge chatroom_workspaceFileTree
-  const fileTrees = await ctx.db
-    .query('chatroom_workspaceFileTree')
-    .withIndex('by_machine_workingDir', (q) =>
-      q.eq('machineId', machineId).eq('workingDir', workingDir)
-    )
-    .collect();
-  for (const tree of fileTrees) {
-    await ctx.db.delete('chatroom_workspaceFileTree', tree._id);
-  }
 
   const fileTreesV2 = await ctx.db
     .query('chatroom_workspaceFileTreeV2')
@@ -196,17 +170,6 @@ async function purgeWorkspaceScopedData(
     .collect();
   for (const req of fileTreeRequests) {
     await ctx.db.delete('chatroom_workspaceFileTreeRequests', req._id);
-  }
-
-  // Purge chatroom_workspaceFileContent
-  const fileContents = await ctx.db
-    .query('chatroom_workspaceFileContent')
-    .withIndex('by_machine_workingDir_path', (q) =>
-      q.eq('machineId', machineId).eq('workingDir', workingDir)
-    )
-    .collect();
-  for (const content of fileContents) {
-    await ctx.db.delete('chatroom_workspaceFileContent', content._id);
   }
 
   const dirListings = await ctx.db

@@ -86,7 +86,6 @@ describe('daemon.chatroom.debug', () => {
       deliveryKind: 'native_inject',
     });
     expect(models.chatroom_agentLastSentLaunchRequests).toBeDefined();
-    expect('chatroom_agentDesiredConfigs' in models).toBe(false);
     // No placement exists for the role: the task is unrouted.
     expect(snapshot.activeTaskPlacements).toEqual([
       { taskId, assignedTo: 'planner', placementSource: null, machineId: null, role: null },

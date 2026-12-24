@@ -2,7 +2,7 @@
  * Workspace git state from per-unit tables — end-to-end through the Convex API.
  *
  * `patchWorkspaceGitState` writes one unit row per call; `getWorkspaceGitState` assembles the view
- * from those rows. The legacy `chatroom_workspaceGitState` blob is not read by either path.
+ * from those rows.
  */
 
 import type { SessionId } from 'convex-helpers/server/sessions';
@@ -197,22 +197,5 @@ describe('workspace git state from per-unit tables', () => {
     expect(result).toEqual({ applied: false, reason: 'workspace_inactive' });
     const head = await t.run((ctx) => findUnitRow(ctx, 'head', { machineId, workingDir }));
     expect(head).toBeNull();
-  });
-
-  test('a legacy blob row for the same directory does not affect the view', async () => {
-    const { sid, machineId, workingDir } = await setup('legacy-blob');
-    await t.run((ctx) =>
-      ctx.db.insert('chatroom_workspaceGitState', {
-        machineId,
-        workingDir,
-        status: 'available',
-        branch: 'legacy-blob',
-        isDirty: true,
-        diffStat: { filesChanged: 9, insertions: 9, deletions: 9 },
-        updatedAt: Date.now(),
-      })
-    );
-
-    expect(await getState(sid, machineId, workingDir)).toEqual({ status: 'loading' });
   });
 });
