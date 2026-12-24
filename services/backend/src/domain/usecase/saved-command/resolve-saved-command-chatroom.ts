@@ -32,28 +32,35 @@ function resolveSavedCommandChatroomId(room: Doc<'chatroom_rooms'>): Id<'chatroo
   return room.parentChatroomId;
 }
 
-// fallow-ignore-next-line complexity
-async function resolveAuthorizedSavedCommandChatroom(
+/**
+ * Outcome of resolving an addressed room to the room a saved command targets.
+ * `missing-parent` means the child exists, but its stored parent is not a main
+ * chatroom.
+ */
+type SavedCommandChatroomResolution =
+  | { status: 'resolved'; chatroomId: Id<'chatroom_rooms'>; userId: Id<'users'> }
+  | { status: 'missing-parent'; userId: Id<'users'> };
+
+async function resolveSavedCommandChatroomTarget(
   ctx: DbCtx,
   sessionId: string,
-  chatroomId: Id<'chatroom_rooms'>,
-  allowMissingParent: boolean
-): Promise<{ chatroomId: Id<'chatroom_rooms'> | null; userId: Id<'users'> }> {
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<SavedCommandChatroomResolution> {
   const access = await requireChatroomAccess(ctx, sessionId, chatroomId);
   const resolved = resolveSavedCommandChatroomId(access.chatroom);
   if (resolved === chatroomId) {
-    return { chatroomId, userId: access.session.userId };
+    return { status: 'resolved', chatroomId, userId: access.session.userId };
   }
   const parent = await ctx.db.get('chatroom_rooms', resolved);
   if (parent === null || !isMainChatroom(parent)) {
-    if (allowMissingParent) return { chatroomId: null, userId: access.session.userId };
-    throw new ConvexError({
-      code: BACKEND_ERROR_CODES.INVALID_STATE,
-      message: 'The ephemeral chatroom parent does not exist',
-    });
+    return { status: 'missing-parent', userId: access.session.userId };
   }
   const parentAccess = await requireChatroomAccess(ctx, sessionId, resolved);
-  return { chatroomId: resolved, userId: parentAccess.session.userId };
+  return {
+    status: 'resolved',
+    chatroomId: resolved,
+    userId: parentAccess.session.userId,
+  };
 }
 
 /** Authenticate the addressed room and the main chatroom a saved-command write targets. */
@@ -62,11 +69,14 @@ export async function requireSavedCommandChatroom(
   sessionId: string,
   chatroomId: Id<'chatroom_rooms'>
 ): Promise<{ chatroomId: Id<'chatroom_rooms'>; userId: Id<'users'> }> {
-  const access = await resolveAuthorizedSavedCommandChatroom(ctx, sessionId, chatroomId, false);
-  if (access.chatroomId === null) {
-    throw new Error('Required saved command chatroom was not resolved');
+  const target = await resolveSavedCommandChatroomTarget(ctx, sessionId, chatroomId);
+  if (target.status === 'missing-parent') {
+    throw new ConvexError({
+      code: BACKEND_ERROR_CODES.INVALID_STATE,
+      message: 'The ephemeral chatroom parent does not exist',
+    });
   }
-  return { chatroomId: access.chatroomId, userId: access.userId };
+  return { chatroomId: target.chatroomId, userId: target.userId };
 }
 
 /**
@@ -80,5 +90,9 @@ export async function requireAvailableSavedCommandChatroom(
   sessionId: string,
   chatroomId: Id<'chatroom_rooms'>
 ): Promise<{ chatroomId: Id<'chatroom_rooms'> | null; userId: Id<'users'> }> {
-  return await resolveAuthorizedSavedCommandChatroom(ctx, sessionId, chatroomId, true);
+  const target = await resolveSavedCommandChatroomTarget(ctx, sessionId, chatroomId);
+  return {
+    chatroomId: target.status === 'resolved' ? target.chatroomId : null,
+    userId: target.userId,
+  };
 }

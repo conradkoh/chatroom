@@ -44,6 +44,7 @@ export const listSavedCommands = query({
       args.chatroomId
     );
 
+    // The alias keeps the narrowed parent id inside the index callback.
     const resolvedChatroomId = resolved.chatroomId;
     const chatroomScoped =
       resolvedChatroomId === null
