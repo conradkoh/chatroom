@@ -28,7 +28,7 @@ type FactKind<T> = T extends { kind: infer Kind } ? Kind : never;
 type LocalFactKind = FactKind<DecodedAgentLifecycleFact>;
 type BackendFactKind = FactKind<BackendLifecycleFact>;
 type AssertNoMember<T extends never> = T;
-// fallow-ignore-next-line unused-export
+// fallow-ignore-next-line unused-type
 export type LocalKindCompatibility = [
   AssertNoMember<Exclude<BackendFactKind, LocalFactKind>>,
   AssertNoMember<Exclude<LocalFactKind, BackendFactKind>>,

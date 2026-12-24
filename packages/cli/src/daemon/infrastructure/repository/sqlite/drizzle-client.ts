@@ -10,6 +10,7 @@ export type SqliteConnection = {
 };
 
 /** Fails with a clear message when the running Node.js lacks Drizzle's SQLite driver API. */
+// fallow-ignore-next-line unused-export
 export function assertDrizzleSqliteSupport(statement: { setReturnArrays?: unknown }): void {
   if (typeof statement.setReturnArrays !== 'function') {
     throw new Error(

@@ -3,8 +3,6 @@ import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite';
 
 import { outboxRows } from './schema.js';
 
-export type OutboxStatus = 'pending' | 'done' | 'failed';
-
 export function enqueueOutbox(
   db: NodeSQLiteDatabase,
   outboundEventId: number,

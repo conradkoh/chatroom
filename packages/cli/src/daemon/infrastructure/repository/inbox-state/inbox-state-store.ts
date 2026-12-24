@@ -8,8 +8,6 @@ import type { InboxStateKey, InboxStateQuery, InboxStateRecord } from './inbox-s
 import { openInboxStateDatabase } from './open-database.js';
 import type { SqliteConnection } from '../sqlite/drizzle-client.js';
 
-export type { InboxStateKey, InboxStateQuery, InboxStateRecord } from './inbox-state-repository.js';
-
 export interface InboxStateStore {
   get<TState = unknown>(key: InboxStateKey): InboxStateRecord<TState> | null;
   save<TState>(key: InboxStateKey, state: TState, updatedAt?: number): void;

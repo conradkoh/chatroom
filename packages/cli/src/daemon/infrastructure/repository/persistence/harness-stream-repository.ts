@@ -8,8 +8,6 @@ import type {
   HarnessStreamReader,
 } from '../../../domain/entities/harness-stream.js';
 
-export type { HarnessStreamLine } from '../../../domain/entities/harness-stream.js';
-
 export function listHarnessStreamLines(
   db: NodeSQLiteDatabase,
   opts: { harness?: string | undefined; limit?: number | undefined } = {}

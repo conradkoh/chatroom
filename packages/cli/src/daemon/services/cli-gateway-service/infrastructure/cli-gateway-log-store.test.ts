@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, test } from 'vitest';
 
-import { CLI_GATEWAY_LOG_SOURCE, createCliGatewayLogStore } from './cli-gateway-log-store.js';
+import { createCliGatewayLogStore } from './cli-gateway-log-store.js';
 import { createLogServer } from '../../../infrastructure/repository/log/index.js';
 
 function tempDbPath(): string {
@@ -37,7 +37,7 @@ describe('createCliGatewayLogStore', () => {
     ]);
 
     const rows = second.repository.queryDaemonHistory({
-      source: CLI_GATEWAY_LOG_SOURCE,
+      source: 'cli-gateway',
     });
     expect(rows.map((row) => row.message)).toEqual([
       'request task-read chatroom=room-1 role=builder task=task-1',

@@ -2,7 +2,5 @@ export { createPersistenceStore, type PersistenceStore } from './persistence-sto
 export {
   createEmptyHarnessStreamRepository,
   createHarnessStreamRepository,
-  type HarnessStreamLine,
   type HarnessStreamRepository,
 } from './harness-stream-repository.js';
-export type { OutboxStatus } from './outbox-repository.js';

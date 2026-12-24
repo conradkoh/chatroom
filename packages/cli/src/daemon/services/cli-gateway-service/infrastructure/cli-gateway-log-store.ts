@@ -9,7 +9,7 @@ import type { LogServer } from '../../../infrastructure/repository/log/index.js'
 import type { CliGatewayLogStore } from '../service/cli-gateway-service.js';
 
 /** Log source every gateway line persists under. */
-export const CLI_GATEWAY_LOG_SOURCE = 'cli-gateway';
+const CLI_GATEWAY_LOG_SOURCE = 'cli-gateway';
 
 export function createCliGatewayLogStore(logServer: LogServer): CliGatewayLogStore {
   return {
