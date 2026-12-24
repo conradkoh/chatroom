@@ -454,6 +454,33 @@ describe('TaskStateRepository', () => {
     repository.close();
   });
 
+  test.each(adapters)(
+    '%s drops a dirty row when a newer revision replaces the local row',
+    (_name, make) => {
+      const repository = make();
+      repository.upsert(task('task-1', 'builder', { updatedAt: 100 }));
+      repository.claimTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        occurredAt: 200,
+      });
+
+      // A snapshot adopts a strictly newer backend revision for the task.
+      repository.reconcileStatuses([
+        task('task-1', 'builder', { status: 'in_progress', updatedAt: 300 }),
+      ]);
+
+      expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+        status: 'in_progress',
+        updatedAt: 300,
+      });
+      // The dirty revision 200 no longer names the local row, so no fact is sent.
+      expect(repository.listPendingSync()).toEqual([]);
+      repository.close();
+    }
+  );
+
   test.each(adapters)('%s refuses a stale status patch', (_name, make) => {
     const repository = make();
     repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 200 }));

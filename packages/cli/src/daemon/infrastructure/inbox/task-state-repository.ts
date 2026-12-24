@@ -2,10 +2,11 @@
  * Durable task state repository port and shared policy.
  *
  * The repository owns the daemon task read model (tasks, including completed
- * rows kept until pruned), the turn-failure attempts that bound redelivery,
- * and the active-task marker. The policy lives here once; storage adapters
- * supply the raw rows (SQLite in the daemon, Maps as the test default). A
- * restarted daemon reads the same state from `task-state.sqlite`.
+ * rows kept until pruned), the per-task dirty sync set, the turn-failure
+ * attempts that bound redelivery, and the active-task marker. The policy lives
+ * here once; storage adapters supply the raw rows (SQLite in the daemon, Maps
+ * as the test default). A restarted daemon reads the same state from
+ * `task-state.sqlite`.
  */
 import type { AssignedTask, TaskStatus } from '../../domain/entities/assigned-task.js';
 import type { TaskProjectionFact } from '../../domain/entities/task-projection.js';
