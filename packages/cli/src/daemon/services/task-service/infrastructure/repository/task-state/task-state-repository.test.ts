@@ -798,6 +798,83 @@ describe('TaskStateRepository', () => {
     db.close();
   });
 
+  test('SQLite drops version 1 rows with unreadable task_json or a non-integer schema_version', () => {
+    const path = tempDbPath();
+    seedV1Store(path, [
+      {
+        taskId: 'task-valid',
+        role: 'builder',
+        chatroomId: 'room-1',
+        task: { ...task('task-valid', 'builder', { updatedAt: 100 }) },
+      },
+    ]);
+    const db = new DatabaseSync(path);
+    db.prepare("INSERT INTO task_state_meta (key, value) VALUES ('schema_version', '3.0')").run();
+    const insertTask = db.prepare(
+      'INSERT INTO task_state_tasks (task_id, role, chatroom_id, task_json) VALUES (?, ?, ?, ?)'
+    );
+    insertTask.run('task-bad-json', 'builder', 'room-1', '{not json');
+    insertTask.run(
+      'task-no-fields',
+      'builder',
+      'room-1',
+      JSON.stringify({ taskId: 'task-no-fields' })
+    );
+    db.close();
+
+    const repository = createTaskStateRepository(path);
+    expect(repository.listAll().map((row) => row.taskId)).toEqual(['task-valid']);
+    repository.close();
+
+    const check = new DatabaseSync(path);
+    const version = check
+      .prepare("SELECT value FROM task_state_meta WHERE key = 'schema_version'")
+      .get() as { value: string };
+    expect(version.value).toBe('3');
+    check.close();
+  });
+
+  test('SQLite version 2 migration skips outbox facts without a usable task revision', () => {
+    const path = tempDbPath();
+    seedV2Store(
+      path,
+      [
+        {
+          taskId: 'task-1',
+          role: 'builder',
+          chatroomId: 'room-1',
+          task: task('task-1', 'builder', { updatedAt: 200 }),
+        },
+      ],
+      [
+        { taskId: 'task-1', occurredAt: 9_000 },
+        { taskId: '', occurredAt: 9_100 },
+        { taskId: 42, occurredAt: 9_200 },
+      ],
+      'journal-v2'
+    );
+    const db = new DatabaseSync(path);
+    db.prepare('INSERT INTO task_state_projection_outbox (fact_json) VALUES (?)').run('{not json');
+    db.prepare(
+      'INSERT INTO task_state_tasks (task_id, role, chatroom_id, task_json) VALUES (?, ?, ?, ?)'
+    ).run(
+      'task-closed',
+      'builder',
+      'room-1',
+      JSON.stringify({ ...task('task-closed', 'builder', { updatedAt: 600 }), status: 'closed' })
+    );
+    db.prepare('INSERT INTO task_state_projection_outbox (fact_json) VALUES (?)').run(
+      JSON.stringify({ taskId: 'task-closed' })
+    );
+    db.close();
+
+    const repository = createTaskStateRepository(path);
+    expect(repository.listPendingSync().map((fact) => [fact.taskId, fact.updatedAt])).toEqual([
+      ['task-1', 200],
+    ]);
+    repository.close();
+  });
+
   test('SQLite reopens a version 3 store without migrating', () => {
     const path = tempDbPath();
     const first = createTaskStateRepository(path);
