@@ -418,17 +418,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       if (result === undefined) {
         throw new Error('daemon.taskProjection.apply returned no result');
       }
-      if (result === 'rejected') {
+      // A rejected or stale fact is terminal for the dirty row, but the local
+      // mirror may be behind Convex, so request one snapshot reconcile.
+      if (result === 'rejected' || result === 'stale') {
         const localTask = taskInboxState.listAll().find((task) => task.taskId === fact.taskId);
         console.warn(
-          `[TaskService] task projection rejected machine=${deps.machineId} chatroom=${localTask?.chatroomId ?? 'unknown'} task=${fact.taskId} role=${localTask?.agentConfig.role ?? fact.assignedTo ?? 'unknown'} status=${fact.status} revision=${fact.updatedAt}; reconciling task snapshot`
-        );
-        requestProjectionReconcile();
-      }
-      if (result === 'stale') {
-        const localTask = taskInboxState.listAll().find((task) => task.taskId === fact.taskId);
-        console.warn(
-          `[TaskService] task projection stale machine=${deps.machineId} chatroom=${localTask?.chatroomId ?? 'unknown'} task=${fact.taskId} role=${localTask?.agentConfig.role ?? fact.assignedTo ?? 'unknown'} status=${fact.status} revision=${fact.updatedAt}; reconciling task snapshot`
+          `[TaskService] task projection ${result} machine=${deps.machineId} chatroom=${localTask?.chatroomId ?? 'unknown'} task=${fact.taskId} role=${localTask?.agentConfig.role ?? fact.assignedTo ?? 'unknown'} status=${fact.status} revision=${fact.updatedAt}; reconciling task snapshot`
         );
         requestProjectionReconcile();
       }
