@@ -1138,6 +1138,31 @@ describe('TaskService feed consumption', () => {
     service.stopTaskInbox();
   });
 
+  test('forgetStaleTask tombstones at the local row revision, not the clock', async () => {
+    const repository = createInMemoryTaskStateRepository();
+    const task = {
+      ...activeTask({ taskId: 'task-stale', status: 'acknowledged' }),
+      updatedAt: 1_000,
+    };
+    repository.upsert(task);
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      taskStateRepository: repository,
+      now: () => 5_000,
+      backend: { mutation: vi.fn(), query: vi.fn(async () => []) },
+    } as never);
+
+    service.forgetStaleTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-stale' });
+
+    expect(repository.upsert({ ...task, updatedAt: 1_000 })).toBe('tombstoned');
+    expect(repository.upsert({ ...task, updatedAt: 1_500 })).toBe('applied');
+    service.stopTaskInbox();
+  });
+
   test('bootstrap recovery releases authoritative acknowledged and in-progress tasks locally', async () => {
     const tasks = [
       activeTask({ taskId: 'task-acknowledged', status: 'acknowledged' }),

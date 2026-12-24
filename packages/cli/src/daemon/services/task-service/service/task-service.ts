@@ -638,7 +638,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     role: string;
     taskId: string;
   }): void => {
-    taskInboxState.remove(chatroomId, role, taskId, now());
+    // Tombstone at the local row's observed revision, not the wall clock: a
+    // later authoritative row must still be able to rebuild the task.
+    taskInboxState.remove(chatroomId, role, taskId);
     pendingTaskReconciliationWatcher.clear(chatroomId, role, taskId);
     inProgressTaskReconciliationWatcher.clear(chatroomId, role, taskId);
     clearRedeliveryTrackingForTask(chatroomId, role, taskId);
