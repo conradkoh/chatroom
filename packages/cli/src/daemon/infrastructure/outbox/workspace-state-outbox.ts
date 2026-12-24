@@ -1,4 +1,4 @@
-import { openDurableCoalescingStateStore } from './lib/durable-coalescing-state-store.js';
+import { openDurableCoalescingStateStore } from '../repository/coalescing-outbox/index.js';
 import {
   createKeyedCoalescingStateOutboxRegistry,
   type KeyedCoalescingStateOutboxRegistry,

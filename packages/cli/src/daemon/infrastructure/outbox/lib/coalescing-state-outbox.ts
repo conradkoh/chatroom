@@ -1,5 +1,5 @@
 // fallow-ignore-file complexity
-import type { DurableCoalescingStateStore } from './durable-coalescing-state-store.js';
+import type { DurableCoalescingStateStore } from '../../repository/coalescing-outbox/index.js';
 import { reportOutboxFailure, type OutboxErrorLogger } from './outbox-failure.js';
 import { computeExponentialRetryDelayMs } from './outbox-retry-backoff.js';
 

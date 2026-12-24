@@ -20,4 +20,8 @@ export {
   type DurableFifoQueueEntry,
   type DurableFifoQueueStore,
 } from './fifo-outbox/index.js';
+export {
+  openDurableCoalescingStateStore,
+  type DurableCoalescingStateStore,
+} from './coalescing-outbox/index.js';
 export { createLogRepository, type LogRepository } from './log-repository.js';

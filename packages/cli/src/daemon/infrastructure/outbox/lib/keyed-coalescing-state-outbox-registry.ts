@@ -3,7 +3,7 @@ import {
   type CoalescingStateOutbox,
   type CoalescingStateOutboxOptions,
 } from './coalescing-state-outbox.js';
-import type { DurableCoalescingStateStore } from './durable-coalescing-state-store.js';
+import type { DurableCoalescingStateStore } from '../../repository/coalescing-outbox/index.js';
 import type { OutboxErrorLogger } from './outbox-failure.js';
 
 export type KeyedCoalescingStateOutboxRegistry<TState, TResult> = {
