@@ -23,6 +23,7 @@ import type { AgentHarness } from '../src/domain/entities/agent';
 import {
   EPHEMERAL_DELETE_HOST_LOST,
   EPHEMERAL_DELETE_HOST_OFFLINE,
+  isMainChatroom,
 } from '../src/domain/entities/chatroom';
 import { startsPage } from '../src/domain/entities/conversation-page';
 import { migrateFavoriteModelForHarness } from '../src/domain/entities/harness/model-provider';
@@ -444,6 +445,40 @@ export const backfillSavedCommandScope = migrations.define({
   migrateOne: async (_ctx, row) => {
     if (row.scope !== undefined) return;
     return { scope: inferLegacySavedCommandScope(row) };
+  },
+});
+
+/**
+ * Migration: move chatroom-scoped saved commands stored against an ephemeral
+ * chatroom to its main parent.
+ *
+ * A row stays untouched when the parent is missing, is not main, or when its
+ * name collides with a chatroom-scoped name on the parent. `migrateOne` returns
+ * undefined for every skipped or already-moved row, so a second run patches
+ * zero rows.
+ *
+ * Run via: pnpm migrate (included in migrations:runAll).
+ */
+// fallow-ignore-next-line complexity
+export const moveEphemeralSavedCommandsToMainParent = migrations.define({
+  table: 'chatroom_savedCommands',
+  migrateOne: async (ctx, row) => {
+    if (row.scope !== 'chatroom' || row.chatroomId === undefined) return;
+    const room = await ctx.db.get('chatroom_rooms', row.chatroomId);
+    if (room === null || isMainChatroom(room)) return;
+    const parentChatroomId = room.parentChatroomId;
+    if (parentChatroomId === undefined) return;
+    const parent = await ctx.db.get('chatroom_rooms', parentChatroomId);
+    if (parent === null || !isMainChatroom(parent)) return;
+    const namesOnParent = await ctx.db
+      .query('chatroom_savedCommands')
+      .withIndex('by_chatroom_scope', (q) =>
+        q.eq('chatroomId', parentChatroomId).eq('scope', 'chatroom')
+      )
+      .collect();
+    const lower = row.name.toLowerCase();
+    if (namesOnParent.some((c) => c._id !== row._id && c.name.toLowerCase() === lower)) return;
+    return { chatroomId: parentChatroomId };
   },
 });
 
@@ -1274,6 +1309,9 @@ const allMigrationReferences = [
   internal.migrations.backfillPrimaryWorkspaceForChatroom,
   // Chatroom type (run before the later slice makes the field mandatory)
   internal.migrations.backfillChatroomRoomType,
+  // Saved commands stored on an ephemeral chatroom move to the main parent
+  // (reads chatroom_rooms.type, so run after backfillChatroomRoomType).
+  internal.migrations.moveEphemeralSavedCommandsToMainParent,
   internal.migrations.backfillMessageReadModels,
   internal.migrations.backfillMessageReadModelState,
   internal.migrations.backfillMessageStartInNewSession,

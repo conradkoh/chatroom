@@ -10,6 +10,10 @@ import {
   assertSavedCommandNameNotEmpty,
   assertSavedCommandPromptNotEmpty,
 } from './savedCommandValidation';
+import {
+  requireAvailableSavedCommandChatroom,
+  requireSavedCommandChatroom,
+} from '../src/domain/usecase/saved-command/resolve-saved-command-chatroom';
 
 const savedCommandScope = v.union(v.literal('user'), v.literal('chatroom'));
 
@@ -34,18 +38,26 @@ export const listSavedCommands = query({
     chatroomId: v.id('chatroom_rooms'),
   },
   handler: async (ctx, args) => {
-    const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const resolved = await requireAvailableSavedCommandChatroom(
+      ctx,
+      args.sessionId,
+      args.chatroomId
+    );
 
-    const chatroomScoped = await ctx.db
-      .query('chatroom_savedCommands')
-      .withIndex('by_chatroom_scope', (q) =>
-        q.eq('chatroomId', args.chatroomId).eq('scope', 'chatroom')
-      )
-      .collect();
+    const resolvedChatroomId = resolved.chatroomId;
+    const chatroomScoped =
+      resolvedChatroomId === null
+        ? []
+        : await ctx.db
+            .query('chatroom_savedCommands')
+            .withIndex('by_chatroom_scope', (q) =>
+              q.eq('chatroomId', resolvedChatroomId).eq('scope', 'chatroom')
+            )
+            .collect();
 
     const userScoped = await ctx.db
       .query('chatroom_savedCommands')
-      .withIndex('by_ownerId_scope', (q) => q.eq('ownerId', session.userId).eq('scope', 'user'))
+      .withIndex('by_ownerId_scope', (q) => q.eq('ownerId', resolved.userId).eq('scope', 'user'))
       .collect();
 
     return [...chatroomScoped, ...userScoped].sort((a, b) => a.name.localeCompare(b.name));
@@ -63,41 +75,45 @@ export const createSavedCommand = mutation({
     command: savedCommandUnion,
   },
   handler: async (ctx, args) => {
-    const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-
-    const trimmedName = assertSavedCommandNameNotEmpty(args.command.name);
-    const trimmedPrompt = assertSavedCommandPromptNotEmpty(args.command.prompt);
-
-    const now = Date.now();
-    const base = {
-      type: args.command.type,
-      scope: args.command.scope,
-      name: trimmedName,
-      prompt: trimmedPrompt,
-      createdBy: session.userId,
-      createdAt: now,
-      updatedAt: now,
-    } as const;
-
     if (args.command.scope === 'chatroom') {
+      const target = await requireSavedCommandChatroom(ctx, args.sessionId, args.chatroomId);
+      const trimmedName = assertSavedCommandNameNotEmpty(args.command.name);
+      const trimmedPrompt = assertSavedCommandPromptNotEmpty(args.command.prompt);
       await assertNoDuplicateSavedCommandName(ctx, {
         scope: 'chatroom',
         name: trimmedName,
-        chatroomId: args.chatroomId,
+        chatroomId: target.chatroomId,
       });
+      const now = Date.now();
       return await ctx.db.insert('chatroom_savedCommands', {
-        ...base,
-        chatroomId: args.chatroomId,
+        type: args.command.type,
+        scope: 'chatroom',
+        name: trimmedName,
+        prompt: trimmedPrompt,
+        createdBy: target.userId,
+        createdAt: now,
+        updatedAt: now,
+        chatroomId: target.chatroomId,
       });
     }
 
+    const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const trimmedName = assertSavedCommandNameNotEmpty(args.command.name);
+    const trimmedPrompt = assertSavedCommandPromptNotEmpty(args.command.prompt);
     await assertNoDuplicateSavedCommandName(ctx, {
       scope: 'user',
       name: trimmedName,
       ownerId: session.userId,
     });
+    const now = Date.now();
     return await ctx.db.insert('chatroom_savedCommands', {
-      ...base,
+      type: args.command.type,
+      scope: 'user',
+      name: trimmedName,
+      prompt: trimmedPrompt,
+      createdBy: session.userId,
+      createdAt: now,
+      updatedAt: now,
       ownerId: session.userId,
     });
   },
@@ -151,14 +167,18 @@ export const updateSavedCommand = mutation({
 
     if (scopeChanging) {
       if (targetScope === 'chatroom') {
-        const targetChatroomId = args.chatroomId ?? command.chatroomId;
-        if (!targetChatroomId) {
+        const addressedChatroomId = args.chatroomId ?? command.chatroomId;
+        if (!addressedChatroomId) {
           throw new ConvexError({
             code: 'CHATROOM_ID_REQUIRED',
             message: 'chatroomId required when changing to chatroom scope',
           });
         }
-        await requireChatroomAccess(ctx, args.sessionId, targetChatroomId);
+        const { chatroomId: targetChatroomId } = await requireSavedCommandChatroom(
+          ctx,
+          args.sessionId,
+          addressedChatroomId
+        );
         await assertNoDuplicateSavedCommandName(ctx, {
           scope: 'chatroom',
           name: finalName,
