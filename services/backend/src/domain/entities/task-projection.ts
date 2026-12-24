@@ -23,7 +23,45 @@ export const TASK_PROJECTION_STATUSES = [
 
 export type TaskProjectionStatus = (typeof TASK_PROJECTION_STATUSES)[number];
 
-const taskProjectionStatusValidator = v.union(...toLiteralValidators(TASK_PROJECTION_STATUSES));
+export const taskProjectionStatusValidator = v.union(
+  ...toLiteralValidators(TASK_PROJECTION_STATUSES)
+);
+
+/** States a recorded daemon task-status sync failure can hold. */
+// fallow-ignore-next-line unused-export
+export const TASK_SYNC_FAILURE_STATES = ['retrying', 'failed'] as const;
+// fallow-ignore-next-line unused-type
+export type TaskSyncFailureState = (typeof TASK_SYNC_FAILURE_STATES)[number];
+
+/** Writable reasons. `task_missing` stays a daemon log only (PRD D5). */
+// fallow-ignore-next-line unused-export
+export const TASK_SYNC_FAILURE_REASONS = [
+  'send_error',
+  'backend_rejected',
+  'superseded',
+  'invalid_fact',
+] as const;
+export type TaskSyncFailureReason = (typeof TASK_SYNC_FAILURE_REASONS)[number];
+
+/** Fixed maximum length of the stored user-safe error summary. */
+export const TASK_SYNC_FAILURE_ERROR_MAX_LENGTH = 500;
+
+// fallow-ignore-next-line unused-export
+export const taskSyncFailureStateValidator = v.union(
+  ...toLiteralValidators(TASK_SYNC_FAILURE_STATES)
+);
+export const taskSyncFailureReasonValidator = v.union(
+  ...toLiteralValidators(TASK_SYNC_FAILURE_REASONS)
+);
+export const taskSyncFailureValidator = v.object({
+  state: taskSyncFailureStateValidator,
+  reason: taskSyncFailureReasonValidator,
+  error: v.string(),
+  attempts: v.number(),
+  firstFailureAt: v.number(),
+  lastAttemptAt: v.number(),
+});
+export type TaskSyncFailure = Infer<typeof taskSyncFailureValidator>;
 
 /** Durable daemon outbox position: `journalId` names the queue, `sequence` is its row id. */
 export const taskProjectionOrderValidator = v.object({

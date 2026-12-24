@@ -1,9 +1,17 @@
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
+import {
+  taskProjectionOrderValidator,
+  taskProjectionStatusValidator,
+  taskSyncFailureReasonValidator,
+  taskSyncFailureValidator,
+} from '../../src/domain/entities/task-projection';
 import { clearTaskDeliveryFailure } from '../../src/domain/usecase/machine/clear-task-delivery-failure';
+import { clearTaskSyncFailure } from '../../src/domain/usecase/machine/clear-task-sync-failure';
 import { listAssignedTaskStatusForMachine } from '../../src/domain/usecase/machine/list-assigned-task-status-for-machine';
 import { recordTaskDeliveryFailure } from '../../src/domain/usecase/machine/record-task-delivery-failure';
+import { recordTaskSyncFailure } from '../../src/domain/usecase/machine/record-task-sync-failure';
 import { mutation, query } from '../_generated/server';
 import { requireMachineOwner } from '../auth/cli/machineAccess';
 
@@ -85,6 +93,48 @@ export const recordDeliveryFailure = mutation({
       reason: args.reason,
       occurredAt: Date.now(),
       machineId: args.machineId,
+      actorUserId: auth.userId,
+    });
+  },
+});
+
+export const recordSyncFailure = mutation({
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    taskId: v.id('chatroom_tasks'),
+    failure: taskSyncFailureValidator,
+    order: taskProjectionOrderValidator,
+    daemonStatus: taskProjectionStatusValidator,
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    return recordTaskSyncFailure(ctx, {
+      taskId: args.taskId,
+      failure: args.failure,
+      order: args.order,
+      daemonStatus: args.daemonStatus,
+      machineId: args.machineId,
+      actorUserId: auth.userId,
+    });
+  },
+});
+
+export const clearSyncFailure = mutation({
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    taskId: v.id('chatroom_tasks'),
+    expectedReason: v.optional(taskSyncFailureReasonValidator),
+    expectedFirstFailureAt: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    return clearTaskSyncFailure(ctx, {
+      taskId: args.taskId,
+      machineId: args.machineId,
+      expectedReason: args.expectedReason,
+      expectedFirstFailureAt: args.expectedFirstFailureAt,
       actorUserId: auth.userId,
     });
   },

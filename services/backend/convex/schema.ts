@@ -62,7 +62,10 @@ import {
   ledgerRootValidator,
 } from '../src/domain/entities/repository-ledger';
 import { senderAgentValidator } from '../src/domain/entities/sender-agent';
-import { taskProjectionOrderValidator } from '../src/domain/entities/task-projection';
+import {
+  taskProjectionOrderValidator,
+  taskSyncFailureValidator,
+} from '../src/domain/entities/task-projection';
 import { taskTransitionSourceValidator } from '../src/domain/entities/task-status-signal';
 import {
   commitStatusValidator,
@@ -1046,6 +1049,8 @@ export default defineSchema({
         occurredAt: v.number(),
       })
     ),
+    /** Latest daemon-owned task-status sync failure. Absent when Convex holds the daemon status. */
+    syncFailure: v.optional(taskSyncFailureValidator),
     /**
      * Last daemon projection position applied to this task. A repeated pair is a
      * duplicate, a lower sequence in the same journal is stale, and a new journal
