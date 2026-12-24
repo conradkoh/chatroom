@@ -77,6 +77,7 @@ describe('LogsPage', () => {
     expect(await screen.findByText('first line')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Role' }).textContent).toBe('old-role');
     expect(screen.queryByText('Filter choices did not refresh')).toBeNull();
+    expect(screen.queryByText('Failed to load logs')).toBeNull();
 
     await act(async () => {
       firstDimensions.resolve({
@@ -131,5 +132,41 @@ describe('LogsPage', () => {
     expect(socket.fetchLogDimensions.mock.calls.length).toBe(dimensionsBeforeRoleChange);
     expect((socket.fetchLogHistory.mock.calls[2]?.[0] as { role?: string }).role).toBe('new-role');
     expect(new URLSearchParams(window.location.search).get('role')).toBe('new-role');
+  });
+
+  it('shows the choice failure notice with the lines kept and hides it on the next window change', async () => {
+    const secondDimensions = deferred<LogsDimensionsAck>();
+    socket.fetchLogDimensions
+      .mockResolvedValueOnce({ ok: true, data: { roles: ['old-role'], harnesses: ['opencode'] } })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'internal_error', message: 'failed' },
+      })
+      .mockReturnValueOnce(secondDimensions.promise);
+    socket.fetchLogHistory.mockResolvedValue(historyWith('kept line'));
+
+    render(<LogsPage />);
+
+    expect(await screen.findByText('kept line')).toBeTruthy();
+    expect(screen.queryByText('Filter choices did not refresh')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by time range' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Last 3 hours' }));
+    expect(await screen.findByText('Filter choices did not refresh')).toBeTruthy();
+    expect(screen.getByText('kept line')).toBeTruthy();
+    expect(screen.queryByText('Failed to load logs')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Role' }).textContent).toBe('old-role');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by time range' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Last 1 day' }));
+    await waitFor(() => expect(screen.queryByText('Filter choices did not refresh')).toBeNull());
+    await act(async () => {
+      secondDimensions.resolve({
+        ok: true,
+        data: { roles: ['old-role'], harnesses: ['opencode'] },
+      });
+    });
+    await waitFor(() => expect(screen.queryByText('Filter choices did not refresh')).toBeNull());
+    expect(socket.fetchLogDimensions).toHaveBeenCalledTimes(3);
   });
 });

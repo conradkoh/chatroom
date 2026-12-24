@@ -111,6 +111,40 @@ describe('DimensionSelect', () => {
     ]);
   });
 
+  it('lists harness choices with All harnesses and the harness search placeholder', async () => {
+    render(
+      <DimensionSelect
+        label="Harness"
+        options={['opencode']}
+        onChange={vi.fn()}
+        allLabel="All harnesses"
+        choicesStatus="ready"
+      />
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Harness' });
+    expect(trigger.querySelector('[title="All harnesses"]')).toBeTruthy();
+    openTrigger('Harness');
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual(['All harnesses', 'opencode']);
+    expect(await screen.findByPlaceholderText('Search harness…')).toBeTruthy();
+  });
+
+  it('uses the harness empty line when the window has no harnesses', async () => {
+    render(
+      <DimensionSelect
+        label="Harness"
+        options={[]}
+        onChange={vi.fn()}
+        allLabel="All harnesses"
+        choicesStatus="ready"
+      />
+    );
+
+    openTrigger('Harness');
+    expect(await screen.findByText('No harnesses in this time range')).toBeTruthy();
+  });
+
   it('filters rows by the search term and shows No results on a miss', async () => {
     render(
       <DimensionSelect

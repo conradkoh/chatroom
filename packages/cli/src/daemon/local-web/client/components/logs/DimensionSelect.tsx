@@ -35,6 +35,8 @@ export function DimensionSelect({
       ...windowOptions,
     ];
   }, [options, value, choicesStatus]);
+  const labelLower = label.toLowerCase();
+  const labelPlural = labelLower.endsWith('s') ? `${labelLower}es` : `${labelLower}s`;
   const emptyLabel =
     choicesStatus === 'pending'
       ? 'Loading choices…'
@@ -42,7 +44,7 @@ export function DimensionSelect({
         ? 'Filter choices did not refresh'
         : choicesStatus === 'idle'
           ? 'Select a chatroom first'
-          : (noOptionsLabel ?? `No ${label.toLowerCase()}s in this time range`);
+          : (noOptionsLabel ?? `No ${labelPlural} in this time range`);
   return (
     <label className="flex items-center gap-2 text-xs">
       <span className="text-chatroom-text-muted">{label}</span>
