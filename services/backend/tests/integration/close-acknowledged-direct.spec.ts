@@ -32,6 +32,21 @@ async function setupPlacedRoom(id: string) {
   return { sessionId, chatroomId, machineId };
 }
 
+/** Projects an acknowledged status for the placed planner role. */
+async function acknowledgeForPlanner(
+  sessionId: TestSessionId,
+  machineId: string,
+  taskId: Id<'chatroom_tasks'>
+) {
+  await projectTaskStatus({
+    sessionId,
+    machineId,
+    taskId,
+    status: 'acknowledged',
+    assignedTo: 'planner',
+  });
+}
+
 async function tasksInChatroom(chatroomId: Id<'chatroom_rooms'>) {
   return await t.run((ctx) =>
     ctx.db
@@ -272,22 +287,10 @@ describe('direct completion for acknowledged tasks', () => {
 
     // One acknowledged, one pending, and one in_progress task in the same room.
     const acknowledgedTaskId = await createUserTask(sessionId, chatroomId);
-    await projectTaskStatus({
-      sessionId,
-      machineId,
-      taskId: acknowledgedTaskId,
-      status: 'acknowledged',
-      assignedTo: 'planner',
-    });
+    await acknowledgeForPlanner(sessionId, machineId, acknowledgedTaskId);
     const pendingTaskId = await createPendingTask(sessionId, chatroomId, 'pending task');
     const inProgressTaskId = await createPendingTask(sessionId, chatroomId, 'in progress task');
-    await projectTaskStatus({
-      sessionId,
-      machineId,
-      taskId: inProgressTaskId,
-      status: 'acknowledged',
-      assignedTo: 'planner',
-    });
+    await acknowledgeForPlanner(sessionId, machineId, inProgressTaskId);
     await projectTaskStatus({
       sessionId,
       machineId,
@@ -318,41 +321,114 @@ describe('direct completion for acknowledged tasks', () => {
     ).rejects.toMatchObject({ data: { code: 'INVALID_TASK_STATUS' } });
     expect(await readState(sessionId, chatroomId, machineId)).toEqual(beforeInProgress);
 
-    // Only the acknowledged task completes.
+    // Both rejections left every task unchanged, including the acknowledged one.
+    expect((await readTask(acknowledgedTaskId))?.status).toBe('acknowledged');
+    expect((await readTask(pendingTaskId))?.status).toBe('pending');
+    expect((await readTask(inProgressTaskId))?.status).toBe('in_progress');
+    expect(
+      (await listCommands(machineId)).filter((row) => row.command.type === 'task_complete')
+    ).toEqual([]);
+  });
+
+  test('direct completion still requires force and writes nothing without it', async () => {
+    const { sessionId, chatroomId, machineId } = await setupPlacedRoom('force-gate');
+    const taskId = await createUserTask(sessionId, chatroomId);
+    await acknowledgeForPlanner(sessionId, machineId, taskId);
+
+    const before = await readState(sessionId, chatroomId, machineId);
+    await expect(
+      t.mutation(api.tasks.completeTaskById, { sessionId, taskId, direct: true })
+    ).rejects.toThrow(/Use --force to complete an active task/);
+    expect(await readState(sessionId, chatroomId, machineId)).toEqual(before);
+  });
+
+  test('direct completion of the acknowledged task leaves the other active tasks untouched', async () => {
+    const { sessionId, chatroomId, machineId } = await setupPlacedRoom('isolation');
+    const acknowledgedTaskId = await createUserTask(sessionId, chatroomId);
+    await acknowledgeForPlanner(sessionId, machineId, acknowledgedTaskId);
+    const pendingTaskId = await createPendingTask(sessionId, chatroomId, 'pending task');
+    const inProgressTaskId = await createPendingTask(sessionId, chatroomId, 'in progress task');
+    await acknowledgeForPlanner(sessionId, machineId, inProgressTaskId);
+    await projectTaskStatus({
+      sessionId,
+      machineId,
+      taskId: inProgressTaskId,
+      status: 'in_progress',
+      assignedTo: 'planner',
+    });
+
     const completed = await t.mutation(api.tasks.completeTaskById, {
       sessionId,
       taskId: acknowledgedTaskId,
       force: true,
       direct: true,
     });
+
     expect(completed).toMatchObject({
       success: true,
       taskId: acknowledgedTaskId,
       wasForced: true,
     });
-    expect(await readTask(acknowledgedTaskId)).toMatchObject({ status: 'completed' });
-    expect(typeof (await readTask(acknowledgedTaskId))?.completedAt).toBe('number');
-    expect(await readTask(pendingTaskId)).toMatchObject({ status: 'pending' });
+    const acknowledgedTask = await readTask(acknowledgedTaskId);
+    expect(acknowledgedTask?.status).toBe('completed');
+    expect(typeof acknowledgedTask?.completedAt).toBe('number');
+    expect((await readTask(pendingTaskId))?.status).toBe('pending');
     expect((await readTask(pendingTaskId))?.completedAt).toBeUndefined();
-    expect(await readTask(inProgressTaskId)).toMatchObject({ status: 'in_progress' });
+    expect((await readTask(inProgressTaskId))?.status).toBe('in_progress');
     expect((await readTask(inProgressTaskId))?.completedAt).toBeUndefined();
+    expect(
+      (await listCommands(machineId)).filter((row) => row.command.type === 'task_complete')
+    ).toEqual([]);
+  });
 
-    // A direct call on a completed task rejects with the existing error and writes nothing.
+  test('direct completion rejects a completed task with the existing error and writes nothing', async () => {
+    const { sessionId, chatroomId, machineId } = await setupPlacedRoom('already-completed');
+    const taskId = await createUserTask(sessionId, chatroomId);
+    await acknowledgeForPlanner(sessionId, machineId, taskId);
+    await t.mutation(api.tasks.completeTaskById, {
+      sessionId,
+      taskId,
+      force: true,
+      direct: true,
+    });
+
     const beforeCompleted = await readState(sessionId, chatroomId, machineId);
     await expect(
       t.mutation(api.tasks.completeTaskById, {
         sessionId,
-        taskId: acknowledgedTaskId,
+        taskId,
         force: true,
         direct: true,
       })
     ).rejects.toThrow(/Cannot complete task with status: completed/);
     expect(await readState(sessionId, chatroomId, machineId)).toEqual(beforeCompleted);
+  });
 
-    // No task_complete command exists for the machine.
-    expect(
-      (await listCommands(machineId)).filter((row) => row.command.type === 'task_complete')
-    ).toEqual([]);
+  test('omitting direct keeps daemon routing for an acknowledged placed task', async () => {
+    const { sessionId, chatroomId, machineId } = await setupPlacedRoom('default-route');
+    const taskId = await createUserTask(sessionId, chatroomId);
+    await acknowledgeForPlanner(sessionId, machineId, taskId);
+    const commandsBefore = await listCommands(machineId);
+
+    const result = await t.mutation(api.tasks.completeTaskById, {
+      sessionId,
+      taskId,
+      force: true,
+    });
+
+    expect(result).toMatchObject({ success: true, taskId, wasForced: true });
+    expect((await readTask(taskId))?.status).toBe('acknowledged');
+    const addedCommands = addedRows(commandsBefore, await listCommands(machineId));
+    expect(addedCommands).toHaveLength(1);
+    expect(addedCommands[0]).toMatchObject({
+      machineId,
+      command: {
+        type: 'task_complete',
+        chatroomId,
+        role: 'planner',
+        taskId,
+      },
+    });
   });
 
   test('one failed direct close does not block the other acknowledged task', async () => {
