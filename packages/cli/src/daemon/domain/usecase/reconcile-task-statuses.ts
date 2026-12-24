@@ -15,13 +15,13 @@ import {
 import { redeliveryKey } from './task-redelivery-policy.js';
 import {
   isDeliverableTaskStatus,
-  type ActiveTaskStatus,
+  type TaskStatus,
   type AssignedTask,
 } from '../entities/assigned-task.js';
 
 /** Status and revision of one task row, compared to decide a staged snapshot eviction. */
 export interface TaskSnapshotRevision {
-  readonly status: ActiveTaskStatus;
+  readonly status: TaskStatus;
   readonly updatedAt: number;
 }
 

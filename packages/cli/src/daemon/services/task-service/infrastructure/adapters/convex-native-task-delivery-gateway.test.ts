@@ -295,8 +295,7 @@ describe('createConvexNativeTaskDeliveryGateway.applyTaskProjection', () => {
     machineId: 'machine_1',
     taskId: 'task_1',
     status: 'acknowledged' as const,
-    occurredAt: 1000,
-    order: { journalId: 'journal-1', sequence: 3 },
+    updatedAt: 1000,
     assignedTo: 'builder',
     acknowledgedAt: 1000,
   };
@@ -424,7 +423,7 @@ describe('createConvexNativeTaskDeliveryGateway sync-failure reporting', () => {
     firstFailureAt: 1_000,
     lastAttemptAt: 1_000,
   };
-  const order = { journalId: 'journal-1', sequence: 3 };
+  const revision = 1_000;
 
   test('recordSyncFailure targets the recordSyncFailure mutation and returns the recorded flag', async () => {
     const mutation = vi.fn(async () => ({ recorded: true }));
@@ -439,7 +438,7 @@ describe('createConvexNativeTaskDeliveryGateway sync-failure reporting', () => {
         machineId: 'machine_1',
         taskId: 'task_1',
         failure,
-        order,
+        revision,
         daemonStatus: 'in_progress',
       })
     ).resolves.toBe(true);
@@ -449,7 +448,7 @@ describe('createConvexNativeTaskDeliveryGateway sync-failure reporting', () => {
       machineId: 'machine_1',
       taskId: 'task_1',
       failure,
-      order,
+      revision,
       daemonStatus: 'in_progress',
     });
   });
@@ -467,7 +466,7 @@ describe('createConvexNativeTaskDeliveryGateway sync-failure reporting', () => {
           machineId: 'machine_1',
           taskId: 'task_1',
           failure,
-          order,
+          revision,
           daemonStatus: 'in_progress',
         })
       ).resolves.toBe(false);

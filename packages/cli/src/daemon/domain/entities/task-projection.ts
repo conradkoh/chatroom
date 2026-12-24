@@ -2,11 +2,10 @@
  * Daemon → Convex task status projection fact.
  *
  * The daemon owns the status of every task it is placed for. It publishes one
- * fact per status change through the durable projection outbox. The order is
- * the outbox position `(journalId, sequence)`: Convex applies a fact only when
- * it is the next position in its journal or a new generation.
+ * fact per status change from the local task row. The fact carries the task's
+ * `updatedAt` revision: Convex applies a fact only when it is newer than the
+ * stored revision.
  */
-
 /** Task statuses a projection fact can carry; mirrors the backend wire tuple. */
 export const TASK_PROJECTION_STATUSES = [
   'pending',
@@ -17,19 +16,13 @@ export const TASK_PROJECTION_STATUSES = [
 
 export type TaskProjectionStatus = (typeof TASK_PROJECTION_STATUSES)[number];
 
-/** Durable outbox position: `journalId` names the queue, `sequence` is its row id. */
-export interface TaskProjectionOrder {
-  readonly journalId: string;
-  readonly sequence: number;
-}
-
 /** One task status projection fact, carrying the full change it records. */
 export interface TaskProjectionFact {
   readonly machineId: string;
   readonly taskId: string;
   readonly status: TaskProjectionStatus;
-  readonly occurredAt: number;
-  readonly order: TaskProjectionOrder;
+  /** Per-task monotonic revision; stored as `chatroom_tasks.updatedAt`. */
+  readonly updatedAt: number;
   readonly assignedTo?: string | undefined;
   readonly acknowledgedAt?: number | undefined;
   readonly startedAt?: number | undefined;
@@ -65,7 +58,7 @@ export type TaskSyncFailureReason = (typeof TASK_SYNC_FAILURE_REASONS)[number];
 /** One sync-failure report from the publisher to the task service. */
 export interface TaskSyncFailureReport {
   readonly taskId: string;
-  readonly order: TaskProjectionOrder;
+  readonly revision: number;
   readonly daemonStatus: TaskProjectionStatus;
   readonly state: TaskSyncFailureState;
   readonly reason: TaskSyncFailureReason;

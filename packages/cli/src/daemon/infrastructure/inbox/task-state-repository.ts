@@ -1,22 +1,18 @@
 /**
  * Durable task state repository port and shared policy.
  *
- * The repository owns the daemon task read model (tasks and tombstones), the
- * turn-failure attempts that bound redelivery, and the active-task marker.
- * The policy lives here once; storage adapters supply the raw rows (SQLite in
- * the daemon, Maps as the test default). A restarted daemon reads the same
- * state from `task-state.sqlite`.
+ * The repository owns the daemon task read model (tasks, including completed
+ * rows kept until pruned), the per-task dirty sync set, the turn-failure
+ * attempts that bound redelivery, and the active-task marker. The policy lives
+ * here once; storage adapters supply the raw rows (SQLite in the daemon, Maps
+ * as the test default). A restarted daemon reads the same state from
+ * `task-state.sqlite`.
  */
-import { z } from 'zod';
-
-import type { AssignedTask } from '../../domain/entities/assigned-task.js';
-import type {
-  TaskProjectionFact,
-  TaskProjectionOrder,
-} from '../../domain/entities/task-projection.js';
+import type { AssignedTask, TaskStatus } from '../../domain/entities/assigned-task.js';
+import type { TaskProjectionFact } from '../../domain/entities/task-projection.js';
 import type { UncoveredTurnLadderEntry } from '../../domain/entities/uncovered-turn-ladder.js';
 
-export type TaskStateApplicationResult = 'applied' | 'stale' | 'tombstoned';
+export type TaskStateApplicationResult = 'applied' | 'stale';
 
 /** Durable per-task attempt state. Every field survives a daemon restart. */
 export interface TaskAttemptRecord {
@@ -38,27 +34,30 @@ export interface TaskActiveMarker {
   readonly startedAt: number;
 }
 
-/** One pending projection row exactly as the storage adapter keeps it. */
-export interface PendingTaskProjectionRow {
-  readonly sequence: number;
-  readonly factJson: string;
+/** One task id with a pending sync at its current revision. */
+export interface PendingSyncRow {
+  readonly taskId: string;
+  readonly revision: number;
 }
 
 /** Outcome of one local claim written in the durable store. */
 export type LocalTaskClaimOutcome =
   | { readonly kind: 'missing' }
+  | { readonly kind: 'terminal'; readonly updatedAt: number }
   | { readonly kind: 'already-claimed' }
   | { readonly kind: 'claimed'; readonly projection: TaskProjectionFact };
 
 /** Outcome of one local start written in the durable store. */
 export type LocalTaskStartOutcome =
   | { readonly kind: 'missing' }
+  | { readonly kind: 'terminal'; readonly updatedAt: number }
   | { readonly kind: 'already-started' }
   | { readonly kind: 'started'; readonly projection: TaskProjectionFact };
 
 /** Outcome of one local release written in the durable store. */
 export type LocalTaskReleaseOutcome =
   | { readonly kind: 'missing' }
+  | { readonly kind: 'terminal'; readonly updatedAt: number }
   | { readonly kind: 'already-pending'; readonly updatedAt: number }
   | {
       readonly kind: 'released';
@@ -69,6 +68,7 @@ export type LocalTaskReleaseOutcome =
 /** Outcome of one local completion written in the durable store. */
 export type LocalTaskCompletionOutcome =
   | { readonly kind: 'missing' }
+  | { readonly kind: 'already-completed'; readonly updatedAt: number }
   | {
       readonly kind: 'completed';
       readonly updatedAt: number;
@@ -78,43 +78,13 @@ export type LocalTaskCompletionOutcome =
 /** Outcome of one local team-switch reassignment written in the durable store. */
 export type LocalTaskReassignmentOutcome =
   | { readonly kind: 'missing' }
+  | { readonly kind: 'terminal'; readonly updatedAt: number }
   | { readonly kind: 'unchanged' }
   | {
       readonly kind: 'reassigned';
       readonly updatedAt: number;
       readonly projection: TaskProjectionFact;
     };
-
-/** Persisted draft parsed at the storage boundary: one fact without its order. */
-type TaskProjectionDraft = Omit<TaskProjectionFact, 'order'>;
-
-// The schema annotation fails the type check if the enum drifts from the entity.
-const taskProjectionDraftSchema: z.ZodType<TaskProjectionDraft> = z.object({
-  machineId: z.string(),
-  taskId: z.string(),
-  status: z.enum(['pending', 'acknowledged', 'in_progress', 'completed']),
-  occurredAt: z.number(),
-  assignedTo: z.string().optional(),
-  acknowledgedAt: z.number().optional(),
-  startedAt: z.number().optional(),
-  completedAt: z.number().optional(),
-});
-
-/** Parses one persisted projection draft and attaches its durable order. */
-function parsePendingProjection(
-  row: PendingTaskProjectionRow,
-  journalId: string
-): TaskProjectionFact {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(row.factJson);
-  } catch {
-    throw new Error('Invalid task projection outbox fact_json');
-  }
-  const parsed = taskProjectionDraftSchema.safeParse(raw);
-  if (!parsed.success) throw new Error('Invalid task projection outbox fact_json');
-  return { ...parsed.data, order: { journalId, sequence: row.sequence } };
-}
 
 /**
  * Durable task state behind the task service and active-task marker service.
@@ -127,20 +97,27 @@ export interface TaskStateRepository {
   /** Clears every task row, then applies the snapshot and marks the store initialized. */
   replace(tasks: readonly AssignedTask[]): void;
   /**
-   * Clears the stream-fed mirror: every task row and tombstone. A rebound
-   * stream replays from zero and rebuilds it, so stale tombstones from the old
-   * incarnation cannot block new rows.
+   * Clears task rows that have no pending projection sync. Pending local
+   * changes survive a stream rebind so the next stream replay cannot lose them.
    */
   clearStreamState(): void;
+  /** Returns the row for the chatroom and role in any status, including `completed`. */
   getForRole(chatroomId: string, role: string, taskId: string): AssignedTask | null;
+  /** Active rows for the chatroom and role. Completed rows are excluded. */
   listForRole(chatroomId: string, role: string): AssignedTask[];
+  /** Every active task row. Completed rows are excluded. */
   listAll(): AssignedTask[];
   upsert(task: AssignedTask): TaskStateApplicationResult;
-  /** Reconciles the authoritative active snapshot; absent entries are tombstoned. */
+  /**
+   * Reconciles the authoritative active snapshot: absent active rows are
+   * removed and completed rows stay until pruned.
+   */
   reconcileStatuses(tasks: readonly AssignedTask[]): void;
   replaceRole(chatroomId: string, role: string, tasks: readonly AssignedTask[]): void;
   clearRole(chatroomId: string, role: string): void;
-  remove(chatroomId: string, role: string, taskId: string, updatedAt?: number): boolean;
+  remove(chatroomId: string, role: string, taskId: string): boolean;
+  /** Deletes completed rows that have no pending projection sync. */
+  pruneSyncedCompleted(): number;
   markStatus(
     chatroomId: string,
     role: string,
@@ -151,8 +128,8 @@ export interface TaskStateRepository {
   /**
    * Claims one pending task for delivery in the local store and queues its
    * projection fact in the same durable write. Returns `missing` when no task
-   * matches the chatroom and role, and `already-claimed` when the task is no
-   * longer pending.
+   * matches the chatroom and role, `terminal` when the row is completed, and
+   * `already-claimed` when the task is no longer pending.
    */
   claimTaskLocally(input: {
     chatroomId: string;
@@ -163,8 +140,8 @@ export interface TaskStateRepository {
   /**
    * Starts one task for delivery in the local store (acknowledged → in_progress)
    * and queues its projection fact in the same durable write. Returns `missing`
-   * when no task matches the chatroom and role, and `already-started` when the
-   * task is already in_progress.
+   * when no task matches the chatroom and role, `terminal` when the row is
+   * completed, and `already-started` when the task is already in_progress.
    */
   startTaskLocally(input: {
     chatroomId: string;
@@ -177,7 +154,8 @@ export interface TaskStateRepository {
    * (acknowledged / in_progress → pending) and queues its projection fact in
    * the same durable write. Preserves `assignedTo` and the durable attempt
    * metadata. Returns `missing` when no task matches the chatroom and role,
-   * and `already-pending` when the task is already pending.
+   * `terminal` when the row is completed, and `already-pending` when the task
+   * is already pending.
    */
   releaseTaskLocally(input: {
     chatroomId: string;
@@ -186,10 +164,11 @@ export interface TaskStateRepository {
     occurredAt: number;
   }): LocalTaskReleaseOutcome;
   /**
-   * Completes one task in the local store and queues its `completed`
-   * projection fact with `completedAt` in the same durable write. The row
-   * leaves the active read model and is tombstoned at the completion revision.
-   * Returns `missing` when no task matches the chatroom and role.
+   * Completes one task in the local store and queues its `completed` projection
+   * fact with `completedAt` in the same durable write. The row stays with
+   * `status: 'completed'` and its completion revision until pruned. Returns
+   * `missing` when no task matches the chatroom and role, and
+   * `already-completed` when the row is already completed.
    */
   completeTaskLocally(input: {
     chatroomId: string;
@@ -201,7 +180,7 @@ export interface TaskStateRepository {
    * Reassigns one local task to a new role under a team switch and queues its
    * `pending` projection fact with `assignedTo` in the same durable write. An
    * in-flight task returns to pending; a pending task only changes assignee.
-   * Moves the row to the new role key when the role changes.
+   * Updates the row in place under its task id.
    */
   reassignTaskLocally(input: {
     chatroomId: string;
@@ -210,10 +189,10 @@ export interface TaskStateRepository {
     assignedTo: string;
     occurredAt: number;
   }): LocalTaskReassignmentOutcome;
-  /** Pending projection facts in durable order, oldest first. */
-  listPendingProjections(): readonly TaskProjectionFact[];
-  /** Removes one projection fact once the backend reports a terminal result. */
-  acknowledgeProjection(order: TaskProjectionOrder): void;
+  /** One current-state fact per task with a pending sync, oldest dirty first. */
+  listPendingSync(): readonly TaskProjectionFact[];
+  /** Deletes one dirty row only when it still holds the acknowledged revision. */
+  acknowledgeSync(taskId: string, revision: number): void;
 
   /** Increments one task key's failure count and returns the new count. */
   recordFailedTurn(taskKey: string): number;
@@ -245,14 +224,10 @@ export interface TaskStateRepository {
 /** Raw row storage the repository policy reads and writes. */
 export interface TaskStateStorage {
   listTasks(): AssignedTask[];
-  listTasksForRole(chatroomId: string, role: string): AssignedTask[];
-  getTask(taskId: string, role: string): AssignedTask | null;
+  getTask(taskId: string): AssignedTask | null;
   putTask(task: AssignedTask): void;
-  deleteTask(taskId: string, role: string): void;
+  deleteTask(taskId: string): void;
   clearTasks(): void;
-  clearTombstones(): void;
-  readTombstone(taskKey: string): number | undefined;
-  writeTombstone(taskKey: string, updatedAt: number): void;
   readAttempt(taskKey: string): TaskAttemptRecord | undefined;
   writeAttempt(taskKey: string, record: TaskAttemptRecord): void;
   deleteAttempt(taskKey: string): void;
@@ -263,14 +238,12 @@ export interface TaskStateStorage {
   clearMarkers(): number;
   readInitialized(): boolean;
   writeInitialized(): void;
-  /** Durable outbox journal id, created on first use. */
-  readProjectionJournalId(): string;
-  /** Appends one pending projection fact and returns its durable sequence. */
-  enqueueProjection(factJson: string): number;
-  /** Pending projection rows, oldest first. */
-  listPendingProjections(): PendingTaskProjectionRow[];
-  /** Deletes one projection row after a terminal backend result. */
-  deleteProjection(sequence: number): void;
+  /** Upserts one task with a pending sync at its current revision. */
+  markPendingSync(taskId: string, revision: number): void;
+  /** Dirty task rows, oldest dirty first. */
+  listPendingSync(): PendingSyncRow[];
+  /** Deletes one dirty row, optionally only when its revision still matches. */
+  deletePendingSync(taskId: string, revision?: number): void;
   close(): void;
 }
 
@@ -278,75 +251,94 @@ export function normalizeTaskRole(role: string): string {
   return role.toLowerCase();
 }
 
-/** Stable task and tombstone key; role case is ignored. */
-function taskStateKey(taskId: string, role: string): string {
-  return `${taskId}:${normalizeTaskRole(role)}`;
+/** True for a status that remains in the active task read model. */
+function isActiveLocalTaskStatus(status: TaskStatus): boolean {
+  return status === 'pending' || status === 'acknowledged' || status === 'in_progress';
 }
 
 /**
- * Whether a post-backend-success status patch is stale relative to the
- * locally applied inbox state: strictly older timestamps never regress newer
- * state, and an equal-timestamp terminal (`completed`) task is never
- * regressed to a non-terminal status.
+ * True when an incoming row must not replace the local row: a lower revision
+ * never wins, and a completed row never regresses at an equal revision.
  */
-function isStaleStatusPatch(
+function isStaleIncoming(
   current: AssignedTask,
-  status: AssignedTask['status'],
-  updatedAt: number
+  incoming: { status: TaskStatus; updatedAt: number }
 ): boolean {
-  if (current.updatedAt > updatedAt) return true;
-  return (
-    current.updatedAt === updatedAt &&
-    // Widened: hydrated rows are typed active-only, but a terminal row at the
-    // same timestamp must still win over a stale pending recovery.
-    (current.status as string) === 'completed' &&
-    (status as string) !== 'completed'
-  );
+  if (incoming.updatedAt < current.updatedAt) return true;
+  if (incoming.updatedAt > current.updatedAt) return false;
+  return current.status === 'completed' && incoming.status !== 'completed';
 }
 
-function taskKeyOf(task: AssignedTask): string {
-  return taskStateKey(task.taskId, task.agentConfig.role);
+/** Keeps local assignee and participant when an incoming feed row omits them. */
+function mergeIncomingRow(current: AssignedTask, incoming: AssignedTask): AssignedTask {
+  return {
+    ...incoming,
+    assignedTo: incoming.assignedTo ?? current.assignedTo,
+    assignee: incoming.assignee ?? current.assignee,
+    participant: incoming.participant ?? current.participant,
+    requestsNativeColdSession:
+      incoming.requestsNativeColdSession ?? current.requestsNativeColdSession,
+  };
+}
+
+/** Builds the one wire fact from a local task row. */
+export function buildTaskProjectionFact(task: AssignedTask): TaskProjectionFact {
+  return {
+    machineId: task.agentConfig.machineId,
+    taskId: task.taskId,
+    status: task.status,
+    updatedAt: task.updatedAt,
+    ...(task.assignedTo === undefined ? {} : { assignedTo: task.assignedTo }),
+    ...(task.acknowledgedAt === undefined ? {} : { acknowledgedAt: task.acknowledgedAt }),
+    ...(task.startedAt === undefined ? {} : { startedAt: task.startedAt }),
+    ...(task.completedAt === undefined ? {} : { completedAt: task.completedAt }),
+  };
 }
 
 /** Builds the repository policy over one storage adapter. */
 export function createTaskStateRepositoryFromStorage(
   storage: TaskStateStorage
 ): TaskStateRepository {
-  const writeTombstoneFloor = (key: string, updatedAt: number): void => {
-    const current = storage.readTombstone(key);
-    if (current === undefined || updatedAt > current) storage.writeTombstone(key, updatedAt);
+  const listTasksForRole = (chatroomId: string, role: string): AssignedTask[] => {
+    const roleLower = normalizeTaskRole(role);
+    return storage
+      .listTasks()
+      .filter(
+        (task) =>
+          task.chatroomId === chatroomId && normalizeTaskRole(task.agentConfig.role) === roleLower
+      );
   };
 
-  const isTombstoned = (task: AssignedTask): boolean => {
-    const tombstoneAt = storage.readTombstone(taskKeyOf(task));
-    return tombstoneAt !== undefined && task.updatedAt <= tombstoneAt;
+  const listActiveTasksForRole = (chatroomId: string, role: string): AssignedTask[] =>
+    listTasksForRole(chatroomId, role).filter((task) => isActiveLocalTaskStatus(task.status));
+
+  const listActiveTasks = (): AssignedTask[] =>
+    storage.listTasks().filter((task) => isActiveLocalTaskStatus(task.status));
+
+  /** The matching local row in any status, or null when chatroom or role differs. */
+  const getTaskForRole = (
+    chatroomId: string,
+    role: string,
+    taskId: string
+  ): AssignedTask | null => {
+    const task = storage.getTask(taskId);
+    if (task === null) return null;
+    if (task.chatroomId !== chatroomId) return null;
+    return normalizeTaskRole(task.agentConfig.role) === normalizeTaskRole(role) ? task : null;
   };
 
   const upsertOne = (task: AssignedTask): TaskStateApplicationResult => {
-    if (isTombstoned(task)) return 'tombstoned';
-    const current = storage.getTask(task.taskId, task.agentConfig.role);
-    if (current && isStaleStatusPatch(current, task.status, task.updatedAt)) return 'stale';
-    storage.putTask(task);
+    const current = storage.getTask(task.taskId);
+    if (current !== null && isStaleIncoming(current, task)) return 'stale';
+    storage.putTask(current !== null ? mergeIncomingRow(current, task) : task);
     return 'applied';
   };
 
-  /** A remove for a missing row still records the tombstone when a revision is known. */
-  const tombstoneMissingTask = (taskId: string, role: string, updatedAt?: number): boolean => {
-    if (updatedAt !== undefined) writeTombstoneFloor(taskStateKey(taskId, role), updatedAt);
-    return false;
-  };
-
-  const remove = (
-    chatroomId: string,
-    role: string,
-    taskId: string,
-    updatedAt?: number
-  ): boolean => {
-    const task = storage.getTask(taskId, role);
-    if (task === null) return tombstoneMissingTask(taskId, role, updatedAt);
-    if (task.chatroomId !== chatroomId) return false;
-    writeTombstoneFloor(taskStateKey(taskId, role), updatedAt ?? task.updatedAt);
-    storage.deleteTask(taskId, role);
+  const remove = (chatroomId: string, role: string, taskId: string): boolean => {
+    const task = getTaskForRole(chatroomId, role, taskId);
+    if (task === null) return false;
+    storage.deleteTask(taskId);
+    storage.deletePendingSync(taskId);
     return true;
   };
 
@@ -357,9 +349,9 @@ export function createTaskStateRepositoryFromStorage(
     status: AssignedTask['status'],
     updatedAt: number
   ): boolean => {
-    const task = storage.getTask(taskId, role);
-    if (!task || task.chatroomId !== chatroomId) return false;
-    if (isStaleStatusPatch(task, status, updatedAt)) return false;
+    const task = getTaskForRole(chatroomId, role, taskId);
+    if (task === null) return false;
+    if (isStaleIncoming(task, { status, updatedAt })) return false;
     storage.putTask({ ...task, status, updatedAt });
     return true;
   };
@@ -380,23 +372,12 @@ export function createTaskStateRepositoryFromStorage(
     writeAttempt(taskKey, update(current));
   };
 
-  /** The matching local task, or null when the task or chatroom does not match. */
+  /** The matching local task, or null when the task, chatroom, or role does not match. */
   const findLocalTask = (input: {
     chatroomId: string;
     role: string;
     taskId: string;
-  }): AssignedTask | null => {
-    const task = storage.getTask(input.taskId, input.role);
-    if (task === null) return null;
-    return task.chatroomId === input.chatroomId ? task : null;
-  };
-
-  /** Queues one projection draft in the durable outbox and returns the ordered fact. */
-  const queueProjectionDraft = (draft: TaskProjectionDraft): TaskProjectionFact => {
-    const journalId = storage.readProjectionJournalId();
-    const sequence = storage.enqueueProjection(JSON.stringify(draft));
-    return { ...draft, order: { journalId, sequence } };
-  };
+  }): AssignedTask | null => getTaskForRole(input.chatroomId, input.role, input.taskId);
 
   const claimTaskLocally = (input: {
     chatroomId: string;
@@ -406,25 +387,21 @@ export function createTaskStateRepositoryFromStorage(
   }): LocalTaskClaimOutcome => {
     const task = findLocalTask(input);
     if (task === null) return { kind: 'missing' };
+    if (task.status === 'completed') return { kind: 'terminal', updatedAt: task.updatedAt };
     if (task.status !== 'pending') return { kind: 'already-claimed' };
     // The claim revision must be newer than the row it replaces.
     const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
     const assignedTo = task.assignedTo ?? input.role;
-    storage.putTask({
+    const row: AssignedTask = {
       ...task,
       status: 'acknowledged',
       assignedTo,
       updatedAt: occurredAt,
-    });
-    const projection = queueProjectionDraft({
-      machineId: task.agentConfig.machineId,
-      taskId: task.taskId,
-      status: 'acknowledged',
-      occurredAt,
-      assignedTo,
       acknowledgedAt: occurredAt,
-    });
-    return { kind: 'claimed', projection };
+    };
+    storage.putTask(row);
+    storage.markPendingSync(row.taskId, occurredAt);
+    return { kind: 'claimed', projection: buildTaskProjectionFact(row) };
   };
 
   const startTaskLocally = (input: {
@@ -435,25 +412,21 @@ export function createTaskStateRepositoryFromStorage(
   }): LocalTaskStartOutcome => {
     const task = findLocalTask(input);
     if (task === null) return { kind: 'missing' };
+    if (task.status === 'completed') return { kind: 'terminal', updatedAt: task.updatedAt };
     if (task.status === 'in_progress') return { kind: 'already-started' };
     // The start revision must be newer than the row it replaces.
     const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
     const assignedTo = task.assignedTo ?? input.role;
-    storage.putTask({
+    const row: AssignedTask = {
       ...task,
       status: 'in_progress',
       assignedTo,
       updatedAt: occurredAt,
-    });
-    const projection = queueProjectionDraft({
-      machineId: task.agentConfig.machineId,
-      taskId: task.taskId,
-      status: 'in_progress',
-      occurredAt,
-      assignedTo,
       startedAt: occurredAt,
-    });
-    return { kind: 'started', projection };
+    };
+    storage.putTask(row);
+    storage.markPendingSync(row.taskId, occurredAt);
+    return { kind: 'started', projection: buildTaskProjectionFact(row) };
   };
 
   const releaseTaskLocally = (input: {
@@ -464,26 +437,24 @@ export function createTaskStateRepositoryFromStorage(
   }): LocalTaskReleaseOutcome => {
     const task = findLocalTask(input);
     if (task === null) return { kind: 'missing' };
+    if (task.status === 'completed') return { kind: 'terminal', updatedAt: task.updatedAt };
     if (task.status === 'pending') {
       return { kind: 'already-pending', updatedAt: task.updatedAt };
     }
     // The release revision must be newer than the row it replaces.
     const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
     const assignedTo = task.assignedTo ?? input.role;
-    storage.putTask({
+    const row: AssignedTask = {
       ...task,
       status: 'pending',
       assignedTo,
       updatedAt: occurredAt,
-    });
-    const projection = queueProjectionDraft({
-      machineId: task.agentConfig.machineId,
-      taskId: task.taskId,
-      status: 'pending',
-      occurredAt,
-      assignedTo,
-    });
-    return { kind: 'released', updatedAt: occurredAt, projection };
+      acknowledgedAt: undefined,
+      startedAt: undefined,
+    };
+    storage.putTask(row);
+    storage.markPendingSync(row.taskId, occurredAt);
+    return { kind: 'released', updatedAt: occurredAt, projection: buildTaskProjectionFact(row) };
   };
 
   const completeTaskLocally = (input: {
@@ -494,20 +465,22 @@ export function createTaskStateRepositoryFromStorage(
   }): LocalTaskCompletionOutcome => {
     const task = findLocalTask(input);
     if (task === null) return { kind: 'missing' };
+    if (task.status === 'completed') {
+      return { kind: 'already-completed', updatedAt: task.updatedAt };
+    }
     // The completion revision must be newer than the row it replaces.
     const occurredAt = Math.max(input.occurredAt, task.updatedAt + 1);
     const assignedTo = task.assignedTo ?? input.role;
-    writeTombstoneFloor(taskKeyOf(task), occurredAt);
-    storage.deleteTask(task.taskId, task.agentConfig.role);
-    const projection = queueProjectionDraft({
-      machineId: task.agentConfig.machineId,
-      taskId: task.taskId,
+    const row: AssignedTask = {
+      ...task,
       status: 'completed',
-      occurredAt,
       assignedTo,
+      updatedAt: occurredAt,
       completedAt: occurredAt,
-    });
-    return { kind: 'completed', updatedAt: occurredAt, projection };
+    };
+    storage.putTask(row);
+    storage.markPendingSync(row.taskId, occurredAt);
+    return { kind: 'completed', updatedAt: occurredAt, projection: buildTaskProjectionFact(row) };
   };
 
   const reassignTaskLocally = (input: {
@@ -519,6 +492,7 @@ export function createTaskStateRepositoryFromStorage(
   }): LocalTaskReassignmentOutcome => {
     const task = findLocalTask(input);
     if (task === null) return { kind: 'missing' };
+    if (task.status === 'completed') return { kind: 'terminal', updatedAt: task.updatedAt };
     const targetRole = normalizeTaskRole(input.assignedTo);
     const storedRole = normalizeTaskRole(task.agentConfig.role);
     const alreadyAssigned =
@@ -533,35 +507,41 @@ export function createTaskStateRepositoryFromStorage(
       status: 'pending',
       assignedTo: targetRole,
       updatedAt: occurredAt,
+      acknowledgedAt: undefined,
+      startedAt: undefined,
       agentConfig: { ...task.agentConfig, role: targetRole },
     };
-    if (storedRole !== targetRole) {
-      // Tombstone the old role key so a stale feed row cannot resurrect it.
-      writeTombstoneFloor(taskKeyOf(task), occurredAt);
-      storage.deleteTask(task.taskId, task.agentConfig.role);
-    }
+    // The store is keyed by task id, so the row moves to the new role in place.
     storage.putTask(nextTask);
-    const projection = queueProjectionDraft({
-      machineId: task.agentConfig.machineId,
-      taskId: task.taskId,
-      status: 'pending',
-      occurredAt,
-      assignedTo: targetRole,
-    });
-    return { kind: 'reassigned', updatedAt: occurredAt, projection };
+    storage.markPendingSync(nextTask.taskId, occurredAt);
+    return {
+      kind: 'reassigned',
+      updatedAt: occurredAt,
+      projection: buildTaskProjectionFact(nextTask),
+    };
   };
 
-  const listPendingProjections = (): readonly TaskProjectionFact[] => {
-    const rows = storage.listPendingProjections();
-    if (rows.length === 0) return [];
-    const journalId = storage.readProjectionJournalId();
-    return rows.map((row) => parsePendingProjection(row, journalId));
+  const listPendingSync = (): readonly TaskProjectionFact[] => {
+    const facts: TaskProjectionFact[] = [];
+    for (const row of storage.listPendingSync()) {
+      const task = storage.getTask(row.taskId);
+      // A missing or replaced row makes the dirty entry obsolete.
+      if (task === null || task.updatedAt !== row.revision) {
+        storage.deletePendingSync(row.taskId);
+        continue;
+      }
+      facts.push(buildTaskProjectionFact(task));
+    }
+    return facts;
   };
 
-  const acknowledgeProjection = (order: TaskProjectionOrder): void => {
-    if (order.journalId !== storage.readProjectionJournalId()) return;
-    storage.deleteProjection(order.sequence);
+  const acknowledgeSync = (taskId: string, revision: number): void => {
+    storage.deletePendingSync(taskId, revision);
   };
+
+  /** Task ids whose sync fact is still waiting for a terminal backend result. */
+  const pendingSyncTaskIds = (): Set<string> =>
+    new Set(storage.listPendingSync().map((row) => row.taskId));
 
   return {
     isInitialized: () => storage.readInitialized(),
@@ -571,37 +551,31 @@ export function createTaskStateRepositoryFromStorage(
       storage.writeInitialized();
     },
     clearStreamState: () => {
-      storage.clearTasks();
-      storage.clearTombstones();
+      const pending = pendingSyncTaskIds();
+      for (const task of storage.listTasks()) {
+        if (!pending.has(task.taskId)) storage.deleteTask(task.taskId);
+      }
     },
-    getForRole: (chatroomId, role, taskId) => {
-      const task = storage.getTask(taskId, role);
-      return task?.chatroomId === chatroomId ? task : null;
-    },
-    listForRole: (chatroomId, role) => storage.listTasksForRole(chatroomId, role),
-    listAll: () => storage.listTasks(),
+    getForRole: getTaskForRole,
+    listForRole: listActiveTasksForRole,
+    listAll: listActiveTasks,
     upsert: upsertOne,
     // fallow-ignore-next-line complexity
     reconcileStatuses: (tasks) => {
-      const byKey = new Map(tasks.map((task) => [taskKeyOf(task), task] as const));
+      const incomingIds = new Set(tasks.map((task) => task.taskId));
       for (const current of storage.listTasks()) {
-        const key = taskKeyOf(current);
-        if (byKey.has(key)) continue;
-        writeTombstoneFloor(key, current.updatedAt);
-        storage.deleteTask(current.taskId, current.agentConfig.role);
+        if (!isActiveLocalTaskStatus(current.status) || incomingIds.has(current.taskId)) continue;
+        storage.deleteTask(current.taskId);
+        storage.deletePendingSync(current.taskId);
       }
-      for (const task of byKey.values()) {
-        if (storage.getTask(task.taskId, task.agentConfig.role)) {
-          markStatus(
-            task.chatroomId,
-            task.agentConfig.role,
-            task.taskId,
-            task.status,
-            task.updatedAt
-          );
-        } else {
-          upsertOne(task);
+      for (const task of tasks) {
+        const current = storage.getTask(task.taskId);
+        if (current === null) {
+          storage.putTask(task);
+          continue;
         }
+        if (isStaleIncoming(current, task)) continue;
+        storage.putTask(mergeIncomingRow(current, task));
       }
     },
     replaceRole: (chatroomId, role, tasks) => {
@@ -610,27 +584,37 @@ export function createTaskStateRepositoryFromStorage(
         (task) =>
           task.chatroomId === chatroomId && normalizeTaskRole(task.agentConfig.role) === roleLower
       );
-      const keepKeys = scoped.map(taskKeyOf);
-      for (const current of storage.listTasksForRole(chatroomId, role)) {
-        if (keepKeys.includes(taskKeyOf(current))) continue;
-        remove(chatroomId, role, current.taskId, current.updatedAt);
+      const keepIds = scoped.map((task) => task.taskId);
+      for (const current of listTasksForRole(chatroomId, role)) {
+        if (!isActiveLocalTaskStatus(current.status) || keepIds.includes(current.taskId)) continue;
+        remove(chatroomId, role, current.taskId);
       }
       for (const task of scoped) upsertOne(task);
     },
     clearRole: (chatroomId, role) => {
-      for (const task of storage.listTasksForRole(chatroomId, role)) {
-        remove(chatroomId, role, task.taskId, task.updatedAt);
+      for (const task of listTasksForRole(chatroomId, role)) {
+        remove(chatroomId, role, task.taskId);
       }
     },
     remove,
+    pruneSyncedCompleted: () => {
+      const pending = pendingSyncTaskIds();
+      let pruned = 0;
+      for (const task of storage.listTasks()) {
+        if (task.status !== 'completed' || pending.has(task.taskId)) continue;
+        storage.deleteTask(task.taskId);
+        pruned += 1;
+      }
+      return pruned;
+    },
     markStatus,
     claimTaskLocally,
     startTaskLocally,
     releaseTaskLocally,
     completeTaskLocally,
     reassignTaskLocally,
-    listPendingProjections,
-    acknowledgeProjection,
+    listPendingSync,
+    acknowledgeSync,
 
     recordFailedTurn: (taskKey) => {
       const current = storage.readAttempt(taskKey) ?? { failures: 0, parked: false };
@@ -689,12 +673,9 @@ export function createTaskStateRepositoryFromStorage(
 /** In-memory row storage. Used by tests and by compositions that pass no store. */
 function createInMemoryTaskStateStorage(): TaskStateStorage {
   const tasks = new Map<string, AssignedTask>();
-  const tombstones = new Map<string, number>();
   const attempts = new Map<string, TaskAttemptRecord>();
   const markers = new Map<string, TaskActiveMarker>();
-  const projectionOutbox: PendingTaskProjectionRow[] = [];
-  let projectionJournalId: string | undefined;
-  let nextProjectionSequence = 0;
+  const pendingSync = new Map<string, number>();
   let initialized = false;
 
   const markerKey = (chatroomId: string, role: string): string =>
@@ -702,29 +683,15 @@ function createInMemoryTaskStateStorage(): TaskStateStorage {
 
   return {
     listTasks: () => [...tasks.values()],
-    listTasksForRole: (chatroomId, role) => {
-      const roleLower = normalizeTaskRole(role);
-      return [...tasks.values()].filter(
-        (task) =>
-          task.chatroomId === chatroomId && normalizeTaskRole(task.agentConfig.role) === roleLower
-      );
-    },
-    getTask: (taskId, role) => tasks.get(taskStateKey(taskId, role)) ?? null,
+    getTask: (taskId) => tasks.get(taskId) ?? null,
     putTask: (task) => {
-      tasks.set(taskKeyOf(task), task);
+      tasks.set(task.taskId, task);
     },
-    deleteTask: (taskId, role) => {
-      tasks.delete(taskStateKey(taskId, role));
+    deleteTask: (taskId) => {
+      tasks.delete(taskId);
     },
     clearTasks: () => {
       tasks.clear();
-    },
-    clearTombstones: () => {
-      tombstones.clear();
-    },
-    readTombstone: (taskKey) => tombstones.get(taskKey),
-    writeTombstone: (taskKey, updatedAt) => {
-      tombstones.set(taskKey, updatedAt);
     },
     readAttempt: (taskKey) => attempts.get(taskKey),
     writeAttempt: (taskKey, record) => {
@@ -748,19 +715,14 @@ function createInMemoryTaskStateStorage(): TaskStateStorage {
     writeInitialized: () => {
       initialized = true;
     },
-    readProjectionJournalId: () => {
-      projectionJournalId ??= 'in-memory-projection-journal';
-      return projectionJournalId;
+    markPendingSync: (taskId, revision) => {
+      pendingSync.set(taskId, revision);
     },
-    enqueueProjection: (factJson) => {
-      nextProjectionSequence += 1;
-      projectionOutbox.push({ sequence: nextProjectionSequence, factJson });
-      return nextProjectionSequence;
-    },
-    listPendingProjections: () => projectionOutbox.map((row) => ({ ...row })),
-    deleteProjection: (sequence) => {
-      const index = projectionOutbox.findIndex((row) => row.sequence === sequence);
-      if (index >= 0) projectionOutbox.splice(index, 1);
+    listPendingSync: () =>
+      [...pendingSync.entries()].map(([taskId, revision]) => ({ taskId, revision })),
+    deletePendingSync: (taskId, revision) => {
+      if (revision !== undefined && pendingSync.get(taskId) !== revision) return;
+      pendingSync.delete(taskId);
     },
     close: () => undefined,
   };

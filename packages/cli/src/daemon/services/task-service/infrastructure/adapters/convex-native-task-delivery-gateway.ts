@@ -61,13 +61,20 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
       });
       return Boolean((result as { cleared?: boolean }).cleared);
     },
-    recordSyncFailure: async ({ sessionId, machineId, taskId, failure, order, daemonStatus }) => {
+    recordSyncFailure: async ({
+      sessionId,
+      machineId,
+      taskId,
+      failure,
+      revision,
+      daemonStatus,
+    }) => {
       const result = await backend.mutation(api.daemon.taskStatus.recordSyncFailure, {
         sessionId,
         machineId,
         taskId: taskId as Id<'chatroom_tasks'>,
         failure,
-        order,
+        revision,
         daemonStatus,
       });
       return Boolean((result as { recorded?: boolean }).recorded);

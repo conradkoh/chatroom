@@ -12,7 +12,7 @@ import {
   TASK_SYNC_FAILURE_REASONS,
   TASK_SYNC_FAILURE_STATES,
   TASK_PROJECTION_STATUSES,
-  isValidTaskProjectionOrder,
+  isValidTaskProjectionRevision,
   taskProjectionStatusValidator,
   taskSyncFailureValidator,
 } from './task-projection';
@@ -63,10 +63,10 @@ describe('task projection literal domains', () => {
     expect(TASK_SYNC_FAILURE_ERROR_MAX_LENGTH).toBe(500);
   });
 
-  test('projection order accepts only non-negative integers', () => {
-    expect(isValidTaskProjectionOrder({ journalId: 'journal-a', sequence: 0 })).toBe(true);
-    expect(isValidTaskProjectionOrder({ journalId: 'journal-a', sequence: 7 })).toBe(true);
-    expect(isValidTaskProjectionOrder({ journalId: 'journal-a', sequence: -1 })).toBe(false);
-    expect(isValidTaskProjectionOrder({ journalId: 'journal-a', sequence: 1.5 })).toBe(false);
+  test('projection revision accepts only non-negative integers', () => {
+    expect(isValidTaskProjectionRevision(0)).toBe(true);
+    expect(isValidTaskProjectionRevision(7)).toBe(true);
+    expect(isValidTaskProjectionRevision(-1)).toBe(false);
+    expect(isValidTaskProjectionRevision(1.5)).toBe(false);
   });
 });

@@ -27,7 +27,7 @@ export class TaskInboxState {
     this.repository.replace(tasks);
   }
 
-  /** Clears the stream-fed mirror (tasks and tombstones) for a stream rebind. */
+  /** Clears the stream-fed mirror rows that have no pending sync for a stream rebind. */
   clearStreamState(): void {
     this.repository.clearStreamState();
   }
@@ -64,8 +64,8 @@ export class TaskInboxState {
   }
 
   /**
-   * Removes every entry for one (chatroom, role) and tombstones it at its last
-   * known revision so a stale status patch cannot resurrect it.
+   * Removes every entry for one (chatroom, role). Completed rows are removed
+   * too; normal pruning keeps them until their sync confirms.
    */
   clearRole(chatroomId: string, role: ChatroomRole): void {
     this.repository.clearRole(chatroomId, role);
@@ -73,14 +73,19 @@ export class TaskInboxState {
 
   /**
    * Replaces one (chatroom, role)'s entries with an authoritative backend
-   * snapshot. Entries absent from the feed are removed and tombstoned.
+   * snapshot. Active entries absent from the feed are removed.
    */
   replaceRole(chatroomId: string, role: ChatroomRole, tasks: readonly AssignedTask[]): void {
     this.repository.replaceRole(chatroomId, role, tasks);
   }
 
-  remove(chatroomId: string, role: string, taskId: string, updatedAt?: number): boolean {
-    return this.repository.remove(chatroomId, role, taskId, updatedAt);
+  remove(chatroomId: string, role: string, taskId: string): boolean {
+    return this.repository.remove(chatroomId, role, taskId);
+  }
+
+  /** Deletes completed rows that have no pending projection sync. */
+  pruneSyncedCompleted(): number {
+    return this.repository.pruneSyncedCompleted();
   }
 
   /**

@@ -443,7 +443,6 @@ async function insertFixtureRows(
           firstFailureAt: 222,
           lastAttemptAt: 223,
         },
-        projectionOrder: { journalId: 'journal-fixture', sequence: 7 },
       })
     );
     remember(
@@ -913,11 +912,6 @@ const EXPECTED_ROUND_TRIP_DIFFS: DiffEntry[] = [
     path: 'tasks[2].deliveryFailure',
     kind: 'removed',
     before: { reason: 'delivery_retrying', occurredAt: 221 },
-  },
-  {
-    path: 'tasks[2].projectionOrder',
-    kind: 'removed',
-    before: { journalId: 'journal-fixture', sequence: 7 },
   },
   { path: 'tasks[2].startedAt', kind: 'removed', before: 220 },
   { path: 'tasks[2].status', kind: 'changed', before: 'in_progress', after: 'pending' },

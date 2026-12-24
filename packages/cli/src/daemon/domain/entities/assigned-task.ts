@@ -5,6 +5,9 @@ export { AgentRoleLifecycleTag as TaskAssigneeType } from '@workspace/shared/dom
 
 export const ACTIVE_TASK_STATUSES = ['pending', 'acknowledged', 'in_progress'] as const;
 export type ActiveTaskStatus = (typeof ACTIVE_TASK_STATUSES)[number];
+/** Every status a local task row can hold. A completed row stays until pruned. */
+export const TASK_STATUSES = [...ACTIVE_TASK_STATUSES, 'completed'] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
 /** Active statuses that can wait for a native delivery. */
 export type DeliverableTaskStatus = 'pending' | 'acknowledged';
 
@@ -35,7 +38,7 @@ export interface AssignedTaskParticipant {
 export interface AssignedTask {
   taskId: string;
   chatroomId: string;
-  status: ActiveTaskStatus;
+  status: TaskStatus;
   assignedTo: string | undefined;
   updatedAt: number;
   createdAt: number;
@@ -44,13 +47,17 @@ export interface AssignedTask {
   participant?: AssignedTaskParticipant | undefined;
   /** Explicit native cold-restart intent projected at write time. */
   requestsNativeColdSession?: boolean | undefined;
+  /** Daemon-owned timestamps carried by the projection fact. */
+  acknowledgedAt?: number | undefined;
+  startedAt?: number | undefined;
+  completedAt?: number | undefined;
 }
 
 export function isActiveTaskStatus(value: string): value is ActiveTaskStatus {
-  return value === 'pending' || value === 'acknowledged' || value === 'in_progress';
+  return ACTIVE_TASK_STATUSES.some((status) => status === value);
 }
 
-export function isDeliverableTaskStatus(status: ActiveTaskStatus): status is DeliverableTaskStatus {
+export function isDeliverableTaskStatus(status: TaskStatus): status is DeliverableTaskStatus {
   return status === 'pending' || status === 'acknowledged';
 }
 

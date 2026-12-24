@@ -79,7 +79,7 @@ import {
   type TaskHandoffRecord,
 } from '../infrastructure/repository/task-handoff-repository.js';
 
-const REJECTED_PROJECTION_RECONCILE_DELAY_MS = 100;
+const PROJECTION_RECONCILE_DELAY_MS = 100;
 /** Upper bound on the diagnostic last-error string kept in mirror reconcile stats. */
 const MAX_MIRROR_RECONCILE_ERROR_LENGTH = 200;
 
@@ -174,8 +174,9 @@ export interface TaskService extends TaskDeliveryOperations {
   /**
    * Completes one task in the local durable store and queues its `completed`
    * projection fact with `completedAt`. Returns false when the task has no
-   * local row, so no second fact is queued. Requests one promotion when the
-   * completed task leaves the room with no active local task.
+   * local row or is already completed, so no second fact is queued. Requests
+   * one promotion when the completed task leaves the room with no active local
+   * task.
    */
   completeTask(args: { chatroomId: string; role: string; taskId: string }): boolean;
   /**
@@ -367,7 +368,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
             firstFailureAt: report.firstFailureAt,
             lastAttemptAt: report.lastAttemptAt,
           },
-          order: report.order,
+          revision: report.revision,
           daemonStatus: report.daemonStatus,
         });
       } catch (error) {
@@ -417,16 +418,18 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       if (result === undefined) {
         throw new Error('daemon.taskProjection.apply returned no result');
       }
-      if (result === 'rejected') {
+      // A rejected or stale fact is terminal for the dirty row, but the local
+      // mirror may be behind Convex, so request one snapshot reconcile.
+      if (result === 'rejected' || result === 'stale') {
         const localTask = taskInboxState.listAll().find((task) => task.taskId === fact.taskId);
         console.warn(
-          `[TaskService] task projection rejected machine=${deps.machineId} chatroom=${localTask?.chatroomId ?? 'unknown'} task=${fact.taskId} role=${localTask?.agentConfig.role ?? fact.assignedTo ?? 'unknown'} status=${fact.status} order=${fact.order.journalId}:${fact.order.sequence}; reconciling task snapshot`
+          `[TaskService] task projection ${result} machine=${deps.machineId} chatroom=${localTask?.chatroomId ?? 'unknown'} task=${fact.taskId} role=${localTask?.agentConfig.role ?? fact.assignedTo ?? 'unknown'} status=${fact.status} revision=${fact.updatedAt}; reconciling task snapshot`
         );
-        requestRejectedProjectionReconcile();
+        requestProjectionReconcile();
       }
       if (result === 'task_missing') {
         console.warn(
-          `[TaskService] task projection target missing machine=${deps.machineId} task=${fact.taskId} status=${fact.status} order=${fact.order.journalId}:${fact.order.sequence}`
+          `[TaskService] task projection target missing machine=${deps.machineId} task=${fact.taskId} status=${fact.status} revision=${fact.updatedAt}`
         );
       }
       return result;
@@ -715,6 +718,30 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     warningProbed.delete(key);
     clearRetryWarning(key);
   };
+  /**
+   * Clears the role-scoped delivery state for one task: watchers, redelivery
+   * tracking, work evidence, and staged snapshots.
+   */
+  const clearTaskRoleState = ({
+    chatroomId,
+    role,
+    taskId,
+  }: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+  }): void => {
+    pendingTaskReconciliationWatcher.clear(chatroomId, role, taskId);
+    inProgressTaskReconciliationWatcher.clear(chatroomId, role, taskId);
+    clearRedeliveryTrackingForTask(chatroomId, role, taskId);
+    clearTaskProgressTracking({ chatroomId, role, taskId });
+    snapshots.evict({ chatroomId, role, taskId });
+  };
+
+  /**
+   * Removes a task proven absent from the authoritative backend. A missing task
+   * leaves no tombstone; a later authoritative row can rebuild it.
+   */
   const forgetStaleTask = ({
     chatroomId,
     role,
@@ -724,14 +751,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     role: string;
     taskId: string;
   }): void => {
-    // Tombstone at the local row's observed revision, not the wall clock: a
-    // later authoritative row must still be able to rebuild the task.
     taskInboxState.remove(chatroomId, role, taskId);
-    pendingTaskReconciliationWatcher.clear(chatroomId, role, taskId);
-    inProgressTaskReconciliationWatcher.clear(chatroomId, role, taskId);
-    clearRedeliveryTrackingForTask(chatroomId, role, taskId);
-    clearTaskProgressTracking({ chatroomId, role, taskId });
-    snapshots.evict({ chatroomId, role, taskId });
+    clearTaskRoleState({ chatroomId, role, taskId });
   };
 
   /**
@@ -790,7 +811,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       return { requested: false, reason: 'active_task_exists' };
     }
     await projectionPublisher.flushNow();
-    if (taskStateRepository.listPendingProjections().length > 0) {
+    if (taskStateRepository.listPendingSync().length > 0) {
       return { requested: false, reason: 'projection_pending' };
     }
     try {
@@ -809,10 +830,12 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   };
 
   /**
-   * Completes one task locally. A terminal transition requests promotion when
-   * the completion leaves the room with no active local task; a handoff batch
-   * completes without that request because the handoff may create a target
-   * task before it requests promotion.
+   * Completes one task locally. The completed row stays with its revision
+   * guard until its sync confirms and a snapshot reconcile prunes it; only the
+   * task's role-scoped delivery state clears. A terminal transition requests
+   * promotion when the completion leaves the room with no active local task;
+   * a handoff batch completes without that request because the handoff may
+   * create a target task before it requests promotion.
    */
   const completeTaskInStore = (
     args: { chatroomId: string; role: string; taskId: string },
@@ -826,8 +849,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     });
     if (outcome.kind !== 'completed') return false;
     projectionPublisher.schedule();
-    // The completed row is already gone from the store; drop its role state.
-    forgetStaleTask(args);
+    clearTaskRoleState(args);
     if (options.promote) void requestPromotion({ chatroomId: args.chatroomId });
     return true;
   };
@@ -1043,14 +1065,17 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
   /**
    * Fetches the machine-wide active snapshot and reconciles it through the
-   * same status-feed path. Records reconcile stats and throws on fetch failure
-   * so boot keeps its bootstrap failure handling; background callers log.
+   * same status-feed path. Prunes synced completed rows before the fetch so no
+   * snapshot taken before the prune can re-add them. Records reconcile stats
+   * and throws on fetch failure so boot keeps its bootstrap failure handling;
+   * background callers log.
    */
   const performSnapshotReconcile = async (): Promise<void> => {
     const epoch = taskStreamEpoch;
     mirrorReconcileAttempts += 1;
     mirrorReconcileLastAttemptAt = now();
     try {
+      taskInboxState.pruneSyncedCompleted();
       const snapshot = await gateway.listActiveTaskStatuses({
         sessionId: deps.sessionId,
         machineId: deps.machineId,
@@ -1139,23 +1164,23 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
     }
   };
 
-  // A rejected projection is terminal for the outbox, but it means the local
-  // mirror may be stale (for example the role placement moved machines).
-  // Coalesce a burst of rejections into one trailing snapshot reconcile, run
+  // A rejected or stale projection is terminal for the dirty sync row, but it
+  // means the local mirror may be stale (for example the role placement moved
+  // machines). Coalesce a burst into one trailing snapshot reconcile, run
   // fire-and-forget so the publisher's send path never awaits itself.
-  let rejectedProjectionReconcileTimer: ReturnType<typeof setTimeout> | undefined;
+  let projectionReconcileTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const requestRejectedProjectionReconcile = (): void => {
+  const requestProjectionReconcile = (): void => {
     if (inboxStopped) return;
-    if (rejectedProjectionReconcileTimer !== undefined) {
-      clearTimeout(rejectedProjectionReconcileTimer);
+    if (projectionReconcileTimer !== undefined) {
+      clearTimeout(projectionReconcileTimer);
     }
-    rejectedProjectionReconcileTimer = setTimeout(() => {
-      rejectedProjectionReconcileTimer = undefined;
+    projectionReconcileTimer = setTimeout(() => {
+      projectionReconcileTimer = undefined;
       if (inboxStopped) return;
       void reconcileTasksFromBackend();
-    }, REJECTED_PROJECTION_RECONCILE_DELAY_MS);
-    rejectedProjectionReconcileTimer.unref?.();
+    }, PROJECTION_RECONCILE_DELAY_MS);
+    projectionReconcileTimer.unref?.();
   };
 
   // A stream rebind clears the mirror and replays from zero. Schedule one
@@ -1321,8 +1346,8 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
 
   /**
    * Clears the stream-fed task mirror and every role's derived delivery state.
-   * A rebound stream replays from zero, so stale tasks, tombstones, and
-   * delivery state from the old stream incarnation must not survive.
+   * A rebound stream replays from zero, so stale tasks and delivery state from
+   * the old stream incarnation must not survive. Rows with a pending sync stay.
    */
   const resetTaskStreamState = (): void => {
     taskStreamEpoch += 1;
@@ -1347,7 +1372,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const service: TaskService = {
     startTaskInbox: async () => {
       inboxStopped = false;
-      // Resend any projection fact a previous run left in the durable outbox.
+      // Resend every task a previous run left in the durable dirty sync set.
       projectionPublisher.schedule();
       startPeriodicMirrorReconcile();
       try {
@@ -1401,9 +1426,9 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       pendingTurnFailureReleases.clear();
       if (bootstrapRecoveryTimer) clearTimeout(bootstrapRecoveryTimer);
       bootstrapRecoveryTimer = undefined;
-      if (rejectedProjectionReconcileTimer !== undefined) {
-        clearTimeout(rejectedProjectionReconcileTimer);
-        rejectedProjectionReconcileTimer = undefined;
+      if (projectionReconcileTimer !== undefined) {
+        clearTimeout(projectionReconcileTimer);
+        projectionReconcileTimer = undefined;
       }
       if (streamResetReconcileTimer !== undefined) {
         clearTimeout(streamResetReconcileTimer);
@@ -1468,7 +1493,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         handedOffAt,
       });
       for (const taskId of taskIds) {
-        taskInboxState.remove(chatroomId, role, taskId, handedOffAt);
+        completeTaskInStore({ chatroomId, role, taskId }, { promote: false });
         clearTaskProgressTracking({ chatroomId, role, taskId });
         snapshots.evict({ chatroomId, role, taskId });
       }

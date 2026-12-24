@@ -10,9 +10,9 @@ import { requireMachineOwner } from '../auth/cli/machineAccess';
  * Applies one batch of daemon task projection facts.
  *
  * The authorized machine is the only scope the facts may name. Each fact is
- * applied monotonically by `(journalId, sequence)`; the returned results tell
- * the daemon's outbox that a fact is accounted for, duplicated, stale, or
- * belongs to a missing task.
+ * applied monotonically by the task's `updatedAt` revision; the returned
+ * results tell the daemon whether a fact is accounted for, duplicated, stale,
+ * rejected, or belongs to a missing task.
  */
 export const apply = mutation({
   args: {

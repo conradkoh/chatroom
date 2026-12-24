@@ -2,7 +2,6 @@ import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import {
-  taskProjectionOrderValidator,
   taskProjectionStatusValidator,
   taskSyncFailureReasonValidator,
   taskSyncFailureValidator,
@@ -104,7 +103,7 @@ export const recordSyncFailure = mutation({
     machineId: v.string(),
     taskId: v.id('chatroom_tasks'),
     failure: taskSyncFailureValidator,
-    order: taskProjectionOrderValidator,
+    revision: v.number(),
     daemonStatus: taskProjectionStatusValidator,
   },
   handler: async (ctx, args) => {
@@ -112,7 +111,7 @@ export const recordSyncFailure = mutation({
     return recordTaskSyncFailure(ctx, {
       taskId: args.taskId,
       failure: args.failure,
-      order: args.order,
+      revision: args.revision,
       daemonStatus: args.daemonStatus,
       machineId: args.machineId,
       actorUserId: auth.userId,

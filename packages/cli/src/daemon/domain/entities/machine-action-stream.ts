@@ -90,7 +90,7 @@ interface TaskChangeStreamEntryBase {
   readonly origin: TaskChangeOrigin;
 }
 
-/** A task change upserts the row or removes (tombstones) it locally. */
+/** A task change upserts the row or removes it locally. */
 export type TaskChangeStreamEntry =
   | (TaskChangeStreamEntryBase & {
       readonly op: 'upsert';
