@@ -69,8 +69,7 @@ resolvedAttachments)` picks exactly the `Message` fields. Internal columns
    latest page is open (`endExclusive: null`). Convex pagination's result field
    `page` is a **fetch batch**, never a domain page. The webapp timeline navigates
    by conversation session, with one pre-session page for timeline rows before the
-   first New Session marker. The page API serves older published CLI versions and
-   agent history surfaces.
+   first New Session marker. The page API serves older published CLI versions.
 
 ## No-migration rationale
 
@@ -94,9 +93,8 @@ Pages are derived from existing rows through the
   with one optional pre-session page for rows before the first marker. The CLI
   reads history through the same session queries and the
   `messages sessions | download | send` commands. The page API (`conversation.listPages`,
-  `listPageMessages`, `subscribePageTail`) stays for older published CLI versions
-  and agent history surfaces; `subscribePageTail` also bounds the webapp session
-  and pre-session page tails.
+  `listPageMessages`, `subscribePageTail`) stays for older published CLI versions;
+  `subscribePageTail` also bounds the webapp session and pre-session page tails.
 - Dead endpoints and the whole `messageList` module are removed, along with
   index `chatroom_messages.by_chatroom_senderRole_createdAt`.
 - Prompts and docs use conversation-session vocabulary for agent history.

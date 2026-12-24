@@ -76,10 +76,9 @@ async function readTimelineBatch(
  * Pages (start messages) before and after the selected one, with ids and previews.
  *
  * @deprecated Deprecated for new agent and CLI use. Older published CLI versions still
- * call this query, and agent history surfaces still pass `includeNewSessionMarkers`.
- * New agent and CLI code must use `listSessions` and `listSessionMessages`. Remove this
- * query after the team confirms that older CLI versions and those surfaces no longer
- * need it.
+ * call this query. New agent and CLI code must use `listSessions` and
+ * `listSessionMessages`. Remove this query after the team confirms that older CLI
+ * versions no longer need it.
  */
 export const listPages = query({
   args: {
@@ -88,7 +87,7 @@ export const listPages = query({
     pageId: v.optional(v.id('chatroom_messages')),
     before: v.optional(v.number()),
     after: v.optional(v.number()),
-    /** Agent history surfaces only: resolve whether each page starts a new session. */
+    /** Optional: resolve whether each page starts a new session. */
     includeNewSessionMarkers: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {

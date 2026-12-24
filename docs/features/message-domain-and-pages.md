@@ -9,9 +9,8 @@
 
 Chatroom history has one canonical message shape and two first-class groupings: the
 **page** and the **conversation session**. Agents and the webapp timeline read history
-by conversation session; the page API serves older published CLI versions and agent
-history surfaces. This document defines both, plus the wire projection and the
-attachment model. It also records which parts of the legacy shape are retained only so
+by conversation session; the page API serves older published CLI versions. This
+document defines both, plus the wire projection and the attachment model. It also records which parts of the legacy shape are retained only so
 existing documents still validate.
 
 The canonical code lives in:
@@ -141,9 +140,9 @@ wire payload.
 ## 7. Page
 
 A **page** is one user message plus every timeline message from that message up to
-the next user message (exclusive). The page API serves older published CLI versions
-and agent history surfaces. The webapp timeline navigates by conversation session
-(the "Conversation session" subsection below), not by page.
+the next user message (exclusive). The page API serves older published CLI versions.
+The webapp timeline navigates by conversation session (the "Conversation session"
+subsection below), not by page.
 
 ### Page invariants
 
@@ -236,7 +235,7 @@ Session invariants:
 
 Pages and sessions are both derived spans over the same rows. Page identity is
 unchanged. The webapp timeline paginates by conversation session, and the page API
-serves older published CLI versions and agent history surfaces.
+serves older published CLI versions.
 
 ### Webapp timeline pages
 
@@ -300,13 +299,12 @@ Page API, in `services/backend/convex/conversation.ts`:
   → `Message[] | null` (≤100 rows).
 
 `listPages` and `listPageMessages` are deprecated for new agent and CLI use. Older
-published CLI versions still call them, and agent history surfaces still call
-`listPages` with `includeNewSessionMarkers`. The webapp timeline no longer calls
-them. New agent and CLI code must use `listSessions` and `listSessionMessages`.
-Removal waits for the team to confirm that older CLI versions and those agent
-history surfaces no longer need them. `subscribePageTail` has no deprecation
-notice: no CLI version calls it, and it bounds the live tail for a webapp session
-page and the pre-session page by the page `endExclusive`.
+published CLI versions still call them. The webapp timeline no longer calls them.
+New agent and CLI code must use `listSessions` and `listSessionMessages`. Removal
+waits for the team to confirm that older CLI versions no longer need them.
+`subscribePageTail` has no deprecation notice: no CLI version calls it, and it
+bounds the live tail for a webapp session page and the pre-session page by the
+page `endExclusive`.
 
 Session API, in the same module:
 
