@@ -121,9 +121,11 @@ for (const viewport of VIEWPORTS) {
         expect(archiveBox).not.toBeNull();
         expect(cancelBox).not.toBeNull();
         expect(archiveBox!.y + archiveBox!.height).toBeLessThanOrEqual(cancelBox!.y);
-        // Full inner width: dialog width minus the 2px border and p-6 (24px) per side.
-        expect(Math.round(archiveBox!.width)).toBe(Math.round(dialogBox!.width) - 52);
+        // The 320px dialog has a 2px border and p-6 (24px) per side: 320 - 4 - 48 = 268px.
+        expect(Math.round(archiveBox!.width)).toBe(268);
+        expect(Math.round(cancelBox!.width)).toBe(268);
         expect(Math.round(archiveBox!.height)).toBe(36);
+        expect(Math.round(cancelBox!.height)).toBe(36);
       }
 
       await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -140,13 +142,18 @@ for (const viewport of VIEWPORTS) {
 
       if (viewport.width === 1440) {
         await waitForSettled(dialog);
+        const dialogBox = await dialog.boundingBox();
         const archiveBox = await archiveButton.boundingBox();
         const cancelBox = await dialog.getByRole('button', { name: 'Cancel' }).boundingBox();
+        expect(dialogBox).not.toBeNull();
         expect(archiveBox).not.toBeNull();
         expect(cancelBox).not.toBeNull();
+        expect(Math.round(dialogBox!.width)).toBe(512);
         expect(Math.abs(archiveBox!.y - cancelBox!.y)).toBeLessThanOrEqual(1);
         expect(archiveBox!.width).toBeGreaterThanOrEqual(120);
         expect(archiveBox!.x).toBeGreaterThanOrEqual(cancelBox!.x + cancelBox!.width);
+        // The footer row is right-aligned: both actions sit in the right half of the dialog.
+        expect(cancelBox!.x).toBeGreaterThan(dialogBox!.x + dialogBox!.width / 2);
       }
 
       await archiveButton.click();
