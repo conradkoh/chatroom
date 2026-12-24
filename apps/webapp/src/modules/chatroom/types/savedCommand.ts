@@ -40,20 +40,57 @@ export const SAVED_COMMAND_SCOPES = [
   'chatroom',
 ] as const satisfies readonly SavedCommandScope[];
 
+// fallow-ignore-next-line unused-export
 export const SAVED_COMMAND_SCOPE_LABELS: Record<SavedCommandScope, string> = {
   user: 'User (all chatrooms)',
   chatroom: 'Chatroom only',
 };
 
+// fallow-ignore-next-line unused-export
 export const SAVED_COMMAND_SCOPE_SHORT_LABELS: Record<SavedCommandScope, string> = {
   user: 'User',
   chatroom: 'Chatroom',
 };
 
+// fallow-ignore-next-line unused-export
 export const SAVED_COMMAND_SCOPE_HINTS: Record<SavedCommandScope, string> = {
   user: 'Available in all your chatrooms.',
   chatroom: 'Available only in this chatroom.',
 };
+
+/** Scope option labels in an ephemeral chatroom. The chatroom scope targets the main chatroom. */
+// fallow-ignore-next-line unused-export
+export const EPHEMERAL_SAVED_COMMAND_SCOPE_LABELS: Record<SavedCommandScope, string> = {
+  user: 'User (all chatrooms)',
+  chatroom: 'Chatroom (main chatroom)',
+};
+
+/** Scope hint lines in an ephemeral chatroom. */
+// fallow-ignore-next-line unused-export
+export const EPHEMERAL_SAVED_COMMAND_SCOPE_HINTS: Record<SavedCommandScope, string> = {
+  user: 'Available in all your chatrooms.',
+  chatroom: 'Available in the main chatroom and its ephemeral chatrooms.',
+};
+
+/** Scope option label for the open chatroom kind. A main chatroom keeps the existing label. */
+export function savedCommandScopeLabel(
+  scope: SavedCommandScope,
+  isEphemeralChatroom: boolean
+): string {
+  return isEphemeralChatroom
+    ? EPHEMERAL_SAVED_COMMAND_SCOPE_LABELS[scope]
+    : SAVED_COMMAND_SCOPE_LABELS[scope];
+}
+
+/** Scope hint line for the open chatroom kind. A main chatroom keeps the existing hint. */
+export function savedCommandScopeHint(
+  scope: SavedCommandScope,
+  isEphemeralChatroom: boolean
+): string {
+  return isEphemeralChatroom
+    ? EPHEMERAL_SAVED_COMMAND_SCOPE_HINTS[scope]
+    : SAVED_COMMAND_SCOPE_HINTS[scope];
+}
 
 export function formatSavedCommandPaletteLabel(name: string, scope: SavedCommandScope): string {
   return `Command: ${name} (${SAVED_COMMAND_SCOPE_SHORT_LABELS[scope]})`;

@@ -2343,6 +2343,7 @@ function ChatroomDashboardContent({
                   initial={savedCommandEditTarget}
                   existingNamesByScope={existingNamesByScope}
                   defaultScope={savedCommandEditTarget ? undefined : savedCommandCreateScope}
+                  isEphemeralChatroom={isEphemeralChatroom}
                 />
 
                 {/* Mobile ephemeral listing, below the listing sidebar breakpoint. */}
