@@ -29,10 +29,10 @@ const ALLOWED_SQL_FILE_PATTERNS = [
 ];
 
 const PREPARE_PATTERN = /\.prepare\s*\(/;
-const EXEC_LITERAL_PATTERN = /\.exec\s*\(\s*([`'"])((?:\\.|(?!\1)[\s\S])*?)\1/;
+const EXEC_LITERAL_PATTERN = /\.exec\s*\(\s*([`'"])((?:\\.|(?!\1)[\s\S])*?)\1/g;
 const SQL_EXEC_KEYWORD_PATTERN = /\b(?:CREATE|PRAGMA|BEGIN|COMMIT|ROLLBACK)\b/;
 const SQL_KEYWORD_PATTERN =
-  /\b(?:SELECT\s|INSERT\s+INTO\b|UPDATE\s|DELETE\s+FROM\b|CREATE\s+TABLE\b|CREATE\s+INDEX\b)/;
+  /\b(?:SELECT\s|INSERT\s+INTO\b|UPDATE\s|DELETE\s+FROM\b|CREATE\b|PRAGMA\b|BEGIN\b|COMMIT\b|ROLLBACK\b)/;
 const LITERAL_PATTERN = /(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g;
 
 function listProductionSources(dir: string = daemonRoot, root: string = dir): DaemonSource[] {
@@ -63,9 +63,10 @@ function findRawSql(source: string): string[] {
   const findings: string[] = [];
   if (PREPARE_PATTERN.test(source)) findings.push('raw SQL: prepare() call');
 
-  const execMatch = EXEC_LITERAL_PATTERN.exec(source);
-  if (execMatch && SQL_EXEC_KEYWORD_PATTERN.test(execMatch[2] ?? '')) {
-    findings.push('raw SQL: exec() statement');
+  for (const execMatch of source.matchAll(EXEC_LITERAL_PATTERN)) {
+    if (SQL_EXEC_KEYWORD_PATTERN.test(execMatch[2] ?? '')) {
+      findings.push('raw SQL: exec() statement');
+    }
   }
 
   for (const literal of source.matchAll(LITERAL_PATTERN)) {
@@ -95,6 +96,12 @@ describe('SQL boundary scanner (guard proof)', () => {
     );
     expect(findRawSql("db.exec('CREATE TABLE users (id INTEGER)');")).toEqual(
       expect.arrayContaining(['raw SQL: exec() statement'])
+    );
+    expect(findRawSql("db.exec(''); db.exec('CREATE TABLE users (id INTEGER)');")).toContain(
+      'raw SQL: exec() statement'
+    );
+    expect(findRawSql("const stmt = 'BEGIN TRANSACTION'; db.exec(stmt);")).toContain(
+      'raw SQL: keyword in string or template literal'
     );
     expect(findRawSql('const query = `INSERT INTO users(id) VALUES (1)`;')).toContain(
       'raw SQL: keyword in string or template literal'
