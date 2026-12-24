@@ -142,9 +142,34 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
       // The toggle is one-shot.
       await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
+      // The navigator names the session grouping and keeps the label band.
+      const navigator = page.getByTestId('conversation-page-navigator');
+      const pageLabel = page.getByTestId('conversation-page-label');
+      const expectNavigatorHeight = async (expected: number) => {
+        const box = await navigator.boundingBox();
+        expect(box).not.toBeNull();
+        expect(Math.abs(box!.height - expected)).toBeLessThanOrEqual(1);
+      };
+
+      // Session-based navigator: the only page is the open latest session page.
+      await expect(page.getByRole('button', { name: 'Previous session page' })).toBeDisabled();
+      await expect(
+        page.getByRole('button', { name: 'Jump to latest session page' })
+      ).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Next session page' })).toBeDisabled();
+      await expect(pageLabel).toHaveText('Session');
+      await expect(page.getByLabel('Previous user message')).toHaveCount(0);
+      await expect(page.getByLabel('Next user message')).toHaveCount(0);
+      const messageList = page.getByTestId('conversation-message-list');
+      const firstRow = messageList.locator('[data-message-id]').first();
+      const firstUserRow = messageList.locator('[data-testid="timeline-user-message"]').first();
+      await expect(firstUserRow).toHaveText(/Start a new session with this message\./);
+      await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
+
       // The header row keeps its 32px height and never overflows at the smallest width.
       for (const width of [320, 375, 640]) {
         await page.setViewportSize({ width, height: 800 });
+        if (width === 320 || width === 640) await expectNavigatorHeight(62);
         const header = marked.getByTestId('timeline-message-header');
         const headerRow = header.locator(':scope > div').first();
         const headerBox = await headerRow.boundingBox();
@@ -155,6 +180,9 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
         await expect(marked.getByTestId('timeline-message-route')).toContainText('user');
         await expect(marked.getByTestId('timeline-message-route')).toContainText('planner');
       }
+
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expectNavigatorHeight(82);
 
       // A second fresh room proves the unmarked case. The first room has a pending
       // task, so a second send there would queue and never reach the timeline.
