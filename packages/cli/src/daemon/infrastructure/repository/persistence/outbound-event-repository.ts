@@ -1,7 +1,7 @@
 import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite';
 
-import type { OutboundEvent } from '../../../domain/entities/outbound-event.js';
 import { outboundEvents } from './schema.js';
+import type { OutboundEvent } from '../../../domain/entities/outbound-event.js';
 
 export function appendOutboundEvent(db: NodeSQLiteDatabase, event: OutboundEvent): number {
   const now = Date.now();

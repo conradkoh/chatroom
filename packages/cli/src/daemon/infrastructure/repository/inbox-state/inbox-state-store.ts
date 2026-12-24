@@ -1,5 +1,3 @@
-import type { SqliteConnection } from '../sqlite/drizzle-client.js';
-import { openInboxStateDatabase } from './open-database.js';
 import {
   deleteInboxState,
   getInboxState,
@@ -7,6 +5,8 @@ import {
   saveInboxState,
 } from './inbox-state-repository.js';
 import type { InboxStateKey, InboxStateQuery, InboxStateRecord } from './inbox-state-repository.js';
+import { openInboxStateDatabase } from './open-database.js';
+import type { SqliteConnection } from '../sqlite/drizzle-client.js';
 
 export type { InboxStateKey, InboxStateQuery, InboxStateRecord } from './inbox-state-repository.js';
 

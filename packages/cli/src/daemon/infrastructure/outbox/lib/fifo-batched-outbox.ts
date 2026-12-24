@@ -1,7 +1,10 @@
 // fallow-ignore-file complexity
-import type { DurableFifoQueueEntry, DurableFifoQueueStore } from '../../repository/fifo-outbox/index.js';
 import { reportOutboxFailure, type OutboxErrorLogger } from './outbox-failure.js';
 import { computeExponentialRetryDelayMs } from './outbox-retry-backoff.js';
+import type {
+  DurableFifoQueueEntry,
+  DurableFifoQueueStore,
+} from '../../repository/fifo-outbox/index.js';
 
 export type FifoSendOutcome<_TResult, TItem> = { kind: 'success' } | { kind: 'retry'; item: TItem };
 export type FifoBatchedOutboxOptions<TItem, TResult> = {

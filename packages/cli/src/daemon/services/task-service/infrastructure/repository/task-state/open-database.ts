@@ -2,13 +2,16 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite';
 import { and, eq, sql } from 'drizzle-orm';
+import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite';
 import { z } from 'zod';
 
-import { normalizeTaskRole } from '../../../../../infrastructure/inbox/task-state-repository.js';
-import { createDrizzleClient, type SqliteConnection } from '../../../../../infrastructure/repository/sqlite/drizzle-client.js';
 import { TASK_STATE_MIGRATIONS, taskStateTasks, taskStateTombstones } from './schema.js';
+import { normalizeTaskRole } from '../../../../../infrastructure/inbox/task-state-repository.js';
+import {
+  createDrizzleClient,
+  type SqliteConnection,
+} from '../../../../../infrastructure/repository/sqlite/drizzle-client.js';
 
 /** One stored row that holds a status the active-only task table rejects. */
 const storedTerminalRowSchema = z.object({

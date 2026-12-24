@@ -4,9 +4,9 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { listHarnessStreamLines } from './harness-stream-repository.js';
 import { openPersistenceDatabase } from './open-database.js';
 import { appendOutboundEvent } from './outbound-event-repository.js';
-import { listHarnessStreamLines } from './harness-stream-repository.js';
 
 function tempDbPath(): string {
   const dir = mkdtempSync(join(tmpdir(), 'v2-read-model-'));

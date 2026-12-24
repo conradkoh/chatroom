@@ -1,15 +1,3 @@
-import type { EventStreamQuery } from '../../../domain/entities/event-stream-query.js';
-import type {
-  ChatroomEventRecord,
-  EventStreamEntry,
-} from '../../../domain/entities/event-stream-entry.js';
-import type { LogDimensionsQuery } from '../../../domain/entities/log-dimensions-query.js';
-import type {
-  LogDimensions,
-  LogEntry,
-  LogHistoryReader,
-  StoredLogEntry,
-} from '../../../domain/entities/log-history.js';
 import {
   buildAfterIdQuery,
   buildDimensionQueries,
@@ -19,6 +7,18 @@ import {
 } from './log-queries.js';
 import type { LogDatabase } from './open-log-database.js';
 import { eventStreamEntries, logEntries } from './schema.js';
+import type {
+  ChatroomEventRecord,
+  EventStreamEntry,
+} from '../../../domain/entities/event-stream-entry.js';
+import type { EventStreamQuery } from '../../../domain/entities/event-stream-query.js';
+import type { LogDimensionsQuery } from '../../../domain/entities/log-dimensions-query.js';
+import type {
+  LogDimensions,
+  LogEntry,
+  LogHistoryReader,
+  StoredLogEntry,
+} from '../../../domain/entities/log-history.js';
 
 /**
  * Filters for daemon-scoped history. Named rather than positional: the

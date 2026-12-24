@@ -1,9 +1,9 @@
-import { appendOutboundEvent } from './outbound-event-repository.js';
-import { openPersistenceDatabase } from './open-database.js';
-import { enqueueOutbox, listPendingOutbox } from './outbox-repository.js';
 import { listHarnessStreamLines } from './harness-stream-repository.js';
-import type { SqliteConnection } from '../sqlite/drizzle-client.js';
+import { openPersistenceDatabase } from './open-database.js';
+import { appendOutboundEvent } from './outbound-event-repository.js';
+import { enqueueOutbox, listPendingOutbox } from './outbox-repository.js';
 import type { OutboundEvent } from '../../../domain/entities/outbound-event.js';
+import type { SqliteConnection } from '../sqlite/drizzle-client.js';
 
 export type PersistenceStore = {
   append(event: OutboundEvent): void;

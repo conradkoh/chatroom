@@ -10,7 +10,6 @@
  * spawn, exit, and stop modules emit to.
  */
 import { isProcessAlive } from '../../../../infrastructure/deps/process.js';
-import type { AgentLogSink } from '../../../infrastructure/repository/log/index.js';
 import type { AgentStateReadOptions } from '../../../../infrastructure/machine/daemon-state.js';
 import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
 import type { AgentLifecycleRuntime } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-runtime.js';
@@ -44,6 +43,7 @@ import {
 import type { NativeTurnPhase } from '../../../domain/entities/native-turn-phase.js';
 import type { RemoteAgentService } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentLifecycleOutboxResult } from '../../../infrastructure/outbox/agent-lifecycle-outbox.js';
+import type { AgentLogSink } from '../../../infrastructure/repository/log/index.js';
 
 /** One launch's frozen capture identity. Never serialized; contains no prompt text. */
 export interface LaunchObservation {

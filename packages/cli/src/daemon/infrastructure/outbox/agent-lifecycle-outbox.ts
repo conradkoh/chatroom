@@ -4,7 +4,6 @@ import {
   agentLifecycleFactSchema,
   normalizeAgentLifecycleFact,
 } from './agent-lifecycle-fact-schema.js';
-import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 import {
   createKeyedFifoBatchedOutboxRegistry,
   type KeyedFifoBatchedOutboxRegistry,
@@ -17,6 +16,7 @@ import type {
   AgentLifecycleFact,
   DecodedAgentLifecycleFact,
 } from '../../domain/entities/agent-lifecycle-fact.js';
+import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 
 /**
  * Compile-time compatibility check: the local domain fact union and the backend

@@ -1,10 +1,12 @@
 import { desc, eq } from 'drizzle-orm';
 import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite';
 
-import type { HarnessStreamReader } from '../../../domain/entities/harness-stream.js';
-import type { HarnessStreamLine } from '../../../domain/entities/harness-stream.js';
 import type { PersistenceStore } from './persistence-store.js';
 import { outboundEvents } from './schema.js';
+import type {
+  HarnessStreamLine,
+  HarnessStreamReader,
+} from '../../../domain/entities/harness-stream.js';
 
 export type { HarnessStreamLine } from '../../../domain/entities/harness-stream.js';
 

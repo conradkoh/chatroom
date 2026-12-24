@@ -1,7 +1,7 @@
 // fallow-ignore-file complexity
-import type { DurableCoalescingStateStore } from '../../repository/coalescing-outbox/index.js';
 import { reportOutboxFailure, type OutboxErrorLogger } from './outbox-failure.js';
 import { computeExponentialRetryDelayMs } from './outbox-retry-backoff.js';
+import type { DurableCoalescingStateStore } from '../../repository/coalescing-outbox/index.js';
 
 export interface CoalescingStateOutboxOptions<TState, TResult> {
   minIntervalMs?: number | undefined;

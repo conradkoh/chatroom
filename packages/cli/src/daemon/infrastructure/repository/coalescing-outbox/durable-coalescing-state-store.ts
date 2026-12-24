@@ -1,8 +1,8 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
-import type { SqliteConnection } from '../sqlite/drizzle-client.js';
 import { openDurableCoalescingStateDatabase } from './open-database.js';
 import { coalescingOutboxEntries, coalescingOutboxQuarantine } from './schema.js';
+import type { SqliteConnection } from '../sqlite/drizzle-client.js';
 
 export type DurableCoalescingStateStore = {
   upsertPending(key: string, payloadJson: string): void;
@@ -49,9 +49,7 @@ export function openDurableCoalescingStateStore(path: string): DurableCoalescing
         )
         .get() ?? null,
     markDone: (key) => {
-      db.delete(coalescingOutboxEntries)
-        .where(eq(coalescingOutboxEntries.deliveryKey, key))
-        .run();
+      db.delete(coalescingOutboxEntries).where(eq(coalescingOutboxEntries.deliveryKey, key)).run();
     },
     markPendingRetry: (key, error) => {
       db.update(coalescingOutboxEntries)

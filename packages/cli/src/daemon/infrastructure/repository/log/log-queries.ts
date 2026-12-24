@@ -1,8 +1,23 @@
-import { and, asc, desc, eq, gt, gte, isNotNull, isNull, like, lt, lte, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  like,
+  lt,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite';
 
-import type { EventStreamQuery } from '../../../domain/entities/event-stream-query.js';
 import { eventStreamEntries, logEntries } from './schema.js';
+import type { EventStreamQuery } from '../../../domain/entities/event-stream-query.js';
 
 /**
  * Rows the query selects: one chatroom, or the daemon-scoped rows that carry no
@@ -26,18 +41,21 @@ const chatroomExpr = sql<string | null>`json_extract(${logEntries.metadataJson},
 const roleExpr = sql<string | null>`json_extract(${logEntries.metadataJson}, '$.role')`;
 const harnessExpr = sql<string | null>`json_extract(${logEntries.metadataJson}, '$.harness')`;
 
-function filterClauses(input: LogFilter): ReturnType<typeof eq>[] {
-  const clauses: ReturnType<typeof eq>[] = [];
+function filterClauses(input: LogFilter): SQL[] {
+  const clauses: SQL[] = [];
   if (input.source) clauses.push(eq(logEntries.source, input.source));
   if (input.scope?.kind === 'chatroom') clauses.push(eq(chatroomExpr, input.scope.chatroomId));
   if (input.scope?.kind === 'daemon') clauses.push(isNull(chatroomExpr));
   if (input.role) clauses.push(eq(roleExpr, input.role));
   if (input.harness) {
-    clauses.push(
-      or(eq(harnessExpr, input.harness), eq(logEntries.source, `harness:${input.harness}`))!
+    const harnessClause = or(
+      eq(harnessExpr, input.harness),
+      eq(logEntries.source, `harness:${input.harness}`)
     );
+    if (harnessClause) clauses.push(harnessClause);
   }
-  if (input.fromTimestamp !== undefined) clauses.push(gte(logEntries.timestamp, input.fromTimestamp));
+  if (input.fromTimestamp !== undefined)
+    clauses.push(gte(logEntries.timestamp, input.fromTimestamp));
   if (input.toTimestamp !== undefined) clauses.push(lte(logEntries.timestamp, input.toTimestamp));
   return clauses;
 }
@@ -114,7 +132,9 @@ export function buildDistinctSourcesQuery(db: NodeSQLiteDatabase, limit = 100) {
 }
 
 export function buildEventStreamQuery(db: NodeSQLiteDatabase, input: EventStreamQuery) {
-  const payloadChatroomExpr = sql<string | null>`json_extract(${eventStreamEntries.payloadJson}, '$.chatroomId')`;
+  const payloadChatroomExpr = sql<
+    string | null
+  >`json_extract(${eventStreamEntries.payloadJson}, '$.chatroomId')`;
   const clauses = [eq(payloadChatroomExpr, input.chatroomId)];
   if (input.afterId !== undefined) clauses.push(gt(eventStreamEntries.id, input.afterId));
   if (input.beforeId !== undefined) clauses.push(lt(eventStreamEntries.id, input.beforeId));

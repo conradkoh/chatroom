@@ -1,4 +1,3 @@
-import { openDurableCoalescingStateStore } from '../repository/coalescing-outbox/index.js';
 import {
   createKeyedCoalescingStateOutboxRegistry,
   type KeyedCoalescingStateOutboxRegistry,
@@ -10,6 +9,7 @@ import type {
   WorkspaceStateKind,
   WorkspaceStateUnit,
 } from '../../domain/entities/workspace-state-unit.js';
+import { openDurableCoalescingStateStore } from '../repository/coalescing-outbox/index.js';
 
 export type WorkspaceStateSendResult = { applied: boolean };
 export type WorkspaceStateOutboxRegistry = KeyedCoalescingStateOutboxRegistry<

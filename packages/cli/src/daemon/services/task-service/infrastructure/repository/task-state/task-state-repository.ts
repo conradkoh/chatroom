@@ -1,10 +1,18 @@
 import { randomUUID } from 'node:crypto';
 
+import { assignedTaskRowSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { assignedTaskRowSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
-
+import { openTaskStateDatabase } from './open-database.js';
+import {
+  taskStateAttempts,
+  taskStateMarkers,
+  taskStateMeta,
+  taskStateProjectionOutbox,
+  taskStateTasks,
+  taskStateTombstones,
+} from './schema.js';
 import { mapAssignedTask } from '../../../../../../infrastructure/mappers/map-assigned-task-view.js';
 import type { AssignedTask } from '../../../../../domain/entities/assigned-task.js';
 import type { UncoveredTurnLadderEntry } from '../../../../../domain/entities/uncovered-turn-ladder.js';
@@ -18,15 +26,6 @@ import {
   type TaskStateStorage,
 } from '../../../../../infrastructure/inbox/task-state-repository.js';
 import type { SqliteConnection } from '../../../../../infrastructure/repository/sqlite/drizzle-client.js';
-import { openTaskStateDatabase } from './open-database.js';
-import {
-  taskStateAttempts,
-  taskStateMarkers,
-  taskStateMeta,
-  taskStateProjectionOutbox,
-  taskStateTasks,
-  taskStateTombstones,
-} from './schema.js';
 
 /** Durable task state in `task-state.sqlite`, owned by the daemon task service. */
 export function createTaskStateRepository(dbPath: string): TaskStateRepository {
@@ -114,10 +113,7 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
         .select({ taskJson: taskStateTasks.taskJson })
         .from(taskStateTasks)
         .where(
-          and(
-            eq(taskStateTasks.taskId, taskId),
-            eq(taskStateTasks.role, normalizeTaskRole(role))
-          )
+          and(eq(taskStateTasks.taskId, taskId), eq(taskStateTasks.role, normalizeTaskRole(role)))
         )
         .get();
       return row ? parseTask(row) : null;
@@ -140,10 +136,7 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
     deleteTask: (taskId, role) => {
       db.delete(taskStateTasks)
         .where(
-          and(
-            eq(taskStateTasks.taskId, taskId),
-            eq(taskStateTasks.role, normalizeTaskRole(role))
-          )
+          and(eq(taskStateTasks.taskId, taskId), eq(taskStateTasks.role, normalizeTaskRole(role)))
         )
         .run();
     },

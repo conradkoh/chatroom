@@ -4,8 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { eq } from 'drizzle-orm';
 
-import { createDrizzleClient, type SqliteConnection } from '../sqlite/drizzle-client.js';
 import { DURABLE_FIFO_QUEUE_MIGRATIONS, fifoOutboxEntries } from './schema.js';
+import { createDrizzleClient, type SqliteConnection } from '../sqlite/drizzle-client.js';
 
 export function openDurableFifoQueueDatabase(dbPath: string): SqliteConnection {
   mkdirSync(dirname(dbPath), { recursive: true });

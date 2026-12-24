@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { openDurableCoalescingStateStore } from '../repository/coalescing-outbox/index.js';
-import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
 import { createWorkspaceFileTreeCheckpointOutboxRegistry } from './workspace-file-tree-checkpoint-outbox.js';
 import { createWorkspaceFileTreeDeltaOutboxRegistry } from './workspace-file-tree-delta-outbox.js';
+import { openDurableCoalescingStateStore } from '../repository/coalescing-outbox/index.js';
+import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 
 describe('file-tree outbox schema recovery', () => {
   it('skips an old checkpoint shape and delivers a valid replacement', async () => {

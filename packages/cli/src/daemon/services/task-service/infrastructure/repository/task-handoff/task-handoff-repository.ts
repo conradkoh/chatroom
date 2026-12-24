@@ -1,8 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 
-import type { SqliteConnection } from '../../../../../infrastructure/repository/sqlite/drizzle-client.js';
 import { openTaskHandoffDatabase } from './open-database.js';
 import { taskHandoffs } from './schema.js';
+import type { SqliteConnection } from '../../../../../infrastructure/repository/sqlite/drizzle-client.js';
 
 /**
  * Durable latest-handoff record for one daemon-owned role in one chatroom.

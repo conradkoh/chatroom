@@ -35,7 +35,11 @@ describe('durable coalescing state store', () => {
     store.close();
 
     const seeded = new DatabaseSync(path);
-    seeded.prepare("UPDATE coalescing_outbox_entries SET status = 'in_flight' WHERE delivery_key = 'wd'").run();
+    seeded
+      .prepare(
+        "UPDATE coalescing_outbox_entries SET status = 'in_flight' WHERE delivery_key = 'wd'"
+      )
+      .run();
     seeded.close();
 
     store = openDurableCoalescingStateStore(path);

@@ -5,11 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  buildAfterIdQuery,
-  buildDimensionQueries,
-  buildHistoryQuery,
-} from './log-queries.js';
+import { buildAfterIdQuery, buildDimensionQueries, buildHistoryQuery } from './log-queries.js';
 import { openLogDatabase } from './open-log-database.js';
 
 function plan(
@@ -18,9 +14,9 @@ function plan(
 ): string {
   const compiled = query.toSQL();
   return (
-    client
-      .prepare(`EXPLAIN QUERY PLAN ${compiled.sql}`)
-      .all(...(compiled.params as never[])) as { detail: string }[]
+    client.prepare(`EXPLAIN QUERY PLAN ${compiled.sql}`).all(...(compiled.params as never[])) as {
+      detail: string;
+    }[]
   )
     .map((row) => row.detail)
     .join('\n');

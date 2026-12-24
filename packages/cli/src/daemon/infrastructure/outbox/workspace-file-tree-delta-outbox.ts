@@ -1,5 +1,4 @@
 // fallow-ignore-file complexity
-import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 import {
   createKeyedFifoBatchedOutboxRegistry,
   type KeyedFifoBatchedOutboxRegistry,
@@ -9,6 +8,7 @@ import { resolveOutboxDbPath } from './outbox-db-path.js';
 import { workspaceFileTreeDeltaSchema } from './workspace-file-tree-outbox-schema.js';
 import type { DeltaPushResult } from '../../../infrastructure/services/workspace/workspace-file-tree-coordinator.js';
 import type { WorkspacePendingDelta } from '../../../infrastructure/services/workspace/workspace-sync-state.js';
+import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 
 export const WORKSPACE_FILE_TREE_DELTA_OUTBOX_BATCH_SIZE = 5;
 const WORKSPACE_FILE_TREE_DELTA_OUTBOX_RETRY_DELAY_MS = 5_000;

@@ -2,12 +2,12 @@ import { stat, writeFile } from 'node:fs/promises';
 
 import { requestLocalDaemon } from './local-daemon.js';
 import { resolveLocalWebPort } from '../../daemon/entry/resolve-local-web-port.js';
-import { getConvexUrl } from '../../infrastructure/convex/client.js';
 import {
   createLogRepository,
   openLogDatabase,
   resolveLogsDbPath,
 } from '../../daemon/infrastructure/repository/log/index.js';
+import { getConvexUrl } from '../../infrastructure/convex/client.js';
 import {
   getMachineConfigPath,
   getMachineId,

@@ -2,8 +2,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { createDrizzleClient, type SqliteConnection } from '../sqlite/drizzle-client.js';
 import { MIGRATIONS, SCHEMA_VERSION, schemaMeta } from './schema.js';
+import { createDrizzleClient, type SqliteConnection } from '../sqlite/drizzle-client.js';
 
 export function openInboxStateDatabase(dbPath: string): SqliteConnection {
   mkdirSync(dirname(dbPath), { recursive: true });

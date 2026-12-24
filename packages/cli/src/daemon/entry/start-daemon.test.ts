@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDaemonRuntime } from './daemon-runtime.js';
 import type * as InboundRegistryModule from './inbound-registry.js';
 import { startDaemon } from './start-daemon.js';
-import type * as LogServerModule from '../infrastructure/repository/log/index.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import { createInboundHandlerSlot } from '../inbound/handler-slot.js';
+import type * as LogServerModule from '../infrastructure/repository/log/index.js';
 
 const {
   getConvexWsClient,

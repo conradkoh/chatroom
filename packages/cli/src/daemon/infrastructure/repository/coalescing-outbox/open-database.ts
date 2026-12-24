@@ -4,8 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { eq } from 'drizzle-orm';
 
-import { createDrizzleClient, type SqliteConnection } from '../sqlite/drizzle-client.js';
 import { coalescingOutboxEntries, DURABLE_COALESCING_STATE_MIGRATIONS } from './schema.js';
+import { createDrizzleClient, type SqliteConnection } from '../sqlite/drizzle-client.js';
 
 export function openDurableCoalescingStateDatabase(path: string): SqliteConnection {
   mkdirSync(dirname(path), { recursive: true });

@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
-import type { SqliteConnection } from '../sqlite/drizzle-client.js';
 import { openDurableFifoQueueDatabase } from './open-database.js';
 import { fifoOutboxEntries, schemaMeta } from './schema.js';
+import type { SqliteConnection } from '../sqlite/drizzle-client.js';
 
 export type DurableFifoQueueEntry = {
   id: number;
@@ -72,9 +72,7 @@ export function openDurableFifoQueueStore(dbPath: string): DurableFifoQueueStore
       const pendingIds = db
         .select({ id: fifoOutboxEntries.id })
         .from(fifoOutboxEntries)
-        .where(
-          and(eq(fifoOutboxEntries.deliveryKey, key), eq(fifoOutboxEntries.status, 'pending'))
-        )
+        .where(and(eq(fifoOutboxEntries.deliveryKey, key), eq(fifoOutboxEntries.status, 'pending')))
         .orderBy(asc(fifoOutboxEntries.id))
         .limit(limit);
       return db

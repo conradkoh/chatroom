@@ -19,7 +19,6 @@ import { api } from '../../api.js';
 import type { FleetStartResult } from '../../commands/ephemeral/daemon-start.js';
 import type * as AuthStorageModule from '../../infrastructure/auth/storage.js';
 import type * as ConvexClientModule from '../../infrastructure/convex/client.js';
-import type * as LogServerModule from '../infrastructure/repository/log/index.js';
 import type * as MachineModule from '../../infrastructure/machine/index.js';
 import type * as AIGatewayModule from '../ai-gateway/index.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
@@ -29,6 +28,7 @@ import type * as HarnessRegistryModule from '../infrastructure/local/harness/reg
 import type * as ClaudeSdkPackageModule from '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js';
 import type * as HarnessServicesModule from '../infrastructure/local/harness/services/index.js';
 import type * as OutputStoreModule from '../infrastructure/local/process/output-store.js';
+import type * as LogServerModule from '../infrastructure/repository/log/index.js';
 
 const DAEMON_STARTUP_LOG_SOURCE = 'daemon.startup';
 

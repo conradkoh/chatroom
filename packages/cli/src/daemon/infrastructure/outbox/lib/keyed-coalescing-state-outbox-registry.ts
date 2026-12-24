@@ -3,8 +3,8 @@ import {
   type CoalescingStateOutbox,
   type CoalescingStateOutboxOptions,
 } from './coalescing-state-outbox.js';
-import type { DurableCoalescingStateStore } from '../../repository/coalescing-outbox/index.js';
 import type { OutboxErrorLogger } from './outbox-failure.js';
+import type { DurableCoalescingStateStore } from '../../repository/coalescing-outbox/index.js';
 
 export type KeyedCoalescingStateOutboxRegistry<TState, TResult> = {
   enqueue(key: string, state: TState): Promise<void>;

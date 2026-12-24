@@ -21,18 +21,22 @@ import { openDurableFifoQueueStore } from '../infrastructure/repository/fifo-out
 import * as fifoSchema from '../infrastructure/repository/fifo-outbox/schema.js';
 import { createInboxStateStore } from '../infrastructure/repository/inbox-state/index.js';
 import * as inboxSchema from '../infrastructure/repository/inbox-state/schema.js';
-import * as logSchema from '../infrastructure/repository/log/schema.js';
 import { createLogRepository } from '../infrastructure/repository/log/log-repository.js';
 import { openLogDatabase } from '../infrastructure/repository/log/open-log-database.js';
+import * as logSchema from '../infrastructure/repository/log/schema.js';
 import {
   createHarnessStreamRepository,
   createPersistenceStore,
 } from '../infrastructure/repository/persistence/index.js';
 import * as persistenceSchema from '../infrastructure/repository/persistence/schema.js';
+import {
+  createTaskHandoffRepository,
+  createTaskStateRepository,
+} from '../services/task-service/index.js';
+// eslint-disable-next-line no-restricted-imports -- schema parity reads the production table configs
 import * as taskHandoffSchema from '../services/task-service/infrastructure/repository/task-handoff/schema.js';
-import { createTaskHandoffRepository } from '../services/task-service/infrastructure/repository/task-handoff/index.js';
+// eslint-disable-next-line no-restricted-imports -- schema parity reads the production table configs
 import * as taskStateSchema from '../services/task-service/infrastructure/repository/task-state/schema.js';
-import { createTaskStateRepository } from '../services/task-service/infrastructure/repository/task-state/index.js';
 
 const PERSISTENCE_DDL = [
   `CREATE TABLE schema_meta (
@@ -300,9 +304,7 @@ describe('persistence pre-refactor database compatibility', () => {
     const newEvent = { type: 'heartbeat' as const, machineId: 'm-2' };
     const store = createPersistenceStore(path);
     try {
-      expect(store.listPendingOutbox()).toEqual([
-        { id: 1, outboundEventId: 1, target: 'convex' },
-      ]);
+      expect(store.listPendingOutbox()).toEqual([{ id: 1, outboundEventId: 1, target: 'convex' }]);
       expect(store.listHarnessStreamLines()).toEqual([harnessEvent]);
       expect(createHarnessStreamRepository(store).listLines()).toEqual([harnessEvent]);
       expect(store.listHarnessStreamLines({ harness: 'h1' })).toEqual([harnessEvent]);
@@ -703,17 +705,12 @@ describe('task-state pre-refactor database compatibility', () => {
       db.prepare(
         'INSERT INTO task_state_markers(chatroom_id, role_key, role, task_id, started_at) VALUES(?, ?, ?, ?, ?)'
       ).run('room-1', 'builder', 'builder', 'task-1', 300);
-      db.prepare('INSERT INTO task_state_meta(key, value) VALUES(?, ?)').run(
-        'initialized',
-        '1'
-      );
+      db.prepare('INSERT INTO task_state_meta(key, value) VALUES(?, ?)').run('initialized', '1');
       db.prepare('INSERT INTO task_state_meta(key, value) VALUES(?, ?)').run(
         'projection_journal_id',
         'journal-task'
       );
-      db.prepare(
-        'INSERT INTO task_state_projection_outbox(sequence, fact_json) VALUES(?, ?)'
-      ).run(
+      db.prepare('INSERT INTO task_state_projection_outbox(sequence, fact_json) VALUES(?, ?)').run(
         1,
         '{"machineId":"machine-1","taskId":"task-1","status":"pending","occurredAt":100,"assignedTo":"builder"}'
       );
@@ -757,15 +754,12 @@ describe('task-state pre-refactor database compatibility', () => {
       ]);
 
       expect(
-        rawRows(
-          path,
-          "SELECT task_id FROM task_state_tasks WHERE task_id = 'task-completed'"
-        )
+        rawRows(path, "SELECT task_id FROM task_state_tasks WHERE task_id = 'task-completed'")
       ).toEqual([]);
       expect(
         rawRows(
           path,
-          "SELECT task_key, terminal_updated_at FROM task_state_tombstones ORDER BY task_key"
+          'SELECT task_key, terminal_updated_at FROM task_state_tombstones ORDER BY task_key'
         )
       ).toEqual([
         { task_key: 'task-completed:builder', terminal_updated_at: 500 },

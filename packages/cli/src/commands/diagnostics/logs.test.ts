@@ -6,7 +6,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logs } from './index.js';
-import { createLogRepository, openLogDatabase } from '../../daemon/infrastructure/repository/log/index.js';
+import {
+  createLogRepository,
+  openLogDatabase,
+} from '../../daemon/infrastructure/repository/log/index.js';
 import type * as LogServerModule from '../../daemon/infrastructure/repository/log/index.js';
 
 const state = vi.hoisted(() => ({ dbPath: '' }));

@@ -1,6 +1,6 @@
-import type { LogEntry } from '../../../domain/entities/log-history.js';
 import { createLogRepository, type LogRepository } from './log-repository.js';
 import { openLogDatabase } from './open-log-database.js';
+import type { LogEntry } from '../../../domain/entities/log-history.js';
 
 export interface AgentLogSink {
   write(entry: LogEntry): void;

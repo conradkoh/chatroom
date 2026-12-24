@@ -1,10 +1,10 @@
-import type { DurableFifoQueueStore } from '../../repository/fifo-outbox/index.js';
 import {
   createFifoBatchedOutbox,
   type FifoBatchedOutbox,
   type FifoSendOutcome,
 } from './fifo-batched-outbox.js';
 import type { OutboxErrorLogger } from './outbox-failure.js';
+import type { DurableFifoQueueStore } from '../../repository/fifo-outbox/index.js';
 
 export type KeyedFifoBatchedOutboxRegistry<TItem, TResult> = {
   enqueue(key: string, item: TItem): Promise<void>;
