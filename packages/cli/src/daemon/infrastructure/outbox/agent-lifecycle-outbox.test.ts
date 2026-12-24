@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
 
 import { agentLifecycleKey, createAgentLifecycleOutboxRegistry } from './agent-lifecycle-outbox.js';
-import { openDurableFifoQueueStore } from './lib/durable-fifo-queue-store.js';
+import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
 import type { LifecycleOutboxOrder } from './outbox-order.js';
 import type { Id } from '../../../api.js';

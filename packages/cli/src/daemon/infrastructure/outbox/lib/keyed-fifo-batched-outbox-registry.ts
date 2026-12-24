@@ -1,4 +1,4 @@
-import type { DurableFifoQueueStore } from './durable-fifo-queue-store.js';
+import type { DurableFifoQueueStore } from '../../repository/fifo-outbox/index.js';
 import {
   createFifoBatchedOutbox,
   type FifoBatchedOutbox,

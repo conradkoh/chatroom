@@ -4,7 +4,7 @@ import {
   agentLifecycleFactSchema,
   normalizeAgentLifecycleFact,
 } from './agent-lifecycle-fact-schema.js';
-import { openDurableFifoQueueStore } from './lib/durable-fifo-queue-store.js';
+import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 import {
   createKeyedFifoBatchedOutboxRegistry,
   type KeyedFifoBatchedOutboxRegistry,

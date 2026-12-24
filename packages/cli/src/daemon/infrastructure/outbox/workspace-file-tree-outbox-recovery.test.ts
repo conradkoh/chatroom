@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { openDurableCoalescingStateStore } from './lib/durable-coalescing-state-store.js';
-import { openDurableFifoQueueStore } from './lib/durable-fifo-queue-store.js';
+import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
 import { createWorkspaceFileTreeCheckpointOutboxRegistry } from './workspace-file-tree-checkpoint-outbox.js';
 import { createWorkspaceFileTreeDeltaOutboxRegistry } from './workspace-file-tree-delta-outbox.js';

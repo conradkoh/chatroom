@@ -15,4 +15,9 @@ export {
   type InboxStateRecord,
   type InboxStateStore,
 } from './inbox-state/index.js';
+export {
+  openDurableFifoQueueStore,
+  type DurableFifoQueueEntry,
+  type DurableFifoQueueStore,
+} from './fifo-outbox/index.js';
 export { createLogRepository, type LogRepository } from './log-repository.js';

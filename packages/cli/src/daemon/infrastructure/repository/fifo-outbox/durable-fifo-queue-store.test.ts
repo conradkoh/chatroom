@@ -1,6 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, it } from 'vitest';
 
@@ -28,5 +29,32 @@ describe('durable fifo queue store', () => {
     s.updatePayload(id, JSON.stringify({ baseRevision: 99 }));
     expect(JSON.parse(s.claimNextBatch('k', 1)[0]!.payloadJson)).toEqual({ baseRevision: 99 });
     s.close();
+  });
+  it('resets an in-flight row to pending with a new updated_at on reopen', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'outbox-')), 'q.sqlite');
+    let s = openDurableFifoQueueStore(path);
+    const id = s.enqueue('k', '1');
+    s.claimNextBatch('k', 1);
+    s.close();
+
+    const seeded = new DatabaseSync(path);
+    seeded.prepare('UPDATE fifo_outbox_entries SET updated_at = 123 WHERE id = ?').run(id);
+    seeded.close();
+
+    s = openDurableFifoQueueStore(path);
+    try {
+      const check = new DatabaseSync(path);
+      try {
+        const row = check
+          .prepare('SELECT status, updated_at FROM fifo_outbox_entries WHERE id = ?')
+          .get(id) as { status: string; updated_at: number };
+        expect(row.status).toBe('pending');
+        expect(row.updated_at).toBeGreaterThan(123);
+      } finally {
+        check.close();
+      }
+    } finally {
+      s.close();
+    }
   });
 });

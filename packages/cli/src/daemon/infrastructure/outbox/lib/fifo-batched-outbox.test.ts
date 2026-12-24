@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { openDurableFifoQueueStore } from './durable-fifo-queue-store.js';
+import { openDurableFifoQueueStore } from '../../repository/fifo-outbox/index.js';
 import { createFifoBatchedOutbox } from './fifo-batched-outbox.js';
 import { isOutboxArgumentValidationError } from './outbox-failure.js';
 
