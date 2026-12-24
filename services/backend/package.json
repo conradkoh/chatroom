@@ -1,6 +1,6 @@
 {
   "name": "@workspace/backend",
-  "version": "1.180.6",
+  "version": "1.180.7",
   "description": "",
   "main": "index.js",
   "scripts": {

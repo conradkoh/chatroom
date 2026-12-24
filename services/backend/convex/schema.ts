@@ -1048,6 +1048,17 @@ export default defineSchema({
     ),
     /** Latest daemon-owned task-status sync failure. Absent when Convex holds the daemon status. */
     syncFailure: v.optional(taskSyncFailureValidator),
+    /**
+     * @deprecated Retired daemon projection order; nothing reads or writes it.
+     * Retained so existing documents validate; `unsetTaskProjectionOrder`
+     * unsets it. Remove in Phase 2.
+     */
+    projectionOrder: v.optional(
+      v.object({
+        journalId: v.string(),
+        sequence: v.number(),
+      })
+    ),
   })
     .index('by_chatroom', ['chatroomId'])
     .index('by_chatroom_status', ['chatroomId', 'status'])
