@@ -317,9 +317,9 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
     // One mutation per task: each task commits or fails in its own Convex
     // transaction, so one failure cannot block the other acknowledged tasks.
     const results = await Promise.allSettled(
-      acknowledgedTasks.map(async (task) =>
+      acknowledgedTasks.map((task) =>
         completeTaskById({
-          taskId: task._id as Id<'chatroom_tasks'>,
+          taskId: task._id,
           force: true,
           direct: true,
         })
