@@ -1,6 +1,7 @@
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 
 import type { DeliveryFailureReason } from './delivery-failure';
+import type { TaskSyncFailure } from './sync-failure';
 import type { TaskStatus, TaskOrigin } from '../../../../domain/entities/task';
 import type { TeamLifecycle } from '../../types/readiness';
 
@@ -22,6 +23,7 @@ export interface Task {
     reason: DeliveryFailureReason;
     occurredAt: number;
   };
+  syncFailure?: TaskSyncFailure;
   backlog?: {
     status: BacklogStatus;
   };
