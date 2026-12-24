@@ -10,7 +10,7 @@ import { createAgentConfigStreamApplier } from './agent-config-stream-applier.js
 import { api } from '../../../../api.js';
 import { createConvexMachineActionStreamGateway } from '../../../inbound/action-stream/convex-machine-action-stream-gateway.js';
 import { createMachineActionStream } from '../../../inbound/action-stream/machine-action-stream.js';
-import { createInboxStateStore } from '../../../infrastructure/inbox/index.js';
+import { createInboxStateStore } from '../../../infrastructure/repository/inbox-state/index.js';
 
 const ACK_DELAY_MS = 10;
 const APPLIED_SEQ = 40;

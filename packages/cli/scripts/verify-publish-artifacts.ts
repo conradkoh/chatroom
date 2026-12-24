@@ -5,6 +5,7 @@
  * would only surface on end-user global installs:
  *
  * - **Exact @cursor/sdk pin** — caret ranges let npm resolve a newer broken SDK
+ * - **Exact drizzle-orm pin** — the node-sqlite driver is a 1.0 rc line
  * - **SDK ESM entry** — @cursor/sdk ships dist/esm/index.js
  * - **@connectrpc/connect-node** — SDK dynamically imports this for agent streams
  * - **Scoped resolution** — same require.resolve paths importBundledCursorSdk uses
@@ -153,6 +154,13 @@ function verifyStagingDir(dir: string): void {
     `@openai/codex must be exact-pinned (found "${codexSpecifier}")`
   );
 
+  const drizzleSpecifier = pkg.dependencies?.['drizzle-orm'];
+  assert(typeof drizzleSpecifier === 'string', 'drizzle-orm must be listed in dependencies');
+  assert(
+    !/^[\^~]/.test(drizzleSpecifier),
+    `drizzle-orm must be exact-pinned (found "${drizzleSpecifier}")`
+  );
+
   const codexVendorBinary = resolveCodexVendorBinary(dir);
   assert(
     existsSync(codexVendorBinary),
@@ -210,6 +218,7 @@ function verifyTarball(tarball: string): void {
     pkg.dependencies?.['@openai/codex'],
     'Tarball package.json missing @openai/codex dependency'
   );
+  assert(pkg.dependencies?.['drizzle-orm'], 'Tarball package.json missing drizzle-orm dependency');
 
   console.log(`Tarball OK (${tarball})`);
 }

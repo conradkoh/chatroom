@@ -15,7 +15,7 @@ import {
   createAgentTaskStateService,
   type AgentStartedEvent,
 } from '../../../agent-process-service/index.js';
-import { createInMemoryTaskHandoffRepository } from '../../infrastructure/repository/task-handoff-repository.js';
+import { createInMemoryTaskHandoffRepository } from '../../infrastructure/repository/task-handoff/index.js';
 import { createTaskService } from '../task-service.js';
 
 const CHATROOM = 'room-1';

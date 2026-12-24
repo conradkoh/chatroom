@@ -1,6 +1,6 @@
 {
   "name": "@workspace/local",
-  "version": "1.180.7",
+  "version": "1.180.8",
   "private": true,
   "type": "module",
   "scripts": {

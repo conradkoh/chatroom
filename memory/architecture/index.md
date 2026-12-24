@@ -9,6 +9,7 @@
 - [Agent stop golden path](agent-stop-golden-path.md) — durable aggregate stops, exact-target execution, projection-driven UI
 - [Daemon outbox acknowledgement and recovery](daemon-outbox-delivery.md) — local persistence acknowledgements, background retries, schema quarantine, and delivery barriers
 - [Daemon layer architecture](daemon-layer-architecture.md) — north-star layers, ownership routing, dependency rules, and phase status for `packages/cli/src/daemon`
+- [Daemon SQLite Drizzle repository layer](daemon-sqlite-repository-layer.md) — Drizzle ORM owns daemon SQLite queries; one repository folder per database owns schema, opener, reads, and writes
 - [Explicit optional props for intermediate states](explicit-optional-props.md) — distinguish omitted capabilities from temporarily unavailable values at TypeScript component boundaries
 - [Bandwidth at rest across projects](bandwidth-at-rest-scaling.md) — cross-app audit of Convex subscription and heartbeat paths when many projects are idle
 - [Handoff file attachments](handoff-file-attachments.md) — user-addressed handoff files in Convex, upload lifecycle, access rules, quotas, and purge

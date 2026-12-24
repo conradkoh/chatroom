@@ -19,7 +19,6 @@ import { api } from '../../api.js';
 import type { FleetStartResult } from '../../commands/ephemeral/daemon-start.js';
 import type * as AuthStorageModule from '../../infrastructure/auth/storage.js';
 import type * as ConvexClientModule from '../../infrastructure/convex/client.js';
-import type * as LogServerModule from '../../infrastructure/log-server/index.js';
 import type * as MachineModule from '../../infrastructure/machine/index.js';
 import type * as AIGatewayModule from '../ai-gateway/index.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
@@ -29,6 +28,7 @@ import type * as HarnessRegistryModule from '../infrastructure/local/harness/reg
 import type * as ClaudeSdkPackageModule from '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js';
 import type * as HarnessServicesModule from '../infrastructure/local/harness/services/index.js';
 import type * as OutputStoreModule from '../infrastructure/local/process/output-store.js';
+import type * as LogServerModule from '../infrastructure/repository/log/index.js';
 
 const DAEMON_STARTUP_LOG_SOURCE = 'daemon.startup';
 
@@ -87,7 +87,7 @@ const mocks = vi.hoisted(() => ({
   unsubscribed: [] as unknown[],
 }));
 
-vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
+vi.mock('../infrastructure/repository/log/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof LogServerModule>();
   return {
     ...actual,
@@ -97,13 +97,13 @@ vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
       },
       flush: mocks.logServerFlush,
       close: mocks.logServerClose,
-      db: {},
+      repository: {},
     })),
     resolveLogsDbPath: vi.fn(() => '/tmp/chatroom-startup-log-test.sqlite'),
   };
 });
 
-vi.mock('../infrastructure/persistence/index.js', () => ({
+vi.mock('../infrastructure/repository/persistence/index.js', () => ({
   createPersistenceStore: vi.fn(() => ({ close: vi.fn() })),
 }));
 
@@ -280,7 +280,7 @@ vi.mock('./task-state-repository-path.js', async () => {
 
 // Each case starts with no durable state for its machine, and the real home
 // directory holds no daemon state from this file.
-vi.mock('../infrastructure/inbox/store/inbox-db-path.js', async () => {
+vi.mock('../infrastructure/repository/inbox-state/inbox-db-path.js', async () => {
   const { join } = await import('node:path');
   return {
     resolveInboxDbPath: (machineId: string) =>

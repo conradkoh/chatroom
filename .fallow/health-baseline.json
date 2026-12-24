@@ -2124,19 +2124,6 @@
         "count": 1
       }
     },
-    "packages/cli/src/infrastructure/log-server/log-store.ts": {
-      "crap_critical": {
-        "count": 3
-      },
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/cli/src/infrastructure/log-server/resolve-env-slug.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
     "packages/cli/src/infrastructure/machine/crash-loop-tracker.ts": {
       "crap_moderate": {
         "count": 1
@@ -2822,7 +2809,6 @@
     "packages/cli/src/daemon/entry/native-delivery/native-turn-phase.ts:dead code",
     "services/backend/prompts/config.ts:dead code",
     "services/backend/src/domain/entities/backlog-item.ts:dead code",
-    "packages/cli/src/daemon/infrastructure/outbox/lib/durable-coalescing-state-store.ts:high impact",
     "apps/webapp/src/application/auth/resolve.ts:dead code",
     "apps/webapp/src/modules/chatroom/components/AgentPanel/InlineAgentCard.tsx:dead code",
     "apps/webapp/src/modules/chatroom/components/model-selection/modelGroups.ts:high impact",

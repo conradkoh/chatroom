@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { openDurableFifoQueueStore } from './durable-fifo-queue-store.js';
 import { createKeyedFifoBatchedOutboxRegistry } from './keyed-fifo-batched-outbox-registry.js';
+import { openDurableFifoQueueStore } from '../../repository/fifo-outbox/index.js';
 
 describe('keyed fifo registry', () => {
   it('recovers an in-flight key after stopping it without reopening the store', async () => {

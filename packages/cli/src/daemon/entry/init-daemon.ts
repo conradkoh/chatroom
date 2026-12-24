@@ -26,7 +26,6 @@ import {
   getConvexWsClient,
 } from '../../infrastructure/convex/client.js';
 import { formatConvexUrlMismatchWarning } from '../../infrastructure/convex/spawn-env.js';
-import type { AgentLogSink } from '../../infrastructure/log-server/index.js';
 import {
   ensureMachineRegistered,
   loadMachineConfig,
@@ -42,6 +41,7 @@ import { initHarnessRegistry } from '../infrastructure/local/harness/registry.js
 import { getAllHarnesses } from '../infrastructure/local/harness/services/index.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 import { cleanOrphanTempFiles } from '../infrastructure/local/process/output-store.js';
+import type { AgentLogSink } from '../infrastructure/repository/log/index.js';
 import { reapOrphanedProcessGroupsEffect } from '../services/service-interfaces.js';
 
 // ─── Private Helpers ────────────────────────────────────────────────────────

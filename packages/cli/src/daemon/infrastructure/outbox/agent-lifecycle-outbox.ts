@@ -4,7 +4,6 @@ import {
   agentLifecycleFactSchema,
   normalizeAgentLifecycleFact,
 } from './agent-lifecycle-fact-schema.js';
-import { openDurableFifoQueueStore } from './lib/durable-fifo-queue-store.js';
 import {
   createKeyedFifoBatchedOutboxRegistry,
   type KeyedFifoBatchedOutboxRegistry,
@@ -17,6 +16,7 @@ import type {
   AgentLifecycleFact,
   DecodedAgentLifecycleFact,
 } from '../../domain/entities/agent-lifecycle-fact.js';
+import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 
 /**
  * Compile-time compatibility check: the local domain fact union and the backend
@@ -28,7 +28,7 @@ type FactKind<T> = T extends { kind: infer Kind } ? Kind : never;
 type LocalFactKind = FactKind<DecodedAgentLifecycleFact>;
 type BackendFactKind = FactKind<BackendLifecycleFact>;
 type AssertNoMember<T extends never> = T;
-// fallow-ignore-next-line unused-export
+// fallow-ignore-next-line unused-type
 export type LocalKindCompatibility = [
   AssertNoMember<Exclude<BackendFactKind, LocalFactKind>>,
   AssertNoMember<Exclude<LocalFactKind, BackendFactKind>>,

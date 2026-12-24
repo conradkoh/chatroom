@@ -37,10 +37,9 @@ packages/cli/src/daemon/
 │   └── cli-gateway-service/        # index.ts, service/, infrastructure/
 ├── infrastructure/                 # shared outbound and machine-local adapters
 │   ├── convex/publishers/
-│   ├── persistence/
 │   ├── outbox/
 │   ├── inbox/
-│   ├── repository/
+│   ├── repository/                 # SQLite repositories (Drizzle) for reads and writes
 │   ├── local/harness/              # harness adapters and gateway routing
 │   ├── local/process/              # process spawning and orphan tracking
 │   ├── git/
@@ -82,7 +81,7 @@ The tree is the current state. `architecture/layer-boundaries.test.ts` asserts t
 | Orchestrates one operation from ports; no long-lived state                                     | `domain/usecase/`                         | `handleMachineCommand`, `fulfillFileWriteRequest`, `reconcileTaskStatuses` |
 | Owns one Convex watch, claim/lease/ack, pending-row nudge, normalization, dedup, or ordering   | `inbound/`                                | `machine-command-inbox`, `task-status-feed`, `git-request`                 |
 | Holds long-lived in-memory state or resources with a lifecycle                                 | `services/<name>/`                        | `TaskService`, `AgentWorkManager`, `WorkspaceService`                      |
-| Adapts an external system or the local machine with no policy, shared by more than one service | `infrastructure/`                         | publishers, persistence, outbox, harness SDKs, git reader                  |
+| Adapts an external system or the local machine with no policy, shared by more than one service | `infrastructure/`                         | publishers, SQLite repositories, outbox, harness SDKs, git reader          |
 | Adapts an external system or the local machine for one service only                            | `services/<name>/infrastructure/`         | task Convex gateway, git probe                                             |
 | Wires objects, injects handlers, owns start/stop order                                         | `entry/`                                  | `start-daemon.ts`, `daemon-runtime.ts`, `inbound-registry.ts`              |
 | Is the localhost UI, loopback proxy, or ephemeral workflow                                     | `local-web/`, `ai-gateway/`, `ephemeral/` | outside core layers                                                        |
@@ -93,17 +92,17 @@ The tree is the current state. `architecture/layer-boundaries.test.ts` asserts t
 
 ## Dependency rules
 
-| Layer              | May import                                                                                                                                                                  | Must not import                                                                          |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `domain/entities/` | `domain/entities/`, `@workspace/shared/domain/*`                                                                                                                            | any daemon layer, `@workspace/backend`, `api.js`, `convex/*`, `node:*`                   |
-| `domain/usecase/`  | `domain/`, `@workspace/shared/domain/*`, `effect` (pure), pure CLI `utils/` helpers (`error-message.ts`, `format-timestamp.ts`)                                             | `inbound/`, `infrastructure/`, `services/`, `entry/`, slices, Convex, `api.js`, `node:*` |
-| `inbound/`         | `domain/entities/` (types only), Convex transport (`api.js`, `convex/*`), `packages/cli/src/infrastructure/mappers/`                                                        | `domain/usecase/`, `infrastructure/`, `services/`, `entry/`, slices                      |
-| `infrastructure/`  | `domain/entities/` (types only), Convex transport, Node I/O libraries                                                                                                       | `domain/usecase/`, `inbound/`, `services/`, `entry/`, slices                             |
-| `services/`        | `domain/`, `inbound/` port and notification types, `infrastructure/`                                                                                                        | `entry/`, slices                                                                         |
-| `entry/`           | `domain/`, `inbound/`, `infrastructure/`, `services/`, slice entry points                                                                                                   | —                                                                                        |
-| `local-web/`       | `entry/` (stream hub, socket handlers), `infrastructure/` (persistence, repository, socket), `services/cli-gateway-service` (type), `ai-gateway` (type), `domain/entities/` | —                                                                                        |
-| `ai-gateway/`      | own slice, `domain/entities/`, selected `infrastructure/` adapters (`local/harness` model catalog, `socket` helpers)                                                        | `services/`, `entry/`, `inbound/`                                                        |
-| `ephemeral/`       | own slice, `packages/cli/src/infrastructure/`, `api.js`                                                                                                                     | core layers                                                                              |
+| Layer              | May import                                                                                                                                                     | Must not import                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `domain/entities/` | `domain/entities/`, `@workspace/shared/domain/*`                                                                                                               | any daemon layer, `@workspace/backend`, `api.js`, `convex/*`, `node:*`                   |
+| `domain/usecase/`  | `domain/`, `@workspace/shared/domain/*`, `effect` (pure), pure CLI `utils/` helpers (`error-message.ts`, `format-timestamp.ts`)                                | `inbound/`, `infrastructure/`, `services/`, `entry/`, slices, Convex, `api.js`, `node:*` |
+| `inbound/`         | `domain/entities/` (types only), Convex transport (`api.js`, `convex/*`), `packages/cli/src/infrastructure/mappers/`                                           | `domain/usecase/`, `infrastructure/`, `services/`, `entry/`, slices                      |
+| `infrastructure/`  | `domain/entities/` (types only), Convex transport, Node I/O libraries                                                                                          | `domain/usecase/`, `inbound/`, `services/`, `entry/`, slices                             |
+| `services/`        | `domain/`, `inbound/` port and notification types, `infrastructure/`                                                                                           | `entry/`, slices                                                                         |
+| `entry/`           | `domain/`, `inbound/`, `infrastructure/`, `services/`, slice entry points                                                                                      | —                                                                                        |
+| `local-web/`       | `entry/` (stream hub, socket handlers), `infrastructure/` (repository, socket), `services/cli-gateway-service` (type), `ai-gateway` (type), `domain/entities/` | —                                                                                        |
+| `ai-gateway/`      | own slice, `domain/entities/`, selected `infrastructure/` adapters (`local/harness` model catalog, `socket` helpers)                                           | `services/`, `entry/`, `inbound/`                                                        |
+| `ephemeral/`       | own slice, `packages/cli/src/infrastructure/`, `api.js`                                                                                                        | core layers                                                                              |
 
 Core layers (`domain`, `inbound`, `infrastructure`, `services`) must not import `local-web/`, `ai-gateway/`, or `ephemeral/`. Only `entry/` constructs and starts slices.
 
@@ -135,6 +134,8 @@ The guard test asserts this table for every production file under `daemon/`. It 
 
 - `architecture/layer-boundaries.test.ts` scans the daemon sources. It asserts the dependency table above, the watch scope rule (watches live only in `inbound/`), the module-level slot rule, the absence of `services/*/domain/`, the domain import rules, and the absence of `handle*`, `fulfill*`, and `process*` feature files in `entry/`. It also proves the scanner reports a forbidden import.
 - `architecture/wire-vocabulary.test.ts` keeps the pure domain harness and reason lists equal to the backend wire values.
+- `architecture/sql-boundary.test.ts` keeps raw SQL inside repository schema and opener files.
+- `architecture/persistence-schema-compatibility.test.ts` proves on-disk SQLite compatibility against frozen pre-refactor DDL databases.
 - `entry/inbound-registry.duplicate-guard.test.ts` asserts one watch per Convex query.
 - Run `pnpm typecheck`, `pnpm test`, `pnpm lint:fix`, and `pnpm format:fix` for every change.
 
