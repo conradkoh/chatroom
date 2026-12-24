@@ -3,7 +3,7 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import type { Id } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
-import { deleteSessionLastActivityAt, upsertSessionLastActivityAt } from './lib/lastAtProjections';
+import { upsertSessionLastActivityAt } from './lib/lastAtProjections';
 
 /**
  * Device info for session tracking.
@@ -87,95 +87,6 @@ export const listMySessions = query({
     });
 
     return { success: true, sessions };
-  },
-});
-
-/**
- * Revokes (deletes) a specific session for the current user.
- * Cannot revoke the current session - use logout instead.
- */
-export const revokeSession = mutation({
-  args: {
-    sessionIdToRevoke: v.id('sessions'),
-    ...SessionIdArg,
-  },
-  handler: async (ctx, args): Promise<{ success: boolean; reason?: string | undefined }> => {
-    // Get the current session and user
-    const currentSession = await ctx.db
-      .query('sessions')
-      .withIndex('by_sessionId', (q) => q.eq('sessionId', args.sessionId))
-      .first();
-
-    if (!currentSession || !currentSession.userId) {
-      return { success: false, reason: 'not_authenticated' };
-    }
-
-    // Get the session to revoke
-    const sessionToRevoke = await ctx.db.get('sessions', args.sessionIdToRevoke);
-
-    if (!sessionToRevoke) {
-      return { success: false, reason: 'session_not_found' };
-    }
-
-    // Verify the session belongs to the current user
-    if (sessionToRevoke.userId?.toString() !== currentSession.userId.toString()) {
-      return { success: false, reason: 'unauthorized' };
-    }
-
-    // Prevent revoking the current session
-    if (sessionToRevoke.sessionId === args.sessionId) {
-      return { success: false, reason: 'cannot_revoke_current_session' };
-    }
-
-    // Delete the session
-    await ctx.db.delete('sessions', args.sessionIdToRevoke);
-    await deleteSessionLastActivityAt(ctx, sessionToRevoke._id);
-
-    return { success: true };
-  },
-});
-
-/**
- * Revokes all sessions for the current user except the current one.
- */
-export const revokeAllOtherSessions = mutation({
-  args: {
-    ...SessionIdArg,
-  },
-  handler: async (
-    ctx,
-    args
-  ): Promise<{
-    success: boolean;
-    revokedCount?: number | undefined;
-    reason?: string | undefined;
-  }> => {
-    // Get the current session and user
-    const currentSession = await ctx.db
-      .query('sessions')
-      .withIndex('by_sessionId', (q) => q.eq('sessionId', args.sessionId))
-      .first();
-
-    if (!currentSession || !currentSession.userId) {
-      return { success: false, reason: 'not_authenticated' };
-    }
-
-    // Get all other sessions for this user
-    const otherSessions = await ctx.db
-      .query('sessions')
-      .withIndex('by_userId', (q) => q.eq('userId', currentSession.userId))
-      .filter((q) => q.neq(q.field('sessionId'), args.sessionId))
-      .collect();
-
-    // Delete all other sessions
-    let revokedCount = 0;
-    for (const session of otherSessions) {
-      await ctx.db.delete('sessions', session._id);
-      await deleteSessionLastActivityAt(ctx, session._id);
-      revokedCount++;
-    }
-
-    return { success: true, revokedCount };
   },
 });
 

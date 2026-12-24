@@ -133,7 +133,6 @@ import type * as savedCommands from "../savedCommands.js";
 import type * as savedCommandsAuth from "../savedCommandsAuth.js";
 import type * as scheduledPrompts from "../scheduledPrompts.js";
 import type * as searchConfigFavorites from "../searchConfigFavorites.js";
-import type * as serviceDesk from "../serviceDesk.js";
 import type * as sessions from "../sessions.js";
 import type * as skills from "../skills.js";
 import type * as standingInstructions from "../standingInstructions.js";
@@ -303,7 +302,6 @@ declare const fullApi: ApiFromModules<{
   savedCommandsAuth: typeof savedCommandsAuth;
   scheduledPrompts: typeof scheduledPrompts;
   searchConfigFavorites: typeof searchConfigFavorites;
-  serviceDesk: typeof serviceDesk;
   sessions: typeof sessions;
   skills: typeof skills;
   standingInstructions: typeof standingInstructions;

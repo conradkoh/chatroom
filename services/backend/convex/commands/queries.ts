@@ -37,38 +37,6 @@ export async function handleListCommands(
     .collect();
 }
 
-export async function handleListActiveRuns(
-  ctx: QueryCtx,
-  args: {
-    machineId: string;
-    workingDir: string;
-  }
-) {
-  const pendingRuns = await ctx.db
-    .query('chatroom_commandRunsV2')
-    .withIndex('by_machine_workingDir_status', (q) =>
-      q.eq('machineId', args.machineId).eq('workingDir', args.workingDir).eq('status', 'pending')
-    )
-    .collect();
-
-  const runningRuns = await ctx.db
-    .query('chatroom_commandRunsV2')
-    .withIndex('by_machine_workingDir_status', (q) =>
-      q.eq('machineId', args.machineId).eq('workingDir', args.workingDir).eq('status', 'running')
-    )
-    .collect();
-
-  return [...pendingRuns, ...runningRuns]
-    .sort((a, b) => b.startedAt - a.startedAt)
-    .map((r) => ({
-      _id: r._id,
-      commandName: r.commandName,
-      script: r.script,
-      status: r.status,
-      startedAt: r.startedAt,
-    }));
-}
-
 /** Run metadata for history lists — tail lives in chatroom_commandRunTailsV2. */
 export async function handleListRunsV2(
   ctx: QueryCtx,

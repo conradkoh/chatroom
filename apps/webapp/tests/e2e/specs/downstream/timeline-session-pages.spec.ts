@@ -48,7 +48,11 @@ async function sendUserRow(
     type: 'message',
     ...(startInNewSession ? { startInNewSession: true } : {}),
   });
-  const activeTasks = await client.query(api.tasks.listActiveTasks, { sessionId, chatroomId });
+  const activeTasks = await client.query(api.tasks.listTasks, {
+    sessionId,
+    chatroomId,
+    statusFilter: 'active',
+  });
   for (const task of activeTasks) {
     await client.mutation(api.tasks.completeTaskById, {
       sessionId,

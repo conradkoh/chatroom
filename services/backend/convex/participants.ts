@@ -6,7 +6,6 @@ import { mutation, query } from './_generated/server';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { withActiveTeamStructure } from './lib/chatroomTeam';
-import { getRolePriority } from './lib/hierarchy';
 import {
   PARTICIPANT_HEARTBEAT_MIN_INTERVAL_MS,
   CONNECTION_CLOSE_REQUEST_TTL_MS,
@@ -14,9 +13,7 @@ import {
 import {
   NATIVE_WAITING_ACTION,
   PARTICIPANT_EXITED_ACTION,
-  isActiveParticipant,
 } from '../src/domain/entities/participant';
-import { getAgentViewStatus } from '../src/domain/usecase/chatroom/get-agent-view-status';
 import { getTeamRolesFromChatroom } from '../src/domain/usecase/chatroom/get-team-roles';
 import { findActiveAssignedTaskForRole } from '../src/domain/usecase/task/find-acknowledged-task-for-role';
 import { autoPromoteUnplacedRoom } from '../src/domain/usecase/task/promote-unplaced-room';
@@ -164,23 +161,6 @@ export const join = mutation({
   },
 });
 
-/** Returns all participants in a chatroom. */
-export const list = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-  },
-  handler: async (ctx, args) => {
-    // Validate session and check chatroom access (chatroom not needed)
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-
-    return await ctx.db
-      .query('chatroom_participants')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-      .collect();
-  },
-});
-
 /** Marks a participant as exited in a chatroom (agent stopped). */
 export const leave = mutation({
   args: {
@@ -224,79 +204,4 @@ export const getByRole = query({
   },
 });
 
-/** Returns the highest-priority participant role in a chatroom for broadcast message routing. */
-export const getHighestPriorityWaitingRole = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-  },
-  handler: async (ctx, args) => {
-    // Validate session and check chatroom access (chatroom not needed)
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-
-    const participants = await ctx.db
-      .query('chatroom_participants')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-      .collect();
-
-    const presentParticipants = participants.filter(
-      (p) => p.role.toLowerCase() !== 'user' && isActiveParticipant(p)
-    );
-
-    if (presentParticipants.length === 0) {
-      return null;
-    }
-
-    // Sort by priority (lower number = higher priority)
-    presentParticipants.sort((a, b) => getRolePriority(a.role) - getRolePriority(b.role));
-
-    return presentParticipants[0]?.role ?? null;
-  },
-});
-
 // updateAgentStatus removed — liveness is now tracked via lastSeenAt + lastSeenAction only.
-
-/** Returns the current connection ID for a participant role, used to detect superseded get-next-task processes. */
-export const getConnectionId = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-    role: v.string(),
-  },
-  handler: async (ctx, args) => {
-    // Validate session and check chatroom access (chatroom not needed)
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-
-    const participant = await getParticipantByChatroomRole(ctx, args.chatroomId, args.role);
-
-    return participant?.connectionId ?? null;
-  },
-});
-
-// ─── Team Lifecycle (lastSeenAt-based) ──────────────────────────────────────
-
-/** Returns participant presence state for all team roles. */
-export const getTeamLifecycle = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-  },
-  handler: async (ctx, args) => {
-    const {
-      session: { userId },
-    } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    const view = await getAgentViewStatus(ctx, { chatroomId: args.chatroomId, userId });
-    if (!view) return null;
-    return {
-      teamId: view.teamId,
-      teamName: view.teamName,
-      expectedRoles: view.teamRoles,
-      participants: view.agents.map((a) => ({
-        role: a.role,
-        lastSeenAt: a.lastSeenAt,
-        lastSeenAction: a.lastSeenAction,
-      })),
-      hasHistory: view.hasHistory,
-    };
-  },
-});

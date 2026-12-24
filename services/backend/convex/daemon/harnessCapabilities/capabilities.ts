@@ -7,7 +7,7 @@
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
-import { mutation, query } from '../../_generated/server';
+import { mutation } from '../../_generated/server';
 import { requireMachineOwner } from '../../auth/cli/machineAccess';
 
 // ─── publishMachineCapabilities ───────────────────────────────────────────────
@@ -66,25 +66,5 @@ export const publishMachineCapabilities = mutation({
     } else {
       await ctx.db.insert('chatroom_machineCapabilities', entry);
     }
-  },
-});
-
-// ─── getForMachine ────────────────────────────────────────────────────────────
-
-/** Read the current machine registry workspaces (for merge-on-refresh). */
-export const getForMachine = query({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-  },
-  handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
-
-    const existing = await ctx.db
-      .query('chatroom_machineCapabilities')
-      .withIndex('by_machineId', (q) => q.eq('machineId', args.machineId))
-      .first();
-
-    return existing?.workspaces ?? null;
   },
 });
