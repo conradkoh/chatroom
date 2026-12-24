@@ -164,6 +164,26 @@ describe('PageNavigator', () => {
     expect(band.className).toMatch(/\bmd:h-7\b/);
   });
 
+  it('colors the label band with the muted text token and no status token', () => {
+    render(
+      <PageNavigator
+        pageKind="pre-session"
+        hasPrevPage={false}
+        hasNextPage
+        isOnLatestPage={false}
+        onPrev={vi.fn()}
+        onNext={vi.fn()}
+        onJumpToLatest={vi.fn()}
+      />
+    );
+
+    const band = screen.getByTestId('conversation-page-label');
+    const label = band.querySelector('span');
+    expect(label?.className).toContain('text-chatroom-text-muted');
+    expect(band.className).not.toContain('chatroom-status-warning');
+    expect(label?.className).not.toContain('chatroom-status-warning');
+  });
+
   it('shows one label band per page kind', () => {
     const cases: [PageKind, string][] = [
       ['session', 'Session'],
