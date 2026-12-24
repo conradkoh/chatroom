@@ -21,7 +21,7 @@ import { createTaskChangeFeed } from './test-fixtures/task-change-feed.js';
 import { api } from '../../../../api.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
-import { createTaskStateRepository } from '../infrastructure/repository/task-state-repository.js';
+import { createTaskStateRepository } from '../infrastructure/repository/task-state/index.js';
 
 const MACHINE = 'machine-first-boot';
 const CHATROOM = 'room-first-boot';

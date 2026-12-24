@@ -6,11 +6,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, test } from 'vitest';
 
 import { createTaskStateRepository } from './task-state-repository.js';
-import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
+import type { AssignedTask } from '../../../../../domain/entities/assigned-task.js';
 import {
   createInMemoryTaskStateRepository,
   type TaskStateRepository,
-} from '../../../../infrastructure/inbox/task-state-repository.js';
+} from '../../../../../infrastructure/inbox/task-state-repository.js';
 
 function task(
   taskId: string,

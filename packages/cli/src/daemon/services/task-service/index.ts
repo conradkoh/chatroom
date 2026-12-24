@@ -49,7 +49,7 @@ export {
   type TaskHandoffRecord,
   type TaskHandoffRepository,
 } from './infrastructure/repository/task-handoff-repository.js';
-export { createTaskStateRepository } from './infrastructure/repository/task-state-repository.js';
+export { createTaskStateRepository } from './infrastructure/repository/task-state/index.js';
 export { createDaemonAuditPort } from './infrastructure/adapters/daemon-audit-port.js';
 export {
   type NativeDeliveryDelivered,
