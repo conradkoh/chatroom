@@ -116,9 +116,9 @@ describe('task change stream apply', () => {
     await applier.apply(
       upsertChange({ seq: 1, task: task({ status: 'in_progress', updatedAt: 2_000 }) })
     );
-    expect(
-      service.completeTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })
-    ).toBe(true);
+    expect(service.completeTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBe(
+      true
+    );
     await service.flushTaskProjections();
 
     // An older active row at the feed revision cannot regress the local row.
