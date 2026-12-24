@@ -170,6 +170,7 @@ describe('task_complete recovery', () => {
     await service.flushTaskProjections();
 
     expect(facts).toHaveLength(2);
+    expect(facts.map((fact) => fact.updatedAt)).toEqual([BOOT_NOW, 6_000]);
     expect(facts[1]).toEqual(
       expect.objectContaining({
         taskId: TASK,
@@ -178,7 +179,6 @@ describe('task_complete recovery', () => {
         completedAt: 6_000,
       })
     );
-    expect(facts[1]?.updatedAt as number).toBeGreaterThan(facts[0]?.updatedAt as number);
     expect(service.taskInboxState.getForRole(CHATROOM, ROLE, TASK)).toMatchObject({
       status: 'completed',
       updatedAt: 6_000,

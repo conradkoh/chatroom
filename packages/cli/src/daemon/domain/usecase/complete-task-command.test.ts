@@ -37,9 +37,9 @@ describe('completeTaskCommand', () => {
       taskId: 'task-1',
     });
     expect(reconcileTasksFromBackend).not.toHaveBeenCalled();
-    const message = log.mock.calls[0]?.[0] as string;
-    expect(message).toContain('completed=true');
-    expect(message).not.toContain('reconciled=true');
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('completed=true'));
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('reconciled=true'));
   });
 
   test('reconciles once and retries when the first completion fails', async () => {
@@ -49,8 +49,7 @@ describe('completeTaskCommand', () => {
 
     expect(reconcileTasksFromBackend).toHaveBeenCalledTimes(1);
     expect(completeTask).toHaveBeenCalledTimes(2);
-    const message = log.mock.calls[0]?.[0] as string;
-    expect(message).toContain('completed=true reconciled=true');
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('completed=true reconciled=true'));
   });
 
   test('resolves without throwing when the retry also fails', async () => {
@@ -60,7 +59,6 @@ describe('completeTaskCommand', () => {
 
     expect(reconcileTasksFromBackend).toHaveBeenCalledTimes(1);
     expect(completeTask).toHaveBeenCalledTimes(2);
-    const message = log.mock.calls[0]?.[0] as string;
-    expect(message).toContain('completed=false reconciled=true');
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('completed=false reconciled=true'));
   });
 });
