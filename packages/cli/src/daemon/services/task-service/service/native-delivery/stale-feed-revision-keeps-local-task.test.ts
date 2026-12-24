@@ -28,7 +28,7 @@ import {
   AgentWorkManager,
   createAgentTaskStateService,
 } from '../../../agent-process-service/index.js';
-import { createInMemoryTaskHandoffRepository } from '../../infrastructure/repository/task-handoff-repository.js';
+import { createInMemoryTaskHandoffRepository } from '../../infrastructure/repository/task-handoff/index.js';
 import { createTaskService } from '../task-service.js';
 
 const CHATROOM = 'jn7fmvz7sd76z5wwgj1m7ty6vd7z81x2';

@@ -48,7 +48,7 @@ export {
   createInMemoryTaskHandoffRepository,
   type TaskHandoffRecord,
   type TaskHandoffRepository,
-} from './infrastructure/repository/task-handoff-repository.js';
+} from './infrastructure/repository/task-handoff/index.js';
 export { createTaskStateRepository } from './infrastructure/repository/task-state/index.js';
 export { createDaemonAuditPort } from './infrastructure/adapters/daemon-audit-port.js';
 export {

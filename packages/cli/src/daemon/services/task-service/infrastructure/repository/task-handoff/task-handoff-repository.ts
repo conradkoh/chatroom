@@ -1,6 +1,8 @@
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { and, eq } from 'drizzle-orm';
+
+import type { SqliteConnection } from '../../../../../infrastructure/repository/sqlite/drizzle-client.js';
+import { openTaskHandoffDatabase } from './open-database.js';
+import { taskHandoffs } from './schema.js';
 
 /**
  * Durable latest-handoff record for one daemon-owned role in one chatroom.
@@ -32,12 +34,12 @@ export interface TaskHandoffRepository {
 }
 
 type HandoffRow = {
-  chatroom_id: string;
+  chatroomId: string;
   role: string;
-  task_ids_json: string;
-  next_task_id: string | null;
-  target_role: string;
-  handed_off_at: number;
+  taskIdsJson: string;
+  nextTaskId: string | null;
+  targetRole: string;
+  handedOffAt: number;
 };
 
 function normalizeRole(role: string): string {
@@ -45,70 +47,73 @@ function normalizeRole(role: string): string {
 }
 
 function mapRow(row: HandoffRow): TaskHandoffRecord {
-  const taskIds: unknown = JSON.parse(row.task_ids_json);
+  const taskIds: unknown = JSON.parse(row.taskIdsJson);
   if (!Array.isArray(taskIds) || !taskIds.every((taskId) => typeof taskId === 'string')) {
     throw new Error('Invalid task handoff task_ids_json');
   }
   return {
-    chatroomId: row.chatroom_id,
+    chatroomId: row.chatroomId,
     role: row.role,
     taskIds,
-    ...(row.next_task_id ? { nextTaskId: row.next_task_id } : {}),
-    targetRole: row.target_role,
-    handedOffAt: row.handed_off_at,
+    ...(row.nextTaskId ? { nextTaskId: row.nextTaskId } : {}),
+    targetRole: row.targetRole,
+    handedOffAt: row.handedOffAt,
   };
 }
 
 export function createTaskHandoffRepository(dbPath: string): TaskHandoffRepository {
-  mkdirSync(dirname(dbPath), { recursive: true });
-  const db = new DatabaseSync(dbPath);
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS task_handoffs (
-      chatroom_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      task_ids_json TEXT NOT NULL,
-      next_task_id TEXT,
-      target_role TEXT NOT NULL,
-      handed_off_at INTEGER NOT NULL,
-      PRIMARY KEY (chatroom_id, role)
-    )
-  `);
+  const connection: SqliteConnection = openTaskHandoffDatabase(dbPath);
+  const { db } = connection;
   return {
     async record(record) {
-      db.prepare(
-        `INSERT INTO task_handoffs
-           (chatroom_id, role, task_ids_json, next_task_id, target_role, handed_off_at)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(chatroom_id, role) DO UPDATE SET
-           task_ids_json = excluded.task_ids_json,
-           next_task_id = excluded.next_task_id,
-           target_role = excluded.target_role,
-           handed_off_at = excluded.handed_off_at`
-      ).run(
-        record.chatroomId,
-        normalizeRole(record.role),
-        JSON.stringify(record.taskIds),
-        record.nextTaskId ?? null,
-        record.targetRole,
-        record.handedOffAt
-      );
+      const taskIdsJson = JSON.stringify(record.taskIds);
+      const nextTaskId = record.nextTaskId ?? null;
+      db.insert(taskHandoffs)
+        .values({
+          chatroomId: record.chatroomId,
+          role: normalizeRole(record.role),
+          taskIdsJson,
+          nextTaskId,
+          targetRole: record.targetRole,
+          handedOffAt: record.handedOffAt,
+        })
+        .onConflictDoUpdate({
+          target: [taskHandoffs.chatroomId, taskHandoffs.role],
+          set: {
+            taskIdsJson,
+            nextTaskId,
+            targetRole: record.targetRole,
+            handedOffAt: record.handedOffAt,
+          },
+        })
+        .run();
     },
     async getLatest(chatroomId, role) {
       const row = db
-        .prepare(
-          'SELECT chatroom_id, role, task_ids_json, next_task_id, target_role, handed_off_at FROM task_handoffs WHERE chatroom_id = ? AND role = ?'
+        .select({
+          chatroomId: taskHandoffs.chatroomId,
+          role: taskHandoffs.role,
+          taskIdsJson: taskHandoffs.taskIdsJson,
+          nextTaskId: taskHandoffs.nextTaskId,
+          targetRole: taskHandoffs.targetRole,
+          handedOffAt: taskHandoffs.handedOffAt,
+        })
+        .from(taskHandoffs)
+        .where(
+          and(eq(taskHandoffs.chatroomId, chatroomId), eq(taskHandoffs.role, normalizeRole(role)))
         )
-        .get(chatroomId, normalizeRole(role)) as HandoffRow | undefined;
+        .get();
       return row ? mapRow(row) : null;
     },
     async delete(chatroomId, role) {
-      db.prepare('DELETE FROM task_handoffs WHERE chatroom_id = ? AND role = ?').run(
-        chatroomId,
-        normalizeRole(role)
-      );
+      db.delete(taskHandoffs)
+        .where(
+          and(eq(taskHandoffs.chatroomId, chatroomId), eq(taskHandoffs.role, normalizeRole(role)))
+        )
+        .run();
     },
     close() {
-      db.close();
+      connection.close();
     },
   };
 }

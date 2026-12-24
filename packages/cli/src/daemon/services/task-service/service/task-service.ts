@@ -77,7 +77,7 @@ import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repos
 import {
   type TaskHandoffRepository,
   type TaskHandoffRecord,
-} from '../infrastructure/repository/task-handoff-repository.js';
+} from '../infrastructure/repository/task-handoff/index.js';
 
 const REJECTED_PROJECTION_RECONCILE_DELAY_MS = 100;
 /** Upper bound on the diagnostic last-error string kept in mirror reconcile stats. */

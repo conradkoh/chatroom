@@ -12,7 +12,7 @@ import {
   type TaskStateRepository,
 } from '../../../infrastructure/inbox/task-state-repository.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
-import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
+import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff/index.js';
 
 function backendRow() {
   return {

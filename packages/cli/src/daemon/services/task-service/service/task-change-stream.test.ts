@@ -14,7 +14,7 @@ import type {
   TaskChangeStreamEntry,
 } from '../../../domain/entities/machine-action-stream.js';
 import { createTaskChangeStreamApplier } from '../../../inbound/action-stream/task-change-stream-applier.js';
-import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
+import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff/index.js';
 
 function task(overrides: Partial<AssignedTask> = {}): AssignedTask {
   return {
