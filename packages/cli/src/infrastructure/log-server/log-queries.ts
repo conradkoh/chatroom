@@ -104,20 +104,24 @@ export function buildHistoryQuery(
 
 export function buildDimensionQueries(
   chatroomId: string,
+  range: { fromTimestamp: number; toTimestamp: number },
   limit?: number | undefined
 ): { roles: SqlQuery; harnesses: SqlQuery; sources: SqlQuery } {
-  const params = [chatroomId, clampLogLimit(limit)];
+  const windowCte =
+    'WITH w AS MATERIALIZED (SELECT metadata_json, source FROM log_entries ' +
+    "WHERE json_extract(metadata_json, '$.chatroomId') = ? AND timestamp >= ? AND timestamp <= ?)";
+  const params = [chatroomId, range.fromTimestamp, range.toTimestamp, clampLogLimit(limit)];
   return {
     roles: {
-      sql: "SELECT DISTINCT json_extract(metadata_json, '$.role') AS v FROM log_entries WHERE json_extract(metadata_json, '$.chatroomId') = ? AND json_extract(metadata_json, '$.role') IS NOT NULL ORDER BY v LIMIT ?",
+      sql: `${windowCte} SELECT DISTINCT json_extract(metadata_json, '$.role') AS v FROM w WHERE json_extract(metadata_json, '$.role') IS NOT NULL ORDER BY v LIMIT ?`,
       params,
     },
     harnesses: {
-      sql: "SELECT DISTINCT json_extract(metadata_json, '$.harness') AS v FROM log_entries WHERE json_extract(metadata_json, '$.chatroomId') = ? AND json_extract(metadata_json, '$.harness') IS NOT NULL ORDER BY v LIMIT ?",
+      sql: `${windowCte} SELECT DISTINCT json_extract(metadata_json, '$.harness') AS v FROM w WHERE json_extract(metadata_json, '$.harness') IS NOT NULL ORDER BY v LIMIT ?`,
       params,
     },
     sources: {
-      sql: "SELECT DISTINCT substr(source, 9) AS v FROM log_entries WHERE json_extract(metadata_json, '$.chatroomId') = ? AND source LIKE 'harness:%' ORDER BY v LIMIT ?",
+      sql: `${windowCte} SELECT DISTINCT substr(source, 9) AS v FROM w WHERE source LIKE 'harness:%' ORDER BY v LIMIT ?`,
       params,
     },
   };

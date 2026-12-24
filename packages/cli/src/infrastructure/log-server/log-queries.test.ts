@@ -22,7 +22,7 @@ function plan(db: DatabaseSync, query: SqlQuery): string {
 }
 
 describe('log queries', () => {
-  it('reads chatroom history and dimensions through the chatroom indexes', () => {
+  it('reads chatroom history and after-id pages through the chatroom timestamp index', () => {
     const db = openLogDatabase(join(tmpdir(), `logs-${randomUUID()}.sqlite`));
     const now = Date.now();
     const history = buildHistoryQuery({
@@ -32,7 +32,9 @@ describe('log queries', () => {
       toTimestamp: now,
       limit: 500,
     });
-    expect(plan(db, history)).toContain('idx_log_entries_chatroom_timestamp_id');
+    expect(plan(db, history)).toContain(
+      'idx_log_entries_chatroom_timestamp_id (<expr>=? AND timestamp>? AND timestamp<?)'
+    );
 
     const afterId = buildAfterIdQuery({
       scope: { kind: 'chatroom', chatroomId: 'room-a' },
@@ -40,15 +42,46 @@ describe('log queries', () => {
       toTimestamp: now,
       limit: 500,
     });
-    expect(plan(db, afterId)).toContain('idx_log_entries_chatroom_timestamp_id');
-
-    const dimensions = buildDimensionQueries('room-a', 100);
-    expect(plan(db, dimensions.roles)).toContain('idx_log_entries_chatroom_role_timestamp_id');
-    expect(plan(db, dimensions.harnesses)).toContain(
-      'idx_log_entries_chatroom_harness_timestamp_id'
+    expect(plan(db, afterId)).toContain(
+      'idx_log_entries_chatroom_timestamp_id (<expr>=? AND timestamp>? AND timestamp<?)'
     );
-    expect(plan(db, dimensions.sources)).toContain('idx_log_entries_chatroom_source_timestamp_id');
     db.close();
+  });
+
+  it('materializes the time window before it reads the dimension values', () => {
+    const db = openLogDatabase(join(tmpdir(), `logs-${randomUUID()}.sqlite`));
+    const now = Date.now();
+    const dimensions = buildDimensionQueries(
+      'room-a',
+      { fromTimestamp: now - 3_600_000, toTimestamp: now },
+      100
+    );
+    for (const query of [dimensions.roles, dimensions.harnesses, dimensions.sources]) {
+      const p = plan(db, query);
+      expect(p).toContain('MATERIALIZE w');
+      expect(p).toContain(
+        'idx_log_entries_chatroom_timestamp_id (<expr>=? AND timestamp>? AND timestamp<?)'
+      );
+      expect(p).not.toContain('idx_log_entries_chatroom_role_timestamp_id');
+      expect(p).not.toContain('idx_log_entries_chatroom_harness_timestamp_id');
+      expect(p).not.toContain('idx_log_entries_chatroom_source_timestamp_id');
+      expect(p).not.toContain('SCAN log_entries');
+    }
+    expect(dimensions.roles.params).toEqual(['room-a', now - 3_600_000, now, 100]);
+    db.close();
+  });
+
+  it('binds the window bounds and clamps the dimension limit', () => {
+    const dimensions = buildDimensionQueries(
+      'room-a',
+      { fromTimestamp: 100, toTimestamp: 200 },
+      5000
+    );
+    for (const query of [dimensions.roles, dimensions.harnesses, dimensions.sources]) {
+      expect(query.sql).toContain('timestamp >= ?');
+      expect(query.sql).toContain('timestamp <= ?');
+      expect(query.params).toEqual(['room-a', 100, 200, 1000]);
+    }
   });
 
   it('binds the metadata filters in clause order and clamps the limit', () => {
