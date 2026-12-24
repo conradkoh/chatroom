@@ -14,7 +14,12 @@ import {
   releaseChatroomSwitcherPartition,
   type ChatroomSwitcherPartitionState,
 } from './chatroomSwitcherPartitionStore';
-import { buildChatroomSwitcherRows, getChatroomSwitcherKeywords } from './chatroomSwitcherRows';
+import {
+  buildChatroomSwitcherRows,
+  getChatroomSwitcherKeywords,
+  getOnlineChatroomIds,
+  sortChatroomSwitcherChatrooms,
+} from './chatroomSwitcherRows';
 import { ChatroomSwitcherVirtualizedList } from './ChatroomSwitcherVirtualizedList';
 import { CommandDialogContent, CommandDialogRoot } from './shared/CommandDialogContent';
 
@@ -31,7 +36,6 @@ import { useChatroomListingStatuses } from '@/modules/chatroom/hooks/useChatroom
 import { useCommandDialogShortcut } from '@/modules/chatroom/hooks/useCommandDialogShortcut';
 import { useEscapeToClear } from '@/modules/chatroom/hooks/useEscapeToClear';
 import { requestComposerFocusAfterNavigation } from '@/modules/chatroom/utils/pendingComposerFocus';
-import { sortChatroomsWithCurrentFirst } from '@/modules/chatroom/utils/sortChatroomsWithCurrentFirst';
 
 /**
  * Global Cmd+K chatroom switcher.
@@ -74,15 +78,20 @@ export function ChatroomSwitcher() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const activeChatroomId = pathname === '/app/chatroom' ? searchParams.get('id') : null;
-  const { chatrooms, statuses, ephemeralChildrenByParentId } = useChatroomListingStatuses();
+  const { chatrooms, statuses, ephemeralChildrenByParentId, activeEphemeralParentIds } =
+    useChatroomListingStatuses();
+  const onlineChatroomIds = useMemo(
+    () => getOnlineChatroomIds(chatrooms ?? [], statuses, activeEphemeralParentIds),
+    [chatrooms, statuses, activeEphemeralParentIds]
+  );
   const switcherChatrooms = useMemo(() => {
     if (!chatrooms) return undefined;
     const activeChatrooms = chatrooms.filter(
       (chatroom) =>
         chatroom.status !== 'completed' && statuses.get(chatroom._id)?.state !== 'completed'
     );
-    return sortChatroomsWithCurrentFirst(activeChatrooms, activeChatroomId);
-  }, [chatrooms, activeChatroomId, statuses]);
+    return sortChatroomSwitcherChatrooms(activeChatrooms, activeChatroomId, onlineChatroomIds);
+  }, [chatrooms, activeChatroomId, statuses, onlineChatroomIds]);
 
   const [partitionState$, setPartitionState$] =
     useState<Observable<ChatroomSwitcherPartitionState> | null>(null);
@@ -140,15 +149,27 @@ export function ChatroomSwitcher() {
 
   const displayChatrooms = useMemo(() => {
     if (!isSearching && partitionStatus === 'ready' && preloadedChatrooms.length > 0) {
-      return preloadedChatrooms;
+      return sortChatroomSwitcherChatrooms(preloadedChatrooms, activeChatroomId, onlineChatroomIds);
     }
     return switcherChatrooms;
-  }, [isSearching, partitionStatus, preloadedChatrooms, switcherChatrooms]);
+  }, [
+    isSearching,
+    partitionStatus,
+    preloadedChatrooms,
+    switcherChatrooms,
+    activeChatroomId,
+    onlineChatroomIds,
+  ]);
 
   const rows = useMemo(
     () =>
-      buildChatroomSwitcherRows(displayChatrooms ?? [], searchValue, ephemeralChildrenByParentId),
-    [displayChatrooms, searchValue, ephemeralChildrenByParentId]
+      buildChatroomSwitcherRows(
+        displayChatrooms ?? [],
+        searchValue,
+        ephemeralChildrenByParentId,
+        onlineChatroomIds
+      ),
+    [displayChatrooms, searchValue, ephemeralChildrenByParentId, onlineChatroomIds]
   );
 
   // Reset search when closing

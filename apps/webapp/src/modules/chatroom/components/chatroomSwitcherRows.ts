@@ -1,3 +1,6 @@
+import { isChatroomActiveState } from '@workspace/shared/domain/chatroom-activity-status';
+
+import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { fuzzyFilter } from '@/lib/fuzzyMatch';
 import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/ephemeral/ephemeralCopy';
 import {
@@ -9,10 +12,13 @@ import type {
   ChatroomWithStatus,
   ListedEphemeralChild,
 } from '@/modules/chatroom/context/ChatroomListingContext';
+import { sortChatroomsWithCurrentFirst } from '@/modules/chatroom/utils/sortChatroomsWithCurrentFirst';
 import { getChatroomDisplayName } from '@/modules/chatroom/viewModels/chatroomViewModel';
 
 export const CHATROOM_SWITCHER_ITEM_ROW_HEIGHT = 32;
 export const CHATROOM_SWITCHER_HEADING_ROW_HEIGHT = 28;
+
+const EMPTY_CHATROOM_IDS: ReadonlySet<string> = new Set();
 
 export type ChatroomSwitcherRow =
   | { type: 'heading'; id: string; label: string }
@@ -48,6 +54,39 @@ export function getEphemeralChildSwitcherName(child: ListedEphemeralChild): stri
   return child.name || EPHEMERAL_CHILD_FALLBACK_NAME;
 }
 
+/**
+ * The main chatroom ids that match the listing Active rule: own projected
+ * state `active` or `attention`, or a parent in `activeEphemeralParentIds`.
+ */
+export function getOnlineChatroomIds(
+  chatrooms: readonly Pick<ChatroomWithStatus, '_id'>[],
+  statuses: ReadonlyMap<string, ChatroomStatus>,
+  activeEphemeralParentIds: ReadonlySet<string> = EMPTY_CHATROOM_IDS
+): ReadonlySet<string> {
+  const isOnline = (id: string): boolean =>
+    activeEphemeralParentIds.has(id) || isChatroomActiveState(statuses.get(id)?.state);
+  return new Set(
+    chatrooms.filter((chatroom) => isOnline(chatroom._id)).map((chatroom) => chatroom._id)
+  );
+}
+
+/**
+ * Keeps the current chatroom first, then places online chatrooms before
+ * offline chatrooms. Relative order stays stable inside each group.
+ */
+export function sortChatroomSwitcherChatrooms(
+  chatrooms: ChatroomWithStatus[],
+  currentChatroomId: string | null,
+  onlineChatroomIds: ReadonlySet<string>
+): ChatroomWithStatus[] {
+  const currentFirst = sortChatroomsWithCurrentFirst(chatrooms, currentChatroomId);
+  const current = currentFirst.find((chatroom) => chatroom._id === currentChatroomId);
+  const remaining = currentFirst.filter((chatroom) => chatroom !== current);
+  const online = remaining.filter((chatroom) => onlineChatroomIds.has(chatroom._id));
+  const offline = remaining.filter((chatroom) => !onlineChatroomIds.has(chatroom._id));
+  return current ? [current, ...online, ...offline] : [...online, ...offline];
+}
+
 function scoreEphemeralChildForSearch(child: ListedEphemeralChild, search: string): number {
   const name = getEphemeralChildSwitcherName(child);
   return Math.max(fuzzyFilter(child.chatroomId, search, [name]), fuzzyFilter(name, search));
@@ -77,14 +116,15 @@ interface ChildGroup {
 export function buildChatroomSwitcherRows(
   chatrooms: ChatroomWithStatus[],
   search: string,
-  childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]> = new Map()
+  childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]> = new Map(),
+  onlineChatroomIds: ReadonlySet<string> = EMPTY_CHATROOM_IDS
 ): ChatroomSwitcherRow[] {
   const query = search.trim();
   const isSearching = query.length > 0;
   const groups = chatrooms.map((parent) =>
     childGroup(parent, query, isSearching, childrenByParentId)
   );
-  const visible = selectVisibleGroups(groups, isSearching);
+  const visible = selectVisibleGroups(groups, isSearching, onlineChatroomIds);
   const heading: ChatroomSwitcherRow[] =
     !isSearching && visible.length > 0
       ? [{ type: 'heading', id: 'chatrooms', label: 'Chatrooms' }]
@@ -92,9 +132,26 @@ export function buildChatroomSwitcherRows(
   return [...heading, ...visible.flatMap((group) => groupRows(group, isSearching))];
 }
 
-function selectVisibleGroups(groups: ChildGroup[], isSearching: boolean): ChildGroup[] {
+function compareVisibleGroups(
+  a: ChildGroup,
+  b: ChildGroup,
+  onlineChatroomIds: ReadonlySet<string>
+): number {
+  const aOnline = onlineChatroomIds.has(a.parent._id);
+  const bOnline = onlineChatroomIds.has(b.parent._id);
+  if (aOnline !== bOnline) return aOnline ? -1 : 1;
+  return b.score - a.score;
+}
+
+function selectVisibleGroups(
+  groups: ChildGroup[],
+  isSearching: boolean,
+  onlineChatroomIds: ReadonlySet<string>
+): ChildGroup[] {
   if (!isSearching) return groups;
-  return groups.filter((group) => group.score > 0).sort((a, b) => b.score - a.score);
+  return groups
+    .filter((group) => group.score > 0)
+    .sort((a, b) => compareVisibleGroups(a, b, onlineChatroomIds));
 }
 
 function groupRows(group: ChildGroup, isSearching: boolean): ChatroomSwitcherRow[] {

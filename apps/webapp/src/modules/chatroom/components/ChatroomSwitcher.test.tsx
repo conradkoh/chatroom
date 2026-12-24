@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomSwitcher } from './ChatroomSwitcher';
 
+import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { CommandDialogProvider } from '@/modules/chatroom/context/CommandDialogContext';
 import {
   getChatroomSwitcherOpen,
@@ -12,17 +13,20 @@ import { takePendingComposerFocus } from '@/modules/chatroom/utils/pendingCompos
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
+  currentChatroomId: null as string | null,
   listing: {
     chatrooms: [] as unknown[],
-    statuses: new Map(),
+    statuses: new Map() as Map<string, ChatroomStatus>,
     childrenByParentId: new Map<string, unknown[]>(),
+    activeEphemeralParentIds: new Set<string>(),
   },
 }));
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/chatroom',
   useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () =>
+    new URLSearchParams(mocks.currentChatroomId ? { id: mocks.currentChatroomId } : undefined),
 }));
 vi.mock('@/modules/chatroom/hooks/useChatroomListingStatuses', () => ({
   useChatroomListingStatuses: () => ({
@@ -30,7 +34,7 @@ vi.mock('@/modules/chatroom/hooks/useChatroomListingStatuses', () => ({
     isLoading: false,
     statuses: mocks.listing.statuses,
     ephemeralChildrenByParentId: mocks.listing.childrenByParentId,
-    activeEphemeralParentIds: new Set<string>(),
+    activeEphemeralParentIds: mocks.listing.activeEphemeralParentIds,
   }),
 }));
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => false }));
@@ -92,6 +96,23 @@ function chatroom(id: string, name: string): ChatroomFixture {
     isFavorite: false,
     hasUnread: false,
     hasUnreadHandoff: false,
+  };
+}
+
+function makeStatus(chatroomId: string, state: ChatroomStatus['state']): ChatroomStatus {
+  return {
+    chatroomId,
+    activityStatus:
+      state === 'active'
+        ? 'working'
+        : state === 'attention'
+          ? 'transitioning'
+          : state === 'completed'
+            ? 'completed'
+            : 'idle',
+    state,
+    remoteAgentStatus: 'running',
+    canStop: state === 'active' || state === 'attention',
   };
 }
 
@@ -248,8 +269,11 @@ describe('ChatroomSwitcher chatroom search', () => {
   beforeEach(() => {
     resetContextManagedDialogsForTests();
     mocks.push.mockClear();
+    mocks.currentChatroomId = null;
     takePendingComposerFocus();
     Element.prototype.scrollIntoView = vi.fn();
+    mocks.listing.statuses = new Map();
+    mocks.listing.activeEphemeralParentIds = new Set();
     mocks.listing.chatrooms = [
       chatroom('chr-adtech', 'dh-adtech-cli'),
       chatroom('chr-beta', 'Beta'),
@@ -287,9 +311,12 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
   beforeEach(() => {
     resetContextManagedDialogsForTests();
     mocks.push.mockClear();
+    mocks.currentChatroomId = null;
     takePendingComposerFocus();
     // jsdom has no scrolling; cmdk scrolls the selection into view.
     Element.prototype.scrollIntoView = vi.fn();
+    mocks.listing.statuses = new Map();
+    mocks.listing.activeEphemeralParentIds = new Set();
     mocks.listing.chatrooms = [chatroom('chr-parent', 'Alpha'), chatroom('chr-beta', 'Beta')];
     mocks.listing.childrenByParentId = new Map([
       ['chr-parent', [child('chr-alpha-2', 'chr-parent')]],
@@ -469,5 +496,93 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     expect(screen.queryByText('Deleting child')).toBeNull();
     expect(screen.queryByText('Delete failed child')).toBeNull();
     expect(screen.queryByText('Archived child')).toBeNull();
+  });
+});
+
+describe('ChatroomSwitcher online-first ordering', () => {
+  let unmount: () => void;
+
+  beforeEach(() => {
+    resetContextManagedDialogsForTests();
+    mocks.push.mockClear();
+    mocks.currentChatroomId = null;
+    takePendingComposerFocus();
+    Element.prototype.scrollIntoView = vi.fn();
+    mocks.listing.childrenByParentId = new Map();
+    mocks.listing.activeEphemeralParentIds = new Set();
+    mocks.listing.chatrooms = [
+      chatroom('chr-alpha', 'Alpha'),
+      chatroom('chr-alpha-project', 'Alpha Project'),
+      chatroom('chr-beta', 'Beta'),
+    ];
+    mocks.listing.statuses = new Map([
+      ['chr-alpha', makeStatus('chr-alpha', 'offline')],
+      ['chr-alpha-project', makeStatus('chr-alpha-project', 'active')],
+      ['chr-beta', makeStatus('chr-beta', 'offline')],
+    ]);
+  });
+
+  afterEach(() => {
+    unmount?.();
+    resetContextManagedDialogsForTests();
+  });
+
+  it('renders online chatrooms before offline chatrooms in browse mode', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    expect(optionValues()).toEqual(['chr-alpha-project', 'chr-alpha', 'chr-beta']);
+  });
+
+  it('keeps the current chatroom first even when it is offline', () => {
+    mocks.currentChatroomId = 'chr-beta';
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    expect(optionValues()).toEqual(['chr-beta', 'chr-alpha-project', 'chr-alpha']);
+  });
+
+  it('renders matching online chatrooms before matching offline chatrooms in search mode', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    fireEvent.change(commandInput(), { target: { value: 'alpha' } });
+
+    expect(optionValues()).toEqual(['chr-alpha-project', 'chr-alpha']);
+  });
+
+  it('treats a chatroom with an online ephemeral child as online', () => {
+    mocks.listing.statuses = new Map([
+      ['chr-alpha', makeStatus('chr-alpha', 'offline')],
+      ['chr-alpha-project', makeStatus('chr-alpha-project', 'offline')],
+      ['chr-beta', makeStatus('chr-beta', 'offline')],
+    ]);
+    mocks.listing.activeEphemeralParentIds = new Set(['chr-beta']);
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    expect(optionValues()).toEqual(['chr-beta', 'chr-alpha', 'chr-alpha-project']);
+  });
+
+  it('reorders rows when a chatroom status changes', () => {
+    const view = renderSwitcher();
+    unmount = view.unmount;
+    cmdK();
+    expect(optionValues()).toEqual(['chr-alpha-project', 'chr-alpha', 'chr-beta']);
+
+    mocks.listing.statuses = new Map([
+      ['chr-alpha', makeStatus('chr-alpha', 'active')],
+      ['chr-alpha-project', makeStatus('chr-alpha-project', 'offline')],
+      ['chr-beta', makeStatus('chr-beta', 'offline')],
+    ]);
+    act(() => {
+      view.rerender(
+        <CommandDialogProvider>
+          <ChatroomSwitcher />
+        </CommandDialogProvider>
+      );
+    });
+
+    expect(optionValues()).toEqual(['chr-alpha', 'chr-alpha-project', 'chr-beta']);
   });
 });
