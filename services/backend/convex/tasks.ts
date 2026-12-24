@@ -389,7 +389,8 @@ export const completeTaskById = mutation({
     /**
      * Complete the task directly in Convex and send no machine command.
      * Valid only for `acknowledged` tasks. Omitted keeps placement routing:
-     * a placed role sends one `task_complete` command to its daemon.
+     * an online placed machine receives one `task_complete` command; an
+     * offline or unplaced role completes directly.
      */
     direct: v.optional(v.boolean()),
   },
@@ -442,8 +443,8 @@ export const completeTaskById = mutation({
         // it completes locally and projects `completed` with `completedAt`.
         // A machine with no live daemon cannot apply the action, so Convex completes
         // the task directly and the machine stream receives a task_change delete.
-        // Only the custom-role path without a placement, an offline machine, and
-        // an explicit `direct: true` call complete here.
+        // Only the custom-role path without a placement and an offline machine
+        // reach the direct completion below.
         if (placement !== null && machineOnline) {
           await enqueueMachineCommand(ctx, {
             machineId: placement.machineId,
@@ -458,8 +459,9 @@ export const completeTaskById = mutation({
         }
       }
 
-      // Use FSM for transition. This direct completion covers a custom role with
-      // no placement and a placed role whose machine has no live daemon.
+      // Use FSM for transition. This direct completion covers an explicit
+      // `direct: true` call, a custom role with no placement, and a placed role
+      // whose machine has no live daemon.
       // Pass skipAgentStatusUpdate=true to suppress the task.completed event and participant
       // status patch. The agent process may still be running — it will update its own status
       // naturally when it calls get-next-task (→ agent.waiting) or crashes (→ agent.exited).
