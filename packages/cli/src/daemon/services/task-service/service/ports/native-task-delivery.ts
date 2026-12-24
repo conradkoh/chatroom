@@ -1,5 +1,6 @@
 import type { AgentHarness } from '@workspace/backend/src/domain/entities/agent.js';
 import type { PromptRecordDeliveryHint } from '@workspace/backend/src/domain/entities/prompt-record.js';
+import type { TaskSyncFailure } from '@workspace/backend/src/domain/entities/task-projection.js';
 
 import type {
   AssignedTask,
@@ -8,6 +9,9 @@ import type {
 import type {
   TaskProjectionApplyResult,
   TaskProjectionFact,
+  TaskProjectionOrder,
+  TaskProjectionStatus,
+  TaskSyncFailureReason,
 } from '../../../../domain/entities/task-projection.js';
 import type { AcceptedDeliveryObservation } from '../../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentProcessSlotView } from '../../../agent-process-contracts.js';
@@ -64,6 +68,23 @@ export interface NativeTaskDeliveryGateway {
     machineId: string;
     taskId: string;
     expectedReason?: ClearableDeliveryFailureReason;
+  }): Promise<boolean>;
+  /** Records one daemon task-status sync failure on the routed task row. */
+  recordSyncFailure(args: {
+    sessionId: string;
+    machineId: string;
+    taskId: string;
+    failure: TaskSyncFailure;
+    order: TaskProjectionOrder;
+    daemonStatus: TaskProjectionStatus;
+  }): Promise<boolean>;
+  /** Clears the task-status sync failure when the recorded expectations still match. */
+  clearSyncFailure(args: {
+    sessionId: string;
+    machineId: string;
+    taskId: string;
+    expectedReason?: TaskSyncFailureReason | undefined;
+    expectedFirstFailureAt?: number | undefined;
   }): Promise<boolean>;
   listActiveTaskStatuses(args: {
     sessionId: string;
