@@ -35,29 +35,43 @@ export type LogFilter = {
   toTimestamp?: number | undefined;
 };
 
-export const clampLogLimit = (n = 100) => Math.max(1, Math.min(1000, Math.floor(n)));
+const clampLogLimit = (n = 100) => Math.max(1, Math.min(1000, Math.floor(n)));
 
 const chatroomExpr = sql<string | null>`json_extract(${logEntries.metadataJson}, '$.chatroomId')`;
 const roleExpr = sql<string | null>`json_extract(${logEntries.metadataJson}, '$.role')`;
 const harnessExpr = sql<string | null>`json_extract(${logEntries.metadataJson}, '$.harness')`;
+const eventStreamChatroomExpr = sql<
+  string | null
+>`json_extract(${eventStreamEntries.payloadJson}, '$.chatroomId')`;
+
+function stringClause(value: string | undefined, build: (value: string) => SQL): SQL[] {
+  return value ? [build(value)] : [];
+}
+
+function numberClause(value: number | undefined, build: (value: number) => SQL): SQL[] {
+  return value !== undefined ? [build(value)] : [];
+}
+
+function scopeClause(scope?: LogScope): SQL[] {
+  if (scope === undefined) return [];
+  return [scope.kind === 'chatroom' ? eq(chatroomExpr, scope.chatroomId) : isNull(chatroomExpr)];
+}
+
+function harnessClause(harness?: string): SQL[] {
+  if (!harness) return [];
+  const clause = or(eq(harnessExpr, harness), eq(logEntries.source, `harness:${harness}`));
+  return clause ? [clause] : [];
+}
 
 function filterClauses(input: LogFilter): SQL[] {
-  const clauses: SQL[] = [];
-  if (input.source) clauses.push(eq(logEntries.source, input.source));
-  if (input.scope?.kind === 'chatroom') clauses.push(eq(chatroomExpr, input.scope.chatroomId));
-  if (input.scope?.kind === 'daemon') clauses.push(isNull(chatroomExpr));
-  if (input.role) clauses.push(eq(roleExpr, input.role));
-  if (input.harness) {
-    const harnessClause = or(
-      eq(harnessExpr, input.harness),
-      eq(logEntries.source, `harness:${input.harness}`)
-    );
-    if (harnessClause) clauses.push(harnessClause);
-  }
-  if (input.fromTimestamp !== undefined)
-    clauses.push(gte(logEntries.timestamp, input.fromTimestamp));
-  if (input.toTimestamp !== undefined) clauses.push(lte(logEntries.timestamp, input.toTimestamp));
-  return clauses;
+  return [
+    ...stringClause(input.source, (source) => eq(logEntries.source, source)),
+    ...scopeClause(input.scope),
+    ...stringClause(input.role, (role) => eq(roleExpr, role)),
+    ...harnessClause(input.harness),
+    ...numberClause(input.fromTimestamp, (ts) => gte(logEntries.timestamp, ts)),
+    ...numberClause(input.toTimestamp, (ts) => lte(logEntries.timestamp, ts)),
+  ];
 }
 
 export function buildAfterIdQuery(
@@ -131,22 +145,22 @@ export function buildDistinctSourcesQuery(db: NodeSQLiteDatabase, limit = 100) {
     .limit(clampLogLimit(limit));
 }
 
+function eventStreamClauses(input: EventStreamQuery): SQL[] {
+  return [
+    eq(eventStreamChatroomExpr, input.chatroomId),
+    ...numberClause(input.afterId, (id) => gt(eventStreamEntries.id, id)),
+    ...numberClause(input.beforeId, (id) => lt(eventStreamEntries.id, id)),
+    ...stringClause(input.type, (type) => eq(eventStreamEntries.type, type)),
+    ...numberClause(input.fromTimestamp, (ts) => gte(eventStreamEntries.timestamp, ts)),
+    ...numberClause(input.toTimestamp, (ts) => lte(eventStreamEntries.timestamp, ts)),
+  ];
+}
+
 export function buildEventStreamQuery(db: NodeSQLiteDatabase, input: EventStreamQuery) {
-  const payloadChatroomExpr = sql<
-    string | null
-  >`json_extract(${eventStreamEntries.payloadJson}, '$.chatroomId')`;
-  const clauses = [eq(payloadChatroomExpr, input.chatroomId)];
-  if (input.afterId !== undefined) clauses.push(gt(eventStreamEntries.id, input.afterId));
-  if (input.beforeId !== undefined) clauses.push(lt(eventStreamEntries.id, input.beforeId));
-  if (input.type) clauses.push(eq(eventStreamEntries.type, input.type));
-  if (input.fromTimestamp !== undefined)
-    clauses.push(gte(eventStreamEntries.timestamp, input.fromTimestamp));
-  if (input.toTimestamp !== undefined)
-    clauses.push(lte(eventStreamEntries.timestamp, input.toTimestamp));
   return db
     .select()
     .from(eventStreamEntries)
-    .where(and(...clauses))
+    .where(and(...eventStreamClauses(input)))
     .orderBy(desc(eventStreamEntries.id))
     .limit(clampLogLimit(input.limit));
 }

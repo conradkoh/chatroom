@@ -14,7 +14,7 @@ function plan(
 ): string {
   const compiled = query.toSQL();
   return (
-    client.prepare(`EXPLAIN QUERY PLAN ${compiled.sql}`).all(...(compiled.params as never[])) as {
+    client.prepare(`EXPLAIN QUERY PLAN ${compiled.sql}`).all(...compiled.params) as {
       detail: string;
     }[]
   )

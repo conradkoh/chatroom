@@ -60,12 +60,13 @@ function decodeRow<TState>(row: InboxStateRow): InboxStateRecord<TState> {
 
 function buildWhere(options: InboxStateQuery): SQL | undefined {
   const clauses: SQL[] = [];
-  if (options.inboxType !== undefined) clauses.push(eq(inboxState.inboxType, options.inboxType));
-  if (options.scopeKey !== undefined) clauses.push(eq(inboxState.scopeKey, options.scopeKey));
-  if (options.scopePrefix !== undefined)
-    clauses.push(like(inboxState.scopeKey, `${options.scopePrefix}%`));
-  if (options.updatedAfter !== undefined)
-    clauses.push(gt(inboxState.updatedAt, options.updatedAfter));
+  const add = <T>(value: T | undefined, build: (value: T) => SQL): void => {
+    if (value !== undefined) clauses.push(build(value));
+  };
+  add(options.inboxType, (inboxType) => eq(inboxState.inboxType, inboxType));
+  add(options.scopeKey, (scopeKey) => eq(inboxState.scopeKey, scopeKey));
+  add(options.scopePrefix, (scopePrefix) => like(inboxState.scopeKey, `${scopePrefix}%`));
+  add(options.updatedAfter, (updatedAfter) => gt(inboxState.updatedAt, updatedAfter));
   return clauses.length > 0 ? and(...clauses) : undefined;
 }
 

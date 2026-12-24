@@ -176,19 +176,21 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
       return row ? mapAttempt(row) : undefined;
     },
     writeAttempt: (taskKey, record) => {
+      const ladderJson = record.ladder === undefined ? null : JSON.stringify(record.ladder);
+      const parked = record.parked ? 1 : 0;
       db.insert(taskStateAttempts)
         .values({
           taskKey,
           failures: record.failures,
-          ladderJson: record.ladder === undefined ? null : JSON.stringify(record.ladder),
-          parked: record.parked ? 1 : 0,
+          ladderJson,
+          parked,
         })
         .onConflictDoUpdate({
           target: taskStateAttempts.taskKey,
           set: {
             failures: record.failures,
-            ladderJson: record.ladder === undefined ? null : JSON.stringify(record.ladder),
-            parked: record.parked ? 1 : 0,
+            ladderJson,
+            parked,
           },
         })
         .run();
