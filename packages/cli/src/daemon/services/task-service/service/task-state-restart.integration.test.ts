@@ -22,8 +22,8 @@ import {
   createAgentTaskStateService,
   createDurableActiveTaskStateStore,
 } from '../../agent-process-service/index.js';
-import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
-import { createTaskStateRepository } from '../infrastructure/repository/task-state-repository.js';
+import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff/index.js';
+import { createTaskStateRepository } from '../infrastructure/repository/task-state/index.js';
 
 const MACHINE = 'machine-restart';
 const CHATROOM = 'room-restart';

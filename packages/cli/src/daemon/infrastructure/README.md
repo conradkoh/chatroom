@@ -11,10 +11,9 @@ Use `infrastructure/` when the code adapts an external system or the local machi
 | Subfolder             | Role                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------------------ |
 | `convex/publishers/`  | Outbound: `OutboundEvent` → Convex mutations                                               |
-| `persistence/`        | SQLite write sink + outbox                                                                 |
 | `outbox/`             | Outbox adapters and the agent lifecycle wire schema                                        |
-| `inbox/`              | Local inbox persistence                                                                    |
-| `repository/`         | Repository adapters                                                                        |
+| `inbox/`              | Task-state repository port/policy and task inbox state                                     |
+| `repository/`         | SQLite repositories (Drizzle) for reads and writes                                         |
 | `local/harness/`      | Harness SDK adapters, activity emitter, provider error classification, and gateway routing |
 | `local/process/`      | Process spawn, kill, output store, state, and orphan process tracking                      |
 | `git/`                | Machine-local git reader and probes                                                        |

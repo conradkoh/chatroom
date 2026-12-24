@@ -3,7 +3,6 @@ import type { Server, Socket } from 'socket.io';
 import { api } from '../../api.js';
 import { cliTaskReadRequestSchema } from '../../infrastructure/cli-gateway/contract.js';
 import type { BackendOps } from '../../infrastructure/deps/index.js';
-import type { EventStreamEntry } from '../../infrastructure/log-server/log-store.js';
 import { asConvexSessionId } from '../../utils/session-id.js';
 import type { AIGatewayRuntime } from '../ai-gateway/index.js';
 import { registerAIGatewaySocketHandlers } from '../ai-gateway/index.js';
@@ -17,8 +16,8 @@ import { createLogHistoryUseCase } from '../domain/usecase/log-history.js';
 import { createLogSourcesUseCase } from '../domain/usecase/log-sources.js';
 import { createSubscribeEventStreamUseCase } from '../domain/usecase/subscribe-event-stream.js';
 import { createSubscribeLogStreamUseCase } from '../domain/usecase/subscribe-log-stream.js';
-import type { HarnessStreamRepository } from '../infrastructure/repository/harness-stream-repository.js';
-import type { LogRepository } from '../infrastructure/repository/log-repository.js';
+import type { EventStreamEntry, LogRepository } from '../infrastructure/repository/log/index.js';
+import type { HarnessStreamRepository } from '../infrastructure/repository/persistence/index.js';
 import { normalizeError } from '../infrastructure/socket/normalize-error.js';
 import {
   chatroomEventIngestInputSchema,

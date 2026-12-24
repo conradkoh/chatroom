@@ -20,8 +20,8 @@ import {
   createInMemoryTaskStateRepository,
   type TaskStateRepository,
 } from '../../../infrastructure/inbox/task-state-repository.js';
-import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
-import { createTaskStateRepository } from '../infrastructure/repository/task-state-repository.js';
+import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff/index.js';
+import { createTaskStateRepository } from '../infrastructure/repository/task-state/index.js';
 
 const CHATROOM = 'room-1';
 const ROLE = 'builder';

@@ -1,6 +1,5 @@
 import type { FileTree } from '@workspace/backend/src/domain/entities/workspace-files.js';
 
-import { openDurableCoalescingStateStore } from './lib/durable-coalescing-state-store.js';
 import {
   createKeyedCoalescingStateOutboxRegistry,
   type KeyedCoalescingStateOutboxRegistry,
@@ -8,6 +7,7 @@ import {
 import { isOutboxArgumentValidationError, type OutboxErrorLogger } from './lib/outbox-failure.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
 import { workspaceFileTreeCheckpointSchema } from './workspace-file-tree-outbox-schema.js';
+import { openDurableCoalescingStateStore } from '../repository/coalescing-outbox/index.js';
 
 export const WORKSPACE_FILE_TREE_CHECKPOINT_OUTBOX_MIN_INTERVAL_MS = 5_000;
 const WORKSPACE_FILE_TREE_CHECKPOINT_OUTBOX_RETRY_DELAY_MS = 5_000;

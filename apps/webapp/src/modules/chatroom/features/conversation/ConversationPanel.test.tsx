@@ -18,6 +18,10 @@ const { mockComposerPreflightBar, listingState } = vi.hoisted(() => ({
   },
 }));
 
+const PREV_NAME = 'Previous session page';
+const JUMP_NAME = 'Jump to latest session page';
+const NEXT_NAME = 'Next session page';
+
 vi.mock('./hooks/useConversation', () => ({
   useConversation: (...args: unknown[]) => mockUseConversation(...args),
 }));
@@ -61,6 +65,7 @@ describe('ConversationPanel', () => {
       events: [],
       messages: [],
       pageNav: null,
+      pageKind: 'session',
       isLoading: false,
       isLoadingMore: false,
       canLoadMore: false,
@@ -70,39 +75,109 @@ describe('ConversationPanel', () => {
       hasPrevPage: false,
       hasNextPage: false,
       isOnLatestPage: true,
-      pageId: null,
+      pageId: 'marker-1',
       goToLatestPage: vi.fn(),
     });
   });
 
-  it('renders page navigator during loading state', () => {
+  it('renders the session navigator and loader during loading state', () => {
     mockUseConversation.mockReturnValue({
       events: [],
       messages: [],
       pageNav: null,
+      pageKind: 'session',
       isLoading: true,
       hasPrevPage: true,
       hasNextPage: false,
       isOnLatestPage: false,
+      pageId: 'marker-1',
       goToPrevPage: vi.fn(),
       goToNextPage: vi.fn(),
       goToLatestPage: vi.fn(),
     });
 
     render(<ConversationPanel chatroomId="room-1" />);
+
     expect(screen.getByTestId('conversation-page-navigator')).toBeDefined();
     expect(screen.getByRole('status')).toBeDefined();
-    expect(screen.getByLabelText('Previous user message')).toBeDefined();
-    expect(screen.getByLabelText('Jump to latest')).toBeDefined();
-    expect(screen.getByLabelText('Next user message')).toBeDefined();
+    expect((screen.getByRole('button', { name: PREV_NAME }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect((screen.getByRole('button', { name: JUMP_NAME }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect((screen.getByRole('button', { name: NEXT_NAME }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Session');
   });
 
-  it('renders page navigator with jump to latest when on latest page', () => {
+  it('renders the session names and band with jump to latest disabled on the latest page', () => {
     render(<ConversationPanel chatroomId="room-1" />);
 
     expect(screen.getByTestId('conversation-page-navigator')).toBeDefined();
-    const jumpButton = screen.getByRole('button', { name: 'Jump to latest' });
+    const jumpButton = screen.getByRole('button', { name: JUMP_NAME });
     expect((jumpButton as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: PREV_NAME })).toBeDefined();
+    expect(screen.getByRole('button', { name: NEXT_NAME })).toBeDefined();
+    expect(screen.queryByLabelText('Previous user message')).toBeNull();
+    expect(screen.queryByLabelText('Next user message')).toBeNull();
+    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Session');
+  });
+
+  it('renders the pre-session band label', () => {
+    mockUseConversation.mockReturnValue({
+      events: [],
+      messages: [],
+      pageNav: null,
+      pageKind: 'pre-session',
+      isLoading: false,
+      hasPrevPage: false,
+      hasNextPage: true,
+      isOnLatestPage: false,
+      pageId: 'pre-session',
+      goToPrevPage: vi.fn(),
+      goToNextPage: vi.fn(),
+      goToLatestPage: vi.fn(),
+    });
+
+    render(<ConversationPanel chatroomId="room-1" />);
+
+    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Before first session');
+    expect((screen.getByRole('button', { name: PREV_NAME }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect((screen.getByRole('button', { name: NEXT_NAME }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+    expect((screen.getByRole('button', { name: JUMP_NAME }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+  });
+
+  it('renders the empty chatroom state with disabled controls and an empty band', () => {
+    mockUseConversation.mockReturnValue({
+      events: [],
+      messages: [],
+      pageNav: null,
+      pageKind: 'none',
+      isLoading: false,
+      hasPrevPage: false,
+      hasNextPage: false,
+      isOnLatestPage: true,
+      pageId: null,
+      goToPrevPage: vi.fn(),
+      goToNextPage: vi.fn(),
+      goToLatestPage: vi.fn(),
+    });
+
+    render(<ConversationPanel chatroomId="room-1" />);
+
+    expect(screen.getByText('No messages yet')).toBeDefined();
+    expect(screen.getByTestId('conversation-page-label').textContent).toBe('');
+    for (const name of [PREV_NAME, JUMP_NAME, NEXT_NAME]) {
+      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
   });
 
   it('renders message list and navigator with page preview', () => {
@@ -117,11 +192,17 @@ describe('ConversationPanel', () => {
       ],
       messages: [{ _id: 'msg-1', content: 'hello' }],
       pageNav: {
-        pages: [{ pageId: 'page-1', startedAt: 100, endExclusive: null, contentPreview: 'hello' }],
-        selectedPageId: 'page-1',
-        prevPageId: null,
-        nextPageId: null,
+        sessions: [
+          { sessionId: 'marker-1', startedAt: 100, endExclusive: null, contentPreview: 'hello' },
+        ],
+        selectedSessionId: 'marker-1',
+        prevSessionId: null,
+        nextSessionId: null,
+        hasTimelineMessages: true,
+        preSession: null,
       },
+      pageKind: 'session',
+      pageId: 'marker-1',
       isLoading: false,
       hasPrevPage: false,
       hasNextPage: false,
@@ -132,13 +213,14 @@ describe('ConversationPanel', () => {
 
     expect(screen.getByTestId('conversation-page-navigator')).toBeDefined();
     expect(screen.getByTestId('event-row-msg-1')).toBeDefined();
+    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Session');
   });
 
   it('disables arrow buttons at bounds', () => {
     render(<ConversationPanel chatroomId="room-1" />);
 
-    const prevButton = screen.getByLabelText('Previous user message');
-    const nextButton = screen.getByLabelText('Next user message');
+    const prevButton = screen.getByRole('button', { name: PREV_NAME });
+    const nextButton = screen.getByRole('button', { name: NEXT_NAME });
     expect((prevButton as HTMLButtonElement).disabled).toBe(true);
     expect((nextButton as HTMLButtonElement).disabled).toBe(true);
   });
@@ -148,11 +230,17 @@ describe('ConversationPanel', () => {
       events: [],
       messages: [],
       pageNav: {
-        pages: [{ pageId: 'page-1', startedAt: 100, endExclusive: 200, contentPreview: 'middle' }],
-        selectedPageId: 'page-1',
-        prevPageId: 'page-prev',
-        nextPageId: 'page-next',
+        sessions: [
+          { sessionId: 'marker-1', startedAt: 100, endExclusive: 200, contentPreview: 'middle' },
+        ],
+        selectedSessionId: 'marker-1',
+        prevSessionId: 'marker-prev',
+        nextSessionId: 'marker-next',
+        hasTimelineMessages: true,
+        preSession: null,
       },
+      pageKind: 'session',
+      pageId: 'marker-1',
       isLoading: false,
       hasPrevPage: true,
       hasNextPage: true,
@@ -161,8 +249,8 @@ describe('ConversationPanel', () => {
 
     render(<ConversationPanel chatroomId="room-1" />);
 
-    const prevButton = screen.getByLabelText('Previous user message');
-    const nextButton = screen.getByLabelText('Next user message');
+    const prevButton = screen.getByRole('button', { name: PREV_NAME });
+    const nextButton = screen.getByRole('button', { name: NEXT_NAME });
     expect((prevButton as HTMLButtonElement).disabled).toBe(false);
     expect((nextButton as HTMLButtonElement).disabled).toBe(false);
   });
@@ -174,12 +262,13 @@ describe('ConversationPanel', () => {
       events: [],
       messages: [],
       pageNav: null,
+      pageKind: 'session',
       isLoading: false,
       hasPrevPage: false,
       hasNextPage: false,
       goToPrevPage: vi.fn(),
       goToNextPage: vi.fn(),
-      pageId: null,
+      pageId: 'marker-1',
       goToLatestPage,
     });
 

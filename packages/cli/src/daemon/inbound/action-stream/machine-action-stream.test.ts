@@ -17,7 +17,7 @@ import type {
   MachineSyncCursor,
   MachineSyncPosition,
 } from '../../domain/entities/machine-action-stream.js';
-import { createInboxStateStore } from '../../infrastructure/inbox/index.js';
+import { createInboxStateStore } from '../../infrastructure/repository/inbox-state/index.js';
 
 /** One test entry kind; a second kind proves the shared cursor orders every kind. */
 type TestEntry = { seq: number; kind: 'fake_a' | 'fake_b'; tag: string };

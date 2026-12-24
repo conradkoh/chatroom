@@ -15,7 +15,6 @@ import type { DaemonDeps } from './daemon-deps.js';
 import type { DaemonSessionInit } from './daemon-types.js';
 import { resolveTaskHandoffRepositoryPath } from './task-handoff-repository-path.js';
 import { resolveTaskStateRepositoryPath } from './task-state-repository-path.js';
-import type { AgentLogSink } from '../../infrastructure/log-server/index.js';
 import {
   clearAgentPid,
   clearChatroomAgentPids,
@@ -44,7 +43,6 @@ import {
   createWorkspaceMembershipFeed,
   type WorkspaceMembershipFeed,
 } from '../inbound/state-feed/workspace-membership-feed.js';
-import { createInboxStateStore, resolveInboxDbPath } from '../infrastructure/inbox/index.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 import {
   createWorkspaceStateOutboxRegistry,
@@ -53,6 +51,11 @@ import {
   WORKSPACE_STATE_KINDS,
   type WorkspaceStateOutboxRegistry,
 } from '../infrastructure/outbox/index.js';
+import {
+  createInboxStateStore,
+  resolveInboxDbPath,
+} from '../infrastructure/repository/inbox-state/index.js';
+import type { AgentLogSink } from '../infrastructure/repository/log/index.js';
 import {
   AgentProcessManager,
   createAgentProcessService,

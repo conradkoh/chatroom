@@ -18,7 +18,7 @@ import {
 } from '../../../agent-process-service/index.js';
 import { createCliGatewayService } from '../../../cli-gateway-service/index.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../../infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
-import { createInMemoryTaskHandoffRepository } from '../../infrastructure/repository/task-handoff-repository.js';
+import { createInMemoryTaskHandoffRepository } from '../../infrastructure/repository/task-handoff/index.js';
 import { createTaskService } from '../task-service.js';
 
 const CHATROOM_ID = 'room-fast-path';

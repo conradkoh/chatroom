@@ -3,7 +3,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
 
 import { agentLifecycleKey, createAgentLifecycleOutboxRegistry } from './agent-lifecycle-outbox.js';
-import { openDurableFifoQueueStore } from './lib/durable-fifo-queue-store.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
 import type { LifecycleOutboxOrder } from './outbox-order.js';
 import type { Id } from '../../../api.js';
@@ -11,6 +10,7 @@ import type {
   AgentLifecycleFact,
   DecodedAgentLifecycleFact,
 } from '../../domain/entities/agent-lifecycle-fact.js';
+import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 
 const snapshotId = 'fixture-snapshot' as Id<'chatroom_agentLastSentLaunchRequests'>;
 const workspaceId = 'fixture-workspace' as Id<'chatroom_workspaces'>;
