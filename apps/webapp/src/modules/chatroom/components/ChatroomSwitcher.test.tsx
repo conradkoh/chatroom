@@ -1,4 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  deriveChatroomState,
+  isChatroomStopAvailable,
+} from '@workspace/shared/domain/chatroom-activity-status';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomSwitcher } from './ChatroomSwitcher';
@@ -99,20 +103,21 @@ function chatroom(id: string, name: string): ChatroomFixture {
   };
 }
 
+const ACTIVITY_BY_STATE: Record<ChatroomStatus['state'], ChatroomStatus['activityStatus']> = {
+  active: 'working',
+  attention: 'transitioning',
+  offline: 'idle',
+  completed: 'completed',
+};
+
 function makeStatus(chatroomId: string, state: ChatroomStatus['state']): ChatroomStatus {
+  const activityStatus = ACTIVITY_BY_STATE[state];
   return {
     chatroomId,
-    activityStatus:
-      state === 'active'
-        ? 'working'
-        : state === 'attention'
-          ? 'transitioning'
-          : state === 'completed'
-            ? 'completed'
-            : 'idle',
-    state,
-    remoteAgentStatus: 'running',
-    canStop: state === 'active' || state === 'attention',
+    activityStatus,
+    state: deriveChatroomState(activityStatus),
+    remoteAgentStatus: 'none',
+    canStop: isChatroomStopAvailable(activityStatus),
   };
 }
 

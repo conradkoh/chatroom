@@ -1,3 +1,7 @@
+import {
+  deriveChatroomState,
+  isChatroomStopAvailable,
+} from '@workspace/shared/domain/chatroom-activity-status';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -30,20 +34,21 @@ function makeChatroom(
   };
 }
 
+const ACTIVITY_BY_STATE: Record<ChatroomStatus['state'], ChatroomStatus['activityStatus']> = {
+  active: 'working',
+  attention: 'transitioning',
+  offline: 'idle',
+  completed: 'completed',
+};
+
 function makeStatus(chatroomId: string, state: ChatroomStatus['state']): ChatroomStatus {
+  const activityStatus = ACTIVITY_BY_STATE[state];
   return {
     chatroomId,
-    activityStatus:
-      state === 'active'
-        ? 'working'
-        : state === 'attention'
-          ? 'transitioning'
-          : state === 'completed'
-            ? 'completed'
-            : 'idle',
-    state,
-    remoteAgentStatus: 'running',
-    canStop: state === 'active' || state === 'attention',
+    activityStatus,
+    state: deriveChatroomState(activityStatus),
+    remoteAgentStatus: 'none',
+    canStop: isChatroomStopAvailable(activityStatus),
   };
 }
 
@@ -117,6 +122,21 @@ describe('sortChatroomSwitcherChatrooms', () => {
     ]);
   });
 
+  it('lists the current chatroom once when it is also online', () => {
+    const sorted = sortChatroomSwitcherChatrooms(
+      chatrooms,
+      'online-b',
+      new Set(['online-a', 'online-b'])
+    );
+
+    expect(sorted.map((chatroom) => chatroom._id)).toEqual([
+      'online-b',
+      'online-a',
+      'offline-a',
+      'offline-b',
+    ]);
+  });
+
   it('keeps the input order when no chatroom is online', () => {
     const sorted = sortChatroomSwitcherChatrooms(chatrooms, null, new Set());
 
@@ -125,6 +145,17 @@ describe('sortChatroomSwitcherChatrooms', () => {
       'online-a',
       'offline-b',
       'online-b',
+    ]);
+  });
+
+  it('ignores a current id that is not in the list', () => {
+    const sorted = sortChatroomSwitcherChatrooms(chatrooms, 'missing', new Set(['online-b']));
+
+    expect(sorted.map((chatroom) => chatroom._id)).toEqual([
+      'online-b',
+      'offline-a',
+      'online-a',
+      'offline-b',
     ]);
   });
 });
