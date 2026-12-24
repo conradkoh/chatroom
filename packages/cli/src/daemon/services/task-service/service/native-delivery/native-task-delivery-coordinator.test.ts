@@ -38,16 +38,20 @@ function baseParams(overrides: Record<string, any> = {}) {
   const taskService = overrides.taskService;
   const executors = overrides.executors ?? {
     deliverTask: async (row: any) => {
-      const full = await taskService.loadAssignedTaskForAction({
+      const lookup = await taskService.loadAssignedTaskForAction({
         chatroomId: row.chatroomId,
         role: row.agentConfig.role,
         taskId: row.taskId,
       });
-      if (!full) return { kind: 'task-unavailable' as const };
+      if (lookup.kind !== 'found') return { kind: 'task-unavailable' as const };
       let delivered: any;
-      await taskService.deliverNativeTask(full, 'harness-coordinator-session', (result: any) => {
-        delivered = result;
-      });
+      await taskService.deliverNativeTask(
+        lookup.task,
+        'harness-coordinator-session',
+        (result: any) => {
+          delivered = result;
+        }
+      );
       return { kind: 'delivered' as const, ...(delivered ? { delivered } : {}) };
     },
   };
@@ -80,7 +84,7 @@ describe('native-task-delivery-coordinator exact-task hydration', () => {
   test('default injection path hydrates through TaskService.loadAssignedTaskForAction and delivers the full task', async () => {
     const row = acknowledgedRow();
     const full = { ...(row as unknown as Record<string, unknown>), taskContent: 'Do the thing' };
-    const loadAssignedTaskForAction = vi.fn(async () => full);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task: full }));
     const deliverNativeTask = vi.fn(
       async (
         _task: unknown,
@@ -157,7 +161,10 @@ describe('native-task-delivery-coordinator exact-task hydration', () => {
             isNativeHarness: () => true,
             explainNativeDeliveryBlock: () => null,
             isRedeliveryExhausted: () => false,
-            loadAssignedTaskForAction: async () => acknowledgedRow(),
+            loadAssignedTaskForAction: async () => ({
+              kind: 'found' as const,
+              task: acknowledgedRow(),
+            }),
             recordDeliveryFailure: vi.fn(),
             clearDeliveryFailure: vi.fn(),
           },
@@ -197,7 +204,10 @@ describe('native-task-delivery-coordinator exact-task hydration', () => {
           isNativeHarness: () => true,
           explainNativeDeliveryBlock: () => null,
           isRedeliveryExhausted: () => false,
-          loadAssignedTaskForAction: async () => acknowledgedRow(),
+          loadAssignedTaskForAction: async () => ({
+            kind: 'found' as const,
+            task: acknowledgedRow(),
+          }),
           recordDeliveryFailure: vi.fn(),
           clearDeliveryFailure: vi.fn(),
         },
@@ -274,7 +284,7 @@ describe('native-task-delivery-coordinator exact-task hydration', () => {
       isNativeHarness: () => true,
       explainNativeDeliveryBlock: () => null,
       isRedeliveryExhausted: () => false,
-      loadAssignedTaskForAction: async () => acknowledgedRow(),
+      loadAssignedTaskForAction: async () => ({ kind: 'found' as const, task: acknowledgedRow() }),
       recordDeliveryFailure,
       clearDeliveryFailure,
     };
@@ -336,7 +346,7 @@ describe('native-task-delivery-coordinator exact-task hydration', () => {
       isNativeHarness: () => true,
       explainNativeDeliveryBlock: () => null,
       isRedeliveryExhausted: () => false,
-      loadAssignedTaskForAction: async () => acknowledgedRow(),
+      loadAssignedTaskForAction: async () => ({ kind: 'found' as const, task: acknowledgedRow() }),
       recordDeliveryFailure: vi.fn(),
       clearDeliveryFailure,
     };
@@ -375,7 +385,7 @@ describe('native-task-delivery-coordinator exact-task hydration', () => {
   });
 
   test('missing hydration skips delivery and preserves the task_hydration_missing warning', async () => {
-    const loadAssignedTaskForAction = vi.fn(async () => null);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'missing' as const }));
     const deliverNativeTask = vi.fn(async () => undefined);
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'log').mockImplementation(() => {});

@@ -1,5 +1,8 @@
 import { ACTIVE_TASK_STATUSES } from '../../../../domain/entities/assigned-task.js';
-import type { AssignedTaskWithContent } from '../../../../domain/entities/assigned-task.js';
+import type {
+  AssignedTaskLookupResult,
+  AssignedTaskWithContent,
+} from '../../../../domain/entities/assigned-task.js';
 import type {
   NativeDeliveryPromptSource,
   NativeTaskDeliveryGateway,
@@ -117,20 +120,26 @@ export function createStagedTaskDeliveryReader(deps: {
   };
 
   return {
-    async loadAssignedTaskForAction({ chatroomId, role, taskId, expectedRevision }) {
+    async loadAssignedTaskForAction({
+      chatroomId,
+      role,
+      taskId,
+      expectedRevision,
+    }): Promise<AssignedTaskLookupResult> {
       const snapshot = readSnapshot({ chatroomId, role, taskId, expectedRevision });
-      if (snapshot) return snapshot.task;
+      if (snapshot) return { kind: 'found', task: snapshot.task };
       const task = await deps.gateway.loadAssignedTaskForAction({
         sessionId: deps.sessionId,
         machineId: deps.machineId,
         taskId,
         role,
       });
-      if (!belongsToChatroom(task, chatroomId)) return null;
+      if (!belongsToChatroom(task, chatroomId)) return { kind: 'missing' };
       // The authoritative record has moved past the notification revision, so
-      // the notification is stale. Skip it; a later event carries the new revision.
-      if (!matchesBackendRevision(task, expectedRevision)) return null;
-      return task;
+      // the notification is stale. Keep the local row; a later event carries
+      // the new revision.
+      if (!matchesBackendRevision(task, expectedRevision)) return { kind: 'stale_revision' };
+      return { kind: 'found', task };
     },
     async loadDeliveryPrompt(args) {
       const snapshot = readSnapshot({

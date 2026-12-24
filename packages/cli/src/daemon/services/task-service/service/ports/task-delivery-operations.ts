@@ -2,7 +2,7 @@ import type {
   ClearableDeliveryFailureReason,
   TaskDeliveryFailureReason,
 } from './native-task-delivery.js';
-import type { AssignedTaskWithContent } from '../../../../domain/entities/assigned-task.js';
+import type { AssignedTaskLookupResult } from '../../../../domain/entities/assigned-task.js';
 import type { UncoveredTurnDecision } from '../../../../domain/usecase/uncovered-turn-ladder.js';
 
 /** Authoritative task revision a staged snapshot must match before use. */
@@ -84,5 +84,5 @@ export interface TaskDeliveryOperations {
     role: string;
     taskId: string;
     expectedRevision?: TaskDeliveryExpectedRevision | undefined;
-  }): Promise<AssignedTaskWithContent | null>;
+  }): Promise<AssignedTaskLookupResult>;
 }

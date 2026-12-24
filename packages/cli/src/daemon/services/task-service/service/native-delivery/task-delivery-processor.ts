@@ -98,11 +98,13 @@ export async function processTasksUpdate(
         expectedRevision,
       });
       if (!isCurrent()) return { kind: 'cancelled' as const };
-      if (!fullBeforeSlot) {
-        taskService.forgetStaleTask(taskLookup);
-        console.warn(
-          `[NativeDelivery:stale-task] chatroom=${task.chatroomId} role=${task.agentConfig.role} task=${task.taskId} reason=authoritative_task_missing`
-        );
+      if (fullBeforeSlot.kind !== 'found') {
+        if (fullBeforeSlot.kind === 'missing') {
+          taskService.forgetStaleTask(taskLookup);
+          console.warn(
+            `[NativeDelivery:stale-task] chatroom=${task.chatroomId} role=${task.agentConfig.role} task=${task.taskId} reason=authoritative_task_missing`
+          );
+        }
         return { kind: 'task-unavailable' as const, stale: true };
       }
       const slot = await acquireNativeDeliverySlot({
@@ -116,11 +118,13 @@ export async function processTasksUpdate(
         expectedRevision,
       });
       if (!isCurrent()) return { kind: 'cancelled' as const };
-      if (!full) {
-        taskService.forgetStaleTask(taskLookup);
-        console.warn(
-          `[NativeDelivery:stale-task] chatroom=${task.chatroomId} role=${task.agentConfig.role} task=${task.taskId} reason=authoritative_task_missing_after_slot`
-        );
+      if (full.kind !== 'found') {
+        if (full.kind === 'missing') {
+          taskService.forgetStaleTask(taskLookup);
+          console.warn(
+            `[NativeDelivery:stale-task] chatroom=${task.chatroomId} role=${task.agentConfig.role} task=${task.taskId} reason=authoritative_task_missing_after_slot`
+          );
+        }
         return { kind: 'task-unavailable' as const, stale: true };
       }
       if (!slot?.harnessSessionId) return { kind: 'task-unavailable' as const };
@@ -137,7 +141,7 @@ export async function processTasksUpdate(
       try {
         if (!isCurrent()) return { kind: 'cancelled' as const };
         await taskService.deliverNativeTask(
-          full,
+          full.task,
           slot.harnessSessionId,
           (result) => {
             delivered = result;

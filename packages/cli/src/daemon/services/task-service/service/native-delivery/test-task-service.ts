@@ -91,17 +91,23 @@ export function withTestTaskService<T extends ReconcileLike>(
       (params as any).configurationService ?? ({ get: () => undefined } as never),
     executors: (params as any).executors ?? {
       deliverTask: async (task: any) => {
-        const full = await taskDeliveryService.loadAssignedTaskForAction({
+        const lookup = await taskDeliveryService.loadAssignedTaskForAction({
           chatroomId: task.chatroomId,
           role: task.agentConfig.role,
           taskId: task.taskId,
         });
         const slot = params.agentMgr.getSlot(task.chatroomId, task.agentConfig.role) as any;
-        if (!full || !slot?.harnessSessionId) return { kind: 'task-unavailable' as const };
+        if (lookup.kind !== 'found' || !slot?.harnessSessionId) {
+          return { kind: 'task-unavailable' as const };
+        }
         let delivered: any;
-        await taskDeliveryService.deliverNativeTask(full, slot.harnessSessionId, (result) => {
-          delivered = result;
-        });
+        await taskDeliveryService.deliverNativeTask(
+          lookup.task,
+          slot.harnessSessionId,
+          (result) => {
+            delivered = result;
+          }
+        );
         return { kind: 'delivered' as const, ...(delivered ? { delivered } : {}) };
       },
     },

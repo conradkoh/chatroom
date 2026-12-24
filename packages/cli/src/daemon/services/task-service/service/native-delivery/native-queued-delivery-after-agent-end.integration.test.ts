@@ -213,9 +213,10 @@ describe('native queued delivery after agent_end', () => {
           return { released: 1, skipped: 0 };
         }
       ),
-      loadAssignedTaskForAction: vi.fn(
-        async ({ taskId }: { taskId: string }) => assignedById.get(taskId) ?? null
-      ),
+      loadAssignedTaskForAction: vi.fn(async ({ taskId }: { taskId: string }) => {
+        const task = assignedById.get(taskId);
+        return task ? { kind: 'found' as const, task } : { kind: 'missing' as const };
+      }),
       recordDeliveryFailure: vi.fn(),
       clearDeliveryFailure: vi.fn(),
       recordTurnFailure: vi.fn(async () => ({ attempts: 1, parked: false })),
@@ -475,8 +476,8 @@ describe('native queued delivery after agent_end', () => {
           return { released: 1, skipped: 0 };
         }),
         loadAssignedTaskForAction: vi.fn(async () => ({
-          ...taskWithContent,
-          status: backendStatus,
+          kind: 'found' as const,
+          task: { ...taskWithContent, status: backendStatus },
         })),
         recordDeliveryFailure: vi.fn(),
         clearDeliveryFailure: vi.fn(),
@@ -673,7 +674,10 @@ describe('native queued delivery after agent_end', () => {
           return { released: 0, skipped: 0 };
         }
       ),
-      loadAssignedTaskForAction: vi.fn(async () => taskWithContent),
+      loadAssignedTaskForAction: vi.fn(async () => ({
+        kind: 'found' as const,
+        task: taskWithContent,
+      })),
       recordDeliveryFailure: vi.fn(),
       clearDeliveryFailure: vi.fn(),
       recordTurnFailure: vi.fn(async () => ({ attempts: 1, parked: false })),
@@ -922,7 +926,10 @@ describe('native queued delivery after agent_end', () => {
           return { released: 0, skipped: 0 };
         }
       ),
-      loadAssignedTaskForAction: vi.fn(async () => taskWithContent),
+      loadAssignedTaskForAction: vi.fn(async () => ({
+        kind: 'found' as const,
+        task: taskWithContent,
+      })),
       recordDeliveryFailure: vi.fn(),
       clearDeliveryFailure: vi.fn(),
       recordTurnFailure: vi.fn(async () => ({ attempts: 1, parked: false })),

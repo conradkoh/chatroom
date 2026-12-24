@@ -43,7 +43,8 @@ describe('createStagedTaskDeliveryReader revision check', () => {
     const reader = readerWith(task({ status: 'pending', updatedAt: 100 }));
 
     await expect(reader.loadAssignedTaskForAction(lookup)).resolves.toMatchObject({
-      taskId: 'task-1',
+      kind: 'found',
+      task: { taskId: 'task-1' },
     });
   });
 
@@ -51,19 +52,36 @@ describe('createStagedTaskDeliveryReader revision check', () => {
     const reader = readerWith(task({ status: 'acknowledged', updatedAt: 200 }));
 
     await expect(reader.loadAssignedTaskForAction(lookup)).resolves.toMatchObject({
-      status: 'acknowledged',
+      kind: 'found',
+      task: { status: 'acknowledged' },
     });
   });
 
-  test('rejects a backend row newer than the notification revision', async () => {
+  test('reports a backend row newer than the notification revision as stale', async () => {
     const reader = readerWith(task({ status: 'in_progress', updatedAt: 300 }));
 
-    await expect(reader.loadAssignedTaskForAction(lookup)).resolves.toBeNull();
+    await expect(reader.loadAssignedTaskForAction(lookup)).resolves.toEqual({
+      kind: 'stale_revision',
+    });
   });
 
-  test('rejects a backend row at the same revision with a different status', async () => {
+  test('reports a backend row at the same revision with a different status as stale', async () => {
     const reader = readerWith(task({ status: 'in_progress', updatedAt: 200 }));
 
-    await expect(reader.loadAssignedTaskForAction(lookup)).resolves.toBeNull();
+    await expect(reader.loadAssignedTaskForAction(lookup)).resolves.toEqual({
+      kind: 'stale_revision',
+    });
+  });
+
+  test('reports a missing task when the backend has no row', async () => {
+    const reader = readerWith(null);
+
+    await expect(reader.loadAssignedTaskForAction(lookup)).resolves.toEqual({ kind: 'missing' });
+  });
+
+  test('reports a missing task when the row belongs to another chatroom', async () => {
+    const reader = readerWith(task({ chatroomId: 'room-2' }));
+
+    await expect(reader.loadAssignedTaskForAction(lookup)).resolves.toEqual({ kind: 'missing' });
   });
 });

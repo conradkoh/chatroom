@@ -60,3 +60,13 @@ export interface AssignedTaskWithContent extends AssignedTask {
   taskEnvelope?: TaskEnvelopeV1 | undefined;
   startInNewSession?: boolean | undefined;
 }
+
+/**
+ * Outcome of one authoritative task lookup for the native delivery path.
+ * `missing` means the backend has no active task for this role and machine.
+ * `stale_revision` means the backend row moved past the expected revision.
+ */
+export type AssignedTaskLookupResult =
+  | { readonly kind: 'found'; readonly task: AssignedTaskWithContent }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'stale_revision' };

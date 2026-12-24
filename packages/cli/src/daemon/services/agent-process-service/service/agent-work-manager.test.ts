@@ -141,7 +141,10 @@ function createService(
       isNativeHarness: () => true,
       loadAssignedTaskForAction:
         options.loadAssignedTaskForAction ??
-        (async ({ taskId }: { taskId: string }) => ({ taskId })),
+        (async ({ taskId }: { taskId: string }) => ({
+          kind: 'found' as const,
+          task: { taskId },
+        })),
       forgetStaleTask: options.forgetStaleTask ?? vi.fn(),
       recordDeliveryFailure: options.recordDeliveryFailure ?? vi.fn(),
       clearDeliveryFailure: vi.fn(async () => true),
@@ -2074,7 +2077,7 @@ describe('AgentWorkManager', () => {
     const service = createService({
       initialTasks: [task],
       getSlot: () => ({ state: 'running', pid: 42 }),
-      loadAssignedTaskForAction: async () => null,
+      loadAssignedTaskForAction: async () => ({ kind: 'missing' as const }),
       forgetStaleTask,
     });
     const requestReconcile = vi.spyOn(service, 'requestReconcile');
@@ -2193,11 +2196,12 @@ describe('AgentWorkManager', () => {
     );
     const forgetStaleTask = vi.fn();
     const acquireNativeDeliverySlot = vi.fn();
+    const feedTask = { ...task, updatedAt: 99 };
     const inbox = new TaskInboxState();
-    inbox.upsert([task]);
+    inbox.upsert([feedTask]);
     const service = createService({
       taskInboxState: inbox,
-      initialTasks: [task],
+      initialTasks: [feedTask],
       getSlot: () => ({ state: 'running', pid: 42 }),
       loadAssignedTaskForAction: loadAssignedTaskForAction as never,
       forgetStaleTask,
@@ -2209,7 +2213,7 @@ describe('AgentWorkManager', () => {
       kind: 'feed-changed',
       chatroomId: 'room-1',
       role: 'builder',
-      tasks: [{ ...task, updatedAt: 99 }],
+      tasks: [feedTask],
     });
 
     expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
@@ -2290,7 +2294,7 @@ describe('AgentWorkManager', () => {
     const forgetStaleTask = vi.fn();
     const service = createService({
       getSlot: () => ({ state: 'running', pid: 42 }),
-      loadAssignedTaskForAction: async () => null,
+      loadAssignedTaskForAction: async () => ({ kind: 'missing' as const }),
       forgetStaleTask,
     });
     const requestReconcile = vi.spyOn(service, 'requestReconcile');
@@ -2325,7 +2329,10 @@ describe('AgentWorkManager', () => {
       const task = pendingTask('task-stopped-event');
       const inbox = new TaskInboxState();
       inbox.upsert([task]);
-      const loadAssignedTaskForAction = vi.fn(async () => task);
+      const loadAssignedTaskForAction = vi.fn(async () => ({
+        kind: 'found' as const,
+        task,
+      }));
       const acquireNativeDeliverySlot = vi.fn();
       const recordDeliveryFailure = vi.fn();
       const service = createService({
@@ -2402,7 +2409,7 @@ describe('AgentWorkManager', () => {
     const task = pendingTask('task-stopped-periodic');
     const inbox = new TaskInboxState();
     inbox.upsert([task]);
-    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task }));
     const acquireNativeDeliverySlot = vi.fn();
     const service = createService({
       taskInboxState: inbox,
@@ -3518,7 +3525,7 @@ describe('AgentWorkManager', () => {
 describe('handoff-committed local wake', () => {
   test('reconciles the target role with source handoff after authoritative hydration', async () => {
     const task = pendingTask('task-handoff');
-    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task }));
     const service = createService({
       initialTasks: [task],
       getSlot: runningSlot,
@@ -3552,7 +3559,7 @@ describe('handoff-committed local wake', () => {
     const task = pendingTask('task-no-agent');
     const inbox = new TaskInboxState();
     inbox.upsert([task]);
-    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task }));
     const service = createService({
       taskInboxState: inbox,
       getSlot: () => undefined,
@@ -3575,7 +3582,7 @@ describe('handoff-committed local wake', () => {
 
   test('does nothing when the local inbox does not hold the handoff task yet', async () => {
     const task = pendingTask('task-not-staged');
-    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task }));
     const service = createService({
       initialTasks: [],
       getSlot: runningSlot,
@@ -3640,7 +3647,7 @@ describe('handoff-committed local wake', () => {
     const service = createService({
       initialTasks: [task],
       getSlot: runningSlot,
-      loadAssignedTaskForAction: async () => task,
+      loadAssignedTaskForAction: async () => ({ kind: 'found' as const, task }),
     });
     const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
 
@@ -3727,7 +3734,7 @@ describe('handoff-committed local wake', () => {
       const service = createService({
         initialTasks: [task],
         getSlot: runningSlot,
-        loadAssignedTaskForAction: async () => null,
+        loadAssignedTaskForAction: async () => ({ kind: 'missing' as const }),
         forgetStaleTask,
       });
       const requestReconcile = vi.spyOn(service, 'requestReconcile');
@@ -3751,5 +3758,75 @@ describe('handoff-committed local wake', () => {
     } finally {
       consoleWarn.mockRestore();
     }
+  });
+
+  test('keeps a feed task when authoritative hydration reports a stale revision', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const task = pendingTask('task-stale-revision');
+      const forgetStaleTask = vi.fn();
+      const service = createService({
+        initialTasks: [task],
+        getSlot: runningSlot,
+        loadAssignedTaskForAction: async () => ({ kind: 'stale_revision' as const }),
+        forgetStaleTask,
+      });
+      const requestReconcile = vi.spyOn(service, 'requestReconcile');
+
+      await service.handleTaskServiceNotification({
+        kind: 'feed-changed',
+        chatroomId: 'room-1',
+        role: 'builder',
+        tasks: [task],
+      });
+
+      expect(forgetStaleTask).not.toHaveBeenCalled();
+      expect(requestReconcile).not.toHaveBeenCalled();
+      expect(consoleWarn).not.toHaveBeenCalled();
+      service.dispose();
+    } finally {
+      consoleWarn.mockRestore();
+    }
+  });
+
+  test('validates a feed notification against the local row revision', async () => {
+    const feedTask = pendingTask('task-feed-lag');
+    const localTask = {
+      ...feedTask,
+      status: 'acknowledged' as const,
+      updatedAt: 500,
+    };
+    const inbox = new TaskInboxState();
+    inbox.upsert([localTask]);
+    const loadAssignedTaskForAction = vi.fn(async () => ({
+      kind: 'found' as const,
+      task: localTask,
+    }));
+    const service = createService({
+      taskInboxState: inbox,
+      getSlot: runningSlot,
+      loadAssignedTaskForAction,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+
+    await service.handleTaskServiceNotification({
+      kind: 'feed-changed',
+      chatroomId: 'room-1',
+      role: 'builder',
+      tasks: [feedTask],
+    });
+
+    expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-feed-lag',
+      expectedRevision: { status: 'acknowledged', updatedAt: 500 },
+    });
+    expect(requestReconcile).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      source: 'feed-changed',
+    });
+    service.dispose();
   });
 });

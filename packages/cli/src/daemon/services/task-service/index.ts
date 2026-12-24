@@ -42,6 +42,7 @@ export type {
   TaskDeliverySnapshotStats,
   TaskDeliverySnapshotStore,
 } from './service/ports/task-delivery-snapshot.js';
+export type { AssignedTaskLookupResult } from '../../domain/entities/assigned-task.js';
 export {
   createTaskHandoffRepository,
   createInMemoryTaskHandoffRepository,

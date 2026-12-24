@@ -6,7 +6,7 @@
  * commit the handoff mutation with old-backend argument fallbacks, then sync
  * the target task and sender outcome into the local task service.
  */
-import type { AssignedTask } from '../entities/assigned-task.js';
+import type { AssignedTask, AssignedTaskLookupResult } from '../entities/assigned-task.js';
 
 /** Live harness/model of the sending agent, captured by the daemon at handoff time. */
 export interface SenderAgentSnapshot {
@@ -71,7 +71,7 @@ export interface HandoffTaskServicePort {
     chatroomId: string;
     role: string;
     taskId: string;
-  }) => Promise<AssignedTask | null>;
+  }) => Promise<AssignedTaskLookupResult>;
   /**
    * Completes the role's active tasks in the local durable store and queues
    * their `completed` projection facts. Returns the ids this call completed.
@@ -377,13 +377,12 @@ async function adoptNextHandoffTask<
   result: TResult
 ): Promise<AssignedTask | undefined> {
   if (!result.newTaskId || request.targetRole.toLowerCase() === 'user') return undefined;
-  return (
-    (await deps.taskService.loadAssignedTaskForAction({
-      chatroomId: request.chatroomId,
-      role: request.targetRole,
-      taskId: result.newTaskId,
-    })) ?? undefined
-  );
+  const lookup = await deps.taskService.loadAssignedTaskForAction({
+    chatroomId: request.chatroomId,
+    role: request.targetRole,
+    taskId: result.newTaskId,
+  });
+  return lookup.kind === 'found' ? lookup.task : undefined;
 }
 
 /**

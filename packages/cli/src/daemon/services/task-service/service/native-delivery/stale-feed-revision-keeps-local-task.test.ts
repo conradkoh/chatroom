@@ -69,13 +69,13 @@ function row(status: Row['status'], updatedAt: number): Row {
 
 function createFakeAgents() {
   const slot = {
-    state: 'running',
+    state: 'running' as const,
     pid: 101,
     harnessSessionId: 'sess-1',
     harness: CONFIG.agentHarness,
     model: CONFIG.model,
     workingDir: CONFIG.workingDir,
-    nativeTurnPhase: 'idle',
+    nativeTurnPhase: 'idle' as const,
   };
   const prompts: string[] = [];
   const agentMgr = {
@@ -106,10 +106,11 @@ describe('status-feed reconcile stale revision', () => {
     const backend = {
       mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
         if (endpoint(fn) === APPLY_PROJECTION) {
-          const facts = (args.facts as {
-            status: Row['status'];
-            occurredAt: number;
-          }[]) ?? [];
+          const facts =
+            (args.facts as {
+              status: Row['status'];
+              occurredAt: number;
+            }[]) ?? [];
           for (const fact of facts) {
             taskRow = { ...taskRow, status: fact.status, updatedAt: fact.occurredAt };
           }
@@ -117,7 +118,7 @@ describe('status-feed reconcile stale revision', () => {
         }
         return { cleared: true, recorded: true, marked: true, processed: true };
       }),
-      query: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+      query: vi.fn(async (fn: unknown) => {
         if (endpoint(fn) === LIST_ACTIVE) return [staleFeedRow];
         if (endpoint(fn) === GET_ASSIGNED) {
           return { ...taskRow, taskContent: 'Task body', startInNewSession: false };
@@ -126,7 +127,7 @@ describe('status-feed reconcile stale revision', () => {
       }),
     };
 
-    let clock = T0 + 500;
+    const clock = T0 + 500;
     const taskService = createTaskService({
       sessionId: 'session-1',
       machineId: MACHINE,

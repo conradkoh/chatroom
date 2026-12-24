@@ -48,7 +48,7 @@ function createService(
   });
   const loadAssignedTaskForAction = vi.fn(async () => {
     events.push('load');
-    return nextTask;
+    return { kind: 'found' as const, task: nextTask };
   });
   const recordHandoffOutcome = vi.fn(async () => {
     events.push('task-service');
@@ -1003,7 +1003,10 @@ describe('target delivery snapshot staging', () => {
       .mockRejectedValueOnce(new Error(rejection))
       .mockResolvedValueOnce({ success: true, newTaskId: 'task-next' });
     const logs: string[] = [];
-    const loadAssignedTaskForAction = vi.fn(async () => nextTask);
+    const loadAssignedTaskForAction = vi.fn(async () => ({
+      kind: 'found' as const,
+      task: nextTask,
+    }));
     const service = createCliGatewayService({
       backend: { mutation } as never,
       port: 18765,
@@ -1166,7 +1169,7 @@ describe('CLI gateway task read', () => {
       taskService: {
         completeActiveTasksForRole: vi.fn(() => []),
         startTask: startTask as never,
-        loadAssignedTaskForAction: vi.fn(async () => null),
+        loadAssignedTaskForAction: vi.fn(async () => ({ kind: 'missing' as const })),
         recordHandoffOutcome: vi.fn(async () => undefined),
       },
       resolveSenderAgent: () => undefined,

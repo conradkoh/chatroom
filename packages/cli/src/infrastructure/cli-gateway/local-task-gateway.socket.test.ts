@@ -66,7 +66,7 @@ describe('cli.taskRead local socket round trip', () => {
         completeActiveTasksForRole: vi.fn(() => []),
         startTask,
         recordHandoffOutcome: vi.fn(async () => undefined),
-        loadAssignedTaskForAction: vi.fn(async () => null),
+        loadAssignedTaskForAction: vi.fn(async () => ({ kind: 'missing' as const })),
       },
       resolveSenderAgent: () => undefined,
       log: () => undefined,

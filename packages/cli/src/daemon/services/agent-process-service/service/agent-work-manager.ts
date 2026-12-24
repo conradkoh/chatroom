@@ -1552,11 +1552,14 @@ export class AgentWorkManager {
     const nextTask = selectNextDeliverableTask(notification.tasks, role);
     if (!nextTask) return;
     if (!this.canDeliverTask(chatroomId, role, nextTask.taskId)) return;
+    // The feed row is a raw snapshot row and can lag the daemon's own local
+    // claim or start. Validate the backend against the local row when present.
+    const localTask = this.deps.taskInboxState.getForRole(chatroomId, role, nextTask.taskId);
     const hydrated = await this.hydrateAuthoritativeTask({
       chatroomId,
       role,
       taskId: nextTask.taskId,
-      expectedTask: nextTask,
+      expectedTask: localTask ?? nextTask,
       staleReason: 'feed_authoritative_task_missing',
     });
     if (!hydrated) return;
@@ -1679,15 +1682,17 @@ export class AgentWorkManager {
       taskId: args.taskId,
     };
     const expectedRevision = toExpectedRevision(args.expectedTask);
-    const authoritativeTask = await this.deliveryTaskService.loadAssignedTaskForAction({
+    const lookup = await this.deliveryTaskService.loadAssignedTaskForAction({
       ...taskLookup,
       ...(expectedRevision !== undefined ? { expectedRevision } : {}),
     });
-    if (authoritativeTask) return true;
-    this.deliveryTaskService.forgetStaleTask(taskLookup);
-    console.warn(
-      `[NativeDelivery:stale-task] chatroom=${taskLookup.chatroomId} role=${taskLookup.role} task=${taskLookup.taskId} reason=${args.staleReason}`
-    );
+    if (lookup.kind === 'found') return true;
+    if (lookup.kind === 'missing') {
+      this.deliveryTaskService.forgetStaleTask(taskLookup);
+      console.warn(
+        `[NativeDelivery:stale-task] chatroom=${taskLookup.chatroomId} role=${taskLookup.role} task=${taskLookup.taskId} reason=${args.staleReason}`
+      );
+    }
     return false;
   }
 

@@ -1058,7 +1058,7 @@ describe('TaskService.listMachineTaskRolesForChatroom', () => {
 });
 
 describe('TaskService.loadAssignedTaskForAction', () => {
-  test('returns null for a wrong-room row and the mapped task for the requested room', async () => {
+  test('reports a wrong-room row as missing and the mapped task for the requested room', async () => {
     const query = vi.fn(async () => backendRow());
     const service = createTaskService({
       sessionId: 'session-1',
@@ -1078,7 +1078,7 @@ describe('TaskService.loadAssignedTaskForAction', () => {
         role: 'builder',
         taskId: 'task-1',
       })
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ kind: 'missing' });
 
     await expect(
       service.loadAssignedTaskForAction({
@@ -1087,9 +1087,12 @@ describe('TaskService.loadAssignedTaskForAction', () => {
         taskId: 'task-1',
       })
     ).resolves.toMatchObject({
-      taskId: 'task-1',
-      chatroomId: 'room-1',
-      taskContent: 'Do the thing',
+      kind: 'found',
+      task: {
+        taskId: 'task-1',
+        chatroomId: 'room-1',
+        taskContent: 'Do the thing',
+      },
     });
 
     expect(query).toHaveBeenCalledTimes(2);

@@ -10,7 +10,7 @@ import {
   type SenderAgentSnapshot,
   type StagedTargetDelivery,
 } from './commit-handoff.js';
-import type { AssignedTask } from '../entities/assigned-task.js';
+import type { AssignedTask, AssignedTaskWithContent } from '../entities/assigned-task.js';
 
 interface TestSnapshot {
   readonly task: AssignedTask;
@@ -26,7 +26,7 @@ const request: HandoffRequest = {
   targetRole: 'builder',
 };
 
-const nextTask: AssignedTask = {
+const nextTask: AssignedTaskWithContent = {
   taskId: 'task-next',
   chatroomId: 'room-1',
   status: 'pending',
@@ -34,6 +34,7 @@ const nextTask: AssignedTask = {
   updatedAt: 2,
   createdAt: 1,
   agentConfig: { role: 'builder', machineId: 'machine-1' },
+  taskContent: 'next task body',
 };
 
 const senderSnapshot: SenderAgentSnapshot = { harness: 'claude-sdk', model: 'm' };
@@ -83,7 +84,7 @@ function createDeps(
   );
   const loadAssignedTaskForAction = vi.fn(async () => {
     events.push('load');
-    return nextTask;
+    return { kind: 'found' as const, task: nextTask };
   });
   const recordHandoffOutcome = vi.fn(
     overrides.recordHandoffOutcome ??
