@@ -61,6 +61,7 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
   const drainCommandRuns = vi.fn(async () => undefined);
   const evictStalePendingStops = vi.fn();
   const completeTask = vi.fn(() => true);
+  const reconcileTasksFromBackend = vi.fn(async () => undefined);
   const requestPromotion = vi.fn(async (): Promise<PromotionRequestOutcome> => ({
     requested: true,
     promoted: true,
@@ -105,7 +106,7 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
       restartOrchestrator: { runRestart },
     }),
     ping: { machineId: 'test-machine-id', logEvent, respond },
-    taskComplete: { completeTask, log: () => undefined },
+    taskComplete: { completeTask, reconcileTasksFromBackend, log: () => undefined },
     taskPromote: { requestPromotion, log: () => undefined },
     teamSwitch: { reassignTasksOnTeamSwitch, log: () => undefined },
     agentWake: {
@@ -165,6 +166,7 @@ function createHandler(overrides: Partial<MachineCommandHandlerDeps> = {}) {
       drainCommandRuns,
       evictStalePendingStops,
       completeTask,
+      reconcileTasksFromBackend,
       requestPromotion,
       reassignTasksOnTeamSwitch,
       wakeStartAgent,
@@ -247,6 +249,30 @@ describe('createMachineCommandHandler', () => {
       role: 'builder',
       taskId: 'task-1',
     });
+  });
+
+  it('reconciles and retries a task_complete the local store could not complete once', async () => {
+    const { handler, spies } = createHandler();
+    spies.completeTask.mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const event = {
+      type: 'command.stream' as const,
+      commandId: 'evt-task-complete-reconcile-1',
+      machineId: 'test-machine-id',
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      command: {
+        type: 'task_complete' as const,
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      },
+    };
+
+    await handler(event);
+    await handler(event);
+
+    expect(spies.reconcileTasksFromBackend).toHaveBeenCalledTimes(1);
+    expect(spies.completeTask).toHaveBeenCalledTimes(2);
   });
 
   it('requests one promotion for a task_promote stream action once', async () => {

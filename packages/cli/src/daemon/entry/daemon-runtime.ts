@@ -438,6 +438,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
       }),
       taskComplete: {
         completeTask: (args) => session.taskService.completeTask(args),
+        reconcileTasksFromBackend: () => session.taskService.reconcileTasksFromBackend(),
       },
       taskPromote: {
         requestPromotion: (args) => session.taskService.requestPromotion(args),

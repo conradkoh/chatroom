@@ -172,7 +172,10 @@ async function handleTaskCompleteCommand(
   deps: MachineCommandHandlerDeps
 ): Promise<void> {
   if (tracker.commandIds.has(event._id)) return;
-  completeTaskCommand(deps.taskComplete, event as Extract<CommandEvent, { type: 'task_complete' }>);
+  await completeTaskCommand(
+    deps.taskComplete,
+    event as Extract<CommandEvent, { type: 'task_complete' }>
+  );
   tracker.commandIds.set(event._id, Date.now());
 }
 
