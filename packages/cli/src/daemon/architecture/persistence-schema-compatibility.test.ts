@@ -665,7 +665,7 @@ describe('coalescing-outbox pre-refactor database compatibility', () => {
 });
 
 describe('task-state pre-refactor database compatibility', () => {
-  it('repairs stored terminal rows, preserves rows, reads, writes, and matches Drizzle', () => {
+  it('migrates version 1 task state to version 3 and matches Drizzle', () => {
     const path = tempDbPath('task-state');
     const task1 = {
       taskId: 'task-1',
@@ -685,17 +685,27 @@ describe('task-state pre-refactor database compatibility', () => {
       createdAt: 20,
       agentConfig: { role: 'planner', machineId: 'machine-1' },
     };
+    const taskCompleted = {
+      taskId: 'task-completed',
+      chatroomId: 'room-1',
+      status: 'completed' as const,
+      assignedTo: 'builder',
+      updatedAt: 500,
+      createdAt: 40,
+      agentConfig: { role: 'builder', machineId: 'machine-1' },
+    };
     createLegacyDatabase(path, TASK_STATE_DDL, (db) => {
       const insertTask = db.prepare(
         'INSERT INTO task_state_tasks(task_id, role, chatroom_id, task_json) VALUES(?, ?, ?, ?)'
       );
       insertTask.run('task-1', 'builder', 'room-1', JSON.stringify(task1));
       insertTask.run('task-2', 'planner', 'room-1', JSON.stringify(task2));
+      insertTask.run('task-completed', 'builder', 'room-1', JSON.stringify(taskCompleted));
       insertTask.run(
-        'task-completed',
+        'task-closed',
         'builder',
         'room-1',
-        JSON.stringify({ taskId: 'task-completed', status: 'completed', updatedAt: 500 })
+        JSON.stringify({ taskId: 'task-closed', status: 'closed', updatedAt: 450 })
       );
       db.prepare(
         'INSERT INTO task_state_tombstones(task_key, terminal_updated_at) VALUES(?, ?)'
@@ -716,13 +726,17 @@ describe('task-state pre-refactor database compatibility', () => {
         '{"machineId":"machine-1","taskId":"task-1","status":"pending","occurredAt":100,"assignedTo":"builder"}'
       );
     });
-    const masterBefore = sqliteMasterSnapshot(path);
 
     const repository = createTaskStateRepository(path);
     try {
       expect(repository.isInitialized()).toBe(true);
       expect(repository.listAll().map((task) => task.taskId)).toEqual(['task-1', 'task-2']);
       expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject(task1);
+      expect(repository.getForRole('room-1', 'builder', 'task-completed')).toMatchObject({
+        status: 'completed',
+        updatedAt: 500,
+      });
+      expect(repository.getForRole('room-1', 'builder', 'task-closed')).toBeNull();
       expect(repository.listForRole('room-1', 'planner').map((task) => task.taskId)).toEqual([
         'task-2',
       ]);
@@ -743,28 +757,27 @@ describe('task-state pre-refactor database compatibility', () => {
         taskId: 'task-1',
         startedAt: 300,
       });
-      expect(repository.listPendingProjections()).toEqual([
+      expect(repository.listPendingSync()).toEqual([
         {
           machineId: 'machine-1',
           taskId: 'task-1',
           status: 'pending',
-          occurredAt: 100,
+          updatedAt: 100,
           assignedTo: 'builder',
-          order: { journalId: 'journal-task', sequence: 1 },
         },
       ]);
 
       expect(
-        rawRows(path, "SELECT task_id FROM task_state_tasks WHERE task_id = 'task-completed'")
-      ).toEqual([]);
-      expect(
-        rawRows(
-          path,
-          'SELECT task_key, terminal_updated_at FROM task_state_tombstones ORDER BY task_key'
+        rawRows(path, 'SELECT task_id FROM task_state_tasks ORDER BY rowid').map(
+          (row) => row.task_id
         )
-      ).toEqual([
-        { task_key: 'task-completed:builder', terminal_updated_at: 500 },
-        { task_key: 'task-old:builder', terminal_updated_at: 50 },
+      ).toEqual(['task-1', 'task-2', 'task-completed']);
+      expect(
+        rawRows(path, 'SELECT task_id, revision FROM task_state_sync_outbox ORDER BY rowid')
+      ).toEqual([{ task_id: 'task-1', revision: 100 }]);
+      expect(rawRows(path, 'SELECT key, value FROM task_state_meta ORDER BY key')).toEqual([
+        { key: 'initialized', value: '1' },
+        { key: 'schema_version', value: '3' },
       ]);
       expect(
         repository.upsert({
@@ -772,7 +785,7 @@ describe('task-state pre-refactor database compatibility', () => {
           taskId: 'task-completed',
           updatedAt: 500,
         })
-      ).toBe('tombstoned');
+      ).toBe('stale');
 
       const newTask = {
         taskId: 'task-new',
@@ -797,21 +810,48 @@ describe('task-state pre-refactor database compatibility', () => {
           task_json: JSON.stringify(newTask),
         },
       ]);
+      expect(
+        repository.claimTaskLocally({
+          chatroomId: 'room-1',
+          role: 'planner',
+          taskId: 'task-2',
+          occurredAt: 610,
+        })
+      ).toMatchObject({
+        kind: 'claimed',
+        projection: { taskId: 'task-2', status: 'acknowledged', updatedAt: 610 },
+      });
+      expect(
+        rawRows(path, 'SELECT task_id, revision FROM task_state_sync_outbox ORDER BY rowid')
+      ).toEqual([
+        { task_id: 'task-1', revision: 100 },
+        { task_id: 'task-2', revision: 610 },
+      ]);
     } finally {
       repository.close();
     }
 
-    expect(sqliteMasterSnapshot(path)).toEqual(masterBefore);
+    expect(
+      rawRows(
+        path,
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+      ).map((row) => row.name)
+    ).toEqual([
+      'task_state_attempts',
+      'task_state_markers',
+      'task_state_meta',
+      'task_state_sync_outbox',
+      'task_state_tasks',
+    ]);
     expect(
       rawRows(path, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_meta'")
     ).toEqual([]);
     assertDrizzleSchemaParity(path, [
       taskStateSchema.taskStateTasks,
-      taskStateSchema.taskStateTombstones,
       taskStateSchema.taskStateAttempts,
       taskStateSchema.taskStateMarkers,
       taskStateSchema.taskStateMeta,
-      taskStateSchema.taskStateProjectionOutbox,
+      taskStateSchema.taskStateSyncOutbox,
     ]);
   });
 });

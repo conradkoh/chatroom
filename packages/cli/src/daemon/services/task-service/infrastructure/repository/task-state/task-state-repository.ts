@@ -1,7 +1,9 @@
-import { randomUUID } from 'node:crypto';
-
-import { assignedTaskRowSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import {
+  assignedTaskAgentConfigSchema,
+  assignedTaskAssigneeSchema,
+  assignedTaskParticipantSchema,
+} from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { openTaskStateDatabase } from './open-database.js';
@@ -9,17 +11,15 @@ import {
   taskStateAttempts,
   taskStateMarkers,
   taskStateMeta,
-  taskStateProjectionOutbox,
+  taskStateSyncOutbox,
   taskStateTasks,
-  taskStateTombstones,
 } from './schema.js';
-import { mapAssignedTask } from '../../../../../../infrastructure/mappers/map-assigned-task-view.js';
-import type { AssignedTask } from '../../../../../domain/entities/assigned-task.js';
+import { TASK_STATUSES, type AssignedTask } from '../../../../../domain/entities/assigned-task.js';
 import type { UncoveredTurnLadderEntry } from '../../../../../domain/entities/uncovered-turn-ladder.js';
 import {
   createTaskStateRepositoryFromStorage,
   normalizeTaskRole,
-  type PendingTaskProjectionRow,
+  type PendingSyncRow,
   type TaskActiveMarker,
   type TaskAttemptRecord,
   type TaskStateRepository,
@@ -39,6 +39,29 @@ const ladderEntrySchema: z.ZodType<UncoveredTurnLadderEntry> = z.object({
   sessionRestarts: z.number().int().nonnegative(),
 });
 
+/**
+ * Local stored task row: the wire task contract plus the local `completed`
+ * status a kept row holds until its sync confirms and it is pruned. The
+ * transform return type keeps the schema and `AssignedTask` fields aligned.
+ */
+const storedTaskRowSchema = z
+  .object({
+    taskId: z.string().min(1),
+    chatroomId: z.string().min(1),
+    status: z.enum(TASK_STATUSES),
+    assignedTo: z.string().optional(),
+    updatedAt: z.number(),
+    createdAt: z.number(),
+    agentConfig: assignedTaskAgentConfigSchema,
+    participant: assignedTaskParticipantSchema.optional(),
+    requestsNativeColdSession: z.boolean().optional(),
+    assignee: assignedTaskAssigneeSchema.optional(),
+    acknowledgedAt: z.number().optional(),
+    startedAt: z.number().optional(),
+    completedAt: z.number().optional(),
+  })
+  .transform((task): AssignedTask => ({ ...task, assignedTo: task.assignedTo }));
+
 function parseStoredJson(json: string, field: string): unknown {
   try {
     return JSON.parse(json);
@@ -47,11 +70,11 @@ function parseStoredJson(json: string, field: string): unknown {
   }
 }
 
-/** Parses one stored task row through the canonical task contract. */
+/** Parses one stored task row, including a kept `completed` row. */
 function parseTask(row: TaskJsonRow): AssignedTask {
-  const parsed = assignedTaskRowSchema.safeParse(parseStoredJson(row.taskJson, 'task_json'));
+  const parsed = storedTaskRowSchema.safeParse(parseStoredJson(row.taskJson, 'task_json'));
   if (!parsed.success) throw new Error('Invalid task state task_json');
-  return mapAssignedTask(parsed.data);
+  return parsed.data;
 }
 
 function parseLadderEntry(json: string | null): UncoveredTurnLadderEntry | undefined {
@@ -95,26 +118,11 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
         .orderBy(sql`rowid`)
         .all()
         .map(parseTask),
-    listTasksForRole: (chatroomId, role) =>
-      db
-        .select({ taskJson: taskStateTasks.taskJson })
-        .from(taskStateTasks)
-        .where(
-          and(
-            eq(taskStateTasks.chatroomId, chatroomId),
-            eq(taskStateTasks.role, normalizeTaskRole(role))
-          )
-        )
-        .orderBy(sql`rowid`)
-        .all()
-        .map(parseTask),
-    getTask: (taskId, role) => {
+    getTask: (taskId) => {
       const row = db
         .select({ taskJson: taskStateTasks.taskJson })
         .from(taskStateTasks)
-        .where(
-          and(eq(taskStateTasks.taskId, taskId), eq(taskStateTasks.role, normalizeTaskRole(role)))
-        )
+        .where(eq(taskStateTasks.taskId, taskId))
         .get();
       return row ? parseTask(row) : null;
     },
@@ -128,40 +136,16 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
           taskJson: JSON.stringify(task),
         })
         .onConflictDoUpdate({
-          target: [taskStateTasks.taskId, taskStateTasks.role],
-          set: { chatroomId: task.chatroomId, taskJson: JSON.stringify(task) },
+          target: taskStateTasks.taskId,
+          set: { role, chatroomId: task.chatroomId, taskJson: JSON.stringify(task) },
         })
         .run();
     },
-    deleteTask: (taskId, role) => {
-      db.delete(taskStateTasks)
-        .where(
-          and(eq(taskStateTasks.taskId, taskId), eq(taskStateTasks.role, normalizeTaskRole(role)))
-        )
-        .run();
+    deleteTask: (taskId) => {
+      db.delete(taskStateTasks).where(eq(taskStateTasks.taskId, taskId)).run();
     },
     clearTasks: () => {
       db.delete(taskStateTasks).run();
-    },
-    clearTombstones: () => {
-      db.delete(taskStateTombstones).run();
-    },
-    readTombstone: (taskKey) => {
-      const row = db
-        .select({ terminalUpdatedAt: taskStateTombstones.terminalUpdatedAt })
-        .from(taskStateTombstones)
-        .where(eq(taskStateTombstones.taskKey, taskKey))
-        .get();
-      return row?.terminalUpdatedAt;
-    },
-    writeTombstone: (taskKey, updatedAt) => {
-      db.insert(taskStateTombstones)
-        .values({ taskKey, terminalUpdatedAt: updatedAt })
-        .onConflictDoUpdate({
-          target: taskStateTombstones.taskKey,
-          set: { terminalUpdatedAt: updatedAt },
-        })
-        .run();
     },
     readAttempt: (taskKey) => {
       const row = db
@@ -265,47 +249,33 @@ function createSqliteTaskStateStorage(dbPath: string): TaskStateStorage {
         .onConflictDoUpdate({ target: taskStateMeta.key, set: { value: '1' } })
         .run();
     },
-    readProjectionJournalId: () => {
-      const row = db
-        .select({ value: taskStateMeta.value })
-        .from(taskStateMeta)
-        .where(eq(taskStateMeta.key, 'projection_journal_id'))
-        .get();
-      if (row) return row.value;
-      const journalId = randomUUID();
-      db.insert(taskStateMeta)
-        .values({ key: 'projection_journal_id', value: journalId })
-        .onConflictDoNothing()
+    markPendingSync: (taskId, revision) => {
+      db.insert(taskStateSyncOutbox)
+        .values({ taskId, revision })
+        .onConflictDoUpdate({
+          target: taskStateSyncOutbox.taskId,
+          set: { revision },
+        })
         .run();
-      const stored = db
-        .select({ value: taskStateMeta.value })
-        .from(taskStateMeta)
-        .where(eq(taskStateMeta.key, 'projection_journal_id'))
-        .get();
-      if (!stored) throw new Error('Missing projection_journal_id in task_state_meta');
-      return stored.value;
     },
-    enqueueProjection: (factJson) => {
-      const row = db
-        .insert(taskStateProjectionOutbox)
-        .values({ factJson })
-        .returning({ sequence: taskStateProjectionOutbox.sequence })
-        .get();
-      return Number(row.sequence);
-    },
-    listPendingProjections: (): PendingTaskProjectionRow[] =>
+    listPendingSync: (): PendingSyncRow[] =>
       db
         .select({
-          sequence: taskStateProjectionOutbox.sequence,
-          factJson: taskStateProjectionOutbox.factJson,
+          taskId: taskStateSyncOutbox.taskId,
+          revision: taskStateSyncOutbox.revision,
         })
-        .from(taskStateProjectionOutbox)
-        .orderBy(asc(taskStateProjectionOutbox.sequence))
-        .all()
-        .map((row) => ({ sequence: row.sequence, factJson: row.factJson })),
-    deleteProjection: (sequence) => {
-      db.delete(taskStateProjectionOutbox)
-        .where(eq(taskStateProjectionOutbox.sequence, sequence))
+        .from(taskStateSyncOutbox)
+        .orderBy(sql`rowid`)
+        .all(),
+    deletePendingSync: (taskId, revision) => {
+      if (revision === undefined) {
+        db.delete(taskStateSyncOutbox).where(eq(taskStateSyncOutbox.taskId, taskId)).run();
+        return;
+      }
+      db.delete(taskStateSyncOutbox)
+        .where(
+          and(eq(taskStateSyncOutbox.taskId, taskId), eq(taskStateSyncOutbox.revision, revision))
+        )
         .run();
     },
     close: () => {

@@ -23,7 +23,7 @@ Do not use a native SQLite module, Drizzle Kit, `drizzle.config.ts`, Drizzle
 
 ## Repository layout
 
-Seven repository folders own the nine SQLite files and sixteen tables:
+Seven repository folders own the nine SQLite files and fifteen tables:
 
 - Shared under `daemon/infrastructure/repository/`: `persistence/` (`events.sqlite`),
   `inbox-state/` (`inboxes.sqlite`), `fifo-outbox/` (`outbox-agent-lifecycle.sqlite`,
@@ -56,9 +56,10 @@ boundary and proves its scanner with synthetic violations.
   It writes no `schema_meta.version`.
 - `coalescing-outbox` resets `in_flight` rows to `pending` without a timestamp.
   It writes no `schema_meta.version`.
-- `task-state` runs `repairStoredTerminalRows`: it deletes stored `completed` or
-  `closed` rows and raises each tombstone with `MAX(...)`. It creates no
-  `schema_meta`.
+- `task-state` migrates `task_state_meta.schema_version` from version 1 or 2 to
+  version 3: it rebuilds tasks keyed by task id, drops `closed` rows and
+  tombstones, and converts the ordered projection outbox to the `(task_id, revision)`
+  dirty set. It creates no `schema_meta`.
 - `task-handoff` runs the DDL only. It creates no `schema_meta`.
 
 ## Contracts
@@ -70,8 +71,8 @@ boundary and proves its scanner with synthetic violations.
   database once and passes the repository to callers.
 - Create one Drizzle client per opened `DatabaseSync`. Do not use the relational
   `db.query` API.
-- Use `sql` fragments only for `MAX`, `attempts + 1`, `json_extract`, `rowid`,
-  and index declarations.
+- Use `sql` fragments only for `rowid`, `sqlite_master` lookups, migration DDL,
+  `MAX`, `attempts + 1`, `json_extract`, and index declarations.
 
 ## Proof
 
