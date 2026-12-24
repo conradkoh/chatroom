@@ -18,7 +18,9 @@ const mocks = vi.hoisted(() => ({
     | { _id: string; content: string; _creationTime: number; senderRole: string; type: string }[]
     | undefined,
   queueFrontSubmit: undefined as ((content: string) => Promise<void>) | undefined,
+  forceCompleteModal: undefined as ((taskId: string) => Promise<void>) | undefined,
   promote: vi.fn(),
+  completeTaskById: vi.fn(),
   otherMutation: vi.fn(),
 }));
 
@@ -34,11 +36,14 @@ vi.mock('convex-helpers/react/sessions', () => ({
     if (functionName === getFunctionName(api.scheduledPrompts.listUpcoming)) return [];
     throw new Error(`Unexpected WorkQueue query: ${functionName}`);
   },
-  useSessionMutation: (mutation: unknown) =>
-    getFunctionName(mutation as FunctionReference<'mutation'>) ===
-    getFunctionName(api.tasks.promoteNextTask)
-      ? mocks.promote
-      : mocks.otherMutation,
+  useSessionMutation: (mutation: unknown) => {
+    const functionName = getFunctionName(mutation as FunctionReference<'mutation'>);
+    if (functionName === getFunctionName(api.tasks.promoteNextTask)) return mocks.promote;
+    if (functionName === getFunctionName(api.tasks.completeTaskById)) {
+      return mocks.completeTaskById;
+    }
+    return mocks.otherMutation;
+  },
 }));
 
 vi.mock('./WorkQueue/TaskItem', () => ({
@@ -66,14 +71,25 @@ vi.mock('./QueueFrontMessageModal', () => ({
 }));
 vi.mock('./ReviewPanel', () => ({ ReviewPanel: () => null }));
 vi.mock('./TaskDetailModal', () => ({
-  TaskDetailModal: ({ task }: { task: { syncFailure?: { state: string } } }) => (
-    <div data-testid="task-detail-probe">{task.syncFailure?.state ?? 'none'}</div>
-  ),
+  TaskDetailModal: ({
+    task,
+    onForceComplete,
+  }: {
+    task: { syncFailure?: { state: string } };
+    onForceComplete: (taskId: string) => Promise<void>;
+  }) => {
+    mocks.forceCompleteModal = onForceComplete;
+    return <div data-testid="task-detail-probe">{task.syncFailure?.state ?? 'none'}</div>;
+  },
 }));
 vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
   DropdownMenuContent: ({ children }: { children: ReactNode }) => <>{children}</>,
-  DropdownMenuItem: () => null,
+  DropdownMenuItem: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
+    <button type="button" role="menuitem" onClick={onClick}>
+      {children}
+    </button>
+  ),
   DropdownMenuTrigger: () => null,
 }));
 
@@ -286,6 +302,86 @@ describe('WorkQueue task detail live sync record', () => {
     ];
     rerender(<WorkQueue chatroomId={chatroomId} />);
     expect(screen.getByTestId('task-detail-probe')).toHaveTextContent('none');
+  });
+});
+
+describe('WorkQueue close all acknowledged action', () => {
+  beforeEach(() => {
+    mocks.counts = eligibleCounts;
+    mocks.tasks = [];
+    mocks.pendingReview = [];
+    mocks.queued = [];
+    mocks.promote = vi.fn().mockResolvedValue({ reason: 'success' });
+    mocks.otherMutation = vi.fn().mockResolvedValue(undefined);
+    mocks.forceCompleteModal = undefined;
+    mocks.completeTaskById = vi.fn().mockResolvedValue({
+      success: true,
+      taskId: 'unused',
+      wasForced: true,
+    });
+  });
+
+  it('closes only the acknowledged tasks directly, one call per task', async () => {
+    mocks.tasks = [
+      { _id: 'ack-1', status: 'acknowledged', content: 'Ack 1' },
+      { _id: 'pending-1', status: 'pending', content: 'Pending 1' },
+      { _id: 'progress-1', status: 'in_progress', content: 'Progress 1' },
+      { _id: 'ack-2', status: 'acknowledged', content: 'Ack 2' },
+    ];
+    render(<WorkQueue chatroomId={chatroomId} />);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close All Acknowledged' }));
+    await act(async () => Promise.resolve());
+
+    expect(mocks.completeTaskById).toHaveBeenCalledTimes(2);
+    expect(mocks.completeTaskById.mock.calls).toEqual([
+      [{ taskId: 'ack-1', force: true, direct: true }],
+      [{ taskId: 'ack-2', force: true, direct: true }],
+    ]);
+  });
+
+  it('closes the remaining acknowledged tasks when one call fails', async () => {
+    mocks.tasks = [
+      { _id: 'ack-1', status: 'acknowledged', content: 'Ack 1' },
+      { _id: 'ack-2', status: 'acknowledged', content: 'Ack 2' },
+    ];
+    mocks.completeTaskById = vi.fn(({ taskId }: { taskId: string }) =>
+      taskId === 'ack-1'
+        ? Promise.reject(new Error('Cannot complete task with status: completed'))
+        : Promise.resolve({ success: true, taskId, wasForced: true })
+    );
+    render(<WorkQueue chatroomId={chatroomId} />);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close All Acknowledged' }));
+    await act(async () => Promise.resolve());
+
+    expect(mocks.completeTaskById.mock.calls.map((call) => call[0])).toEqual([
+      { taskId: 'ack-1', force: true, direct: true },
+      { taskId: 'ack-2', force: true, direct: true },
+    ]);
+  });
+
+  it('sends no mutation when no current task is acknowledged', async () => {
+    mocks.tasks = [{ _id: 'pending-1', status: 'pending', content: 'Pending 1' }];
+    render(<WorkQueue chatroomId={chatroomId} />);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close All Acknowledged' }));
+    await act(async () => Promise.resolve());
+
+    expect(mocks.completeTaskById).not.toHaveBeenCalled();
+  });
+
+  it('force-completes from the task detail modal without the direct flag', async () => {
+    mocks.tasks = [{ _id: 'ack-1', status: 'acknowledged', content: 'Ack 1' }];
+    render(<WorkQueue chatroomId={chatroomId} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ack 1' }));
+    await act(async () => {
+      await mocks.forceCompleteModal?.('ack-1');
+    });
+
+    expect(mocks.completeTaskById).toHaveBeenCalledTimes(1);
+    expect(mocks.completeTaskById).toHaveBeenCalledWith({ taskId: 'ack-1', force: true });
   });
 });
 
