@@ -389,7 +389,8 @@ export const completeTaskById = mutation({
     /**
      * Complete the task directly in Convex and send no machine command.
      * Valid only for `acknowledged` tasks. Omitted keeps placement routing:
-     * a placed role sends one `task_complete` command to its daemon.
+     * an online placed machine receives one `task_complete` command; an
+     * offline or unplaced role completes directly.
      */
     direct: v.optional(v.boolean()),
   },
@@ -423,17 +424,28 @@ export const completeTaskById = mutation({
           });
         }
       } else {
-        // For every role with a machine placement the daemon owns completion:
-        // it completes locally and projects `completed` with `completedAt`.
-        // Only the custom-role path without a placement, and an explicit
-        // `direct: true` call, complete here.
         const placement = task.assignedTo
           ? await resolveRolePlacement(ctx, {
               chatroomId: task.chatroomId,
               role: task.assignedTo,
             })
           : null;
+        let machineOnline = false;
         if (placement !== null) {
+          const machineStatus = await ctx.db
+            .query('chatroom_machineStatus')
+            .withIndex('by_machineId', (q) => q.eq('machineId', placement.machineId))
+            .first();
+          machineOnline = machineStatus?.status === 'online';
+        }
+
+        // The daemon owns completion for a placed role while its machine is online:
+        // it completes locally and projects `completed` with `completedAt`.
+        // A machine with no live daemon cannot apply the action, so Convex completes
+        // the task directly and the machine stream receives a task_change delete.
+        // Only the custom-role path without a placement and an offline machine
+        // reach the direct completion below.
+        if (placement !== null && machineOnline) {
           await enqueueMachineCommand(ctx, {
             machineId: placement.machineId,
             command: {
@@ -447,12 +459,14 @@ export const completeTaskById = mutation({
         }
       }
 
-      // Use FSM for transition.
+      // Use FSM for transition. This direct completion covers an explicit
+      // `direct: true` call, a custom role with no placement, and a placed role
+      // whose machine has no live daemon.
       // Pass skipAgentStatusUpdate=true to suppress the task.completed event and participant
       // status patch. The agent process may still be running — it will update its own status
       // naturally when it calls get-next-task (→ agent.waiting) or crashes (→ agent.exited).
       // Emitting agent status events here would mislead the UI.
-      // Only a user-origin task keeps automatic promotion on the unplaced path;
+      // Only a user-origin task keeps automatic promotion on the direct path;
       // an agent-origin completion leaves promotion to the next trigger.
       // Do not set skipWorkspaceTaskInbox: its header sync removes the slim
       // active-task header row that daemon.taskStatus.listActive reads.
@@ -473,7 +487,8 @@ export const completeTaskById = mutation({
 
       // Queue promotion for a placed room is daemon-owned: the force-complete
       // routes through the daemon, which requests promotion after the local
-      // completion. The unplaced transition above runs the guarded helper.
+      // completion. The direct transition above runs the guarded helper, which
+      // returns `daemon_owned` for a placed room.
       return { success: true, taskId: args.taskId, wasForced: true };
     }
 
