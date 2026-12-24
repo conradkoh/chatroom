@@ -5,11 +5,9 @@
 export type PageKind = 'session' | 'pre-session' | 'none';
 
 /** Visible label of a conversation-session page. */
-// fallow-ignore-next-line unused-export
-export const SESSION_PAGE_LABEL = 'Session';
+const SESSION_PAGE_LABEL = 'Session';
 /** Visible label of the page that holds the rows before the first New Session marker. */
-// fallow-ignore-next-line unused-export
-export const PRE_SESSION_PAGE_LABEL = 'Before first session';
+const PRE_SESSION_PAGE_LABEL = 'Before first session';
 /** Stable page id for the pre-session page. The hyphen cannot occur in a Convex id. */
 export const PRE_SESSION_PAGE_ID = 'pre-session';
 

@@ -69,8 +69,11 @@ function previousPageId(sessionWindow: SessionWindow): SelectedPageId {
   return sessionWindow.preSession !== null ? PRE_SESSION_PAGE_ID : null;
 }
 
-/** The page after the selected page, or `null` on the latest page. */
-function nextPageId(pageKind: PageKind, sessionWindow: SessionWindow): SelectedPageId {
+/** The page after the selected session or pre-session page, or `null` on the latest page. */
+function nextPageId(
+  pageKind: Exclude<PageKind, 'none'>,
+  sessionWindow: SessionWindow
+): SelectedPageId {
   const next =
     pageKind === 'pre-session'
       ? sessionWindow.preSession?.nextSessionId
@@ -109,12 +112,11 @@ export function useConversation(chatroomId: string) {
 
   const pageKind = resolvePageKind(selectedPageId, sessionWindow);
   const selectedSessionId = sessionWindow?.selectedSessionId ?? null;
-  const pageId: string | null =
-    pageKind === 'pre-session'
-      ? PRE_SESSION_PAGE_ID
-      : pageKind === 'session'
-        ? (selectedSessionId ?? requestedSessionId)
-        : null;
+  // The selected session marker row, or `null` when no session page is selected.
+  // The page kind and the id stay in step, so no cast is needed to read the marker.
+  const sessionMarkerId: Id<'chatroom_messages'> | null =
+    pageKind === 'session' ? (selectedSessionId ?? requestedSessionId) : null;
+  const pageId: SelectedPageId = pageKind === 'pre-session' ? PRE_SESSION_PAGE_ID : sessionMarkerId;
   const endExclusive =
     pageKind === 'pre-session'
       ? (sessionWindow?.preSession?.endExclusive ?? null)
@@ -132,43 +134,32 @@ export function useConversation(chatroomId: string) {
     if (isStaleSelection(selectedPageId, sessionWindow)) setSelectedPageId(null);
   }, [sessionWindow, selectedPageId]);
 
-  const hasPrevPage =
-    sessionWindow !== undefined &&
-    pageKind === 'session' &&
-    (sessionWindow.prevSessionId !== null || sessionWindow.preSession !== null);
-  const hasNextPage =
-    sessionWindow !== undefined &&
-    (pageKind === 'pre-session'
-      ? sessionWindow.preSession?.nextSessionId != null
-      : pageKind === 'session' && sessionWindow.nextSessionId !== null);
-  const isOnLatestPage =
-    sessionWindow === undefined || pageKind === 'none'
-      ? true
-      : pageKind === 'pre-session'
-        ? sessionWindow.preSession?.nextSessionId == null
-        : sessionWindow.nextSessionId === null;
+  // The page ids on each side of the selected page. No next page means the latest
+  // page, so `hasNextPage` and `isOnLatestPage` cannot disagree.
+  const prevPage = sessionWindow && pageKind === 'session' ? previousPageId(sessionWindow) : null;
+  const nextPage =
+    sessionWindow && pageKind !== 'none' ? nextPageId(pageKind, sessionWindow) : null;
+  const hasPrevPage = prevPage !== null;
+  const hasNextPage = nextPage !== null;
+  const isOnLatestPage = nextPage === null;
 
   const goToPrevPage = useCallback(() => {
-    if (!sessionWindow || pageKind !== 'session') return;
-    const target = previousPageId(sessionWindow);
-    if (target) setSelectedPageId(target);
-  }, [sessionWindow, pageKind]);
+    if (prevPage) setSelectedPageId(prevPage);
+  }, [prevPage]);
 
   const goToNextPage = useCallback(() => {
-    if (!sessionWindow) return;
-    const target = nextPageId(pageKind, sessionWindow);
-    if (target) setSelectedPageId(target);
-  }, [sessionWindow, pageKind]);
+    if (nextPage) setSelectedPageId(nextPage);
+  }, [nextPage]);
 
   const goToLatestPage = useCallback(() => setSelectedPageId(null), []);
 
   const sessionMessages = usePaginatedQuery(
     api.conversation.listSessionMessages as PaginatedQueryReference,
-    sessionId && pageKind === 'session' && pageId && sessionWindow !== undefined
+    sessionId && sessionMarkerId && sessionWindow !== undefined
       ? {
           chatroomId: typedChatroomId,
           sessionId,
-          sessionMarkerId: pageId as Id<'chatroom_messages'>,
+          sessionMarkerId,
           endExclusive,
         }
       : 'skip',

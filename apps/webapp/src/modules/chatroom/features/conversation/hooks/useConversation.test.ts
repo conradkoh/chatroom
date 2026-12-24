@@ -467,6 +467,101 @@ describe('useConversation', () => {
     });
   });
 
+  it('returns to the latest session page when the pre-session page disappears', () => {
+    const sessionOne = { sessionId: 'marker-1', startedAt: 200, endExclusive: null };
+    mockSessionQueryForWindow({
+      sessions: [{ ...sessionOne, contentPreview: 'one' }],
+      selectedSessionId: 'marker-1',
+      prevSessionId: null,
+      nextSessionId: null,
+      hasTimelineMessages: true,
+      preSession: { endExclusive: 200, nextSessionId: 'marker-1' },
+    });
+
+    const { result, rerender } = renderHook(() => useConversation('room-1'));
+    act(() => {
+      result.current.goToPrevPage();
+    });
+    expect(result.current.pageKind).toBe('pre-session');
+    expect(result.current.pageId).toBe('pre-session');
+
+    // The rows before the first marker are gone, so the server reports no pre-session page.
+    mockSessionQueryForWindow({
+      sessions: [{ ...sessionOne, contentPreview: 'one' }],
+      selectedSessionId: 'marker-1',
+      prevSessionId: null,
+      nextSessionId: null,
+      hasTimelineMessages: true,
+      preSession: null,
+    });
+    rerender();
+
+    expect(result.current.pageKind).toBe('session');
+    expect(result.current.pageId).toBe('marker-1');
+    expect(result.current.hasPrevPage).toBe(false);
+    expect(result.current.isOnLatestPage).toBe(true);
+  });
+
+  it('skips the message queries until the newly selected session window resolves', () => {
+    mockSessionQueryForWindow({
+      sessions: [
+        { sessionId: 'marker-mid', startedAt: 150, endExclusive: 200, contentPreview: 'mid' },
+      ],
+      selectedSessionId: 'marker-mid',
+      prevSessionId: 'marker-old',
+      nextSessionId: null,
+      hasTimelineMessages: true,
+      preSession: null,
+    });
+
+    const { result, rerender } = renderHook(() => useConversation('room-1'));
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toEqual({
+      chatroomId: 'room-1',
+      sessionId: 'session-1',
+      sessionMarkerId: 'marker-mid',
+      endExclusive: 200,
+    });
+
+    // The previous window no longer answers the new selection.
+    mockUseSessionQuery.mockReturnValue(undefined);
+    act(() => {
+      result.current.goToPrevPage();
+    });
+
+    expect(lastQueryArgs('listSessions')).toEqual({
+      chatroomId: 'room-1',
+      fallbackToLatest: true,
+      selectedSessionMarkerId: 'marker-old',
+    });
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toBe('skip');
+    expect(lastPaginatedCall('listPreSessionMessages')?.[1]).toBe('skip');
+    expect(result.current.pageId).toBe('marker-old');
+    expect(result.current.isLoading).toBe(true);
+
+    mockSessionQueryForWindow({
+      sessions: [
+        { sessionId: 'marker-old', startedAt: 100, endExclusive: 150, contentPreview: 'old' },
+      ],
+      selectedSessionId: 'marker-old',
+      prevSessionId: null,
+      nextSessionId: 'marker-mid',
+      hasTimelineMessages: true,
+      preSession: null,
+    });
+    rerender();
+
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toEqual({
+      chatroomId: 'room-1',
+      sessionId: 'session-1',
+      sessionMarkerId: 'marker-old',
+      endExclusive: 150,
+    });
+    expect(result.current.pageId).toBe('marker-old');
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.hasNextPage).toBe(true);
+    expect(result.current.isOnLatestPage).toBe(false);
+  });
+
   it('selects the new latest page when a new marker arrives', () => {
     const firstWindow = {
       sessions: [
