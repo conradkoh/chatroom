@@ -9,9 +9,9 @@ import { io as ioClient } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { startLocalWebServer } from './create-local-web-server.js';
+import { openLogDatabase } from '../../../infrastructure/log-server/open-log-database.js';
 import { createPersistenceStore } from '../../infrastructure/persistence/index.js';
 import { createLogRepository } from '../../infrastructure/repository/log-repository.js';
-import { openLogDatabase } from '../../../infrastructure/log-server/open-log-database.js';
 
 function tempDbPath(): string {
   const dir = mkdtempSync(join(tmpdir(), 'v2-local-web-'));
