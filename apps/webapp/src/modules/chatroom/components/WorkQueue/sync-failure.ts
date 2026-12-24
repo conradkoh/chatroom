@@ -1,16 +1,11 @@
-export type TaskSyncFailureState = 'retrying' | 'failed';
+import type { Doc } from '@workspace/backend/convex/_generated/dataModel';
 
-export type TaskSyncFailureReason =
-  'send_error' | 'backend_rejected' | 'superseded' | 'invalid_fact';
+/** Task status sync failure stored on `chatroom_tasks.syncFailure`. */
+export type TaskSyncFailure = NonNullable<Doc<'chatroom_tasks'>['syncFailure']>;
 
-export interface TaskSyncFailure {
-  state: TaskSyncFailureState;
-  reason: TaskSyncFailureReason;
-  error: string;
-  attempts: number;
-  firstFailureAt: number;
-  lastAttemptAt: number;
-}
+export type TaskSyncFailureState = TaskSyncFailure['state'];
+
+export type TaskSyncFailureReason = TaskSyncFailure['reason'];
 
 const REASON_LABELS: Record<TaskSyncFailureReason, string> = {
   send_error: 'Send error',
@@ -29,6 +24,7 @@ export interface SyncFailureCopy {
 }
 
 export function describeSyncFailure(failure: TaskSyncFailure): SyncFailureCopy {
+  // Fall back for a reason code sent by a newer backend than this webapp build.
   const reasonLabel = REASON_LABELS[failure.reason] ?? String(failure.reason).replaceAll('_', ' ');
   if (failure.state === 'retrying') {
     return {
