@@ -278,6 +278,28 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   },
   {
     service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'localStatusByTaskId',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'snapshotStatusByTaskId',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'syncFailureTasks',
+    reset: 'survives',
+    reason:
+      'daemon-scoped tracked sync failures, cleared on convergence and on stop, not role-scoped',
+  },
+  {
+    service: 'TaskService',
     file: PER_TASK_INTERVAL_WATCHER,
     holder: 'timers',
     reset: 'clearRoleDeliveryState',
