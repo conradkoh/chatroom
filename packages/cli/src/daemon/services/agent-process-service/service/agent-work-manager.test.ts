@@ -1356,7 +1356,7 @@ describe('AgentWorkManager', () => {
         releaseTaskAfterTurnFailure,
         clearTurnFailureReleasePending,
       });
-      inbox.remove('room-1', 'builder', 'task-1', 2_000);
+      inbox.remove('room-1', 'builder', 'task-1');
 
       await service.handleTaskServiceNotification({
         kind: 'feed-changed',
@@ -1815,7 +1815,7 @@ describe('AgentWorkManager', () => {
         }));
         const { service, inbox } = await armFailedTurnRelease({ releaseTaskAfterTurnFailure });
 
-        inbox.remove('room-1', 'builder', 'task-1', Date.now());
+        inbox.remove('room-1', 'builder', 'task-1');
         await vi.advanceTimersByTimeAsync(60_000);
 
         expect(releaseTaskAfterTurnFailure).not.toHaveBeenCalled();

@@ -2,8 +2,9 @@
  * Task change stream apply into the durable task store.
  *
  * The real task-change applier and the real TaskService show that an upsert
- * applies, a delete tombstones, the daemon ignores its own projection echo, and
- * a stream rebind clears the mirror so a rebound stream replays from zero.
+ * applies, a delete removes the row, the daemon ignores its own projection
+ * echo, and a stream rebind clears the mirror so a rebound stream replays from
+ * zero.
  */
 import { describe, expect, test, vi } from 'vitest';
 
@@ -85,16 +86,14 @@ describe('task change stream apply', () => {
     service.stopTaskInbox();
   });
 
-  test('a delete removes the task and tombstones it against a stale upsert', async () => {
+  test('a delete removes the task', async () => {
     const { service, applier } = await createHarness();
     await applier.apply(upsertChange({ seq: 1 }));
 
     await applier.apply(deleteChange({ seq: 2 }));
 
     expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
-    // A replayed upsert at or below the tombstoned revision does not resurrect it.
-    await applier.apply(upsertChange({ seq: 3 }));
-    expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
+    expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-1')).toBeNull();
     service.stopTaskInbox();
   });
 
@@ -107,7 +106,7 @@ describe('task change stream apply', () => {
     service.stopTaskInbox();
   });
 
-  test('reset clears the store and its tombstones for a rebound stream', async () => {
+  test('reset clears the store for a rebound stream', async () => {
     const { service, applier } = await createHarness();
     await applier.apply(upsertChange({ seq: 1 }));
     await applier.apply(deleteChange({ seq: 2 }));

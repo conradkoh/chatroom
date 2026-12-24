@@ -34,8 +34,42 @@ describe('TaskInboxState', () => {
     expect(state.getForRole('other-room', 'builder', 'task-1')).toBeNull();
   });
 
+  it('keeps a completed row out of active lists and returns it from getForRole', () => {
+    const state = new TaskInboxState();
+    state.replace([
+      row('active'),
+      { ...row('done'), status: 'completed' as const, updatedAt: 100 },
+    ]);
+
+    expect(state.listForRole('room-1', 'builder').map((task) => task.taskId)).toEqual(['active']);
+    expect(state.listAll().map((task) => task.taskId)).toEqual(['active']);
+    expect(state.getForRole('room-1', 'builder', 'done')).toMatchObject({
+      taskId: 'done',
+      status: 'completed',
+      updatedAt: 100,
+    });
+  });
+
+  it('rejects an active row at or below a completed row revision and adopts a newer one', () => {
+    const state = new TaskInboxState();
+    state.replace([{ ...row('done'), status: 'completed' as const, updatedAt: 100 }]);
+
+    expect(state.upsert([{ ...row('done'), updatedAt: 99 }])).toBe('stale');
+    expect(state.upsert([{ ...row('done'), updatedAt: 100 }])).toBe('stale');
+    expect(state.getForRole('room-1', 'builder', 'done')).toMatchObject({
+      status: 'completed',
+      updatedAt: 100,
+    });
+
+    expect(state.upsert([{ ...row('done'), status: 'pending', updatedAt: 101 }])).toBe('applied');
+    expect(state.getForRole('room-1', 'builder', 'done')).toMatchObject({
+      status: 'pending',
+      updatedAt: 101,
+    });
+  });
+
   describe('reconcileStatuses', () => {
-    it('rehydrates missing tasks, updates status, and removes tasks no longer active', () => {
+    it('rehydrates missing tasks, updates status, and removes departed active tasks', () => {
       const state = new TaskInboxState();
       state.replace([row('stale'), row('existing')]);
 
@@ -54,10 +88,23 @@ describe('TaskInboxState', () => {
         updatedAt: 3,
       });
     });
+
+    it('keeps a completed row and rejects a stale snapshot row for it', () => {
+      const state = new TaskInboxState();
+      state.replace([{ ...row('done'), status: 'completed' as const, updatedAt: 100 }]);
+
+      state.reconcileStatuses([{ ...row('done'), updatedAt: 99 }]);
+
+      expect(state.getForRole('room-1', 'builder', 'done')).toMatchObject({
+        status: 'completed',
+        updatedAt: 100,
+      });
+      expect(state.listForRole('room-1', 'builder')).toEqual([]);
+    });
   });
 
   describe('replaceRole', () => {
-    it('rehydrates the role, removes entries absent from the feed, and tombstones them', () => {
+    it('rehydrates the role, removes entries absent from the feed, and accepts a later row', () => {
       const state = new TaskInboxState();
       state.replace([
         { ...row('stale'), updatedAt: 100 },
@@ -84,8 +131,8 @@ describe('TaskInboxState', () => {
       expect(state.getForRole('room-1', 'planner', 'planner-task')).toMatchObject({
         taskId: 'planner-task',
       });
-      expect(state.upsert([{ ...row('stale'), updatedAt: 100 }])).toBe('tombstoned');
-      expect(state.upsert([{ ...row('stale'), updatedAt: 101 }])).toBe('applied');
+      // A removed active row leaves no tombstone behind.
+      expect(state.upsert([{ ...row('stale'), updatedAt: 100 }])).toBe('applied');
     });
 
     it('does not regress a newer local status with a stale feed row', () => {
@@ -116,7 +163,7 @@ describe('TaskInboxState', () => {
   });
 
   describe('clearRole', () => {
-    it('removes and tombstones the role entries while leaving other roles intact', () => {
+    it('removes the role entries while leaving other roles intact', () => {
       const state = new TaskInboxState();
       state.replace([{ ...row('builder-task'), updatedAt: 100 }, row('planner-task', 'planner')]);
 
@@ -126,33 +173,44 @@ describe('TaskInboxState', () => {
       expect(state.getForRole('room-1', 'planner', 'planner-task')).toMatchObject({
         taskId: 'planner-task',
       });
-      expect(state.upsert([{ ...row('builder-task'), updatedAt: 100 }])).toBe('tombstoned');
+      expect(state.upsert([{ ...row('builder-task'), updatedAt: 100 }])).toBe('applied');
     });
   });
 
-  describe('terminal tombstones', () => {
-    it('ignores a stale status row after terminal removal', () => {
+  describe('remove', () => {
+    it('removes the row without recording a tombstone', () => {
       const state = new TaskInboxState();
       state.replace([row('task-1')]);
 
-      state.remove('room-1', 'builder', 'task-1', 100);
-      expect(state.upsert([{ ...row('task-1'), status: 'pending', updatedAt: 99 }])).toBe(
-        'tombstoned'
-      );
-
+      expect(state.remove('room-1', 'builder', 'task-1')).toBe(true);
       expect(state.getForRole('room-1', 'builder', 'task-1')).toBeNull();
-    });
-
-    it('accepts a newer status row after terminal removal', () => {
-      const state = new TaskInboxState();
-      state.replace([row('task-1')]);
-
-      state.remove('room-1', 'builder', 'task-1', 100);
-      expect(state.upsert([{ ...row('task-1'), status: 'pending', updatedAt: 101 }])).toBe(
+      expect(state.upsert([{ ...row('task-1'), status: 'pending', updatedAt: 100 }])).toBe(
         'applied'
       );
+      expect(state.getForRole('room-1', 'builder', 'task-1')).toMatchObject({ updatedAt: 100 });
+    });
 
-      expect(state.getForRole('room-1', 'builder', 'task-1')).toMatchObject({ updatedAt: 101 });
+    it('refuses a remove for a mismatched chatroom or role', () => {
+      const state = new TaskInboxState();
+      state.replace([row('task-1')]);
+
+      expect(state.remove('room-2', 'builder', 'task-1')).toBe(false);
+      expect(state.remove('room-1', 'planner', 'task-1')).toBe(false);
+      expect(state.getForRole('room-1', 'builder', 'task-1')).toMatchObject({ taskId: 'task-1' });
+    });
+  });
+
+  describe('pruneSyncedCompleted', () => {
+    it('deletes completed rows and leaves active rows in place', () => {
+      const state = new TaskInboxState();
+      state.replace([
+        row('active'),
+        { ...row('done'), status: 'completed' as const, updatedAt: 100 },
+      ]);
+
+      expect(state.pruneSyncedCompleted()).toBe(1);
+      expect(state.getForRole('room-1', 'builder', 'done')).toBeNull();
+      expect(state.getForRole('room-1', 'builder', 'active')).toMatchObject({ taskId: 'active' });
     });
   });
 
@@ -183,7 +241,7 @@ describe('TaskInboxState', () => {
 
     it('refuses to regress equal-timestamp completed back to pending', () => {
       const state = new TaskInboxState();
-      state.replace([{ ...row('task-1'), status: 'completed' as never, updatedAt: 100 }]);
+      state.replace([{ ...row('task-1'), status: 'completed' as const, updatedAt: 100 }]);
 
       expect(state.markStatus('room-1', 'builder', 'task-1', 'pending', 100)).toBe(false);
 

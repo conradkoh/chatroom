@@ -1468,7 +1468,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         handedOffAt,
       });
       for (const taskId of taskIds) {
-        taskInboxState.remove(chatroomId, role, taskId, handedOffAt);
+        taskInboxState.remove(chatroomId, role, taskId);
         clearTaskProgressTracking({ chatroomId, role, taskId });
         snapshots.evict({ chatroomId, role, taskId });
       }

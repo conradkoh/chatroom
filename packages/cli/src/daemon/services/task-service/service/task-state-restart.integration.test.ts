@@ -2,9 +2,9 @@
  * Durable task state across a daemon restart.
  *
  * The first daemon exits with in-flight work still in `task-state.sqlite`.
- * The next daemon boots from that closed store: tasks, tombstones, attempts,
- * and the active marker restore, and the automatic bootstrap recovery releases
- * the in-flight task locally and queues one `pending` projection fact. No
+ * The next daemon boots from that closed store: tasks, attempts, and the
+ * active marker restore, and the automatic bootstrap recovery releases the
+ * in-flight task locally and queues one `pending` projection fact. No
  * backend release mutation runs.
  */
 import { mkdtempSync } from 'node:fs';
@@ -128,7 +128,9 @@ describe('task state restart recovery', () => {
     first.service.stopTaskInbox();
     first.repository.close();
 
-    const secondBackend = createBackend({ feed: () => feed });
+    const secondBackend = createBackend({
+      feed: () => feed.filter((entry) => entry.taskId !== 'task-removed'),
+    });
     const second = openDaemonTaskStore(path, secondBackend.backend);
 
     expect(

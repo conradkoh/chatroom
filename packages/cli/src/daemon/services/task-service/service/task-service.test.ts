@@ -935,8 +935,8 @@ describe('TaskService team switch reassignment', () => {
     ]);
     expect(service.listTasksForRole('room-1', 'architect')).toEqual([]);
     expect(service.listTasksForRole('room-1', 'planner').map((task) => task.taskId)).toEqual([
-      'entry-pending',
       'stale-pending',
+      'entry-pending',
     ]);
     service.stopTaskInbox();
   });
@@ -1138,7 +1138,7 @@ describe('TaskService feed consumption', () => {
     service.stopTaskInbox();
   });
 
-  test('forgetStaleTask tombstones at the local row revision, not the clock', async () => {
+  test('forgetStaleTask removes the row without a tombstone', async () => {
     const repository = createInMemoryTaskStateRepository();
     const task = {
       ...activeTask({ taskId: 'task-stale', status: 'acknowledged' }),
@@ -1159,8 +1159,9 @@ describe('TaskService feed consumption', () => {
     service.forgetStaleTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-stale' });
 
     expect(service.listTasksForRole('room-1', 'builder')).toHaveLength(0);
-    expect(repository.upsert({ ...task, updatedAt: 1_000 })).toBe('tombstoned');
-    expect(repository.upsert({ ...task, updatedAt: 1_500 })).toBe('applied');
+    expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-stale')).toBeNull();
+    // A missing task leaves no tombstone: a later authoritative row can rebuild it.
+    expect(repository.upsert({ ...task, updatedAt: 1_000 })).toBe('applied');
     service.stopTaskInbox();
   });
 

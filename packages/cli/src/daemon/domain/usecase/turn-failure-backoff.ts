@@ -6,7 +6,7 @@
  * when a backoff release must be skipped.
  */
 import { computeBackoffDelay, REDELIVERY_BACKOFF_OPTIONS } from './compute-backoff-delay.js';
-import type { ActiveTaskStatus } from '../entities/assigned-task.js';
+import type { TaskStatus } from '../entities/assigned-task.js';
 
 /** Upper bound for the wait between respawn start retries. Retries are unbounded; the interval is capped here. */
 const RESPAWN_RETRY_MAX_INTERVAL_MS = 10 * 60_000;
@@ -62,7 +62,7 @@ export type TurnFailureReleaseSkipReason = 'task_not_current' | 'task_active';
  * is one of the role's in-progress inbox entries and is not the active task.
  */
 export function turnFailureReleaseSkipReason(args: {
-  readonly inboxStatus: ActiveTaskStatus | undefined;
+  readonly inboxStatus: TaskStatus | undefined;
   readonly activeTaskId: string | undefined;
   readonly taskId: string;
 }): TurnFailureReleaseSkipReason | undefined {
