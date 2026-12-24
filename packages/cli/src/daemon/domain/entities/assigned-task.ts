@@ -63,8 +63,9 @@ export interface AssignedTaskWithContent extends AssignedTask {
 
 /**
  * Outcome of one authoritative task lookup for the native delivery path.
- * `missing` means the backend has no active task for this role and machine.
- * `stale_revision` means the backend row moved past the expected revision.
+ * `missing` means the backend has no matching task for this chatroom, role,
+ * and machine. `stale_revision` means the backend row moved past the expected
+ * revision.
  */
 export type AssignedTaskLookupResult =
   | { readonly kind: 'found'; readonly task: AssignedTaskWithContent }

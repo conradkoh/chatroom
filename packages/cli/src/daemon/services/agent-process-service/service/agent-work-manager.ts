@@ -1667,7 +1667,8 @@ export class AgentWorkManager {
 
   /**
    * Confirms the task still exists with the expected inbox revision. A missing
-   * authoritative task forgets the stale local entry and records the reason.
+   * authoritative task forgets the stale local entry and records the reason. A
+   * stale revision keeps the local entry and returns false without a log line.
    */
   private async hydrateAuthoritativeTask(args: {
     chatroomId: string;
