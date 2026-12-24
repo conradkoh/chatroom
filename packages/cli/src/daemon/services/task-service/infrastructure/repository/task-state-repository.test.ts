@@ -157,24 +157,27 @@ describe('TaskStateRepository', () => {
     repository.close();
   });
 
-  test.each(adapters)('%s keeps a pending row at a completed revision', (_name, make) => {
-    const repository = make();
-    repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
-    repository.completeTaskLocally({
-      chatroomId: 'room-1',
-      role: 'builder',
-      taskId: 'task-1',
-      occurredAt: 200,
-    });
+  test.each(adapters)(
+    '%s rejects an active row for another role at a completed revision',
+    (_name, make) => {
+      const repository = make();
+      repository.upsert(task('task-1', 'builder', { status: 'in_progress', updatedAt: 100 }));
+      repository.completeTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        occurredAt: 200,
+      });
 
-    // A feed row for another role at an equal revision is stale too.
-    expect(repository.upsert(task('task-1', 'planner', { updatedAt: 200 }))).toBe('stale');
-    expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
-      status: 'completed',
-    });
-    expect(repository.listAll()).toEqual([]);
-    repository.close();
-  });
+      // A feed row for another role at an equal revision is stale too.
+      expect(repository.upsert(task('task-1', 'planner', { updatedAt: 200 }))).toBe('stale');
+      expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+        status: 'completed',
+      });
+      expect(repository.listAll()).toEqual([]);
+      repository.close();
+    }
+  );
 
   test.each(adapters)('%s reports terminal and already-completed outcomes', (_name, make) => {
     const repository = make();
@@ -320,6 +323,7 @@ describe('TaskStateRepository', () => {
     repository.replace([
       task('stale', 'builder', { updatedAt: 1 }),
       task('kept', 'builder', { updatedAt: 1 }),
+      task('done', 'builder', { status: 'completed', updatedAt: 10 }),
       task('planner-task', 'planner', { updatedAt: 1 }),
     ]);
     expect(repository.isInitialized()).toBe(true);
@@ -337,6 +341,10 @@ describe('TaskStateRepository', () => {
     expect(repository.getForRole('room-1', 'builder', 'rehydrated')).toMatchObject({
       updatedAt: 3,
     });
+    expect(repository.getForRole('room-1', 'builder', 'done')).toMatchObject({
+      status: 'completed',
+      updatedAt: 10,
+    });
     expect(repository.getForRole('room-1', 'planner', 'planner-task')).toBeNull();
     // A removed active row leaves no tombstone; a later feed row can rebuild it.
     expect(repository.upsert(task('stale', 'builder', { updatedAt: 1 }))).toBe('applied');
@@ -347,9 +355,15 @@ describe('TaskStateRepository', () => {
       'rehydrated',
     ]);
     expect(repository.getForRole('room-1', 'builder', 'kept')).toBeNull();
+    // A completed row stays through the active feed replace until pruned.
+    expect(repository.getForRole('room-1', 'builder', 'done')).toMatchObject({
+      status: 'completed',
+      updatedAt: 10,
+    });
 
     repository.clearRole('room-1', 'BUILDER');
     expect(repository.listForRole('room-1', 'builder')).toEqual([]);
+    expect(repository.getForRole('room-1', 'builder', 'done')).toBeNull();
     expect(repository.getForRole('room-1', 'planner', 'planner-task')).toMatchObject({
       taskId: 'planner-task',
     });

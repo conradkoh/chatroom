@@ -128,6 +128,8 @@ describe('task state restart recovery', () => {
     first.service.stopTaskInbox();
     first.repository.close();
 
+    // The task was proven absent before the restart, so the authoritative feed
+    // omits it; without tombstones a feed that still returns it re-adds it.
     const secondBackend = createBackend({
       feed: () => feed.filter((entry) => entry.taskId !== 'task-removed'),
     });

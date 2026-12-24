@@ -72,6 +72,7 @@ async function createHarness() {
     convexUrl: 'http://test:3210',
     configurationService: { get: () => undefined } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
+    now: () => 5_000,
     backend: {
       mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
         if (getFunctionName(fn as never) === PROJECTION_ENDPOINT) {
@@ -120,6 +121,7 @@ describe('task change stream apply', () => {
     ).toBe(true);
     await service.flushTaskProjections();
 
+    // An older active row at the feed revision cannot regress the local row.
     await applier.apply(
       upsertChange({ seq: 2, task: task({ status: 'pending', updatedAt: 2_000 }) })
     );
@@ -127,6 +129,7 @@ describe('task change stream apply', () => {
     expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
     expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
       status: 'completed',
+      updatedAt: 5_000,
     });
     service.stopTaskInbox();
   });
