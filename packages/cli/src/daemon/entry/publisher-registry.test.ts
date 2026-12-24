@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createPublisherRegistry } from './publisher-registry.js';
-import { createPersistenceStore } from '../infrastructure/persistence/index.js';
+import { createPersistenceStore } from '../infrastructure/repository/persistence/index.js';
 import { createStreamHub } from '../local-web/server/stream-hub.js';
 
 function tempDbPath(): string {

@@ -17,7 +17,6 @@ import {
 import { api, type Id } from '../../api.js';
 import { isDaemonRunning } from '../../commands/machine/pid.js';
 import { getConvexWsClient } from '../../infrastructure/convex/client.js';
-import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
 import { asConvexSessionId } from '../../utils/session-id.js';
 import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
@@ -33,8 +32,8 @@ import {
   formatClaudeSdkLoadError,
   resolvePathToClaudeCodeExecutable,
 } from '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js';
-import { createPersistenceStore } from '../infrastructure/persistence/index.js';
-import { createLogRepository } from '../infrastructure/repository/log-repository.js';
+import { createLogServer, resolveLogsDbPath } from '../infrastructure/repository/log/index.js';
+import { createPersistenceStore } from '../infrastructure/repository/persistence/index.js';
 import { ingestChatroomEvent } from '../local-web/client/lib/socket.js';
 import { startLocalWebServer } from '../local-web/server/create-local-web-server.js';
 import { createEventStreamHub } from '../local-web/server/event-stream-hub.js';
@@ -244,7 +243,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
           {
             persistence,
             streamHub: daemonDeps.streamHub,
-            logRepo: createLogRepository(logServer.db),
+            logRepo: logServer.repository,
             logStreamHub,
             eventStreamHub,
             backend: init.backend,

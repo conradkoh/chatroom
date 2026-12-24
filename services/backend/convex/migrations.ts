@@ -1244,9 +1244,10 @@ export const unsetMachineDockerAvailability = migrations.define({
 });
 
 /**
- * Migration: Remove the retired daemon projection order from chatroom_tasks.
- * The daemon now syncs each task by its updatedAt revision; run before the
- * schema narrowing ships.
+ * Migration: Unset the retired daemon projection order from chatroom_tasks.
+ * Phase 1 keeps `projectionOrder` accepted as an optional schema member while
+ * this migration clears stored values; Phase 2 removes the member and this
+ * migration. Idempotent: rows without `projectionOrder` are skipped.
  */
 export const unsetTaskProjectionOrder = migrations.define({
   table: 'chatroom_tasks',
@@ -1414,7 +1415,7 @@ const allMigrationReferences = [
   internal.migrations.backfillDocumentHeaders,
   // Delivery-failure projection backfill (reads full task docs — run last)
   internal.migrations.backfillTaskDeliveryFailures,
-  // Task projection revision sync (run before the schema narrowing ships)
+  // Task projection order retirement (Phase 1; run before the Phase 2 schema narrowing ships)
   internal.migrations.unsetTaskProjectionOrder,
 ] as unknown as MigrationFunctionReference[];
 

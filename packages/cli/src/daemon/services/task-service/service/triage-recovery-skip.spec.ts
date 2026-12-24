@@ -14,7 +14,7 @@ import {
   createInMemoryTaskStateRepository,
   type TaskStateRepository,
 } from '../../../infrastructure/inbox/task-state-repository.js';
-import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff-repository.js';
+import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff/index.js';
 
 const PROJECTION_ENDPOINT = getFunctionName(api.daemon.taskProjection.apply);
 

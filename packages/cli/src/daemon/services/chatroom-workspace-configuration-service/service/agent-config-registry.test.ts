@@ -17,7 +17,7 @@ import {
 import {
   createInboxStateStore,
   type InboxStateStore,
-} from '../../../infrastructure/inbox/index.js';
+} from '../../../infrastructure/repository/inbox-state/index.js';
 
 interface Row {
   _id: string;

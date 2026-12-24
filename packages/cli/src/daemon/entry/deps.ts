@@ -1,6 +1,6 @@
 import { createPublisherRegistry, type PublisherRegistry } from './publisher-registry.js';
 import type { BackendOps } from '../../infrastructure/deps/index.js';
-import type { PersistenceStore } from '../infrastructure/persistence/index.js';
+import type { PersistenceStore } from '../infrastructure/repository/persistence/index.js';
 import { createStreamHub, type StreamHub } from '../local-web/server/stream-hub.js';
 
 export type DaemonDeps = {

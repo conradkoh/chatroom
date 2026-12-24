@@ -403,6 +403,9 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
         rule: 'reset',
         note: 'Cleared; the imported room has no daemon task sync state.',
       },
+      projectionOrder: dropDeprecated(
+        'Retired daemon projection order; the per-task updatedAt revision replaces it.'
+      ),
       sessionPolicyConsumedAt: {
         rule: 'reset',
         note: 'Cleared; the session policy is unconsumed.',

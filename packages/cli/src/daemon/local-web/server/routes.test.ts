@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { handleHealth, handleHarnessHistory, routeRequest } from './routes.js';
 import type { StreamHub } from './stream-hub.js';
-import type { PersistenceStore } from '../../infrastructure/persistence/index.js';
+import type { PersistenceStore } from '../../infrastructure/repository/persistence/index.js';
 
 function mockResponse(): ServerResponse & {
   statusCode?: number | undefined;

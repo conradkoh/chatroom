@@ -13,7 +13,7 @@ import {
   type AppliedAgentConfigState,
   type MachineSyncPosition,
 } from '../../../domain/usecase/reconcile-agent-config-inbox.js';
-import type { InboxStateStore } from '../../../infrastructure/inbox/index.js';
+import type { InboxStateStore } from '../../../infrastructure/repository/inbox-state/index.js';
 
 export type {
   AgentConfigEntry,

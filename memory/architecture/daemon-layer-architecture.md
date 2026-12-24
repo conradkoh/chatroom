@@ -35,10 +35,9 @@ packages/cli/src/daemon/
 │   └── cli-gateway-service/        # index.ts, service/
 ├── infrastructure/                 # shared outbound and machine-local adapters
 │   ├── convex/publishers/
-│   ├── persistence/
 │   ├── outbox/
 │   ├── inbox/
-│   ├── repository/
+│   ├── repository/                 # SQLite repositories (Drizzle) for reads and writes
 │   ├── local/harness/
 │   ├── local/process/
 │   ├── git/
@@ -70,32 +69,32 @@ packages/cli/src/daemon/
 
 ## Routing rule
 
-| If the code...                                                                                 | Put it in                                 | Example                                                         |
-| ---------------------------------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------- |
-| Defines a pure type, union, value object, or pure helper                                       | `domain/entities/`                        | `AssignedTask`, `ClaimedMachineCommand`                         |
-| Orchestrates one operation from ports; no long-lived state                                     | `domain/usecase/`                         | `handleMachineCommand`, `reconcileTaskStatuses`                 |
-| Owns one Convex watch, claim/lease/ack, pending-row nudge, normalization, dedup, or ordering   | `inbound/`                                | `machine-action-stream`, `machine-command-inbox`, `git-request` |
-| Holds long-lived in-memory state or resources with a lifecycle                                 | `services/<name>/`                        | `TaskService`, `AgentWorkManager`, `WorkspaceService`           |
-| Adapts an external system or the local machine with no policy, shared by more than one service | `infrastructure/`                         | publishers, persistence, outbox, harness SDKs, git reader       |
-| Adapts an external system or the local machine for one service only                            | `services/<name>/infrastructure/`         | task Convex gateway, git probe                                  |
-| Wires objects, injects handlers, owns start/stop order                                         | `entry/`                                  | `start-daemon.ts`, `daemon-runtime.ts`, `inbound-registry.ts`   |
-| Is the localhost UI, loopback proxy, or ephemeral workflow                                     | `local-web/`, `ai-gateway/`, `ephemeral/` | outside core layers                                             |
+| If the code...                                                                                 | Put it in                                 | Example                                                           |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------- |
+| Defines a pure type, union, value object, or pure helper                                       | `domain/entities/`                        | `AssignedTask`, `ClaimedMachineCommand`                           |
+| Orchestrates one operation from ports; no long-lived state                                     | `domain/usecase/`                         | `handleMachineCommand`, `reconcileTaskStatuses`                   |
+| Owns one Convex watch, claim/lease/ack, pending-row nudge, normalization, dedup, or ordering   | `inbound/`                                | `machine-action-stream`, `machine-command-inbox`, `git-request`   |
+| Holds long-lived in-memory state or resources with a lifecycle                                 | `services/<name>/`                        | `TaskService`, `AgentWorkManager`, `WorkspaceService`             |
+| Adapts an external system or the local machine with no policy, shared by more than one service | `infrastructure/`                         | publishers, SQLite repositories, outbox, harness SDKs, git reader |
+| Adapts an external system or the local machine for one service only                            | `services/<name>/infrastructure/`         | task Convex gateway, git probe                                    |
+| Wires objects, injects handlers, owns start/stop order                                         | `entry/`                                  | `start-daemon.ts`, `daemon-runtime.ts`, `inbound-registry.ts`     |
+| Is the localhost UI, loopback proxy, or ephemeral workflow                                     | `local-web/`, `ai-gateway/`, `ephemeral/` | outside core layers                                               |
 
 Create a service only for a long-lived stateful owner with a lifecycle. A stateless workflow goes to `domain/usecase/`. A one-query adapter goes to `infrastructure/` or `services/<name>/infrastructure/`. Do not create `services/<name>/domain/`.
 
 ## Dependency table
 
-| Layer              | May import                                                                                                                                                                  | Must not import                                                                          |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `domain/entities/` | `domain/entities/`, `@workspace/shared/domain/*`                                                                                                                            | any daemon layer, `@workspace/backend`, `api.js`, `convex/*`, `node:*`                   |
-| `domain/usecase/`  | `domain/`, `@workspace/shared/domain/*`, `effect` (pure), pure CLI `utils/` helpers (`error-message.ts`, `format-timestamp.ts`)                                             | `inbound/`, `infrastructure/`, `services/`, `entry/`, slices, Convex, `api.js`, `node:*` |
-| `inbound/`         | `domain/entities/` (types only), Convex transport (`api.js`, `convex/*`), `packages/cli/src/infrastructure/mappers/`                                                        | `domain/usecase/`, `infrastructure/`, `services/`, `entry/`, slices                      |
-| `infrastructure/`  | `domain/entities/` (types only), Convex transport, Node I/O libraries                                                                                                       | `domain/usecase/`, `inbound/`, `services/`, `entry/`, slices                             |
-| `services/`        | `domain/`, `inbound/` port and notification types, `infrastructure/`                                                                                                        | `entry/`, slices                                                                         |
-| `entry/`           | `domain/`, `inbound/`, `infrastructure/`, `services/`, slice entry points                                                                                                   | —                                                                                        |
-| `local-web/`       | `entry/` (stream hub, socket handlers), `infrastructure/` (persistence, repository, socket), `services/cli-gateway-service` (type), `ai-gateway` (type), `domain/entities/` | —                                                                                        |
-| `ai-gateway/`      | own slice, `domain/entities/`, selected `infrastructure/` adapters                                                                                                          | `services/`, `entry/`, `inbound/`                                                        |
-| `ephemeral/`       | own slice, `packages/cli/src/infrastructure/`, `api.js`                                                                                                                     | core layers                                                                              |
+| Layer              | May import                                                                                                                                                     | Must not import                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `domain/entities/` | `domain/entities/`, `@workspace/shared/domain/*`                                                                                                               | any daemon layer, `@workspace/backend`, `api.js`, `convex/*`, `node:*`                   |
+| `domain/usecase/`  | `domain/`, `@workspace/shared/domain/*`, `effect` (pure), pure CLI `utils/` helpers (`error-message.ts`, `format-timestamp.ts`)                                | `inbound/`, `infrastructure/`, `services/`, `entry/`, slices, Convex, `api.js`, `node:*` |
+| `inbound/`         | `domain/entities/` (types only), Convex transport (`api.js`, `convex/*`), `packages/cli/src/infrastructure/mappers/`                                           | `domain/usecase/`, `infrastructure/`, `services/`, `entry/`, slices                      |
+| `infrastructure/`  | `domain/entities/` (types only), Convex transport, Node I/O libraries                                                                                          | `domain/usecase/`, `inbound/`, `services/`, `entry/`, slices                             |
+| `services/`        | `domain/`, `inbound/` port and notification types, `infrastructure/`                                                                                           | `entry/`, slices                                                                         |
+| `entry/`           | `domain/`, `inbound/`, `infrastructure/`, `services/`, slice entry points                                                                                      | —                                                                                        |
+| `local-web/`       | `entry/` (stream hub, socket handlers), `infrastructure/` (repository, socket), `services/cli-gateway-service` (type), `ai-gateway` (type), `domain/entities/` | —                                                                                        |
+| `ai-gateway/`      | own slice, `domain/entities/`, selected `infrastructure/` adapters                                                                                             | `services/`, `entry/`, `inbound/`                                                        |
+| `ephemeral/`       | own slice, `packages/cli/src/infrastructure/`, `api.js`                                                                                                        | core layers                                                                              |
 
 Core layers must not import `local-web/`, `ai-gateway/`, or `ephemeral/`. Only `entry/` constructs and starts slices.
 
@@ -114,6 +113,7 @@ This table records the implementation stack for the north star. Each phase keeps
 | P7    | Slim `entry/`: command dispatch, stop orchestration, and dead events          | Done   |
 | P8    | Slim `entry/`: models refresh, restart, process I/O, shared types, init split | Done   |
 | P9    | Domain purity, architecture guard, and convention docs                        | Done   |
+| P10   | SQLite persistence: Drizzle ORM repositories for reads and writes             | Done   |
 
 The mechanical check is `packages/cli/src/daemon/architecture/layer-boundaries.test.ts`. It asserts the dependency table and layer rules for every production file under `daemon/`. `packages/cli/src/daemon/architecture/wire-vocabulary.test.ts` keeps the pure domain harness and reason lists equal to the backend wire values.
 
@@ -124,3 +124,4 @@ The mechanical check is `packages/cli/src/daemon/architecture/layer-boundaries.t
 - [Bandwidth at rest](/architecture/bandwidth-at-rest-scaling.md) — one watch per Convex query.
 - [Task-state ownership migration](/architecture/task-state-ownership-migration.md) — daemon owns task-state decisions.
 - [Agent stop golden path](/architecture/agent-stop-golden-path.md) — the stop path stays unchanged now that `execute-chatroom-stop-command.ts` lives in `domain/usecase/`.
+- [Daemon SQLite Drizzle repository layer](/architecture/daemon-sqlite-repository-layer.md) — one Drizzle repository folder owns each SQLite file.

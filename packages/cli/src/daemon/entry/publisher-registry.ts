@@ -5,7 +5,7 @@ import { createHarnessFingerprintPublisher } from '../infrastructure/convex/publ
 import { createModelsPublisher } from '../infrastructure/convex/publishers/models.js';
 import type { ConvexPublisherDeps } from '../infrastructure/convex/publishers/publisher-deps.js';
 import { createWorkspaceCommandsPublisher } from '../infrastructure/convex/publishers/workspace-commands.js';
-import type { PersistenceStore } from '../infrastructure/persistence/index.js';
+import type { PersistenceStore } from '../infrastructure/repository/persistence/index.js';
 import type { StreamHub } from '../local-web/server/stream-hub.js';
 
 export type PublisherRegistryDeps = {

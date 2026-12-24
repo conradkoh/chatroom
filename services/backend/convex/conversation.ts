@@ -15,8 +15,10 @@ import {
   resolvePageWindow,
 } from '../src/domain/usecase/conversation/resolve-page-window';
 import {
+  findFirstMarker,
   findSessionEndExclusive,
   getSessionMarkerOrThrow,
+  narrowEndExclusive,
   resolveSessionMessageCount,
   resolveSessionWindow,
 } from '../src/domain/usecase/conversation/resolve-session-window';
@@ -28,15 +30,16 @@ const MAX_PAGE_TAIL_LIMIT = 100;
 /**
  * Reads one ascending timeline batch in `[startedAt, endExclusive)`.
  *
- * `listPageMessages` and `listSessionMessages` share this read, so their range,
- * timeline filter, order and enrichment cannot drift.
+ * `listPageMessages`, `listSessionMessages` and `listPreSessionMessages` share
+ * this read, so their range, timeline filter, order and enrichment cannot drift.
  */
 async function readTimelineBatch(
   ctx: QueryCtx,
   args: {
     sessionId: string;
     chatroomId: Id<'chatroom_rooms'>;
-    startedAt: number;
+    /** Inclusive lower bound. `null` reads from the start of the chatroom. */
+    startedAt: number | null;
     endExclusive: number | null;
     paginationOpts: PaginationOptions;
     includeDocumentBodies: boolean;
@@ -45,8 +48,11 @@ async function readTimelineBatch(
   const result = await ctx.db
     .query('chatroom_messages')
     .withIndex('by_chatroom', (q) => {
-      const range = q.eq('chatroomId', args.chatroomId).gte('_creationTime', args.startedAt);
-      return args.endExclusive === null ? range : range.lt('_creationTime', args.endExclusive);
+      const base = q.eq('chatroomId', args.chatroomId);
+      const fromStart = args.startedAt === null ? base : base.gte('_creationTime', args.startedAt);
+      return args.endExclusive === null
+        ? fromStart
+        : fromStart.lt('_creationTime', args.endExclusive);
     })
     .filter((q) => q.and(...NON_TIMELINE_MESSAGE_TYPES.map((t) => q.neq(q.field('type'), t))))
     .order('asc')
@@ -70,11 +76,9 @@ async function readTimelineBatch(
  * Pages (start messages) before and after the selected one, with ids and previews.
  *
  * @deprecated Deprecated for new agent and CLI use. Older published CLI versions still
- * call this query, and the webapp timeline still calls it through
- * `apps/webapp/src/modules/chatroom/features/conversation/hooks/useConversation.ts`.
- * New agent and CLI code must use `listSessions` and `listSessionMessages`. Remove this
- * query after the webapp migrates to the session queries and the team confirms that
- * older CLI versions no longer need it.
+ * call this query. New agent and CLI code must use `listSessions` and
+ * `listSessionMessages`. Remove this query after the team confirms that older CLI
+ * versions no longer need it.
  */
 export const listPages = query({
   args: {
@@ -83,7 +87,7 @@ export const listPages = query({
     pageId: v.optional(v.id('chatroom_messages')),
     before: v.optional(v.number()),
     after: v.optional(v.number()),
-    /** Agent history surfaces only: resolve whether each page starts a new session. */
+    /** Optional: resolve whether each page starts a new session. */
     includeNewSessionMarkers: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
@@ -103,11 +107,9 @@ export const listPages = query({
  * open latest page.
  *
  * @deprecated Deprecated for new agent and CLI use. Older published CLI versions still
- * call this query, and the webapp timeline still calls it through
- * `apps/webapp/src/modules/chatroom/features/conversation/hooks/useConversation.ts`.
- * New agent and CLI code must use `listSessions` and `listSessionMessages`. Remove this
- * query after the webapp migrates to the session queries and the team confirms that
- * older CLI versions no longer need it.
+ * call this query. New agent and CLI code must use `listSessions` and
+ * `listSessionMessages`. Remove this query after the team confirms that older CLI
+ * versions no longer need it.
  */
 export const listPageMessages = query({
   args: {
@@ -146,7 +148,8 @@ export const listPageMessages = query({
  * session reports its marker time, the next marker time (or `null` for the open
  * latest session) and a preview. It reports no message count: call
  * `getSessionMessageCount` once per visible row, so one query never reads the
- * row range of every visible session.
+ * row range of every visible session. `preSession` describes the timeline rows
+ * before the first marker.
  */
 export const listSessions = query({
   args: {
@@ -155,6 +158,13 @@ export const listSessions = query({
     selectedSessionMarkerId: v.optional(v.id('chatroom_messages')),
     before: v.optional(v.number()),
     after: v.optional(v.number()),
+    /**
+     * When true, a `selectedSessionMarkerId` that is missing, in another
+     * chatroom, or not a New Session marker resolves the latest session instead
+     * of throwing SESSION_NOT_FOUND or NOT_A_SESSION_START. The webapp passes
+     * true; the CLI omits it to keep its error mapping.
+     */
+    fallbackToLatest: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
@@ -163,6 +173,7 @@ export const listSessions = query({
       selectedSessionMarkerId: args.selectedSessionMarkerId,
       before: clampSessionSpan(args.before),
       after: clampSessionSpan(args.after),
+      fallbackToLatest: args.fallbackToLatest ?? false,
     });
   },
 });
@@ -216,24 +227,52 @@ export const listSessionMessages = query({
       args.chatroomId,
       marker._creationTime
     );
-    const endExclusive =
-      derivedEndExclusive === null
-        ? args.endExclusive
-        : args.endExclusive === null
-          ? derivedEndExclusive
-          : Math.min(args.endExclusive, derivedEndExclusive);
     return readTimelineBatch(ctx, {
       sessionId: args.sessionId,
       chatroomId: args.chatroomId,
       startedAt: marker._creationTime,
-      endExclusive,
+      endExclusive: narrowEndExclusive(derivedEndExclusive, args.endExclusive),
       paginationOpts: args.paginationOpts,
       includeDocumentBodies: args.includeDocumentBodies ?? false,
     });
   },
 });
 
-/** Reactive tail after the last loaded row, bounded by the page's endExclusive. Null when empty. */
+/**
+ * Timeline messages of the pre-session page, paginated ascending.
+ *
+ * The range is every timeline row before the first New Session marker, or every
+ * timeline row when the chatroom has no marker. The backend derives the end
+ * from the first marker, so a caller cannot read into a session. A supplied
+ * `endExclusive` may narrow the range but never extend it, and `null` cannot
+ * open a closed pre-session range.
+ */
+export const listPreSessionMessages = query({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    endExclusive: v.union(v.number(), v.null()),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const firstMarker = await findFirstMarker(ctx, args.chatroomId);
+    return readTimelineBatch(ctx, {
+      sessionId: args.sessionId,
+      chatroomId: args.chatroomId,
+      startedAt: null,
+      endExclusive: narrowEndExclusive(firstMarker?._creationTime ?? null, args.endExclusive),
+      paginationOpts: args.paginationOpts,
+      includeDocumentBodies: false,
+    });
+  },
+});
+
+/**
+ * Reactive tail after the last loaded row, bounded by the page's `endExclusive`.
+ * It serves a user-message page, a session page and the pre-session page. Null
+ * when empty.
+ */
 export const subscribePageTail = query({
   args: {
     ...SessionIdArg,

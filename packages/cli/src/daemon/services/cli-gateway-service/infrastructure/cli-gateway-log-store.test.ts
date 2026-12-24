@@ -4,9 +4,8 @@ import { join } from 'node:path';
 
 import { describe, expect, test } from 'vitest';
 
-import { CLI_GATEWAY_LOG_SOURCE, createCliGatewayLogStore } from './cli-gateway-log-store.js';
-import { createLogServer } from '../../../../infrastructure/log-server/index.js';
-import { createLogRepository } from '../../../infrastructure/repository/log-repository.js';
+import { createCliGatewayLogStore } from './cli-gateway-log-store.js';
+import { createLogServer } from '../../../infrastructure/repository/log/index.js';
 
 function tempDbPath(): string {
   const dir = mkdtempSync(join(tmpdir(), 'cli-gateway-logs-'));
@@ -37,8 +36,8 @@ describe('createCliGatewayLogStore', () => {
       { timestamp: 1_000, message: 'request task-read chatroom=room-1 role=builder task=task-1' },
     ]);
 
-    const rows = createLogRepository(second.db).queryDaemonHistory({
-      source: CLI_GATEWAY_LOG_SOURCE,
+    const rows = second.repository.queryDaemonHistory({
+      source: 'cli-gateway',
     });
     expect(rows.map((row) => row.message)).toEqual([
       'request task-read chatroom=room-1 role=builder task=task-1',

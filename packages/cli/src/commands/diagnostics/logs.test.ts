@@ -6,12 +6,15 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logs } from './index.js';
-import { appendBatch, openLogDatabase } from '../../infrastructure/log-server/index.js';
-import type * as LogServerModule from '../../infrastructure/log-server/index.js';
+import {
+  createLogRepository,
+  openLogDatabase,
+} from '../../daemon/infrastructure/repository/log/index.js';
+import type * as LogServerModule from '../../daemon/infrastructure/repository/log/index.js';
 
 const state = vi.hoisted(() => ({ dbPath: '' }));
 
-vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
+vi.mock('../../daemon/infrastructure/repository/log/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof LogServerModule>();
   return {
     ...actual,
@@ -33,8 +36,9 @@ interface JsonLogPayload {
 
 function seedDatabase(): { now: number } {
   const now = Date.now();
-  const db = openLogDatabase(state.dbPath);
-  appendBatch(db, [
+  const database = openLogDatabase(state.dbPath);
+  const repository = createLogRepository(database);
+  repository.appendBatch([
     {
       timestamp: now - 70_000,
       level: 'debug',
@@ -77,7 +81,7 @@ function seedDatabase(): { now: number } {
       metadata: { chatroomId: 'room-2' },
     },
   ]);
-  db.close();
+  database.close();
   return { now };
 }
 
