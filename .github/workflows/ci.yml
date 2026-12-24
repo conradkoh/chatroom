@@ -34,8 +34,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # ESLint type-aware linting over the full repo needs more than the Node
+      # default heap (about 4 GB). Raise the heap so `pnpm lint` does not OOM.
       - name: Run lint
         run: pnpm lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
 
       - name: Typecheck changed workspaces
         run: pnpm turbo run typecheck --filter=@workspace/shared --filter=chatroom-cli --filter=@workspace/backend --filter=@workspace/webapp
