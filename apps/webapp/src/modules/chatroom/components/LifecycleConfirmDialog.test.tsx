@@ -40,6 +40,8 @@ describe('LifecycleConfirmDialog', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.getLifecycleImpacts.mockReturnValue({ action: 'archive', impacts: [] });
+    mocks.archive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
   });
 
   it('renders impact lines when impacts returned', async () => {
@@ -209,5 +211,176 @@ describe('LifecycleConfirmDialog', () => {
       expect(screen.getByText('Archiving...')).toBeDisabled();
     });
     expect(screen.getByText('Cancel')).toBeDisabled();
+  });
+
+  it('main room: shows Loading... and disables Archive until impacts settle', async () => {
+    mocks.getLifecycleImpacts.mockReturnValue(undefined);
+
+    const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
+    render(<LifecycleConfirmDialog {...baseProps} />);
+
+    expect(screen.getByText('Loading...')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).not.toBeDisabled();
+  });
+
+  it('main room: reads Archiving... with a stable minimum width and disables both buttons', async () => {
+    mocks.archive.mockReturnValueOnce(new Promise(() => {}));
+
+    const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
+    render(<LifecycleConfirmDialog {...baseProps} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+
+    await waitFor(() => {
+      const busy = screen.getByRole('button', { name: 'Archiving...' });
+      expect(busy).toBeDisabled();
+      expect(busy).toHaveClass('min-w-[7.5rem]');
+    });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  });
+
+  it('main room: shows the inline alert, keeps the dialog open, and retries', async () => {
+    mocks.archive.mockRejectedValueOnce(new Error('offline'));
+    mocks.archive.mockResolvedValueOnce({ success: true, disabledPromptCount: 0 });
+
+    const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
+    render(<LifecycleConfirmDialog {...baseProps} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Could not archive this chatroom. Try again.'
+      )
+    );
+    expect(screen.getByTestId('archive-error')).toHaveTextContent(
+      'Could not archive this chatroom. Try again.'
+    );
+    expect(baseProps.onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Archive' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).not.toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+
+    await waitFor(() => expect(baseProps.onOpenChange).toHaveBeenCalledWith(false));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('main room: clears the alert on close so it does not appear on reopen', async () => {
+    mocks.archive.mockRejectedValueOnce(new Error('offline'));
+
+    const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Reopen
+          </button>
+          <LifecycleConfirmDialog {...baseProps} open={open} onOpenChange={setOpen} />
+        </>
+      );
+    }
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeDefined());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
+    await waitFor(() => expect(screen.getByRole('alertdialog')).toBeDefined());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('main room: Cancel closes without archiving and returns focus', async () => {
+    const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      const target = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button type="button" ref={target}>
+            Header trigger
+          </button>
+          <LifecycleConfirmDialog
+            {...baseProps}
+            open={open}
+            onOpenChange={setOpen}
+            finalFocus={target}
+          />
+        </>
+      );
+    }
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Header trigger' })).toHaveFocus()
+    );
+    expect(mocks.archive).not.toHaveBeenCalled();
+  });
+
+  it('main room: Escape closes without archiving and returns focus', async () => {
+    const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      const target = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button type="button" ref={target}>
+            Header trigger
+          </button>
+          <LifecycleConfirmDialog
+            {...baseProps}
+            open={open}
+            onOpenChange={setOpen}
+            finalFocus={target}
+          />
+        </>
+      );
+    }
+    render(<Harness />);
+
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Header trigger' })).toHaveFocus()
+    );
+    expect(mocks.archive).not.toHaveBeenCalled();
+  });
+
+  it('main room: closes and returns focus after a resolved archive', async () => {
+    const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      const target = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button type="button" ref={target}>
+            Header trigger
+          </button>
+          <LifecycleConfirmDialog
+            {...baseProps}
+            open={open}
+            onOpenChange={setOpen}
+            finalFocus={target}
+          />
+        </>
+      );
+    }
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Header trigger' })).toHaveFocus()
+    );
+    expect(mocks.archive).toHaveBeenCalledWith({ chatroomId: 'room-1' });
   });
 });
