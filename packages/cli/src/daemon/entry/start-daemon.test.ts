@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDaemonRuntime } from './daemon-runtime.js';
 import type * as InboundRegistryModule from './inbound-registry.js';
 import { startDaemon } from './start-daemon.js';
-import type * as LogServerModule from '../../infrastructure/log-server/index.js';
+import type * as LogServerModule from '../infrastructure/repository/log/index.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
 import { createInboundHandlerSlot } from '../inbound/handler-slot.js';
 
@@ -79,7 +79,7 @@ vi.mock('../../infrastructure/convex/client.js', () => ({
 }));
 
 const recordedStartupEntries = vi.hoisted(() => [] as Record<string, unknown>[]);
-vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
+vi.mock('../infrastructure/repository/log/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof LogServerModule>();
   return {
     ...actual,
@@ -89,7 +89,7 @@ vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
       },
       flush: vi.fn(),
       close: vi.fn(),
-      db: {},
+      repository: {},
     })),
   };
 });

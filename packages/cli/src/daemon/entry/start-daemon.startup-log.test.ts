@@ -19,7 +19,7 @@ import { api } from '../../api.js';
 import type { FleetStartResult } from '../../commands/ephemeral/daemon-start.js';
 import type * as AuthStorageModule from '../../infrastructure/auth/storage.js';
 import type * as ConvexClientModule from '../../infrastructure/convex/client.js';
-import type * as LogServerModule from '../../infrastructure/log-server/index.js';
+import type * as LogServerModule from '../infrastructure/repository/log/index.js';
 import type * as MachineModule from '../../infrastructure/machine/index.js';
 import type * as AIGatewayModule from '../ai-gateway/index.js';
 import type { CommandInboundEvent } from '../domain/entities/claimed-machine-command.js';
@@ -87,7 +87,7 @@ const mocks = vi.hoisted(() => ({
   unsubscribed: [] as unknown[],
 }));
 
-vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
+vi.mock('../infrastructure/repository/log/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof LogServerModule>();
   return {
     ...actual,
@@ -97,7 +97,7 @@ vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
       },
       flush: mocks.logServerFlush,
       close: mocks.logServerClose,
-      db: {},
+      repository: {},
     })),
     resolveLogsDbPath: vi.fn(() => '/tmp/chatroom-startup-log-test.sqlite'),
   };

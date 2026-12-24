@@ -24,4 +24,22 @@ export {
   openDurableCoalescingStateStore,
   type DurableCoalescingStateStore,
 } from './coalescing-outbox/index.js';
-export { createLogRepository, type LogRepository } from './log-repository.js';
+export {
+  createLogRepository,
+  createLogServer,
+  openLogDatabase,
+  resolveEnvSlug,
+  resolveLogsDbPath,
+  type AgentLogSink,
+  type ChatroomEventRecord,
+  type DaemonHistoryQuery,
+  type EventStreamEntry,
+  type LogDatabase,
+  type LogDimensions,
+  type LogEntry,
+  type LogEntryLevel,
+  type LogHistoryReader,
+  type LogRepository,
+  type LogServer,
+  type StoredLogEntry,
+} from './log/index.js';

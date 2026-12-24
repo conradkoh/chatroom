@@ -10,7 +10,7 @@
  * spawn, exit, and stop modules emit to.
  */
 import { isProcessAlive } from '../../../../infrastructure/deps/process.js';
-import type { AgentLogSink } from '../../../../infrastructure/log-server/index.js';
+import type { AgentLogSink } from '../../../infrastructure/repository/log/index.js';
 import type { AgentStateReadOptions } from '../../../../infrastructure/machine/daemon-state.js';
 import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
 import type { AgentLifecycleRuntime } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-runtime.js';

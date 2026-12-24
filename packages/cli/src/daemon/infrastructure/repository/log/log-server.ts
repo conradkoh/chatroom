@@ -1,17 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite';
-
-import { appendBatch, type LogEntry } from './log-store.js';
+import type { LogEntry } from '../../../domain/entities/log-history.js';
+import { createLogRepository, type LogRepository } from './log-repository.js';
 import { openLogDatabase } from './open-log-database.js';
 
 export interface AgentLogSink {
   write(entry: LogEntry): void;
 }
-export type LogServer = AgentLogSink & { flush(): void; close(): void; db: DatabaseSync };
+export type LogServer = AgentLogSink & {
+  repository: LogRepository;
+  flush(): void;
+  close(): void;
+};
 export function createLogServer(
   dbPath: string,
-  opts: { onWrite?:( (entry: LogEntry) => void) | undefined } = {}
+  opts: { onWrite?: ((entry: LogEntry) => void) | undefined } = {}
 ): LogServer {
-  const db = openLogDatabase(dbPath);
+  const database = openLogDatabase(dbPath);
+  const repository = createLogRepository(database);
   let pending: LogEntry[] = [];
   let retries = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -19,7 +23,7 @@ export function createLogServer(
     if (!pending.length) return;
     const batch = pending;
     try {
-      appendBatch(db, batch);
+      repository.appendBatch(batch);
       pending = [];
       retries = 0;
     } catch (e) {
@@ -35,7 +39,7 @@ export function createLogServer(
       }, 100);
   };
   return {
-    db,
+    repository,
     write(e) {
       opts.onWrite?.(e);
       pending.push(e);
@@ -46,7 +50,7 @@ export function createLogServer(
     close() {
       if (timer) clearTimeout(timer);
       flush();
-      db.close();
+      database.close();
     },
   };
 }

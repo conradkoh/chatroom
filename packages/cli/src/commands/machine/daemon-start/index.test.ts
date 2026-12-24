@@ -133,15 +133,17 @@ vi.mock('../../../daemon/infrastructure/local/process/output-store.js', async (i
   cleanOrphanTempFiles: vi.fn(async () => 0),
 }));
 
-vi.mock('../../../infrastructure/log-server/index.js', () => ({
-  createLogServer: () => ({ db: {}, write: vi.fn(), flush: vi.fn(), close: logClose }),
+vi.mock('../../../daemon/infrastructure/repository/log/index.js', () => ({
+  createLogServer: () => ({
+    repository: {},
+    write: vi.fn(),
+    flush: vi.fn(),
+    close: logClose,
+  }),
   resolveLogsDbPath: () => '/tmp/daemon-start-routing.sqlite',
 }));
 vi.mock('../../../daemon/infrastructure/repository/persistence/index.js', () => ({
   createPersistenceStore: () => ({ close: persistenceClose }),
-}));
-vi.mock('../../../daemon/infrastructure/repository/log-repository.js', () => ({
-  createLogRepository: () => ({}),
 }));
 vi.mock('../../../daemon/local-web/server/create-local-web-server.js', () => ({
   startLocalWebServer: localWebStart,

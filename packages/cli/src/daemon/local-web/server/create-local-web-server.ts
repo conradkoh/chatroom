@@ -16,7 +16,7 @@ import {
   createHarnessStreamRepository,
   createEmptyHarnessStreamRepository,
 } from '../../infrastructure/repository/persistence/index.js';
-import type { LogRepository } from '../../infrastructure/repository/log-repository.js';
+import type { LogRepository } from '../../infrastructure/repository/log/index.js';
 import type { CliGatewayService } from '../../services/cli-gateway-service/index.js';
 
 export type LocalWebServerConfig = {

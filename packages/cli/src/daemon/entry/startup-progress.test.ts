@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createDaemonStartupProgress } from './startup-progress.js';
-import type { AgentLogSink, LogEntry } from '../../infrastructure/log-server/index.js';
+import type { AgentLogSink, LogEntry } from '../infrastructure/repository/log/index.js';
 
 const DAEMON_STARTUP_LOG_SOURCE = 'daemon.startup';
 

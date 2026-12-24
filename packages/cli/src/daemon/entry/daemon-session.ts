@@ -15,7 +15,7 @@ import type { DaemonDeps } from './daemon-deps.js';
 import type { DaemonSessionInit } from './daemon-types.js';
 import { resolveTaskHandoffRepositoryPath } from './task-handoff-repository-path.js';
 import { resolveTaskStateRepositoryPath } from './task-state-repository-path.js';
-import type { AgentLogSink } from '../../infrastructure/log-server/index.js';
+import type { AgentLogSink } from '../infrastructure/repository/log/index.js';
 import {
   clearAgentPid,
   clearChatroomAgentPids,

@@ -26,7 +26,7 @@ import {
   getConvexWsClient,
 } from '../../infrastructure/convex/client.js';
 import { formatConvexUrlMismatchWarning } from '../../infrastructure/convex/spawn-env.js';
-import type { AgentLogSink } from '../../infrastructure/log-server/index.js';
+import type { AgentLogSink } from '../infrastructure/repository/log/index.js';
 import {
   ensureMachineRegistered,
   loadMachineConfig,

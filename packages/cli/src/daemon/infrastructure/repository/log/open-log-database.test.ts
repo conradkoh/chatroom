@@ -25,21 +25,27 @@ describe('openLogDatabase', () => {
     const path = join(tmpdir(), `logs-${randomUUID()}.sqlite`);
     const a = openLogDatabase(path);
     const b = openLogDatabase(path);
-    expect(a.prepare('PRAGMA journal_mode').get()).toMatchObject({ journal_mode: 'wal' });
-    a.exec("INSERT INTO log_entries(timestamp,level,source,message) VALUES(1,'info','x','hello')");
-    expect(b.prepare('SELECT message FROM log_entries').get()).toMatchObject({ message: 'hello' });
+    expect(a.client.prepare('PRAGMA journal_mode').get()).toMatchObject({
+      journal_mode: 'wal',
+    });
+    a.client.exec(
+      "INSERT INTO log_entries(timestamp,level,source,message) VALUES(1,'info','x','hello')"
+    );
+    expect(b.client.prepare('SELECT message FROM log_entries').get()).toMatchObject({
+      message: 'hello',
+    });
     a.close();
     b.close();
   });
 
   it('creates the chatroom metadata filter indexes and records schema version 3', () => {
     const path = join(tmpdir(), `logs-${randomUUID()}.sqlite`);
-    const db = openLogDatabase(path);
-    expect(indexNames(db)).toEqual(expect.arrayContaining(CHATROOM_INDEXES));
-    expect(db.prepare("SELECT value FROM schema_meta WHERE key='version'").get()).toMatchObject({
-      value: '3',
-    });
-    db.close();
+    const connection = openLogDatabase(path);
+    expect(indexNames(connection.client)).toEqual(expect.arrayContaining(CHATROOM_INDEXES));
+    expect(
+      connection.client.prepare("SELECT value FROM schema_meta WHERE key='version'").get()
+    ).toMatchObject({ value: '3' });
+    connection.close();
   });
 
   it('adds the chatroom metadata filter indexes to an existing version 2 database', () => {
@@ -65,9 +71,11 @@ describe('openLogDatabase', () => {
       .run();
     legacy.close();
 
-    const db = openLogDatabase(path);
-    expect(indexNames(db)).toEqual(expect.arrayContaining(CHATROOM_INDEXES));
-    expect(db.prepare('SELECT message FROM log_entries').get()).toMatchObject({ message: 'old' });
-    db.close();
+    const connection = openLogDatabase(path);
+    expect(indexNames(connection.client)).toEqual(expect.arrayContaining(CHATROOM_INDEXES));
+    expect(connection.client.prepare('SELECT message FROM log_entries').get()).toMatchObject({
+      message: 'old',
+    });
+    connection.close();
   });
 });
