@@ -7,6 +7,7 @@ import {
   normalizeChatroomType,
   type ChatroomType,
 } from '@workspace/backend/src/domain/entities/chatroom';
+import type { ChatroomStatus as PersistedChatroomStatus } from '@workspace/shared/domain/chatroom-status';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import {
   ArrowLeft,
@@ -115,6 +116,7 @@ import {
   shouldAutoOpenSetupChecklist,
   shouldShowSetupHeaderButton,
 } from './utils/trioMigrationGate';
+import { isChatroomCompleted } from './viewModels/chatroomViewModel';
 import { AgenticQueryPanel } from './workspace/components/AgenticQueryPanel';
 import { CsvTablePane } from './workspace/components/CsvTablePane';
 import { EditorSplitDropOverlay } from './workspace/components/EditorSplitDropOverlay';
@@ -698,7 +700,7 @@ interface ModalState {
 
 interface Chatroom {
   _id: string;
-  status: string;
+  status: PersistedChatroomStatus;
   name?: string;
   type?: ChatroomType;
 }
@@ -1837,6 +1839,7 @@ function ChatroomDashboardContent({
   // the status reads that feed the gate are pending.
   const isEphemeralChatroom =
     chatroom != null && normalizeChatroomType(chatroom.type) === 'ephemeral';
+  const canArchive = chatroom != null && !isChatroomCompleted(chatroom, chatroomStatus?.state);
   const isMainChatroom = chatroom != null && normalizeChatroomType(chatroom.type) === 'main';
   const isMainStatusLoading = isMainChatroom && agentPanelData.isStatusLoading;
   const isSetupMode =
@@ -1903,6 +1906,8 @@ function ChatroomDashboardContent({
             onViewEphemeralChatrooms={
               showEphemeralListing ? handleViewEphemeralChatrooms : undefined
             }
+            canArchive={canArchive}
+            archiveVariant={isEphemeralChatroom ? 'ephemeral-child' : 'chatroom'}
           />
         ),
         right: (
@@ -1957,6 +1962,8 @@ function ChatroomDashboardContent({
     showEphemeralListing,
     handleViewEphemeralChatrooms,
     activeWorkspace,
+    canArchive,
+    isEphemeralChatroom,
   ]);
 
   // Wait for all required data and hydration before rendering to prevent flickering.

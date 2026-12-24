@@ -4,7 +4,7 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
-import { memo, useCallback, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useState, type RefObject } from 'react';
 
 import { EPHEMERAL_ARCHIVE_CONFIRM } from './ephemeral/ephemeralCopy';
 
@@ -20,6 +20,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useFeedback } from '@/hooks/useFeedback';
+import { describeError } from '@/lib/errors';
 
 /** The archive action the backend accepts, derived from the impacts query. */
 export type LifecycleAction = FunctionArgs<typeof api.chatrooms.getLifecycleImpacts>['action'];
@@ -35,6 +36,7 @@ const CHATROOM_ARCHIVE_CONFIRM = {
   cancelled: 'Cancel',
   confirm: 'Archive',
   busy: 'Archiving...',
+  failed: 'Could not archive this chatroom. Try again.',
 } as const;
 
 /** One impact the backend reports, derived from the query result. */
@@ -133,9 +135,11 @@ function useArchiveConfirmation({
       onOpenChange(false);
       onConfirmed?.();
     } catch (failure) {
-      // A child archive failure is reported inline; the room dialog keeps its log.
-      if (isChild) error(EPHEMERAL_ARCHIVE_CONFIRM.failed);
-      else console.error('Failed to archive chat:', failure);
+      error(
+        describeError(failure, {
+          fallback: isChild ? EPHEMERAL_ARCHIVE_CONFIRM.failed : CHATROOM_ARCHIVE_CONFIRM.failed,
+        }).message
+      );
     } finally {
       setIsArchiving(false);
     }
@@ -184,6 +188,12 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
   const disabled = archiveDisabled(isArchiving, isChild, impacts);
   const copy = isChild ? EPHEMERAL_ARCHIVE_CONFIRM : CHATROOM_ARCHIVE_CONFIRM;
 
+  // Clear a stale alert on any close, including a parent-driven close.
+  useEffect(() => {
+    // eslint-disable-next-line react-you-might-not-need-an-effect/no-pass-data-to-parent, react-you-might-not-need-an-effect/no-chain-state-updates, react-you-might-not-need-an-effect/no-derived-state -- intentional: closing the dialog resets its inline feedback state
+    if (!open) clear();
+  }, [open, clear]);
+
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent finalFocus={finalFocus}>
@@ -195,19 +205,16 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
             <ChatroomArchiveDescription impacts={impacts} />
           )}
         </AlertDialogHeader>
-        <InlineFeedback
-          feedback={feedback}
-          onDismiss={clear}
-          data-testid="ephemeral-archive-error"
-        />
+        <InlineFeedback feedback={feedback} onDismiss={clear} data-testid="archive-error" />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isArchiving}>{copy.cancelled}</AlertDialogCancel>
           <AlertDialogAction
+            className="min-w-[7.5rem]"
             onClick={(e) => {
               e.preventDefault();
-              // The child archive keeps the dialog open until the mutation settles,
-              // so the action must not run the dialog's own close handler first.
-              if (isChild) e.preventBaseUIHandler();
+              // The dialog closes only after the mutation resolves, so the action
+              // must not run the dialog's own close handler first.
+              e.preventBaseUIHandler();
               void handleConfirm();
             }}
             disabled={disabled}

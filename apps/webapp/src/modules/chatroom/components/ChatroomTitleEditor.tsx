@@ -1,7 +1,9 @@
 'use client';
 
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
 import {
+  Archive,
   ArrowRightLeft,
   ChevronDown,
   ListTree,
@@ -13,10 +15,12 @@ import {
   Settings,
   User,
 } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useRef, useState } from 'react';
 
 import { ChatroomFocusModeToggle } from './ChatroomFocusModeToggle';
+import { CHATROOM_MENU } from './chatroomMenuCopy';
 import { EPHEMERAL_LISTING } from './ephemeral/ephemeralCopy';
+import { LifecycleConfirmDialog, type LifecycleDialogVariant } from './LifecycleConfirmDialog';
 import { useChatroomTitleEditor } from './useChatroomTitleEditor';
 import { normalizePastedChatroomName } from '../utils/normalizeChatroomName';
 
@@ -61,6 +65,10 @@ export interface ChatroomTitleEditorProps {
    * action and the menu offers the sheet. Above 1024px the dashboard omits it.
    */
   onViewEphemeralChatrooms?: () => void;
+  /** False when the chatroom is completed. The menu then omits Archive Chat. */
+  canArchive: boolean;
+  /** Archive confirmation copy. Defaults to the main-room copy. */
+  archiveVariant?: LifecycleDialogVariant;
 }
 
 // fallow-ignore-next-line complexity
@@ -77,6 +85,8 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
   onDisableFocusMode,
   onShowAgentsSidebar,
   onViewEphemeralChatrooms,
+  canArchive,
+  archiveVariant = 'chatroom',
 }: ChatroomTitleEditorProps) {
   const {
     isEditing,
@@ -87,6 +97,8 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
     handleCancel,
     handleSave,
   } = useChatroomTitleEditor(displayName, chatroomId);
+  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
   if (isEditing) {
     return (
@@ -137,6 +149,7 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
     <div className="flex items-center min-w-0">
       <DropdownMenu>
         <DropdownMenuTrigger
+          ref={menuTriggerRef}
           type="button"
           className="flex items-center gap-1.5 min-w-0 cursor-pointer bg-transparent border-0 p-0 hover:text-chatroom-text-secondary transition-colors duration-100 text-chatroom-text-primary outline-none focus:outline-none focus-visible:outline-none"
           title={displayName}
@@ -178,6 +191,19 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
               <Settings size={14} />
               Settings
             </DropdownMenuItem>
+          )}
+
+          {canArchive && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => setArchiveDialogOpen(true)}
+                className="flex items-center gap-2 cursor-pointer text-chatroom-status-error"
+              >
+                <Archive size={14} />
+                {CHATROOM_MENU.archive}
+              </DropdownMenuItem>
+            </>
           )}
 
           {showNavSection && <DropdownMenuSeparator />}
@@ -253,6 +279,14 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
           onToggle={handleToggleFocusMode}
         />
       )}
+      <LifecycleConfirmDialog
+        open={archiveDialogOpen}
+        onOpenChange={setArchiveDialogOpen}
+        chatroomId={chatroomId as Id<'chatroom_rooms'>}
+        action="archive"
+        variant={archiveVariant}
+        finalFocus={menuTriggerRef}
+      />
     </div>
   );
 });
