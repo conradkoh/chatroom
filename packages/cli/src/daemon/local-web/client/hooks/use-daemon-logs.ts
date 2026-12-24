@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import type { LogLine } from '../api/types';
+import type { LogDimensionsResult, LogLine } from '../api/types';
 import { getLogChatroomId, getLogHarness, getLogRole } from '../lib/log-line';
 import { resolveTimeRange } from '../lib/log-time-range';
 import { fetchLogDimensions, fetchLogHistory, subscribeLogStream } from '../lib/socket';
@@ -31,7 +31,6 @@ function windowKey(f: LogFilters): string {
   return JSON.stringify([f.chatroomId, f.timeRange, f.fromMs, f.toMs]);
 }
 type LoadedLogs = { key: string; lines: LogLine[]; error: string | null };
-type DimensionsSnapshot = { roles: string[]; harnesses: string[] };
 type DimensionsRequest = { key: string; status: 'pending' | 'ready' | 'failed' };
 function useDaemonLogsImpl(filters: LogFilters) {
   const { chatroomId, role, harness, timeRange, fromMs, toMs } = filters;
@@ -41,7 +40,7 @@ function useDaemonLogsImpl(filters: LogFilters) {
     () => resolveTimeRange({ timeRange, fromMs, toMs }),
     [timeRange, fromMs, toMs]
   );
-  const [dimensions, setDimensions] = useState<DimensionsSnapshot>({
+  const [dimensions, setDimensions] = useState<LogDimensionsResult>({
     roles: [],
     harnesses: [],
   });
