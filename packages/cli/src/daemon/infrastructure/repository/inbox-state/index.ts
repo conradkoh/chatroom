@@ -4,5 +4,5 @@ export {
   type InboxStateQuery,
   type InboxStateRecord,
   type InboxStateStore,
-} from './store/inbox-state-store.js';
-export { resolveInboxDbPath } from './store/inbox-db-path.js';
+} from './inbox-state-store.js';
+export { resolveInboxDbPath } from './inbox-db-path.js';

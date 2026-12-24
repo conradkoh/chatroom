@@ -44,7 +44,7 @@ import {
   createWorkspaceMembershipFeed,
   type WorkspaceMembershipFeed,
 } from '../inbound/state-feed/workspace-membership-feed.js';
-import { createInboxStateStore, resolveInboxDbPath } from '../infrastructure/inbox/index.js';
+import { createInboxStateStore, resolveInboxDbPath } from '../infrastructure/repository/inbox-state/index.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 import {
   createWorkspaceStateOutboxRegistry,

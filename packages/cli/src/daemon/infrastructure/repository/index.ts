@@ -7,4 +7,12 @@ export {
   type OutboxStatus,
   type PersistenceStore,
 } from './persistence/index.js';
+export {
+  createInboxStateStore,
+  resolveInboxDbPath,
+  type InboxStateKey,
+  type InboxStateQuery,
+  type InboxStateRecord,
+  type InboxStateStore,
+} from './inbox-state/index.js';
 export { createLogRepository, type LogRepository } from './log-repository.js';

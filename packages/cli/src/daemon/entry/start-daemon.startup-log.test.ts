@@ -280,7 +280,7 @@ vi.mock('./task-state-repository-path.js', async () => {
 
 // Each case starts with no durable state for its machine, and the real home
 // directory holds no daemon state from this file.
-vi.mock('../infrastructure/inbox/store/inbox-db-path.js', async () => {
+vi.mock('../infrastructure/repository/inbox-state/inbox-db-path.js', async () => {
   const { join } = await import('node:path');
   return {
     resolveInboxDbPath: (machineId: string) =>
