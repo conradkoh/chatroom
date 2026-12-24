@@ -27,15 +27,27 @@ const storedTaskHeaderSchema = z.object({
   updatedAt: z.number(),
 });
 
+/** Task id field the version 2 to version 3 migration reads from a pending fact. */
+const legacyProjectionFactSchema = z.object({ taskId: z.string().min(1) });
+
+/** Stored `schema_version` text: a non-negative integer. */
+const schemaVersionSchema = z
+  .string()
+  .regex(/^\d+$/)
+  .transform((value) => Number(value));
+
+/** Parsed JSON text, or undefined when the text is not valid JSON. */
+function parseJson(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Revision of a stored row, or null when its status is not a local TaskStatus. */
 function parseStoredTaskRevision(taskJson: string): number | null {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(taskJson);
-  } catch {
-    return null;
-  }
-  const parsed = storedTaskHeaderSchema.safeParse(raw);
+  const parsed = storedTaskHeaderSchema.safeParse(parseJson(taskJson));
   return parsed.success ? parsed.data.updatedAt : null;
 }
 
@@ -46,8 +58,8 @@ function readSchemaVersion(db: NodeSQLiteDatabase): number | undefined {
     .where(eq(taskStateMeta.key, 'schema_version'))
     .get();
   if (row === undefined) return undefined;
-  const version = Number(row.value);
-  return Number.isInteger(version) ? version : undefined;
+  const parsed = schemaVersionSchema.safeParse(row.value);
+  return parsed.success ? parsed.data : undefined;
 }
 
 function writeSchemaVersion(db: NodeSQLiteDatabase, version: number): void {
@@ -118,14 +130,8 @@ function readLegacyPendingTaskIds(db: NodeSQLiteDatabase): readonly string[] {
     .all();
   const taskIds = new Set<string>();
   for (const row of rows) {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(row.factJson);
-    } catch {
-      continue;
-    }
-    const taskId = (raw as { taskId?: unknown } | null)?.taskId;
-    if (typeof taskId === 'string' && taskId.length > 0) taskIds.add(taskId);
+    const parsed = legacyProjectionFactSchema.safeParse(parseJson(row.factJson));
+    if (parsed.success) taskIds.add(parsed.data.taskId);
   }
   return [...taskIds];
 }
