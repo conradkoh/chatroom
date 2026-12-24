@@ -3,22 +3,11 @@ import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import {
   TASK_SYNC_FAILURE_ERROR_MAX_LENGTH,
-  isValidTaskProjectionOrder,
-  type TaskProjectionOrder,
+  isValidTaskProjectionRevision,
   type TaskProjectionStatus,
   type TaskSyncFailure,
 } from '../../entities/task-projection';
 import { authorizeRoomOwnerMachine } from '../agent/room-owner-machine';
-
-/** True when the fact position is already applied to the row in the same journal. */
-function isAppliedOrBehind(
-  projectionOrder: TaskProjectionOrder | undefined,
-  order: TaskProjectionOrder
-): boolean {
-  if (projectionOrder === undefined) return false;
-  if (projectionOrder.journalId !== order.journalId) return false;
-  return projectionOrder.sequence >= order.sequence;
-}
 
 // fallow-ignore-next-line complexity
 export async function recordTaskSyncFailure(
@@ -26,13 +15,13 @@ export async function recordTaskSyncFailure(
   args: {
     taskId: Id<'chatroom_tasks'>;
     failure: TaskSyncFailure;
-    order: TaskProjectionOrder;
+    revision: number;
     daemonStatus: TaskProjectionStatus;
     machineId: string;
     actorUserId: Id<'users'>;
   }
 ): Promise<{ recorded: boolean }> {
-  if (!isValidTaskProjectionOrder(args.order)) return { recorded: false };
+  if (!isValidTaskProjectionRevision(args.revision)) return { recorded: false };
   const task = await ctx.db.get('chatroom_tasks', args.taskId);
   if (!task) return { recorded: false };
   const scope = await authorizeRoomOwnerMachine(ctx, {
@@ -41,7 +30,7 @@ export async function recordTaskSyncFailure(
     chatroomId: task.chatroomId,
   });
   if (!scope) return { recorded: false };
-  if (isAppliedOrBehind(task.projectionOrder, args.order)) return { recorded: false };
+  if (task.updatedAt >= args.revision) return { recorded: false };
   if (!(await isTaskRoutedToMachine(ctx, task, args.machineId))) return { recorded: false };
 
   if (args.failure.reason === 'superseded') {

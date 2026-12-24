@@ -3,10 +3,8 @@
  *
  * The daemon that owns a task decides its status and publishes one fact per
  * status change. Convex writes `chatroom_tasks` and its projections from that
- * fact. The monotonic order is the daemon's durable outbox position
- * `(journalId, sequence)`: a repeated position is a duplicate, a lower
- * sequence in the same journal is stale, and a new journal is a new
- * generation.
+ * fact. The monotonic revision is the per-task `updatedAt`: a repeated revision
+ * is a duplicate, a lower revision is stale, and a higher revision applies.
  */
 import { v, type Infer } from 'convex/values';
 
@@ -60,17 +58,9 @@ export const taskSyncFailureValidator = v.object({
 });
 export type TaskSyncFailure = Infer<typeof taskSyncFailureValidator>;
 
-/** Durable daemon outbox position: `journalId` names the queue, `sequence` is its row id. */
-export const taskProjectionOrderValidator = v.object({
-  journalId: v.string(),
-  sequence: v.number(),
-});
-
-export type TaskProjectionOrder = Infer<typeof taskProjectionOrderValidator>;
-
-/** True for a non-negative integer outbox sequence. */
-export function isValidTaskProjectionOrder(order: TaskProjectionOrder): boolean {
-  return Number.isInteger(order.sequence) && order.sequence >= 0;
+/** True for a non-negative integer per-task revision. */
+export function isValidTaskProjectionRevision(revision: number): boolean {
+  return Number.isInteger(revision) && revision >= 0;
 }
 
 /** One daemon projection fact, carrying the full change it records. */
@@ -78,8 +68,7 @@ export const taskProjectionFactValidator = v.object({
   machineId: v.string(),
   taskId: v.id('chatroom_tasks'),
   status: taskProjectionStatusValidator,
-  occurredAt: v.number(),
-  order: taskProjectionOrderValidator,
+  updatedAt: v.number(),
   assignedTo: v.optional(v.string()),
   acknowledgedAt: v.optional(v.number()),
   startedAt: v.optional(v.number()),

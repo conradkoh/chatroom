@@ -11,7 +11,6 @@ import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import type {
   TaskProjectionFact,
-  TaskProjectionOrder,
   TaskSyncFailure,
 } from '../../src/domain/entities/task-projection';
 import { t } from '../../test.setup';
@@ -24,7 +23,8 @@ import {
 
 type TestSessionId = Awaited<ReturnType<typeof createTestSession>>['sessionId'];
 
-const CLAIM_ORDER: TaskProjectionOrder = { journalId: 'journal-a', sequence: 1 };
+/** Base revision above any ingress task write in the suite. */
+const TASK_REVISION = Date.now() + 60_000;
 
 async function seed(tag: string) {
   const { sessionId } = await createTestSession(`task-sync-failure-${tag}`);
@@ -87,8 +87,7 @@ function fact(
     machineId,
     taskId,
     status: 'acknowledged',
-    occurredAt: 1_000,
-    order: CLAIM_ORDER,
+    updatedAt: TASK_REVISION + 10,
     assignedTo: 'builder',
     ...overrides,
   };
@@ -125,7 +124,7 @@ async function recordSyncFailure(args: {
   machineId: string;
   taskId: Id<'chatroom_tasks'>;
   failure?: TaskSyncFailure;
-  order?: TaskProjectionOrder;
+  revision?: number;
   daemonStatus?: TaskProjectionFact['status'];
 }) {
   return await t.mutation(api.daemon.taskStatus.recordSyncFailure, {
@@ -133,7 +132,7 @@ async function recordSyncFailure(args: {
     machineId: args.machineId,
     taskId: args.taskId,
     failure: args.failure ?? failure(),
-    order: args.order ?? { journalId: 'journal-a', sequence: 2 },
+    revision: args.revision ?? TASK_REVISION + 1_000,
     daemonStatus: args.daemonStatus ?? 'in_progress',
   });
 }
@@ -213,60 +212,54 @@ describe('daemon task status sync failure', () => {
       machineId,
       taskId,
       failure: second,
-      order: { journalId: 'journal-a', sequence: 3 },
+      revision: TASK_REVISION + 1_010,
       daemonStatus: 'completed',
     });
     expect(secondResult).toEqual({ recorded: true });
     expect(await readSyncFailure(taskId)).toEqual(second);
   });
 
-  test('recordSyncFailure refuses a fact order at or behind the row position in the same journal', async () => {
+  test('recordSyncFailure drops a report at or behind the row revision', async () => {
     const { sessionId, chatroomId, machineId } = await seed('position');
     const taskId = await createEntryTask(sessionId, chatroomId);
-    expect(
-      await applyFact(sessionId, machineId, taskId, {
-        order: { journalId: 'journal-a', sequence: 2 },
-      })
-    ).toBe('applied');
+    expect(await applyFact(sessionId, machineId, taskId, { updatedAt: TASK_REVISION + 200 })).toBe(
+      'applied'
+    );
 
-    const atPosition = await recordSyncFailure({
+    const atRevision = await recordSyncFailure({
       sessionId,
       machineId,
       taskId,
-      order: { journalId: 'journal-a', sequence: 2 },
+      revision: TASK_REVISION + 200,
     });
-    expect(atPosition).toEqual({ recorded: false });
+    expect(atRevision).toEqual({ recorded: false });
     expect(await readSyncFailure(taskId)).toBeUndefined();
 
     const behind = await recordSyncFailure({
       sessionId,
       machineId,
       taskId,
-      order: { journalId: 'journal-a', sequence: 1 },
+      revision: TASK_REVISION + 100,
     });
     expect(behind).toEqual({ recorded: false });
     expect(await readSyncFailure(taskId)).toBeUndefined();
 
-    // A new journal is a new generation and passes.
-    const newJournal = await recordSyncFailure({
+    const ahead = await recordSyncFailure({
       sessionId,
       machineId,
       taskId,
-      order: { journalId: 'journal-b', sequence: 1 },
+      revision: TASK_REVISION + 300,
     });
-    expect(newJournal).toEqual({ recorded: true });
+    expect(ahead).toEqual({ recorded: true });
     expect(await readSyncFailure(taskId)).toEqual(failure());
   });
 
-  test('recordSyncFailure refuses an invalid order without a write', async () => {
-    const { sessionId, chatroomId, machineId } = await seed('invalid-order');
+  test('recordSyncFailure refuses an invalid revision without a write', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('invalid-revision');
     const taskId = await createBuilderTask(sessionId, chatroomId);
 
-    for (const order of [
-      { journalId: 'journal-a', sequence: -1 },
-      { journalId: 'journal-a', sequence: 1.5 },
-    ]) {
-      expect(await recordSyncFailure({ sessionId, machineId, taskId, order })).toEqual({
+    for (const revision of [-1, 1.5]) {
+      expect(await recordSyncFailure({ sessionId, machineId, taskId, revision })).toEqual({
         recorded: false,
       });
       expect(await readSyncFailure(taskId)).toBeUndefined();
@@ -291,14 +284,16 @@ describe('daemon task status sync failure', () => {
   test('recordSyncFailure records superseded failures and clears when the statuses match', async () => {
     const { sessionId, chatroomId, machineId } = await seed('superseded');
     const taskId = await createEntryTask(sessionId, chatroomId);
-    expect(await applyFact(sessionId, machineId, taskId, { order: CLAIM_ORDER })).toBe('applied');
+    expect(await applyFact(sessionId, machineId, taskId, { updatedAt: TASK_REVISION + 10 })).toBe(
+      'applied'
+    );
 
     const differing = await recordSyncFailure({
       sessionId,
       machineId,
       taskId,
       failure: failure({ state: 'failed', reason: 'superseded', error: 'ignored' }),
-      order: { journalId: 'journal-a', sequence: 2 },
+      revision: TASK_REVISION + 20,
       daemonStatus: 'in_progress',
     });
     expect(differing).toEqual({ recorded: true });
@@ -316,7 +311,7 @@ describe('daemon task status sync failure', () => {
       machineId,
       taskId,
       failure: failure({ state: 'failed', reason: 'superseded' }),
-      order: { journalId: 'journal-a', sequence: 3 },
+      revision: TASK_REVISION + 30,
       daemonStatus: 'acknowledged',
     });
     expect(matched).toEqual({ recorded: false });
@@ -327,7 +322,7 @@ describe('daemon task status sync failure', () => {
       machineId,
       taskId,
       failure: failure({ state: 'failed', reason: 'superseded' }),
-      order: { journalId: 'journal-a', sequence: 4 },
+      revision: TASK_REVISION + 40,
       daemonStatus: 'acknowledged',
     });
     expect(absent).toEqual({ recorded: false });
@@ -337,7 +332,9 @@ describe('daemon task status sync failure', () => {
   test('recordSyncFailure refuses unauthorized, foreign, unrouted, and missing tasks without a write', async () => {
     const { sessionId, chatroomId, machineId } = await seed('refuse');
     const taskId = await createEntryTask(sessionId, chatroomId);
-    expect(await applyFact(sessionId, machineId, taskId, { order: CLAIM_ORDER })).toBe('applied');
+    expect(await applyFact(sessionId, machineId, taskId, { updatedAt: TASK_REVISION + 10 })).toBe(
+      'applied'
+    );
 
     await expect(
       recordSyncFailure({
@@ -402,7 +399,7 @@ describe('daemon task status sync failure', () => {
     const appliedTaskId = await createEntryTask(appliedSeed.sessionId, appliedSeed.chatroomId);
     expect(
       await applyFact(appliedSeed.sessionId, appliedSeed.machineId, appliedTaskId, {
-        order: CLAIM_ORDER,
+        updatedAt: TASK_REVISION + 10,
       })
     ).toBe('applied');
     expect(
@@ -417,9 +414,8 @@ describe('daemon task status sync failure', () => {
     expect(
       await applyFact(appliedSeed.sessionId, appliedSeed.machineId, appliedTaskId, {
         status: 'in_progress',
-        occurredAt: 1_100,
-        startedAt: 1_100,
-        order: { journalId: 'journal-a', sequence: 2 },
+        updatedAt: TASK_REVISION + 100,
+        startedAt: TASK_REVISION + 100,
       })
     ).toBe('applied');
     expect(await readSyncFailure(appliedTaskId)).toBeUndefined();
@@ -431,7 +427,7 @@ describe('daemon task status sync failure', () => {
     );
     expect(
       await applyFact(duplicateSeed.sessionId, duplicateSeed.machineId, duplicateTaskId, {
-        order: CLAIM_ORDER,
+        updatedAt: TASK_REVISION + 10,
       })
     ).toBe('applied');
     await recordSyncFailure({
@@ -442,7 +438,7 @@ describe('daemon task status sync failure', () => {
     expect(await readSyncFailure(duplicateTaskId)).toEqual(failure());
     expect(
       await applyFact(duplicateSeed.sessionId, duplicateSeed.machineId, duplicateTaskId, {
-        order: CLAIM_ORDER,
+        updatedAt: TASK_REVISION + 10,
       })
     ).toBe('duplicate');
     expect(await readSyncFailure(duplicateTaskId)).toBeUndefined();
@@ -454,20 +450,19 @@ describe('daemon task status sync failure', () => {
     );
     expect(
       await applyFact(staleMatchSeed.sessionId, staleMatchSeed.machineId, staleMatchTaskId, {
-        order: { journalId: 'journal-a', sequence: 2 },
+        updatedAt: TASK_REVISION + 100,
       })
     ).toBe('applied');
     await recordSyncFailure({
       sessionId: staleMatchSeed.sessionId,
       machineId: staleMatchSeed.machineId,
       taskId: staleMatchTaskId,
-      order: { journalId: 'journal-a', sequence: 3 },
     });
     expect(await readSyncFailure(staleMatchTaskId)).toEqual(failure());
     expect(
       await applyFact(staleMatchSeed.sessionId, staleMatchSeed.machineId, staleMatchTaskId, {
         status: 'acknowledged',
-        order: { journalId: 'journal-a', sequence: 1 },
+        updatedAt: TASK_REVISION + 50,
       })
     ).toBe('stale');
     expect(await readSyncFailure(staleMatchTaskId)).toBeUndefined();
@@ -478,19 +473,18 @@ describe('daemon task status sync failure', () => {
     const staleTaskId = await createEntryTask(staleSeed.sessionId, staleSeed.chatroomId);
     expect(
       await applyFact(staleSeed.sessionId, staleSeed.machineId, staleTaskId, {
-        order: { journalId: 'journal-a', sequence: 2 },
+        updatedAt: TASK_REVISION + 200,
       })
     ).toBe('applied');
     await recordSyncFailure({
       sessionId: staleSeed.sessionId,
       machineId: staleSeed.machineId,
       taskId: staleTaskId,
-      order: { journalId: 'journal-a', sequence: 3 },
     });
     expect(
       await applyFact(staleSeed.sessionId, staleSeed.machineId, staleTaskId, {
         status: 'pending',
-        order: { journalId: 'journal-a', sequence: 1 },
+        updatedAt: TASK_REVISION + 100,
       })
     ).toBe('stale');
     expect(await readSyncFailure(staleTaskId)).toEqual(failure());
@@ -507,7 +501,7 @@ describe('daemon task status sync failure', () => {
         terminalMatchSeed.machineId,
         terminalMatchTaskId,
         {
-          order: { journalId: 'journal-a', sequence: 1 },
+          updatedAt: TASK_REVISION + 10,
         }
       )
     ).toBe('applied');
@@ -518,9 +512,8 @@ describe('daemon task status sync failure', () => {
         terminalMatchTaskId,
         {
           status: 'completed',
-          occurredAt: 1_200,
-          completedAt: 1_200,
-          order: { journalId: 'journal-a', sequence: 2 },
+          updatedAt: TASK_REVISION + 200,
+          completedAt: TASK_REVISION + 200,
         }
       )
     ).toBe('applied');
@@ -528,7 +521,6 @@ describe('daemon task status sync failure', () => {
       sessionId: terminalMatchSeed.sessionId,
       machineId: terminalMatchSeed.machineId,
       taskId: terminalMatchTaskId,
-      order: { journalId: 'journal-a', sequence: 3 },
       daemonStatus: 'completed',
     });
     expect(
@@ -538,7 +530,7 @@ describe('daemon task status sync failure', () => {
         terminalMatchTaskId,
         {
           status: 'completed',
-          order: { journalId: 'journal-b', sequence: 1 },
+          updatedAt: TASK_REVISION + 300,
         }
       )
     ).toBe('stale');
@@ -555,7 +547,7 @@ describe('daemon task status sync failure', () => {
         terminalDifferSeed.machineId,
         terminalDifferTaskId,
         {
-          order: { journalId: 'journal-a', sequence: 1 },
+          updatedAt: TASK_REVISION + 10,
         }
       )
     ).toBe('applied');
@@ -566,9 +558,8 @@ describe('daemon task status sync failure', () => {
         terminalDifferTaskId,
         {
           status: 'completed',
-          occurredAt: 1_200,
-          completedAt: 1_200,
-          order: { journalId: 'journal-a', sequence: 2 },
+          updatedAt: TASK_REVISION + 200,
+          completedAt: TASK_REVISION + 200,
         }
       )
     ).toBe('applied');
@@ -576,7 +567,6 @@ describe('daemon task status sync failure', () => {
       sessionId: terminalDifferSeed.sessionId,
       machineId: terminalDifferSeed.machineId,
       taskId: terminalDifferTaskId,
-      order: { journalId: 'journal-a', sequence: 3 },
       daemonStatus: 'completed',
     });
     expect(
@@ -586,7 +576,7 @@ describe('daemon task status sync failure', () => {
         terminalDifferTaskId,
         {
           status: 'in_progress',
-          order: { journalId: 'journal-b', sequence: 1 },
+          updatedAt: TASK_REVISION + 300,
         }
       )
     ).toBe('stale');
@@ -596,7 +586,9 @@ describe('daemon task status sync failure', () => {
   test('clearSyncFailure clears only when expectedReason and expectedFirstFailureAt match', async () => {
     const { sessionId, chatroomId, machineId } = await seed('clear');
     const taskId = await createEntryTask(sessionId, chatroomId);
-    expect(await applyFact(sessionId, machineId, taskId, { order: CLAIM_ORDER })).toBe('applied');
+    expect(await applyFact(sessionId, machineId, taskId, { updatedAt: TASK_REVISION + 10 })).toBe(
+      'applied'
+    );
 
     const recorded = failure({
       state: 'failed',
@@ -661,7 +653,7 @@ describe('daemon task status sync failure', () => {
       sessionId,
       machineId,
       taskId,
-      order: { journalId: 'journal-a', sequence: 3 },
+      revision: TASK_REVISION + 1_010,
     });
     expect(await clearSyncFailure({ sessionId, machineId, taskId })).toEqual({ cleared: true });
     expect(await readSyncFailure(taskId)).toBeUndefined();
@@ -670,7 +662,9 @@ describe('daemon task status sync failure', () => {
   test('clearSyncFailure refuses unauthorized, foreign, unrouted, and missing tasks', async () => {
     const { sessionId, chatroomId, machineId } = await seed('clear-refuse');
     const taskId = await createEntryTask(sessionId, chatroomId);
-    expect(await applyFact(sessionId, machineId, taskId, { order: CLAIM_ORDER })).toBe('applied');
+    expect(await applyFact(sessionId, machineId, taskId, { updatedAt: TASK_REVISION + 10 })).toBe(
+      'applied'
+    );
     const record = failure({
       state: 'failed',
       reason: 'backend_rejected',
@@ -736,7 +730,7 @@ describe('daemon task status sync failure', () => {
         machineId,
         taskId,
         failure: record,
-        order: { journalId: 'journal-a', sequence: 3 },
+        revision: TASK_REVISION + 1_010,
       })
     ).toEqual({ recorded: true });
     expect(
@@ -786,12 +780,14 @@ describe('daemon task status sync failure', () => {
   test('sync failure mutations write no derived projections or message links', async () => {
     const { sessionId, chatroomId, machineId } = await seed('side-effects');
     const taskId = await createEntryTask(sessionId, chatroomId);
-    expect(await applyFact(sessionId, machineId, taskId, { order: CLAIM_ORDER })).toBe('applied');
+    expect(await applyFact(sessionId, machineId, taskId, { updatedAt: TASK_REVISION + 10 })).toBe(
+      'applied'
+    );
 
     const before = await readSideEffects(taskId, chatroomId);
     expect(before.header).not.toBeNull();
     expect(before.counts).not.toBeNull();
-    expect(before.message?.acknowledgedAt).toBe(1_000);
+    expect(before.message?.acknowledgedAt).toBe(TASK_REVISION + 10);
 
     expect(await recordSyncFailure({ sessionId, machineId, taskId })).toEqual({ recorded: true });
     expect(await readSyncFailure(taskId)).toEqual(failure());

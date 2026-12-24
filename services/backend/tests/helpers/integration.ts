@@ -15,7 +15,6 @@ import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import type {
   TaskProjectionApplyResult,
-  TaskProjectionOrder,
   TaskProjectionStatus,
 } from '../../src/domain/entities/task-projection';
 import { projectAgentRoleStatusReadModel } from '../../src/domain/usecase/agent/project-agent-role-status-read-model';
@@ -293,9 +292,8 @@ export async function getCommandEvents(_sessionId: SessionId, machineId: string)
   }));
 }
 
-/** Shared test journal for projected task facts. */
-const TEST_PROJECTION_JOURNAL = 'test-projection-journal';
-let nextProjectionSequence = 0;
+/** Last default projection revision assigned by the test helper. */
+let lastProjectionRevision = 0;
 
 /** Options for applying one daemon task projection fact in a test. */
 export interface ProjectTaskStatusArgs {
@@ -304,20 +302,20 @@ export interface ProjectTaskStatusArgs {
   taskId: Id<'chatroom_tasks'>;
   status: TaskProjectionStatus;
   assignedTo: string;
-  occurredAt?: number | undefined;
-  order?: TaskProjectionOrder | undefined;
+  updatedAt?: number | undefined;
 }
 
 /**
  * Applies one daemon task projection fact for the machine that owns the task
  * placement. Tests that exercise the daemon-owned claim or transition use this
- * single writer because `claimTask` rejects placed roles. Each call takes the
- * next journal position, so consecutive calls for one task all apply.
+ * single writer because `claimTask` rejects placed roles. Each default call
+ * takes a strictly newer revision, so consecutive calls for one task all apply.
  */
 export async function projectTaskStatus(
   args: ProjectTaskStatusArgs
 ): Promise<TaskProjectionApplyResult> {
-  nextProjectionSequence += 1;
+  const revision = args.updatedAt ?? Math.max(Date.now() * 1000, lastProjectionRevision + 1);
+  lastProjectionRevision = Math.max(lastProjectionRevision, revision);
   const result = await t.mutation(api.daemon.taskProjection.apply, {
     sessionId: args.sessionId,
     machineId: args.machineId,
@@ -326,11 +324,7 @@ export async function projectTaskStatus(
         machineId: args.machineId,
         taskId: args.taskId,
         status: args.status,
-        occurredAt: args.occurredAt ?? Date.now(),
-        order: args.order ?? {
-          journalId: TEST_PROJECTION_JOURNAL,
-          sequence: nextProjectionSequence,
-        },
+        updatedAt: revision,
         assignedTo: args.assignedTo,
       },
     ],
