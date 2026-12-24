@@ -3,6 +3,7 @@ import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import {
   TASK_SYNC_FAILURE_ERROR_MAX_LENGTH,
+  isValidTaskProjectionOrder,
   type TaskProjectionOrder,
   type TaskProjectionStatus,
   type TaskSyncFailure,
@@ -31,6 +32,7 @@ export async function recordTaskSyncFailure(
     actorUserId: Id<'users'>;
   }
 ): Promise<{ recorded: boolean }> {
+  if (!isValidTaskProjectionOrder(args.order)) return { recorded: false };
   const task = await ctx.db.get('chatroom_tasks', args.taskId);
   if (!task) return { recorded: false };
   const scope = await authorizeRoomOwnerMachine(ctx, {

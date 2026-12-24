@@ -258,6 +258,21 @@ describe('daemon task status sync failure', () => {
     expect(await readSyncFailure(taskId)).toEqual(failure());
   });
 
+  test('recordSyncFailure refuses an invalid order without a write', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('invalid-order');
+    const taskId = await createBuilderTask(sessionId, chatroomId);
+
+    for (const order of [
+      { journalId: 'journal-a', sequence: -1 },
+      { journalId: 'journal-a', sequence: 1.5 },
+    ]) {
+      expect(await recordSyncFailure({ sessionId, machineId, taskId, order })).toEqual({
+        recorded: false,
+      });
+      expect(await readSyncFailure(taskId)).toBeUndefined();
+    }
+  });
+
   test('recordSyncFailure records superseded failures and clears when the statuses match', async () => {
     const { sessionId, chatroomId, machineId } = await seed('superseded');
     const taskId = await createEntryTask(sessionId, chatroomId);

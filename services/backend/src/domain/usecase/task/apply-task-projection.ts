@@ -20,6 +20,7 @@ import { writeTaskStatusSignals } from './write-task-status-signals';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { ACTIVE_TASK_STATUSES } from '../../entities/task';
+import { isValidTaskProjectionOrder } from '../../entities/task-projection';
 import type {
   TaskProjectionApplyResult,
   TaskProjectionFact,
@@ -29,11 +30,6 @@ import type {
 import { resolveRolePlacement } from '../agent/get-role-placement';
 import { flagUnreadHandoffIfPending } from '../chatroom/unread-status';
 import { syncMessageReadModel } from '../message/message-read-model';
-
-/** True for a non-negative integer outbox sequence. */
-function isValidOrder(order: TaskProjectionOrder): boolean {
-  return Number.isInteger(order.sequence) && order.sequence >= 0;
-}
 
 /** True when the persisted position belongs to the fact's journal. */
 function sameJournal(
@@ -228,7 +224,7 @@ export async function applyTaskProjection(
   fact: TaskProjectionFact
 ): Promise<TaskProjectionApplyResult> {
   if (fact.machineId !== machineId) return 'rejected';
-  if (!isValidOrder(fact.order)) return 'rejected';
+  if (!isValidTaskProjectionOrder(fact.order)) return 'rejected';
 
   const task = await ctx.db.get('chatroom_tasks', fact.taskId);
   if (task === null) return 'task_missing';

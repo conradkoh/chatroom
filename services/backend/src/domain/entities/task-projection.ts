@@ -46,10 +46,7 @@ export type TaskSyncFailureReason = (typeof TASK_SYNC_FAILURE_REASONS)[number];
 /** Fixed maximum length of the stored user-safe error summary. */
 export const TASK_SYNC_FAILURE_ERROR_MAX_LENGTH = 500;
 
-// fallow-ignore-next-line unused-export
-export const taskSyncFailureStateValidator = v.union(
-  ...toLiteralValidators(TASK_SYNC_FAILURE_STATES)
-);
+const taskSyncFailureStateValidator = v.union(...toLiteralValidators(TASK_SYNC_FAILURE_STATES));
 export const taskSyncFailureReasonValidator = v.union(
   ...toLiteralValidators(TASK_SYNC_FAILURE_REASONS)
 );
@@ -70,6 +67,11 @@ export const taskProjectionOrderValidator = v.object({
 });
 
 export type TaskProjectionOrder = Infer<typeof taskProjectionOrderValidator>;
+
+/** True for a non-negative integer outbox sequence. */
+export function isValidTaskProjectionOrder(order: TaskProjectionOrder): boolean {
+  return Number.isInteger(order.sequence) && order.sequence >= 0;
+}
 
 /** One daemon projection fact, carrying the full change it records. */
 export const taskProjectionFactValidator = v.object({
