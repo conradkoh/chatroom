@@ -101,4 +101,4 @@ Always `host: '127.0.0.1'`. Rejects `0.0.0.0` and other hosts.
 ## Data sources
 
 1. Live `harness.stream` via `stream-hub` (tapped from `publisher-registry`)
-2. Historical rows from `infrastructure/persistence/`
+2. Historical rows from the SQLite log repository (`daemon/infrastructure/repository/log/`)
