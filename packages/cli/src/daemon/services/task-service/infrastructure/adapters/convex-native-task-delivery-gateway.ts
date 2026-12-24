@@ -61,6 +61,33 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
       });
       return Boolean((result as { cleared?: boolean }).cleared);
     },
+    recordSyncFailure: async ({ sessionId, machineId, taskId, failure, order, daemonStatus }) => {
+      const result = await backend.mutation(api.daemon.taskStatus.recordSyncFailure, {
+        sessionId,
+        machineId,
+        taskId: taskId as Id<'chatroom_tasks'>,
+        failure,
+        order,
+        daemonStatus,
+      });
+      return Boolean((result as { recorded?: boolean }).recorded);
+    },
+    clearSyncFailure: async ({
+      sessionId,
+      machineId,
+      taskId,
+      expectedReason,
+      expectedFirstFailureAt,
+    }) => {
+      const result = await backend.mutation(api.daemon.taskStatus.clearSyncFailure, {
+        sessionId,
+        machineId,
+        taskId: taskId as Id<'chatroom_tasks'>,
+        ...(expectedReason === undefined ? {} : { expectedReason }),
+        ...(expectedFirstFailureAt === undefined ? {} : { expectedFirstFailureAt }),
+      });
+      return Boolean((result as { cleared?: boolean }).cleared);
+    },
     listActiveTaskStatuses: async ({ sessionId, machineId, chatroomId, role }) => {
       const rows = await backend.query(api.daemon.taskStatus.listActive, {
         sessionId,

@@ -85,6 +85,13 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
     limit: 100, // Match MAX_TASK_LIST_LIMIT from backend
   }) as Task[] | undefined;
 
+  // Keep the open task detail modal's sync record live from the tasks subscription.
+  // The selected snapshot stays the content source so an in-place edit still shows immediately.
+  const selectedTaskLive =
+    selectedTask === null ? undefined : tasks?.find((task) => task._id === selectedTask._id);
+  const selectedTaskForModal =
+    selectedTask === null ? null : { ...selectedTask, syncFailure: selectedTaskLive?.syncFailure };
+
   // Query backlog items from the dedicated chatroom_backlog table
   // Only fetch items with status 'backlog' (excludes 'pending_user_review' items shown in the Pending Review section)
   const backlogItemsRaw = useSessionQuery(api.backlog.listBacklogItems, {
@@ -520,10 +527,10 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
       </div>
 
       {/* Task detail portal stacks above other modals. */}
-      {selectedTask && (
+      {selectedTaskForModal && (
         <TaskDetailModal
           isOpen={true}
-          task={selectedTask}
+          task={selectedTaskForModal}
           onClose={handleCloseTaskDetail}
           onEdit={handleModalEdit}
           onDelete={handleModalDelete}

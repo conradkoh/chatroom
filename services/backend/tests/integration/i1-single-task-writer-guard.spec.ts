@@ -53,6 +53,9 @@ const TASK_TABLE_WRITERS = new Set([
   'src/domain/usecase/task/delete-user-message-or-task.ts',
   'src/domain/usecase/machine/record-task-delivery-failure.ts',
   'src/domain/usecase/machine/clear-task-delivery-failure.ts',
+  // Non-status field: syncFailure.
+  'src/domain/usecase/machine/record-task-sync-failure.ts',
+  'src/domain/usecase/machine/clear-task-sync-failure.ts',
   'src/domain/usecase/agent/stop-role.ts',
   'convex/chatroomCleanup.ts',
 ]);

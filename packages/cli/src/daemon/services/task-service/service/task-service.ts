@@ -20,6 +20,10 @@ import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import type { TaskChangeStreamEntry } from '../../../domain/entities/machine-action-stream.js';
 import type { PromotionRequestOutcome } from '../../../domain/entities/promotion-request-outcome.js';
 import { countRoleKeys, rolesInRoleKeys } from '../../../domain/entities/role-scoped-keys.js';
+import type {
+  TaskSyncFailureReason,
+  TaskSyncFailureReport,
+} from '../../../domain/entities/task-projection.js';
 import { applyTaskChangeToSnapshot } from '../../../domain/usecase/apply-task-change.js';
 import {
   mergeSnapshotWithLocalTasks,
@@ -307,6 +311,12 @@ export interface TaskServiceCompositionDependencies extends NativeDeliverySessio
   now?: (() => number) | undefined;
 }
 
+/** Latest sync failure reported for one task, kept for the reconcile clear guard. */
+interface TrackedSyncFailure {
+  readonly reason: TaskSyncFailureReason;
+  readonly firstFailureAt: number;
+}
+
 export function createTaskService(deps: TaskServiceCompositionDependencies): TaskService {
   const gateway = createConvexNativeTaskDeliveryGateway(deps.backend);
   const handoffRepository = deps.handoffRepository;
@@ -322,9 +332,80 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
   const taskInboxState = new TaskInboxState(taskStateRepository);
   const listeners = new Set<TaskServiceListener>();
   let inboxStopped = false;
+  // Sync failures reported for tasks, keyed by task id. The entry holds the
+  // expectations for a reconcile clear, so the backend clears only a record
+  // that still carries the same reason and first failure time.
+  const syncFailureTasks = new Map<string, TrackedSyncFailure>();
+  // Sync-failure reports and reconcile clears run one at a time, in call
+  // order. Callers do not await them: the send path must never wait on the
+  // backend, and a failed write never rejects the chain.
+  let syncFailureWrites: Promise<void> = Promise.resolve();
+  const enqueueSyncFailureWrite = (write: () => Promise<void>): void => {
+    syncFailureWrites = syncFailureWrites.then(write).catch((error: unknown) => {
+      console.warn(
+        `[TaskService] task sync-failure write failed: ${error instanceof Error ? error.message : String(error)}`
+      );
+    });
+  };
+  const reportSyncFailure = (report: TaskSyncFailureReport): void => {
+    syncFailureTasks.set(report.taskId, {
+      reason: report.reason,
+      firstFailureAt: report.firstFailureAt,
+    });
+    enqueueSyncFailureWrite(async () => {
+      let recorded = false;
+      try {
+        recorded = await gateway.recordSyncFailure({
+          sessionId: deps.sessionId,
+          machineId: deps.machineId,
+          taskId: report.taskId,
+          failure: {
+            state: report.state,
+            reason: report.reason,
+            error: report.error,
+            attempts: report.attempts,
+            firstFailureAt: report.firstFailureAt,
+            lastAttemptAt: report.lastAttemptAt,
+          },
+          order: report.order,
+          daemonStatus: report.daemonStatus,
+        });
+      } catch (error) {
+        console.warn(
+          `[TaskService] task sync-failure report failed task=${report.taskId}: ${error instanceof Error ? error.message : String(error)}`
+        );
+        return;
+      }
+      if (
+        !recorded &&
+        syncFailureTasks.get(report.taskId)?.firstFailureAt === report.firstFailureAt
+      ) {
+        syncFailureTasks.delete(report.taskId);
+      }
+    });
+  };
+  const clearSyncFailureOnBackend = (taskId: string, entry: TrackedSyncFailure): void => {
+    enqueueSyncFailureWrite(async () => {
+      try {
+        await gateway.clearSyncFailure({
+          sessionId: deps.sessionId,
+          machineId: deps.machineId,
+          taskId,
+          expectedReason: entry.reason,
+          expectedFirstFailureAt: entry.firstFailureAt,
+        });
+      } catch (error) {
+        console.warn(
+          `[TaskService] task sync-failure clear failed task=${taskId}: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+    });
+  };
   const projectionPublisher = createTaskProjectionPublisher({
     repository: taskStateRepository,
     machineId: deps.machineId,
+    reportSyncFailure,
+    redactSecrets: [deps.sessionId, deps.convexUrl],
     send: async (fact) => {
       const results = await gateway.applyTaskProjection({
         sessionId: deps.sessionId,
@@ -342,6 +423,11 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
           `[TaskService] task projection rejected machine=${deps.machineId} chatroom=${localTask?.chatroomId ?? 'unknown'} task=${fact.taskId} role=${localTask?.agentConfig.role ?? fact.assignedTo ?? 'unknown'} status=${fact.status} order=${fact.order.journalId}:${fact.order.sequence}; reconciling task snapshot`
         );
         requestRejectedProjectionReconcile();
+      }
+      if (result === 'task_missing') {
+        console.warn(
+          `[TaskService] task projection target missing machine=${deps.machineId} task=${fact.taskId} status=${fact.status} order=${fact.order.journalId}:${fact.order.sequence}`
+        );
       }
       return result;
     },
@@ -989,6 +1075,23 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
         removalsSkippedByEpoch,
       });
       reconcileTaskStatuses(tasksToApply);
+      // A tracked failure whose reconciled local status equals the snapshot
+      // status has converged: clear the stored record with the tracked
+      // expectations so a newer failure is never cleared.
+      const snapshotStatusByTaskId = new Map(
+        tasksToApply.map((task) => [task.taskId, task.status] as const)
+      );
+      const localStatusByTaskId = new Map(
+        taskInboxState.listAll().map((task) => [task.taskId, task.status] as const)
+      );
+      for (const [taskId, entry] of [...syncFailureTasks]) {
+        const snapshotStatus = snapshotStatusByTaskId.get(taskId);
+        if (snapshotStatus === undefined || localStatusByTaskId.get(taskId) !== snapshotStatus) {
+          continue;
+        }
+        syncFailureTasks.delete(taskId);
+        clearSyncFailureOnBackend(taskId, entry);
+      }
       mirrorReconcileSuccesses += 1;
       mirrorReconcileLastSuccessAt = now();
       mirrorReconcileLastPass = pass;
@@ -1313,6 +1416,7 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       pendingTaskReconciliationWatcher.stop();
       inProgressTaskReconciliationWatcher.stop();
       workEvidence.clear();
+      syncFailureTasks.clear();
       feedGroups.clear();
       handoffRepository.close();
     },

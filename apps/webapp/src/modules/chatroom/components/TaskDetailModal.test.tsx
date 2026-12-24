@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TaskDetailModal } from './TaskDetailModal';
 import type { TaskStatus } from '../../../domain/entities/task';
+import { formatTimestamp, formatTimestampFull } from '../utils/chatroomTimestamp';
 
 const mocks = vi.hoisted(() => ({
   redeliverTask: vi.fn(),
@@ -136,6 +137,30 @@ const COMPLETED_PAUSED_DELIVERY_TASK = {
   status: 'completed' as TaskStatus,
 };
 
+const SYNC_FAILED_TASK = {
+  ...PLAIN_TASK,
+  syncFailure: {
+    state: 'failed' as const,
+    reason: 'backend_rejected' as const,
+    error: 'daemon.taskProjection.apply returned rejected',
+    attempts: 3,
+    firstFailureAt: 4000,
+    lastAttemptAt: 5000,
+  },
+};
+
+const SYNC_RETRYING_TASK = {
+  ...PLAIN_TASK,
+  syncFailure: {
+    state: 'retrying' as const,
+    reason: 'send_error' as const,
+    error: 'FetchError: Could not reach Convex',
+    attempts: 2,
+    firstFailureAt: 4000,
+    lastAttemptAt: 5000,
+  },
+};
+
 const defaultProps = {
   onClose: vi.fn(),
   onEdit: vi.fn(),
@@ -236,6 +261,149 @@ describe('TaskDetailModal — structured handoff', () => {
     render(<TaskDetailModal isOpen task={COMPLETED_PAUSED_DELIVERY_TASK} {...defaultProps} />);
 
     expect(screen.getByText('Delivery paused — restart the agent to resume')).toBeInTheDocument();
+  });
+});
+
+describe('TaskDetailModal sync failure block', () => {
+  it('renders the failed block as the first child of the modal body with every field', () => {
+    render(<TaskDetailModal isOpen task={SYNC_FAILED_TASK} {...defaultProps} />);
+
+    const block = screen.getByTestId('task-sync-failure');
+    const body = document.querySelector('[data-slot="fixed-modal-body"]');
+    expect(body?.firstElementChild).toBe(block);
+    expect(block).toHaveAttribute('data-sync-state', 'failed');
+    expect(block.className).toContain('shrink-0');
+    expect(block.className).toContain('border-chatroom-border-strong');
+    expect(block.className).toContain('bg-chatroom-bg-surface');
+
+    const state = screen.getByText('Task status sync failed');
+    expect(state.className).toContain('text-chatroom-status-error');
+    expect(state.querySelector('.lucide-cloud-off')).not.toBeNull();
+    expect(screen.getByText('Reason: Server rejected the update')).toBeInTheDocument();
+    expect(screen.getByText('Attempts: 3')).toBeInTheDocument();
+    expect(screen.getByText('Attempts: 3').className).toContain('font-mono');
+    expect(screen.getByText('Attempts: 3').className).toContain('tabular-nums');
+    const lastAttempt = screen.getByTitle(formatTimestampFull(5000));
+    expect(lastAttempt).toHaveTextContent(formatTimestamp(5000));
+    expect(lastAttempt.parentElement?.textContent).toBe(`Last attempt: ${formatTimestamp(5000)}`);
+    expect(block).toHaveTextContent('daemon.taskProjection.apply returned rejected');
+
+    const errorBox = block.querySelector('p');
+    expect(errorBox?.className).toContain('max-h-32');
+    expect(errorBox?.className).toContain('overflow-y-auto');
+    expect(errorBox?.className).toContain('font-mono');
+    expect(block.querySelectorAll('button')).toHaveLength(0);
+    expect(block.querySelector('[tabindex]')).toBeNull();
+  });
+
+  it('renders the retrying block with the warning tone', () => {
+    render(<TaskDetailModal isOpen task={SYNC_RETRYING_TASK} {...defaultProps} />);
+
+    const block = screen.getByTestId('task-sync-failure');
+    expect(block).toHaveAttribute('data-sync-state', 'retrying');
+    const state = screen.getByText('Task status sync retrying');
+    expect(state.className).toContain('text-chatroom-status-warning');
+    expect(state.querySelector('.lucide-refresh-cw')).not.toBeNull();
+    expect(screen.getByText('Reason: Send error')).toBeInTheDocument();
+    expect(screen.getByText('Attempts: 2')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['send_error', 'Send error'],
+    ['backend_rejected', 'Server rejected the update'],
+    ['superseded', 'Server status differs'],
+    ['invalid_fact', 'Invalid update'],
+  ] as const)('renders the %s reason as %s', (reason, label) => {
+    render(
+      <TaskDetailModal
+        isOpen
+        task={{
+          ...SYNC_FAILED_TASK,
+          syncFailure: { ...SYNC_FAILED_TASK.syncFailure, reason },
+        }}
+        {...defaultProps}
+      />
+    );
+
+    expect(screen.getByText(`Reason: ${label}`)).toBeInTheDocument();
+  });
+
+  it.each(['pending', 'acknowledged', 'in_progress', 'completed'] as const)(
+    'renders the sync block on a %s task',
+    (status) => {
+      render(<TaskDetailModal isOpen task={{ ...SYNC_FAILED_TASK, status }} {...defaultProps} />);
+
+      expect(screen.getByTestId('task-sync-failure')).toBeInTheDocument();
+    }
+  );
+
+  it('renders no block when the record is absent', () => {
+    render(<TaskDetailModal isOpen task={PLAIN_TASK} {...defaultProps} />);
+
+    expect(screen.queryByTestId('task-sync-failure')).not.toBeInTheDocument();
+  });
+
+  it('renders Unknown error for an empty trimmed error', () => {
+    render(
+      <TaskDetailModal
+        isOpen
+        task={{
+          ...SYNC_FAILED_TASK,
+          syncFailure: { ...SYNC_FAILED_TASK.syncFailure, error: '   ' },
+        }}
+        {...defaultProps}
+      />
+    );
+
+    expect(screen.getByTestId('task-sync-failure').querySelector('p')).toHaveTextContent(
+      'Unknown error'
+    );
+  });
+
+  it('renders a 500-character error in full inside the capped box', () => {
+    const longError = 'x'.repeat(500);
+    render(
+      <TaskDetailModal
+        isOpen
+        task={{
+          ...SYNC_RETRYING_TASK,
+          syncFailure: { ...SYNC_RETRYING_TASK.syncFailure, error: longError },
+        }}
+        {...defaultProps}
+      />
+    );
+
+    const errorBox = screen.getByTestId('task-sync-failure').querySelector('p');
+    expect(errorBox).toHaveTextContent(longError);
+    expect(errorBox?.className).toContain('max-h-32');
+    expect(errorBox?.className).toContain('overflow-y-auto');
+  });
+
+  it('renders the block beside the header delivery failure', () => {
+    render(
+      <TaskDetailModal
+        isOpen
+        task={{
+          ...SYNC_FAILED_TASK,
+          deliveryFailure: { reason: 'no_agent_config', occurredAt: 4000 },
+        }}
+        {...defaultProps}
+      />
+    );
+
+    expect(screen.getByText('Delivery failed: no agent config')).toBeInTheDocument();
+    expect(screen.getByTestId('task-sync-failure')).toBeInTheDocument();
+  });
+
+  it('keeps the block visible in edit mode and does not enter edit mode when clicked', () => {
+    render(<TaskDetailModal isOpen task={SYNC_FAILED_TASK} {...defaultProps} />);
+
+    fireEvent.click(screen.getByTestId('task-sync-failure'));
+    expect(screen.queryByText('Save')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Just a plain markdown task.'));
+    expect(screen.getByText('Save')).toBeInTheDocument();
+    expect(screen.getByTestId('task-sync-failure')).toBeInTheDocument();
   });
 });
 

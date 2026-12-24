@@ -46,3 +46,31 @@ export const TASK_PROJECTION_APPLY_RESULTS = [
 ] as const;
 
 export type TaskProjectionApplyResult = (typeof TASK_PROJECTION_APPLY_RESULTS)[number];
+
+/** States a recorded daemon task-status sync failure can hold; mirrors the backend wire tuple. */
+export const TASK_SYNC_FAILURE_STATES = ['retrying', 'failed'] as const;
+
+export type TaskSyncFailureState = (typeof TASK_SYNC_FAILURE_STATES)[number];
+
+/** Writable failure reasons; mirrors the backend wire tuple. `task_missing` log only. */
+export const TASK_SYNC_FAILURE_REASONS = [
+  'send_error',
+  'backend_rejected',
+  'superseded',
+  'invalid_fact',
+] as const;
+
+export type TaskSyncFailureReason = (typeof TASK_SYNC_FAILURE_REASONS)[number];
+
+/** One sync-failure report from the publisher to the task service. */
+export interface TaskSyncFailureReport {
+  readonly taskId: string;
+  readonly order: TaskProjectionOrder;
+  readonly daemonStatus: TaskProjectionStatus;
+  readonly state: TaskSyncFailureState;
+  readonly reason: TaskSyncFailureReason;
+  readonly error: string;
+  readonly attempts: number;
+  readonly firstFailureAt: number;
+  readonly lastAttemptAt: number;
+}

@@ -6,6 +6,7 @@ import { useSessionMutation } from 'convex-helpers/react/sessions';
 import {
   AlertCircle,
   Check,
+  CloudOff,
   Paperclip,
   MoreHorizontal,
   RefreshCw,
@@ -21,15 +22,17 @@ import { DetailModalMarkdownSurface, detailModalMarkdownProseClassNames } from '
 import { RichTextEditor, createDetailModalEditSurfaceProps } from './detail-modal-shared';
 import { HandoffStructuredContent } from './HandoffStructuredContent';
 import { modalMarkdownComponents, taskDetailProseClassNames } from './markdown-utils';
-import { useAttachments } from '../attachments';
-import { RICH_TEXT_BODY_LABELS } from '../utils/richTextBodyLabels';
 import {
   describeDeliveryFailure,
   isDeliveryFailureVisible,
   type DeliveryFailureReason,
 } from './WorkQueue/delivery-failure';
-import { getStatusBadge } from './WorkQueue/utils';
+import { describeSyncFailure, type TaskSyncFailure } from './WorkQueue/sync-failure';
 import type { TaskStatus, TaskOrigin } from '../../../domain/entities/task';
+import { useAttachments } from '../attachments';
+import { formatTimestamp, formatTimestampFull } from '../utils/chatroomTimestamp';
+import { RICH_TEXT_BODY_LABELS } from '../utils/richTextBodyLabels';
+import { getStatusBadge } from './WorkQueue/utils';
 
 import { InlineFeedback } from '@/components/inline-feedback';
 import {
@@ -61,6 +64,7 @@ interface Task {
     reason: DeliveryFailureReason;
     occurredAt: number;
   };
+  syncFailure?: TaskSyncFailure;
 }
 
 const canRedeliverTask = (task: Task | null): task is Task =>
@@ -245,6 +249,47 @@ function TaskDetailForm({
         </FixedModalHeader>
 
         <FixedModalBody className="flex flex-col min-h-0 p-0">
+          {task.syncFailure &&
+            (() => {
+              const syncFailure = task.syncFailure;
+              const sync = describeSyncFailure(syncFailure);
+              const isRetrying = syncFailure.state === 'retrying';
+              const SyncIcon = isRetrying ? RefreshCw : CloudOff;
+              const errorText =
+                syncFailure.error.trim().length > 0 ? syncFailure.error : 'Unknown error';
+              return (
+                <div
+                  data-testid="task-sync-failure"
+                  data-sync-state={syncFailure.state}
+                  className="shrink-0 flex flex-col gap-2 px-4 py-3 border-b-2 border-chatroom-border-strong bg-chatroom-bg-surface"
+                >
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold tracking-wide text-chatroom-text-muted">
+                    <span
+                      className={`inline-flex items-center gap-1 uppercase ${
+                        isRetrying ? 'text-chatroom-status-warning' : 'text-chatroom-status-error'
+                      }`}
+                    >
+                      <SyncIcon size={12} className="shrink-0" />
+                      {sync.text}
+                    </span>
+                    <span>Reason: {sync.reasonLabel}</span>
+                    <span className="font-mono tabular-nums">Attempts: {syncFailure.attempts}</span>
+                    <span>
+                      Last attempt:{' '}
+                      <span
+                        className="font-mono tabular-nums"
+                        title={formatTimestampFull(syncFailure.lastAttemptAt)}
+                      >
+                        {formatTimestamp(syncFailure.lastAttemptAt)}
+                      </span>
+                    </span>
+                  </div>
+                  <p className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] px-2 py-1.5 bg-chatroom-bg-tertiary border border-chatroom-border font-mono text-xs text-chatroom-text-secondary">
+                    {errorText}
+                  </p>
+                </div>
+              );
+            })()}
           <div className="flex-1 overflow-hidden min-h-0 flex flex-col">
             {isEditing ? (
               <RichTextEditor

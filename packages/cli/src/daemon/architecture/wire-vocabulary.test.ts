@@ -16,6 +16,9 @@ import { MACHINE_TASK_CHANGE_ORIGINS as BACKEND_TASK_CHANGE_ORIGINS } from '@wor
 import {
   TASK_PROJECTION_APPLY_RESULTS as BACKEND_TASK_PROJECTION_APPLY_RESULTS,
   TASK_PROJECTION_STATUSES as BACKEND_TASK_PROJECTION_STATUSES,
+  TASK_SYNC_FAILURE_ERROR_MAX_LENGTH as BACKEND_TASK_SYNC_FAILURE_ERROR_MAX_LENGTH,
+  TASK_SYNC_FAILURE_REASONS as BACKEND_TASK_SYNC_FAILURE_REASONS,
+  TASK_SYNC_FAILURE_STATES as BACKEND_TASK_SYNC_FAILURE_STATES,
 } from '@workspace/backend/src/domain/entities/task-projection.js';
 import { describe, expect, it } from 'vitest';
 
@@ -29,7 +32,10 @@ import { TASK_CHANGE_ORIGINS } from '../domain/entities/machine-action-stream.js
 import {
   TASK_PROJECTION_APPLY_RESULTS,
   TASK_PROJECTION_STATUSES,
+  TASK_SYNC_FAILURE_REASONS,
+  TASK_SYNC_FAILURE_STATES,
 } from '../domain/entities/task-projection.js';
+import { TASK_SYNC_FAILURE_ERROR_MAX_LENGTH } from '../infrastructure/outbox/lib/sync-failure-summary.js';
 
 describe('daemon wire vocabulary parity', () => {
   it('agent harnesses match the backend wire list', () => {
@@ -58,5 +64,17 @@ describe('daemon wire vocabulary parity', () => {
 
   it('task projection apply results match the backend wire list', () => {
     expect([...TASK_PROJECTION_APPLY_RESULTS]).toEqual([...BACKEND_TASK_PROJECTION_APPLY_RESULTS]);
+  });
+
+  it('task sync failure states match the backend wire list', () => {
+    expect([...TASK_SYNC_FAILURE_STATES]).toEqual([...BACKEND_TASK_SYNC_FAILURE_STATES]);
+  });
+
+  it('task sync failure reasons match the backend wire list', () => {
+    expect([...TASK_SYNC_FAILURE_REASONS]).toEqual([...BACKEND_TASK_SYNC_FAILURE_REASONS]);
+  });
+
+  it('task sync failure error maximum length matches the backend constant', () => {
+    expect(TASK_SYNC_FAILURE_ERROR_MAX_LENGTH).toBe(BACKEND_TASK_SYNC_FAILURE_ERROR_MAX_LENGTH);
   });
 });

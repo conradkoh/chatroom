@@ -1161,6 +1161,7 @@ export const getTasksByIds = query({
         status: task.status,
         createdAt: task.createdAt,
         createdBy: task.createdBy,
+        syncFailure: task.syncFailure,
       }));
   },
 });
@@ -1193,6 +1194,7 @@ export const getTask = query({
       status: task.status,
       createdAt: task.createdAt,
       createdBy: task.createdBy,
+      syncFailure: task.syncFailure,
     };
   },
 });

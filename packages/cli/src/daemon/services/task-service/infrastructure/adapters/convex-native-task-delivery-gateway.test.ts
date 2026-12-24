@@ -414,3 +414,111 @@ describe('createConvexNativeTaskDeliveryGateway.promoteNextTask', () => {
     ).rejects.toThrow('Invalid tasks.promoteNextTaskForDaemon payload');
   });
 });
+
+describe('createConvexNativeTaskDeliveryGateway sync-failure reporting', () => {
+  const failure = {
+    state: 'failed' as const,
+    reason: 'backend_rejected' as const,
+    error: 'daemon.taskProjection.apply returned rejected',
+    attempts: 1,
+    firstFailureAt: 1_000,
+    lastAttemptAt: 1_000,
+  };
+  const order = { journalId: 'journal-1', sequence: 3 };
+
+  test('recordSyncFailure targets the recordSyncFailure mutation and returns the recorded flag', async () => {
+    const mutation = vi.fn(async () => ({ recorded: true }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.recordSyncFailure({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        taskId: 'task_1',
+        failure,
+        order,
+        daemonStatus: 'in_progress',
+      })
+    ).resolves.toBe(true);
+
+    expect(mutation).toHaveBeenCalledWith(api.daemon.taskStatus.recordSyncFailure, {
+      sessionId: 'session_1',
+      machineId: 'machine_1',
+      taskId: 'task_1',
+      failure,
+      order,
+      daemonStatus: 'in_progress',
+    });
+  });
+
+  test('recordSyncFailure treats a false or missing recorded flag as not recorded', async () => {
+    for (const response of [{ recorded: false }, {}]) {
+      const gateway = createConvexNativeTaskDeliveryGateway({
+        mutation: vi.fn(async () => response),
+        query: vi.fn(async () => undefined),
+      });
+
+      await expect(
+        gateway.recordSyncFailure({
+          sessionId: 'session_1',
+          machineId: 'machine_1',
+          taskId: 'task_1',
+          failure,
+          order,
+          daemonStatus: 'in_progress',
+        })
+      ).resolves.toBe(false);
+    }
+  });
+
+  test('clearSyncFailure sends the tracked expectations and returns the cleared flag', async () => {
+    const mutation = vi.fn(async () => ({ cleared: true }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.clearSyncFailure({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        taskId: 'task_1',
+        expectedReason: 'backend_rejected',
+        expectedFirstFailureAt: 1_000,
+      })
+    ).resolves.toBe(true);
+
+    expect(mutation).toHaveBeenCalledWith(api.daemon.taskStatus.clearSyncFailure, {
+      sessionId: 'session_1',
+      machineId: 'machine_1',
+      taskId: 'task_1',
+      expectedReason: 'backend_rejected',
+      expectedFirstFailureAt: 1_000,
+    });
+  });
+
+  test('clearSyncFailure omits undefined expectations and coerces a missing flag to false', async () => {
+    const mutation = vi.fn(async () => ({}));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.clearSyncFailure({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        taskId: 'task_1',
+      })
+    ).resolves.toBe(false);
+
+    expect(mutation).toHaveBeenCalledWith(api.daemon.taskStatus.clearSyncFailure, {
+      sessionId: 'session_1',
+      machineId: 'machine_1',
+      taskId: 'task_1',
+    });
+  });
+});

@@ -11,7 +11,8 @@ import type { WorkQueueProps } from './WorkQueue/types';
 const mocks = vi.hoisted(() => ({
   counts: undefined as
     { pending: number; acknowledged: number; in_progress: number; queued: number } | undefined,
-  tasks: undefined as { _id: string; status: string; content: string }[] | undefined,
+  tasks: undefined as
+    { _id: string; status: string; content: string; syncFailure?: { state: string } }[] | undefined,
   pendingReview: [] as { _id: string }[],
   queued: undefined as
     | { _id: string; content: string; _creationTime: number; senderRole: string; type: string }[]
@@ -64,7 +65,11 @@ vi.mock('./QueueFrontMessageModal', () => ({
   },
 }));
 vi.mock('./ReviewPanel', () => ({ ReviewPanel: () => null }));
-vi.mock('./TaskDetailModal', () => ({ TaskDetailModal: () => null }));
+vi.mock('./TaskDetailModal', () => ({
+  TaskDetailModal: ({ task }: { task: { syncFailure?: { state: string } } }) => (
+    <div data-testid="task-detail-probe">{task.syncFailure?.state ?? 'none'}</div>
+  ),
+}));
 vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
   DropdownMenuContent: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -238,6 +243,49 @@ describe('WorkQueue manual queue recovery', () => {
     });
     expect(mocks.otherMutation).toHaveBeenCalledWith({ chatroomId, content: 'hello' });
     expect(screen.queryByTestId('work-queue-feedback')).not.toBeInTheDocument();
+  });
+});
+
+describe('WorkQueue task detail live sync record', () => {
+  beforeEach(() => {
+    mocks.counts = eligibleCounts;
+    mocks.tasks = [];
+    mocks.pendingReview = [];
+    mocks.queued = [];
+    mocks.promote = vi.fn().mockResolvedValue({ reason: 'success' });
+    mocks.otherMutation = vi.fn().mockResolvedValue(undefined);
+  });
+
+  it('updates the open task detail modal from the live tasks subscription', () => {
+    mocks.tasks = [
+      {
+        _id: 'task-sync-1',
+        status: 'in_progress',
+        content: 'Sync failure live task',
+        syncFailure: { state: 'retrying' },
+      },
+    ];
+    const { rerender } = render(<WorkQueue chatroomId={chatroomId} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sync failure live task' }));
+    expect(screen.getByTestId('task-detail-probe')).toHaveTextContent('retrying');
+
+    mocks.tasks = [
+      {
+        _id: 'task-sync-1',
+        status: 'in_progress',
+        content: 'Sync failure live task',
+        syncFailure: { state: 'failed' },
+      },
+    ];
+    rerender(<WorkQueue chatroomId={chatroomId} />);
+    expect(screen.getByTestId('task-detail-probe')).toHaveTextContent('failed');
+
+    mocks.tasks = [
+      { _id: 'task-sync-1', status: 'in_progress', content: 'Sync failure live task' },
+    ];
+    rerender(<WorkQueue chatroomId={chatroomId} />);
+    expect(screen.getByTestId('task-detail-probe')).toHaveTextContent('none');
   });
 });
 
