@@ -45,6 +45,7 @@ describe('describeSyncFailure', () => {
     const copy = describeSyncFailure({
       ...BASE,
       state: 'failed',
+      // Simulates a reason code from a newer backend than this webapp build.
       reason: 'new_reason_code' as TaskSyncFailureReason,
     });
 
@@ -57,6 +58,7 @@ describe('describeSyncFailure', () => {
   it('uses the failed copy for an unknown state', () => {
     const copy = describeSyncFailure({
       ...BASE,
+      // Simulates a state from a newer backend than this webapp build.
       state: 'mystery' as TaskSyncFailureState,
     });
 

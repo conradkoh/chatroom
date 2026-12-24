@@ -283,7 +283,9 @@ describe('TaskDetailModal sync failure block', () => {
     expect(screen.getByText('Attempts: 3')).toBeInTheDocument();
     expect(screen.getByText('Attempts: 3').className).toContain('font-mono');
     expect(screen.getByText('Attempts: 3').className).toContain('tabular-nums');
-    expect(screen.getByTitle(formatTimestampFull(5000))).toHaveTextContent(formatTimestamp(5000));
+    const lastAttempt = screen.getByTitle(formatTimestampFull(5000));
+    expect(lastAttempt).toHaveTextContent(formatTimestamp(5000));
+    expect(lastAttempt.parentElement?.textContent).toBe(`Last attempt: ${formatTimestamp(5000)}`);
     expect(block).toHaveTextContent('daemon.taskProjection.apply returned rejected');
 
     const errorBox = block.querySelector('p');
