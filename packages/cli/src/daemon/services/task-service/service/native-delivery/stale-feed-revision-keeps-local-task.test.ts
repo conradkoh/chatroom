@@ -162,6 +162,18 @@ describe('status-feed reconcile stale revision', () => {
       taskService,
     });
 
+    // The feed notification is delivered fire-and-forget from the reconcile.
+    // Record each handler outcome so the test awaits that work deterministically.
+    const feedHandled: Promise<unknown>[] = [];
+    const originalHandle = manager.handleTaskServiceNotification.bind(manager);
+    const handleSpy = vi
+      .spyOn(manager, 'handleTaskServiceNotification')
+      .mockImplementation((notification) => {
+        const outcome = originalHandle(notification);
+        if (notification.kind === 'feed-changed') feedHandled.push(outcome);
+        return outcome;
+      });
+
     // The daemon claims the task locally; its projection lands on the backend.
     taskService.claimTaskForDelivery({ chatroomId: CHATROOM, role: ROLE, taskId: TASK_ID });
     await taskService.flushTaskProjections();
@@ -169,10 +181,14 @@ describe('status-feed reconcile stale revision', () => {
 
     // The feed reconcile runs with the snapshot read before that projection.
     await taskService.reconcileTasksFromBackend();
-    await new Promise<void>((resolve) => setTimeout(resolve, 30));
+    expect(feedHandled).toHaveLength(1);
+    await Promise.all(feedHandled);
+    handleSpy.mockRestore();
 
     // The local row must survive: the notification is stale, not the task.
-    expect(taskService.listTasksForRole(CHATROOM, ROLE)).toHaveLength(1);
+    const localTasks = taskService.listTasksForRole(CHATROOM, ROLE);
+    expect(localTasks).toHaveLength(1);
+    expect(localTasks[0]?.taskId).toBe(TASK_ID);
 
     // Turn progress must queue an `in_progress` fact, not report the row missing.
     const started = taskService.startTask({

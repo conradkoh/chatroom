@@ -230,6 +230,53 @@ describe('task-delivery-processor exact-task hydration', () => {
     }
   });
 
+  test('returns task-unavailable on a stale revision after slot acquisition', async () => {
+    const row = snapshotRow();
+    const loadAssignedTaskForAction = vi
+      .fn()
+      .mockResolvedValueOnce({ kind: 'found' as const, task: fullTask() })
+      .mockResolvedValueOnce({ kind: 'stale_revision' as const });
+    const deliverNativeTask = vi.fn(async () => undefined);
+    const forgetStaleTask = vi.fn();
+    const acquireNativeDeliverySlot = vi.fn(async () => ({ harnessSessionId: 'harness-1' }));
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let capturedDeliver: ((task: never, agentConfig: never) => Promise<unknown>) | undefined;
+    const reconcileSpy = vi
+      .spyOn(NativeTaskDeliveryCoordinator.prototype, 'reconcileRoleTasks')
+      .mockImplementation(async (params) => {
+        capturedDeliver = params.executors.deliverTask as never;
+        return [];
+      });
+
+    try {
+      await processTasksUpdate(
+        {
+          deliverNativeTask,
+          loadAssignedTaskForAction,
+          forgetStaleTask,
+          isNativeHarness: () => true,
+          explainNativeDeliveryBlock: () => null,
+        } as never,
+        { get: () => config } as never,
+        'bootstrap',
+        () => false,
+        { tasks: [row] },
+        acquireNativeDeliverySlot as never
+      );
+
+      const result = await capturedDeliver?.(row, config as never);
+      expect(result).toEqual({ kind: 'task-unavailable', stale: true });
+      expect(loadAssignedTaskForAction).toHaveBeenCalledTimes(2);
+      expect(acquireNativeDeliverySlot).toHaveBeenCalledTimes(1);
+      expect(forgetStaleTask).not.toHaveBeenCalled();
+      expect(deliverNativeTask).not.toHaveBeenCalled();
+      expect(consoleWarn).not.toHaveBeenCalled();
+    } finally {
+      reconcileSpy.mockRestore();
+      consoleWarn.mockRestore();
+    }
+  });
+
   test('returns waiting when slot acquisition reports no running agent', async () => {
     const row = snapshotRow();
     const onTaskDeliveryStarted = vi.fn();

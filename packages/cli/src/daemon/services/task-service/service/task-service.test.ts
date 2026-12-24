@@ -1158,6 +1158,7 @@ describe('TaskService feed consumption', () => {
 
     service.forgetStaleTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-stale' });
 
+    expect(service.listTasksForRole('room-1', 'builder')).toHaveLength(0);
     expect(repository.upsert({ ...task, updatedAt: 1_000 })).toBe('tombstoned');
     expect(repository.upsert({ ...task, updatedAt: 1_500 })).toBe('applied');
     service.stopTaskInbox();
