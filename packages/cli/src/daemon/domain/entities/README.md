@@ -14,7 +14,7 @@ Pure data types, unions, value objects, and pure helpers. No side effects.
 | -------------------- | ------------------------------------------------- |
 | Orchestration, ports | `domain/usecase/`                                 |
 | Convex DTO mapping   | `infrastructure/convex/publishers/` or `inbound/` |
-| Persistence schemas  | `infrastructure/persistence/`                     |
+| Persistence schemas  | `infrastructure/repository/`                      |
 | Backend wire schemas | `infrastructure/outbox/`                          |
 
 ## Dependency rules

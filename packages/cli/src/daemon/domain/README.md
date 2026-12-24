@@ -19,7 +19,7 @@ This is the only home for pure policy in the daemon. Keep one domain layer at `d
 | Service-local domain folders             | This `domain/` layer. `services/*/domain/` is not allowed.   |
 | Convex clients, WS, HTTP                 | `infrastructure/convex/`                                     |
 | `machine.json`, process spawn            | `infrastructure/local/`                                      |
-| SQLite, outbox                           | `infrastructure/persistence/`                                |
+| SQLite, outbox                           | `infrastructure/repository/`, `infrastructure/outbox/`       |
 | Wiring, registries                       | `entry/`                                                     |
 
 ## Dependency rules
