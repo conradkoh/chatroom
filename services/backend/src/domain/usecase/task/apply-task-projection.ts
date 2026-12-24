@@ -2,11 +2,10 @@
  * Applies one daemon task projection fact.
  *
  * The daemon that owns a task publishes its status and Convex writes the task
- * row and every derived projection from that fact. The pair
- * `(journalId, sequence)` is the daemon's durable outbox order: a repeated
- * position is a duplicate, a lower sequence in the same journal is stale, and
- * a new journal starts a new generation. There are no FSM gates: the owning
- * daemon decides the transition, and this writer copies the fact.
+ * row and every derived projection from that fact. The per-task revision is
+ * `updatedAt`: an equal revision is a duplicate, a lower revision is stale, and
+ * a higher revision applies. There are no FSM gates: the owning daemon decides
+ * the transition, and this writer copies the fact.
  *
  * Projection facts move active tasks only. Terminal and legacy statuses are
  * absorbing: a legacy completion wins over any later projection fact, and the
@@ -20,43 +19,20 @@ import { writeTaskStatusSignals } from './write-task-status-signals';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { ACTIVE_TASK_STATUSES } from '../../entities/task';
-import { isValidTaskProjectionOrder } from '../../entities/task-projection';
+import { isValidTaskProjectionRevision } from '../../entities/task-projection';
 import type {
   TaskProjectionApplyResult,
   TaskProjectionFact,
-  TaskProjectionOrder,
   TaskProjectionStatus,
 } from '../../entities/task-projection';
 import { resolveRolePlacement } from '../agent/get-role-placement';
 import { flagUnreadHandoffIfPending } from '../chatroom/unread-status';
 import { syncMessageReadModel } from '../message/message-read-model';
 
-/** True when the persisted position belongs to the fact's journal. */
-function sameJournal(
-  existing: TaskProjectionOrder | undefined,
-  next: TaskProjectionOrder
-): existing is TaskProjectionOrder {
-  return existing !== undefined && existing.journalId === next.journalId;
-}
-
-/**
- * Compares a fact against the position already applied to the task. Returns
- * null when the fact is the next position in the journal or a new generation.
- */
-function classifyPosition(
-  existing: TaskProjectionOrder | undefined,
-  next: TaskProjectionOrder
-): 'duplicate' | 'stale' | null {
-  if (!sameJournal(existing, next)) return null;
-  if (existing.sequence === next.sequence) return 'duplicate';
-  return existing.sequence > next.sequence ? 'stale' : null;
-}
-
 /** Task fields one projection fact writes; a cleared field is an explicit undefined. */
 interface TaskProjectionPatch {
   status: Doc<'chatroom_tasks'>['status'];
   updatedAt: number;
-  projectionOrder: TaskProjectionOrder;
   assignedTo?: string | undefined;
   acknowledgedAt?: number | undefined;
   startedAt?: number | undefined;
@@ -68,23 +44,25 @@ interface TaskProjectionPatch {
 function buildProjectionPatch(fact: TaskProjectionFact): TaskProjectionPatch {
   const patch: TaskProjectionPatch = {
     status: fact.status,
-    updatedAt: fact.occurredAt,
-    projectionOrder: { journalId: fact.order.journalId, sequence: fact.order.sequence },
+    updatedAt: fact.updatedAt,
   };
   if (fact.assignedTo !== undefined) patch.assignedTo = fact.assignedTo;
 
   switch (fact.status) {
     case 'acknowledged':
-      patch.acknowledgedAt = fact.acknowledgedAt ?? fact.occurredAt;
+      patch.acknowledgedAt = fact.acknowledgedAt ?? fact.updatedAt;
       break;
     case 'in_progress':
       // A start carries no acknowledgement change, so an absent field keeps the
       // acknowledgement the task already holds.
       if (fact.acknowledgedAt !== undefined) patch.acknowledgedAt = fact.acknowledgedAt;
-      patch.startedAt = fact.startedAt ?? fact.occurredAt;
+      patch.startedAt = fact.startedAt ?? fact.updatedAt;
       break;
     case 'completed':
-      patch.completedAt = fact.completedAt ?? fact.occurredAt;
+      // A coalesced completion keeps the attempt timestamps it carries.
+      if (fact.acknowledgedAt !== undefined) patch.acknowledgedAt = fact.acknowledgedAt;
+      if (fact.startedAt !== undefined) patch.startedAt = fact.startedAt;
+      patch.completedAt = fact.completedAt ?? fact.updatedAt;
       break;
     case 'pending':
       patch.acknowledgedAt = undefined;
@@ -104,7 +82,7 @@ function messageLinkField(status: TaskProjectionStatus): 'acknowledgedAt' | 'com
 /** Timestamp one projection fact records for its message link field. */
 function linkTimestamp(fact: TaskProjectionFact, field: 'acknowledgedAt' | 'completedAt'): number {
   const explicit = field === 'acknowledgedAt' ? fact.acknowledgedAt : fact.completedAt;
-  return explicit ?? fact.occurredAt;
+  return explicit ?? fact.updatedAt;
 }
 
 /** The source message and link field a fact targets, or null when it has none. */
@@ -214,8 +192,8 @@ async function flagHandoffIfQueueEmpty(
 
 /**
  * Applies one projection fact for the authorized machine. Idempotent and
- * monotonic per task; a fact that names another machine or an invalid order is
- * rejected without a write.
+ * monotonic per task; a fact that names another machine or an invalid revision
+ * is rejected without a write.
  */
 // fallow-ignore-next-line complexity
 export async function applyTaskProjection(
@@ -224,18 +202,17 @@ export async function applyTaskProjection(
   fact: TaskProjectionFact
 ): Promise<TaskProjectionApplyResult> {
   if (fact.machineId !== machineId) return 'rejected';
-  if (!isValidTaskProjectionOrder(fact.order)) return 'rejected';
+  if (!isValidTaskProjectionRevision(fact.updatedAt)) return 'rejected';
 
   const task = await ctx.db.get('chatroom_tasks', fact.taskId);
   if (task === null) return 'task_missing';
   if (!(await ownsTask(ctx, machineId, fact, task))) return 'rejected';
 
-  const position = classifyPosition(task.projectionOrder, fact.order);
-  if (position === 'duplicate') {
+  if (fact.updatedAt === task.updatedAt) {
     await clearSyncFailureOnAccepted(ctx, task);
     return 'duplicate';
   }
-  if (position === 'stale') {
+  if (fact.updatedAt < task.updatedAt) {
     if (task.status === fact.status) await clearSyncFailureOnAccepted(ctx, task);
     return 'stale';
   }

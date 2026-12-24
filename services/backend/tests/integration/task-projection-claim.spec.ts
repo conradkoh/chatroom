@@ -4,7 +4,8 @@
  * A daemon projection fact is the single writer of a task's status and its
  * derived read models (`chatroom_tasks`, the active header, counts, timeline
  * signals, and the source message link). Apply is monotonic and idempotent by
- * `(journalId, sequence)`. `claimTask` stays only for the custom role path.
+ * the task's `updatedAt` revision. `claimTask` stays only for the custom role
+ * path.
  */
 
 import { describe, expect, test } from 'vitest';
@@ -72,8 +73,7 @@ function claimFact(
     machineId,
     taskId,
     status: 'acknowledged',
-    occurredAt: TASK_TIME + 10,
-    order: { journalId: 'journal-a', sequence: 1 },
+    updatedAt: TASK_TIME + 10,
     assignedTo: 'builder',
     ...overrides,
   };
@@ -98,12 +98,11 @@ async function completeTaskByProjection(
   taskId: Id<'chatroom_tasks'>
 ) {
   return await applyFacts(sessionId, machineId, [
-    claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: 1 } }),
+    claimFact(machineId, taskId),
     claimFact(machineId, taskId, {
       status: 'completed',
-      occurredAt: TASK_TIME + 20,
+      updatedAt: TASK_TIME + 20,
       completedAt: TASK_TIME + 20,
-      order: { journalId: 'journal-a', sequence: 2 },
     }),
   ]);
 }
@@ -163,8 +162,8 @@ describe('daemon task projection apply', () => {
       assignedTo: 'builder',
       updatedAt: TASK_TIME + 10,
       acknowledgedAt: TASK_TIME + 10,
-      projectionOrder: { journalId: 'journal-a', sequence: 1 },
     });
+    expect(task?.syncFailure).toBeUndefined();
 
     const header = await t.run((ctx) =>
       ctx.db
@@ -239,22 +238,21 @@ describe('daemon task projection apply', () => {
     // One ingress create and one projection write; no duplicate projection entry.
     expect(changes.filter((row) => row.origin === 'daemon_projection')).toHaveLength(1);
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
-    expect(task?.projectionOrder).toEqual({ journalId: 'journal-a', sequence: 1 });
+    expect(task?.updatedAt).toBe(TASK_TIME + 10);
   });
 
-  test('a stale sequence in the same journal is rejected', async () => {
+  test('a fact with a lower revision than the stored row is stale', async () => {
     const { sessionId, chatroomId, machineId } = await seed('stale');
     const taskId = await createEntryPointTask(sessionId, chatroomId);
 
     await applyFacts(sessionId, machineId, [
-      claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: 5 } }),
+      claimFact(machineId, taskId, { updatedAt: TASK_TIME + 50 }),
     ]);
     const result = await applyFacts(sessionId, machineId, [
       claimFact(machineId, taskId, {
         status: 'in_progress',
         startedAt: TASK_TIME + 20,
-        occurredAt: TASK_TIME + 20,
-        order: { journalId: 'journal-a', sequence: 4 },
+        updatedAt: TASK_TIME + 20,
       }),
     ]);
 
@@ -262,23 +260,20 @@ describe('daemon task projection apply', () => {
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(task).toMatchObject({
       status: 'acknowledged',
-      projectionOrder: { journalId: 'journal-a', sequence: 5 },
+      updatedAt: TASK_TIME + 50,
     });
   });
 
-  test('a new journal is accepted as a new generation', async () => {
+  test('a newer revision from a restarted daemon is applied', async () => {
     const { sessionId, chatroomId, machineId } = await seed('generation');
     const taskId = await createEntryPointTask(sessionId, chatroomId);
 
-    await applyFacts(sessionId, machineId, [
-      claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: 9 } }),
-    ]);
+    await applyFacts(sessionId, machineId, [claimFact(machineId, taskId)]);
     const result = await applyFacts(sessionId, machineId, [
       claimFact(machineId, taskId, {
         status: 'in_progress',
         startedAt: TASK_TIME + 20,
-        occurredAt: TASK_TIME + 20,
-        order: { journalId: 'journal-b', sequence: 1 },
+        updatedAt: TASK_TIME + 20,
       }),
     ]);
 
@@ -286,7 +281,7 @@ describe('daemon task projection apply', () => {
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(task).toMatchObject({
       status: 'in_progress',
-      projectionOrder: { journalId: 'journal-b', sequence: 1 },
+      updatedAt: TASK_TIME + 20,
     });
   });
 
@@ -301,7 +296,6 @@ describe('daemon task projection apply', () => {
     expect(result.results).toEqual(['rejected']);
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(task).toMatchObject({ status: 'pending' });
-    expect(task?.projectionOrder).toBeUndefined();
     // The authorized machine still has no placement write from the rejected call.
     const changes = await t.run((ctx) =>
       ctx.db
@@ -332,7 +326,6 @@ describe('daemon task projection apply', () => {
       claimFact(machineId, taskId, {
         status: 'pending',
         assignedTo: 'planner',
-        order: { journalId: 'journal-a', sequence: 1 },
       }),
     ]);
 
@@ -346,12 +339,11 @@ describe('daemon task projection apply', () => {
     const taskId = await createEntryPointTask(sessionId, chatroomId);
 
     await applyFacts(sessionId, machineId, [
-      claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: 1 } }),
+      claimFact(machineId, taskId),
       claimFact(machineId, taskId, {
         status: 'in_progress',
-        occurredAt: TASK_TIME + 20,
+        updatedAt: TASK_TIME + 20,
         startedAt: TASK_TIME + 20,
-        order: { journalId: 'journal-a', sequence: 2 },
       }),
     ]);
     const beforeRelease = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
@@ -364,8 +356,7 @@ describe('daemon task projection apply', () => {
     const result = await applyFacts(sessionId, machineId, [
       claimFact(machineId, taskId, {
         status: 'pending',
-        occurredAt: TASK_TIME + 30,
-        order: { journalId: 'journal-a', sequence: 3 },
+        updatedAt: TASK_TIME + 30,
       }),
     ]);
 
@@ -375,7 +366,6 @@ describe('daemon task projection apply', () => {
       status: 'pending',
       assignedTo: 'builder',
       updatedAt: TASK_TIME + 30,
-      projectionOrder: { journalId: 'journal-a', sequence: 3 },
     });
     // The attempt timestamps are cleared by the pending projection.
     expect(task?.acknowledgedAt).toBeUndefined();
@@ -395,18 +385,16 @@ describe('daemon task projection apply', () => {
     if (!taskBefore?.sourceMessageId) throw new Error('task has no source message');
 
     const result = await applyFacts(sessionId, machineId, [
-      claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: 1 } }),
+      claimFact(machineId, taskId),
       claimFact(machineId, taskId, {
         status: 'in_progress',
-        occurredAt: TASK_TIME + 20,
+        updatedAt: TASK_TIME + 20,
         startedAt: TASK_TIME + 20,
-        order: { journalId: 'journal-a', sequence: 2 },
       }),
       claimFact(machineId, taskId, {
         status: 'completed',
-        occurredAt: TASK_TIME + 30,
+        updatedAt: TASK_TIME + 30,
         completedAt: TASK_TIME + 30,
-        order: { journalId: 'journal-a', sequence: 3 },
       }),
     ]);
 
@@ -414,10 +402,10 @@ describe('daemon task projection apply', () => {
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(task).toMatchObject({
       status: 'completed',
+      updatedAt: TASK_TIME + 30,
       acknowledgedAt: TASK_TIME + 10,
       startedAt: TASK_TIME + 20,
       completedAt: TASK_TIME + 30,
-      projectionOrder: { journalId: 'journal-a', sequence: 3 },
     });
     const message = await t.run((ctx) =>
       ctx.db.get('chatroom_messages', taskBefore.sourceMessageId!)
@@ -428,19 +416,43 @@ describe('daemon task projection apply', () => {
     });
   });
 
-  test('rejects a fact with an invalid order without a write', async () => {
-    const { sessionId, chatroomId, machineId } = await seed('invalid-order');
+  test('a completed fact carries its acknowledgement and start timestamps when present', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('completed-timestamps');
     const taskId = await createEntryPointTask(sessionId, chatroomId);
 
     const result = await applyFacts(sessionId, machineId, [
-      claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: -1 } }),
-      claimFact(machineId, taskId, { order: { journalId: 'journal-a', sequence: 1.5 } }),
+      claimFact(machineId, taskId, {
+        status: 'completed',
+        updatedAt: TASK_TIME + 30,
+        acknowledgedAt: TASK_TIME + 10,
+        startedAt: TASK_TIME + 20,
+        completedAt: TASK_TIME + 30,
+      }),
+    ]);
+
+    expect(result.results).toEqual(['applied']);
+    const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(task).toMatchObject({
+      status: 'completed',
+      updatedAt: TASK_TIME + 30,
+      acknowledgedAt: TASK_TIME + 10,
+      startedAt: TASK_TIME + 20,
+      completedAt: TASK_TIME + 30,
+    });
+  });
+
+  test('rejects a fact with an invalid revision without a write', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('invalid-revision');
+    const taskId = await createEntryPointTask(sessionId, chatroomId);
+
+    const result = await applyFacts(sessionId, machineId, [
+      claimFact(machineId, taskId, { updatedAt: -1 }),
+      claimFact(machineId, taskId, { updatedAt: 1.5 }),
     ]);
 
     expect(result.results).toEqual(['rejected', 'rejected']);
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(task).toMatchObject({ status: 'pending' });
-    expect(task?.projectionOrder).toBeUndefined();
   });
 
   test('rejects a fact that names another machine than the authorized one', async () => {
@@ -454,7 +466,6 @@ describe('daemon task projection apply', () => {
     expect(result.results).toEqual(['rejected']);
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(task).toMatchObject({ status: 'pending' });
-    expect(task?.projectionOrder).toBeUndefined();
   });
 
   test('a fact for a missing task reports task_missing without a write', async () => {
@@ -471,8 +482,8 @@ describe('daemon task projection apply', () => {
     expect(result.results).toEqual(['task_missing']);
   });
 
-  test('a late fact in the same journal after completion returns stale without a write', async () => {
-    const { sessionId, chatroomId, machineId } = await seed('terminal-late-same-journal');
+  test('a late fact with a higher revision after completion returns stale without a write', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('terminal-late-higher-revision');
     const taskId = await createEntryPointTask(sessionId, chatroomId);
 
     const completion = await completeTaskByProjection(sessionId, machineId, taskId);
@@ -482,9 +493,8 @@ describe('daemon task projection apply', () => {
     const result = await applyFacts(sessionId, machineId, [
       claimFact(machineId, taskId, {
         status: 'in_progress',
-        occurredAt: TASK_TIME + 30,
+        updatedAt: TASK_TIME + 30,
         startedAt: TASK_TIME + 30,
-        order: { journalId: 'journal-a', sequence: 3 },
       }),
     ]);
 
@@ -493,8 +503,8 @@ describe('daemon task projection apply', () => {
     expect(after).toEqual(before);
     expect(after.task).toMatchObject({
       status: 'completed',
+      updatedAt: TASK_TIME + 20,
       completedAt: TASK_TIME + 20,
-      projectionOrder: { journalId: 'journal-a', sequence: 2 },
     });
     expect(after.task?.startedAt).toBeUndefined();
     expect(after.header).toBeNull();
@@ -524,8 +534,8 @@ describe('daemon task projection apply', () => {
     expect(listed.find((row) => row._id === taskId)).toBeUndefined();
   });
 
-  test('a fact in a new journal after completion returns stale without a write', async () => {
-    const { sessionId, chatroomId, machineId } = await seed('terminal-late-new-journal');
+  test('a late fact with a lower revision after completion returns stale without a write', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('terminal-late-lower-revision');
     const taskId = await createEntryPointTask(sessionId, chatroomId);
 
     await completeTaskByProjection(sessionId, machineId, taskId);
@@ -534,8 +544,7 @@ describe('daemon task projection apply', () => {
     const result = await applyFacts(sessionId, machineId, [
       claimFact(machineId, taskId, {
         status: 'acknowledged',
-        occurredAt: TASK_TIME + 30,
-        order: { journalId: 'journal-b', sequence: 1 },
+        updatedAt: TASK_TIME + 5,
       }),
     ]);
 
@@ -544,7 +553,7 @@ describe('daemon task projection apply', () => {
     expect(after).toEqual(before);
     expect(after.task).toMatchObject({
       status: 'completed',
-      projectionOrder: { journalId: 'journal-a', sequence: 2 },
+      updatedAt: TASK_TIME + 20,
     });
     expect(after.header).toBeNull();
   });
@@ -579,9 +588,8 @@ describe('daemon task projection apply', () => {
     const result = await applyFacts(sessionId, machineId, [
       claimFact(machineId, taskId, {
         status: 'completed',
-        occurredAt: TASK_TIME + 30,
+        updatedAt: TASK_TIME + 30,
         completedAt: TASK_TIME + 30,
-        order: { journalId: 'journal-b', sequence: 1 },
       }),
     ]);
 

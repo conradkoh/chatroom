@@ -10,7 +10,7 @@ import { isSlotRunning, isTurnPhaseIdle } from './check-agent-slot.js';
 import { defaultNativeTurnPhase } from './native-turn-phase.js';
 import type { AgentProcessSlotView } from '../entities/agent-process.js';
 import { AGENT_SLOT_STATE } from '../entities/agent-slot.js';
-import type { ActiveTaskStatus } from '../entities/assigned-task.js';
+import type { TaskStatus } from '../entities/assigned-task.js';
 
 /** The runtime config a running slot contributes to its delivery pass. */
 export interface DeliveryAgentConfig {
@@ -99,9 +99,9 @@ function nudgeContextSkipReason(input: UncoveredNudgeInput): UncoveredNudgeSkipR
   return nudgeInboxSkipReason(input.inboxStatus);
 }
 
-/** Every ActiveTaskStatus counts as in the inbox; only a missing entry skips the nudge. */
+/** Every TaskStatus counts as in the inbox; only a missing entry skips the nudge. */
 function nudgeInboxSkipReason(
-  inboxStatus: ActiveTaskStatus | undefined
+  inboxStatus: TaskStatus | undefined
 ): UncoveredNudgeSkipReason | undefined {
   return inboxStatus === undefined ? 'task_not_in_inbox' : undefined;
 }
@@ -115,7 +115,7 @@ export interface UncoveredNudgeInput {
   readonly recoveryInProgress: boolean;
   readonly activeTaskId: string | undefined;
   readonly taskId: string;
-  readonly inboxStatus: ActiveTaskStatus | undefined;
+  readonly inboxStatus: TaskStatus | undefined;
 }
 
 /** Re-validates the nudge target under the delivery mutex. */

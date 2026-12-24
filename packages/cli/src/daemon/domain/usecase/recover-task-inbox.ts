@@ -8,7 +8,7 @@
  * predicates.
  */
 import { computeBackoffDelay, type BackoffOptions } from './compute-backoff-delay.js';
-import type { AssignedTask } from '../entities/assigned-task.js';
+import type { AssignedTask, TaskStatus } from '../entities/assigned-task.js';
 
 /** Deterministic bootstrap-recovery ladder: 1s doubling to a 30s cap. */
 const BOOTSTRAP_RECOVERY_BACKOFF: BackoffOptions = {
@@ -53,7 +53,7 @@ interface RecoveryScope {
   readonly selectedRole?: string | undefined;
 }
 
-function isRecoverableStatus(status: AssignedTask['status']): boolean {
+function isRecoverableStatus(status: TaskStatus): boolean {
   return status === 'acknowledged' || status === 'in_progress';
 }
 

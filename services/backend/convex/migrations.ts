@@ -1244,6 +1244,20 @@ export const unsetMachineDockerAvailability = migrations.define({
 });
 
 /**
+ * Migration: Remove the retired daemon projection order from chatroom_tasks.
+ * The daemon now syncs each task by its updatedAt revision; run before the
+ * schema narrowing ships.
+ */
+export const unsetTaskProjectionOrder = migrations.define({
+  table: 'chatroom_tasks',
+  migrateOne: async (_ctx, task) => {
+    if ((task as Record<string, unknown>).projectionOrder !== undefined) {
+      return migrationPatch<Doc<'chatroom_tasks'>>({ projectionOrder: undefined });
+    }
+  },
+});
+
+/**
  * Requeue ephemeral cleanups that the sweep failed for a time reason. A
  * reachable host then removes the copied folder and acknowledges. A
  * host-reported failure keeps its reason and waits for the owner's retry.
@@ -1400,6 +1414,8 @@ const allMigrationReferences = [
   internal.migrations.backfillDocumentHeaders,
   // Delivery-failure projection backfill (reads full task docs — run last)
   internal.migrations.backfillTaskDeliveryFailures,
+  // Task projection revision sync (run before the schema narrowing ships)
+  internal.migrations.unsetTaskProjectionOrder,
 ] as unknown as MigrationFunctionReference[];
 
 export const runAll = migrations.runner(allMigrationReferences);

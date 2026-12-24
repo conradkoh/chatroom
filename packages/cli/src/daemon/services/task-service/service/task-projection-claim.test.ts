@@ -42,8 +42,12 @@ function pendingTask(overrides: Partial<AssignedTask> = {}): AssignedTask {
   };
 }
 
-function createBackend(options: { failProjections?: () => boolean } = {}) {
+function createBackend(
+  options: { failProjections?: () => boolean; feed?: () => readonly AssignedTask[] } = {}
+) {
   const log: { facts: Record<string, unknown>[]; attempts: number } = { facts: [], attempts: 0 };
+  const listActiveEndpoint = getFunctionName(api.daemon.taskStatus.listActive);
+  const presenceEndpoint = getFunctionName(api.daemon.taskStatus.getTaskPresence);
   const backend = {
     mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
       if (getFunctionName(fn as never) === PROJECTION_ENDPOINT) {
@@ -54,7 +58,12 @@ function createBackend(options: { failProjections?: () => boolean } = {}) {
       }
       return { cleared: true, recorded: true, processed: true, marked: true };
     }),
-    query: vi.fn(async () => []),
+    query: vi.fn(async (fn: unknown) => {
+      const name = getFunctionName(fn as never);
+      if (name === listActiveEndpoint) return options.feed?.() ?? [];
+      if (name === presenceEndpoint) return { exists: true };
+      return [];
+    }),
   };
   return { backend, log };
 }
@@ -94,14 +103,16 @@ describe('daemon-owned task claim projection', () => {
       status: 'acknowledged',
     });
     await vi.waitFor(() => expect(log.facts).toHaveLength(1));
+    const claimed = repository.getForRole(CHATROOM, ROLE, TASK_ID);
     expect(log.facts[0]).toMatchObject({
       machineId: MACHINE,
       taskId: TASK_ID,
       status: 'acknowledged',
       assignedTo: ROLE,
-      order: { journalId: expect.any(String), sequence: 1 },
+      updatedAt: claimed?.updatedAt,
     });
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(log.facts[0]?.updatedAt).toEqual(expect.any(Number));
+    expect(repository.listPendingSync()).toEqual([]);
     const callNames = backend.mutation.mock.calls.map(([fn]) => getFunctionName(fn as never));
     expect(callNames).not.toContain('tasks:claimTask');
   });
@@ -142,7 +153,7 @@ describe('daemon-owned task claim projection', () => {
     firstService.claimTaskForDelivery({ chatroomId: CHATROOM, role: ROLE, taskId: TASK_ID });
     await vi.waitFor(() => expect(first.log.attempts).toBeGreaterThanOrEqual(1));
     expect(first.log.facts).toEqual([]);
-    expect(firstRepository.listPendingProjections()).toHaveLength(1);
+    expect(firstRepository.listPendingSync()).toHaveLength(1);
     // Keep boot recovery from adding a pending fact; this case covers the resend only.
     firstRepository.markRedeliveryExhausted(`${CHATROOM}:${ROLE}:${TASK_ID}`);
     firstService.stopTaskInbox();
@@ -151,14 +162,18 @@ describe('daemon-owned task claim projection', () => {
     // A new daemon process opens the same store and resends the pending fact.
     offline = false;
     const secondRepository = createTaskStateRepository(dbPath);
-    const second = createBackend();
+    const second = createBackend({ feed: () => [pendingTask()] });
     const secondService = createService(secondRepository, second.backend);
     services.push(secondService);
 
     await secondService.startTaskInbox();
     await vi.waitFor(() => expect(second.log.facts).toHaveLength(1));
-    expect(second.log.facts[0]).toMatchObject({ taskId: TASK_ID, status: 'acknowledged' });
-    expect(secondRepository.listPendingProjections()).toEqual([]);
+    expect(second.log.facts[0]).toMatchObject({
+      taskId: TASK_ID,
+      status: 'acknowledged',
+      updatedAt: expect.any(Number),
+    });
+    expect(secondRepository.listPendingSync()).toEqual([]);
     secondRepository.close();
   });
 });

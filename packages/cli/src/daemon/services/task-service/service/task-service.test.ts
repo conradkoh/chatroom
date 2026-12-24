@@ -321,7 +321,7 @@ describe('TaskService.recoverInFlightTasks', () => {
     expect(facts[0]).toMatchObject({
       taskId: 'task-1',
       status: 'pending',
-      occurredAt: 4_001,
+      updatedAt: 4_001,
       assignedTo: 'builder',
     });
     service.stopTaskInbox();
@@ -433,7 +433,7 @@ describe('TaskService.releaseTaskAfterTurnFailure', () => {
         machineId: 'machine-1',
         taskId: 'task-1',
         status: 'pending',
-        occurredAt: 9_000,
+        updatedAt: 9_000,
         assignedTo: 'builder',
       }),
     ]);
@@ -460,7 +460,7 @@ describe('TaskService.releaseTaskAfterTurnFailure', () => {
     });
     await service.flushTaskProjections();
     expect(facts).toHaveLength(1);
-    expect(facts[0]).toMatchObject({ taskId: 'task-1', status: 'pending', occurredAt: 9_000 });
+    expect(facts[0]).toMatchObject({ taskId: 'task-1', status: 'pending', updatedAt: 9_000 });
     service.stopTaskInbox();
   });
 
@@ -518,13 +518,17 @@ describe('TaskService completion', () => {
       'task-2',
       'task-3',
     ]);
+    expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+      status: 'completed',
+      updatedAt: 9_000,
+    });
     await service.flushTaskProjections();
     expect(facts).toEqual([
       expect.objectContaining({
         machineId: 'machine-1',
         taskId: 'task-1',
         status: 'completed',
-        occurredAt: 9_000,
+        updatedAt: 9_000,
         assignedTo: 'builder',
         completedAt: 9_000,
       }),
@@ -533,10 +537,14 @@ describe('TaskService completion', () => {
       COMPLETE_MUTATION
     );
 
-    // A repeated completion finds no local row and queues no second fact.
+    // A repeated completion sees the completed row and queues no second fact.
     expect(service.completeTask(args)).toBe(false);
     await service.flushTaskProjections();
     expect(facts).toHaveLength(1);
+    expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+      status: 'completed',
+      updatedAt: 9_000,
+    });
     service.stopTaskInbox();
   });
 
@@ -551,6 +559,12 @@ describe('TaskService completion', () => {
     expect(service.listTasksForRole('room-1', 'builder').map((task) => task.taskId)).toEqual([
       'task-3',
     ]);
+    expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+      status: 'completed',
+    });
+    expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-2')).toMatchObject({
+      status: 'completed',
+    });
     expect(service.listTasksForRole('room-1', 'planner').map((task) => task.taskId)).toEqual([
       'task-planner',
     ]);
@@ -583,6 +597,144 @@ describe('TaskService completion', () => {
     expect(service.listTasksForRole('room-1', 'planner').map((task) => task.taskId)).toEqual([
       'task-planner',
     ]);
+    service.stopTaskInbox();
+  });
+
+  test('recordHandoffOutcome completes sender tasks locally and keeps their rows', async () => {
+    const { service, facts } = completionService();
+    const args = {
+      chatroomId: 'room-1',
+      role: 'builder',
+      targetRole: 'planner',
+      taskIds: ['task-1'],
+    };
+
+    await service.recordHandoffOutcome(args);
+
+    expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+      status: 'completed',
+      updatedAt: 9_000,
+    });
+    expect(service.listTasksForRole('room-1', 'builder').map((task) => task.taskId)).toEqual([
+      'task-2',
+      'task-3',
+    ]);
+    await service.flushTaskProjections();
+    expect(facts).toEqual([
+      expect.objectContaining({
+        taskId: 'task-1',
+        status: 'completed',
+        updatedAt: 9_000,
+        completedAt: 9_000,
+      }),
+    ]);
+
+    // A second handoff outcome for the completed task queues no second fact.
+    await service.recordHandoffOutcome(args);
+    await service.flushTaskProjections();
+    expect(facts).toHaveLength(1);
+    service.stopTaskInbox();
+  });
+
+  test('a stale feed row does not resurrect a completed row', async () => {
+    const repository = createInMemoryTaskStateRepository();
+    repository.upsert(activeTask({ taskId: 'task-1', status: 'in_progress', updatedAt: 2_000 }));
+    const { mutation } = projectionBackend();
+    const query = vi.fn(async () =>
+      activeTask({ taskId: 'task-1', status: 'pending', updatedAt: 8_000 })
+    );
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      taskStateRepository: repository,
+      backend: { mutation: mutation as never, query: query as never },
+      now: () => 9_000,
+    });
+
+    expect(service.completeTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBe(
+      true
+    );
+    await service.reconcileTasksFromBackend();
+
+    expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
+    expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+      status: 'completed',
+      updatedAt: 9_000,
+    });
+    service.stopTaskInbox();
+  });
+
+  test('pruneSyncedCompleted runs at the start of the snapshot reconcile, before the fetch', async () => {
+    const repository = createInMemoryTaskStateRepository();
+    repository.upsert(activeTask({ taskId: 'task-1', status: 'in_progress', updatedAt: 2_000 }));
+    const { mutation } = projectionBackend();
+    let queried = false;
+    let rowAtFetch: AssignedTask | null | undefined;
+    const query = vi.fn(async () => {
+      if (!queried) {
+        queried = true;
+        rowAtFetch = repository.getForRole('room-1', 'builder', 'task-1');
+      }
+      return [];
+    });
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      taskStateRepository: repository,
+      backend: { mutation: mutation as never, query: query as never },
+      now: () => 9_000,
+    });
+
+    expect(service.completeTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' })).toBe(
+      true
+    );
+    await service.flushTaskProjections();
+    expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+      status: 'completed',
+    });
+
+    await service.reconcileTasksFromBackend();
+
+    expect(rowAtFetch).toBeNull();
+    expect(repository.getForRole('room-1', 'builder', 'task-1')).toBeNull();
+    service.stopTaskInbox();
+  });
+
+  test('pruneSyncedCompleted keeps a completed row that still has a pending sync', async () => {
+    const repository = createInMemoryTaskStateRepository();
+    repository.upsert(activeTask({ taskId: 'task-1', status: 'in_progress', updatedAt: 2_000 }));
+    repository.completeTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      occurredAt: 9_000,
+    });
+    const { mutation } = projectionBackend();
+    const service = createTaskService({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'http://test:3210',
+      configurationService: { get: () => undefined } as never,
+      handoffRepository: createInMemoryTaskHandoffRepository(),
+      taskStateRepository: repository,
+      backend: { mutation: mutation as never, query: vi.fn(async () => []) as never },
+      now: () => 9_000,
+    });
+
+    await service.reconcileTasksFromBackend();
+
+    expect(repository.getForRole('room-1', 'builder', 'task-1')).toMatchObject({
+      status: 'completed',
+      updatedAt: 9_000,
+    });
+    expect(service.listTasksForRole('room-1', 'builder')).toEqual([]);
+    expect(repository.listPendingSync()).toHaveLength(1);
     service.stopTaskInbox();
   });
 });
@@ -745,7 +897,7 @@ describe('TaskService promotion', () => {
       requested: false,
       reason: 'projection_pending',
     });
-    expect(repository.listPendingProjections()).toHaveLength(1);
+    expect(repository.listPendingSync()).toHaveLength(1);
     expect(promotionCalls).toEqual([]);
     error.mockRestore();
     service.stopTaskInbox();
@@ -896,14 +1048,14 @@ describe('TaskService team switch reassignment', () => {
         taskId: 'task-ack',
         status: 'pending',
         assignedTo: 'planner',
-        occurredAt: 9_000,
+        updatedAt: 9_000,
       }),
       expect.objectContaining({
         machineId: 'machine-1',
         taskId: 'task-work',
         status: 'pending',
         assignedTo: 'planner',
-        occurredAt: 9_000,
+        updatedAt: 9_000,
       }),
     ]);
     service.stopTaskInbox();
@@ -935,8 +1087,8 @@ describe('TaskService team switch reassignment', () => {
     ]);
     expect(service.listTasksForRole('room-1', 'architect')).toEqual([]);
     expect(service.listTasksForRole('room-1', 'planner').map((task) => task.taskId)).toEqual([
-      'entry-pending',
       'stale-pending',
+      'entry-pending',
     ]);
     service.stopTaskInbox();
   });
@@ -1138,7 +1290,7 @@ describe('TaskService feed consumption', () => {
     service.stopTaskInbox();
   });
 
-  test('forgetStaleTask tombstones at the local row revision, not the clock', async () => {
+  test('forgetStaleTask removes the row without a tombstone', async () => {
     const repository = createInMemoryTaskStateRepository();
     const task = {
       ...activeTask({ taskId: 'task-stale', status: 'acknowledged' }),
@@ -1159,8 +1311,9 @@ describe('TaskService feed consumption', () => {
     service.forgetStaleTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-stale' });
 
     expect(service.listTasksForRole('room-1', 'builder')).toHaveLength(0);
-    expect(repository.upsert({ ...task, updatedAt: 1_000 })).toBe('tombstoned');
-    expect(repository.upsert({ ...task, updatedAt: 1_500 })).toBe('applied');
+    expect(service.taskInboxState.getForRole('room-1', 'builder', 'task-stale')).toBeNull();
+    // A missing task leaves no tombstone: a later authoritative row can rebuild it.
+    expect(repository.upsert({ ...task, updatedAt: 1_000 })).toBe('applied');
     service.stopTaskInbox();
   });
 
@@ -1418,12 +1571,12 @@ describe('TaskService feed consumption', () => {
       });
 
       service.startTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-stale' });
-      expect(repository.listPendingProjections()).toHaveLength(1);
+      expect(repository.listPendingSync()).toHaveLength(1);
 
       await service.flushTaskProjections();
 
       // The rejected fact is terminal for the outbox, so it drains.
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       await vi.waitFor(() =>
         expect(
           query.mock.calls.filter(([fn]) => getFunctionName(fn as never) === listActiveName)
@@ -1468,7 +1621,7 @@ describe('TaskService feed consumption', () => {
       service.startTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-a' });
       service.startTask({ chatroomId: 'room-1', role: 'builder', taskId: 'task-b' });
       await service.flushTaskProjections();
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
 
       const listActiveCalls = () =>
         query.mock.calls.filter(([fn]) => getFunctionName(fn as never) === listActiveName);
@@ -2901,7 +3054,7 @@ describe('TaskService local task start on turn progress', () => {
       machineId: 'machine-1',
       taskId: 'task-1',
       status: 'in_progress',
-      occurredAt: 5_000,
+      updatedAt: 5_000,
       assignedTo: 'builder',
       startedAt: 5_000,
     });
@@ -2985,7 +3138,7 @@ describe('TaskService local task start on turn progress', () => {
     expect(facts[0]).toMatchObject({
       taskId: 'task-1',
       status: 'in_progress',
-      occurredAt: 7_000,
+      updatedAt: 7_000,
       startedAt: 7_000,
     });
     expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([

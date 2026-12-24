@@ -9,7 +9,6 @@ import type {
 import type {
   TaskProjectionApplyResult,
   TaskProjectionFact,
-  TaskProjectionOrder,
   TaskProjectionStatus,
   TaskSyncFailureReason,
 } from '../../../../domain/entities/task-projection.js';
@@ -75,7 +74,7 @@ export interface NativeTaskDeliveryGateway {
     machineId: string;
     taskId: string;
     failure: TaskSyncFailure;
-    order: TaskProjectionOrder;
+    revision: number;
     daemonStatus: TaskProjectionStatus;
   }): Promise<boolean>;
   /** Clears the task-status sync failure when the recorded expectations still match. */

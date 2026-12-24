@@ -109,10 +109,10 @@ describe('status-feed reconcile stale revision', () => {
           const facts =
             (args.facts as {
               status: Row['status'];
-              occurredAt: number;
+              updatedAt: number;
             }[]) ?? [];
           for (const fact of facts) {
-            taskRow = { ...taskRow, status: fact.status, updatedAt: fact.occurredAt };
+            taskRow = { ...taskRow, status: fact.status, updatedAt: fact.updatedAt };
           }
           return { results: facts.map(() => 'applied') };
         }

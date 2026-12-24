@@ -39,7 +39,7 @@ function seedRepository(): TaskStateRepository {
 }
 
 describe('createTaskProjectionPublisher', () => {
-  test('drains pending facts in durable order and acknowledges each', async () => {
+  test('drains every pending task fact and acknowledges each', async () => {
     const repository = seedRepository();
     const sent: TaskProjectionFact[] = [];
     const publisher = createTaskProjectionPublisher({
@@ -54,8 +54,8 @@ describe('createTaskProjectionPublisher', () => {
     await publisher.flushNow();
 
     expect(sent.map((fact) => fact.taskId)).toEqual(['task-1', 'task-2']);
-    expect(sent[0]?.order.sequence).toBeLessThan(sent[1]?.order.sequence ?? 0);
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(sent.map((fact) => fact.updatedAt)).toEqual([200, 200]);
+    expect(repository.listPendingSync()).toEqual([]);
     publisher.stop();
   });
 
@@ -78,14 +78,14 @@ describe('createTaskProjectionPublisher', () => {
       });
 
       await publisher.flushNow();
-      expect(repository.listPendingProjections()).toHaveLength(2);
+      expect(repository.listPendingSync()).toHaveLength(2);
       expect(sent).toHaveLength(1);
 
       fail = false;
       await vi.advanceTimersByTimeAsync(10);
 
       expect(sent.map((fact) => fact.taskId)).toEqual(['task-1', 'task-1', 'task-2']);
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       publisher.stop();
     } finally {
       vi.useRealTimers();
@@ -108,7 +108,7 @@ describe('createTaskProjectionPublisher', () => {
     await publisher.flushNow();
 
     expect(sent.map((fact) => fact.taskId)).toEqual(['task-1', 'task-2']);
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(repository.listPendingSync()).toEqual([]);
     publisher.stop();
   });
 
@@ -122,7 +122,7 @@ describe('createTaskProjectionPublisher', () => {
 
     await publisher.flushNow();
 
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(repository.listPendingSync()).toEqual([]);
     publisher.stop();
   });
 
@@ -138,7 +138,7 @@ describe('createTaskProjectionPublisher', () => {
     publisher.schedule();
 
     await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(repository.listPendingSync()).toEqual([]);
     publisher.stop();
   });
 });
@@ -165,11 +165,11 @@ describe('createTaskProjectionPublisher sync-failure reports', () => {
 
       await publisher.flushNow();
 
-      expect(repository.listPendingProjections()).toHaveLength(2);
+      expect(repository.listPendingSync()).toHaveLength(2);
       expect(reports).toEqual([
         {
           taskId: 'task-1',
-          order: { journalId: expect.any(String), sequence: expect.any(Number) },
+          revision: 200,
           daemonStatus: 'acknowledged',
           state: 'retrying',
           reason: 'send_error',
@@ -183,7 +183,7 @@ describe('createTaskProjectionPublisher sync-failure reports', () => {
       fail = false;
       await vi.advanceTimersByTimeAsync(10);
 
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       expect(reports).toHaveLength(1);
       publisher.stop();
     } finally {
@@ -268,7 +268,7 @@ describe('createTaskProjectionPublisher sync-failure reports', () => {
         error: 'Error: ArgumentValidationError: bad fact',
       }),
     ]);
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(repository.listPendingSync()).toEqual([]);
     publisher.stop();
   });
 
@@ -292,7 +292,7 @@ describe('createTaskProjectionPublisher sync-failure reports', () => {
         error: 'daemon.taskProjection.apply returned rejected',
       }),
     ]);
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(repository.listPendingSync()).toEqual([]);
     publisher.stop();
   });
 
@@ -316,7 +316,7 @@ describe('createTaskProjectionPublisher sync-failure reports', () => {
         error: 'daemon.taskProjection.apply returned stale',
       }),
     ]);
-    expect(repository.listPendingProjections()).toEqual([]);
+    expect(repository.listPendingSync()).toEqual([]);
     publisher.stop();
   });
 
@@ -335,7 +335,7 @@ describe('createTaskProjectionPublisher sync-failure reports', () => {
       await publisher.flushNow();
 
       expect(report).not.toHaveBeenCalled();
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       publisher.stop();
     }
   );
@@ -363,40 +363,38 @@ describe('createTaskProjectionPublisher sync-failure reports', () => {
 
       await expect(publisher.flushNow()).resolves.toBeUndefined();
 
-      expect(repository.listPendingProjections()).toHaveLength(2);
+      expect(repository.listPendingSync()).toHaveLength(2);
       expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'report boom' }));
 
       fail = false;
       await vi.advanceTimersByTimeAsync(10);
 
-      expect(repository.listPendingProjections()).toEqual([]);
+      expect(repository.listPendingSync()).toEqual([]);
       publisher.stop();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('a new journal for the same task resets attempts and firstFailureAt', async () => {
+  test('a newer revision for the same task resets attempts and firstFailureAt', async () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(5_000);
       const reports: TaskSyncFailureReport[] = [];
-      const journalFact = (journalId: string): TaskProjectionFact => ({
+      const revisionFact = (updatedAt: number): TaskProjectionFact => ({
         machineId: 'machine-1',
         taskId: 'task-1',
         status: 'acknowledged',
-        occurredAt: 100,
-        order: { journalId, sequence: 1 },
+        updatedAt,
       });
-      let pending: TaskProjectionFact[] = [journalFact('journal-a')];
+      let pending: TaskProjectionFact[] = [revisionFact(100)];
       let sendCount = 0;
       const publisher = createTaskProjectionPublisher({
         repository: {
-          listPendingProjections: () => pending,
-          acknowledgeProjection: (order) => {
+          listPendingSync: () => pending,
+          acknowledgeSync: (taskId, revision) => {
             pending = pending.filter(
-              (fact) =>
-                fact.order.journalId !== order.journalId || fact.order.sequence !== order.sequence
+              (fact) => fact.taskId !== taskId || fact.updatedAt !== revision
             );
           },
         },
@@ -413,26 +411,107 @@ describe('createTaskProjectionPublisher sync-failure reports', () => {
 
       await publisher.flushNow();
 
-      pending = [journalFact('journal-b')];
+      pending = [revisionFact(200)];
       vi.setSystemTime(6_000);
       await vi.advanceTimersByTimeAsync(10);
       await vi.advanceTimersByTimeAsync(20);
 
       expect(
         reports.map((report) => ({
-          journalId: report.order.journalId,
+          revision: report.revision,
           attempts: report.attempts,
           firstFailureAt: report.firstFailureAt,
         }))
       ).toEqual([
-        { journalId: 'journal-a', attempts: 1, firstFailureAt: 5_000 },
-        { journalId: 'journal-b', attempts: 1, firstFailureAt: 6_010 },
+        { revision: 100, attempts: 1, firstFailureAt: 5_000 },
+        { revision: 200, attempts: 1, firstFailureAt: 6_010 },
       ]);
       expect(pending).toEqual([]);
       publisher.stop();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('a newer local revision replaces the pending sync and the retry sends the current state', async () => {
+    vi.useFakeTimers();
+    try {
+      const repository = seedRepository();
+      const sent: TaskProjectionFact[] = [];
+      let fail = true;
+      const publisher = createTaskProjectionPublisher({
+        repository,
+        machineId: 'machine-1',
+        retryDelayMs: 10,
+        maxRetryDelayMs: 40,
+        send: async (fact) => {
+          sent.push(fact);
+          if (fail) throw new Error('offline');
+          return 'applied';
+        },
+      });
+
+      await publisher.flushNow();
+      expect(sent).toHaveLength(1);
+
+      repository.startTaskLocally({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+        occurredAt: 300,
+      });
+      fail = false;
+      await publisher.flushNow();
+
+      expect(
+        sent.map((fact) => ({
+          taskId: fact.taskId,
+          status: fact.status,
+          updatedAt: fact.updatedAt,
+        }))
+      ).toEqual([
+        { taskId: 'task-1', status: 'acknowledged', updatedAt: 200 },
+        { taskId: 'task-1', status: 'in_progress', updatedAt: 300 },
+        { taskId: 'task-2', status: 'acknowledged', updatedAt: 200 },
+      ]);
+      expect(repository.listPendingSync()).toEqual([]);
+      publisher.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('an acknowledgement for an older revision leaves a newer dirty row', async () => {
+    const repository = createInMemoryTaskStateRepository();
+    repository.upsert({
+      taskId: 'task-1',
+      chatroomId: 'room-1',
+      status: 'pending',
+      assignedTo: 'builder',
+      updatedAt: 100,
+      createdAt: 100,
+      agentConfig: { role: 'builder', machineId: 'machine-1' },
+    });
+    repository.claimTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      occurredAt: 200,
+    });
+    repository.startTaskLocally({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+      occurredAt: 300,
+    });
+
+    repository.acknowledgeSync('task-1', 200);
+    const pending = repository.listPendingSync();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ taskId: 'task-1', status: 'in_progress', updatedAt: 300 });
+
+    repository.acknowledgeSync('task-1', 300);
+    expect(repository.listPendingSync()).toEqual([]);
   });
 
   test('reports each fact separately when a terminal result drains the queue', async () => {
