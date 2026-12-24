@@ -48,8 +48,7 @@ status: stable
   idempotent; a mismatched primary is removed and rebound to the new copy.
 - Phase 1 keeps the legacy schema shapes for old deployments. The
   `purgeEphemeralFleetMachines` migration deletes `type: 'ephemeral'` machine rows,
-  `purgeEphemeralMachineCredentials` deletes every `chatroom_machineCredentials`
-  row, `unsetEphemeralSetupMachineId` unsets the setup field, and
+  `unsetEphemeralSetupMachineId` unsets the setup field, and
   `unsetMachineDockerAvailability` clears the deprecated Docker capability fields.
   `listMachineLastSeen`, `listMachineConnectivity`, `listMachines` and
   `getMachineUsage` filter out retired ephemeral rows. Phase 2 removes the legacy
