@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
 import { openDurableFifoQueueDatabase } from './open-database.js';
-import { fifoOutboxEntries, schemaMeta } from './schema.js';
+import { fifoOutboxEntries } from './schema.js';
 import type { SqliteConnection } from '../sqlite/drizzle-client.js';
+import { schemaMeta } from '../sqlite/schema-meta.js';
 
 export type DurableFifoQueueEntry = {
   id: number;

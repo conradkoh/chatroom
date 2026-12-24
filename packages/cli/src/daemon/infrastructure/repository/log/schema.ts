@@ -28,11 +28,6 @@ export const MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_event_stream_entries_chatroom_id ON event_stream_entries(json_extract(payload_json, '$.chatroomId'), id)`,
 ];
 
-export const schemaMeta = sqliteTable('schema_meta', {
-  key: text('key').primaryKey(),
-  value: text('value').notNull(),
-});
-
 export const logEntries = sqliteTable(
   'log_entries',
   {

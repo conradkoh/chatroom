@@ -1,5 +1,7 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
+import { outboxAttemptColumns } from '../sqlite/outbox-columns.js';
+
 export const SCHEMA_VERSION = 1;
 
 export const MIGRATIONS: string[] = [
@@ -29,11 +31,6 @@ export const MIGRATIONS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status)`,
 ];
 
-export const schemaMeta = sqliteTable('schema_meta', {
-  key: text('key').primaryKey(),
-  value: text('value').notNull(),
-});
-
 export const outboundEvents = sqliteTable(
   'outbound_events',
   {
@@ -54,11 +51,7 @@ export const outboxRows = sqliteTable(
     id: integer('id').primaryKey({ autoIncrement: true }),
     outboundEventId: integer('outbound_event_id').notNull(),
     target: text('target').notNull().default('convex'),
-    status: text('status').notNull().default('pending'),
-    attempts: integer('attempts').notNull().default(0),
-    lastError: text('last_error'),
-    createdAt: integer('created_at').notNull(),
-    updatedAt: integer('updated_at').notNull(),
+    ...outboxAttemptColumns(),
   },
   (t) => [index('idx_outbox_status').on(t.status)]
 );

@@ -17,13 +17,16 @@ Callers use repository interfaces, not `DatabaseSync`.
 | `services/task-service/infrastructure/repository/task-handoff/` | `task-handoffs.sqlite`                                                | `task_handoffs`                                                                                                                             | `createTaskHandoffRepository`, `TaskHandoffRepository`                                                          |
 
 `sqlite/drizzle-client.ts` holds the shared `SqliteConnection` type, the Node.js
-capability guard, and the Drizzle client factory.
+capability guard, and the Drizzle client factory. `sqlite/open-sqlite-connection.ts`
+opens a database file, runs PRAGMAs and DDL, and returns the shared connection.
 
 ## Rules
 
 - Own reads and writes in the repository folder. Do not split write paths into
   another adapter folder.
-- Declare the DDL arrays and Drizzle table definitions in `schema.ts`.
+- Declare the DDL arrays and module-specific Drizzle table definitions in `schema.ts`.
+  The shared `schema_meta` table and `version` row write live in `sqlite/schema-meta.ts`.
+- Shared outbox row columns live in `sqlite/outbox-columns.ts`.
 - Open `DatabaseSync`, run PRAGMAs, and run the DDL arrays only in `open-*.ts`.
 - Keep the frozen DDL strings and `schema_meta` versions unchanged. Do not add
   Drizzle Kit files or a `.sql` migration folder.

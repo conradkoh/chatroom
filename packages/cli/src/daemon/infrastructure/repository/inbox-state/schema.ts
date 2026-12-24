@@ -22,11 +22,6 @@ export const MIGRATIONS: string[] = [
    ON inbox_state(updated_at DESC)`,
 ];
 
-export const schemaMeta = sqliteTable('schema_meta', {
-  key: text('key').primaryKey(),
-  value: text('value').notNull(),
-});
-
 export const inboxState = sqliteTable(
   'inbox_state',
   {

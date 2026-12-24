@@ -29,6 +29,7 @@ import {
   createPersistenceStore,
 } from '../infrastructure/repository/persistence/index.js';
 import * as persistenceSchema from '../infrastructure/repository/persistence/schema.js';
+import { schemaMeta } from '../infrastructure/repository/sqlite/schema-meta.js';
 import {
   createTaskHandoffRepository,
   createTaskStateRepository,
@@ -369,7 +370,7 @@ describe('persistence pre-refactor database compatibility', () => {
       },
     ]);
     assertDrizzleSchemaParity(path, [
-      persistenceSchema.schemaMeta,
+      schemaMeta,
       persistenceSchema.outboundEvents,
       persistenceSchema.outboxRows,
     ]);
@@ -442,7 +443,7 @@ describe('inbox-state pre-refactor database compatibility', () => {
         updated_at: 5000,
       },
     ]);
-    assertDrizzleSchemaParity(path, [inboxSchema.schemaMeta, inboxSchema.inboxState]);
+    assertDrizzleSchemaParity(path, [schemaMeta, inboxSchema.inboxState]);
   });
 });
 
@@ -542,7 +543,7 @@ describe('fifo-outbox pre-refactor database compatibility', () => {
           updated_at: 5000,
         },
       ]);
-      assertDrizzleSchemaParity(path, [fifoSchema.schemaMeta, fifoSchema.fifoOutboxEntries]);
+      assertDrizzleSchemaParity(path, [schemaMeta, fifoSchema.fifoOutboxEntries]);
     }
   );
 });
@@ -655,7 +656,7 @@ describe('coalescing-outbox pre-refactor database compatibility', () => {
         },
       ]);
       assertDrizzleSchemaParity(path, [
-        coalescingSchema.schemaMeta,
+        schemaMeta,
         coalescingSchema.coalescingOutboxEntries,
         coalescingSchema.coalescingOutboxQuarantine,
       ]);
@@ -1110,7 +1111,7 @@ describe('log pre-refactor database compatibility', () => {
       },
     ]);
     assertDrizzleSchemaParity(path, [
-      logSchema.schemaMeta,
+      schemaMeta,
       logSchema.logEntries,
       logSchema.eventStreamEntries,
     ]);
