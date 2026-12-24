@@ -161,6 +161,7 @@ const TASK_DELIVERY_FIELDS = [
   'acknowledgedAt',
   'startedAt',
   'deliveryFailure',
+  'syncFailure',
   'sessionPolicyConsumedAt',
   // The source daemon's projection position does not apply to the imported room.
   'projectionOrder',

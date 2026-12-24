@@ -403,6 +403,10 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       },
       startedAt: { rule: 'reset', note: 'Cleared; no participant has started it yet.' },
       deliveryFailure: { rule: 'reset', note: 'Cleared; delivery starts fresh.' },
+      syncFailure: {
+        rule: 'reset',
+        note: 'Cleared; the imported room has no daemon task sync state.',
+      },
       sessionPolicyConsumedAt: {
         rule: 'reset',
         note: 'Cleared; the session policy is unconsumed.',

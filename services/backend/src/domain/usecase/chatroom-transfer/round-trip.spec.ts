@@ -435,6 +435,14 @@ async function insertFixtureRows(
         updatedAt: 222,
         startedAt: 220,
         deliveryFailure: { reason: 'delivery_retrying', occurredAt: 221 },
+        syncFailure: {
+          state: 'failed',
+          reason: 'backend_rejected',
+          error: 'daemon.taskProjection.apply returned rejected',
+          attempts: 2,
+          firstFailureAt: 222,
+          lastAttemptAt: 223,
+        },
         projectionOrder: { journalId: 'journal-fixture', sequence: 7 },
       })
     );
@@ -913,6 +921,18 @@ const EXPECTED_ROUND_TRIP_DIFFS: DiffEntry[] = [
   },
   { path: 'tasks[2].startedAt', kind: 'removed', before: 220 },
   { path: 'tasks[2].status', kind: 'changed', before: 'in_progress', after: 'pending' },
+  {
+    path: 'tasks[2].syncFailure',
+    kind: 'removed',
+    before: {
+      state: 'failed',
+      reason: 'backend_rejected',
+      error: 'daemon.taskProjection.apply returned rejected',
+      attempts: 2,
+      firstFailureAt: 222,
+      lastAttemptAt: 223,
+    },
+  },
   // w0 and w1 are rebound to the target machine; the duplicate w3 collapses into w0.
   { path: 'workspaces[0].sourceMachineId', kind: 'changed', before: M_SRC, after: M_TGT },
   { path: 'workspaces[1].sourceMachineId', kind: 'changed', before: M_SRC, after: M_TGT },
