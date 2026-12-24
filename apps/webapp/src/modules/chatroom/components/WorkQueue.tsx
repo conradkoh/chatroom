@@ -302,7 +302,7 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
     [deleteUserMessageOrTask]
   );
 
-  // Batch close all acknowledged tasks (force complete)
+  // Batch close all acknowledged tasks (direct completion in Convex, no daemon command)
   const handleCloseAllAcknowledged = useCallback(async () => {
     if (!categorizedTasks.current) return;
 
@@ -314,19 +314,25 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
       return;
     }
 
-    // Force complete all acknowledged tasks
-    try {
-      await Promise.all(
-        acknowledgedTasks.map((task) =>
-          completeTaskById({
-            taskId: task._id as Id<'chatroom_tasks'>,
-            force: true,
-          })
-        )
-      );
+    // One mutation per task: each task commits or fails in its own Convex
+    // transaction, so one failure cannot block the other acknowledged tasks.
+    const results = await Promise.allSettled(
+      acknowledgedTasks.map(async (task) =>
+        completeTaskById({
+          taskId: task._id as Id<'chatroom_tasks'>,
+          force: true,
+          direct: true,
+        })
+      )
+    );
+    const failures = results.filter((result) => result.status === 'rejected');
+    if (failures.length === 0) {
       console.warn(`Closed ${acknowledgedTasks.length} acknowledged tasks`);
-    } catch (error) {
-      console.error('Failed to close all acknowledged tasks:', error);
+    } else {
+      console.error(
+        `Closed ${acknowledgedTasks.length - failures.length} of ${acknowledgedTasks.length} acknowledged tasks`,
+        failures
+      );
     }
   }, [categorizedTasks, completeTaskById]);
 
