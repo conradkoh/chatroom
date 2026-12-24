@@ -53,15 +53,9 @@ import type {
   FavoriteApplyModeArgs,
   FavoritePlanModeArgs,
 } from '../src/domain/usecase/agent/top-agent-favorites';
-import {
-  normalizeWorkingDir,
-  requestBelongsToWorkspace,
-} from '../src/domain/usecase/agent/workspace-match';
+import { requestBelongsToWorkspace } from '../src/domain/usecase/agent/workspace-match';
 import { getAgentViewStatus } from '../src/domain/usecase/chatroom/get-agent-view-status';
-import {
-  getActiveTeamStructure,
-  resolveActiveTeam,
-} from '../src/domain/usecase/team/active-team-structure';
+import { resolveActiveTeam } from '../src/domain/usecase/team/active-team-structure';
 
 const assignmentTokenValidator = v.object({
   teamStructureId: v.string(),
@@ -540,59 +534,6 @@ export const getStartFormData = query({
       role: args.role,
       userId: session.session.userId,
     });
-  },
-});
-
-export const getStatus = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-    role: v.string(),
-    workspaceId: v.optional(v.id('chatroom_workspaces')),
-  },
-  handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    const row = args.workspaceId
-      ? await ctx.db
-          .query('chatroom_agentRoleStatusReadModel')
-          .withIndex('by_chatroom_workspace_role', (q) =>
-            q
-              .eq('chatroomId', args.chatroomId)
-              .eq('workspaceId', args.workspaceId)
-              .eq('role', args.role.trim().toLowerCase())
-          )
-          .first()
-      : await ctx.db
-          .query('chatroom_agentRoleStatusReadModel')
-          .withIndex('by_chatroom_role', (q) =>
-            q.eq('chatroomId', args.chatroomId).eq('role', args.role.trim().toLowerCase())
-          )
-          .first();
-    if (!row) return null;
-    if (args.workspaceId) {
-      const workspace = await ctx.db.get('chatroom_workspaces', args.workspaceId);
-      if (
-        !workspace ||
-        workspace.chatroomId !== args.chatroomId ||
-        workspace.removedAt !== undefined ||
-        row.machineId !== workspace.machineId ||
-        row.workingDir === undefined ||
-        normalizeWorkingDir(row.workingDir) !== normalizeWorkingDir(workspace.workingDir)
-      )
-        return null;
-    }
-    return {
-      role: row.role,
-      status: row.status,
-      isRunning: row.status !== 'offline',
-      lastSeenAt: row.lastSeenAt ?? null,
-      lastSeenAction: row.lastSeenAction ?? null,
-      activeWork: row.activeWork?.kind === 'task' ? row.activeWork : null,
-      error: row.error ?? null,
-      projectedAt: row.projectedAt,
-      workingDir: row.workingDir ?? '',
-      teamId: (await getActiveTeamStructure(ctx, args.chatroomId))?.teamStructureId ?? null,
-    };
   },
 });
 

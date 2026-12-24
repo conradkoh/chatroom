@@ -185,18 +185,6 @@ export const concludeDiscussion = mutation({
   },
 });
 
-// Get all discussions for a presentation
-export const getDiscussionsForPresentation = query({
-  args: {
-    presentationKey: v.string(),
-    ...SessionIdArg,
-  },
-  handler: async () => {
-    // This query is now deprecated
-    return [];
-  },
-});
-
 // Reopen a concluded discussion
 export const reopenDiscussion = mutation({
   args: {

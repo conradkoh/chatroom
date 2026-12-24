@@ -5,11 +5,7 @@ import { trySyncAgenticQueryFromRunTurn } from './syncFromRunTurn';
 import type { Id } from '../../_generated/dataModel';
 import { mutation } from '../../_generated/server';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import {
-  getNextRunTurnSeq,
-  getRunWithAccess,
-  requireRunOnOwnedMachine,
-} from '../../api/agenticQueryHelpers';
+import { getNextRunTurnSeq, getRunWithAccess } from '../../api/agenticQueryHelpers';
 import { aggregateAssistantChunks } from '../../api/harnessChunkAggregate';
 import { requireMachineOwner } from '../../auth/cli/machineAccess';
 
@@ -144,52 +140,3 @@ export async function aggregateChunksForRunTurn(
 
   return aggregateAssistantChunks(chunks, turn.startedAt, upperBound);
 }
-
-export const markOrphanTurnsFailed = mutation({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    runId: v.id('chatroom_agenticQueryRuns'),
-  },
-  handler: async (ctx, args) => {
-    await requireRunOnOwnedMachine(ctx, args.sessionId, args.machineId, args.runId);
-
-    const now = Date.now();
-    let failedCount = 0;
-
-    const streamingTurns = await ctx.db
-      .query('chatroom_agenticQueryRunTurns')
-      .withIndex('by_run_status', (q) => q.eq('runId', args.runId).eq('status', 'streaming'))
-      .collect();
-
-    for (const turn of streamingTurns) {
-      const aggregated = await aggregateChunksForRunTurn(ctx, turn);
-      await ctx.db.patch('chatroom_agenticQueryRunTurns', turn._id, {
-        status: 'failed',
-        textContent: aggregated.textContent,
-        reasoningContent: aggregated.reasoningContent,
-        completedAt: now,
-      });
-      failedCount++;
-    }
-
-    const pendingTurns = await ctx.db
-      .query('chatroom_agenticQueryRunTurns')
-      .withIndex('by_run_status', (q) => q.eq('runId', args.runId).eq('status', 'pending'))
-      .collect();
-
-    for (const turn of pendingTurns) {
-      await ctx.db.patch('chatroom_agenticQueryRunTurns', turn._id, {
-        status: 'failed',
-        completedAt: now,
-      });
-      failedCount++;
-    }
-
-    await ctx.db.patch('chatroom_agenticQueryRuns', args.runId, {
-      isGenerating: false,
-    });
-
-    return { failedTurns: failedCount };
-  },
-});

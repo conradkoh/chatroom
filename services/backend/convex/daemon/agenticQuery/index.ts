@@ -13,7 +13,6 @@ import {
   beginAssistantTurn,
   bindTurnMessageId,
   finalizeAssistantTurn,
-  markOrphanTurnsFailed,
   markTurnProcessed,
 } from './turns';
 
@@ -36,7 +35,6 @@ export const turns = {
   beginAssistantTurn,
   bindTurnMessageId,
   finalizeAssistantTurn,
-  markOrphanTurnsFailed,
   markTurnProcessed,
 };
 

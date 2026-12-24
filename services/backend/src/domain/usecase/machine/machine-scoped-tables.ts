@@ -75,8 +75,6 @@ export const MACHINE_SCOPED_EXEMPTIONS: Record<string, string> = {
     'Chatroom-owned setup facts; deleted with the chatroom by the host-pulled delete, not by a machine purge.',
   chatroom_ephemeralStartRequests:
     'Retired ephemeral start history; the retention sweep removes terminal rows. No machine purge targets it.',
-  chatroom_machineCredentials:
-    'Retired ephemeral machine credentials; purged by migration purgeEphemeralMachineCredentials until Phase 2 drops the table.',
   chatroom_commandRunTailsV2:
     'No machine index; deleted through the chatroom_commandRunsV2 deleteRow (per run).',
 };
@@ -218,8 +216,6 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   byMachine('chatroomWorkspaceAgentConfigInbox', 'by_machine_status_createdAt'),
   byMachine('chatroom_agentLastSentLaunchRequests', 'by_machineId'),
   byMachine('chatroom_agentRolePlacements', 'by_machineId'),
-  byMachine('chatroom_agentDesiredConfigs', 'by_machineId'),
-  byMachine('chatroom_agentRuntimeStates', 'by_machineId'),
   byMachine('chatroom_agentRoleStatusReadModel', 'by_machineId'),
   byMachine('chatroom_agentRestartMetrics', 'by_machine_role_hour'),
   byMachine('chatroom_connectionCloseRequests', 'by_machineId'),
@@ -247,7 +243,6 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   machineBackupRequestsTable,
 
   // Git state.
-  byMachine('chatroom_workspaceGitState', 'by_machine_workingDir'),
   byMachine('chatroom_workspaceGitHead', 'by_machine_workingDir'),
   byMachine('chatroom_workspaceGitWorktree', 'by_machine_workingDir'),
   byMachine('chatroom_workspaceGitUpstream', 'by_machine_workingDir'),
@@ -258,14 +253,11 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   byMachine('chatroom_workspaceRecentCommits', 'by_machine_workingDir'),
   byMachine('chatroom_workspaceDiffRequests', 'by_machine_status'),
   byMachine('chatroom_workspacePRCommits', 'by_machine_workingDir_prNumber'),
-  byMachine('chatroom_workspaceFullDiff', 'by_machine_workingDir', 30),
   byMachine('chatroom_workspaceFullDiffV2', 'by_machine_workingDir', 30),
   byMachine('chatroom_workspacePRDiffs', 'by_machine_workingDir', 30),
-  byMachine('chatroom_workspaceCommitDetail', 'by_machine_workingDir_sha', 30),
   byMachine('chatroom_workspaceCommitDetailV2', 'by_machine_workingDir_sha', 30),
 
   // File trees and listings.
-  byMachine('chatroom_workspaceFileTree', 'by_machine_workingDir', 30),
   byMachine('chatroom_workspaceFileTreeV2', 'by_machine_workingDir', 30),
   byMachine('chatroom_workspaceFileTreeCheckpointV2', 'by_machine_workingDir', 30),
   byMachine('chatroom_workspaceFileTreeShardV3', 'by_machine_workingDir_syncGeneration', 30),
@@ -282,7 +274,6 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   byMachine('chatroom_workspaceFileSearchRequests', 'by_machine_status'),
 
   // File content.
-  byMachine('chatroom_workspaceFileContent', 'by_machine_workingDir_path', 30),
   byMachine('chatroom_workspaceFileContentV2', 'by_machine_workingDir_path', 30),
   byMachine('chatroom_workspaceFileContentRequests', 'by_machine_status'),
   byMachine('chatroom_workspaceFileWriteRequests', 'by_machine_status'),

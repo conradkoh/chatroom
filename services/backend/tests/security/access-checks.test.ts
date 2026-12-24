@@ -100,7 +100,6 @@ const ALLOWED_WITHOUT_ACCESS_CHECK: Record<string, string[]> = {
     'denyAuthRequest', // PRE-EXISTING: uses getAuthenticatedWebUser
     'validateSession', // This IS the session validation endpoint
     'touchSession', // PRE-EXISTING: validates session internally
-    'revokeSession', // PRE-EXISTING: validates session internally
     'revokeOwnSession', // Revokes only the calling CLI token; idempotent logout
     'listUserSessions', // PRE-EXISTING: validates session internally
   ],
@@ -119,8 +118,6 @@ const ALLOWED_WITHOUT_ACCESS_CHECK: Record<string, string[]> = {
   // sessions.ts: session management — uses internal session validation
   'sessions.ts': [
     'listMySessions', // PRE-EXISTING: uses internal session lookup
-    'revokeSession', // PRE-EXISTING: uses internal session lookup
-    'revokeAllOtherSessions', // PRE-EXISTING: uses internal session lookup
     'updateSessionActivity', // PRE-EXISTING: uses internal session lookup
   ],
   // attendance.ts: PRE-EXISTING — chatroom-scoped, no access checks
@@ -143,7 +140,6 @@ const ALLOWED_WITHOUT_ACCESS_CHECK: Record<string, string[]> = {
     'getDiscussionState',
     'getDiscussionMessages',
     'getDiscussionConclusion',
-    'getDiscussionsForPresentation',
     'createDiscussion',
     'addDiscussionMessage',
     'concludeDiscussion',
@@ -160,10 +156,6 @@ const ALLOWED_WITHOUT_ACCESS_CHECK: Record<string, string[]> = {
     'startPresenting',
     'stopPresenting',
   ],
-  // tasks.ts: PRE-EXISTING — getTaskLimits is a public config query
-  'tasks.ts': ['getTaskLimits'],
-  // workspaceFiles.ts: deprecated v1 mutations — throw immediately, no data written
-  'workspaceFiles.ts': ['syncFileTree', 'fulfillFileContent'],
   // skills.ts: getDefaultSkillContent reads only static registry data — no DB access, no sensitive data
   'skills.ts': ['getDefaultSkillContent'],
   // e2e.ts: dev-only seeding mutation gated by E2E_SEEDING_ENABLED env var

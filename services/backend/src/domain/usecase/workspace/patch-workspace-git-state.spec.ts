@@ -83,18 +83,6 @@ async function readUnitRows(target: Target) {
   }));
 }
 
-/** Reads the legacy blob row for the target, if any. */
-async function readBlobRow(target: Target) {
-  return t.run(async (ctx) =>
-    ctx.db
-      .query('chatroom_workspaceGitState')
-      .withIndex('by_machine_workingDir', (q) =>
-        q.eq('machineId', target.machineId).eq('workingDir', target.workingDir)
-      )
-      .first()
-  );
-}
-
 const WORKTREE_UNIT: WorkspaceGitStateUnit = {
   kind: 'worktree',
   isDirty: true,
@@ -147,7 +135,6 @@ describe('patchWorkspaceGitState', () => {
     expect(rows.remotes).toBeNull();
     expect(rows.pullRequests).toBeNull();
     expect(rows.checks).toBeNull();
-    expect(await readBlobRow(target)).toBeNull();
   });
 
   test('identical unit produces no write (updatedAt and _id unchanged)', async () => {

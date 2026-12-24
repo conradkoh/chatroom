@@ -37,7 +37,6 @@ import { assertAgentTargetIsActiveWorkspace } from '../src/domain/usecase/agent/
 import { assertMachineBelongsToChatroom } from '../src/domain/usecase/agent/assert-machine-belongs-to-chatroom';
 import { assertWorkspaceBelongsToAgentRequest } from '../src/domain/usecase/agent/assert-workspace-belongs-to-agent-request';
 import { authorizeAgentStart as authorizeAgentStartUseCase } from '../src/domain/usecase/agent/authorize-agent-start';
-import { getAgentConfigForStart } from '../src/domain/usecase/agent/get-agent-config-for-start';
 import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
 import { projectAgentLifecycleFact as projectAgentLifecycleFactUseCase } from '../src/domain/usecase/agent/project-agent-lifecycle-fact';
 import { requestAgentRestart } from '../src/domain/usecase/agent/request-agent-restart';
@@ -1699,54 +1698,6 @@ export const getAgentRestartMetrics = query({
   },
 });
 
-/** Returns total agent restart counts for the last 1h and 24h,
- *  scoped to a specific chatroom + role + machineId.
- *  Used for the compact inline stats row shown per agent in the panel.
- */
-export const getAgentRestartSummary = query({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    role: v.string(),
-    chatroomId: v.id('chatroom_rooms'),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return { count3h: 0, count3d: 0 };
-
-    const machineAccessResult = await checkAccess(ctx, {
-      accessor: { type: 'user', id: auth.userId },
-      resource: { type: 'machine', id: args.machineId },
-      permission: 'read-access',
-    });
-    if (!machineAccessResult.ok) return { count3h: 0, count3d: 0 };
-
-    const now = Date.now();
-    const since3h = Math.floor((now - 3 * 3_600_000) / 3_600_000) * 3_600_000;
-    const since3d = Math.floor((now - 3 * 24 * 3_600_000) / 3_600_000) * 3_600_000;
-
-    // Query rows for chatroom + role starting from 3d ago
-    const rows = await ctx.db
-      .query('chatroom_agentRestartMetrics')
-      .withIndex('by_chatroom_role_hour', (q) =>
-        q.eq('chatroomId', args.chatroomId).eq('role', args.role).gte('hourBucket', since3d)
-      )
-      .filter((q) => q.eq(q.field('machineId'), args.machineId))
-      .collect();
-
-    let count3h = 0;
-    let count3d = 0;
-    for (const row of rows) {
-      count3d += row.count;
-      if (row.hourBucket >= since3h) {
-        count3h += row.count;
-      }
-    }
-
-    return { count3h, count3d };
-  },
-});
-
 /** Returns restart summary for an agent role within a chatroom, aggregated across all machines. */
 export const getAgentRestartSummaryByRole = query({
   args: {
@@ -1851,26 +1802,6 @@ export const getAgentRestartSummariesByRoles = query({
 // ============================================================================
 // NEW QUERIES — Phase 3 (use-case wrappers)
 // ============================================================================
-
-/** Returns the data needed to populate the "Start Agent" form for a specific role. */
-/** Returns the data needed to populate the "Start Agent" form for a specific role. */
-export const getAgentStartConfig = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-    role: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return null;
-
-    return getAgentConfigForStart(ctx, {
-      chatroomId: args.chatroomId,
-      role: args.role,
-      userId: auth.userId,
-    });
-  },
-});
 
 /**
  * Full assigned task row for a single nudge/inject action (includes task.content).

@@ -650,117 +650,6 @@ export const listTasks = query({
   },
 });
 
-/** Returns all active (pending, acknowledged, in_progress) tasks in a chatroom, sorted by queue position. */
-export const listActiveTasks = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    // Validate session and check chatroom access
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-
-    // Get active tasks using the by_chatroom_status index to avoid full table scans
-    const [pendingTasks, acknowledgedTasks, inProgressTasks] = await Promise.all([
-      ctx.db
-        .query('chatroom_tasks')
-        .withIndex('by_chatroom_status', (q) =>
-          q.eq('chatroomId', args.chatroomId).eq('status', 'pending')
-        )
-        .collect(),
-      ctx.db
-        .query('chatroom_tasks')
-        .withIndex('by_chatroom_status', (q) =>
-          q.eq('chatroomId', args.chatroomId).eq('status', 'acknowledged')
-        )
-        .collect(),
-      ctx.db
-        .query('chatroom_tasks')
-        .withIndex('by_chatroom_status', (q) =>
-          q.eq('chatroomId', args.chatroomId).eq('status', 'in_progress')
-        )
-        .collect(),
-    ]);
-    const tasks = [...pendingTasks, ...acknowledgedTasks, ...inProgressTasks];
-
-    // Sort by queuePosition for active queue items
-    tasks.sort((a, b) => a.queuePosition - b.queuePosition);
-
-    // Apply limit if specified
-    if (args.limit) {
-      return tasks.slice(0, args.limit).map(withMarkdownContent);
-    }
-
-    return tasks.map(withMarkdownContent);
-  },
-});
-
-/** Returns completed tasks in a chatroom, sorted by most recently updated. */
-export const listArchivedTasks = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    // Validate session and check chatroom access
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-
-    // Get completed tasks using the by_chatroom_status index to avoid a full table scan
-    const tasks = await ctx.db
-      .query('chatroom_tasks')
-      .withIndex('by_chatroom_status', (q) =>
-        q.eq('chatroomId', args.chatroomId).eq('status', 'completed')
-      )
-      .collect();
-
-    // Sort by updatedAt descending (most recently updated first)
-    tasks.sort((a, b) => b.updatedAt - a.updatedAt);
-
-    // Apply limit if specified
-    if (args.limit) {
-      return tasks.slice(0, args.limit).map(withMarkdownContent);
-    }
-
-    return tasks.map(withMarkdownContent);
-  },
-});
-
-/** Returns the current in_progress or pending task for a chatroom. */
-export const getActiveTask = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-  },
-  handler: async (ctx, args) => {
-    // Validate session and check chatroom access (chatroom not needed)
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-
-    // First check for in_progress
-    const inProgress = await ctx.db
-      .query('chatroom_tasks')
-      .withIndex('by_chatroom_status', (q) =>
-        q.eq('chatroomId', args.chatroomId).eq('status', 'in_progress')
-      )
-      .first();
-
-    if (inProgress) {
-      return withMarkdownContent(inProgress);
-    }
-
-    // Then check for pending
-    const pending = await ctx.db
-      .query('chatroom_tasks')
-      .withIndex('by_chatroom_status', (q) =>
-        q.eq('chatroomId', args.chatroomId).eq('status', 'pending')
-      )
-      .first();
-
-    return pending ? withMarkdownContent(pending) : null;
-  },
-});
-
 /**
  * Promotes the oldest queued message in a chatroom.
  *
@@ -1233,17 +1122,6 @@ export const getTask = query({
       createdAt: task.createdAt,
       createdBy: task.createdBy,
       syncFailure: task.syncFailure,
-    };
-  },
-});
-
-/** Returns the configured task count and list limits. */
-export const getTaskLimits = query({
-  args: {},
-  handler: async () => {
-    return {
-      maxActiveTasks: MAX_ACTIVE_TASKS,
-      maxTaskListLimit: MAX_TASK_LIST_LIMIT,
     };
   },
 });
