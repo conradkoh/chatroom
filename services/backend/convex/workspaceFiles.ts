@@ -333,7 +333,7 @@ export const getPendingFileTreeRequests = query({
 
 /**
  * Marks a file tree request as fulfilled.
- * Called by the daemon after scanning and uploading the tree via syncFileTree.
+ * Called by the daemon after it uploads the tree with the V2 or V3 sync mutations.
  */
 export const fulfillFileTreeRequest = mutation({
   args: {

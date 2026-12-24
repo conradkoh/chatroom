@@ -102,7 +102,6 @@ import type * as lib_chatroomUtils from '../lib/chatroomUtils.js';
 import type * as lib_enhancedModeRetirement from '../lib/enhancedModeRetirement.js';
 import type * as lib_fileTreeDeltaOps from '../lib/fileTreeDeltaOps.js';
 import type * as lib_handoffRoles from '../lib/handoffRoles.js';
-import type * as lib_hierarchy from '../lib/hierarchy.js';
 import type * as lib_lastAtProjections from '../lib/lastAtProjections.js';
 import type * as lib_omitUndefined from '../lib/omitUndefined.js';
 import type * as lib_promoteNextTaskDeps from '../lib/promoteNextTaskDeps.js';
@@ -267,7 +266,6 @@ declare const fullApi: ApiFromModules<{
   'lib/enhancedModeRetirement': typeof lib_enhancedModeRetirement;
   'lib/fileTreeDeltaOps': typeof lib_fileTreeDeltaOps;
   'lib/handoffRoles': typeof lib_handoffRoles;
-  'lib/hierarchy': typeof lib_hierarchy;
   'lib/lastAtProjections': typeof lib_lastAtProjections;
   'lib/omitUndefined': typeof lib_omitUndefined;
   'lib/promoteNextTaskDeps': typeof lib_promoteNextTaskDeps;
