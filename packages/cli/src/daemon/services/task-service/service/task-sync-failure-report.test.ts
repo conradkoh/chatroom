@@ -52,6 +52,7 @@ function createBackend(snapshot: () => readonly AssignedTask[] = () => []) {
     applyResult: 'applied' as TaskProjectionApplyResult,
     applyError: undefined as Error | undefined,
     recordError: undefined as Error | undefined,
+    recordReplies: [] as { readonly recorded: boolean; readonly wait?: Promise<void> }[],
   };
   const mutationNames: string[] = [];
   const applyCalls: Record<string, unknown>[] = [];
@@ -70,7 +71,9 @@ function createBackend(snapshot: () => readonly AssignedTask[] = () => []) {
       if (name === RECORD_ENDPOINT) {
         recordCalls.push(args);
         if (state.recordError !== undefined) throw state.recordError;
-        return { recorded: true };
+        const reply = state.recordReplies.shift();
+        if (reply?.wait !== undefined) await reply.wait;
+        return { recorded: reply?.recorded ?? true };
       }
       if (name === CLEAR_ENDPOINT) {
         clearCalls.push(args);
@@ -392,6 +395,71 @@ describe('task sync failure reporting', () => {
     } finally {
       warn.mockRestore();
       log.mockRestore();
+    }
+  });
+
+  test('a failure the backend did not record stops tracking so reconcile sends no clear', async () => {
+    const repository = createInMemoryTaskStateRepository();
+    repository.replace([taskRow()]);
+    const fake = createBackend(() => [taskRow({ status: 'acknowledged' })]);
+    fake.state.applyResult = 'stale';
+    fake.state.recordReplies.push({ recorded: false });
+    const service = createService(repository, fake.backend);
+    services.push(service);
+
+    service.claimTaskForDelivery({ chatroomId: CHATROOM, role: ROLE, taskId: TASK_ID });
+    await service.flushTaskProjections();
+    await flushMicrotasks();
+
+    expect(fake.recordCalls).toHaveLength(1);
+
+    await service.reconcileTasksFromBackend();
+    await flushMicrotasks();
+
+    expect(fake.clearCalls).toEqual([]);
+  });
+
+  test('a recorded-false reply for an older failure keeps the newer failure tracked', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000);
+      const repository = createInMemoryTaskStateRepository();
+      repository.replace([taskRow()]);
+      const fake = createBackend(() => [taskRow({ status: 'in_progress', updatedAt: 3_000 })]);
+      let releaseFirstRecord!: () => void;
+      const firstRecordWait = new Promise<void>((resolve) => {
+        releaseFirstRecord = resolve;
+      });
+      fake.state.recordReplies.push({ recorded: false, wait: firstRecordWait }, { recorded: true });
+      fake.state.applyResult = 'stale';
+      const service = createService(repository, fake.backend);
+      services.push(service);
+
+      service.claimTaskForDelivery({ chatroomId: CHATROOM, role: ROLE, taskId: TASK_ID });
+      await service.flushTaskProjections();
+
+      vi.setSystemTime(2_000);
+      service.startTask({ chatroomId: CHATROOM, role: ROLE, taskId: TASK_ID });
+      await service.flushTaskProjections();
+
+      releaseFirstRecord();
+      await flushMicrotasks();
+      expect(fake.recordCalls).toHaveLength(2);
+
+      await service.reconcileTasksFromBackend();
+      await flushMicrotasks();
+
+      expect(fake.clearCalls).toEqual([
+        {
+          sessionId: SESSION,
+          machineId: MACHINE,
+          taskId: TASK_ID,
+          expectedReason: 'superseded',
+          expectedFirstFailureAt: 2_000,
+        },
+      ]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 
