@@ -149,6 +149,8 @@ export function ChatroomSwitcher() {
 
   const displayChatrooms = useMemo(() => {
     if (!isSearching && partitionStatus === 'ready' && preloadedChatrooms.length > 0) {
+      // The preload cache holds rows from an earlier status read. Re-sort so a
+      // status change reorders the cached rows before the preload effect commits.
       return sortChatroomSwitcherChatrooms(preloadedChatrooms, activeChatroomId, onlineChatroomIds);
     }
     return switcherChatrooms;

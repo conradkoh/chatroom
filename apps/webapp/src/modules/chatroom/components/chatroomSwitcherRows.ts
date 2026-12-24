@@ -1,5 +1,3 @@
-import { isChatroomActiveState } from '@workspace/shared/domain/chatroom-activity-status';
-
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { fuzzyFilter } from '@/lib/fuzzyMatch';
 import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/ephemeral/ephemeralCopy';
@@ -12,8 +10,10 @@ import type {
   ChatroomWithStatus,
   ListedEphemeralChild,
 } from '@/modules/chatroom/context/ChatroomListingContext';
-import { sortChatroomsWithCurrentFirst } from '@/modules/chatroom/utils/sortChatroomsWithCurrentFirst';
-import { getChatroomDisplayName } from '@/modules/chatroom/viewModels/chatroomViewModel';
+import {
+  getChatroomDisplayName,
+  isChatroomActiveForListing,
+} from '@/modules/chatroom/viewModels/chatroomViewModel';
 
 export const CHATROOM_SWITCHER_ITEM_ROW_HEIGHT = 32;
 export const CHATROOM_SWITCHER_HEADING_ROW_HEIGHT = 28;
@@ -55,7 +55,7 @@ export function getEphemeralChildSwitcherName(child: ListedEphemeralChild): stri
 }
 
 /**
- * The main chatroom ids that match the listing Active rule: own projected
+ * The main chatroom ids that match the Active listing rule: own projected
  * state `active` or `attention`, or a parent in `activeEphemeralParentIds`.
  */
 export function getOnlineChatroomIds(
@@ -63,10 +63,12 @@ export function getOnlineChatroomIds(
   statuses: ReadonlyMap<string, ChatroomStatus>,
   activeEphemeralParentIds: ReadonlySet<string> = EMPTY_CHATROOM_IDS
 ): ReadonlySet<string> {
-  const isOnline = (id: string): boolean =>
-    activeEphemeralParentIds.has(id) || isChatroomActiveState(statuses.get(id)?.state);
   return new Set(
-    chatrooms.filter((chatroom) => isOnline(chatroom._id)).map((chatroom) => chatroom._id)
+    chatrooms
+      .filter((chatroom) =>
+        isChatroomActiveForListing(chatroom, statuses, activeEphemeralParentIds)
+      )
+      .map((chatroom) => chatroom._id)
   );
 }
 
@@ -79,11 +81,10 @@ export function sortChatroomSwitcherChatrooms(
   currentChatroomId: string | null,
   onlineChatroomIds: ReadonlySet<string>
 ): ChatroomWithStatus[] {
-  const currentFirst = sortChatroomsWithCurrentFirst(chatrooms, currentChatroomId);
-  const current = currentFirst.find((chatroom) => chatroom._id === currentChatroomId);
-  const remaining = currentFirst.filter((chatroom) => chatroom !== current);
-  const online = remaining.filter((chatroom) => onlineChatroomIds.has(chatroom._id));
-  const offline = remaining.filter((chatroom) => !onlineChatroomIds.has(chatroom._id));
+  const current = chatrooms.find((chatroom) => chatroom._id === currentChatroomId);
+  const rest = chatrooms.filter((chatroom) => chatroom !== current);
+  const online = rest.filter((chatroom) => onlineChatroomIds.has(chatroom._id));
+  const offline = rest.filter((chatroom) => !onlineChatroomIds.has(chatroom._id));
   return current ? [current, ...online, ...offline] : [...online, ...offline];
 }
 

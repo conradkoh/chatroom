@@ -117,6 +117,11 @@ archived child never places its parent in `Active`. The child group stays
 nested under its parent. An offline parent with an online child moves into
 `Active` with its group.
 
+The Cmd K dialog uses the same rule to order its rows. In browse mode it shows
+the current chatroom first, then online chatrooms, then offline chatrooms. In
+search mode it shows matching online chatrooms before matching offline
+chatrooms. Fuzzy score order stays inside each group.
+
 A pending or failed owned-child read draws no group and no error text. The read
 retries on the next navigation.
 
