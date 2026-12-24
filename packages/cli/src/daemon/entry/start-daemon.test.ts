@@ -133,7 +133,7 @@ vi.mock('../local-web/client/lib/socket.js', () => ({
   ingestChatroomEvent,
 }));
 
-vi.mock('../infrastructure/persistence/index.js', () => ({
+vi.mock('../infrastructure/repository/persistence/index.js', () => ({
   createPersistenceStore,
 }));
 

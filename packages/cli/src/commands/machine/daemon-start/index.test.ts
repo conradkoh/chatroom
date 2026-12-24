@@ -137,7 +137,7 @@ vi.mock('../../../infrastructure/log-server/index.js', () => ({
   createLogServer: () => ({ db: {}, write: vi.fn(), flush: vi.fn(), close: logClose }),
   resolveLogsDbPath: () => '/tmp/daemon-start-routing.sqlite',
 }));
-vi.mock('../../../daemon/infrastructure/persistence/index.js', () => ({
+vi.mock('../../../daemon/infrastructure/repository/persistence/index.js', () => ({
   createPersistenceStore: () => ({ close: persistenceClose }),
 }));
 vi.mock('../../../daemon/infrastructure/repository/log-repository.js', () => ({

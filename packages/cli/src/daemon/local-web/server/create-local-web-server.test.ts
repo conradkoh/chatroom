@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { startLocalWebServer } from './create-local-web-server.js';
 import { openLogDatabase } from '../../../infrastructure/log-server/open-log-database.js';
-import { createPersistenceStore } from '../../infrastructure/persistence/index.js';
+import { createPersistenceStore } from '../../infrastructure/repository/persistence/index.js';
 import { createLogRepository } from '../../infrastructure/repository/log-repository.js';
 
 function tempDbPath(): string {

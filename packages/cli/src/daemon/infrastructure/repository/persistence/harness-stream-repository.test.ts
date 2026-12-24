@@ -4,9 +4,9 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { appendOutboundEvent } from './event-store.js';
-import { openDatabase } from './open-database.js';
-import { listHarnessStreamLines } from './read-model.js';
+import { openPersistenceDatabase } from './open-database.js';
+import { appendOutboundEvent } from './outbound-event-repository.js';
+import { listHarnessStreamLines } from './harness-stream-repository.js';
 
 function tempDbPath(): string {
   const dir = mkdtempSync(join(tmpdir(), 'v2-read-model-'));
@@ -29,32 +29,34 @@ function harnessStream(
 
 describe('listHarnessStreamLines', () => {
   it('returns harness.stream events in chronological order', () => {
-    const db = openDatabase(tempDbPath());
+    const connection = openPersistenceDatabase(tempDbPath());
     try {
-      appendOutboundEvent(db, harnessStream('h1', 'first', 100));
-      appendOutboundEvent(db, harnessStream('h1', 'second', 200));
-      appendOutboundEvent(db, harnessStream('h2', 'other', 300));
+      appendOutboundEvent(connection.db, harnessStream('h1', 'first', 100));
+      appendOutboundEvent(connection.db, harnessStream('h1', 'second', 200));
+      appendOutboundEvent(connection.db, harnessStream('h2', 'other', 300));
 
-      const lines = listHarnessStreamLines(db);
+      const lines = listHarnessStreamLines(connection.db);
       expect(lines).toEqual([
         harnessStream('h1', 'first', 100),
         harnessStream('h1', 'second', 200),
         harnessStream('h2', 'other', 300),
       ]);
     } finally {
-      db.close();
+      connection.close();
     }
   });
 
   it('filters by harness when provided', () => {
-    const db = openDatabase(tempDbPath());
+    const connection = openPersistenceDatabase(tempDbPath());
     try {
-      appendOutboundEvent(db, harnessStream('h1', 'a', 1));
-      appendOutboundEvent(db, harnessStream('h2', 'b', 2));
+      appendOutboundEvent(connection.db, harnessStream('h1', 'a', 1));
+      appendOutboundEvent(connection.db, harnessStream('h2', 'b', 2));
 
-      expect(listHarnessStreamLines(db, { harness: 'h1' })).toEqual([harnessStream('h1', 'a', 1)]);
+      expect(listHarnessStreamLines(connection.db, { harness: 'h1' })).toEqual([
+        harnessStream('h1', 'a', 1),
+      ]);
     } finally {
-      db.close();
+      connection.close();
     }
   });
 });

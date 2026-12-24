@@ -17,7 +17,7 @@ import { createLogHistoryUseCase } from '../domain/usecase/log-history.js';
 import { createLogSourcesUseCase } from '../domain/usecase/log-sources.js';
 import { createSubscribeEventStreamUseCase } from '../domain/usecase/subscribe-event-stream.js';
 import { createSubscribeLogStreamUseCase } from '../domain/usecase/subscribe-log-stream.js';
-import type { HarnessStreamRepository } from '../infrastructure/repository/harness-stream-repository.js';
+import type { HarnessStreamRepository } from '../infrastructure/repository/persistence/index.js';
 import type { LogRepository } from '../infrastructure/repository/log-repository.js';
 import { normalizeError } from '../infrastructure/socket/normalize-error.js';
 import {

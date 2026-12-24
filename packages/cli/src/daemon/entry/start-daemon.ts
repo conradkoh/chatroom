@@ -33,7 +33,7 @@ import {
   formatClaudeSdkLoadError,
   resolvePathToClaudeCodeExecutable,
 } from '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js';
-import { createPersistenceStore } from '../infrastructure/persistence/index.js';
+import { createPersistenceStore } from '../infrastructure/repository/persistence/index.js';
 import { createLogRepository } from '../infrastructure/repository/log-repository.js';
 import { ingestChatroomEvent } from '../local-web/client/lib/socket.js';
 import { startLocalWebServer } from '../local-web/server/create-local-web-server.js';

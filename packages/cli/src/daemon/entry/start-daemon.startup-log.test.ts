@@ -103,7 +103,7 @@ vi.mock('../../infrastructure/log-server/index.js', async (importOriginal) => {
   };
 });
 
-vi.mock('../infrastructure/persistence/index.js', () => ({
+vi.mock('../infrastructure/repository/persistence/index.js', () => ({
   createPersistenceStore: vi.fn(() => ({ close: vi.fn() })),
 }));
 

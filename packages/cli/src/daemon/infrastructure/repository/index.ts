@@ -1,5 +1,10 @@
 export {
   createEmptyHarnessStreamRepository,
   createHarnessStreamRepository,
-} from './harness-stream-repository.js';
+  createPersistenceStore,
+  type HarnessStreamLine,
+  type HarnessStreamRepository,
+  type OutboxStatus,
+  type PersistenceStore,
+} from './persistence/index.js';
 export { createLogRepository, type LogRepository } from './log-repository.js';

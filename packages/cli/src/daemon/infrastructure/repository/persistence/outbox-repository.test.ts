@@ -4,9 +4,9 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { appendOutboundEvent } from './event-store.js';
-import { openDatabase } from './open-database.js';
-import { enqueueOutbox, listPendingOutbox } from './outbox.js';
+import { openPersistenceDatabase } from './open-database.js';
+import { appendOutboundEvent } from './outbound-event-repository.js';
+import { enqueueOutbox, listPendingOutbox } from './outbox-repository.js';
 
 function tempDbPath(): string {
   const dir = mkdtempSync(join(tmpdir(), 'v2-outbox-'));
@@ -15,36 +15,36 @@ function tempDbPath(): string {
 
 describe('outbox', () => {
   it('enqueues pending row linked to outbound event', () => {
-    const db = openDatabase(tempDbPath());
+    const connection = openPersistenceDatabase(tempDbPath());
     try {
-      const eventId = appendOutboundEvent(db, {
+      const eventId = appendOutboundEvent(connection.db, {
         type: 'heartbeat',
         machineId: 'machine-1',
       });
-      const outboxId = enqueueOutbox(db, eventId);
+      const outboxId = enqueueOutbox(connection.db, eventId);
       expect(outboxId).toBeGreaterThan(0);
 
-      const pending = listPendingOutbox(db);
+      const pending = listPendingOutbox(connection.db);
       expect(pending).toEqual([{ id: outboxId, outboundEventId: eventId, target: 'convex' }]);
     } finally {
-      db.close();
+      connection.close();
     }
   });
 
   it('respects limit when listing pending rows', () => {
-    const db = openDatabase(tempDbPath());
+    const connection = openPersistenceDatabase(tempDbPath());
     try {
       for (let i = 0; i < 3; i++) {
-        const eventId = appendOutboundEvent(db, {
+        const eventId = appendOutboundEvent(connection.db, {
           type: 'heartbeat',
           machineId: `m-${i}`,
         });
-        enqueueOutbox(db, eventId);
+        enqueueOutbox(connection.db, eventId);
       }
 
-      expect(listPendingOutbox(db, 2)).toHaveLength(2);
+      expect(listPendingOutbox(connection.db, 2)).toHaveLength(2);
     } finally {
-      db.close();
+      connection.close();
     }
   });
 });
