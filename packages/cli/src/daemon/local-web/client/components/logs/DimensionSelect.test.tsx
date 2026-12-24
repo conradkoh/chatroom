@@ -55,11 +55,7 @@ describe('DimensionSelect', () => {
 
     openTrigger('Role');
     const options = await screen.findAllByRole('option');
-    expect(options.map((option) => option.textContent)).toEqual([
-      'All roles',
-      'new-role',
-      'prime',
-    ]);
+    expect(options.map((option) => option.textContent)).toEqual(['All roles', 'new-role', 'prime']);
     expect(options[2]?.getAttribute('aria-selected')).toBe('true');
   });
 

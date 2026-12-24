@@ -19,7 +19,7 @@ type Props = {
   onClearRole?: (() => void) | undefined;
   onClearHarness?: (() => void) | undefined;
   selectedLine?: LogLine | null | undefined;
-  onSelectLine?:( (line: LogLine) => void) | undefined;
+  onSelectLine?: ((line: LogLine) => void) | undefined;
   getChatroomName?: ((id: string) => string | undefined) | undefined;
 };
 export function LogViewer({

@@ -80,9 +80,7 @@ export async function fetchLogHistory(input: LogHistoryInput): Promise<LogsHisto
   await ensureConnected(s);
   return s.emitWithAck('logs.history', input) as Promise<LogsHistoryAck>;
 }
-export async function fetchLogDimensions(
-  input: LogDimensionsInput
-): Promise<LogsDimensionsAck> {
+export async function fetchLogDimensions(input: LogDimensionsInput): Promise<LogsDimensionsAck> {
   const s = getSocket();
   await ensureConnected(s);
   return s.emitWithAck('logs.dimensions', input) as Promise<LogsDimensionsAck>;

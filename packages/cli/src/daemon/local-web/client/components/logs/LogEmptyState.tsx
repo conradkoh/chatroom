@@ -21,7 +21,9 @@ export function LogEmptyState({ hasChatroom, role, harness, onClearRole, onClear
         {hasChatroom ? 'No logs in this time range' : 'Select a chatroom to view logs'}
       </p>
       {hasChatroom && !filtered && (
-        <p className="text-xs text-chatroom-text-muted">Start an agent session to see output here</p>
+        <p className="text-xs text-chatroom-text-muted">
+          Start an agent session to see output here
+        </p>
       )}
       {hasChatroom && filtered && (
         <>

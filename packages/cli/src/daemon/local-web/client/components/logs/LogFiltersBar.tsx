@@ -77,7 +77,10 @@ export function LogFiltersBar({
           title="Change the chatroom or time range to load the choices again"
           className="inline-flex items-center gap-1 text-xs text-chatroom-text-muted"
         >
-          <AlertCircle className="size-3 shrink-0 text-chatroom-status-warning" aria-hidden="true" />
+          <AlertCircle
+            className="size-3 shrink-0 text-chatroom-status-warning"
+            aria-hidden="true"
+          />
           <span>Filter choices did not refresh</span>
         </div>
       )}

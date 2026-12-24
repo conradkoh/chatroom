@@ -49,7 +49,11 @@ describe('logHistoryInputSchema', () => {
       logHistoryInputSchema.parse({ chatroomId: 'room1', fromTimestamp: 1000, toTimestamp: 2000 })
     ).toMatchObject({ fromTimestamp: 1000, toTimestamp: 2000 });
     expect(
-      logDimensionsInputSchema.parse({ chatroomId: 'room1', fromTimestamp: 1000, toTimestamp: 2000 })
+      logDimensionsInputSchema.parse({
+        chatroomId: 'room1',
+        fromTimestamp: 1000,
+        toTimestamp: 2000,
+      })
     ).toMatchObject({ fromTimestamp: 1000, toTimestamp: 2000 });
   });
 });

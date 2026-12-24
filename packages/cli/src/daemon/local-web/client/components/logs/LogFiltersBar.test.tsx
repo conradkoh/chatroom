@@ -21,9 +21,9 @@ describe('LogFiltersBar', () => {
     const { container } = render(<LogFiltersBar {...baseProps} dimensionsStatus="ready" />);
 
     expect(container.firstElementChild?.className).toContain('min-w-0');
-    expect(screen.getAllByText(/^(Time|Chatroom|Role|Harness)$/).map((el) => el.textContent)).toEqual(
-      ['Time', 'Chatroom', 'Role', 'Harness']
-    );
+    expect(
+      screen.getAllByText(/^(Time|Chatroom|Role|Harness)$/).map((el) => el.textContent)
+    ).toEqual(['Time', 'Chatroom', 'Role', 'Harness']);
   });
 
   it.each(['idle', 'pending', 'ready'] as const)(
