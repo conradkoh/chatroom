@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,21 +8,23 @@ import { LogsPage } from './LogsPage';
 import type { LogsDimensionsAck, LogsHistoryAck } from '@/api/types';
 
 const socket = vi.hoisted(() => ({
+  fetchChatrooms: vi.fn(),
   fetchLogDimensions: vi.fn(),
   fetchLogHistory: vi.fn(),
   subscribeLogStream: vi.fn(),
 }));
 vi.mock('@/lib/socket', () => socket);
-vi.mock('@/hooks/use-chatrooms', () => ({
-  useChatrooms: () => ({
-    data: [
-      { id: 'room-a', displayName: 'Room A' },
-      { id: 'room-b', displayName: 'Room B' },
-    ],
-    isLoading: false,
-    isError: false,
-  }),
-}));
+
+function renderPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <LogsPage />
+    </QueryClientProvider>
+  );
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -57,6 +60,15 @@ describe('LogsPage', () => {
   beforeEach(() => {
     Element.prototype.scrollTo = vi.fn();
     window.history.replaceState(null, '', '/?chatroomId=room-a&role=old-role');
+    socket.fetchChatrooms.mockReset().mockResolvedValue({
+      ok: true,
+      data: {
+        chatrooms: [
+          { id: 'room-a', displayName: 'Room A' },
+          { id: 'room-b', displayName: 'Room B' },
+        ],
+      },
+    });
     socket.fetchLogDimensions.mockReset();
     socket.fetchLogHistory.mockReset();
     socket.subscribeLogStream.mockReset().mockReturnValue(() => {});
@@ -72,7 +84,7 @@ describe('LogsPage', () => {
       .mockResolvedValueOnce(emptyHistory)
       .mockResolvedValueOnce(emptyHistory);
 
-    render(<LogsPage />);
+    renderPage();
 
     expect(await screen.findByText('first line')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Role' }).textContent).toBe('old-role');
@@ -145,7 +157,7 @@ describe('LogsPage', () => {
       .mockReturnValueOnce(secondDimensions.promise);
     socket.fetchLogHistory.mockResolvedValue(historyWith('kept line'));
 
-    render(<LogsPage />);
+    renderPage();
 
     expect(await screen.findByText('kept line')).toBeTruthy();
     expect(screen.queryByText('Filter choices did not refresh')).toBeNull();
@@ -168,5 +180,25 @@ describe('LogsPage', () => {
     });
     await waitFor(() => expect(screen.queryByText('Filter choices did not refresh')).toBeNull());
     expect(socket.fetchLogDimensions).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows the history failure with the retry hint and no choice failure notice', async () => {
+    socket.fetchLogDimensions.mockResolvedValue({
+      ok: true,
+      data: { roles: ['old-role'], harnesses: ['opencode'] },
+    });
+    socket.fetchLogHistory.mockResolvedValue({
+      ok: false,
+      error: { code: 'internal_error', message: 'boom' },
+    });
+
+    renderPage();
+
+    const errorState = await screen.findByRole('alert');
+    expect(within(errorState).getByText('Failed to load logs')).toBeTruthy();
+    expect(within(errorState).getByText('boom')).toBeTruthy();
+    expect(within(errorState).getByText('Change a filter to retry')).toBeTruthy();
+    expect(screen.queryByText('Filter choices did not refresh')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Role' }).textContent).toBe('old-role');
   });
 });
