@@ -273,6 +273,21 @@ describe('daemon task status sync failure', () => {
     }
   });
 
+  test('recordSyncFailure caps the stored error text at 500 characters', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('error-cap');
+    const taskId = await createBuilderTask(sessionId, chatroomId);
+
+    expect(
+      await recordSyncFailure({
+        sessionId,
+        machineId,
+        taskId,
+        failure: failure({ error: 'E'.repeat(600) }),
+      })
+    ).toEqual({ recorded: true });
+    expect(await readSyncFailure(taskId)).toEqual(failure({ error: 'E'.repeat(500) }));
+  });
+
   test('recordSyncFailure records superseded failures and clears when the statuses match', async () => {
     const { sessionId, chatroomId, machineId } = await seed('superseded');
     const taskId = await createEntryTask(sessionId, chatroomId);
@@ -649,6 +664,84 @@ describe('daemon task status sync failure', () => {
       order: { journalId: 'journal-a', sequence: 3 },
     });
     expect(await clearSyncFailure({ sessionId, machineId, taskId })).toEqual({ cleared: true });
+    expect(await readSyncFailure(taskId)).toBeUndefined();
+  });
+
+  test('clearSyncFailure refuses unauthorized, foreign, unrouted, and missing tasks', async () => {
+    const { sessionId, chatroomId, machineId } = await seed('clear-refuse');
+    const taskId = await createEntryTask(sessionId, chatroomId);
+    expect(await applyFact(sessionId, machineId, taskId, { order: CLAIM_ORDER })).toBe('applied');
+    const record = failure({
+      state: 'failed',
+      reason: 'backend_rejected',
+      attempts: 2,
+      firstFailureAt: 1_000,
+      lastAttemptAt: 2_000,
+    });
+    expect(await recordSyncFailure({ sessionId, machineId, taskId, failure: record })).toEqual({
+      recorded: true,
+    });
+
+    await expect(
+      clearSyncFailure({ sessionId: 'no-such-session' as SessionId, machineId, taskId })
+    ).rejects.toMatchObject({ data: { code: 'NOT_AUTHENTICATED' } });
+
+    const { sessionId: otherSessionId } = await createTestSession('task-sync-failure-clear-other');
+    const foreignMachineId = 'task-sync-failure-clear-foreign-machine';
+    await registerMachineWithDaemon(otherSessionId, foreignMachineId);
+    await expect(
+      clearSyncFailure({ sessionId, machineId: foreignMachineId, taskId })
+    ).rejects.toMatchObject({ data: { code: 'NOT_AUTHORIZED_MACHINE' } });
+
+    // The other user's machine cannot clear this task's record.
+    expect(
+      await clearSyncFailure({
+        sessionId: otherSessionId,
+        machineId: foreignMachineId,
+        taskId,
+        expectedReason: 'backend_rejected',
+        expectedFirstFailureAt: 1_000,
+      })
+    ).toEqual({ cleared: false });
+
+    // A task reassigned to a role with no placement on this machine cannot clear.
+    const unroutedTaskId = await createBuilderTask(sessionId, chatroomId);
+    expect(await recordSyncFailure({ sessionId, machineId, taskId: unroutedTaskId })).toEqual({
+      recorded: true,
+    });
+    await t.run((ctx) => ctx.db.patch('chatroom_tasks', unroutedTaskId, { assignedTo: 'planner' }));
+    expect(await clearSyncFailure({ sessionId, machineId, taskId: unroutedTaskId })).toEqual({
+      cleared: false,
+    });
+    expect(await readSyncFailure(unroutedTaskId)).toEqual(failure());
+
+    const missingTaskId = await createBuilderTask(sessionId, chatroomId);
+    await t.run((ctx) => ctx.db.delete('chatroom_tasks', missingTaskId));
+    expect(await clearSyncFailure({ sessionId, machineId, taskId: missingTaskId })).toEqual({
+      cleared: false,
+    });
+
+    // No refusal cleared or changed the record.
+    expect(await readSyncFailure(taskId)).toEqual(record);
+
+    // An expectation applies only when provided; a matching one clears.
+    expect(
+      await clearSyncFailure({ sessionId, machineId, taskId, expectedReason: 'backend_rejected' })
+    ).toEqual({ cleared: true });
+    expect(await readSyncFailure(taskId)).toBeUndefined();
+
+    expect(
+      await recordSyncFailure({
+        sessionId,
+        machineId,
+        taskId,
+        failure: record,
+        order: { journalId: 'journal-a', sequence: 3 },
+      })
+    ).toEqual({ recorded: true });
+    expect(
+      await clearSyncFailure({ sessionId, machineId, taskId, expectedFirstFailureAt: 1_000 })
+    ).toEqual({ cleared: true });
     expect(await readSyncFailure(taskId)).toBeUndefined();
   });
 
