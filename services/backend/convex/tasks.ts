@@ -406,16 +406,26 @@ export const completeTaskById = mutation({
         throw new Error(`Task is ${task.status}. Use --force to complete an active task.`);
       }
 
-      // For every role with a machine placement the daemon owns completion:
-      // it completes locally and projects `completed` with `completedAt`.
-      // Only the custom-role path without a placement still completes here.
       const placement = task.assignedTo
         ? await resolveRolePlacement(ctx, {
             chatroomId: task.chatroomId,
             role: task.assignedTo,
           })
         : null;
+      let machineOnline = false;
       if (placement !== null) {
+        const machineStatus = await ctx.db
+          .query('chatroom_machineStatus')
+          .withIndex('by_machineId', (q) => q.eq('machineId', placement.machineId))
+          .first();
+        machineOnline = machineStatus?.status === 'online';
+      }
+
+      // The daemon owns completion for a placed role while its machine is online:
+      // it completes locally and projects `completed` with `completedAt`.
+      // A machine with no live daemon cannot apply the action, so Convex completes
+      // the task directly and the machine stream receives a task_change delete.
+      if (placement !== null && machineOnline) {
         await enqueueMachineCommand(ctx, {
           machineId: placement.machineId,
           command: {
@@ -428,12 +438,13 @@ export const completeTaskById = mutation({
         return { success: true, taskId: args.taskId, wasForced: true };
       }
 
-      // Use FSM for transition.
+      // Use FSM for transition. This direct completion covers a custom role with
+      // no placement and a placed role whose machine has no live daemon.
       // Pass skipAgentStatusUpdate=true to suppress the task.completed event and participant
       // status patch. The agent process may still be running — it will update its own status
       // naturally when it calls get-next-task (→ agent.waiting) or crashes (→ agent.exited).
       // Emitting agent status events here would mislead the UI.
-      // Only a user-origin task keeps automatic promotion on the unplaced path;
+      // Only a user-origin task keeps automatic promotion on the direct path;
       // an agent-origin completion leaves promotion to the next trigger.
       await transitionTask(ctx, args.taskId, 'completed', 'completeTaskById', undefined, {
         skipAgentStatusUpdate: true,
@@ -450,7 +461,8 @@ export const completeTaskById = mutation({
 
       // Queue promotion for a placed room is daemon-owned: the force-complete
       // routes through the daemon, which requests promotion after the local
-      // completion. The unplaced transition above runs the guarded helper.
+      // completion. The direct transition above runs the guarded helper, which
+      // returns `daemon_owned` for a placed room.
       return { success: true, taskId: args.taskId, wasForced: true };
     }
 
