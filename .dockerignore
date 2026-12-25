@@ -1,0 +1,17 @@
+# Keep the build context to source and manifests only.
+.git
+.chatroom
+.turbo
+**/.turbo
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/playwright-report
+**/test-results
+*.tsbuildinfo
+.env*
+**/.env*
+.DS_Store
+packages/cli/.npm-publish
+packages/cli/src/daemon/local-web/client/build
