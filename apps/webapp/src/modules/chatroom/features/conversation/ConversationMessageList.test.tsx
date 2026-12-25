@@ -214,6 +214,7 @@ describe('scroll pinning and jump chip', () => {
 
   it('pins and scrolls to the bottom when a send request arrives while scrolled up', () => {
     const events = [makeEvent('msg-1')];
+    const onPinToBottomApplied = vi.fn();
     const { rerender } = renderList(
       <ConversationMessageList
         events={events}
@@ -233,10 +234,46 @@ describe('scroll pinning and jump chip', () => {
     ).not.toBeNull();
 
     rerender(
-      <ConversationMessageList events={events} pageId="a1" chatroomId="room-1" pinToBottomPending />
+      <ConversationMessageList
+        events={events}
+        pageId="a1"
+        chatroomId="room-1"
+        pinToBottomPending
+        onPinToBottomApplied={onPinToBottomApplied}
+      />
     );
 
     expect(list.scrollTop).toBe(800);
+    expect(document.querySelector('[data-testid="conversation-jump-to-new-messages"]')).toBeNull();
+    expect(onPinToBottomApplied).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds the send request while the feed has no events', () => {
+    const onPinToBottomApplied = vi.fn();
+    const { rerender } = renderList(
+      <ConversationMessageList
+        events={[]}
+        pageId="a1"
+        chatroomId="room-1"
+        pinToBottomPending
+        onPinToBottomApplied={onPinToBottomApplied}
+      />
+    );
+
+    expect(screen.getByText('No messages yet')).toBeDefined();
+    expect(onPinToBottomApplied).not.toHaveBeenCalled();
+
+    rerender(
+      <ConversationMessageList
+        events={[makeEvent('msg-1')]}
+        pageId="a1"
+        chatroomId="room-1"
+        pinToBottomPending
+        onPinToBottomApplied={onPinToBottomApplied}
+      />
+    );
+
+    expect(onPinToBottomApplied).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-testid="conversation-jump-to-new-messages"]')).toBeNull();
   });
 
@@ -1120,10 +1157,12 @@ describe('pinned tail follow on append', () => {
     ).not.toBeNull();
   });
 
-  it('stays pinned at the bottom when a row appends after a send request', () => {
+  it('stays pinned at the bottom when a row appends after a send request was applied', () => {
+    const onPinToBottomApplied = vi.fn();
     const { rerender } = renderList(
       <ConversationMessageList events={[userEvent]} pageId="a1" chatroomId="room-1" />
     );
+    // Unpin the feed: the send request must pin it again.
     container.scrollTop = 100;
     fireEvent.scroll(listEl());
 
@@ -1133,17 +1172,19 @@ describe('pinned tail follow on append', () => {
         pageId="a1"
         chatroomId="room-1"
         pinToBottomPending
+        onPinToBottomApplied={onPinToBottomApplied}
       />
     );
     expect(listEl().scrollTop).toBe(400);
+    expect(onPinToBottomApplied).toHaveBeenCalledTimes(1);
 
+    // The parent clears the request; the pinned tail follow alone keeps the bottom.
     container.scrollHeight = 1000;
     rerender(
       <ConversationMessageList
         events={[userEvent, appendedEvent]}
         pageId="a1"
         chatroomId="room-1"
-        pinToBottomPending
       />
     );
 

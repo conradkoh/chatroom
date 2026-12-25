@@ -131,6 +131,28 @@ function ConversationRows({
   );
 }
 
+export type ConversationMessageListProps = {
+  events: TimelineEvent[];
+  pageId: string | null;
+  /** The addressed room; timeline rows need it to read their own records (documents). */
+  chatroomId: string;
+  canLoadMore?: boolean;
+  isLoadingMore?: boolean;
+  onLoadMore?: () => void;
+} & (
+  | {
+      /** No user send is waiting for a pin. */
+      pinToBottomPending?: false;
+      onPinToBottomApplied?: never;
+    }
+  | {
+      /** A user send waits for the feed to pin and snap to the bottom once. */
+      pinToBottomPending: boolean;
+      /** Clear the pending request after the feed has applied it. */
+      onPinToBottomApplied: () => void;
+    }
+);
+
 export function ConversationMessageList({
   events,
   pageId,
@@ -140,19 +162,7 @@ export function ConversationMessageList({
   onLoadMore,
   pinToBottomPending = false,
   onPinToBottomApplied,
-}: {
-  events: TimelineEvent[];
-  pageId: string | null;
-  /** The addressed room; timeline rows need it to read their own records (documents). */
-  chatroomId: string;
-  canLoadMore?: boolean;
-  isLoadingMore?: boolean;
-  onLoadMore?: () => void;
-  /** True after a user send until the feed pins and snaps to the bottom. */
-  pinToBottomPending?: boolean;
-  /** Called after a pending send pin has been applied to the feed. */
-  onPinToBottomApplied?: () => void;
-}) {
+}: ConversationMessageListProps) {
   const { controller, isPinned, scrollToBottom } = useScrollController();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const prevScrollHeightRef = useRef(0);
@@ -190,8 +200,9 @@ export function ConversationMessageList({
     resetKey: pageId,
   });
 
-  // Page change → scroll to top + sync pin (dispatch scroll so controller unpins)
-  useEffect(() => {
+  // Page change → scroll to top + sync pin (dispatch scroll so controller unpins).
+  // Layout timing keeps the reset and the send pin in one commit, before paint.
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     el.scrollTop = 0;
@@ -202,7 +213,8 @@ export function ConversationMessageList({
   }, [pageId]);
 
   // Send-driven pin: a pending send pins the feed and snaps it to the bottom.
-  useEffect(() => {
+  // It returns early on the empty state so the request survives until rows exist.
+  useLayoutEffect(() => {
     if (!pinToBottomPending || events.length === 0) return;
     controller.current.snapToBottom();
     onPinToBottomApplied?.();
