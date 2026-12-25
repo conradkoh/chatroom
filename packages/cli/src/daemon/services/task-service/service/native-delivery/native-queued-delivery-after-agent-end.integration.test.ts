@@ -6,6 +6,7 @@
  * Wires NativeTaskDeliveryCoordinator → runNativeInjectionEffect → resumeTurn.
  */
 
+import { NATIVE_DELIVERY_SLOT_WAIT_MS } from '@workspace/backend/config/reliability.js';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel.js';
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
 import { NATIVE_TASK_INJECTED_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
@@ -549,9 +550,11 @@ describe('native queued delivery after agent_end', () => {
         });
         await startedListener!({ chatroomId, role, reason: 'user.start' });
         await vi.waitFor(() => expect(acquireNativeDeliverySlot).toHaveBeenCalledTimes(1));
-        expect(acquireNativeDeliverySlot).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining(runningConfig)
-        );
+        expect(acquireNativeDeliverySlot).toHaveBeenCalledExactlyOnceWith({
+          chatroomId,
+          role,
+          timeoutMs: NATIVE_DELIVERY_SLOT_WAIT_MS,
+        });
         await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
         expect(claims).toHaveBeenCalledTimes(1);
         expect(resumeTurnForSlot).toHaveBeenCalledTimes(1);

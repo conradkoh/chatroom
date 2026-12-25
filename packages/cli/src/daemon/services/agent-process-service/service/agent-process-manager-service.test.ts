@@ -7,7 +7,10 @@ import {
   type AgentProcessManagerService,
   type AgentProcessManagerServiceDependencies,
 } from './agent-process-manager-service.js';
-import type { AgentProcessOperationResult } from './ports/agent-process-lifecycle.js';
+import type {
+  AcquireNativeDeliverySlotInput,
+  AgentProcessOperationResult,
+} from './ports/agent-process-lifecycle.js';
 import type {
   EnsureRunningOpts,
   StopOpts,
@@ -73,6 +76,12 @@ const startInput = (chatroomId: string, role: string) =>
     reason: 'test',
     wantResume: false,
   }) as unknown as EnsureRunningOpts;
+
+const acquireInput = (
+  chatroomId: string,
+  role: string,
+  timeoutMs = 1_000
+): AcquireNativeDeliverySlotInput => ({ chatroomId, role, timeoutMs });
 
 const stopInput = (chatroomId: string, role: string, workingDir?: string) =>
   ({ chatroomId, role, reason: 'user.stop', ...(workingDir ? { workingDir } : {}) }) as StopOpts;
@@ -443,10 +452,7 @@ describe('AgentProcessManagerService', () => {
     });
 
     await expect(
-      service.acquireNativeDeliverySlot({
-        ...startInput('room-1', 'builder'),
-        agentHarness: 'cursor-sdk',
-      })
+      service.acquireNativeDeliverySlot(acquireInput('room-1', 'builder'))
     ).resolves.toBeNull();
     expect(execution.ensureRunning).not.toHaveBeenCalled();
     expect(execution.stop).not.toHaveBeenCalled();
@@ -471,11 +477,7 @@ describe('AgentProcessManagerService', () => {
         AgentProcessOperationResult
       >(),
     });
-    const acquiring = service.acquireNativeDeliverySlot({
-      ...startInput('room-1', 'builder'),
-      agentHarness: 'cursor-sdk',
-      timeoutMs: 1_000,
-    });
+    const acquiring = service.acquireNativeDeliverySlot(acquireInput('room-1', 'builder'));
     setTimeout(() => {
       slot = {
         state: 'running',
@@ -512,122 +514,13 @@ describe('AgentProcessManagerService', () => {
         AgentProcessOperationResult
       >(),
     });
-    const acquiring = service.acquireNativeDeliverySlot({
-      ...startInput('room-1', 'builder'),
-      agentHarness: 'cursor-sdk',
-      timeoutMs: 1_000,
-    });
+    const acquiring = service.acquireNativeDeliverySlot(acquireInput('room-1', 'builder'));
     setTimeout(() => {
       slot = { state: 'idle' };
       void startedListener?.({ chatroomId: 'room-1', role: 'builder' });
     }, 5);
 
     await expect(acquiring).resolves.toBeNull();
-  });
-
-  it('serializes a live config replacement against the same PID', async () => {
-    let slot: Record<string, unknown> = {
-      state: 'running',
-      pid: 55,
-      harness: 'claude-sdk',
-      model: 'old-model',
-      workingDir: '/tmp/workspace',
-      harnessSessionId: 'old-session',
-      nativeTurnPhase: 'idle',
-    };
-    const execution = {
-      ...createExecution([]),
-      getSlot: vi.fn(() => slot as never),
-      probeStart: vi.fn(async () => ({ ok: true as const })),
-      stop: vi.fn(async () => ({ success: true })),
-      ensureRunning: vi.fn(async (input) => {
-        slot = {
-          state: 'running',
-          pid: 56,
-          harness: input.agentHarness,
-          model: input.model,
-          workingDir: input.workingDir,
-          harnessSessionId: 'new-session',
-          nativeTurnPhase: 'idle',
-        };
-        return { success: true, pid: 56 };
-      }),
-    };
-    const service = createAgentProcessManagerService({
-      execution,
-      notifier: new InMemoryCommandNotifier<
-        AgentProcessManagerCommand,
-        AgentProcessOperationResult
-      >(),
-    });
-
-    await expect(
-      service.acquireNativeDeliverySlot({
-        ...startInput('room-1', 'builder'),
-        agentHarness: 'cursor-sdk',
-        model: 'new-model',
-      })
-    ).resolves.toMatchObject({ pid: 56, harnessSessionId: 'new-session' });
-
-    expect(execution.stop).toHaveBeenCalledWith({
-      chatroomId: 'room-1',
-      role: 'builder',
-      reason: 'daemon.respawn',
-      pid: 55,
-      workingDir: '/tmp/workspace',
-    });
-    expect(execution.ensureRunning).toHaveBeenCalledWith(
-      expect.objectContaining({
-        agentHarness: 'cursor-sdk',
-        model: 'new-model',
-        reason: 'daemon.respawn',
-      })
-    );
-    expect(vi.mocked(execution.probeStart).mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(execution.stop).mock.invocationCallOrder[0]!
-    );
-  });
-
-  it('keeps the live slot when delivery replacement admission is refused', async () => {
-    const slot = {
-      state: 'running',
-      pid: 55,
-      harness: 'opencode-sdk',
-      model: 'old-model',
-      workingDir: '/tmp/workspace',
-      harnessSessionId: 'old-session',
-      nativeTurnPhase: 'idle',
-    };
-    const execution = {
-      ...createExecution([]),
-      getSlot: vi.fn(() => slot as never),
-      probeStart: vi.fn(async () => ({
-        ok: false as const,
-        result: { success: false, error: 'stopped' },
-      })),
-      stop: vi.fn(async () => ({ success: true })),
-    };
-    const service = createAgentProcessManagerService({
-      execution,
-      notifier: new InMemoryCommandNotifier<
-        AgentProcessManagerCommand,
-        AgentProcessOperationResult
-      >(),
-    });
-    await expect(
-      service.acquireNativeDeliverySlot({
-        ...startInput('room-1', 'builder'),
-        agentHarness: 'cursor-sdk',
-        model: 'new-model',
-        timeoutMs: 1_000,
-      })
-    ).resolves.toBeNull();
-    expect(execution.stop).not.toHaveBeenCalled();
-    expect(execution.probeStart).toHaveBeenCalledOnce();
-    expect(execution.probeStart).toHaveBeenCalledWith(
-      expect.objectContaining({ reason: 'daemon.respawn' })
-    );
-    expect(execution.getSlot()).toMatchObject({ state: 'running', pid: 55 });
   });
 
   it('returns waiting for a ready slot when stop intent is already marked', async () => {
@@ -656,36 +549,29 @@ describe('AgentProcessManagerService', () => {
     });
 
     await expect(
-      service.acquireNativeDeliverySlot({
-        ...startInput('room-1', 'builder'),
-        agentHarness: 'cursor-sdk',
-      })
+      service.acquireNativeDeliverySlot(acquireInput('room-1', 'builder'))
     ).resolves.toBeNull();
+    expect(execution.isStopRequested).toHaveBeenCalledWith('room-1', 'builder');
     expect(execution.stop).not.toHaveBeenCalled();
     expect(execution.ensureRunning).not.toHaveBeenCalled();
   });
 
-  it('does not replace a live slot when stop intent appears before the lock', async () => {
-    let stopRequested = false;
+  it('returns the ready live slot regardless of its config fields', async () => {
     const slot = {
       state: 'running',
       pid: 55,
       harness: 'claude-sdk',
       model: 'old-model',
-      workingDir: '/tmp/workspace',
+      workingDir: '/tmp/other',
       harnessSessionId: 'old-session',
       nativeTurnPhase: 'idle',
     };
     const execution = {
       ...createExecution([]),
       getSlot: vi.fn(() => slot as never),
-      isStopRequested: vi.fn(() => stopRequested),
-      runSerializedForAgent: vi.fn(async (_key, operation) => {
-        stopRequested = true;
-        return operation();
+      runSerializedForAgent: vi.fn(async (): Promise<never> => {
+        throw new Error('runSerializedForAgent must not be called');
       }),
-      stop: vi.fn(async () => ({ success: true })),
-      ensureRunning: vi.fn(async () => ({ success: true })),
     };
     const service = createAgentProcessManagerService({
       execution,
@@ -696,15 +582,93 @@ describe('AgentProcessManagerService', () => {
     });
 
     await expect(
-      service.acquireNativeDeliverySlot({
-        ...startInput('room-1', 'builder'),
-        agentHarness: 'cursor-sdk',
-        model: 'new-model',
-      })
+      service.acquireNativeDeliverySlot(acquireInput('room-1', 'builder'))
+    ).resolves.toMatchObject({ pid: 55, harnessSessionId: 'old-session' });
+    expect(execution.getSlot).toHaveBeenCalledWith('room-1', 'builder');
+    expect(execution.isStopRequested).toHaveBeenCalledWith('room-1', 'builder');
+    expect(execution.probeStart).not.toHaveBeenCalled();
+    expect(execution.stop).not.toHaveBeenCalled();
+    expect(execution.ensureRunning).not.toHaveBeenCalled();
+    expect(execution.runSerializedForAgent).not.toHaveBeenCalled();
+  });
+
+  it('returns null at the deadline while the slot stays busy', async () => {
+    const slot = {
+      state: 'running',
+      pid: 55,
+      harnessSessionId: 's1',
+      nativeTurnPhase: 'turn_in_flight',
+    };
+    const execution = {
+      ...createExecution([]),
+      getSlot: vi.fn(() => slot as never),
+      runSerializedForAgent: vi.fn(async (): Promise<never> => {
+        throw new Error('runSerializedForAgent must not be called');
+      }),
+    };
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+    });
+
+    await expect(
+      service.acquireNativeDeliverySlot(acquireInput('room-1', 'builder', 20))
     ).resolves.toBeNull();
+    expect(execution.probeStart).not.toHaveBeenCalled();
+    expect(execution.stop).not.toHaveBeenCalled();
+    expect(execution.ensureRunning).not.toHaveBeenCalled();
+    expect(execution.runSerializedForAgent).not.toHaveBeenCalled();
+  });
+
+  it('throws when the signal is aborted before acquisition starts', async () => {
+    const execution = createExecution([]);
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+    });
+    const controller = new AbortController();
+    controller.abort(new Error('slot acquisition cancelled'));
+
+    await expect(
+      service.acquireNativeDeliverySlot({
+        ...acquireInput('room-1', 'builder'),
+        signal: controller.signal,
+      })
+    ).rejects.toThrow('slot acquisition cancelled');
+    expect(execution.getSlot).not.toHaveBeenCalled();
+  });
+
+  it('throws when the signal aborts while the slot is still starting', async () => {
+    const execution = {
+      ...createExecution([]),
+      getSlot: vi.fn(() => ({ state: 'spawning' }) as never),
+    };
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+    });
+    const controller = new AbortController();
+    const acquiring = service.acquireNativeDeliverySlot({
+      ...acquireInput('room-1', 'builder'),
+      signal: controller.signal,
+    });
+    setTimeout(() => controller.abort(new Error('cancelled while waiting')), 5);
+
+    await expect(acquiring).rejects.toThrow('cancelled while waiting');
+    expect(execution.probeStart).not.toHaveBeenCalled();
     expect(execution.stop).not.toHaveBeenCalled();
     expect(execution.ensureRunning).not.toHaveBeenCalled();
   });
+
   it('forwards the optional accepted-delivery observer through the execution port', async () => {
     const events: string[] = [];
     const execution = createExecution(events);

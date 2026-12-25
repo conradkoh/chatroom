@@ -250,10 +250,13 @@ describe('native-task-delivery-coordinator exact-task hydration', () => {
           }),
       },
     });
-    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await expect(coordinator.reconcileRoleTasks(params)).resolves.toEqual([]);
+    expect(logSpy).toHaveBeenCalledWith(
+      `[NativeDelivery:skip] ${ROLE}@${CHATROOM_ID} task ${TASK_ID} — agent_not_ready`
+    );
     expect(recordDeliveryFailure).not.toHaveBeenCalled();
     expect(clearDeliveryFailure).not.toHaveBeenCalled();
     expect(onTaskDelivered).not.toHaveBeenCalled();
