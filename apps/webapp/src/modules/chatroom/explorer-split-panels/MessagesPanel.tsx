@@ -12,6 +12,7 @@
 import type { FileEntry } from '../components/FileSelector/useFileSelector';
 import { MessageInput } from '../components/MessageInput';
 import { ChatroomMessagesPanel } from '../components/timeline/ChatroomMessagesPanel';
+import type { ConversationNavigationActions } from '../features/conversation/ConversationPanel';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -19,7 +20,7 @@ export interface MessagesPanelProps {
   chatroomId: string;
   // SendForm props
   onRegisterSendFormFocus?: (focusFn: () => void) => void;
-  onRegisterConversationNavigation?: (actions: { goToLatestPage: () => void }) => void;
+  onRegisterConversationNavigation?: (actions: ConversationNavigationActions) => void;
   onRequestComposerFocus?: () => void;
   onMessageSent?: () => void;
   autocompleteFiles?: FileEntry[];

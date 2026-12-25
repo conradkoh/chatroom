@@ -81,6 +81,7 @@ import { getActiveContextManagedDialog } from './context/contextManagedDialogsCo
 import { PendingFileHighlightProvider } from './context/PendingFileHighlightContext';
 import { WorkspaceFileLinkProvider } from './context/WorkspaceFileLinkContext';
 import { RightSplitPanel } from './explorer-split-panels/RightSplitPanel';
+import type { ConversationNavigationActions } from './features/conversation/ConversationPanel';
 import { StartWithFavoritesDialog } from './features/machine-config/components/StartWithFavoritesDialog';
 import { useExplorerSidebarVisible } from './hooks/persistence/useExplorerSidebarVisible';
 import { useExplorerSidebarWidth } from './hooks/persistence/useExplorerSidebarWidth';
@@ -877,7 +878,7 @@ function ChatroomDashboardContent({
 
   // Handle ActivityBar view changes with toggle sub-state support
   const focusSendFormRef = useRef<(() => void) | null>(null);
-  const conversationNavigationRef = useRef<{ goToLatestPage: () => void } | null>(null);
+  const conversationNavigationRef = useRef<ConversationNavigationActions | null>(null);
 
   const handleRegisterSendFormFocus = useCallback((fn: () => void) => {
     focusSendFormRef.current = fn;
@@ -900,14 +901,14 @@ function ChatroomDashboardContent({
   }, [activeView, explorerSplitViewEnabled]);
 
   const handleRegisterConversationNavigation = useCallback(
-    (actions: { goToLatestPage: () => void }) => {
+    (actions: ConversationNavigationActions) => {
       conversationNavigationRef.current = actions;
     },
     []
   );
 
   const handleConversationMessageSent = useCallback(() => {
-    conversationNavigationRef.current?.goToLatestPage();
+    conversationNavigationRef.current?.goToLatestPageAfterSend();
   }, []);
 
   const {
