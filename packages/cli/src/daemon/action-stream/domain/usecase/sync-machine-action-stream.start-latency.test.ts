@@ -7,17 +7,18 @@
  */
 import { describe, expect, test, vi } from 'vitest';
 
-import type { MachineActionStreamFeed } from './machine-action-stream-feed.js';
-import {
-  createMachineActionStream,
-  type MachineActionApplier,
-  type MachineActionStreamGateway,
-  type MachineSyncCursorStore,
-} from './machine-action-stream.js';
+import { createMachineActionStream } from './sync-machine-action-stream.js';
+import type { MachineActionApplier } from '../../../domain/entities/machine-action-stream-ports.js';
 import type {
   MachineActionStreamHead,
   MachineSyncCursor,
-} from '../../domain/entities/machine-action-stream.js';
+} from '../../../domain/entities/machine-action-stream.js';
+import { createNodeMachineActionRuntime } from '../../adapters/node-machine-action-runtime.js';
+import type {
+  MachineActionStreamFeedPort,
+  MachineActionStreamGateway,
+  MachineSyncCursorStore,
+} from '../entities/ports.js';
 
 type LatencyEntry =
   { seq: number; kind: 'start'; role: string } | { seq: number; kind: 'stop'; role: string };
@@ -100,7 +101,7 @@ function createStore() {
 
 function createFeedStub() {
   let listener: ((head: MachineActionStreamHead) => void) | undefined;
-  const feed: MachineActionStreamFeed = {
+  const feed: MachineActionStreamFeedPort = {
     subscribe: (next) => {
       listener = next;
       return () => {
@@ -138,6 +139,7 @@ function streamFor(
 ) {
   return createMachineActionStream({
     machineId: 'machine-1',
+    runtime: createNodeMachineActionRuntime(),
     gateway,
     store,
     applier,

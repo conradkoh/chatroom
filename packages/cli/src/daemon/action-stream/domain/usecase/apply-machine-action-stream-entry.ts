@@ -1,21 +1,19 @@
 /**
- * Composite machine action stream applier.
+ * Entry-kind router for the machine action stream.
  *
- * Routes one stream entry to the applier for its kind. The configuration
- * applier owns the durable applied map and sync position; the command applier
- * runs one start, restart, or stop command and resolves before the cursor
- * advances; the task applier applies one task change to the durable task store.
- * Ordinary start commands expose a concurrency lane keyed by agent slot; every
- * other entry stays an ordered barrier.
+ * The stream consumer and scoped dispatcher call this runner to execute one
+ * accepted entry. Configuration, command, and task-change handlers are injected
+ * as ports, so the router owns only routing and the legacy lane hint.
  */
 
-import type { MachineActionApplier } from './machine-action-stream.js';
+import { classifyMachineActionScope } from './classify-machine-action-scope.js';
+import type { MachineActionApplier } from '../../../domain/entities/machine-action-stream-ports.js';
 import type {
   AgentCommandStreamEntry,
   AgentConfigStreamEntry,
   MachineActionStreamEntry,
   TaskChangeStreamEntry,
-} from '../../domain/entities/machine-action-stream.js';
+} from '../../../domain/entities/machine-action-stream.js';
 
 export interface MachineActionStreamApplierDeps {
   readonly config: MachineActionApplier<AgentConfigStreamEntry>;
@@ -24,17 +22,18 @@ export interface MachineActionStreamApplierDeps {
 }
 
 /**
- * Concurrent lane for an ordinary start command.
- * Restart-reason starts and every other kind stay strict barriers.
+ * Legacy concurrency hint for callers that still plan stream pages directly.
+ * Ordinary starts use the shared chatroom slot lane; restarts and team-switch
+ * commands stay barriers. The scoped dispatcher classifies lanes separately.
  */
 function commandConcurrencyKey(entry: AgentCommandStreamEntry): string | undefined {
-  const command = entry.command;
-  if (command.type !== 'agent.requestStart') return undefined;
-  if (command.reason === 'user.restart') return undefined;
-  if (entry.teamSwitchChatroomId !== undefined) return undefined;
-  return `agent:${command.chatroomId}:${command.role.toLowerCase()}:${command.workingDir}`;
+  return classifyMachineActionScope(entry).laneKey;
 }
 
+/**
+ * Creates the composite action applier that routes each entry kind to its
+ * injected handler and forwards stream position updates to the config handler.
+ */
 export function createMachineActionStreamApplier(
   deps: MachineActionStreamApplierDeps
 ): MachineActionApplier<MachineActionStreamEntry> {

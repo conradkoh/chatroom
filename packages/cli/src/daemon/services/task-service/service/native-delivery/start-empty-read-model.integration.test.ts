@@ -14,6 +14,7 @@ import { Effect } from 'effect';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { api } from '../../../../../api.js';
+import { createTaskChangeFeed } from '../../../../action-stream/domain/usecase/test-fixtures/task-change-feed.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
 import {
   AgentWorkManager,
@@ -22,7 +23,6 @@ import {
 } from '../../../agent-process-service/index.js';
 import { createInMemoryTaskHandoffRepository } from '../../infrastructure/repository/task-handoff/index.js';
 import { createTaskService } from '../task-service.js';
-import { createTaskChangeFeed } from '../test-fixtures/task-change-feed.js';
 
 const CHATROOM = 'room-1';
 const ROLE = 'builder';

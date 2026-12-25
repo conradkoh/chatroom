@@ -1,12 +1,12 @@
 /**
- * Machine action stream contracts shared by the daemon stream consumer and the
+ * Machine action stream entities shared by the daemon stream consumer and the
  * services it feeds.
  *
- * Every kind shares one per-machine monotonic `seq`, so one durable cursor
- * orders all kinds. The consumer applies entries in `seq` order, and a gap
- * waits. A contiguous run of ordinary start commands applies concurrently
- * across slots and serially within one slot; every other entry is an ordered
- * barrier. The cursor advances only after the full run persists.
+ * The backend allocates one monotonic `seq` per machine across every stream
+ * kind. A single durable cursor binds the daemon to one stream incarnation and
+ * tracks the last accepted position. The cursor advances only after the entry
+ * is durably accepted or applied; acknowledgement to Convex is separate and
+ * may retry.
  *
  * `TaskChangeOrigin` mirrors the backend wire values. `role_placement` marks a
  * task change emitted when a role placement is created or moves machines.

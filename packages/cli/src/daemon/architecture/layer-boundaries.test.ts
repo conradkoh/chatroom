@@ -18,6 +18,7 @@ const daemonRoot = join(cliPackageRoot, 'src/daemon');
 type LayerName =
   | 'domain/entities'
   | 'domain/usecase'
+  | 'action-stream'
   | 'inbound'
   | 'infrastructure'
   | 'services'
@@ -38,11 +39,17 @@ const CORE_LAYERS: readonly LayerName[] = [
   'services',
 ];
 
-const SLICE_LAYERS: readonly LayerName[] = ['local-web', 'ai-gateway', 'ephemeral'];
+const SLICE_LAYERS: readonly LayerName[] = [
+  'local-web',
+  'ai-gateway',
+  'ephemeral',
+  'action-stream',
+];
 
 const ALLOWED_DAEMON_LAYER_IMPORTS: Record<LayerName, readonly LayerName[]> = {
   'domain/entities': ['domain/entities'],
   'domain/usecase': ['domain/entities', 'domain/usecase'],
+  'action-stream': ['domain/entities', 'inbound', 'infrastructure', 'action-stream'],
   inbound: ['domain/entities', 'inbound'],
   infrastructure: ['domain/entities', 'infrastructure'],
   services: ['domain/entities', 'domain/usecase', 'inbound', 'infrastructure', 'services'],
@@ -55,6 +62,7 @@ const ALLOWED_DAEMON_LAYER_IMPORTS: Record<LayerName, readonly LayerName[]> = {
     'local-web',
     'ai-gateway',
     'ephemeral',
+    'action-stream',
     'entry',
   ],
   'local-web': [
@@ -72,6 +80,7 @@ const ALLOWED_DAEMON_LAYER_IMPORTS: Record<LayerName, readonly LayerName[]> = {
 const LAYER_ORDER: readonly LayerName[] = [
   'domain/entities',
   'domain/usecase',
+  'action-stream',
   'inbound',
   'infrastructure',
   'services',
@@ -222,10 +231,12 @@ function scanLayerBoundaries(sources: readonly DaemonSource[]): Violation[] {
   return violations;
 }
 
-/** Finds production call sites of `.onUpdate(` outside `inbound/`. */
+/** Finds production call sites of `.onUpdate(` outside inbound/ and slice adapters. */
 function findWatchesOutsideInbound(sources: readonly DaemonSource[]): string[] {
   return sources
-    .filter(({ path }) => !path.startsWith('inbound/'))
+    .filter(
+      ({ path }) => !path.startsWith('inbound/') && !path.startsWith('action-stream/adapters/')
+    )
     .filter(({ source }) => /\.onUpdate\s*\(/.test(source))
     .map(({ path }) => path);
 }

@@ -53,6 +53,7 @@ import { ConvexAgenticQueryRunRepository } from '../../infrastructure/repos/conv
 import { BufferedJournalFactory } from '../../infrastructure/repos/journal-factory.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
 import { formatTimestamp } from '../../utils/format-timestamp.js';
+import type { MachineActionStreamFeedPort } from '../action-stream/index.js';
 import type { BoundHarness } from '../domain/entities/bound-harness.js';
 import type {
   ClaimedStopCommand,
@@ -75,7 +76,6 @@ import type { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
 import { createRepositoryLedgerService } from '../domain/usecase/repository-ledger-service.js';
 import { requestRestartAgent } from '../domain/usecase/request-restart-agent.js';
 import { createRestartOrchestratorInFlight } from '../domain/usecase/restart-orchestrator.js';
-import type { MachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import { createLogObserverFeed } from '../inbound/state-feed/log-observer-feed.js';
 import { ProcessManager } from '../infrastructure/local/process/manager.js';
@@ -107,7 +107,7 @@ export type DaemonRuntimeDeps = {
   agentProcessManagerService: AgentProcessManagerService;
   wsClient: ConvexClient;
   /** Head feed the machine action stream subscribes on start; the feed owns the Convex watch. */
-  machineActionStreamFeed: MachineActionStreamFeed;
+  machineActionStreamFeed: MachineActionStreamFeedPort;
   layers: Layer.Layer<
     | DaemonSessionService
     | DaemonAgentProcessManagerService
@@ -168,6 +168,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
   let runResolve: (() => void) | null = null;
   let shutdownWatchdog: ReturnType<typeof setTimeout> | null = null;
 
+  // fallow-ignore-next-line complexity
   const forceExit = (code: number): never => {
     try {
       if (commandRuns) forceKillAllCommands(commandRuns.process);

@@ -1,4 +1,3 @@
-import type { MachineActionStreamGateway } from './machine-action-stream.js';
 import { api } from '../../../api.js';
 import {
   mapMachineActionStreamAck,
@@ -11,6 +10,7 @@ import type {
   MachineActionStreamHead,
   MachineActionStreamPage,
 } from '../../domain/entities/machine-action-stream.js';
+import type { MachineActionStreamGateway } from '../domain/entities/ports.js';
 
 /** Transport-agnostic Convex handle; matches how the stream consumer is tested. */
 type Backend = {

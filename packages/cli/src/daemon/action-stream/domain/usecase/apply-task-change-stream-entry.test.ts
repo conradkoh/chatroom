@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
-import { createTaskChangeStreamApplier } from './task-change-stream-applier.js';
-import type { AssignedTask } from '../../domain/entities/assigned-task.js';
+import { createTaskChangeStreamApplier } from './apply-task-change-stream-entry.js';
+import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import type {
   TaskChangeOrigin,
   TaskChangeStreamEntry,
-} from '../../domain/entities/machine-action-stream.js';
+} from '../../../domain/entities/machine-action-stream.js';
 
 const TASK: AssignedTask = {
   taskId: 'task-1',

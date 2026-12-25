@@ -8,12 +8,13 @@ import { describe, expect, test, vi } from 'vitest';
 import { createAgentConfigRegistry, type AgentConfigRegistry } from './agent-config-registry.js';
 import { createAgentConfigStreamApplier } from './agent-config-stream-applier.js';
 import { api } from '../../../../api.js';
-import { createConvexMachineActionStreamGateway } from '../../../inbound/action-stream/convex-machine-action-stream-gateway.js';
-import { createMachineActionStreamFeed } from '../../../inbound/action-stream/machine-action-stream-feed.js';
 import {
+  createConvexMachineActionStreamGateway,
   createMachineActionStream,
+  createMachineActionStreamFeed,
+  createNodeMachineActionRuntime,
   type MachineActionStream,
-} from '../../../inbound/action-stream/machine-action-stream.js';
+} from '../../../action-stream/index.js';
 import {
   createInboxStateStore,
   type InboxStateStore,
@@ -192,6 +193,7 @@ function createSession(
   });
   const stream = createMachineActionStream({
     machineId: 'machine-1',
+    runtime: createNodeMachineActionRuntime(),
     gateway: createConvexMachineActionStreamGateway(harness.backend, 'session-1', 'machine-1'),
     store,
     applier: createAgentConfigStreamApplier(registry),

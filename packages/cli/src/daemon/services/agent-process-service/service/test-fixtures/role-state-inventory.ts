@@ -44,7 +44,8 @@ export const OWNED_STATE_FILES = {
     'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-stop.ts',
   taskHandoffRepository:
     'packages/cli/src/daemon/services/task-service/infrastructure/repository/task-handoff/task-handoff-repository.ts',
-  machineActionStream: 'packages/cli/src/daemon/inbound/action-stream/machine-action-stream.ts',
+  machineActionStream:
+    'packages/cli/src/daemon/action-stream/domain/usecase/sync-machine-action-stream.ts',
 } as const;
 
 export type OwnedStateFile = (typeof OWNED_STATE_FILES)[keyof typeof OWNED_STATE_FILES];

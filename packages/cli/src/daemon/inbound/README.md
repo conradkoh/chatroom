@@ -39,25 +39,7 @@ notification channel. `entry/` builds the port and injects the consumer.
 
 ### Machine action stream
 
-`action-stream/` owns the per-machine ordered action stream. The consumer holds one durable
-`appliedSeq` cursor in `inboxes.sqlite` and applies every entry kind in `seq` order.
-
-| File                                      | Role                                                          |
-| ----------------------------------------- | ------------------------------------------------------------- |
-| `machine-action-stream.ts`                | Durable cursor, ordered apply loop, monotonic acknowledgement |
-| `machine-action-stream-feed.ts`           | Small `api.daemon.machineActionStream.getHead` watch          |
-| `convex-machine-action-stream-gateway.ts` | Convex read and acknowledge adapter                           |
-| `machine-action-applier.ts`               | Routes each entry kind to its service applier                 |
-| `task-change-stream-applier.ts`           | Applies task changes to the task store; ignores its own echo  |
-
-- The feed publishes only the head and never a snapshot payload.
-- A bound-consistent feed head replaces the per-sync head read when `seq >= cursor`.
-- A feed head at the cursor skips the page read and keeps acknowledgement retry.
-- A gap in `seq` waits. An entry at or below the cursor is a no-op.
-- Contiguous ordinary `agent.requestStart` entries apply concurrently across slots and serially within one slot.
-- Stop, restart, team-switch, config, task, wake, promotion, and completion entries stay barriers. A `user.restart` start and a team-switch-marked entry stay barriers too.
-- The cursor advances only after every entry in the run persists. The applier persists service state before the cursor advances; the cursor persists before the acknowledgement.
-- Task changes arrive in `seq` order. `daemon.taskStatus.listActive` is a bounded snapshot reconcile source for the task store (boot, agent start, periodic safety net, stream reset, and rejected projections), never a daemon watch.
+The machine action stream slice lives at `../action-stream/` with its own domain entities, use cases, and adapters. It ingests through `inbound/` contract/core pieces (Convex subscription and notification channel) but owns its gateway, feed, cursor, scope policy, and dispatcher. See [action-stream/README.md](../action-stream/README.md).
 
 ### Pending-row sources
 

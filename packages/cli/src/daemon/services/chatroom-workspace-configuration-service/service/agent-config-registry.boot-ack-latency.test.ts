@@ -8,8 +8,11 @@ import { describe, expect, test } from 'vitest';
 import { createAgentConfigRegistry } from './agent-config-registry.js';
 import { createAgentConfigStreamApplier } from './agent-config-stream-applier.js';
 import { api } from '../../../../api.js';
-import { createConvexMachineActionStreamGateway } from '../../../inbound/action-stream/convex-machine-action-stream-gateway.js';
-import { createMachineActionStream } from '../../../inbound/action-stream/machine-action-stream.js';
+import {
+  createConvexMachineActionStreamGateway,
+  createMachineActionStream,
+  createNodeMachineActionRuntime,
+} from '../../../action-stream/index.js';
 import { createInboxStateStore } from '../../../infrastructure/repository/inbox-state/index.js';
 
 const ACK_DELAY_MS = 10;
@@ -68,6 +71,7 @@ describe('AgentConfigRegistry boot acknowledgement cost', () => {
     });
     const stream = createMachineActionStream({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       gateway: createConvexMachineActionStreamGateway(backend, 'session-1', 'machine-1'),
       store,
       applier: createAgentConfigStreamApplier(registry),
