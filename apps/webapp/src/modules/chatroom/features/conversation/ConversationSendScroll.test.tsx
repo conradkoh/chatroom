@@ -1,17 +1,21 @@
 /**
  * End-to-end send scroll: real MessageInput → registered conversation navigation action
  * → ConversationPanel → ConversationMessageList scroll position.
- * Only the Convex boundary and the timeline row renderer are substituted.
+ * The conversation page state, the Convex queries, and the timeline row renderer are stubs.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useCallback, useRef } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ConversationNavigationActions } from './ConversationPanel';
+import type * as UseConversationModule from './hooks/useConversation';
 import { AttachmentsProvider } from '../../attachments';
 import { MessageInput } from '../../components/MessageInput';
 import { ChatroomMessagesPanel } from '../../components/timeline/ChatroomMessagesPanel';
 import { StartInNewSessionPreferenceProvider } from '../../hooks/useStartInNewSessionPreference';
+import { mapMessageToTimelineEvent } from '../../timeline/mapMessageToTimelineEvent';
+import type { TimelineEvent } from '../../timeline/types';
 
 const mockUseConversation = vi.fn();
 const mockSendMessage = vi.fn();
@@ -129,26 +133,26 @@ vi.mock('../../components/timeline/TimelineEventRow', () => ({
   ),
 }));
 
-function makeEvent(id: string, content: string, creationTime: number) {
-  return {
-    id,
-    kind: 'user_message' as const,
-    creationTime,
-    message: {
-      _id: id,
-      content,
-      type: 'message' as const,
-      senderRole: 'user' as const,
-      _creationTime: creationTime,
-    },
-  };
+type ConversationState = ReturnType<typeof UseConversationModule.useConversation>;
+
+/** A Convex `Id` is a branded string; a fixture has no database to mint one. */
+const markerId = (id: string) => id as Id<'chatroom_messages'>;
+
+function makeEvent(id: string, content: string, creationTime: number): TimelineEvent {
+  return mapMessageToTimelineEvent({
+    _id: id,
+    type: 'message',
+    senderRole: 'user',
+    content,
+    _creationTime: creationTime,
+  });
 }
 
-function pageState(overrides: Record<string, unknown>) {
+function pageState(overrides: Partial<ConversationState>): ConversationState {
   return {
     events: [],
     messages: [],
-    pageNav: null,
+    pageNav: undefined,
     pageKind: 'session',
     isLoading: false,
     isLoadingMore: false,
@@ -157,7 +161,7 @@ function pageState(overrides: Record<string, unknown>) {
     hasPrevPage: false,
     hasNextPage: false,
     isOnLatestPage: true,
-    pageId: 'marker-latest',
+    pageId: markerId('marker-latest'),
     goToPrevPage: vi.fn(),
     goToNextPage: vi.fn(),
     goToLatestPage: vi.fn(),
@@ -300,7 +304,7 @@ describe('conversation send scroll', () => {
     const goToLatestPage = vi.fn();
     let state = pageState({
       events: [makeEvent('old-1', 'old message', 100)],
-      pageId: 'marker-old',
+      pageId: markerId('marker-old'),
       hasPrevPage: true,
       isOnLatestPage: false,
       goToLatestPage,
@@ -317,7 +321,7 @@ describe('conversation send scroll', () => {
     container.scrollHeight = 1200;
     state = pageState({
       events: [makeEvent('old-1', 'old message', 100)],
-      pageId: 'marker-latest',
+      pageId: markerId('marker-latest'),
       isLoading: true,
       hasPrevPage: true,
       isOnLatestPage: true,
@@ -333,7 +337,7 @@ describe('conversation send scroll', () => {
 
     state = pageState({
       events: [makeEvent('latest-1', 'hello', 150), makeEvent('latest-2', 'continue message', 200)],
-      pageId: 'marker-latest',
+      pageId: markerId('marker-latest'),
       hasPrevPage: true,
       isOnLatestPage: true,
       goToLatestPage,
