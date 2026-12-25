@@ -20,7 +20,9 @@ fi
 status=0
 "$@" || status=$?
 
-if [ "$status" -eq 0 ] && [ -n "$GENERATED_OWNER" ]; then
+# Restore the owner even on failure so a partial write cannot leave root-owned
+# files in the host bind mount.
+if [ -n "$GENERATED_OWNER" ]; then
   chown -R "$GENERATED_OWNER" "$GENERATED_DIR" 2>/dev/null || true
 fi
 
