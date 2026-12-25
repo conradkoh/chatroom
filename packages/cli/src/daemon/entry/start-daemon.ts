@@ -213,6 +213,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
           /** Slot mirror: what the daemon believes each chatroom/role process is. */
           slots: init.agentProcessManager.getDebugState(chatroomId),
           agentProcessService: init.agentProcessManagerService.debugState?.() ?? null,
+          /** Scope-partitioned action queue (pending items, dead letters, last accepted seq). */
+          machineActionQueue: init.machineActionDispatcher?.debugState() ?? null,
           /** In-memory task read model that native delivery reads. */
           taskInboxReadModel: init.taskService.debugState(chatroomId),
           /** Role-scoped work-manager counts (reconcile, recovery, retry state). */

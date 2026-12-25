@@ -32,11 +32,16 @@ import { getErrorMessage } from '../../utils/convex-error.js';
 import { formatTimestamp } from '../../utils/format-timestamp.js';
 import type { SessionId } from '../../utils/session-id.js';
 import { harnessCapabilitiesFingerprint } from '../domain/entities/harness-capabilities-fingerprint.js';
-import type { AgentCommandStreamEntry } from '../domain/entities/machine-action-stream.js';
+import type {
+  AgentCommandStreamEntry,
+  MachineActionStreamEntry,
+} from '../domain/entities/machine-action-stream.js';
 import { createConvexMachineActionStreamGateway } from '../inbound/action-stream/convex-machine-action-stream-gateway.js';
 import { createMachineActionStreamApplier } from '../inbound/action-stream/machine-action-applier.js';
+import { classifyMachineActionScope } from '../inbound/action-stream/machine-action-scope-policy.js';
 import { createMachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
 import { createMachineActionStream } from '../inbound/action-stream/machine-action-stream.js';
+import { createScopedActionDispatcher } from '../inbound/action-stream/scoped-action-dispatcher.js';
 import { createTaskChangeStreamApplier } from '../inbound/action-stream/task-change-stream-applier.js';
 import { createInboundHandlerSlot } from '../inbound/handler-slot.js';
 import {
@@ -258,19 +263,45 @@ export function assembleDaemonSessionInit(args: {
   });
   // The runtime registers the command stream handler before the stream starts.
   const commandStreamHandlerSlot = createInboundHandlerSlot<AgentCommandStreamEntry>();
-  const machineActionStream = createMachineActionStream({
+  const actionExecutor = createMachineActionStreamApplier({
+    config: createAgentConfigStreamApplier(agentConfigRegistry),
+    command: {
+      reset: () => undefined,
+      apply: (entry) => commandStreamHandlerSlot.dispatch(entry),
+    },
+    task: createTaskChangeStreamApplier(taskService),
+  });
+  const machineActionDispatcher = createScopedActionDispatcher<MachineActionStreamEntry>({
+    machineId,
+    store: inboxStateStore,
+    execute: actionExecutor,
+    classify: classifyMachineActionScope,
+    // Config is a cheap durable projection: apply it during ingest so the
+    // stream cursor and config readiness never disagree. Side-effectful
+    // commands and task changes are queued per scope.
+    project: (entry) => {
+      if (entry.kind !== 'agent_config') return false;
+      agentConfigRegistry.applyStreamEvent(entry.event);
+      return true;
+    },
+  });
+  const baseMachineActionStream = createMachineActionStream({
     machineId,
     gateway: createConvexMachineActionStreamGateway(deps.backend, typedSessionId, machineId),
     store: inboxStateStore,
-    applier: createMachineActionStreamApplier({
-      config: createAgentConfigStreamApplier(agentConfigRegistry),
-      command: {
-        reset: () => undefined,
-        apply: (entry) => commandStreamHandlerSlot.dispatch(entry),
-      },
-      task: createTaskChangeStreamApplier(taskService),
-    }),
+    applier: machineActionDispatcher.applier,
   });
+  const machineActionStream = {
+    start: async (feed?: Parameters<typeof baseMachineActionStream.start>[0]) => {
+      machineActionDispatcher.start();
+      await baseMachineActionStream.start(feed);
+    },
+    stop: () => {
+      baseMachineActionStream.stop();
+      machineActionDispatcher.stop();
+    },
+    appliedSeq: () => baseMachineActionStream.appliedSeq(),
+  };
   const machineActionStreamFeed = createMachineActionStreamFeed({
     wsClient,
     sessionId: typedSessionId,
@@ -306,6 +337,7 @@ export function assembleDaemonSessionInit(args: {
     taskStateRepository,
     agentConfigRegistry,
     machineActionStream,
+    machineActionDispatcher,
     commandStreamHandlerSlot,
     machineActionStreamFeed,
     agentLifecycleOutbox,
