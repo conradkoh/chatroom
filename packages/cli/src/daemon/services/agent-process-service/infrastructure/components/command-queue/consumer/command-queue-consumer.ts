@@ -77,14 +77,31 @@ export class CommandQueueConsumer<T, TResult = unknown> {
     renewalTimer.unref?.();
 
     try {
+      await this.dispatchAndNotify(message);
+      await this.deleteSettledMessage(message);
+    } finally {
+      clearInterval(renewalTimer);
+    }
+  }
+
+  private async dispatchAndNotify(message: ReceivedCommandMessage<T>): Promise<void> {
+    try {
       const result = await this.deps.dispatch(message);
       this.publishNotification(message, 'succeeded', undefined, result);
-      await this.deps.queue.deleteMessage(message.receiptHandle);
     } catch (error) {
       this.publishNotification(message, 'failed', error);
       this.deps.onError?.(error, message);
-    } finally {
-      clearInterval(renewalTimer);
+    }
+  }
+
+  private async deleteSettledMessage(message: ReceivedCommandMessage<T>): Promise<void> {
+    // A failed command is terminal: the caller is notified and can enqueue a new
+    // command. Retaining it would hold its FIFO message group's lease forever and
+    // block every later command in that group.
+    try {
+      await this.deps.queue.deleteMessage(message.receiptHandle);
+    } catch (error) {
+      this.deps.onError?.(error, message);
     }
   }
 

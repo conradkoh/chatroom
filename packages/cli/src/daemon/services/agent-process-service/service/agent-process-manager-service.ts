@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { DaemonStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
 
 import { assertStartSucceeded, assertStopSucceeded } from './operation-result-assertions.js';
-import type { AgentProcessCommandBus } from './ports/agent-process-command-bus.js';
+import type {
+  AgentProcessCommandBus,
+  AgentProcessCommandMessage,
+} from './ports/agent-process-command-bus.js';
 import type {
   EnsureAgentProcessInput,
   HandleAgentProcessExitInput,
@@ -342,6 +345,11 @@ interface PendingOperation {
   reject(error: unknown): void;
 }
 
+function operationIdOf(message: AgentProcessCommandMessage): string {
+  const operationId = (message.body as { operationId?: unknown }).operationId;
+  return typeof operationId === 'string' ? operationId : message.messageId;
+}
+
 /**
  * Composes the imperative service API with the FIFO command queue.
  *
@@ -355,6 +363,8 @@ export function createAgentProcessManagerService(
   const pendingOperations = new Map<string, PendingOperation>();
   let processingStarted = false;
   let resetting = false;
+  let resetChain: Promise<unknown> = Promise.resolve();
+  let pendingResets = 0;
 
   const runExclusive = <T>(key: AgentKey, operation: () => Promise<T>): Promise<T> => {
     return deps.execution.runSerializedForAgent(key, operation);
@@ -534,6 +544,66 @@ export function createAgentProcessManagerService(
     }
   };
 
+  const cancelPurgedCommands = (
+    purgedMessages: Awaited<ReturnType<AgentProcessCommandBus['purge']>>
+  ): Set<string> => {
+    const cancelledOperationIds = new Set<string>();
+    const cancellationError = new Error('Agent process manager reset cancelled the command');
+
+    for (const message of purgedMessages) {
+      const operationId = operationIdOf(message);
+      cancelledOperationIds.add(operationId);
+      deps.notifier.publish({
+        eventId: randomUUID(),
+        operationId,
+        messageId: message.messageId,
+        messageGroupId: message.messageGroupId,
+        body: message.body,
+        status: 'cancelled',
+        completedAt: Date.now(),
+        receiveCount: message.receiveCount,
+        error: cancellationError,
+      });
+    }
+
+    for (const [operationId, pending] of pendingOperations) {
+      if (!cancelledOperationIds.has(operationId)) continue;
+      pendingOperations.delete(operationId);
+      pending.reject(cancellationError);
+    }
+
+    return cancelledOperationIds;
+  };
+
+  const runReset = async (
+    input: AgentProcessManagerResetInput
+  ): Promise<AgentProcessManagerResetResult> => {
+    const wasProcessing = processingStarted;
+    // Allow lifecycle calls accepted immediately before reset to enqueue
+    // before the purge boundary is reached.
+    await Promise.resolve();
+    if (wasProcessing) await deps.commandBus.stop();
+
+    await deps.execution.reset(input);
+    const messageGroupPrefix =
+      input.scope === 'chatroom'
+        ? `${input.chatroomId}:`
+        : `${input.chatroomId}:${input.role.toLowerCase()}`;
+    const purgedMessages = await deps.commandBus.purge({
+      scope: 'message-group-prefix',
+      messageGroupPrefix,
+    });
+    const cancelledOperationIds = cancelPurgedCommands(purgedMessages);
+
+    if (wasProcessing) deps.commandBus.start();
+
+    return {
+      input,
+      cancelledOperationIds: [...cancelledOperationIds],
+      purgedMessageCount: purgedMessages.length,
+    };
+  };
+
   return {
     startAgent,
 
@@ -549,67 +619,21 @@ export function createAgentProcessManagerService(
         submit((operationId) => ({ operationId, type: 'restart', input }))
       );
     },
-    // fallow-ignore-next-line complexity
-    reset: async (input) => {
-      if (resetting) throw new Error('Agent process manager reset is already in progress');
+    reset: (input) => {
+      // Resets are serialized because each one stops and restarts the shared
+      // command bus. Concurrent role stops (for example a team switch) must not
+      // fail each other with "reset is already in progress".
       resetting = true;
-      const wasProcessing = processingStarted;
-      // Allow lifecycle calls accepted immediately before reset to enqueue
-      // before the purge boundary is reached.
-      await Promise.resolve();
-      if (wasProcessing) await deps.commandBus.stop();
-
-      try {
-        await deps.execution.reset(input);
-        const messageGroupPrefix =
-          input.scope === 'chatroom'
-            ? `${input.chatroomId}:`
-            : `${input.chatroomId}:${input.role.toLowerCase()}`;
-        const purgedMessages = await deps.commandBus.purge({
-          scope: 'message-group-prefix',
-          messageGroupPrefix,
-        });
-        const cancelledOperationIds = new Set<string>();
-        const cancellationError = new Error('Agent process manager reset cancelled the command');
-
-        for (const message of purgedMessages) {
-          const operationId =
-            typeof message.body === 'object' &&
-            message.body !== null &&
-            'operationId' in message.body &&
-            typeof message.body.operationId === 'string'
-              ? message.body.operationId
-              : message.messageId;
-          cancelledOperationIds.add(operationId);
-          deps.notifier.publish({
-            eventId: randomUUID(),
-            operationId,
-            messageId: message.messageId,
-            messageGroupId: message.messageGroupId,
-            body: message.body,
-            status: 'cancelled',
-            completedAt: Date.now(),
-            receiveCount: message.receiveCount,
-            error: cancellationError,
-          });
-        }
-
-        for (const [operationId, pending] of pendingOperations) {
-          if (!cancelledOperationIds.has(operationId)) continue;
-          pendingOperations.delete(operationId);
-          pending.reject(cancellationError);
-        }
-
-        if (wasProcessing) deps.commandBus.start();
-
-        return {
-          input,
-          cancelledOperationIds: [...cancelledOperationIds],
-          purgedMessageCount: purgedMessages.length,
-        };
-      } finally {
-        resetting = false;
-      }
+      pendingResets += 1;
+      const run = resetChain.then(() => runReset(input));
+      resetChain = run.then(
+        () => undefined,
+        () => undefined
+      );
+      return run.finally(() => {
+        pendingResets -= 1;
+        if (pendingResets === 0) resetting = false;
+      });
     },
     runSerializedForAgent,
     subscribe: (filter, listener) => deps.notifier.subscribe(filter, listener),

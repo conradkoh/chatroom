@@ -108,6 +108,48 @@ describe('AgentProcessManagerService', () => {
     expect(events).toEqual([]);
   });
 
+  it('serializes concurrent resets instead of rejecting the later ones', async () => {
+    const events: string[] = [];
+    const execution = createExecution(events);
+    let releaseFirst!: () => void;
+    let resetCalls = 0;
+    execution.reset = vi.fn(async (input) => {
+      resetCalls += 1;
+      events.push(`reset:${input.scope}:${'role' in input ? input.role : '*'}`);
+      if (resetCalls === 1) {
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+    });
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+      consumer: { pollIntervalMs: 1, visibilityTimeoutMs: 100 },
+    });
+
+    const first = service.reset({
+      scope: 'chatroom-role',
+      chatroomId: 'room-1',
+      role: 'builder',
+    });
+    const second = service.reset({
+      scope: 'chatroom-role',
+      chatroomId: 'room-1',
+      role: 'reviewer',
+    });
+    await vi.waitFor(() => expect(events).toEqual(['reset:chatroom-role:builder']));
+    expect(service.debugState?.().resetting).toBe(true);
+
+    releaseFirst();
+    await expect(Promise.all([first, second])).resolves.toHaveLength(2);
+    expect(events).toEqual(['reset:chatroom-role:builder', 'reset:chatroom-role:reviewer']);
+    expect(service.debugState?.().resetting).toBe(false);
+  });
+
   it('resumes polling after resetting an active service', async () => {
     const events: string[] = [];
     const service = createAgentProcessManagerService({
