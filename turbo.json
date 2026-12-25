@@ -18,6 +18,14 @@
     "codegen": {
       "inputs": ["convex/**", "!convex/_generated/**", "package.json"],
       "outputs": ["convex/_generated/**"],
+      "passThroughEnv": [
+        "CONVEX_DEPLOY_KEY",
+        "CONVEX_DEPLOYMENT",
+        "CONVEX_SELF_HOSTED_URL",
+        "CONVEX_SELF_HOSTED_ADMIN_KEY",
+        "CONVEX_URL",
+        "VITE_CONVEX_URL"
+      ],
       "cache": true
     },
     "test": {
