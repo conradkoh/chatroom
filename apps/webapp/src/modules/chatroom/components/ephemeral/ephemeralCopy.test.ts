@@ -6,6 +6,7 @@ import {
   ELIGIBILITY_REASON_LABELS,
   EPHEMERAL_ARCHIVED_LABEL,
   EPHEMERAL_ARCHIVE_CONFIRM,
+  EPHEMERAL_BRANCH_LABELS,
   EPHEMERAL_CHILD_FALLBACK_NAME,
   EPHEMERAL_CHILD_FEEDBACK,
   EPHEMERAL_CLEANUP_COPY,
@@ -30,6 +31,10 @@ describe('ephemeralCopy', () => {
 
   it('names a child that has no name yet', () => {
     expect(EPHEMERAL_CHILD_FALLBACK_NAME).toBe('Ephemeral chatroom');
+  });
+
+  it('pins the detached-head branch label', () => {
+    expect(EPHEMERAL_BRANCH_LABELS).toEqual({ detachedHead: 'detached HEAD' });
   });
 
   it('covers the three non-not-main eligibility reasons', () => {
