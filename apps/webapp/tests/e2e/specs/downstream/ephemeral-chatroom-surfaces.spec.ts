@@ -33,6 +33,16 @@ const CHILD_NAMES = {
   'delete-failed': 'Delete failed child',
 } as const;
 
+const BRANCH_NAMES = {
+  known: 'Branch known child',
+  detached: 'Branch detached child',
+  long: 'Branch long child',
+  none: 'Branch none child',
+  starting: 'Branch starting child',
+} as const;
+
+const LONG_BRANCH = `feat/${'x'.repeat(59)}`;
+
 interface SeededRoom {
   client: ConvexHttpClient;
   sessionId: SessionId;
@@ -224,6 +234,48 @@ async function seedSingleReadyChild(room: SeededRoom, name: string): Promise<voi
     eligibility: 'eligible',
     children: [{ phase: 'ready', name }],
   });
+}
+
+/** Five children covering the known, detached, long, missing and starting branch states. */
+async function seedBranchChildren(
+  room: SeededRoom
+): Promise<Record<keyof typeof BRANCH_NAMES, Id<'chatroom_rooms'>>> {
+  const result = await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId: room.sessionId,
+    parentChatroomId: room.parentChatroomId,
+    eligibility: 'eligible',
+    children: [
+      { phase: 'ready', name: BRANCH_NAMES.known, branch: 'feat/invoices', agentStatus: 'working' },
+      { phase: 'ready', name: BRANCH_NAMES.detached, branch: 'HEAD' },
+      { phase: 'ready', name: BRANCH_NAMES.long, branch: LONG_BRANCH },
+      { phase: 'ready', name: BRANCH_NAMES.none },
+      { phase: 'starting', name: BRANCH_NAMES.starting, branch: 'feat/starting' },
+    ],
+  });
+  return Object.fromEntries(
+    (Object.keys(BRANCH_NAMES) as (keyof typeof BRANCH_NAMES)[]).map((key, index) => [
+      key,
+      result.childChatroomIds[index]!,
+    ])
+  ) as Record<keyof typeof BRANCH_NAMES, Id<'chatroom_rooms'>>;
+}
+
+function branchRow(surface: Locator, name: string): Locator {
+  return surface.locator(`[data-testid="ephemeral-child-row"]:has-text("${name}")`);
+}
+
+async function expectRowActionsInside(row: Locator): Promise<void> {
+  const rowBox = await row.boundingBox();
+  expect(rowBox).not.toBeNull();
+  const buttons = row.getByRole('button');
+  const count = await buttons.count();
+  expect(count).toBeGreaterThan(0);
+  for (let index = 0; index < count; index += 1) {
+    const box = await buttons.nth(index).boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(rowBox!.x - 0.5);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(rowBox!.x + rowBox!.width + 0.5);
+  }
 }
 
 /** Force the next cleanup retry mutation to reject in the browser, then succeed. */
@@ -943,6 +995,160 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
 
     await expect(page.getByText('Chatrooms', { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('ephemeral-children')).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+  });
+});
+
+test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () => {
+  test.describe.configure({ timeout: 120_000 });
+
+  test('shows the live branch on sidebar rows and keeps actions and notes', async ({
+    authenticatedPage: page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const room = await createParent(page);
+    await seedBranchChildren(room);
+    await openParent(page, room.parentChatroomId);
+    const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
+    await expect(group).toBeVisible({ timeout: 15_000 });
+    await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(5);
+
+    const known = branchRow(group, BRANCH_NAMES.known);
+    await expect(known).toHaveAttribute('data-density', 'nested');
+    await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
+    await expectReadyControls(known);
+
+    const detached = branchRow(group, BRANCH_NAMES.detached);
+    await expect(detached.getByTestId('ephemeral-child-branch')).toHaveText('detached HEAD');
+
+    const long = branchRow(group, BRANCH_NAMES.long);
+    const longLabel = long.getByTestId('ephemeral-child-branch');
+    await expect(longLabel).toHaveText(LONG_BRANCH);
+    expect(await longLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    await expectRowActionsInside(long);
+
+    for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
+      const row = branchRow(group, name);
+      await expect(row.getByTestId('ephemeral-child-branch')).toHaveCount(0);
+      await expect(row).not.toContainText('unknown');
+      await expect(row).not.toContainText('no branch');
+    }
+    await expect(
+      branchRow(group, BRANCH_NAMES.starting).getByTestId('ephemeral-child-state')
+    ).toHaveText('Starting');
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('shows the branch labels on /app card and table at 320px and 768px', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await seedBranchChildren(room);
+
+    for (const width of [320, 768]) {
+      await page.setViewportSize({ width, height: 568 });
+      await page.goto('/app');
+      await waitForAppListingReady(page);
+
+      for (const view of ['grid', 'table'] as const) {
+        await page.getByTitle(view === 'grid' ? 'Grid view' : 'Table view').click();
+        const group = page.getByTestId('listing-ephemeral-children');
+        await expect(group).toBeVisible({ timeout: 15_000 });
+        await expect(group).toHaveAttribute('data-surface', view === 'grid' ? 'card' : 'table');
+
+        const known = branchRow(group, BRANCH_NAMES.known);
+        await expect(known).toHaveAttribute('data-density', 'listing');
+        await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
+        await expect(
+          branchRow(group, BRANCH_NAMES.detached).getByTestId('ephemeral-child-branch')
+        ).toHaveText('detached HEAD');
+
+        const long = branchRow(group, BRANCH_NAMES.long);
+        const longLabel = long.getByTestId('ephemeral-child-branch');
+        await expect(longLabel).toHaveText(LONG_BRANCH);
+        expect(await longLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+        await expectRowActionsInside(long);
+
+        for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
+          await expect(branchRow(group, name).getByTestId('ephemeral-child-branch')).toHaveCount(0);
+        }
+        for (const name of [BRANCH_NAMES.known, BRANCH_NAMES.none, BRANCH_NAMES.long]) {
+          const box = await branchRow(group, name).boundingBox();
+          expect(box).not.toBeNull();
+          expect(Math.round(box!.height)).toBe(44);
+        }
+        await expectNoHorizontalScroll(page);
+      }
+    }
+  });
+
+  test('shows the branch labels in the mobile sheet at 320px and 390px', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await seedBranchChildren(room);
+
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 568 });
+      const { sheet } = await openSheet(page, room.parentChatroomId);
+
+      const known = branchRow(sheet, BRANCH_NAMES.known);
+      await expect(known).toHaveAttribute('data-density', 'panel');
+      await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
+      await expect(
+        branchRow(sheet, BRANCH_NAMES.detached).getByTestId('ephemeral-child-branch')
+      ).toHaveText('detached HEAD');
+
+      const long = branchRow(sheet, BRANCH_NAMES.long);
+      const longLabel = long.getByTestId('ephemeral-child-branch');
+      await expect(longLabel).toHaveText(LONG_BRANCH);
+      expect(await longLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      await expectRowActionsInside(long);
+
+      for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
+        await expect(branchRow(sheet, name).getByTestId('ephemeral-child-branch')).toHaveCount(0);
+      }
+      for (const name of [BRANCH_NAMES.known, BRANCH_NAMES.none, BRANCH_NAMES.long]) {
+        const box = await branchRow(sheet, name).boundingBox();
+        expect(box).not.toBeNull();
+        expect(Math.round(box!.height)).toBe(56);
+      }
+      await expectNoHorizontalScroll(page);
+    }
+  });
+
+  test('updates a branch label in place after patchWorkspaceGitState', async ({
+    authenticatedPage: page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const room = await createParent(page);
+    const { childChatroomIds } = await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId: room.sessionId,
+      parentChatroomId: room.parentChatroomId,
+      eligibility: 'eligible',
+      children: [{ phase: 'ready', name: BRANCH_NAMES.known, branch: 'feat/invoices' }],
+    });
+    const childId = childChatroomIds[0]!;
+    await openParent(page, room.parentChatroomId);
+    const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
+    const row = group.locator(`[data-testid="ephemeral-child-row"][data-chatroom-id="${childId}"]`);
+    await expect(row.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
+
+    const workspaces = await room.client.query(api.workspaces.listWorkspacesForChatroom, {
+      sessionId: room.sessionId,
+      chatroomId: childId,
+    });
+    const workspace = workspaces[0];
+    if (workspace === undefined) throw new Error('missing seeded child workspace');
+    const result = await room.client.mutation(api.workspaces.patchWorkspaceGitState, {
+      sessionId: room.sessionId,
+      machineId: workspace.machineId,
+      workingDir: workspace.workingDir,
+      unit: { kind: 'head', status: 'available', branch: 'feat/late' },
+    });
+    expect(result).toEqual({ applied: true });
+
+    await expect(row.getByTestId('ephemeral-child-branch')).toHaveText('feat/late');
     await expectNoHorizontalScroll(page);
   });
 });
