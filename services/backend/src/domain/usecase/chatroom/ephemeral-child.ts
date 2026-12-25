@@ -32,11 +32,15 @@ import {
   type StoredEphemeralStartError,
   type StoredEphemeralStartStepId,
 } from '../../entities/ephemeral-start';
+import { getPrimaryWorkspaceForChatroom } from '../workspace/get-primary-workspace-for-chatroom';
+import { findUnitRow } from '../workspace/workspace-git-unit-rows';
 
 /** One child as the sidebar reads it. */
 export const ephemeralChildValidator = v.object({
   chatroomId: v.id('chatroom_rooms'),
   name: v.optional(v.string()),
+  /** Live branch of the child's primary workspace. Omitted when unknown. Raw 'HEAD' means detached. */
+  branch: v.optional(v.string()),
   type: v.literal('ephemeral'),
   phase: ephemeralSetupPhaseValidator,
   machineId: v.optional(v.string()),
@@ -125,6 +129,7 @@ function buildEphemeralChild(input: {
   request: Doc<'chatroom_ephemeralStartRequests'> | null;
   missingParent: boolean;
   hasUnread: boolean;
+  branch: string | undefined;
 }): EphemeralChild {
   const { chatroom, setup, request } = input;
   const cleanupState = deriveEphemeralCleanupState(setup?.deleteState);
@@ -136,10 +141,33 @@ function buildEphemeralChild(input: {
     hasUnread: input.hasUnread,
     createdAt: chatroom._creationTime,
     ...(chatroom.name === undefined ? {} : { name: chatroom.name }),
+    ...(input.branch === undefined ? {} : { branch: input.branch }),
     ...(setup?.machineId === undefined ? {} : { machineId: setup.machineId }),
     ...(setup?.deleteError === undefined ? {} : { deleteError: setup.deleteError }),
     ...(cleanupState === undefined ? {} : { cleanupState }),
   };
+}
+
+/**
+ * Live branch of the child's own primary workspace.
+ *
+ * Reads the head unit row only, so sibling git-unit churn does not invalidate
+ * the child listing. Returns undefined when the child has no active workspace,
+ * the head row is missing or not available, or the branch is blank.
+ */
+async function readPrimaryWorkspaceBranch(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<string | undefined> {
+  const workspace = await getPrimaryWorkspaceForChatroom(ctx, chatroomId);
+  if (workspace === null) return undefined;
+  const head = await findUnitRow(ctx, 'head', {
+    machineId: workspace.machineId,
+    workingDir: workspace.workingDir,
+  });
+  if (head === null || head.status !== 'available') return undefined;
+  const branch = head.branch?.trim();
+  return branch ? branch : undefined;
 }
 
 /** Read the start request a setup names, if the setup names one. */
@@ -162,6 +190,7 @@ export async function readEphemeralChild(
 ): Promise<EphemeralChild> {
   const setup = await getEphemeralSetup(ctx, input.child._id);
   const request = await readStartRequest(ctx, setup);
+  const branch = await readPrimaryWorkspaceBranch(ctx, input.child._id);
   // One narrow point read per child: the materialized unread flag is the only
   // source that also reflects Mark as Unread.
   const unread = await ctx.db
@@ -176,5 +205,6 @@ export async function readEphemeralChild(
     request,
     missingParent: input.missingParent,
     hasUnread: unread?.hasUnread ?? false,
+    branch,
   });
 }

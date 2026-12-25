@@ -132,6 +132,60 @@ async function seedWorkspace(
   return workspaceId;
 }
 
+async function seedHeadRow(input: {
+  machineId: string;
+  workingDir: string;
+  status?: 'available' | 'not_found' | 'error';
+  branch?: string;
+}): Promise<void> {
+  await t.run((ctx) =>
+    ctx.db.insert('chatroom_workspaceGitHead', {
+      machineId: input.machineId,
+      workingDir: input.workingDir,
+      status: input.status ?? 'available',
+      ...(input.branch === undefined ? {} : { branch: input.branch }),
+      updatedAt: T0,
+    })
+  );
+}
+
+/** An active workspace row with no primary selection row. */
+async function seedUnselectedWorkspace(
+  chatroomId: ChatroomId,
+  machineId: string,
+  workingDir: string
+): Promise<Id<'chatroom_workspaces'>> {
+  return await t.run((ctx) =>
+    ctx.db.insert('chatroom_workspaces', {
+      chatroomId,
+      machineId,
+      workingDir,
+      hostname: 'proof-host',
+      registeredAt: T0,
+      registeredBy: 'user',
+    })
+  );
+}
+
+/** The same child view through both child queries. */
+async function readChildFromBothQueries(
+  session: Owner,
+  parentChatroomId: ChatroomId,
+  childId: ChatroomId
+) {
+  const perParent = await t.query(api.chatrooms.listEphemeralChildren, {
+    sessionId: session.sessionId,
+    parentChatroomId,
+  });
+  const owned = await t.query(api.chatrooms.listOwnedEphemeralChildren, {
+    sessionId: session.sessionId,
+  });
+  return {
+    perParent: perParent.find((child) => child.chatroomId === childId),
+    owned: owned.find((child) => child.chatroomId === childId),
+  };
+}
+
 async function seedHost(
   userId: Id<'users'>,
   input: { hostId?: string; servedMachineId?: string; lastSeenAt?: number } = {}
@@ -465,6 +519,168 @@ describe('chatroom type and listing', () => {
     expect(after).toHaveLength(3);
     expect(after.every((child) => child.missingParent)).toBe(true);
     expect(after.map((child) => child.parentChatroomId)).toEqual([parentId, parentId, parentId]);
+  });
+});
+
+// ─── Branch projection ──────────────────────────────────────────────────────
+
+describe('ephemeral child branch projection', () => {
+  test('both child queries return the live branch of the child primary workspace', async () => {
+    const session = await owner('branch-live');
+    const { parentId } = await seedEligibleParent(session, 'branch-live');
+    const childId = await seedChild(session.userId, parentId, 'child-branch');
+    await seedMachine('machine-child-live', session.userId);
+    await seedWorkspace(childId, 'machine-child-live', '/child/live/repo');
+    await seedHeadRow({
+      machineId: 'machine-child-live',
+      workingDir: '/child/live/repo',
+      branch: 'feat/invoices',
+    });
+
+    const { perParent, owned } = await readChildFromBothQueries(session, parentId, childId);
+    expect(perParent?.branch).toBe('feat/invoices');
+    expect(owned?.branch).toBe('feat/invoices');
+    if (owned === undefined) throw new Error('missing owned child');
+    const { parentChatroomId: _parentChatroomId, ...childView } = owned;
+    expect(childView).toEqual(perParent);
+  });
+
+  test('the branch updates after the head row changes through patchWorkspaceGitState', async () => {
+    const session = await owner('branch-patch');
+    const { parentId } = await seedEligibleParent(session, 'branch-patch');
+    const childId = await seedChild(session.userId, parentId, 'child-patch');
+    await seedMachine('machine-child-patch', session.userId);
+    await seedWorkspace(childId, 'machine-child-patch', '/child/patch/repo');
+    await seedHeadRow({
+      machineId: 'machine-child-patch',
+      workingDir: '/child/patch/repo',
+      branch: 'feat/invoices',
+    });
+
+    const before = await readChildFromBothQueries(session, parentId, childId);
+    expect(before.perParent?.branch).toBe('feat/invoices');
+    expect(before.owned?.branch).toBe('feat/invoices');
+
+    const result = await t.mutation(api.workspaces.patchWorkspaceGitState, {
+      sessionId: session.sessionId,
+      machineId: 'machine-child-patch',
+      workingDir: '/child/patch/repo',
+      unit: { kind: 'head', status: 'available', branch: 'feat/late' },
+    });
+    expect(result).toEqual({ applied: true });
+
+    const after = await readChildFromBothQueries(session, parentId, childId);
+    expect(after.perParent?.branch).toBe('feat/late');
+    expect(after.owned?.branch).toBe('feat/late');
+  });
+
+  test('both queries omit branch when the head row is absent, unavailable or blank', async () => {
+    const session = await owner('branch-absent');
+    const { parentId } = await seedEligibleParent(session, 'branch-absent');
+    const childId = await seedChild(session.userId, parentId, 'child-absent');
+    await seedMachine('machine-child-absent', session.userId);
+    await seedWorkspace(childId, 'machine-child-absent', '/child/absent/repo');
+
+    const absent = await readChildFromBothQueries(session, parentId, childId);
+    expect(absent.perParent).not.toHaveProperty('branch');
+    expect(absent.owned).not.toHaveProperty('branch');
+
+    await seedHeadRow({
+      machineId: 'machine-child-absent',
+      workingDir: '/child/absent/repo',
+      status: 'not_found',
+    });
+    const notFound = await readChildFromBothQueries(session, parentId, childId);
+    expect(notFound.perParent).not.toHaveProperty('branch');
+    expect(notFound.owned).not.toHaveProperty('branch');
+
+    await t.mutation(api.workspaces.patchWorkspaceGitState, {
+      sessionId: session.sessionId,
+      machineId: 'machine-child-absent',
+      workingDir: '/child/absent/repo',
+      unit: { kind: 'head', status: 'error', errorMessage: 'boom' },
+    });
+    const errored = await readChildFromBothQueries(session, parentId, childId);
+    expect(errored.perParent).not.toHaveProperty('branch');
+    expect(errored.owned).not.toHaveProperty('branch');
+
+    for (const blank of ['', '   ']) {
+      await t.mutation(api.workspaces.patchWorkspaceGitState, {
+        sessionId: session.sessionId,
+        machineId: 'machine-child-absent',
+        workingDir: '/child/absent/repo',
+        unit: { kind: 'head', status: 'available', branch: blank },
+      });
+      const result = await readChildFromBothQueries(session, parentId, childId);
+      expect(result.perParent).not.toHaveProperty('branch');
+      expect(result.owned).not.toHaveProperty('branch');
+    }
+  });
+
+  test('a child with no workspace returns no branch even when its parent has a branch', async () => {
+    const session = await owner('branch-parent-only');
+    const { parentId, machineId } = await seedEligibleParent(session, 'branch-parent-only');
+    await seedHeadRow({
+      machineId,
+      workingDir: '/Users/proof/repo',
+      branch: 'parent-branch',
+    });
+    const childId = await seedChild(session.userId, parentId, 'child-no-workspace');
+
+    const child = await readChildFromBothQueries(session, parentId, childId);
+    expect(child.perParent).not.toHaveProperty('branch');
+    expect(child.owned).not.toHaveProperty('branch');
+  });
+
+  test('two active workspaces use the primary selection and one unselected workspace still resolves', async () => {
+    const session = await owner('branch-primary');
+    const { parentId } = await seedEligibleParent(session, 'branch-primary');
+
+    const selectedChild = await seedChild(session.userId, parentId, 'child-primary');
+    await seedWorkspace(selectedChild, 'machine-chosen', '/child/chosen/repo');
+    await seedUnselectedWorkspace(selectedChild, 'machine-other', '/child/other/repo');
+    await seedHeadRow({
+      machineId: 'machine-chosen',
+      workingDir: '/child/chosen/repo',
+      branch: 'feat/chosen',
+    });
+    await seedHeadRow({
+      machineId: 'machine-other',
+      workingDir: '/child/other/repo',
+      branch: 'feat/other',
+    });
+
+    const selected = await readChildFromBothQueries(session, parentId, selectedChild);
+    expect(selected.perParent?.branch).toBe('feat/chosen');
+    expect(selected.owned?.branch).toBe('feat/chosen');
+
+    const unselectedChild = await seedChild(session.userId, parentId, 'child-unselected');
+    await seedUnselectedWorkspace(unselectedChild, 'machine-fallback', '/child/fallback/repo');
+    await seedHeadRow({
+      machineId: 'machine-fallback',
+      workingDir: '/child/fallback/repo',
+      branch: 'feat/fallback',
+    });
+
+    const fallback = await readChildFromBothQueries(session, parentId, unselectedChild);
+    expect(fallback.perParent?.branch).toBe('feat/fallback');
+    expect(fallback.owned?.branch).toBe('feat/fallback');
+  });
+
+  test('a detached head returns the raw HEAD branch', async () => {
+    const session = await owner('branch-detached');
+    const { parentId } = await seedEligibleParent(session, 'branch-detached');
+    const childId = await seedChild(session.userId, parentId, 'child-detached');
+    await seedWorkspace(childId, 'machine-detached', '/child/detached/repo');
+    await seedHeadRow({
+      machineId: 'machine-detached',
+      workingDir: '/child/detached/repo',
+      branch: 'HEAD',
+    });
+
+    const child = await readChildFromBothQueries(session, parentId, childId);
+    expect(child.perParent?.branch).toBe('HEAD');
+    expect(child.owned?.branch).toBe('HEAD');
   });
 });
 
