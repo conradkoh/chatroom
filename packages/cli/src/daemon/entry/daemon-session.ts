@@ -36,13 +36,13 @@ import type {
   AgentCommandStreamEntry,
   MachineActionStreamEntry,
 } from '../domain/entities/machine-action-stream.js';
+import { createMachineActionStreamApplier } from '../domain/usecase/apply-machine-action-stream-entry.js';
+import { createTaskChangeStreamApplier } from '../domain/usecase/apply-task-change-stream-entry.js';
+import { classifyMachineActionScope } from '../domain/usecase/classify-machine-action-scope.js';
+import { createScopedActionDispatcher } from '../domain/usecase/dispatch-scoped-machine-actions.js';
+import { createMachineActionStream } from '../domain/usecase/sync-machine-action-stream.js';
 import { createConvexMachineActionStreamGateway } from '../inbound/action-stream/convex-machine-action-stream-gateway.js';
-import { createMachineActionStreamApplier } from '../inbound/action-stream/machine-action-applier.js';
-import { classifyMachineActionScope } from '../inbound/action-stream/machine-action-scope-policy.js';
 import { createMachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
-import { createMachineActionStream } from '../inbound/action-stream/machine-action-stream.js';
-import { createScopedActionDispatcher } from '../inbound/action-stream/scoped-action-dispatcher.js';
-import { createTaskChangeStreamApplier } from '../inbound/action-stream/task-change-stream-applier.js';
 import { createInboundHandlerSlot } from '../inbound/handler-slot.js';
 import {
   createWorkspaceMembershipFeed,
@@ -58,9 +58,11 @@ import {
 } from '../infrastructure/outbox/index.js';
 import {
   createInboxStateStore,
+  createScopedActionQueueStore,
   resolveInboxDbPath,
 } from '../infrastructure/repository/inbox-state/index.js';
 import type { AgentLogSink } from '../infrastructure/repository/log/index.js';
+import { createNodeMachineActionRuntime } from '../infrastructure/runtime/node-machine-action-runtime.js';
 import {
   AgentProcessManager,
   createAgentProcessService,
@@ -271,11 +273,14 @@ export function assembleDaemonSessionInit(args: {
     },
     task: createTaskChangeStreamApplier(taskService),
   });
+  const actionDispatcherStore = createScopedActionQueueStore(inboxStateStore);
+  const machineActionRuntime = createNodeMachineActionRuntime();
   const machineActionDispatcher = createScopedActionDispatcher<MachineActionStreamEntry>({
     machineId,
-    store: inboxStateStore,
+    store: actionDispatcherStore,
     execute: actionExecutor,
     classify: classifyMachineActionScope,
+    runtime: machineActionRuntime,
     // Config is a cheap durable projection: apply it during ingest so the
     // stream cursor and config readiness never disagree. Side-effectful
     // commands and task changes are queued per scope.
@@ -290,6 +295,7 @@ export function assembleDaemonSessionInit(args: {
     gateway: createConvexMachineActionStreamGateway(deps.backend, typedSessionId, machineId),
     store: inboxStateStore,
     applier: machineActionDispatcher.applier,
+    runtime: machineActionRuntime,
   });
   const machineActionStream = {
     start: async (feed?: Parameters<typeof baseMachineActionStream.start>[0]) => {

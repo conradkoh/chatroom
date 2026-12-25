@@ -1,12 +1,12 @@
 /**
- * Machine action stream contracts shared by the daemon stream consumer and the
+ * Machine action stream entities shared by the daemon stream consumer and the
  * services it feeds.
  *
- * Every kind shares one per-machine monotonic `seq`, so one durable cursor
- * orders all kinds. The consumer applies entries in `seq` order, and a gap
- * waits. A contiguous run of ordinary start commands applies concurrently
- * across slots and serially within one slot; every other entry is an ordered
- * barrier. The cursor advances only after the full run persists.
+ * The backend allocates one monotonic `seq` per machine across every stream
+ * kind. A single durable cursor binds the daemon to one stream incarnation and
+ * tracks the last accepted position. The cursor advances only after the entry
+ * is durably accepted or applied; acknowledgement to Convex is separate and
+ * may retry.
  *
  * `TaskChangeOrigin` mirrors the backend wire values. `role_placement` marks a
  * task change emitted when a role placement is created or moves machines.
@@ -145,4 +145,29 @@ export interface MachineSyncPosition {
   readonly appliedSeq: MachineActionSeq;
   /** Undefined until the stream head is observed. */
   readonly headSeq: MachineActionSeq | undefined;
+}
+
+function validateCursorStreamId(value: unknown): value is string | null {
+  return value === null || (typeof value === 'string' && value.length > 0);
+}
+
+function validateCursorAppliedSeq(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+/**
+ * Validates a cursor record loaded from durable storage.
+ *
+ * A missing or unbound stream identity is invalid here: the consumer must
+ * rebind to the observed stream incarnation and replay from zero. Returns null
+ * for malformed input so the caller can log and reset instead of trusting it.
+ */
+// fallow-ignore-next-line complexity
+export function parseMachineSyncCursor(value: unknown): MachineSyncCursor | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const raw = value as { streamId?: unknown; appliedSeq?: unknown };
+  if (!validateCursorStreamId(raw.streamId) || !validateCursorAppliedSeq(raw.appliedSeq)) {
+    return null;
+  }
+  return { streamId: raw.streamId, appliedSeq: raw.appliedSeq };
 }

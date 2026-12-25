@@ -42,15 +42,27 @@ notification channel. `entry/` builds the port and injects the consumer.
 `action-stream/` owns the per-machine ordered action stream. The consumer holds one durable
 `appliedSeq` cursor in `inboxes.sqlite` and accepts every entry kind in `seq` order.
 
-| File                                      | Role                                                                             |
-| ----------------------------------------- | -------------------------------------------------------------------------------- |
-| `machine-action-stream.ts`                | Durable cursor, ordered ingest, monotonic acknowledgement                        |
-| `machine-action-stream-feed.ts`           | Small `api.daemon.machineActionStream.getHead` watch                             |
-| `convex-machine-action-stream-gateway.ts` | Convex read and acknowledge adapter                                              |
-| `scoped-action-dispatcher.ts`             | Durable per-scope queue, lane/barrier scheduler, retries, timeouts, dead letters |
-| `machine-action-scope-policy.ts`          | Routes entries to chatroom, workspace, or machine scope and slot lanes           |
-| `machine-action-applier.ts`               | Executes an accepted entry through config, command, or task handling             |
-| `task-change-stream-applier.ts`           | Applies task changes to the task store; ignores its own echo                     |
+#### Clean-architecture split
+
+The stream now has three layers:
+
+| Layer                                    | File                                                                 | Responsibility                                                                                                           |
+| ---------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Domain entities** (`domain/entities/`) | `machine-action-stream.ts`                                           | Stream entry kinds (`agent_config`, `agent_command`, `task_change`), cursor/head/page values, and pure cursor validation |
+|                                          | `machine-action-stream-ports.ts`                                     | Dependency-inversion ports: Convex gateway, entry applier, cursor store, head feed, runtime timers/logger                |
+|                                          | `machine-action-scoped-queue.ts`                                     | Scope/lane values, queued/dead-letter entries, persisted scope state, queue store port, dispatcher diagnostics           |
+| **Use cases** (`domain/usecase/`)        | `sync-machine-action-stream.ts`                                      | Owns the durable cursor: sync to head, reset/rebind, apply planned steps, acknowledge, retry                             |
+|                                          | `plan-machine-action-stream-page.ts`                                 | Pure page planning into lane-run and barrier steps, stopping at sequence gaps                                            |
+|                                          | `classify-machine-action-scope.ts`                                   | Pure policy mapping an entry to its chatroom/workspace/machine scope and slot lane                                       |
+|                                          | `dispatch-scoped-machine-actions.ts`                                 | Durable per-scope dispatcher: lane/barrier scheduling, retries, timeouts, dead letters                                   |
+|                                          | `apply-machine-action-stream-entry.ts`                               | Routes an accepted entry kind to config, command, or task handlers                                                       |
+|                                          | `apply-task-change-stream-entry.ts`                                  | Applies ordered task changes and ignores the daemon's own projection echo                                                |
+| **Adapters**                             | `inbound/action-stream/convex-machine-action-stream-gateway.ts`      | Convex reads/acknowledge implementation of the gateway port                                                              |
+|                                          | `inbound/action-stream/machine-action-stream-feed.ts`                | Convex `getHead` watch implementing the head-feed port                                                                   |
+|                                          | `infrastructure/repository/inbox-state/scoped-action-queue-store.ts` | SQLite/zod codec for accepted seq and per-scope queues                                                                   |
+|                                          | `infrastructure/runtime/node-machine-action-runtime.ts`              | Node timers, microtasks, clock, and logger for the runtime port                                                          |
+
+`entry/daemon-session.ts` is the composition root that injects these adapters into the use cases.
 
 - The feed publishes only the head and never a snapshot payload.
 - A bound-consistent feed head replaces the per-sync head read when `seq >= cursor`.

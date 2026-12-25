@@ -4,20 +4,21 @@ import { join } from 'node:path';
 
 import { describe, expect, test, vi } from 'vitest';
 
-import type { MachineActionStreamFeed } from './machine-action-stream-feed.js';
-import {
-  createMachineActionStream,
-  type MachineActionApplier,
-  type MachineActionStreamGateway,
-  type MachineSyncCursorStore,
-} from './machine-action-stream.js';
+import { createMachineActionStream } from './sync-machine-action-stream.js';
+import { createInboxStateStore } from '../../infrastructure/repository/inbox-state/index.js';
+import { createNodeMachineActionRuntime } from '../../infrastructure/runtime/node-machine-action-runtime.js';
+import type {
+  MachineActionApplier,
+  MachineActionStreamFeedPort,
+  MachineActionStreamGateway,
+  MachineSyncCursorStore,
+} from '../entities/machine-action-stream-ports.js';
 import type {
   MachineActionStreamEntryLike,
   MachineActionStreamHead,
   MachineSyncCursor,
   MachineSyncPosition,
-} from '../../domain/entities/machine-action-stream.js';
-import { createInboxStateStore } from '../../infrastructure/repository/inbox-state/index.js';
+} from '../entities/machine-action-stream.js';
 
 /** One test entry kind; a second kind proves the shared cursor orders every kind. */
 type TestEntry = { seq: number; kind: 'fake_a' | 'fake_b'; tag: string };
@@ -195,7 +196,7 @@ function createApplier(ops: string[] = []): RecordedApplier {
 function createFeedStub() {
   let listener: ((head: MachineActionStreamHead) => void) | undefined;
   let unsubscribes = 0;
-  const feed: MachineActionStreamFeed = {
+  const feed: MachineActionStreamFeedPort = {
     subscribe: (next) => {
       listener = next;
       return () => {
@@ -224,6 +225,7 @@ function streamFor(
 ) {
   return createMachineActionStream({
     machineId: 'machine-1',
+    runtime: createNodeMachineActionRuntime(),
     gateway: harness.gateway,
     store,
     applier,
@@ -407,6 +409,7 @@ describe('createMachineActionStream', () => {
     const dispatched: string[] = [];
     const stream = createMachineActionStream<TestEntry>({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       gateway: harness.gateway,
       store: memory.store,
       applier: {
@@ -431,6 +434,7 @@ describe('createMachineActionStream', () => {
     const feed = createFeedStub();
     const stream = createMachineActionStream<TestEntry>({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       gateway: harness.gateway,
       store: memory.store,
       applier: {
@@ -1353,6 +1357,7 @@ describe('machine action stream concurrency lanes', () => {
     };
     const stream = createMachineActionStream({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       gateway: harness.gateway,
       store: memory.store,
       applier,
@@ -1397,6 +1402,7 @@ describe('machine action stream concurrency lanes', () => {
     };
     const stream = createMachineActionStream({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       gateway: harness.gateway,
       store: memory.store,
       applier,
@@ -1443,6 +1449,7 @@ describe('machine action stream concurrency lanes', () => {
     };
     const stream = createMachineActionStream({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       gateway: harness.gateway,
       store: memory.store,
       applier,
@@ -1493,6 +1500,7 @@ describe('machine action stream concurrency lanes', () => {
       };
       const stream = createMachineActionStream({
         machineId: 'machine-1',
+        runtime: createNodeMachineActionRuntime(),
         gateway: harness.gateway,
         store: memory.store,
         applier,
@@ -1544,6 +1552,7 @@ describe('machine action stream concurrency lanes', () => {
     const feed = createFeedStub();
     const stream = createMachineActionStream({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       gateway: harness.gateway,
       store: memory.store,
       applier,

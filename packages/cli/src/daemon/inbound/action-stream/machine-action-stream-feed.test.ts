@@ -8,8 +8,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createMachineActionStreamFeed } from './machine-action-stream-feed.js';
 import { api } from '../../../api.js';
+import { createMachineActionStream } from '../../domain/usecase/sync-machine-action-stream.js';
+import { createNodeMachineActionRuntime } from '../../infrastructure/runtime/node-machine-action-runtime.js';
 import type { InboundSourceDeps } from '../contract.js';
-import { createMachineActionStream } from './machine-action-stream.js';
 
 const cliPackageRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -147,7 +148,7 @@ describe('createMachineActionStreamFeed', () => {
 
   it('the stream consumer does not own the watch, and the feed owns the query', () => {
     const consumerSource = readFileSync(
-      join(cliPackageRoot, 'src/daemon/inbound/action-stream/machine-action-stream.ts'),
+      join(cliPackageRoot, 'src/daemon/domain/usecase/sync-machine-action-stream.ts'),
       'utf8'
     );
     expect(consumerSource).not.toMatch(/\.onUpdate\(/);
@@ -166,6 +167,7 @@ describe('createMachineActionStreamFeed', () => {
     const applied: number[] = [];
     const stream = createMachineActionStream({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       gateway: {
         getHead: async () => ({ streamId: 'stream-1', seq: 0, acknowledgedSeq: 0 }),
         listAfterSeq: async () => ({

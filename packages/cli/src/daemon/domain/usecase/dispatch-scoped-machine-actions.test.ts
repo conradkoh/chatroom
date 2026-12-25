@@ -1,22 +1,24 @@
 import { describe, expect, test, vi } from 'vitest';
 
-import { classifyMachineActionScope } from './machine-action-scope-policy.js';
-import {
-  createMachineActionStream,
-  type MachineActionApplier,
-  type MachineActionStreamGateway,
-} from './machine-action-stream.js';
-import {
-  createScopedActionDispatcher,
-  type ActionQueueKey,
-  type ActionQueueStore,
-} from './scoped-action-dispatcher.js';
+import { classifyMachineActionScope } from './classify-machine-action-scope.js';
+import { createScopedActionDispatcher } from './dispatch-scoped-machine-actions.js';
+import { createMachineActionStream } from './sync-machine-action-stream.js';
+import { createNodeMachineActionRuntime } from '../../infrastructure/runtime/node-machine-action-runtime.js';
+import type {
+  MachineActionScopeQueueState,
+  ScopedActionQueueStore,
+  SequencedActionEntry,
+} from '../entities/machine-action-scoped-queue.js';
+import type {
+  MachineActionApplier,
+  MachineActionStreamGateway,
+} from '../entities/machine-action-stream-ports.js';
 import type {
   AgentCommandStreamEntry,
   AgentConfigStreamEntry,
   MachineActionStreamEntry,
   TaskChangeStreamEntry,
-} from '../../domain/entities/machine-action-stream.js';
+} from '../entities/machine-action-stream.js';
 
 function configEntry(
   seq: number,
@@ -100,21 +102,20 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-function createMemoryStore(): ActionQueueStore {
-  const records = new Map<string, { scopeKey: string; state: unknown }>();
-  const keyOf = (key: ActionQueueKey) => `${key.inboxType}:${key.scopeKey}`;
+function createMemoryStore(): ScopedActionQueueStore {
+  const acceptedSeqs = new Map<string, number>();
+  const scopes = new Map<string, MachineActionScopeQueueState<SequencedActionEntry>>();
   return {
-    get: <TState = unknown>(key: ActionQueueKey) => {
-      const record = records.get(keyOf(key));
-      return record === undefined ? null : { state: record.state as TState };
+    loadAcceptedSeq: (machineId) => acceptedSeqs.get(machineId) ?? 0,
+    saveAcceptedSeq: (machineId, seq) => {
+      acceptedSeqs.set(machineId, seq);
     },
-    save: <TState>(key: ActionQueueKey, state: TState) => {
-      records.set(keyOf(key), { scopeKey: key.scopeKey, state });
+    loadScope: <TEntry extends SequencedActionEntry>(scopeKey: string) =>
+      (scopes.get(scopeKey) as MachineActionScopeQueueState<TEntry> | undefined) ?? null,
+    saveScope: (scopeKey, state) => {
+      scopes.set(scopeKey, state as MachineActionScopeQueueState<SequencedActionEntry>);
     },
-    query: <TState = unknown>(options: { inboxType: string }) =>
-      [...records.entries()]
-        .filter(([key]) => key.startsWith(`${options.inboxType}:`))
-        .map(([, record]) => ({ scopeKey: record.scopeKey, state: record.state as TState })),
+    listScopeKeys: () => [...scopes.keys()],
   };
 }
 
@@ -163,50 +164,6 @@ function createRecordingApplier(
   };
 }
 
-describe('machine action scope policy', () => {
-  test('routes chatroom config, commands, and task changes to chatroom scopes', () => {
-    expect(classifyMachineActionScope(configEntry(1, 'room-a', 'Builder', '/repo/a/'))).toEqual({
-      scopeKey: 'chatroom:room-a',
-      laneKey: 'slot:room-a:builder:/repo/a',
-    });
-    expect(classifyMachineActionScope(startCommand(2, 'room-a', 'Builder', '/repo/a/'))).toEqual({
-      scopeKey: 'chatroom:room-a',
-      laneKey: 'slot:room-a:builder:/repo/a',
-    });
-    expect(classifyMachineActionScope(taskChange(3, 'room-b'))).toEqual({
-      scopeKey: 'chatroom:room-b',
-    });
-    expect(
-      classifyMachineActionScope(startCommand(4, 'room-a', 'builder', '/repo/a', 'user.restart'))
-    ).toEqual({
-      scopeKey: 'chatroom:room-a',
-    });
-  });
-
-  test('falls back to workspace and machine scopes for non-chatroom entries', () => {
-    expect(
-      classifyMachineActionScope({
-        seq: 5,
-        kind: 'agent_command',
-        commandId: 'cmd-5',
-        deadline: 1,
-        timestamp: 1,
-        command: { type: 'daemon.gitRefresh', workingDir: '/repo/a/' },
-      } as unknown as MachineActionStreamEntry)
-    ).toEqual({ scopeKey: 'workspace:/repo/a' });
-    expect(
-      classifyMachineActionScope({
-        seq: 6,
-        kind: 'agent_command',
-        commandId: 'cmd-6',
-        deadline: 1,
-        timestamp: 1,
-        command: { type: 'daemon.ping' },
-      } as unknown as MachineActionStreamEntry)
-    ).toEqual({ scopeKey: 'machine' });
-  });
-});
-
 describe('createScopedActionDispatcher', () => {
   test('stream acknowledges persisted entries before handlers finish', async () => {
     const gate = deferred();
@@ -218,6 +175,7 @@ describe('createScopedActionDispatcher', () => {
     });
     const dispatcher = createScopedActionDispatcher({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       store,
       execute,
       classify: classifyMachineActionScope,
@@ -226,6 +184,7 @@ describe('createScopedActionDispatcher', () => {
     const harness = createStreamGateway(entries);
     const stream = createMachineActionStream({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       gateway: harness.gateway,
       store: {
         get: () => null,
@@ -259,6 +218,7 @@ describe('createScopedActionDispatcher', () => {
     });
     const dispatcher = createScopedActionDispatcher({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       store,
       execute,
       classify: classifyMachineActionScope,
@@ -292,6 +252,7 @@ describe('createScopedActionDispatcher', () => {
     });
     const dispatcher = createScopedActionDispatcher({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       store,
       execute,
       classify: classifyMachineActionScope,
@@ -337,6 +298,7 @@ describe('createScopedActionDispatcher', () => {
     });
     const dispatcher = createScopedActionDispatcher({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       store,
       execute,
       classify: classifyMachineActionScope,
@@ -368,6 +330,7 @@ describe('createScopedActionDispatcher', () => {
     });
     const dispatcher = createScopedActionDispatcher({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       store,
       execute,
       classify: classifyMachineActionScope,
@@ -394,6 +357,7 @@ describe('createScopedActionDispatcher', () => {
     const store = createMemoryStore();
     const first = createScopedActionDispatcher({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       store,
       execute: createRecordingApplier(() => undefined),
       classify: classifyMachineActionScope,
@@ -404,6 +368,7 @@ describe('createScopedActionDispatcher', () => {
     const applied: number[] = [];
     const restarted = createScopedActionDispatcher({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       store,
       execute: createRecordingApplier((entry) => {
         applied.push(entry.seq);
@@ -427,6 +392,7 @@ describe('createScopedActionDispatcher', () => {
     const store = createMemoryStore();
     const dispatcher = createScopedActionDispatcher({
       machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
       store,
       execute: createRecordingApplier((entry) => {
         applied.push(entry.seq);

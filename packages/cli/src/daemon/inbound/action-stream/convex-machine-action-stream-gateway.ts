@@ -1,10 +1,10 @@
-import type { MachineActionStreamGateway } from './machine-action-stream.js';
 import { api } from '../../../api.js';
 import {
   mapMachineActionStreamAck,
   mapMachineActionStreamHead,
   mapMachineActionStreamPage,
 } from '../../../infrastructure/mappers/map-machine-action-stream.js';
+import type { MachineActionStreamGateway } from '../../domain/entities/machine-action-stream-ports.js';
 import type {
   MachineActionStreamAck,
   MachineActionStreamEntry,

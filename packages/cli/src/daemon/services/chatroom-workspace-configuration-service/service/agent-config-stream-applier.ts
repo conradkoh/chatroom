@@ -1,9 +1,9 @@
 import type { AgentConfigRegistry } from './agent-config-registry.js';
+import type { MachineActionApplier } from '../../../domain/entities/machine-action-stream-ports.js';
 import type {
   AgentConfigStreamEntry,
   MachineSyncPosition,
 } from '../../../domain/entities/machine-action-stream.js';
-import type { MachineActionApplier } from '../../../inbound/action-stream/machine-action-stream.js';
 
 /**
  * Machine action stream applier for the configuration entry kind. The registry

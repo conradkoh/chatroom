@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-file complexity
 /**
  * Test-only snapshot push helper for task-service suites.
  *
@@ -10,7 +11,7 @@ import type { AssignedTask } from '../../../../domain/entities/assigned-task.js'
 import {
   createTaskChangeStreamApplier,
   type TaskChangeStreamHandler,
-} from '../../../../inbound/action-stream/task-change-stream-applier.js';
+} from '../../../../domain/usecase/apply-task-change-stream-entry.js';
 
 type TaskSnapshotService = TaskChangeStreamHandler & {
   listAllTasks(): readonly AssignedTask[];

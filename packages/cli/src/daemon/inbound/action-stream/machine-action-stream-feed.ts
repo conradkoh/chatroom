@@ -5,6 +5,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { api } from '../../../api.js';
 import { mapMachineActionStreamHead } from '../../../infrastructure/mappers/map-machine-action-stream.js';
+import type { MachineActionStreamFeedPort } from '../../domain/entities/machine-action-stream-ports.js';
 import type { MachineActionStreamHead } from '../../domain/entities/machine-action-stream.js';
 import type { InboundSourceDeps, InboundSourceHandle } from '../contract.js';
 import {
@@ -12,23 +13,21 @@ import {
   type ConvexSubscriptionDef,
 } from '../core/convex-subscription.js';
 import { createNotificationChannel } from '../core/notification-channel.js';
-import type { Unsubscribe } from '../core/types.js';
 
 /**
- * Service-facing port of the machine action stream head watch. The first
- * listener starts the Convex watch and the last unsubscribe stops it. The
- * watch carries only the small head, never a snapshot payload.
+ * Convex-backed head watch for the machine action stream.
+ * The first listener starts the watch and the last unsubscribe stops it. It
+ * carries only the small head snapshot, never stream entries.
  */
-export interface MachineActionStreamFeed {
-  subscribe(listener: (head: MachineActionStreamHead) => void): Unsubscribe;
-}
 
 /** Head identity: an identical consecutive head is not re-notified. */
 function headSnapshotKey(head: MachineActionStreamHead): string {
   return `${head.streamId ?? 'none'}:${head.seq}:${head.acknowledgedSeq}`;
 }
 
-export function createMachineActionStreamFeed(deps: InboundSourceDeps): MachineActionStreamFeed {
+export function createMachineActionStreamFeed(
+  deps: InboundSourceDeps
+): MachineActionStreamFeedPort {
   const channel = createNotificationChannel<MachineActionStreamHead>('machine-action-stream');
   const def: ConvexSubscriptionDef<MachineActionStreamHead> = {
     name: 'machine-action-stream',
