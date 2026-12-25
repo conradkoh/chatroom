@@ -7,7 +7,7 @@
  * module only filters tasks and delegates ready work to native delivery.
  */
 
-import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
+import { NATIVE_DELIVERY_SLOT_WAIT_MS } from '@workspace/backend/config/reliability.js';
 
 import { logNativeDeliveryTrigger } from './native-delivery-log.js';
 import {
@@ -15,8 +15,6 @@ import {
   type DeliveryPass,
 } from './native-task-delivery-coordinator.js';
 import type { TaskDeliveryService } from './task-delivery-service.js';
-import type { AgentHarness } from '../../../../../infrastructure/machine/types.js';
-import { TaskAssigneeType } from '../../../../domain/entities/assigned-task.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
 import type {
   AgentConfigEntry,
@@ -62,29 +60,6 @@ export async function processTasksUpdate(
     deliverTask: async (task: AssignedTask, agentConfig: AgentConfigEntry | undefined) => {
       if (!isCurrent()) return { kind: 'cancelled' as const };
       if (!agentConfig) return { kind: 'task-unavailable' as const };
-      const startInput = {
-        chatroomId: task.chatroomId,
-        role: task.agentConfig.role,
-        agentHarness: agentConfig.agentHarness as AgentHarness,
-        model: agentConfig.model ?? '',
-        workingDir: agentConfig.workingDir,
-        reason: AgentStartReasonCode.PLATFORM_PENDING_TASK_WAKE,
-        wantResume: false,
-        taskId: task.taskId,
-      };
-      // Task-borne ephemeral parameters override only harness/model. The
-      // task's working directory and all other fields remain workspace-owned.
-      const ephemeralOverrides =
-        task.assignee?.type === TaskAssigneeType.Ephemeral
-          ? {
-              agentHarness: task.assignee.ephemeral.agentHarness,
-              model: task.assignee.ephemeral.model,
-            }
-          : undefined;
-      const effectiveStartInput = {
-        ...startInput,
-        ...(ephemeralOverrides ? { overrides: ephemeralOverrides } : {}),
-      };
       const taskLookup = {
         chatroomId: task.chatroomId,
         role: task.agentConfig.role,
@@ -108,8 +83,9 @@ export async function processTasksUpdate(
         return { kind: 'task-unavailable' as const, stale: true };
       }
       const slot = await acquireNativeDeliverySlot({
-        ...effectiveStartInput,
-        timeoutMs: 30_000,
+        chatroomId: task.chatroomId,
+        role: task.agentConfig.role,
+        timeoutMs: NATIVE_DELIVERY_SLOT_WAIT_MS,
       });
       if (!isCurrent()) return { kind: 'cancelled' as const };
       if (!slot) return { kind: 'agent-not-running' as const };

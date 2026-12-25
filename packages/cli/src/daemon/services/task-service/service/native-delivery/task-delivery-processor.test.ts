@@ -1,3 +1,4 @@
+import { NATIVE_DELIVERY_SLOT_WAIT_MS } from '@workspace/backend/config/reliability.js';
 import { NATIVE_TASK_INJECTED_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -267,13 +268,88 @@ describe('task-delivery-processor exact-task hydration', () => {
       const result = await capturedDeliver?.(row, config as never);
       expect(result).toEqual({ kind: 'task-unavailable', stale: true });
       expect(loadAssignedTaskForAction).toHaveBeenCalledTimes(2);
-      expect(acquireNativeDeliverySlot).toHaveBeenCalledTimes(1);
+      expect(acquireNativeDeliverySlot).toHaveBeenCalledExactlyOnceWith({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        timeoutMs: NATIVE_DELIVERY_SLOT_WAIT_MS,
+      });
       expect(forgetStaleTask).not.toHaveBeenCalled();
       expect(deliverNativeTask).not.toHaveBeenCalled();
       expect(consoleWarn).not.toHaveBeenCalled();
     } finally {
       reconcileSpy.mockRestore();
       consoleWarn.mockRestore();
+    }
+  });
+
+  test('a stale cached ephemeral assignee model cannot change the slot request', async () => {
+    const staleRow = {
+      ...(snapshotRow() as unknown as Record<string, unknown>),
+      assignee: {
+        type: 'ephemeral' as const,
+        ephemeral: { agentHarness: 'claude-sdk', model: 'stale-model', workingDir: '/test' },
+      },
+    } as never;
+    const authoritative = {
+      ...(staleRow as unknown as Record<string, unknown>),
+      taskContent: 'Do the thing',
+      assignee: {
+        type: 'ephemeral' as const,
+        ephemeral: { agentHarness: 'cursor-sdk', model: 'model-1', workingDir: '/test' },
+      },
+    } as never;
+    const loadAssignedTaskForAction = vi.fn(async () => ({
+      kind: 'found' as const,
+      task: authoritative,
+    }));
+    const deliverNativeTask = vi.fn(async (_task, _session, onDelivered) => {
+      onDelivered?.({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        taskId: TASK_ID,
+        harnessSessionId: 'harness-1',
+      });
+    });
+    const acquireNativeDeliverySlot = vi.fn(async () => ({ harnessSessionId: 'harness-1' }));
+    let capturedDeliver: ((task: never, agentConfig: never) => Promise<unknown>) | undefined;
+    const reconcileSpy = vi
+      .spyOn(NativeTaskDeliveryCoordinator.prototype, 'reconcileRoleTasks')
+      .mockImplementation(async (params) => {
+        capturedDeliver = params.executors.deliverTask as never;
+        return [];
+      });
+
+    try {
+      await processTasksUpdate(
+        {
+          deliverNativeTask,
+          loadAssignedTaskForAction,
+          isNativeHarness: () => true,
+          explainNativeDeliveryBlock: () => null,
+        } as never,
+        { get: () => config } as never,
+        'bootstrap',
+        () => false,
+        { tasks: [staleRow], agentConfigOverride: config },
+        acquireNativeDeliverySlot as never
+      );
+
+      const result = await capturedDeliver?.(staleRow, config as never);
+      expect(result).toMatchObject({ kind: 'delivered' });
+      expect(acquireNativeDeliverySlot).toHaveBeenCalledExactlyOnceWith({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        timeoutMs: NATIVE_DELIVERY_SLOT_WAIT_MS,
+      });
+      expect(deliverNativeTask).toHaveBeenCalledWith(
+        authoritative,
+        'harness-1',
+        expect.any(Function),
+        expect.any(Function),
+        config
+      );
+    } finally {
+      reconcileSpy.mockRestore();
     }
   });
 
