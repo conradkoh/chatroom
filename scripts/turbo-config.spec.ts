@@ -41,3 +41,20 @@ describe('turbo.json backend dev task', () => {
     expect(turboConfig.tasks['@workspace/backend#dev']).toBeDefined();
   });
 });
+
+/** Deployment selection names read from the process environment by the Convex CLI for codegen. */
+const CODEGEN_SELECTION_ENV_NAMES = [
+  'CONVEX_DEPLOY_KEY',
+  'CONVEX_DEPLOYMENT',
+  'CONVEX_SELF_HOSTED_URL',
+  'CONVEX_SELF_HOSTED_ADMIN_KEY',
+];
+
+describe('turbo.json codegen task', () => {
+  it('passes every Convex deployment selection env name through turbo', () => {
+    const passThrough = turboConfig.tasks.codegen?.passThroughEnv ?? [];
+    for (const name of CODEGEN_SELECTION_ENV_NAMES) {
+      expect(passThrough).toContain(name);
+    }
+  });
+});
