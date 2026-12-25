@@ -138,6 +138,8 @@ export function ConversationMessageList({
   canLoadMore,
   isLoadingMore,
   onLoadMore,
+  pinToBottomPending = false,
+  onPinToBottomApplied,
 }: {
   events: TimelineEvent[];
   pageId: string | null;
@@ -146,6 +148,10 @@ export function ConversationMessageList({
   canLoadMore?: boolean;
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
+  /** True after a user send until the feed pins and snaps to the bottom. */
+  pinToBottomPending?: boolean;
+  /** Called after a pending send pin has been applied to the feed. */
+  onPinToBottomApplied?: () => void;
 }) {
   const { controller, isPinned, scrollToBottom } = useScrollController();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -194,6 +200,13 @@ export function ConversationMessageList({
     prevEventCountRef.current = events.length;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageId]);
+
+  // Send-driven pin: a pending send pins the feed and snaps it to the bottom.
+  useEffect(() => {
+    if (!pinToBottomPending || events.length === 0) return;
+    controller.current.snapToBottom();
+    onPinToBottomApplied?.();
+  }, [pinToBottomPending, events.length, controller, onPinToBottomApplied]);
 
   // Tail follow when pinned + content grows at bottom
   useLayoutEffect(() => {

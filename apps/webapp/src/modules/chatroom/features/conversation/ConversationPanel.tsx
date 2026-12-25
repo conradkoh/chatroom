@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { ConversationMessageList } from './ConversationMessageList';
 import { useConversation } from './hooks/useConversation';
@@ -14,6 +14,8 @@ import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 
 export type ConversationNavigationActions = {
   goToLatestPage: () => void;
+  /** Move to the latest page and pin the feed to its bottom after a user send. */
+  goToLatestPageAfterSend: () => void;
 };
 
 export function ConversationPanel({
@@ -42,9 +44,18 @@ export function ConversationPanel({
     isOnLatestPage,
   } = useConversation(chatroomId);
 
+  const [sendScrollPending, setSendScrollPending] = useState(false);
+
+  const goToLatestPageAfterSend = useCallback(() => {
+    goToLatestPage();
+    setSendScrollPending(true);
+  }, [goToLatestPage]);
+
+  const handlePinToBottomApplied = useCallback(() => setSendScrollPending(false), []);
+
   useEffect(() => {
-    onRegisterConversationNavigation?.({ goToLatestPage });
-  }, [onRegisterConversationNavigation, goToLatestPage]);
+    onRegisterConversationNavigation?.({ goToLatestPage, goToLatestPageAfterSend });
+  }, [onRegisterConversationNavigation, goToLatestPage, goToLatestPageAfterSend]);
 
   const { handoffNotificationTargets } = useChatroomListing();
   const notifyChatroom = useMemo(
@@ -79,6 +90,8 @@ export function ConversationPanel({
           canLoadMore={canLoadMore}
           isLoadingMore={isLoadingMore}
           onLoadMore={loadMore}
+          pinToBottomPending={sendScrollPending && isOnLatestPage}
+          onPinToBottomApplied={handlePinToBottomApplied}
         />
       )}
 

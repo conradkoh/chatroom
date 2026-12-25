@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -279,7 +279,140 @@ describe('ConversationPanel', () => {
       />
     );
 
-    expect(onRegisterConversationNavigation).toHaveBeenCalledWith({ goToLatestPage });
+    expect(onRegisterConversationNavigation).toHaveBeenCalledWith({
+      goToLatestPage,
+      goToLatestPageAfterSend: expect.any(Function),
+    });
+  });
+
+  it('pins the latest page feed to the bottom after a send from an older page', () => {
+    const originalScrollHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollHeight'
+    );
+    const originalClientHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'clientHeight'
+    );
+    const originalScrollTop = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTop');
+    const container = { clientHeight: 400, scrollHeight: 800, scrollTop: 0 };
+    const isList = (el: HTMLElement) => el.dataset.testid === 'conversation-message-list';
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return isList(this) ? container.scrollHeight : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return isList(this) ? container.clientHeight : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return isList(this) ? container.scrollTop : 0;
+      },
+      set(this: HTMLElement, value: number) {
+        if (isList(this)) container.scrollTop = value;
+      },
+    });
+
+    const oldPage = {
+      events: [
+        {
+          id: 'old-1',
+          kind: 'user_message' as const,
+          creationTime: 100,
+          message: { _id: 'old-1', content: 'old' },
+        },
+      ],
+      messages: [],
+      pageNav: null,
+      pageKind: 'session',
+      isLoading: false,
+      hasPrevPage: true,
+      hasNextPage: false,
+      isOnLatestPage: false,
+      pageId: 'marker-old',
+      goToPrevPage: vi.fn(),
+      goToNextPage: vi.fn(),
+      goToLatestPage: vi.fn(),
+    };
+    const latestPage = {
+      ...oldPage,
+      events: [
+        {
+          id: 'latest-1',
+          kind: 'user_message' as const,
+          creationTime: 200,
+          message: { _id: 'latest-1', content: 'latest' },
+        },
+        {
+          id: 'latest-2',
+          kind: 'user_message' as const,
+          creationTime: 300,
+          message: { _id: 'latest-2', content: 'sent' },
+        },
+      ],
+      hasPrevPage: true,
+      isOnLatestPage: true,
+      pageId: 'marker-latest',
+    };
+
+    try {
+      let actions: { goToLatestPageAfterSend: () => void } | null = null;
+      let state = oldPage;
+      mockUseConversation.mockImplementation(() => state);
+      const { rerender } = render(
+        <ConversationPanel
+          chatroomId="room-1"
+          onRegisterConversationNavigation={(registered) => {
+            actions = registered;
+          }}
+        />
+      );
+
+      act(() => {
+        actions?.goToLatestPageAfterSend();
+      });
+      state = { ...latestPage, isLoading: true };
+      rerender(
+        <ConversationPanel
+          chatroomId="room-1"
+          onRegisterConversationNavigation={(registered) => {
+            actions = registered;
+          }}
+        />
+      );
+      expect(screen.getByRole('status')).toBeDefined();
+
+      state = latestPage;
+      rerender(
+        <ConversationPanel
+          chatroomId="room-1"
+          onRegisterConversationNavigation={(registered) => {
+            actions = registered;
+          }}
+        />
+      );
+
+      expect(container.scrollTop).toBe(400);
+      expect(
+        document.querySelector('[data-testid="conversation-jump-to-new-messages"]')
+      ).toBeNull();
+    } finally {
+      if (originalScrollHeight) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollHeight', originalScrollHeight);
+      }
+      if (originalClientHeight) {
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', originalClientHeight);
+      }
+      if (originalScrollTop) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollTop', originalScrollTop);
+      }
+    }
   });
 
   it('passes the matching chatroom to useHandoffNotification', () => {
