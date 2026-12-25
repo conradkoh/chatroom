@@ -7,7 +7,7 @@
  * scope.
  */
 
-import type { MachineActionApplier } from './machine-action-stream-ports.js';
+import type { MachineActionApplier } from '../../../domain/entities/machine-action-stream-ports.js';
 
 /** Current persisted schema version for one scope queue row. */
 export const MACHINE_ACTION_SCOPE_QUEUE_VERSION = 1 as const;

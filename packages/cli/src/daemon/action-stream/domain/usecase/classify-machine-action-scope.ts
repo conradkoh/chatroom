@@ -12,11 +12,11 @@
  * which local scope queue receives an entry after ingest.
  */
 
-import type { ActionScopePolicy } from '../entities/machine-action-scoped-queue.js';
 import type {
   AgentCommandStreamEntry,
   MachineActionStreamEntry,
-} from '../entities/machine-action-stream.js';
+} from '../../../domain/entities/machine-action-stream.js';
+import type { ActionScopePolicy } from '../entities/scope-queue.js';
 
 const CHATROOM_SCOPE_PREFIX = 'chatroom:';
 const WORKSPACE_SCOPE_PREFIX = 'workspace:';

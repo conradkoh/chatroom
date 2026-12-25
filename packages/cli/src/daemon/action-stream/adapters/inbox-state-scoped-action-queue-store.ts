@@ -8,12 +8,12 @@
 
 import { z } from 'zod';
 
-import type { InboxStateStore } from './inbox-state-store.js';
+import type { InboxStateStore } from '../../infrastructure/repository/inbox-state/inbox-state-store.js';
 import type {
   MachineActionScopeQueueState,
   ScopedActionQueueStore,
   SequencedActionEntry,
-} from '../../../domain/entities/machine-action-scoped-queue.js';
+} from '../domain/entities/scope-queue.js';
 
 const QUEUE_INBOX_TYPE = 'machine-action-queue';
 const ACCEPTED_INBOX_TYPE = 'machine-action-accepted';

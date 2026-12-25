@@ -8,10 +8,12 @@ import { describe, expect, test } from 'vitest';
 import { createAgentConfigRegistry } from './agent-config-registry.js';
 import { createAgentConfigStreamApplier } from './agent-config-stream-applier.js';
 import { api } from '../../../../api.js';
-import { createMachineActionStream } from '../../../domain/usecase/sync-machine-action-stream.js';
-import { createConvexMachineActionStreamGateway } from '../../../inbound/action-stream/convex-machine-action-stream-gateway.js';
+import {
+  createConvexMachineActionStreamGateway,
+  createMachineActionStream,
+  createNodeMachineActionRuntime,
+} from '../../../action-stream/index.js';
 import { createInboxStateStore } from '../../../infrastructure/repository/inbox-state/index.js';
-import { createNodeMachineActionRuntime } from '../../../infrastructure/runtime/node-machine-action-runtime.js';
 
 const ACK_DELAY_MS = 10;
 const APPLIED_SEQ = 40;

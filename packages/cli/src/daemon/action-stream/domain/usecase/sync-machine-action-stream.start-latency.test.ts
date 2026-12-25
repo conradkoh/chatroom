@@ -8,17 +8,17 @@
 import { describe, expect, test, vi } from 'vitest';
 
 import { createMachineActionStream } from './sync-machine-action-stream.js';
-import { createNodeMachineActionRuntime } from '../../infrastructure/runtime/node-machine-action-runtime.js';
-import type {
-  MachineActionApplier,
-  MachineActionStreamFeedPort,
-  MachineActionStreamGateway,
-  MachineSyncCursorStore,
-} from '../entities/machine-action-stream-ports.js';
+import type { MachineActionApplier } from '../../../domain/entities/machine-action-stream-ports.js';
 import type {
   MachineActionStreamHead,
   MachineSyncCursor,
-} from '../entities/machine-action-stream.js';
+} from '../../../domain/entities/machine-action-stream.js';
+import { createNodeMachineActionRuntime } from '../../adapters/node-machine-action-runtime.js';
+import type {
+  MachineActionStreamFeedPort,
+  MachineActionStreamGateway,
+  MachineSyncCursorStore,
+} from '../entities/ports.js';
 
 type LatencyEntry =
   { seq: number; kind: 'start'; role: string } | { seq: number; kind: 'stop'; role: string };

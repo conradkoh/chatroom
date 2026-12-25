@@ -26,6 +26,8 @@
  * classifier, optional synchronous projector, runtime timers/clock/logger.
  */
 
+import type { MachineActionApplier } from '../../../domain/entities/machine-action-stream-ports.js';
+import type { CancelScheduledTask, MachineActionRuntimePort } from '../entities/ports.js';
 import {
   MACHINE_ACTION_SCOPE_QUEUE_VERSION,
   type ActionScopeClassifier,
@@ -38,12 +40,7 @@ import {
   type ScopedActionDispatcherDebugState,
   type ScopedActionQueueStore,
   type SequencedActionEntry,
-} from '../entities/machine-action-scoped-queue.js';
-import type {
-  CancelScheduledTask,
-  MachineActionApplier,
-  MachineActionRuntimePort,
-} from '../entities/machine-action-stream-ports.js';
+} from '../entities/scope-queue.js';
 
 const DEFAULT_HANDLER_TIMEOUT_MS = 10 * 60_000;
 const DEFAULT_MAX_ATTEMPTS = 3;

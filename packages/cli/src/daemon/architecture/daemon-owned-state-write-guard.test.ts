@@ -73,8 +73,8 @@ const DIRECT_CALL_RULES: readonly Rule[] = [
   {
     pattern: /api\.daemon\.machineActionStream\./,
     allow: new Set([
-      'daemon/inbound/action-stream/convex-machine-action-stream-gateway.ts',
-      'daemon/inbound/action-stream/machine-action-stream-feed.ts',
+      'daemon/action-stream/adapters/convex-machine-action-stream-gateway.ts',
+      'daemon/action-stream/adapters/machine-action-stream-feed.ts',
     ]),
     why: 'the machine action stream calls stay in its inbound gateway',
   },

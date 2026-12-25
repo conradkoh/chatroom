@@ -53,12 +53,12 @@ import { ConvexAgenticQueryRunRepository } from '../../infrastructure/repos/conv
 import { BufferedJournalFactory } from '../../infrastructure/repos/journal-factory.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
 import { formatTimestamp } from '../../utils/format-timestamp.js';
+import type { MachineActionStreamFeedPort } from '../action-stream/index.js';
 import type { BoundHarness } from '../domain/entities/bound-harness.js';
 import type {
   ClaimedStopCommand,
   CommandInboundEvent,
 } from '../domain/entities/claimed-machine-command.js';
-import type { MachineActionStreamFeedPort } from '../domain/entities/machine-action-stream-ports.js';
 import {
   createCommandRunDispatcher,
   forceKillAllCommands,

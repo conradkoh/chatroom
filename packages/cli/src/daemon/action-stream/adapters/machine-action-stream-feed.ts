@@ -5,14 +5,14 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { api } from '../../../api.js';
 import { mapMachineActionStreamHead } from '../../../infrastructure/mappers/map-machine-action-stream.js';
-import type { MachineActionStreamFeedPort } from '../../domain/entities/machine-action-stream-ports.js';
 import type { MachineActionStreamHead } from '../../domain/entities/machine-action-stream.js';
-import type { InboundSourceDeps, InboundSourceHandle } from '../contract.js';
+import type { InboundSourceDeps, InboundSourceHandle } from '../../inbound/contract.js';
 import {
   startConvexSubscription,
   type ConvexSubscriptionDef,
-} from '../core/convex-subscription.js';
-import { createNotificationChannel } from '../core/notification-channel.js';
+} from '../../inbound/core/convex-subscription.js';
+import { createNotificationChannel } from '../../inbound/core/notification-channel.js';
+import type { MachineActionStreamFeedPort } from '../domain/entities/ports.js';
 
 /**
  * Convex-backed head watch for the machine action stream.

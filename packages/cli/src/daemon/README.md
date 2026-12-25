@@ -22,11 +22,15 @@ packages/cli/src/daemon/
 ├── domain/
 │   ├── entities/                   # pure types, unions, pure helpers
 │   └── usecase/                    # stateless orchestration + pure policy; ports co-located
+├── action-stream/                  # bounded slice: machine action stream domain, use cases, adapters
+│   ├── domain/entities/            # ports, scope queue, stream cursor validation
+│   ├── domain/usecase/             # sync, plan, classify, dispatch, apply entry
+│   └── adapters/                   # Convex gateway/feed, SQLite queue store, Node runtime
 ├── inbound/                        # Convex inbound sources
 │   ├── contract.ts                 # InboundHandler, StateFeedHandler, CommandHandler, PendingRowHandler, InboundSourceHandle, InboundReadiness, InboundSourceDeps
 │   ├── handler-slot.ts
 │   ├── core/                       # convex-subscription, notification-channel, snapshot-gate, pending-row-dedup, types
-│   ├── state-feed/                 # task-status-feed, agent-config-inbox-feed, workspace-membership-feed, log-observer-feed
+│   ├── state-feed/                 # workspace-membership-feed, log-observer-feed
 │   ├── command-inbox/              # machine-command-inbox
 │   └── pending-rows/               # git-request, command-run, file-*-request, agentic-query-*, folder-browse
 ├── services/                       # long-lived stateful owners, one folder per service
@@ -99,12 +103,13 @@ The tree is the current state. `architecture/layer-boundaries.test.ts` asserts t
 | `inbound/`         | `domain/entities/` (types only), Convex transport (`api.js`, `convex/*`), `packages/cli/src/infrastructure/mappers/`                                           | `domain/usecase/`, `infrastructure/`, `services/`, `entry/`, slices                      |
 | `infrastructure/`  | `domain/entities/` (types only), Convex transport, Node I/O libraries                                                                                          | `domain/usecase/`, `inbound/`, `services/`, `entry/`, slices                             |
 | `services/`        | `domain/`, `inbound/` port and notification types, `infrastructure/`                                                                                           | `entry/`, slices                                                                         |
-| `entry/`           | `domain/`, `inbound/`, `infrastructure/`, `services/`, slice entry points                                                                                      | —                                                                                        |
+| `entry/`           | `domain/`, `action-stream/`, `inbound/`, `infrastructure/`, `services/`, slice entry points                                                                    | —                                                                                        |
 | `local-web/`       | `entry/` (stream hub, socket handlers), `infrastructure/` (repository, socket), `services/cli-gateway-service` (type), `ai-gateway` (type), `domain/entities/` | —                                                                                        |
 | `ai-gateway/`      | own slice, `domain/entities/`, selected `infrastructure/` adapters (`local/harness` model catalog, `socket` helpers)                                           | `services/`, `entry/`, `inbound/`                                                        |
+| `action-stream/`   | own slice, global `domain/entities/` (types/shared applier port), `inbound/` contract/core, `infrastructure/`, Convex transport/mappers                        | `services/`, `entry/`, other slices, core use cases                                      |
 | `ephemeral/`       | own slice, `packages/cli/src/infrastructure/`, `api.js`                                                                                                        | core layers                                                                              |
 
-Core layers (`domain`, `inbound`, `infrastructure`, `services`) must not import `local-web/`, `ai-gateway/`, or `ephemeral/`. Only `entry/` constructs and starts slices.
+Core layers (`domain`, `inbound`, `infrastructure`, `services`) must not import `local-web/`, `ai-gateway/`, `ephemeral/`, or `action-stream/`. Only `entry/` constructs and starts slices. Action-stream core services interact only through the shared `MachineActionApplier` port in global `domain/entities/`.
 
 `inbound/` must not import `services/` or `entry/`. `entry/` constructs `inbound/` sources and injects their handlers.
 

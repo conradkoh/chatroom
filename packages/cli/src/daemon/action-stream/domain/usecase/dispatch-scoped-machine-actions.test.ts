@@ -3,22 +3,20 @@ import { describe, expect, test, vi } from 'vitest';
 import { classifyMachineActionScope } from './classify-machine-action-scope.js';
 import { createScopedActionDispatcher } from './dispatch-scoped-machine-actions.js';
 import { createMachineActionStream } from './sync-machine-action-stream.js';
-import { createNodeMachineActionRuntime } from '../../infrastructure/runtime/node-machine-action-runtime.js';
-import type {
-  MachineActionScopeQueueState,
-  ScopedActionQueueStore,
-  SequencedActionEntry,
-} from '../entities/machine-action-scoped-queue.js';
-import type {
-  MachineActionApplier,
-  MachineActionStreamGateway,
-} from '../entities/machine-action-stream-ports.js';
+import type { MachineActionApplier } from '../../../domain/entities/machine-action-stream-ports.js';
 import type {
   AgentCommandStreamEntry,
   AgentConfigStreamEntry,
   MachineActionStreamEntry,
   TaskChangeStreamEntry,
-} from '../entities/machine-action-stream.js';
+} from '../../../domain/entities/machine-action-stream.js';
+import { createNodeMachineActionRuntime } from '../../adapters/node-machine-action-runtime.js';
+import type { MachineActionStreamGateway } from '../entities/ports.js';
+import type {
+  MachineActionScopeQueueState,
+  ScopedActionQueueStore,
+  SequencedActionEntry,
+} from '../entities/scope-queue.js';
 
 function configEntry(
   seq: number,

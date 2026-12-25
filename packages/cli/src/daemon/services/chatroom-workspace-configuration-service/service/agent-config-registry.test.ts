@@ -8,15 +8,17 @@ import { describe, expect, test, vi } from 'vitest';
 import { createAgentConfigRegistry, type AgentConfigRegistry } from './agent-config-registry.js';
 import { createAgentConfigStreamApplier } from './agent-config-stream-applier.js';
 import { api } from '../../../../api.js';
-import type { MachineActionStream } from '../../../domain/usecase/sync-machine-action-stream.js';
-import { createMachineActionStream } from '../../../domain/usecase/sync-machine-action-stream.js';
-import { createConvexMachineActionStreamGateway } from '../../../inbound/action-stream/convex-machine-action-stream-gateway.js';
-import { createMachineActionStreamFeed } from '../../../inbound/action-stream/machine-action-stream-feed.js';
+import {
+  createConvexMachineActionStreamGateway,
+  createMachineActionStream,
+  createMachineActionStreamFeed,
+  createNodeMachineActionRuntime,
+  type MachineActionStream,
+} from '../../../action-stream/index.js';
 import {
   createInboxStateStore,
   type InboxStateStore,
 } from '../../../infrastructure/repository/inbox-state/index.js';
-import { createNodeMachineActionRuntime } from '../../../infrastructure/runtime/node-machine-action-runtime.js';
 
 interface Row {
   _id: string;

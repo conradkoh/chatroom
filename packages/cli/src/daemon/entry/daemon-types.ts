@@ -12,13 +12,15 @@ import type { MachineStateOps, SpawningOps } from './daemon-deps.js';
 import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
 import type { SessionId } from '../../utils/session-id.js';
-import type { ScopedActionDispatcher } from '../domain/entities/machine-action-scoped-queue.js';
-import type { MachineActionStreamFeedPort } from '../domain/entities/machine-action-stream-ports.js';
+import type {
+  MachineActionStream,
+  MachineActionStreamFeedPort,
+  ScopedActionDispatcher,
+} from '../action-stream/index.js';
 import type {
   AgentCommandStreamEntry,
   MachineActionStreamEntry,
 } from '../domain/entities/machine-action-stream.js';
-import type { MachineActionStream } from '../domain/usecase/sync-machine-action-stream.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { WorkspaceMembershipFeed } from '../inbound/state-feed/workspace-membership-feed.js';
 import type { TaskStateRepository } from '../infrastructure/inbox/task-state-repository.js';

@@ -7,13 +7,13 @@
  */
 
 import { classifyMachineActionScope } from './classify-machine-action-scope.js';
-import type { MachineActionApplier } from '../entities/machine-action-stream-ports.js';
+import type { MachineActionApplier } from '../../../domain/entities/machine-action-stream-ports.js';
 import type {
   AgentCommandStreamEntry,
   AgentConfigStreamEntry,
   MachineActionStreamEntry,
   TaskChangeStreamEntry,
-} from '../entities/machine-action-stream.js';
+} from '../../../domain/entities/machine-action-stream.js';
 
 export interface MachineActionStreamApplierDeps {
   readonly config: MachineActionApplier<AgentConfigStreamEntry>;

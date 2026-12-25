@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { describe, expect, test, vi } from 'vitest';
 
-import { createInboxStateStore } from './inbox-state-store.js';
-import { createScopedActionQueueStore } from './scoped-action-queue-store.js';
+import { createScopedActionQueueStore } from './inbox-state-scoped-action-queue-store.js';
+import { createInboxStateStore } from '../../infrastructure/repository/inbox-state/inbox-state-store.js';
 
 interface TestEntry {
   readonly seq: number;

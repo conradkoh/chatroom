@@ -6,8 +6,8 @@
  * projection echo while still letting the stream cursor advance past it.
  */
 
-import type { MachineActionApplier } from '../entities/machine-action-stream-ports.js';
-import type { TaskChangeStreamEntry } from '../entities/machine-action-stream.js';
+import type { MachineActionApplier } from '../../../domain/entities/machine-action-stream-ports.js';
+import type { TaskChangeStreamEntry } from '../../../domain/entities/machine-action-stream.js';
 
 /** Consumer of ordered task changes; implemented by the task service. */
 export interface TaskChangeStreamHandler {

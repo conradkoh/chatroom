@@ -20,22 +20,22 @@ import {
   type MachineActionApplyStep,
   type MachineActionLaneEntry,
 } from './plan-machine-action-stream-page.js';
+import type { MachineActionApplier } from '../../../domain/entities/machine-action-stream-ports.js';
+import type {
+  MachineActionSeq,
+  MachineActionStreamEntryLike,
+  MachineActionStreamHead,
+  MachineActionStreamPage,
+  MachineSyncCursor,
+} from '../../../domain/entities/machine-action-stream.js';
 import type {
   CancelScheduledTask,
-  MachineActionApplier,
   MachineActionRuntimePort,
   MachineActionStreamFeedPort,
   MachineActionStreamGateway,
   MachineSyncCursorStore,
-} from '../entities/machine-action-stream-ports.js';
-import {
-  parseMachineSyncCursor,
-  type MachineActionSeq,
-  type MachineActionStreamEntryLike,
-  type MachineActionStreamHead,
-  type MachineActionStreamPage,
-  type MachineSyncCursor,
-} from '../entities/machine-action-stream.js';
+} from '../entities/ports.js';
+import { parseMachineSyncCursor } from '../entities/stream-cursor.js';
 
 export interface MachineActionStreamDeps<TEntry extends MachineActionStreamEntryLike> {
   readonly machineId: string;

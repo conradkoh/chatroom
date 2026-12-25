@@ -11,13 +11,13 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { AgentWorkManager } from './agent-work-manager.js';
 import { api } from '../../../../api.js';
+import { createTaskChangeFeed } from '../../../action-stream/domain/usecase/test-fixtures/task-change-feed.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import type { TaskInboxState } from '../../../infrastructure/inbox/task-inbox-state.js';
 import { createInMemoryTaskDeliverySnapshotStore } from '../../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { createInMemoryTaskHandoffRepository } from '../../task-service/infrastructure/repository/task-handoff/index.js';
 import { getRoleDeliveryState } from '../../task-service/service/native-delivery/role-delivery-state.js';
 import { createTaskService } from '../../task-service/service/task-service.js';
-import { createTaskChangeFeed } from '../../task-service/service/test-fixtures/task-change-feed.js';
 import { createAgentTaskStateService } from '../index.js';
 
 const CHATROOM = 'room-stop-role-reset';

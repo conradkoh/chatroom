@@ -7,10 +7,10 @@ import { getFunctionName } from 'convex/server';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createMachineActionStreamFeed } from './machine-action-stream-feed.js';
+import { createNodeMachineActionRuntime } from './node-machine-action-runtime.js';
 import { api } from '../../../api.js';
-import { createMachineActionStream } from '../../domain/usecase/sync-machine-action-stream.js';
-import { createNodeMachineActionRuntime } from '../../infrastructure/runtime/node-machine-action-runtime.js';
-import type { InboundSourceDeps } from '../contract.js';
+import type { InboundSourceDeps } from '../../inbound/contract.js';
+import { createMachineActionStream } from '../domain/usecase/sync-machine-action-stream.js';
 
 const cliPackageRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -148,14 +148,14 @@ describe('createMachineActionStreamFeed', () => {
 
   it('the stream consumer does not own the watch, and the feed owns the query', () => {
     const consumerSource = readFileSync(
-      join(cliPackageRoot, 'src/daemon/domain/usecase/sync-machine-action-stream.ts'),
+      join(cliPackageRoot, 'src/daemon/action-stream/domain/usecase/sync-machine-action-stream.ts'),
       'utf8'
     );
     expect(consumerSource).not.toMatch(/\.onUpdate\(/);
     expect(consumerSource).not.toContain('api.daemon.machineActionStream.getHead');
 
     const feedSource = readFileSync(
-      join(cliPackageRoot, 'src/daemon/inbound/action-stream/machine-action-stream-feed.ts'),
+      join(cliPackageRoot, 'src/daemon/action-stream/adapters/machine-action-stream-feed.ts'),
       'utf8'
     );
     expect(feedSource).toContain('api.daemon.machineActionStream.getHead');

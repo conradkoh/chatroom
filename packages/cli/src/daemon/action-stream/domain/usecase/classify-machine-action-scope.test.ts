@@ -6,7 +6,7 @@ import type {
   AgentConfigStreamEntry,
   MachineActionStreamEntry,
   TaskChangeStreamEntry,
-} from '../entities/machine-action-stream.js';
+} from '../../../domain/entities/machine-action-stream.js';
 
 function configEntry(
   seq: number,

@@ -4,7 +4,7 @@ import {
   planMachineActionStreamPage,
   shouldStopMachineActionStreamPaging,
 } from './plan-machine-action-stream-page.js';
-import type { MachineActionStreamEntryLike } from '../entities/machine-action-stream.js';
+import type { MachineActionStreamEntryLike } from '../../../domain/entities/machine-action-stream.js';
 
 interface TestEntry extends MachineActionStreamEntryLike {
   readonly tag: string;

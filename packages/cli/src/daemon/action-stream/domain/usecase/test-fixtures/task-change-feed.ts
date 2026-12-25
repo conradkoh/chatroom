@@ -8,10 +8,7 @@
  * suites that reason in snapshots still exercise the stream seam.
  */
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
-import {
-  createTaskChangeStreamApplier,
-  type TaskChangeStreamHandler,
-} from '../../../../domain/usecase/apply-task-change-stream-entry.js';
+import { createTaskChangeStreamApplier, type TaskChangeStreamHandler } from '../../../index.js';
 
 type TaskSnapshotService = TaskChangeStreamHandler & {
   listAllTasks(): readonly AssignedTask[];

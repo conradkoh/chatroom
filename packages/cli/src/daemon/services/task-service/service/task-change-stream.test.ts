@@ -11,12 +11,12 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { createTaskService } from './task-service.js';
 import { api } from '../../../../api.js';
+import { createTaskChangeStreamApplier } from '../../../action-stream/index.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import type {
   TaskChangeOrigin,
   TaskChangeStreamEntry,
 } from '../../../domain/entities/machine-action-stream.js';
-import { createTaskChangeStreamApplier } from '../../../domain/usecase/apply-task-change-stream-entry.js';
 import { createInMemoryTaskHandoffRepository } from '../infrastructure/repository/task-handoff/index.js';
 
 function task(overrides: Partial<AssignedTask> = {}): AssignedTask {

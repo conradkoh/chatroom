@@ -131,8 +131,11 @@ describe('inbound-registry duplicate guard (G4)', () => {
     expect(watchers.map(({ path }) => path)).toEqual([]);
   });
 
-  it('one inbound source owns each P3 watch query', () => {
-    const sources = listProductionSources(join(cliPackageRoot, 'src/daemon/inbound'));
+  it('one inbound source or slice adapter owns each P3 watch query', () => {
+    const sources = [
+      ...listProductionSources(join(cliPackageRoot, 'src/daemon/inbound')),
+      ...listProductionSources(join(cliPackageRoot, 'src/daemon/action-stream/adapters')),
+    ];
     for (const query of MOVED_WATCH_QUERIES) {
       // A source owns a watch when it declares the subscription; a read-only
       // transport adapter that calls the same query is not a second watch.

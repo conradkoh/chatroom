@@ -31,18 +31,22 @@ import {
 import { getErrorMessage } from '../../utils/convex-error.js';
 import { formatTimestamp } from '../../utils/format-timestamp.js';
 import type { SessionId } from '../../utils/session-id.js';
+import {
+  classifyMachineActionScope,
+  createConvexMachineActionStreamGateway,
+  createMachineActionStream,
+  createMachineActionStreamApplier,
+  createMachineActionStreamFeed,
+  createNodeMachineActionRuntime,
+  createScopedActionDispatcher,
+  createScopedActionQueueStore,
+  createTaskChangeStreamApplier,
+} from '../action-stream/index.js';
 import { harnessCapabilitiesFingerprint } from '../domain/entities/harness-capabilities-fingerprint.js';
 import type {
   AgentCommandStreamEntry,
   MachineActionStreamEntry,
 } from '../domain/entities/machine-action-stream.js';
-import { createMachineActionStreamApplier } from '../domain/usecase/apply-machine-action-stream-entry.js';
-import { createTaskChangeStreamApplier } from '../domain/usecase/apply-task-change-stream-entry.js';
-import { classifyMachineActionScope } from '../domain/usecase/classify-machine-action-scope.js';
-import { createScopedActionDispatcher } from '../domain/usecase/dispatch-scoped-machine-actions.js';
-import { createMachineActionStream } from '../domain/usecase/sync-machine-action-stream.js';
-import { createConvexMachineActionStreamGateway } from '../inbound/action-stream/convex-machine-action-stream-gateway.js';
-import { createMachineActionStreamFeed } from '../inbound/action-stream/machine-action-stream-feed.js';
 import { createInboundHandlerSlot } from '../inbound/handler-slot.js';
 import {
   createWorkspaceMembershipFeed,
@@ -58,11 +62,9 @@ import {
 } from '../infrastructure/outbox/index.js';
 import {
   createInboxStateStore,
-  createScopedActionQueueStore,
   resolveInboxDbPath,
 } from '../infrastructure/repository/inbox-state/index.js';
 import type { AgentLogSink } from '../infrastructure/repository/log/index.js';
-import { createNodeMachineActionRuntime } from '../infrastructure/runtime/node-machine-action-runtime.js';
 import {
   AgentProcessManager,
   createAgentProcessService,

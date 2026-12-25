@@ -14,7 +14,7 @@
  * and executes the returned steps in order.
  */
 
-import type { MachineActionStreamEntryLike } from '../entities/machine-action-stream.js';
+import type { MachineActionStreamEntryLike } from '../../../domain/entities/machine-action-stream.js';
 
 /** One entry together with its concurrency lane key. */
 export interface MachineActionLaneEntry<TEntry extends MachineActionStreamEntryLike> {

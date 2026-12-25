@@ -5,7 +5,7 @@
  * the domain use cases depend on Node globals or built-in modules.
  */
 
-import type { MachineActionRuntimePort } from '../../domain/entities/machine-action-stream-ports.js';
+import type { MachineActionRuntimePort } from '../domain/entities/ports.js';
 
 /** Creates the production runtime services for stream/dispatcher use cases. */
 export function createNodeMachineActionRuntime(): MachineActionRuntimePort {

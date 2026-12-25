@@ -146,28 +146,3 @@ export interface MachineSyncPosition {
   /** Undefined until the stream head is observed. */
   readonly headSeq: MachineActionSeq | undefined;
 }
-
-function validateCursorStreamId(value: unknown): value is string | null {
-  return value === null || (typeof value === 'string' && value.length > 0);
-}
-
-function validateCursorAppliedSeq(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
-}
-
-/**
- * Validates a cursor record loaded from durable storage.
- *
- * A missing or unbound stream identity is invalid here: the consumer must
- * rebind to the observed stream incarnation and replay from zero. Returns null
- * for malformed input so the caller can log and reset instead of trusting it.
- */
-// fallow-ignore-next-line complexity
-export function parseMachineSyncCursor(value: unknown): MachineSyncCursor | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const raw = value as { streamId?: unknown; appliedSeq?: unknown };
-  if (!validateCursorStreamId(raw.streamId) || !validateCursorAppliedSeq(raw.appliedSeq)) {
-    return null;
-  }
-  return { streamId: raw.streamId, appliedSeq: raw.appliedSeq };
-}

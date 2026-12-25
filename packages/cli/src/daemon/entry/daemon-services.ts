@@ -17,9 +17,9 @@ import type { AgentStateReadOptions } from '../../infrastructure/machine/daemon-
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
 import type { TryConsumeResult } from '../../infrastructure/services/harness-spawning/index.js';
 import type { SessionId } from '../../utils/session-id.js';
+import type { MachineActionStream } from '../action-stream/index.js';
 import type { AgentLifecycleFact } from '../domain/entities/agent-lifecycle-fact.js';
 import type { AgentCommandStreamEntry } from '../domain/entities/machine-action-stream.js';
-import type { MachineActionStream } from '../domain/usecase/sync-machine-action-stream.js';
 import type { InboundHandlerSlot } from '../inbound/handler-slot.js';
 import type { TaskStateRepository } from '../infrastructure/inbox/task-state-repository.js';
 import type {

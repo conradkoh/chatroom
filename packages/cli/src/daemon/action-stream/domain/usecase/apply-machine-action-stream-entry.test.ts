@@ -8,18 +8,15 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { createMachineActionStreamApplier } from './apply-machine-action-stream-entry.js';
 import { createMachineActionStream } from './sync-machine-action-stream.js';
-import { createNodeMachineActionRuntime } from '../../infrastructure/runtime/node-machine-action-runtime.js';
-import type {
-  MachineActionStreamGateway,
-  MachineSyncCursorStore,
-} from '../entities/machine-action-stream-ports.js';
 import type {
   AgentCommandStreamEntry,
   AgentConfigStreamEntry,
   MachineActionStreamEntry,
   MachineSyncCursor,
   TaskChangeStreamEntry,
-} from '../entities/machine-action-stream.js';
+} from '../../../domain/entities/machine-action-stream.js';
+import { createNodeMachineActionRuntime } from '../../adapters/node-machine-action-runtime.js';
+import type { MachineActionStreamGateway, MachineSyncCursorStore } from '../entities/ports.js';
 
 function configEntry(seq: number): AgentConfigStreamEntry {
   return {

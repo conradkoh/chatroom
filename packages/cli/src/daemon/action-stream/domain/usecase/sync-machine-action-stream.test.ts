@@ -5,20 +5,20 @@ import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 
 import { createMachineActionStream } from './sync-machine-action-stream.js';
-import { createInboxStateStore } from '../../infrastructure/repository/inbox-state/index.js';
-import { createNodeMachineActionRuntime } from '../../infrastructure/runtime/node-machine-action-runtime.js';
-import type {
-  MachineActionApplier,
-  MachineActionStreamFeedPort,
-  MachineActionStreamGateway,
-  MachineSyncCursorStore,
-} from '../entities/machine-action-stream-ports.js';
+import type { MachineActionApplier } from '../../../domain/entities/machine-action-stream-ports.js';
 import type {
   MachineActionStreamEntryLike,
   MachineActionStreamHead,
   MachineSyncCursor,
   MachineSyncPosition,
-} from '../entities/machine-action-stream.js';
+} from '../../../domain/entities/machine-action-stream.js';
+import { createInboxStateStore } from '../../../infrastructure/repository/inbox-state/index.js';
+import { createNodeMachineActionRuntime } from '../../adapters/node-machine-action-runtime.js';
+import type {
+  MachineActionStreamFeedPort,
+  MachineActionStreamGateway,
+  MachineSyncCursorStore,
+} from '../entities/ports.js';
 
 /** One test entry kind; a second kind proves the shared cursor orders every kind. */
 type TestEntry = { seq: number; kind: 'fake_a' | 'fake_b'; tag: string };
