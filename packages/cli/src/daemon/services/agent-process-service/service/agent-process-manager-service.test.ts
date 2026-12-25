@@ -551,6 +551,7 @@ describe('AgentProcessManagerService', () => {
     await expect(
       service.acquireNativeDeliverySlot(acquireInput('room-1', 'builder'))
     ).resolves.toBeNull();
+    expect(execution.isStopRequested).toHaveBeenCalledWith('room-1', 'builder');
     expect(execution.stop).not.toHaveBeenCalled();
     expect(execution.ensureRunning).not.toHaveBeenCalled();
   });
@@ -583,6 +584,8 @@ describe('AgentProcessManagerService', () => {
     await expect(
       service.acquireNativeDeliverySlot(acquireInput('room-1', 'builder'))
     ).resolves.toMatchObject({ pid: 55, harnessSessionId: 'old-session' });
+    expect(execution.getSlot).toHaveBeenCalledWith('room-1', 'builder');
+    expect(execution.isStopRequested).toHaveBeenCalledWith('room-1', 'builder');
     expect(execution.probeStart).not.toHaveBeenCalled();
     expect(execution.stop).not.toHaveBeenCalled();
     expect(execution.ensureRunning).not.toHaveBeenCalled();
@@ -618,6 +621,52 @@ describe('AgentProcessManagerService', () => {
     expect(execution.stop).not.toHaveBeenCalled();
     expect(execution.ensureRunning).not.toHaveBeenCalled();
     expect(execution.runSerializedForAgent).not.toHaveBeenCalled();
+  });
+
+  it('throws when the signal is aborted before acquisition starts', async () => {
+    const execution = createExecution([]);
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+    });
+    const controller = new AbortController();
+    controller.abort(new Error('slot acquisition cancelled'));
+
+    await expect(
+      service.acquireNativeDeliverySlot({
+        ...acquireInput('room-1', 'builder'),
+        signal: controller.signal,
+      })
+    ).rejects.toThrow('slot acquisition cancelled');
+    expect(execution.getSlot).not.toHaveBeenCalled();
+  });
+
+  it('throws when the signal aborts while the slot is still starting', async () => {
+    const execution = {
+      ...createExecution([]),
+      getSlot: vi.fn(() => ({ state: 'spawning' }) as never),
+    };
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+    });
+    const controller = new AbortController();
+    const acquiring = service.acquireNativeDeliverySlot({
+      ...acquireInput('room-1', 'builder'),
+      signal: controller.signal,
+    });
+    setTimeout(() => controller.abort(new Error('cancelled while waiting')), 5);
+
+    await expect(acquiring).rejects.toThrow('cancelled while waiting');
+    expect(execution.probeStart).not.toHaveBeenCalled();
+    expect(execution.stop).not.toHaveBeenCalled();
+    expect(execution.ensureRunning).not.toHaveBeenCalled();
   });
 
   it('forwards the optional accepted-delivery observer through the execution port', async () => {
