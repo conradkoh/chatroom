@@ -212,6 +212,71 @@ describe('scroll pinning and jump chip', () => {
     expect(document.querySelector('[data-testid="conversation-jump-to-new-messages"]')).toBeNull();
   });
 
+  it('pins and scrolls to the bottom when a send request arrives while scrolled up', () => {
+    const events = [makeEvent('msg-1')];
+    const onPinToBottomApplied = vi.fn();
+    const { rerender } = renderList(
+      <ConversationMessageList
+        events={events}
+        pageId="a1"
+        chatroomId="room-1"
+        pinToBottomPending={false}
+      />
+    );
+
+    const list = document.querySelector(
+      '[data-testid="conversation-message-list"]'
+    ) as HTMLDivElement;
+    setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 100 });
+    fireEvent.scroll(list);
+    expect(
+      document.querySelector('[data-testid="conversation-jump-to-new-messages"]')
+    ).not.toBeNull();
+
+    rerender(
+      <ConversationMessageList
+        events={events}
+        pageId="a1"
+        chatroomId="room-1"
+        pinToBottomPending
+        onPinToBottomApplied={onPinToBottomApplied}
+      />
+    );
+
+    expect(list.scrollTop).toBe(800);
+    expect(document.querySelector('[data-testid="conversation-jump-to-new-messages"]')).toBeNull();
+    expect(onPinToBottomApplied).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds the send request while the feed has no events', () => {
+    const onPinToBottomApplied = vi.fn();
+    const { rerender } = renderList(
+      <ConversationMessageList
+        events={[]}
+        pageId="a1"
+        chatroomId="room-1"
+        pinToBottomPending
+        onPinToBottomApplied={onPinToBottomApplied}
+      />
+    );
+
+    expect(screen.getByText('No messages yet')).toBeDefined();
+    expect(onPinToBottomApplied).not.toHaveBeenCalled();
+
+    rerender(
+      <ConversationMessageList
+        events={[makeEvent('msg-1')]}
+        pageId="a1"
+        chatroomId="room-1"
+        pinToBottomPending
+        onPinToBottomApplied={onPinToBottomApplied}
+      />
+    );
+
+    expect(onPinToBottomApplied).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-testid="conversation-jump-to-new-messages"]')).toBeNull();
+  });
+
   it('dispatches scroll on pageId change to unpin', () => {
     const events = [makeEvent('msg-1')];
     const { rerender } = renderList(
@@ -1068,5 +1133,62 @@ describe('pinned tail follow on append', () => {
     );
 
     expect(listEl().scrollTop).toBe(1200);
+  });
+
+  it('keeps an unpinned feed in place and shows the jump chip when a row is appended', () => {
+    const { rerender } = renderList(
+      <ConversationMessageList events={[userEvent]} pageId="a1" chatroomId="room-1" />
+    );
+    container.scrollTop = 100;
+    fireEvent.scroll(listEl());
+    container.scrollHeight = 1000;
+
+    rerender(
+      <ConversationMessageList
+        events={[userEvent, appendedEvent]}
+        pageId="a1"
+        chatroomId="room-1"
+      />
+    );
+
+    expect(listEl().scrollTop).toBe(100);
+    expect(
+      document.querySelector('[data-testid="conversation-jump-to-new-messages"]')
+    ).not.toBeNull();
+  });
+
+  it('stays pinned at the bottom when a row appends after a send request was applied', () => {
+    const onPinToBottomApplied = vi.fn();
+    const { rerender } = renderList(
+      <ConversationMessageList events={[userEvent]} pageId="a1" chatroomId="room-1" />
+    );
+    // Unpin the feed: the send request must pin it again.
+    container.scrollTop = 100;
+    fireEvent.scroll(listEl());
+
+    rerender(
+      <ConversationMessageList
+        events={[userEvent]}
+        pageId="a1"
+        chatroomId="room-1"
+        pinToBottomPending
+        onPinToBottomApplied={onPinToBottomApplied}
+      />
+    );
+    expect(listEl().scrollTop).toBe(400);
+    expect(onPinToBottomApplied).toHaveBeenCalledTimes(1);
+
+    // The parent clears the request; the pinned tail follow alone keeps the bottom.
+    container.scrollHeight = 1000;
+    rerender(
+      <ConversationMessageList
+        events={[userEvent, appendedEvent]}
+        pageId="a1"
+        chatroomId="room-1"
+      />
+    );
+
+    expect(listEl().scrollTop).toBe(600);
+    expect(document.querySelector('[data-testid="conversation-jump-to-new-messages"]')).toBeNull();
   });
 });
