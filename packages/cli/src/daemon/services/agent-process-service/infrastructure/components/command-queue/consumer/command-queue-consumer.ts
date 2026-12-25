@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { Cause, Effect } from 'effect';
+
 import type { CommandQueueConsumerDependencies, CommandQueueConsumerOptions } from './types.js';
 import type { ReceivedCommandMessage } from '../entities/command-message.js';
 
@@ -23,7 +25,7 @@ export class CommandQueueConsumer<T, TResult = unknown> {
   start(): void {
     if (this.running) return;
     this.running = true;
-    this.loopPromise = this.runLoop();
+    this.loopPromise = Effect.runPromise(this.runLoopEffect());
   }
 
   async stop(): Promise<void> {
@@ -34,75 +36,132 @@ export class CommandQueueConsumer<T, TResult = unknown> {
   }
 
   /** Receives one batch and starts its dispatch. Does not wait for the dispatch to finish. */
-  async runOnce(): Promise<number> {
-    const messages = await this.deps.queue.receiveMessages({
-      maxNumberOfMessages: this.options.maxNumberOfMessages ?? 10,
-      visibilityTimeoutMs: this.options.visibilityTimeoutMs ?? DEFAULT_VISIBILITY_TIMEOUT_MS,
+  runOnce(): Promise<number> {
+    return Effect.runPromise(this.receiveAndStartDispatchEffect());
+  }
+
+  private receiveAndStartDispatchEffect(): Effect.Effect<number, unknown> {
+    const consumer = this;
+    return Effect.gen(function* () {
+      const messages = yield* Effect.tryPromise({
+        try: () =>
+          consumer.deps.queue.receiveMessages({
+            maxNumberOfMessages: consumer.options.maxNumberOfMessages ?? 10,
+            visibilityTimeoutMs:
+              consumer.options.visibilityTimeoutMs ?? DEFAULT_VISIBILITY_TIMEOUT_MS,
+          }),
+        catch: (error) => error,
+      });
+      for (const message of messages) consumer.startDispatch(message);
+      return messages.length;
     });
-    for (const message of messages) this.startDispatch(message);
-    return messages.length;
   }
 
   private startDispatch(message: ReceivedCommandMessage<T>): void {
-    const task = this.processMessage(message).catch((error: unknown) =>
-      this.deps.onError?.(error, message)
+    const task = Effect.runPromise(
+      Effect.catchCause(this.processMessageEffect(message), (cause) =>
+        this.reportErrorEffect(Cause.squash(cause), message)
+      )
     );
     this.inFlight.add(task);
     void task.finally(() => this.inFlight.delete(task));
   }
 
-  private async runLoop(): Promise<void> {
+  private runLoopEffect(): Effect.Effect<void> {
+    const consumer = this;
+    const pollForBatch = (): Promise<number> => this.runOnce();
     const sleep = this.deps.sleep ?? defaultSleep;
     const pollIntervalMs = this.options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
-    while (this.running) {
-      try {
-        const processed = await this.runOnce();
-        if (processed === 0) await sleep(pollIntervalMs);
-      } catch (error) {
-        this.deps.onError?.(error);
-        await sleep(pollIntervalMs);
+    return Effect.gen(function* () {
+      while (consumer.running) {
+        const outcome = yield* Effect.tryPromise({
+          try: pollForBatch,
+          catch: (error) => error,
+        }).pipe(Effect.result);
+        if (outcome._tag === 'Failure') {
+          yield* consumer.reportErrorEffect(outcome.failure);
+          yield* Effect.promise(() => sleep(pollIntervalMs));
+        } else if (outcome.success === 0) {
+          yield* Effect.promise(() => sleep(pollIntervalMs));
+        }
       }
-    }
+    });
   }
 
-  private async processMessage(message: ReceivedCommandMessage<T>): Promise<void> {
+  private processMessageEffect(message: ReceivedCommandMessage<T>): Effect.Effect<void> {
+    const consumer = this;
     const visibilityTimeoutMs = this.options.visibilityTimeoutMs ?? DEFAULT_VISIBILITY_TIMEOUT_MS;
     const renewalIntervalMs =
       this.options.visibilityRenewalIntervalMs ?? Math.max(1, Math.floor(visibilityTimeoutMs / 2));
-    const renewalTimer = setInterval(() => {
-      void this.deps.queue
-        .changeMessageVisibility(message.receiptHandle, visibilityTimeoutMs)
-        .catch((error: unknown) => this.deps.onError?.(error, message));
-    }, renewalIntervalMs);
-    renewalTimer.unref?.();
+    return Effect.gen(function* () {
+      const renewalTimer = setInterval(() => {
+        void Effect.runPromise(consumer.renewVisibilityEffect(message, visibilityTimeoutMs));
+      }, renewalIntervalMs);
+      renewalTimer.unref?.();
 
-    try {
-      await this.dispatchAndNotify(message);
-      await this.deleteSettledMessage(message);
-    } finally {
-      clearInterval(renewalTimer);
-    }
+      yield* consumer
+        .dispatchAndNotifyEffect(message)
+        .pipe(
+          Effect.andThen(consumer.deleteSettledMessageEffect(message)),
+          Effect.ensuring(Effect.sync(() => clearInterval(renewalTimer)))
+        );
+    });
   }
 
-  private async dispatchAndNotify(message: ReceivedCommandMessage<T>): Promise<void> {
-    try {
-      const result = await this.deps.dispatch(message);
-      this.publishNotification(message, 'succeeded', undefined, result);
-    } catch (error) {
-      this.publishNotification(message, 'failed', error);
-      this.deps.onError?.(error, message);
-    }
+  private renewVisibilityEffect(
+    message: ReceivedCommandMessage<T>,
+    visibilityTimeoutMs: number
+  ): Effect.Effect<void> {
+    const consumer = this;
+    return Effect.gen(function* () {
+      const outcome = yield* Effect.tryPromise({
+        try: () =>
+          consumer.deps.queue.changeMessageVisibility(message.receiptHandle, visibilityTimeoutMs),
+        catch: (error) => error,
+      }).pipe(Effect.result);
+      if (outcome._tag === 'Failure') {
+        yield* consumer.reportErrorEffect(outcome.failure, message);
+      }
+    });
   }
 
-  private async deleteSettledMessage(message: ReceivedCommandMessage<T>): Promise<void> {
+  private dispatchAndNotifyEffect(message: ReceivedCommandMessage<T>): Effect.Effect<void> {
+    const consumer = this;
+    return Effect.gen(function* () {
+      const outcome = yield* Effect.tryPromise({
+        try: () => consumer.deps.dispatch(message),
+        catch: (error) => error,
+      }).pipe(Effect.result);
+      if (outcome._tag === 'Success') {
+        consumer.publishNotification(message, 'succeeded', undefined, outcome.success);
+      } else {
+        consumer.publishNotification(message, 'failed', outcome.failure);
+        yield* consumer.reportErrorEffect(outcome.failure, message);
+      }
+    });
+  }
+
+  private deleteSettledMessageEffect(message: ReceivedCommandMessage<T>): Effect.Effect<void> {
+    const consumer = this;
     // A failed command is terminal: the caller is notified and can enqueue a new
     // command. Retaining it would hold its FIFO message group's lease forever and
     // block every later command in that group.
-    try {
-      await this.deps.queue.deleteMessage(message.receiptHandle);
-    } catch (error) {
-      this.deps.onError?.(error, message);
-    }
+    return Effect.gen(function* () {
+      const outcome = yield* Effect.tryPromise({
+        try: () => consumer.deps.queue.deleteMessage(message.receiptHandle),
+        catch: (error) => error,
+      }).pipe(Effect.result);
+      if (outcome._tag === 'Failure') {
+        yield* consumer.reportErrorEffect(outcome.failure, message);
+      }
+    });
+  }
+
+  private reportErrorEffect(
+    error: unknown,
+    message?: ReceivedCommandMessage<T>
+  ): Effect.Effect<void> {
+    return Effect.sync(() => this.deps.onError?.(error, message));
   }
 
   private publishNotification(
