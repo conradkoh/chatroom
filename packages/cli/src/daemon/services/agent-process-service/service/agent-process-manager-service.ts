@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
 
-import { DaemonStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
-
 import { assertStartSucceeded, assertStopSucceeded } from './operation-result-assertions.js';
 import type {
   AgentProcessCommandBus,
@@ -12,7 +10,6 @@ import type {
   HandleAgentProcessExitInput,
   AgentProcessOperationResult,
   AcquireNativeDeliverySlotInput,
-  AgentConfigOverrides,
   StopAgentProcessInput,
   AgentStartProbe,
 } from './ports/agent-process-lifecycle.js';
@@ -115,10 +112,7 @@ export interface AgentProcessManagerExecutionPort {
 
 export interface AgentProcessManagerService {
   /** Enqueue a start operation for one chatroom/role agent. */
-  startAgent(
-    input: EnsureAgentProcessInput,
-    overrides?: AgentConfigOverrides
-  ): Promise<AgentOperationResult>;
+  startAgent(input: EnsureAgentProcessInput): Promise<AgentOperationResult>;
   /** Enqueue a stop operation for one chatroom/role agent. */
   stopAgent(input: StopAgentProcessInput): Promise<AgentOperationResult>;
   /** Enqueue a restart operation for one chatroom/role agent. */
@@ -197,7 +191,6 @@ export interface AgentProcessManagerServiceDependencies {
   notifier: AgentProcessNotifier<AgentProcessManagerCommand, AgentProcessOperationResult>;
 }
 
-const NATIVE_DELIVERY_SLOT_WAIT_MS = 120_000;
 const SLOT_CHANGE_POLL_MS = 100;
 
 type DeliverySlotCandidate = AgentProcessSlotView;
@@ -213,78 +206,10 @@ function isNativeDeliveryReady(slot: DeliverySlotCandidate): boolean {
   );
 }
 
-function isReplaceableLiveSlot(
-  execution: AgentProcessManagerExecutionPort,
-  input: AcquireNativeDeliverySlotInput,
-  slot: AgentProcessSlotView | undefined,
-  expectedPid: number
-): slot is AgentProcessSlotView {
-  return (
-    slot !== undefined &&
-    isSlotRunning(slot.state) &&
-    slot.pid === expectedPid &&
-    !execution.isStopRequested(input.chatroomId, input.role, undefined, input.workingDir)
-  );
-}
-
-/** True when the live slot's runtime identity conflicts with the requested config. */
-// fallow-ignore-next-line complexity
-function hasDeliveryConfigMismatch(
-  slot: DeliverySlotCandidate,
-  input: EnsureAgentProcessInput
-): boolean {
-  return (
-    (slot.harness !== undefined && slot.harness !== input.agentHarness) ||
-    (slot.workingDir !== undefined &&
-      normalizeWorkingDir(slot.workingDir) !== normalizeWorkingDir(input.workingDir)) ||
-    (slot.model !== undefined && input.model !== undefined && slot.model !== input.model)
-  );
-}
-
-function normalizeWorkingDir(workingDir: string): string {
-  return workingDir.trim().replace(/[/\\\\]+$/, '');
-}
-
-async function awaitWithinDeadline<T>(
-  operation: Promise<T>,
-  remainingMs: number,
-  signal: AbortSignal | undefined
-): Promise<T> {
-  assertNotAborted(signal);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('native_delivery_slot_timeout')), remainingMs);
-  });
-  const aborted = signal
-    ? new Promise<never>((_, reject) => {
-        signal.addEventListener('abort', () => reject(signal.reason ?? new Error('cancelled')), {
-          once: true,
-        });
-      })
-    : undefined;
-  try {
-    return await Promise.race([operation, timeout, ...(aborted ? [aborted] : [])]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 function assertNotAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) {
     throw signal.reason ?? new Error('Native delivery slot acquisition cancelled');
   }
-}
-
-/** Applies caller-supplied harness/model overrides on top of the resolved config. */
-function applyAgentConfigOverrides(input: AcquireNativeDeliverySlotInput): EnsureAgentProcessInput {
-  const { overrides, timeoutMs: _timeoutMs, signal: _signal, ...processInput } = input;
-  if (!overrides) return processInput;
-  return {
-    ...processInput,
-    agentHarness: (overrides.agentHarness ??
-      processInput.agentHarness) as EnsureAgentProcessInput['agentHarness'],
-    ...(overrides.model === undefined ? {} : { model: overrides.model }),
-  };
 }
 
 function waitForSlotChange(
@@ -446,100 +371,29 @@ export function createAgentProcessManagerService(
     return completion;
   };
 
-  const startAgent = (
-    input: EnsureAgentProcessInput,
-    overrides?: AgentConfigOverrides
-  ): Promise<AgentOperationResult> => {
-    const effectiveInput =
-      overrides === undefined ? input : applyAgentConfigOverrides({ ...input, overrides });
+  const startAgent = (input: EnsureAgentProcessInput): Promise<AgentOperationResult> => {
     if (resetting) return Promise.reject(new Error('Agent process manager is resetting'));
-    return runExclusive(effectiveInput, () =>
-      submit((operationId) => ({ operationId, type: 'start', input: effectiveInput }))
+    return runExclusive(input, () =>
+      submit((operationId) => ({ operationId, type: 'start', input }))
     );
   };
 
-  // fallow-ignore-next-line complexity
   const acquireNativeDeliverySlot = async (
     input: AcquireNativeDeliverySlotInput
   ): Promise<AgentProcessSlotView | null> => {
     assertNotAborted(input.signal);
-    const effectiveInput = applyAgentConfigOverrides(input);
-    const deadline = Date.now() + (input.timeoutMs ?? NATIVE_DELIVERY_SLOT_WAIT_MS);
-    let warnedConfigMismatch = false;
-    let lastRestartPid: number | undefined;
+    const deadline = Date.now() + input.timeoutMs;
 
     while (true) {
       assertNotAborted(input.signal);
-      if (
-        deps.execution.isStopRequested(input.chatroomId, input.role, undefined, input.workingDir)
-      ) {
-        return null;
-      }
-      const slot = deps.execution.getSlot(input.chatroomId, input.role, input.workingDir);
+      if (deps.execution.isStopRequested(input.chatroomId, input.role)) return null;
+      const slot = deps.execution.getSlot(input.chatroomId, input.role);
       if (!slot || slot.state === 'idle' || (isSlotRunning(slot.state) && slot.pid === undefined)) {
         return null;
       }
-
-      if (isSlotRunning(slot.state) && slot.pid !== undefined) {
-        if (!hasDeliveryConfigMismatch(slot, effectiveInput) && isNativeDeliveryReady(slot)) {
-          return slot;
-        }
-
-        if (hasDeliveryConfigMismatch(slot, effectiveInput) && slot.pid !== lastRestartPid) {
-          if (!warnedConfigMismatch) {
-            console.warn(
-              `[AgentProcessManager] delivery slot config mismatch for ${input.role}@${input.chatroomId}; restarting with requested config (harness=${effectiveInput.agentHarness})`
-            );
-            warnedConfigMismatch = true;
-          }
-          const remainingMs = deadline - Date.now();
-          if (remainingMs <= 0) throw new Error('native_delivery_slot_timeout');
-          const expectedPid = slot.pid;
-          const replacementInput = { ...effectiveInput, reason: DaemonStartReasonCode.RESPAWN };
-          const replacement = await awaitWithinDeadline(
-            runSerializedForAgent(
-              { chatroomId: input.chatroomId, role: input.role, workingDir: input.workingDir },
-              { timeoutMs: remainingMs },
-              async (ops, context) => {
-                const current = deps.execution.getSlot(
-                  input.chatroomId,
-                  input.role,
-                  input.workingDir
-                );
-                if (!isReplaceableLiveSlot(deps.execution, input, current, expectedPid)) {
-                  return false;
-                }
-                const probe = await ops.probeStart(replacementInput, context.signal);
-                if (!probe.ok) {
-                  console.warn(
-                    `[AgentProcessManager] delivery replacement refused for ${input.role}@${input.chatroomId}: ${probe.result.error ?? 'start_rejected'}`
-                  );
-                  return false;
-                }
-                await ops.stopAgent(
-                  {
-                    chatroomId: input.chatroomId,
-                    role: input.role,
-                    reason: DaemonStartReasonCode.RESPAWN,
-                    pid: expectedPid,
-                    workingDir: input.workingDir,
-                  },
-                  context.signal
-                );
-                await ops.startAgent(replacementInput, context.signal);
-                return true;
-              }
-            ),
-            remainingMs,
-            input.signal
-          );
-          if (!replacement) return null;
-          lastRestartPid = expectedPid;
-        }
-      }
-
+      if (isNativeDeliveryReady(slot)) return slot;
       const remainingMs = deadline - Date.now();
-      if (remainingMs <= 0) throw new Error('native_delivery_slot_timeout');
+      if (remainingMs <= 0) return null;
       await waitForSlotChange(deps.execution, input, remainingMs);
     }
   };
