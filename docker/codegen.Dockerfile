@@ -16,7 +16,7 @@ RUN corepack enable
 WORKDIR /workspace
 
 COPY . .
-RUN pnpm install --frozen-lockfile --filter next-convex-starter-app --filter @workspace/backend...
+RUN pnpm install --frozen-lockfile --filter chatroom --filter @workspace/backend...
 
 COPY --from=convex-backend /convex/generate_key /convex/generate_admin_key.sh /convex/read_credentials.sh /convex/
 COPY docker/codegen-entrypoint.sh /usr/local/bin/codegen-entrypoint.sh
