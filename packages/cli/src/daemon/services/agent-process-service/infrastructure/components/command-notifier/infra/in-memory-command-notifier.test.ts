@@ -47,4 +47,21 @@ describe('InMemoryCommandNotifier', () => {
     expect(onListenerError).toHaveBeenCalledOnce();
     expect(healthyListener).toHaveBeenCalledWith(event());
   });
+
+  it('isolates asynchronous listener rejections from other subscribers', async () => {
+    const onListenerError = vi.fn();
+    const notifier = new InMemoryCommandNotifier({ onListenerError });
+    const healthyListener = vi.fn();
+
+    notifier.subscribe({}, async () => {
+      throw new Error('async listener failed');
+    });
+    notifier.subscribe({}, healthyListener);
+
+    notifier.publish(event());
+
+    await vi.waitFor(() => expect(onListenerError).toHaveBeenCalledOnce());
+    expect(healthyListener).toHaveBeenCalledWith(event());
+    expect(onListenerError.mock.calls[0][0]).toBeInstanceOf(Error);
+  });
 });

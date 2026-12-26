@@ -3944,4 +3944,64 @@ describe('handoff-committed local wake', () => {
     });
     service.dispose();
   });
+
+  test('recoverStoppedRole rejects with a tagged error when no gate is prepared', async () => {
+    const service = createService();
+
+    await expect(
+      service.recoverStoppedRole({ chatroomId: 'room-1', role: 'builder', mode: 'automatic' })
+    ).rejects.toMatchObject({
+      _tag: 'RoleRecoveryGateMissingError',
+      message: 'role recovery gate not prepared for builder@room-1',
+    });
+    service.dispose();
+  });
+
+  test('recoverStoppedRole rejects with RoleRecoveryFailedError carrying the cause message', async () => {
+    const service = createService({
+      recoverInFlightTasks: vi.fn(async () => {
+        throw new Error('backend unavailable');
+      }),
+    });
+    await service.prepareRoleRecovery({ chatroomId: 'room-1', role: 'builder' });
+
+    await expect(
+      service.recoverStoppedRole({ chatroomId: 'room-1', role: 'builder', mode: 'automatic' })
+    ).rejects.toMatchObject({
+      _tag: 'RoleRecoveryFailedError',
+      message: 'backend unavailable',
+    });
+    service.dispose();
+  });
+
+  test('logs a warning when turn-progress handling rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      let progressHandler: ((event: never) => void) | undefined;
+      const service = createService({
+        getSlot: runningSlot,
+        onTurnProgress: (handler) => {
+          progressHandler = handler;
+        },
+        handleAgentTurnProgress: vi.fn(async () => {
+          throw new Error('progress failed');
+        }),
+      });
+      service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+      progressHandler?.({
+        chatroomId: 'room-1',
+        role: 'builder',
+        isFirstForTurn: true,
+      } as never);
+
+      await vi.waitFor(() =>
+        expect(warn.mock.calls.join('\n')).toContain('turn-progress handling failed')
+      );
+      expect(warn.mock.calls.join('\n')).toContain('progress failed');
+      service.dispose();
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });

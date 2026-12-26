@@ -73,6 +73,18 @@ describe('emitNativeWaitingAfterSpawn', () => {
     expect(result).toBe(false);
     expect(onError).toHaveBeenCalledWith(expect.any(Error));
   });
+
+  it('reports a missing lifecycle outbox through onError', async () => {
+    const onError = vi.fn();
+    const ctx = { backend: {} as any, sessionId: 's', chatroomId: 'c', role: 'builder' };
+
+    const result = await emitNativeWaitingAfterSpawn(ctx, { onError });
+
+    expect(result).toBe(false);
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onError.mock.calls[0][0]).toBeInstanceOf(Error);
+    expect(onError.mock.calls[0][0].message).toBe('lifecycle outbox missing');
+  });
 });
 
 describe('wireTokenActivityReporting', () => {

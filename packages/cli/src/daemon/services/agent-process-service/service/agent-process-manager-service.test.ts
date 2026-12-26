@@ -695,4 +695,100 @@ describe('AgentProcessManagerService', () => {
       onAcceptedDelivery,
     });
   });
+
+  it('rejects a non-positive serialized timeout with a tagged error', async () => {
+    const service = createAgentProcessManagerService({
+      execution: createExecution([]),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+    });
+
+    await expect(
+      service.runSerializedForAgent(
+        { chatroomId: 'room-1', role: 'builder' },
+        { timeoutMs: 0 },
+        async () => undefined
+      )
+    ).rejects.toMatchObject({
+      _tag: 'InvalidSerializedTimeoutError',
+      message: 'Serialized agent operation timeout must be positive',
+    });
+  });
+
+  it('rejects a timed-out serialized operation with a tagged error', async () => {
+    const service = createAgentProcessManagerService({
+      execution: createExecution([]),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+    });
+
+    await expect(
+      service.runSerializedForAgent(
+        { chatroomId: 'room-1', role: 'builder' },
+        { timeoutMs: 5 },
+        async (_ops, context) =>
+          new Promise<void>((resolve) => {
+            context.signal.addEventListener('abort', () => resolve(), { once: true });
+          })
+      )
+    ).rejects.toMatchObject({
+      _tag: 'SerializedOperationTimeoutError',
+      message: 'Serialized agent operation timed out',
+    });
+  });
+
+  it('rejects lifecycle commands with a tagged error while resetting', async () => {
+    const execution = createExecution([]);
+    let releaseReset!: () => void;
+    const resetGate = new Promise<void>((resolve) => {
+      releaseReset = resolve;
+    });
+    execution.reset = vi.fn(async () => {
+      await resetGate;
+    });
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+    });
+
+    const resetting = service.reset({ scope: 'chatroom', chatroomId: 'room-1' });
+    try {
+      await expect(service.startAgent(startInput('room-1', 'builder'))).rejects.toMatchObject({
+        _tag: 'AgentProcessManagerResettingError',
+        message: 'Agent process manager is resetting',
+      });
+    } finally {
+      releaseReset();
+      await resetting;
+    }
+  });
+
+  it('rejects aborted slot acquisition with a tagged cancellation error', async () => {
+    const service = createAgentProcessManagerService({
+      execution: createExecution([]),
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+    });
+    const controller = new AbortController();
+    controller.abort(new Error('slot acquisition cancelled'));
+
+    await expect(
+      service.acquireNativeDeliverySlot({
+        ...acquireInput('room-1', 'builder'),
+        signal: controller.signal,
+      })
+    ).rejects.toMatchObject({
+      _tag: 'NativeDeliverySlotAcquisitionCancelledError',
+      message: 'slot acquisition cancelled',
+    });
+  });
 });
