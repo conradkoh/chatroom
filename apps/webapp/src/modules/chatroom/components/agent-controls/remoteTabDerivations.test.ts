@@ -10,9 +10,11 @@ import {
   deriveRecommendedConfigs,
   isDaemonConnected,
   harnessModelHint,
+  resolveHarnessTrigger,
   shouldShowSelectHint,
   type RemoteFormValues,
 } from './remoteTabDerivations';
+import { CAPABILITIES_REFRESH_HINT } from '../../direct-harness/components/harness-selectors/select-empty-states';
 import type { AgentConfig, AgentHarness } from '../../types/machine';
 
 const form: RemoteFormValues = {
@@ -294,6 +296,80 @@ describe('isDaemonConnected', () => {
     ]);
     expect(isDaemonConnected(map, 'a')).toBe(true);
     expect(isDaemonConnected(map, 'b')).toBe(false);
+  });
+});
+
+describe('resolveHarnessTrigger', () => {
+  const NOTICE =
+    'DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.';
+
+  it('shows Loading harnesses… while the report is pending', () => {
+    expect(
+      resolveHarnessTrigger({ pending: true, selected: null, versions: {}, directHarnessOnly: [] })
+    ).toEqual({ text: 'Loading harnesses…', title: 'Select Harness', ariaLabel: 'Select Harness' });
+  });
+
+  it('shows the selected harness label with its version', () => {
+    expect(
+      resolveHarnessTrigger({
+        pending: false,
+        selected: 'cursor-sdk',
+        versions: { 'cursor-sdk': { version: '1.0.0', major: 1 } },
+        directHarnessOnly: [],
+      })
+    ).toEqual({
+      text: 'Cursor (SDK) v1.0.0',
+      title: 'Select Harness',
+      ariaLabel: 'Select Harness',
+    });
+  });
+
+  it('explains a settled empty list', () => {
+    expect(
+      resolveHarnessTrigger({ pending: false, selected: null, versions: {}, directHarnessOnly: [] })
+    ).toEqual({
+      text: 'Harness...',
+      title: CAPABILITIES_REFRESH_HINT,
+      ariaLabel: 'No harnesses available',
+    });
+  });
+
+  it('names a direct-harness-only harness', () => {
+    expect(
+      resolveHarnessTrigger({
+        pending: false,
+        selected: null,
+        versions: {},
+        directHarnessOnly: ['deepseek-sdk'],
+      })
+    ).toEqual({
+      text: 'DeepSeek (SDK)',
+      title: NOTICE,
+      ariaLabel: 'DeepSeek (SDK), direct-harness sessions only',
+    });
+  });
+
+  it('keeps the selected harness when a direct-harness-only harness is also reported', () => {
+    expect(
+      resolveHarnessTrigger({
+        pending: false,
+        selected: 'cursor-sdk',
+        versions: {},
+        directHarnessOnly: ['deepseek-sdk'],
+      })
+    ).toEqual({ text: 'Cursor (SDK)', title: 'Select Harness', ariaLabel: 'Select Harness' });
+  });
+
+  it('shows an enabled placeholder when selectable harnesses exist but none is selected', () => {
+    expect(
+      resolveHarnessTrigger({
+        pending: false,
+        selected: null,
+        versions: {},
+        directHarnessOnly: [],
+        hasSelectable: true,
+      })
+    ).toEqual({ text: 'Harness...', title: 'Select Harness', ariaLabel: 'Select Harness' });
   });
 });
 

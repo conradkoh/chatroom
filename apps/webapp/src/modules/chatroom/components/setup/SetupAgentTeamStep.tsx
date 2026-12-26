@@ -1,7 +1,6 @@
 'use client';
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { filterMainRoomHarnesses } from '@workspace/backend/src/domain/entities/agent';
 import { getPermanentRoleNames, isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import { Loader2, Play } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -95,15 +94,11 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
     harnessVersions,
     isLoading: harnessesLoading,
   } = useMachineCapabilities(machineId);
-  const availableHarnesses = useMemo(
-    () => filterMainRoomHarnesses(reportedHarnesses),
-    [reportedHarnesses]
-  );
   const lockedMachine = useMemo<MachineInfo | null>(() => {
     const base = machines.find((m) => m.machineId === machineId);
     if (!base) return null;
-    return { ...base, availableHarnesses, harnessVersions };
-  }, [machines, machineId, availableHarnesses, harnessVersions]);
+    return { ...base, availableHarnesses: reportedHarnesses, harnessVersions };
+  }, [machines, machineId, reportedHarnesses, harnessVersions]);
 
   const machine = lockedMachine;
 
@@ -167,7 +162,7 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
       setStartBlock(
         setupStartBlockMessage({
           missingRoles: missing,
-          availableHarnesses,
+          reportedHarnesses,
           modelsByHarness,
           harnessesLoading,
           modelsLoading,
@@ -218,7 +213,7 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
     workingDir,
     chatroomId,
     onStartRequested,
-    availableHarnesses,
+    reportedHarnesses,
     modelsByHarness,
     harnessesLoading,
     modelsLoading,

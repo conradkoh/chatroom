@@ -3,12 +3,22 @@
  * are disabled. Each function is small enough to read in one go.
  */
 
-import { isMainRoomHarness } from '@workspace/backend/src/domain/entities/agent';
+import {
+  directHarnessOnlyInstalledNotice,
+  isMainRoomHarness,
+} from '@workspace/backend/src/domain/entities/agent';
 
 import type { MachineConnectivity } from '../../../../hooks/useDaemonConnectivity';
+import { CAPABILITIES_REFRESH_HINT } from '../../direct-harness/components/harness-selectors/select-empty-states';
 import { computeRecommendedMachineConfigs } from '../../features/machine-config/lib/computeRecommendedMachineConfigs';
 import type { MachineConfigEntry } from '../../features/machine-config/types/machineConfig';
-import { getHarnessDisplayName, type AgentConfig, type AgentHarness } from '../../types/machine';
+import {
+  formatHarnessLabel,
+  getHarnessDisplayName,
+  type AgentConfig,
+  type AgentHarness,
+  type HarnessVersionInfo,
+} from '../../types/machine';
 
 // ─── Display values ─────────────────────────────────────────────────
 
@@ -179,6 +189,64 @@ export function isDaemonConnected(
   machineId: string
 ): boolean {
   return connectivity?.get(machineId)?.connected === true;
+}
+
+// ─── Harness trigger ────────────────────────────────────────────────
+
+/** Placeholder while the machine harness report is unresolved. */
+const HARNESSES_PENDING_LABEL = 'Loading harnesses…';
+
+/** Note under a locked picker row for an installed direct-harness-only harness. */
+export const DIRECT_HARNESS_ONLY_ROW_NOTE = 'Direct-harness sessions only';
+
+export interface HarnessTriggerState {
+  text: string;
+  title: string;
+  ariaLabel: string;
+}
+
+function selectHarnessTrigger(text: string): HarnessTriggerState {
+  return { text, title: 'Select Harness', ariaLabel: 'Select Harness' };
+}
+
+/** The trigger when no harness is selected: a choice, a locked name, or an empty list. */
+function unselectedTrigger(args: {
+  directHarnessOnly: readonly AgentHarness[];
+  hasSelectable?: boolean | undefined;
+}): HarnessTriggerState {
+  const names = args.directHarnessOnly.map((h) => getHarnessDisplayName(h));
+  if (args.hasSelectable) return selectHarnessTrigger('Harness...');
+  if (names.length === 0) {
+    return {
+      text: 'Harness...',
+      title: CAPABILITIES_REFRESH_HINT,
+      ariaLabel: 'No harnesses available',
+    };
+  }
+  return {
+    text: names.join(', '),
+    title: directHarnessOnlyInstalledNotice(names),
+    ariaLabel: `${names.join(', ')}, ${DIRECT_HARNESS_ONLY_ROW_NOTE.toLowerCase()}`,
+  };
+}
+
+/**
+ * The harness trigger's text and accessible attributes. A pending list is not an empty one, and an
+ * installed direct-harness-only harness is neither selectable nor absent.
+ */
+export function resolveHarnessTrigger(args: {
+  pending: boolean;
+  selected: AgentHarness | null;
+  versions: Partial<Record<AgentHarness, HarnessVersionInfo>>;
+  directHarnessOnly: readonly AgentHarness[];
+  /** True when the machine offers at least one selectable main-room harness. */
+  hasSelectable?: boolean;
+}): HarnessTriggerState {
+  if (args.pending) return selectHarnessTrigger(HARNESSES_PENDING_LABEL);
+  if (args.selected) {
+    return selectHarnessTrigger(formatHarnessLabel(args.selected, args.versions[args.selected]));
+  }
+  return unselectedTrigger(args);
 }
 
 // ─── Harness model hint ─────────────────────────────────────────────

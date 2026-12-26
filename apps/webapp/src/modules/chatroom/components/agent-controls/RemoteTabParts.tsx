@@ -1,10 +1,12 @@
 'use client';
 
+import { directHarnessOnlyInstalledNotice } from '@workspace/backend/src/domain/entities/agent';
 import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import {
   AlertCircle,
   ChevronDown,
   Loader2,
+  Lock,
   Play,
   RotateCw,
   Save,
@@ -18,17 +20,18 @@ import {
   isDaemonConnected,
   harnessModelHint,
   shouldShowSelectHint,
+  DIRECT_HARNESS_ONLY_ROW_NOTE,
+  resolveHarnessTrigger,
 } from './remoteTabDerivations';
 import type { RemoteTabModel } from './useRemoteTabModel';
 import type { MachineConnectivity } from '../../../../hooks/useDaemonConnectivity';
-import { CAPABILITIES_REFRESH_HINT } from '../../direct-harness/components/harness-selectors/select-empty-states';
 import type { MachineConfigEntry } from '../../features/machine-config/types/machineConfig';
 import {
   formatHarnessLabel,
+  getHarnessDisplayName,
   getMachineDisplayName,
   getModelDisplayLabel,
   type AgentHarness,
-  type HarnessVersionInfo,
   type MachineInfo,
 } from '../../types/machine';
 import { getGatewayUnavailableMessage } from '../../utils/modelProviders';
@@ -63,13 +66,6 @@ function machineLabelFor(connectedMachines: MachineInfo[], machineId: string | n
   return machine ? getMachineDisplayName(machine) : machineId;
 }
 
-function harnessLabelFor(
-  harness: AgentHarness | null,
-  versions: Partial<Record<AgentHarness, HarnessVersionInfo>>
-): string {
-  return harness ? formatHarnessLabel(harness, versions[harness]) : 'Harness...';
-}
-
 /** Label of the read-only model while an agent runs. */
 function runningModelText(
   modelCatalogLoading: boolean,
@@ -89,29 +85,6 @@ function modelPickerValue(modelUnavailable: boolean, displayModel: string | null
 /** The wizard says why an opt-in (ephemeral) card is empty, and that it will start once picked. */
 const OPTIONAL_ROLE_EMPTY_HINT = 'Optional role: choose a harness and model to start it.';
 const OPTIONAL_ROLE_READY_HINT = 'Optional role: will start with the team.';
-
-/** Placeholder while the machine harness report is unresolved. */
-const HARNESSES_PENDING_LABEL = 'Loading harnesses…';
-
-/** The harness trigger's text. A pending list is not an empty one, so it never reads as none. */
-function harnessTriggerLabel(
-  pending: boolean,
-  harness: AgentHarness | null,
-  versions: Partial<Record<AgentHarness, HarnessVersionInfo>>
-): string {
-  return pending ? HARNESSES_PENDING_LABEL : harnessLabelFor(harness, versions);
-}
-
-/** The harness trigger's accessible attributes. A settled empty list says why it is disabled. */
-function harnessTriggerAttributes(
-  pending: boolean,
-  availableCount: number
-): { title: string; 'aria-label': string } {
-  if (!pending && availableCount === 0) {
-    return { title: CAPABILITIES_REFRESH_HINT, 'aria-label': 'No harnesses available' };
-  }
-  return { title: 'Select Harness', 'aria-label': 'Select Harness' };
-}
 
 /**
  * The wizard's marker for an optional (ephemeral) card: why it is empty, or that it starts once
@@ -251,26 +224,50 @@ function MachineField({
   );
 }
 
+/** The settled machine reports harnesses that main-room agents cannot use. */
+function DirectHarnessOnlyNotice({ harnesses }: { harnesses: readonly AgentHarness[] }) {
+  if (harnesses.length === 0) return null;
+  return (
+    <p
+      data-testid="direct-harness-only-notice"
+      className="flex items-start gap-1.5 text-[10px] leading-snug text-chatroom-text-secondary"
+    >
+      <Lock className="mt-px size-3 shrink-0 text-chatroom-text-muted" aria-hidden="true" />
+      <span className="min-w-0 break-words">
+        {directHarnessOnlyInstalledNotice(harnesses.map((h) => getHarnessDisplayName(h)))}
+      </span>
+    </p>
+  );
+}
+
 /** The harness picker. While an agent runs, it shows the harness read-only. */
 function HarnessField({ controls, model }: RowProps) {
-  const { isBusy, isAgentRunning, availableHarnessesForMachine, harnessVersionsForMachine } =
-    controls;
-  const { harnessPicker, filteredHarnesses, display, displayHarnessVersionsForMachine } = model;
-  const { handleHarnessChange } = controls;
+  const {
+    isBusy,
+    isAgentRunning,
+    availableHarnessesForMachine,
+    directHarnessOnlyForMachine,
+    harnessVersionsForMachine,
+    harnessListLoading,
+    handleHarnessChange,
+  } = controls;
+  const { harnessPicker, filteredHarnesses, filteredDirectOnlyHarnesses, display } = model;
   const disabled = deriveHarnessDisabled(
     isBusy,
     display.machineId,
     availableHarnessesForMachine.length
   );
-  const label = harnessTriggerLabel(
-    controls.harnessListLoading,
-    display.harness,
-    displayHarnessVersionsForMachine
-  );
+  const trigger = resolveHarnessTrigger({
+    pending: harnessListLoading,
+    selected: display.harness,
+    versions: model.displayHarnessVersionsForMachine,
+    directHarnessOnly: directHarnessOnlyForMachine,
+    hasSelectable: availableHarnessesForMachine.length > 0,
+  });
   return (
     <div className="min-w-0 flex-1">
       {isAgentRunning ? (
-        <div className={BASE_READ_ONLY}>{label}</div>
+        <div className={BASE_READ_ONLY}>{trigger.text}</div>
       ) : (
         <ResponsivePickerShell
           open={harnessPicker.open}
@@ -283,12 +280,10 @@ function HarnessField({ controls, model }: RowProps) {
             <button
               disabled={disabled}
               className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary px-2 py-1.5 h-auto hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between"
-              {...harnessTriggerAttributes(
-                controls.harnessListLoading,
-                availableHarnessesForMachine.length
-              )}
+              title={trigger.title}
+              aria-label={trigger.ariaLabel}
             >
-              <span className="truncate flex items-center min-w-0">{label}</span>
+              <span className="truncate flex items-center min-w-0">{trigger.text}</span>
               <ChevronDown size={10} className="ml-1 flex-shrink-0 text-chatroom-text-muted" />
             </button>
           }
@@ -299,12 +294,11 @@ function HarnessField({ controls, model }: RowProps) {
             placeholder="Search harnesses…"
           />
           <PickerScrollBody maxHeightClassName="max-h-60">
-            {filteredHarnesses.length === 0 ? (
+            {filteredHarnesses.length === 0 && filteredDirectOnlyHarnesses.length === 0 ? (
               <p className="px-3 py-2 text-xs text-chatroom-text-muted">No harnesses found.</p>
             ) : (
-              filteredHarnesses.map((harness) => {
-                const optionLabel = formatHarnessLabel(harness, harnessVersionsForMachine[harness]);
-                return (
+              <>
+                {filteredHarnesses.map((harness) => (
                   <PickerOptionRow
                     key={harness}
                     selected={display.harness === harness}
@@ -313,10 +307,33 @@ function HarnessField({ controls, model }: RowProps) {
                       harnessPicker.handleOpenChange(false);
                     }}
                   >
-                    {optionLabel}
+                    {formatHarnessLabel(harness, harnessVersionsForMachine[harness])}
                   </PickerOptionRow>
-                );
-              })
+                ))}
+                {filteredDirectOnlyHarnesses.map((harness) => (
+                  <PickerOptionRow
+                    key={harness}
+                    disabled
+                    multiline
+                    onSelect={() => undefined}
+                    className="disabled:opacity-100 disabled:cursor-not-allowed"
+                    endAdornment={
+                      <Lock
+                        size={12}
+                        className="mt-0.5 shrink-0 text-chatroom-text-muted"
+                        aria-hidden="true"
+                      />
+                    }
+                  >
+                    <span className="block truncate text-chatroom-text-secondary">
+                      {getHarnessDisplayName(harness)}
+                    </span>
+                    <span className="block text-[10px] text-chatroom-text-muted">
+                      {DIRECT_HARNESS_ONLY_ROW_NOTE}
+                    </span>
+                  </PickerOptionRow>
+                ))}
+              </>
             )}
           </PickerScrollBody>
         </ResponsivePickerShell>
@@ -816,6 +833,11 @@ export function RemoteTabBody({
   /** The card's role: the optional-role hint is keyed on the role's lifecycle, never on an empty field. */
   role: string;
 }) {
+  /** The settled machine reports harnesses that main-room agents cannot use. */
+  const settledDirectOnly =
+    controls.isAgentRunning || controls.harnessListLoading
+      ? []
+      : controls.directHarnessOnlyForMachine;
   return (
     <>
       <MachineHarnessRow
@@ -826,6 +848,7 @@ export function RemoteTabBody({
         daemonConnectivity={daemonConnectivity}
         chatroomId={chatroomId}
       />
+      <DirectHarnessOnlyNotice harnesses={settledDirectOnly} />
       {!setupMode && <WorkingDirRow controls={controls} model={model} />}
       <SelectMachineHint
         show={shouldShowSelectHint({

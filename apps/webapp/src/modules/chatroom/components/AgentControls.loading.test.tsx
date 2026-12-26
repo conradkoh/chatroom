@@ -15,6 +15,8 @@ const UNAVAILABLE_MODEL_LABEL =
 const GATEWAY_WARNING =
   'AI Gateway is not available for chatroom-local-ai-gateway/deepseek-v4.1-flash. Open the AI Gateway app to check its status, or choose an opencode-go model.';
 const DIRECT_MODEL = 'opencode-go/deepseek-v4.1-flash[thinking=high]';
+const DEEPSEEK_NOTICE =
+  'DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.';
 
 type MachineModelsSnapshot = {
   availableModels: Record<string, string[]>;
@@ -360,7 +362,7 @@ describe('AgentControls pending field labels', () => {
     expect(screen.queryByText(/has no models on this machine/)).toBeNull();
   });
 
-  it('hides deepseek-sdk from the main-room harness picker and keeps cursor-sdk', async () => {
+  it('lists deepseek-sdk as a locked row and keeps cursor-sdk selectable', async () => {
     setMachineModels(MACHINE_ID, {
       availableModels: { 'cursor-sdk': ['cursor-sdk/claude-sonnet'] },
     });
@@ -368,19 +370,58 @@ describe('AgentControls pending field labels', () => {
 
     const trigger = await screen.findByTitle('Select Harness');
     await waitFor(() => expect(trigger).toHaveTextContent('Cursor (SDK)'));
+    expect(screen.getByTestId('direct-harness-only-notice')).toHaveTextContent(DEEPSEEK_NOTICE);
     fireEvent.click(trigger);
 
-    expect(await screen.findByRole('option', { name: 'Cursor (SDK)' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: /DeepSeek \(SDK\)/ })).toBeNull();
-    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
+    expect(await screen.findByRole('option', { name: 'Cursor (SDK)' })).toBeEnabled();
+    const locked = screen.getByRole('option', { name: /DeepSeek \(SDK\)/ });
+    expect(locked).toBeDisabled();
+    expect(locked).toHaveTextContent('Direct-harness sessions only');
+    fireEvent.click(locked);
+    expect(trigger).toHaveTextContent('Cursor (SDK)');
+    expect(screen.queryByText('No harnesses found.')).toBeNull();
   });
 
-  it('disables the main-room picker with No harnesses available when only deepseek-sdk is reported', async () => {
+  it('names DeepSeek (SDK) as direct-harness only when it is the only reported harness', async () => {
     render(<PendingPanel harnesses={['deepseek-sdk']} />);
+
+    const trigger = await screen.findByRole('button', {
+      name: 'DeepSeek (SDK), direct-harness sessions only',
+    });
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAttribute('title', DEEPSEEK_NOTICE);
+    expect(trigger).toHaveTextContent('DeepSeek (SDK)');
+    expect(screen.getByTestId('direct-harness-only-notice')).toHaveTextContent(DEEPSEEK_NOTICE);
+    expect(screen.queryByRole('button', { name: 'No harnesses available' })).toBeNull();
+  });
+
+  it('keeps the empty state and shows no notice when no harness is reported', async () => {
+    render(<PendingPanel harnesses={[]} />);
 
     const trigger = await screen.findByRole('button', { name: 'No harnesses available' });
     expect(trigger).toBeDisabled();
-    expect(trigger).toHaveAttribute('title', CAPABILITIES_REFRESH_HINT);
-    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
+    expect(screen.queryByTestId('direct-harness-only-notice')).toBeNull();
+  });
+
+  it('shows loading instead of a notice while deepseek-sdk is reported and capabilities load', async () => {
+    render(<PendingPanel harnesses={['deepseek-sdk']} harnessesLoading />);
+
+    const trigger = await screen.findByRole('button', { name: 'Select Harness' });
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveTextContent('Loading harnesses…');
+    expect(screen.queryByTestId('direct-harness-only-notice')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'No harnesses available' })).toBeNull();
+  });
+
+  it('shows no direct-harness-only notice when only cursor-sdk is reported', async () => {
+    setMachineModels(MACHINE_ID, {
+      availableModels: { 'cursor-sdk': ['cursor-sdk/claude-sonnet'] },
+    });
+    render(<PendingPanel harnesses={['cursor-sdk']} />);
+
+    await waitFor(() =>
+      expect(screen.getByTitle('Select Harness')).toHaveTextContent('Cursor (SDK)')
+    );
+    expect(screen.queryByTestId('direct-harness-only-notice')).toBeNull();
   });
 });

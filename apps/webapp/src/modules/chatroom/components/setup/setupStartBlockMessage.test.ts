@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { setupStartBlockMessage } from './setupStartBlockMessage';
+import { setupStartBlockMessage, type SetupStartBlockInput } from './setupStartBlockMessage';
 
-const base = {
+const base: SetupStartBlockInput = {
   missingRoles: ['coordinator'],
-  availableHarnesses: ['cursor-sdk'],
+  reportedHarnesses: ['cursor-sdk'],
   modelsByHarness: { 'cursor-sdk': ['cursor-sdk/claude-sonnet'] },
   harnessesLoading: false,
   modelsLoading: false,
@@ -17,20 +17,34 @@ describe('setupStartBlockMessage', () => {
   });
 
   it('explains a settled machine with no harness', () => {
-    expect(
-      setupStartBlockMessage({ ...base, availableHarnesses: [], modelsByHarness: {} })
-    ).toEqual({
-      kind: 'no-harness',
+    expect(setupStartBlockMessage({ ...base, reportedHarnesses: [], modelsByHarness: {} })).toEqual(
+      {
+        kind: 'no-harness',
+        message:
+          "No agent harness is installed on dev-mac. Install one, then refresh the machine's capabilities.",
+      }
+    );
+  });
+
+  it('names a machine that reports only deepseek-sdk as direct-harness only', () => {
+    expect(setupStartBlockMessage({ ...base, reportedHarnesses: ['deepseek-sdk'] })).toEqual({
+      kind: 'direct-harness-only',
       message:
-        "No agent harness is installed on dev-mac. Install one, then refresh the machine's capabilities.",
+        "DeepSeek (SDK) is installed on dev-mac and is available for direct-harness sessions only. Install a main-room harness, then refresh the machine's capabilities.",
     });
+  });
+
+  it('keeps the role list when a main-room harness is reported with deepseek-sdk', () => {
+    expect(
+      setupStartBlockMessage({ ...base, reportedHarnesses: ['deepseek-sdk', 'cursor-sdk'] })
+    ).toEqual({ kind: 'roles', message: 'Select harness and model for: coordinator' });
   });
 
   it('explains a settled machine whose harnesses have no models', () => {
     expect(
       setupStartBlockMessage({
         ...base,
-        availableHarnesses: ['cursor-sdk', 'opencode-sdk'],
+        reportedHarnesses: ['cursor-sdk', 'opencode-sdk'],
         modelsByHarness: { 'cursor-sdk': [], 'opencode-sdk': [] },
       })
     ).toEqual({
@@ -43,7 +57,7 @@ describe('setupStartBlockMessage', () => {
     expect(
       setupStartBlockMessage({
         ...base,
-        availableHarnesses: [],
+        reportedHarnesses: [],
         modelsByHarness: {},
         harnessesLoading: true,
       })
@@ -54,7 +68,7 @@ describe('setupStartBlockMessage', () => {
     expect(
       setupStartBlockMessage({
         ...base,
-        availableHarnesses: ['cursor-sdk'],
+        reportedHarnesses: ['cursor-sdk'],
         modelsByHarness: {},
         modelsLoading: true,
       })
@@ -65,7 +79,7 @@ describe('setupStartBlockMessage', () => {
     expect(
       setupStartBlockMessage({
         ...base,
-        availableHarnesses: ['cursor-sdk', 'opencode-sdk'],
+        reportedHarnesses: ['cursor-sdk', 'opencode-sdk'],
         modelsByHarness: { 'cursor-sdk': [], 'opencode-sdk': ['opencode/claude-sonnet'] },
         missingRoles: ['planner', 'builder'],
       })
