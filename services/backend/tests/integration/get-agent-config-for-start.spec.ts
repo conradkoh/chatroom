@@ -160,6 +160,34 @@ describe('getAgentConfigForStart — machine models', () => {
     expect(machine!.availableModels).toEqual(models);
   });
 
+  test('filters direct-harness-only harnesses from each machine list', async () => {
+    const { sessionId } = await createTestSession('test-gacfs-models-3');
+    const chatroomId = await createDuoTeamChatroom(sessionId as any);
+    const ownerId = await getOwnerUserId(chatroomId);
+    const machineId = 'machine-gacfs-models-3';
+    const models = {
+      'deepseek-sdk': ['deepseek-official/deepseek-flash'],
+      'cursor-sdk': ['cursor/composer-2.5'],
+    };
+
+    await t.mutation(api.machines.register, {
+      sessionId: sessionId as any,
+      machineId,
+      hostname: 'direct-only-host',
+      os: 'darwin',
+      availableHarnesses: ['deepseek-sdk', 'cursor-sdk'],
+      availableModels: models,
+    });
+
+    const result = await t.run(async (ctx) =>
+      getAgentConfigForStart(ctx, { chatroomId, role: 'builder', userId: ownerId })
+    );
+
+    const machine = result!.connectedMachines.find((m) => m.machineId === machineId);
+    expect(machine!.availableHarnesses).toEqual(['cursor-sdk']);
+    expect(machine!.availableModels).toEqual(models);
+  });
+
   test('falls back to the deprecated capabilities field when the models row is absent', async () => {
     const { sessionId } = await createTestSession('test-gacfs-models-2');
     const chatroomId = await createDuoTeamChatroom(sessionId as any);

@@ -14,6 +14,7 @@ import { describe, expect, test } from 'vitest';
 import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import type { AgentHarness } from '../src/domain/entities/agent';
 import { registerWorkspace as registerWorkspaceUseCase } from '../src/domain/usecase/workspace/register-workspace';
 
 type ChatroomId = Id<'chatroom_rooms'>;
@@ -51,17 +52,24 @@ async function login(sessionId: SessionId): Promise<void> {
 }
 
 /** Registers a machine, creates a trio chatroom and its primary workspace. */
+interface SeedTrioOptions {
+  availableHarnesses?: AgentHarness[];
+  availableModels?: Record<string, string[]>;
+}
+
+/** Registers a machine, creates a trio chatroom and its primary workspace. */
 async function seedTrio(
   sessionId: SessionId,
-  machineId: string
+  machineId: string,
+  options: SeedTrioOptions = {}
 ): Promise<{ chatroomId: ChatroomId; workspaceId: WorkspaceId }> {
   await t.mutation(api.machines.register, {
     sessionId,
     machineId,
     hostname: `${machineId}-host`,
     os: 'linux',
-    availableHarnesses: ['opencode-sdk', 'codex-sdk'],
-    availableModels: AVAILABLE_MODELS,
+    availableHarnesses: options.availableHarnesses ?? ['opencode-sdk', 'codex-sdk'],
+    availableModels: options.availableModels ?? AVAILABLE_MODELS,
   });
   const chatroomId = await t.mutation(api.chatrooms.create, {
     sessionId,
@@ -625,6 +633,39 @@ describe('agents.applyConfig', () => {
 });
 
 describe('agents.getAgentModelOptions', () => {
+  test('filters direct-harness-only harnesses from the offered list and reports them', async () => {
+    const sessionId = 'session-model-options-direct-only' as SessionId;
+    const machineId = 'machine-model-options-direct-only';
+    await login(sessionId);
+    const { chatroomId } = await seedTrio(sessionId, machineId, {
+      availableHarnesses: ['deepseek-sdk', 'cursor-sdk'],
+      availableModels: {
+        'deepseek-sdk': ['deepseek-official/deepseek-flash'],
+        'cursor-sdk': ['cursor/composer-2.5'],
+      },
+    });
+    const base = { sessionId, chatroomId, teamId: 'trio', role: 'builder' };
+
+    const options = await t.query(api.agents.getAgentModelOptions, base);
+    expect(options.harnesses).toEqual([
+      { harness: 'cursor-sdk', models: ['cursor/composer-2.5'], isCurrent: false },
+    ]);
+    expect(options.directHarnessOnlyHarnesses).toEqual(['deepseek-sdk']);
+    expect(options.current).toBeNull();
+
+    const cursorOnly = await t.query(api.agents.getAgentModelOptions, {
+      ...base,
+      harness: 'cursor-sdk',
+    });
+    expect(cursorOnly.harnesses.map((entry) => entry.harness)).toEqual(['cursor-sdk']);
+    expect(cursorOnly.directHarnessOnlyHarnesses).toEqual(['deepseek-sdk']);
+
+    await expectCode(
+      t.query(api.agents.getAgentModelOptions, { ...base, harness: 'deepseek-sdk' }),
+      'AGENT_CONFIG_HARNESS_UNAVAILABLE'
+    );
+  });
+
   test('lists available harnesses, their models and the current harness', async () => {
     const seeded = await setup('model-options');
     await saveAs(seeded, { agentHarness: 'opencode-sdk', model: 'openai/gpt-4' });

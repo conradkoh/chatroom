@@ -73,6 +73,27 @@ export function filterMainRoomHarnesses<T extends AgentHarness>(harnesses: reado
   return harnesses.filter(isMainRoomHarness);
 }
 
+/** Keep the reported harnesses that main-room agents cannot use, in input order. */
+export function filterDirectHarnessOnlyHarnesses<T extends string>(harnesses: readonly T[]): T[] {
+  return harnesses.filter((harness) =>
+    (MAIN_ROOM_EXCLUDED_HARNESSES as readonly string[]).includes(harness)
+  );
+}
+
+/**
+ * State that direct-harness-only harnesses are installed and name their limit.
+ * Call with at least one display name. Omit `machineName` to say "this machine".
+ */
+export function directHarnessOnlyInstalledNotice(
+  displayNames: readonly string[],
+  machineName?: string
+): string {
+  const where = machineName ?? 'this machine';
+  const names = displayNames.join(', ');
+  const verb = displayNames.length === 1 ? 'is' : 'are';
+  return `${names} ${verb} installed on ${where} and ${verb} available for direct-harness sessions only.`;
+}
+
 /**
  * Detected harness version info from a machine's installed toolchain.
  */
