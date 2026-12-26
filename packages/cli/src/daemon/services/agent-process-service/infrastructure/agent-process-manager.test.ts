@@ -2593,6 +2593,59 @@ describe('AgentProcessManager', () => {
     });
   });
 
+  // ── resumeTurnForSlot failures ───────────────────────────────────────
+
+  describe('resumeTurnForSlot failures', () => {
+    test('rejects with AgentNotRunningError when no slot is running', async () => {
+      await expect(
+        manager.resumeTurnForSlot({
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          prompt: 'Continue working',
+        })
+      ).rejects.toMatchObject({
+        _tag: 'AgentNotRunningError',
+        message: `No running agent for ${ROLE}@${CHATROOM_ID}`,
+      });
+    });
+
+    test('rejects with ResumeTurnUnsupportedError when the harness has no resumeTurn', async () => {
+      await manager.ensureRunning(createOpts());
+
+      await expect(
+        manager.resumeTurnForSlot({
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          prompt: 'Continue working',
+        })
+      ).rejects.toMatchObject({
+        _tag: 'ResumeTurnUnsupportedError',
+        message: 'Harness opencode-sdk does not support resumeTurn',
+      });
+    });
+
+    test('rejects with TurnResumeError carrying the harness cause and resets the phase', async () => {
+      const cause = new Error('connection lost');
+      const service = {
+        ...createMockService(),
+        resumeTurn: vi.fn().mockRejectedValue(cause),
+      };
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+      await manager.ensureRunning(createOpts());
+
+      await expect(
+        manager.resumeTurnForSlot({
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          prompt: 'Continue working',
+        })
+      ).rejects.toMatchObject({ _tag: 'TurnResumeError', message: 'connection lost', cause });
+
+      expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('idle');
+    });
+  });
+
   // ── hasServedTurn ─────────────────────────────────────────────────────
 
   describe('hasServedTurn', () => {
