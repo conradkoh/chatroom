@@ -6,6 +6,7 @@ import { ConvexError } from 'convex/values';
 
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import type { AgentHarness } from '../../entities/agent';
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -18,7 +19,7 @@ export interface HarnessAvailability {
 export async function readMachineAvailableHarnesses(
   ctx: Ctx,
   machineId: string
-): Promise<string[]> {
+): Promise<AgentHarness[]> {
   const capabilities = await ctx.db
     .query('chatroom_machineCapabilities')
     .withIndex('by_machineId', (q) => q.eq('machineId', machineId))

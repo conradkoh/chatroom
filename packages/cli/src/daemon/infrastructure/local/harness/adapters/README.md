@@ -14,7 +14,7 @@ Direct-harness SDK adapters — bound harness implementations for native direct 
 
 `shared-chunk-extractor.ts` — default chunk extractor for normalized `message.part.delta` events.
 
-`deepseek-sdk` is direct-harness only: it excludes itself from main-room harness choices with `isMainRoomHarness`, and its `RemoteAgentService` refuses main-room `spawn` and `resumeTurn` with `DIRECT_HARNESS_ONLY_REFUSAL`.
+`deepseek-sdk` is direct-harness only: it excludes itself from main-room harness choices with `isMainRoomHarness`, and its `RemoteAgentService` refuses main-room `spawn` and `resumeTurn` with `DIRECT_HARNESS_ONLY_REFUSAL`. A main-room surface that receives a machine report of an excluded harness must name it and print this sentence: DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.
 
 ## Registry
 

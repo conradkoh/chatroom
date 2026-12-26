@@ -390,7 +390,7 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
     expect(sendCommand).not.toHaveBeenCalled();
   });
 
-  it('treats deepseek-sdk as absent and shows the no-harness block when it is the only installed harness', async () => {
+  it('names deepseek-sdk as direct-harness only and shows the direct-harness-only block', async () => {
     favoriteRoles.current = [];
     machineCapabilities.current = { availableHarnesses: ['deepseek-sdk'], isLoading: false };
     machineModels.current = {
@@ -399,17 +399,29 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
     };
     const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder'] });
 
-    await waitFor(() =>
-      expect(screen.getAllByRole('button', { name: 'No harnesses available' })).toHaveLength(2)
-    );
-    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
+    const notices = await screen.findAllByTestId('direct-harness-only-notice');
+    expect(notices).toHaveLength(2);
+    for (const notice of notices) {
+      expect(notice).toHaveTextContent(
+        'DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.'
+      );
+    }
+    const triggers = screen.getAllByRole('button', {
+      name: 'DeepSeek (SDK), direct-harness sessions only',
+    });
+    expect(triggers).toHaveLength(2);
+    for (const trigger of triggers) {
+      expect(trigger).toBeDisabled();
+      expect(trigger).toHaveTextContent('DeepSeek (SDK)');
+    }
+    expect(screen.queryByRole('button', { name: 'No harnesses available' })).toBeNull();
 
     await clickStartAgents();
 
     const block = await screen.findByTestId('setup-start-block');
-    expect(block).toHaveAttribute('data-kind', 'no-harness');
+    expect(block).toHaveAttribute('data-kind', 'direct-harness-only');
     expect(block).toHaveTextContent(
-      "No agent harness is installed on dev-mac. Install one, then refresh the machine's capabilities."
+      "DeepSeek (SDK) is installed on dev-mac and is available for direct-harness sessions only. Install a main-room harness, then refresh the machine's capabilities."
     );
     expect(sendCommand).not.toHaveBeenCalled();
   });

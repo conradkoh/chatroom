@@ -1,10 +1,17 @@
 // fallow-ignore-file complexity code-duplication
-import type { AgentHarness } from '@workspace/backend/src/domain/entities/agent.js';
+import {
+  directHarnessOnlyInstalledNotice,
+  type AgentHarness,
+} from '@workspace/backend/src/domain/entities/agent.js';
 import type { ApplyAgentConfigResult } from '@workspace/backend/src/domain/usecase/agent/apply-agent-config.js';
 import type { AgentModelOptions } from '@workspace/backend/src/domain/usecase/agent/get-agent-model-options.js';
 
 import type { AgentDeps } from './deps.js';
 import { api, type Id } from '../../api.js';
+import {
+  DEEPSEEK_DISPLAY_NAME,
+  DEEPSEEK_HARNESS_ID,
+} from '../../daemon/infrastructure/local/harness/services/deepseek-sdk/deepseek-sdk-package.js';
 import { getSessionId } from '../../infrastructure/auth/storage.js';
 import { getConvexClient } from '../../infrastructure/convex/client.js';
 import { getMachineId, loadMachineConfig } from '../../infrastructure/machine/storage.js';
@@ -171,6 +178,15 @@ export async function listAgents(chatroomId: string, deps?: AgentDeps): Promise<
   }
 }
 
+/** Display names for harnesses the CLI names in output. Other harnesses print their id. */
+const HARNESS_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  [DEEPSEEK_HARNESS_ID]: DEEPSEEK_DISPLAY_NAME,
+};
+
+function harnessDisplayName(harness: string): string {
+  return HARNESS_DISPLAY_NAMES[harness] ?? harness;
+}
+
 /** Lists the harnesses and models the role's machine offers, marking the current harness. */
 export async function listAgentModels(
   chatroomId: string,
@@ -197,6 +213,10 @@ export async function listAgentModels(
     if (option.models.length === 0) console.log('  (no models reported; any model id is accepted)');
     for (const model of option.models) console.log(`  ${model}`);
   }
+  // Older backends omit the field, so treat it as an empty list.
+  const directHarnessOnly = result.directHarnessOnlyHarnesses ?? [];
+  const notice = directHarnessOnlyInstalledNotice(directHarnessOnly.map(harnessDisplayName));
+  if (notice !== null) console.log(notice);
 }
 
 // fallow-ignore-next-line complexity
