@@ -187,6 +187,8 @@ pnpm migrate
 | Pull request to `master` — `.github/workflows/e2e.yml`                                  | Repository-owned E2E suite: `@upstream` in the template repository, `@downstream` in forks; skips execution if the selected suite has no specs. |
 | Matching-path push to `master` or manual dispatch — `.github/workflows/deploy-prod.yml` | Workspace and script tests when present, before backend deployment. Push paths include `scripts/**` and exclude docs-only changes.              |
 
+At commit time, Convex codegen runs in the Docker container first. It falls back to host codegen when Docker is unreachable and a deployment selection exists. Without either, it prints one warning and skips. See [docs/developer/convex-codegen-container.md](docs/developer/convex-codegen-container.md).
+
 Tests and E2E run in CI; neither local hook runs them. See [E2E testing conventions](docs/developer/e2e-testing.md) for suite ownership and manual commands.
 
 ### Testing

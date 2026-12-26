@@ -22,7 +22,7 @@
     "format": "prettier --check .",
     "format:fix": "prettier --write .",
     "typecheck": "turbo run typecheck",
-    "codegen": "turbo run codegen",
+    "codegen": "bun scripts/convex-codegen.ts",
     "find-deadcode": "fallow dead-code --baseline .fallow/baseline.json",
     "code-audit": "fallow audit --dead-code-baseline .fallow/baseline.json",
     "code-quality": "fallow dead-code --baseline .fallow/baseline.json && fallow dupes --baseline .fallow/dupes-baseline.json && fallow health --baseline .fallow/health-baseline.json --min-score 80",

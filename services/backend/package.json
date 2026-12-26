@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "bun ../../scripts/start-convex-dev.ts",
-    "codegen": "bun ../../scripts/convex-codegen.ts",
+    "codegen": "bun ../../scripts/convex-codegen.ts --host",
     "deploy": "convex deploy",
     "migrate": "bun ../../scripts/migrate.ts",
     "typecheck": "tsc --build",
