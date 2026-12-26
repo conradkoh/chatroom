@@ -171,6 +171,9 @@ async function waitForAppListingReady(page: Page): Promise<void> {
 async function openPalette(page: Page): Promise<void> {
   await page.keyboard.press(`${paletteModifier()}+Shift+P`);
   await expect(page.getByPlaceholder('Type a command...')).toBeVisible({ timeout: 15_000 });
+  // The virtualized list renders no option rows on its first frame, then
+  // measures its scroll container. Wait for the first row before any read.
+  await expect(page.getByRole('option').first()).toBeVisible({ timeout: 15_000 });
 }
 
 async function closePalette(page: Page): Promise<void> {
