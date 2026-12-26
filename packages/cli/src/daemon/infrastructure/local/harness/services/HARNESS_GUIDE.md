@@ -311,6 +311,8 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 - [ ] `index.ts` barrel export
 - [ ] Registered in `init-registry.ts`
 - [ ] `init-registry.test.ts` updated
+- [ ] Decide if the harness runs as a main-room agent or direct-harness only. For direct-harness only, add it to `MAIN_ROOM_EXCLUDED_HARNESSES` in `services/backend/src/domain/entities/agent.ts` and confirm the main-room surfaces exclude it and print the `directHarnessOnlyInstalledNotice` sentence: `services/backend/src/domain/usecase/agent/get-agent-model-options.ts`, `services/backend/src/domain/usecase/agent/get-agent-config-for-start.ts`, `chatroom agent config models` (`packages/cli/src/commands/agent/index.ts`), the setup and switch-workspace steps, and the agent controls.
+- [ ] Add the harness surface assertions to `apps/webapp/tests/e2e/specs/downstream/deepseek-harness-surfaces.spec.ts`.
 - [ ] Unit tests with mocked `deps` (and mocked SDK if applicable)
 - [ ] No changes to daemon/use-case layers unless the contract requires it
 
