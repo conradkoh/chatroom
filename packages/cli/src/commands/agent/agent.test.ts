@@ -292,6 +292,33 @@ describe('agent commands', () => {
     log.mockRestore();
   });
 
+  test('models prints the direct-harness-only notice and offers no deepseek-sdk harness', async () => {
+    const d = deps();
+    d.backend.query.mockResolvedValue({
+      role: 'builder',
+      teamId: 'trio',
+      machineId: 'machine_1',
+      current: null,
+      harnesses: [{ harness: 'cursor-sdk', models: [], isCurrent: false }],
+      directHarnessOnlyHarnesses: ['deepseek-sdk'],
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await listAgentModels('room_1', { team: 'trio', role: 'builder' }, d);
+
+    const lines = log.mock.calls.map((call) => String(call[0]));
+    expect(lines).toContain('Harness: cursor-sdk');
+    expect(
+      lines.filter(
+        (line) =>
+          line ===
+          'DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.'
+      )
+    ).toHaveLength(1);
+    expect(lines.some((line) => line.startsWith('Harness: deepseek-sdk'))).toBe(false);
+    log.mockRestore();
+  });
+
   test('models propagates a backend error', async () => {
     const d = deps();
     d.backend.query.mockRejectedValue(new Error('Chatroom uses team trio, not solo'));
