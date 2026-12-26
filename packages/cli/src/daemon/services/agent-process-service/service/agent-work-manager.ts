@@ -38,6 +38,7 @@ import {
   isDeliveringTask as decideIsDeliveringTask,
   sessionKeyFor,
   uncoveredNudgeSkipReason as decideUncoveredNudgeSkipReason,
+  type UncoveredNudgeSkipReason,
 } from '../../../domain/usecase/decide-task-delivery.js';
 import {
   explainNativeDeliveryBlock,
@@ -312,6 +313,15 @@ class TurnFailureRecordError extends Data.TaggedError('TurnFailureRecordError')<
 /** Releasing a task after its provider-failure backoff threw in the task service. */
 class TurnFailureReleaseError extends Data.TaggedError('TurnFailureReleaseError')<{
   readonly key: TurnFailureReleaseKey;
+  readonly cause: unknown;
+}> {}
+
+/** An uncovered-turn action (nudge or session restart) threw before it finished. */
+class UncoveredActionError extends Data.TaggedError('UncoveredActionError')<{
+  readonly action: 'nudge' | 'restart-session';
+  readonly chatroomId: string;
+  readonly role: string;
+  readonly taskId: string;
   readonly cause: unknown;
 }> {}
 
@@ -913,10 +923,10 @@ export class AgentWorkManager {
           Effect.gen(function* () {
             yield* Effect.sync(() =>
               console.error(
-                `[NativeDelivery:turn-failed-release-error] chatroom=${key.chatroomId} role=${key.role} task=${key.taskId} error=${failureDetail(error.cause)}`
+                `[NativeDelivery:turn-failed-release-error] chatroom=${error.key.chatroomId} role=${error.key.role} task=${error.key.taskId} error=${failureDetail(error.cause)}`
               )
             );
-            yield* manager.retryReleaseAfterFailureEffect(key, attempt);
+            yield* manager.retryReleaseAfterFailureEffect(error.key, attempt);
           })
         )
       );
@@ -1162,17 +1172,24 @@ export class AgentWorkManager {
     attempt = 0,
     delayMs = 0
   ): void {
+    const manager = this;
     setTimeout(() => {
-      if (this.disposed) return;
+      if (manager.disposed) return;
       const run =
         action === 'nudge'
-          ? this.sendUncoveredNudge(event, task, attempt)
-          : this.restartSessionForUncoveredTask(event, task);
-      void run.catch((error: unknown) => {
-        console.error(
-          `[NativeDelivery:uncovered-action-error] action=${action} chatroom=${event.chatroomId} role=${event.role} task=${task.taskId} error=${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
-        );
-      });
+          ? manager.sendUncoveredNudgeEffect(event, task, attempt)
+          : manager.restartUncoveredSessionEffect(event, task);
+      void Effect.runPromise(
+        run.pipe(
+          Effect.catchTag('UncoveredActionError', (error) =>
+            Effect.sync(() =>
+              console.error(
+                `[NativeDelivery:uncovered-action-error] action=${error.action} chatroom=${error.chatroomId} role=${error.role} task=${error.taskId} error=${failureDetail(error.cause)}`
+              )
+            )
+          )
+        )
+      );
     }, delayMs);
   }
 
@@ -1187,61 +1204,87 @@ export class AgentWorkManager {
    * (`recovery_in_progress`, `slot_not_running`, session/pid change), or a new agent start
    * (`stop_requested`, `task_not_active`, `task_not_in_inbox`) — so they return.
    */
-  private async sendUncoveredNudge(
+  private sendUncoveredNudgeEffect(
     event: AgentTurnEndedEvent,
     task: { taskId: string },
     attempt = 0
-  ): Promise<void> {
+  ): Effect.Effect<void, UncoveredActionError> {
+    const manager = this;
     const { chatroomId, role } = event;
     const sessionKey = sessionKeyFor(event.pid, event.slot.harnessSessionId);
-    const outcome = await Effect.runPromise(
-      withRoleDelivery(chatroomId, role, () =>
-        Effect.promise(() => this.sendNudgeWhileHoldingDelivery(event, task, sessionKey))
-      ).pipe(Effect.result)
-    );
-    if (outcome._tag === 'Success') return;
-    console.log(
-      `[NativeDelivery:uncovered-nudge-skipped] chatroom=${chatroomId} role=${role} task=${task.taskId} reason=delivery_busy`
-    );
-    // Nothing is committed on a busy mutex, so retry the same step a bounded number of
-    // times before escalating; otherwise the task stays active with no pending trigger.
-    if (attempt + 1 < MAX_UNCOVERED_NUDGE_SEND_ATTEMPTS) {
-      this.scheduleUncoveredAction(event, task, 'nudge', attempt + 1, UNCOVERED_NUDGE_RETRY_MS);
-      return;
-    }
-    await this.escalateUndeliverableNudge(event, task, sessionKey);
-  }
-
-  /** Sends the nudge while the role's delivery mutex is held by the caller. */
-  private async sendNudgeWhileHoldingDelivery(
-    event: AgentTurnEndedEvent,
-    task: { taskId: string },
-    sessionKey: string
-  ): Promise<void> {
-    const { chatroomId, role } = event;
-    const skipReason = this.uncoveredNudgeSkipReason(event, task);
-    if (skipReason) {
-      console.log(
-        `[NativeDelivery:uncovered-nudge-skipped] chatroom=${chatroomId} role=${role} task=${task.taskId} reason=${skipReason}`
-      );
-      return;
-    }
-    try {
-      await Effect.runPromise(
-        this.deps.agentMgr.resumeTurnForSlot({
-          chatroomId,
-          role,
-          prompt: buildUncoveredTurnNudgePrompt({ taskId: task.taskId }),
+    return withRoleDelivery(chatroomId, role, () =>
+      Effect.gen(function* () {
+        const skipReason = manager.uncoveredNudgeSkipReason(event, task);
+        if (skipReason !== undefined) {
+          yield* Effect.sync(() =>
+            console.log(
+              `[NativeDelivery:uncovered-nudge-skipped] chatroom=${chatroomId} role=${role} task=${task.taskId} reason=${skipReason}`
+            )
+          );
+          return;
+        }
+        const sent = yield* Effect.tryPromise({
+          try: () =>
+            Effect.runPromise(
+              manager.deps.agentMgr.resumeTurnForSlot({
+                chatroomId,
+                role,
+                prompt: buildUncoveredTurnNudgePrompt({ taskId: task.taskId }),
+              })
+            ),
+          catch: (cause) =>
+            new UncoveredActionError({
+              action: 'nudge',
+              chatroomId,
+              role,
+              taskId: task.taskId,
+              cause,
+            }),
+        }).pipe(Effect.result);
+        if (sent._tag === 'Failure') {
+          yield* Effect.sync(() =>
+            console.error(
+              `[NativeDelivery:uncovered-nudge] chatroom=${chatroomId} role=${role} task=${task.taskId} error=${failureDetail(sent.failure.cause)}`
+            )
+          );
+          yield* manager.escalateUndeliverableNudgeEffect(event, task, sessionKey);
+          return;
+        }
+        yield* Effect.sync(() =>
+          manager.deps.taskService.confirmNudgeSent({
+            chatroomId,
+            role,
+            taskId: task.taskId,
+            sessionKey,
+          })
+        );
+      })
+    ).pipe(
+      Effect.catchTag('DeliveryMutexBusyError', () =>
+        Effect.gen(function* () {
+          yield* Effect.sync(() =>
+            console.log(
+              `[NativeDelivery:uncovered-nudge-skipped] chatroom=${chatroomId} role=${role} task=${task.taskId} reason=delivery_busy`
+            )
+          );
+          // Nothing is committed on a busy mutex, so retry the same step a bounded number of
+          // times before escalating; otherwise the task stays active with no pending trigger.
+          if (attempt + 1 < MAX_UNCOVERED_NUDGE_SEND_ATTEMPTS) {
+            yield* Effect.sync(() =>
+              manager.scheduleUncoveredAction(
+                event,
+                task,
+                'nudge',
+                attempt + 1,
+                UNCOVERED_NUDGE_RETRY_MS
+              )
+            );
+            return;
+          }
+          yield* manager.escalateUndeliverableNudgeEffect(event, task, sessionKey);
         })
-      );
-    } catch (error) {
-      console.error(
-        `[NativeDelivery:uncovered-nudge] chatroom=${chatroomId} role=${role} task=${task.taskId} error=${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
-      );
-      await this.escalateUndeliverableNudge(event, task, sessionKey);
-      return;
-    }
-    this.deps.taskService.confirmNudgeSent({ chatroomId, role, taskId: task.taskId, sessionKey });
+      )
+    );
   }
 
   /**
@@ -1249,23 +1292,56 @@ export class AgentWorkManager {
    * Escalates through the ladder: schedule the restart when the budget allows, otherwise run
    * the park action (the task service records redelivery_exhausted before it runs).
    */
-  private async escalateUndeliverableNudge(
+  private escalateUndeliverableNudgeEffect(
     event: AgentTurnEndedEvent,
     task: { taskId: string },
     sessionKey: string
-  ): Promise<void> {
-    const decision = await this.deps.taskService.decideUncoveredTurnEnd({
-      chatroomId: event.chatroomId,
-      role: event.role,
-      taskId: task.taskId,
-      sessionKey,
-      nudgeUnavailable: true,
+  ): Effect.Effect<void, UncoveredActionError> {
+    const manager = this;
+    return Effect.gen(function* () {
+      const decision = yield* Effect.tryPromise({
+        try: () =>
+          manager.deps.taskService.decideUncoveredTurnEnd({
+            chatroomId: event.chatroomId,
+            role: event.role,
+            taskId: task.taskId,
+            sessionKey,
+            nudgeUnavailable: true,
+          }),
+        catch: (cause) =>
+          new UncoveredActionError({
+            action: 'nudge',
+            chatroomId: event.chatroomId,
+            role: event.role,
+            taskId: task.taskId,
+            cause,
+          }),
+      });
+      if (decision.action === 'restart-session') {
+        yield* Effect.sync(() => manager.scheduleUncoveredAction(event, task, 'restart-session'));
+      } else {
+        yield* Effect.sync(() => manager.applyParkAction(event));
+      }
     });
-    if (decision.action === 'restart-session') {
-      this.scheduleUncoveredAction(event, task, 'restart-session');
-    } else {
-      this.applyParkAction(event);
-    }
+  }
+
+  /** Runs the uncovered-turn session restart and reports a rejection as a typed action error. */
+  private restartUncoveredSessionEffect(
+    event: AgentTurnEndedEvent,
+    task: { taskId: string }
+  ): Effect.Effect<void, UncoveredActionError> {
+    const manager = this;
+    return Effect.tryPromise({
+      try: () => manager.restartSessionForUncoveredTask(event, task),
+      catch: (cause) =>
+        new UncoveredActionError({
+          action: 'restart-session',
+          chatroomId: event.chatroomId,
+          role: event.role,
+          taskId: task.taskId,
+          cause,
+        }),
+    });
   }
 
   /**
@@ -1528,7 +1604,7 @@ export class AgentWorkManager {
   private uncoveredNudgeSkipReason(
     event: AgentTurnEndedEvent,
     task: { taskId: string }
-  ): string | undefined {
+  ): UncoveredNudgeSkipReason | undefined {
     const { chatroomId, role } = event;
     const slot = this.deps.agentMgr.getSlot(chatroomId, role);
     const current = this.deps.taskInboxState.getForRole(chatroomId, role, task.taskId);
