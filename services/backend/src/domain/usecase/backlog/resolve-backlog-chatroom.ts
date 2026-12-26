@@ -11,28 +11,12 @@
  * the parent's items.
  */
 
-import { ConvexError } from 'convex/values';
-
-import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
-import type { Doc, Id } from '../../../../convex/_generated/dataModel';
+import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { requireChatroomAccess } from '../../../../convex/auth/chatroomAccess';
-import { normalizeChatroomType } from '../../entities/chatroom';
+import { requireMainParentChatroomId } from '../chatroom/resolve-main-parent-chatroom';
 
 type DbCtx = QueryCtx | MutationCtx;
-
-/** The room a backlog row must use: the parent for an ephemeral child. */
-// fallow-ignore-next-line unused-export
-export function resolveBacklogChatroomId(room: Doc<'chatroom_rooms'>): Id<'chatroom_rooms'> {
-  if (normalizeChatroomType(room.type) !== 'ephemeral') return room._id;
-  if (room.parentChatroomId === undefined) {
-    throw new ConvexError({
-      code: BACKEND_ERROR_CODES.INVALID_STATE,
-      message: 'The ephemeral chatroom has no parent chatroom',
-    });
-  }
-  return room.parentChatroomId;
-}
 
 async function resolveAuthorizedBacklogChatroom(
   ctx: DbCtx,
@@ -41,7 +25,7 @@ async function resolveAuthorizedBacklogChatroom(
   allowDeletedParent: boolean
 ): Promise<{ chatroomId: Id<'chatroom_rooms'> | null; userId: Id<'users'> }> {
   const access = await requireChatroomAccess(ctx, sessionId, chatroomId);
-  const resolved = resolveBacklogChatroomId(access.chatroom);
+  const resolved = requireMainParentChatroomId(access.chatroom);
   if (resolved === chatroomId) {
     return { chatroomId, userId: access.session.userId };
   }
