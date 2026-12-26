@@ -390,6 +390,60 @@ describe('AgentWorkManager', () => {
     service.dispose();
   });
 
+  test('holds the role delivery mutex during the nudge send and releases it after success', async () => {
+    const heldDuringSend: boolean[] = [];
+    const resumeTurnForSlot = vi.fn(async () => {
+      heldDuringSend.push(getRoleDeliveryState().isDeliveryInFlight('room-1', 'builder'));
+    });
+    const service = createService({
+      initialTasks: [pendingTask('task-1')],
+      resumeTurnForSlot,
+      getSlot: runningSlot,
+    });
+    service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+    await service.handleAgentTurnEnded(completedTurnEvent() as never);
+    await vi.waitFor(() => expect(resumeTurnForSlot).toHaveBeenCalledTimes(1));
+    await flushTimers();
+
+    expect(heldDuringSend).toEqual([true]);
+    expect(getRoleDeliveryState().isDeliveryInFlight('room-1', 'builder')).toBe(false);
+    service.dispose();
+  });
+
+  test('a failed nudge releases the mutex and logs the ladder failure with the action context', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const decideUncoveredTurnEnd = vi
+        .fn()
+        .mockResolvedValueOnce({ action: 'nudge' as const })
+        .mockRejectedValueOnce(new Error('decision backend down'));
+      const service = createService({
+        initialTasks: [pendingTask('task-1')],
+        getSlot: runningSlot,
+        decideUncoveredTurnEnd,
+        resumeTurnForSlot: vi.fn(async () => {
+          throw new Error('send failed');
+        }),
+      });
+      service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+      await service.handleAgentTurnEnded(completedTurnEvent() as never);
+      await vi.waitFor(() =>
+        expect(errorLog.mock.calls.join('\n')).toContain('uncovered-action-error')
+      );
+
+      const logged = errorLog.mock.calls.map((call) => String(call[0])).join('\n');
+      expect(logged).toContain('action=nudge chatroom=room-1 role=builder task=task-1');
+      expect(logged).toContain('send failed');
+      expect(logged).toContain('decision backend down');
+      expect(getRoleDeliveryState().isDeliveryInFlight('room-1', 'builder')).toBe(false);
+      service.dispose();
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
   test('a nudge commits nothing when the delivery mutex is busy', async () => {
     const resumeTurnForSlot = vi.fn(async () => undefined);
     const confirmNudgeSent = vi.fn();
@@ -1626,6 +1680,32 @@ describe('AgentWorkManager', () => {
     service.dispose();
   });
 
+  test('a delivery reset during recovery suppresses the late reconcile callback', async () => {
+    let resolveRecovery!: (value: { released: number; skipped: number }) => void;
+    const recovery = new Promise<{ released: number; skipped: number }>((resolve) => {
+      resolveRecovery = resolve;
+    });
+    const recoverInFlightTasks = vi.fn(() => recovery);
+    const service = createService({ recoverInFlightTasks });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+    await service.prepareRoleRecovery({ chatroomId: 'room-1', role: 'builder' });
+
+    const running = service.recoverStoppedRole({
+      chatroomId: 'room-1',
+      role: 'builder',
+      mode: 'automatic',
+    });
+    await vi.waitFor(() => expect(recoverInFlightTasks).toHaveBeenCalledTimes(1));
+    // A delivery reset lands while recovery is in flight.
+    getRoleDeliveryState().resetDeliveryState('room-1', 'builder');
+    resolveRecovery({ released: 0, skipped: 0 });
+    await running;
+    await Promise.resolve();
+
+    expect(requestReconcile).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
   test('an explicit recovery without a gate does not cancel the waiting release', async () => {
     await withFakeTimersAndNeutralJitter(async () => {
       const releaseTaskAfterTurnFailure = vi.fn(async () => ({
@@ -1800,6 +1880,41 @@ describe('AgentWorkManager', () => {
       expect(releaseTaskAfterTurnFailure).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
       expect(releaseTaskAfterTurnFailure).toHaveBeenCalledTimes(2);
+      service.dispose();
+    });
+  });
+
+  test('a failed turn whose task the ladder already parked cancels the pending release', async () => {
+    await withFakeTimersAndNeutralJitter(async () => {
+      const releaseTaskAfterTurnFailure = vi.fn(async () => ({
+        released: true,
+        status: 'pending' as const,
+        updatedAt: 1700000000000,
+      }));
+      const recordTurnFailure = vi
+        .fn()
+        .mockResolvedValueOnce({ attempts: 1, parked: false })
+        .mockResolvedValueOnce({ attempts: 2, parked: true });
+      const clearTurnFailureReleasePending = vi.fn();
+      const { service } = await armFailedTurnRelease({
+        recordTurnFailure,
+        releaseTaskAfterTurnFailure,
+        clearTurnFailureReleasePending,
+      });
+      service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+      const disposition = await service.handleAgentTurnEnded(failedTurnEvent() as never);
+
+      expect(disposition).toEqual({ kind: 'release-slot' });
+      expect(service.agentTaskState.get({ chatroomId: 'room-1', role: 'builder' })).toBeUndefined();
+      expect(clearTurnFailureReleasePending).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      });
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(releaseTaskAfterTurnFailure).not.toHaveBeenCalled();
       service.dispose();
     });
   });
@@ -3828,5 +3943,65 @@ describe('handoff-committed local wake', () => {
       source: 'feed-changed',
     });
     service.dispose();
+  });
+
+  test('recoverStoppedRole rejects with a tagged error when no gate is prepared', async () => {
+    const service = createService();
+
+    await expect(
+      service.recoverStoppedRole({ chatroomId: 'room-1', role: 'builder', mode: 'automatic' })
+    ).rejects.toMatchObject({
+      _tag: 'RoleRecoveryGateMissingError',
+      message: 'role recovery gate not prepared for builder@room-1',
+    });
+    service.dispose();
+  });
+
+  test('recoverStoppedRole rejects with RoleRecoveryFailedError carrying the cause message', async () => {
+    const service = createService({
+      recoverInFlightTasks: vi.fn(async () => {
+        throw new Error('backend unavailable');
+      }),
+    });
+    await service.prepareRoleRecovery({ chatroomId: 'room-1', role: 'builder' });
+
+    await expect(
+      service.recoverStoppedRole({ chatroomId: 'room-1', role: 'builder', mode: 'automatic' })
+    ).rejects.toMatchObject({
+      _tag: 'RoleRecoveryFailedError',
+      message: 'backend unavailable',
+    });
+    service.dispose();
+  });
+
+  test('logs a warning when turn-progress handling rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      let progressHandler: ((event: never) => void) | undefined;
+      const service = createService({
+        getSlot: runningSlot,
+        onTurnProgress: (handler) => {
+          progressHandler = handler;
+        },
+        handleAgentTurnProgress: vi.fn(async () => {
+          throw new Error('progress failed');
+        }),
+      });
+      service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+      progressHandler?.({
+        chatroomId: 'room-1',
+        role: 'builder',
+        isFirstForTurn: true,
+      } as never);
+
+      await vi.waitFor(() =>
+        expect(warn.mock.calls.join('\n')).toContain('turn-progress handling failed')
+      );
+      expect(warn.mock.calls.join('\n')).toContain('progress failed');
+      service.dispose();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 import {
   AgentStartReasonCode,
@@ -473,6 +474,27 @@ describe('AgentProcessManager', () => {
         });
       } finally {
         unsubscribe();
+      }
+    });
+
+    test('an async failing started subscriber logs a warning and does not fail the start', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const assistant = vi.fn(async () => {
+        throw new Error('started handler boom');
+      });
+      const unsubscribe = manager.subscribeAgentStarted(assistant);
+      try {
+        await expect(manager.ensureRunning(createOpts())).resolves.toMatchObject({
+          success: true,
+          pid: PID,
+        });
+        await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+        const logged = warn.mock.calls.join('\n');
+        expect(logged).toContain('native delivery after start failed');
+        expect(logged).toContain('started handler boom');
+      } finally {
+        unsubscribe();
+        warn.mockRestore();
       }
     });
 
@@ -1480,6 +1502,27 @@ describe('AgentProcessManager', () => {
       expect(drained).toBe(true);
       expect(stop).toHaveBeenCalledOnce();
       expect(service.spawn).toHaveBeenCalledOnce();
+    });
+
+    test('room lifecycle drain rejects with a tagged timeout error for a hung operation', async () => {
+      await manager.ensureRunning(createOpts());
+      const slot = manager.getSlot(CHATROOM_ID, ROLE)!;
+      slot.pendingOperation = new Promise(() => {});
+
+      vi.useFakeTimers();
+      try {
+        const rejection = manager.awaitRoomLifecycleSettled(CHATROOM_ID).then(
+          () => undefined,
+          (error: unknown) => error
+        );
+        await vi.advanceTimersByTimeAsync(AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS);
+        await expect(rejection).resolves.toMatchObject({
+          _tag: 'LifecycleDrainTimeoutError',
+          message: `timed out waiting for admitted lifecycle operations in room ${CHATROOM_ID}`,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     test('start without workingDir joins the role in-flight start', async () => {
@@ -2590,6 +2633,129 @@ describe('AgentProcessManager', () => {
       await manager.whenTurnEndsIdle();
 
       expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('turn_in_flight');
+    });
+  });
+
+  // ── resumeTurnForSlot failures ───────────────────────────────────────
+
+  describe('resumeTurnForSlot failures', () => {
+    test('rejects with AgentNotRunningError when no slot is running', async () => {
+      await expect(
+        manager.resumeTurnForSlot({
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          prompt: 'Continue working',
+        })
+      ).rejects.toMatchObject({
+        _tag: 'AgentNotRunningError',
+        message: `No running agent for ${ROLE}@${CHATROOM_ID}`,
+      });
+    });
+
+    test('rejects with ResumeTurnUnsupportedError when the harness has no resumeTurn', async () => {
+      await manager.ensureRunning(createOpts());
+
+      await expect(
+        manager.resumeTurnForSlot({
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          prompt: 'Continue working',
+        })
+      ).rejects.toMatchObject({
+        _tag: 'ResumeTurnUnsupportedError',
+        message: 'Harness opencode-sdk does not support resumeTurn',
+      });
+    });
+
+    test('rejects with TurnResumeError carrying the harness cause and resets the phase', async () => {
+      const cause = new Error('connection lost');
+      const service = {
+        ...createMockService(),
+        resumeTurn: vi.fn().mockRejectedValue(cause),
+      };
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+      await manager.ensureRunning(createOpts());
+
+      await expect(
+        manager.resumeTurnForSlot({
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          prompt: 'Continue working',
+        })
+      ).rejects.toMatchObject({ _tag: 'TurnResumeError', message: 'connection lost', cause });
+
+      expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('idle');
+    });
+  });
+
+  // ── spawn callback failure logging ───────────────────────────────────
+
+  describe('spawn callback failure logging', () => {
+    test('logs a warning when onExit reconciliation rejects', async () => {
+      type SpawnExitCallback = Parameters<NonNullable<SpawnResult['onExit']>>[0];
+      let onExit: SpawnExitCallback | undefined;
+      const service = {
+        ...createMockService(),
+        id: 'opencode-sdk',
+        untrack: vi.fn(() => {
+          throw new Error('untrack exploded');
+        }),
+        spawn: vi.fn().mockResolvedValue({
+          pid: PID,
+          harnessSessionId: 'sess-opencode-1',
+          onExit: (cb: SpawnExitCallback) => {
+            onExit = cb;
+          },
+          onOutput: vi.fn(),
+        }),
+      };
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+      await manager.ensureRunning(createOpts());
+
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        onExit?.({
+          code: 1,
+          signal: null,
+          context: { machineId: 'test-machine', chatroomId: CHATROOM_ID, role: ROLE },
+        });
+
+        await vi.waitFor(() =>
+          expect(warn).toHaveBeenCalledWith(
+            `[AgentProcessManager] process-exit reconciliation failed for ${ROLE}@${CHATROOM_ID}: untrack exploded`
+          )
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    test('logs a warning when the turn-end callback rejects', async () => {
+      const { service, onAgentEndRegistrar } = createNativeSdkService('opencode-sdk');
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+      await manager.ensureRunning(
+        createOpts({ agentHarness: 'opencode-sdk' as EnsureRunningOpts['agentHarness'] })
+      );
+      manager.subscribeAgentTurnEnded(async () => {
+        throw new Error('handler exploded');
+      });
+      const agentEndCb = onAgentEndRegistrar.mock.calls[0][0] as () => void;
+
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        agentEndCb();
+
+        await vi.waitFor(() =>
+          expect(warn).toHaveBeenCalledWith(
+            `[AgentProcessManager] turn-end handling failed for ${ROLE}@${CHATROOM_ID}: handler exploded`
+          )
+        );
+      } finally {
+        warn.mockRestore();
+      }
     });
   });
 

@@ -1,4 +1,5 @@
 import { NATIVE_WAITING_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
+import { Cause, Data, Effect } from 'effect';
 
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import {
@@ -9,7 +10,27 @@ import { isTeamAgentRole } from '../../../domain/entities/execution-kind.js';
 import type { HarnessActivityEmitter } from '../../../infrastructure/local/harness/harness-activity-emitter.js';
 import type { SpawnResult } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 
+// fallow-ignore-next-line unused-export
 export const NATIVE_TOKEN_ACTIVITY_THROTTLE_MS = 30_000;
+
+/** The lifecycle outbox is required to durably record the waiting projection. */
+class LifecycleOutboxMissingError extends Data.TaggedError('LifecycleOutboxMissingError')<{
+  readonly message: string;
+}> {}
+
+/** Enqueueing the waiting lifecycle fact rejected. */
+class WaitingFactEnqueueError extends Data.TaggedError('WaitingFactEnqueueError')<{
+  readonly cause: unknown;
+}> {}
+
+function toError(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value));
+}
+
+function waitingFailureError(error: unknown): Error {
+  if (error instanceof LifecycleOutboxMissingError) return new Error(error.message);
+  return toError(error instanceof WaitingFactEnqueueError ? error.cause : error);
+}
 
 export interface NativeSpawnPresenceContext {
   backend: BackendOps;
@@ -45,23 +66,36 @@ export async function emitNativeWaitingAfterSpawn(
   opts?: { onError?: ((err: Error) => void) | undefined }
 ): Promise<boolean> {
   if (!isTeamAgentRole(ctx.role)) return false;
-  try {
-    if (!ctx.lifecycleOutbox) throw new Error('lifecycle outbox missing');
-    await ctx.lifecycleOutbox.enqueue(
-      buildActivityLifecycleFact({
-        chatroomId: ctx.chatroomId,
-        role: ctx.role,
-        action: NATIVE_WAITING_ACTION,
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const outbox = ctx.lifecycleOutbox;
+      if (!outbox) {
+        return yield* Effect.fail(
+          new LifecycleOutboxMissingError({ message: 'lifecycle outbox missing' })
+        );
+      }
+      yield* Effect.tryPromise({
+        try: () =>
+          outbox.enqueue(
+            buildActivityLifecycleFact({
+              chatroomId: ctx.chatroomId,
+              role: ctx.role,
+              action: NATIVE_WAITING_ACTION,
+            })
+          ),
+        catch: (cause) => new WaitingFactEnqueueError({ cause }),
+      });
+      return true;
+    }).pipe(
+      Effect.catchCause((cause) => {
+        const error = waitingFailureError(Cause.squash(cause));
+        return Effect.sync(() => {
+          opts?.onError?.(error);
+          return false;
+        });
       })
-    );
-    return true;
-  } catch (err) {
-    const error = err instanceof Error ? err : new Error(String(err));
-    if (opts?.onError) {
-      opts.onError(error);
-    }
-    return false;
-  }
+    )
+  );
 }
 
 /**
@@ -88,6 +122,7 @@ function fireTokenActivity(
   }
 }
 
+// fallow-ignore-next-line complexity
 export function wireTokenActivityReporting(opts: WireTokenActivityReportingOpts): void {
   if (!isTeamAgentRole(opts.role)) return;
   const onTurnProgress = opts.onTurnProgress;

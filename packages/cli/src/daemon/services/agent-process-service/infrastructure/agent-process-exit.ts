@@ -7,7 +7,7 @@
  * retry queue, and the liveness sweep that reaps processes that died without an
  * onExit callback.
  */
-import { Effect } from 'effect';
+import { Cause, Data, Effect } from 'effect';
 
 import type { AgentProcessStop } from './agent-process-stop.js';
 import type { AgentSlot, AgentSlotRegistry } from './agent-slot-registry.js';
@@ -35,6 +35,64 @@ import {
   hasHarnessOutputStalled,
 } from '../../../infrastructure/local/harness/classify-provider-error.js';
 import type { TurnCompletionResult } from '../../../infrastructure/local/harness/services/turn-completion.js';
+
+/** The liveness reap handler rejected for one running slot. */
+class LivenessReapError extends Data.TaggedError('LivenessReapError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Force-clearing one timed-out stopping slot rejected. */
+class StoppingReapError extends Data.TaggedError('StoppingReapError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Persisted agent pid cleanup rejected. */
+class ExitPidClearError extends Data.TaggedError('ExitPidClearError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Enqueueing the provider-unavailable status fact rejected. */
+class ProviderUnavailableFactError extends Data.TaggedError('ProviderUnavailableFactError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Recording the agent.exited audit event rejected. */
+class ExitAuditError extends Data.TaggedError('ExitAuditError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Enqueueing the exited lifecycle fact rejected. */
+class ExitFactEnqueueError extends Data.TaggedError('ExitFactEnqueueError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Retrying a queued agent.exited audit event rejected. */
+class ExitRetryAuditError extends Data.TaggedError('ExitRetryAuditError')<{
+  readonly cause: unknown;
+}> {}
+
+/** The lifecycle service exited the slot with an error. */
+class LifecycleExitError extends Data.TaggedError('LifecycleExitError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Formats a caught value for the manager's log lines. */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Waits for a background promise to settle; its outcome is deliberately ignored. */
+function settleQuietly(promise: Promise<unknown>): Promise<void> {
+  return Effect.runPromise(
+    Effect.tryPromise({
+      try: () => promise,
+      catch: (cause) => new LifecycleExitError({ cause }),
+    }).pipe(
+      Effect.catchCause(() => Effect.void),
+      Effect.asVoid
+    )
+  );
+}
 
 /** Interval (ms) between retry attempts for failed agent exit events. */
 const AGENT_EXIT_RETRY_INTERVAL_MS = 10_000;
@@ -117,35 +175,50 @@ export class AgentProcessExit {
    * reaped by either path. A sweep with nothing to reap writes nothing.
    */
   async reapDeadAgentProcesses(): Promise<number> {
-    let reaped = 0;
-    for (const [key, slot] of [...this.registry.slots]) {
-      if (slot.state !== AGENT_SLOT_STATE.RUNNING || slot.pid === undefined) continue;
-      const pid = slot.pid;
-      if (isProcessAlive(this.deps.processes.kill, pid)) continue;
+    return Effect.runPromise(this.reapDeadAgentProcessesEffect());
+  }
 
-      const identity = parseAgentKey(key);
-      // The key carries the workingDir the slot was registered under. Pass it so handleExit finds
-      // this exact slot instead of guessing among several workingDirs for the same role.
-      const workingDir = identity.workingDir ?? slot.workingDir;
-      try {
-        await this.exitHandler({
-          chatroomId: identity.chatroomId,
-          role: identity.role,
-          workingDir,
-          pid,
-          code: null,
-          signal: null,
-        });
+  private reapDeadAgentProcessesEffect(): Effect.Effect<number> {
+    const self = this;
+    return Effect.gen(function* () {
+      let reaped = 0;
+      for (const [key, slot] of [...self.registry.slots]) {
+        if (slot.state !== AGENT_SLOT_STATE.RUNNING || slot.pid === undefined) continue;
+        const pid = slot.pid;
+        if (isProcessAlive(self.deps.processes.kill, pid)) continue;
+
+        const identity = parseAgentKey(key);
+        // The key carries the workingDir the slot was registered under. Pass it so handleExit finds
+        // this exact slot instead of guessing among several workingDirs for the same role.
+        const workingDir = identity.workingDir ?? slot.workingDir;
+        const exit = yield* Effect.tryPromise({
+          try: () =>
+            self.exitHandler({
+              chatroomId: identity.chatroomId,
+              role: identity.role,
+              workingDir,
+              pid,
+              code: null,
+              signal: null,
+            }),
+          catch: (cause) => new LivenessReapError({ cause }),
+        }).pipe(Effect.exit);
+        if (exit._tag === 'Failure') {
+          const error = Cause.squash(exit.cause);
+          const detail = error instanceof LivenessReapError ? error.cause : error;
+          yield* Effect.sync(() =>
+            console.warn(
+              `[AgentProcessManager] liveness reap failed for ${identity.role}@${identity.chatroomId}: ${errorMessage(detail)}`
+            )
+          );
+          continue;
+        }
         if (slot.state !== AGENT_SLOT_STATE.RUNNING || slot.pid !== pid) reaped++;
-      } catch (error) {
-        console.warn(
-          `[AgentProcessManager] liveness reap failed for ${identity.role}@${identity.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
-        );
       }
-    }
-    reaped += await this.reapStoppingSlotsWithDeadPids();
-    this.registry.notifyAgentPresenceChanged();
-    return reaped;
+      reaped += yield* self.reapStoppingSlotsWithDeadPidsEffect();
+      self.registry.notifyAgentPresenceChanged();
+      return reaped;
+    });
   }
 
   /**
@@ -155,34 +228,50 @@ export class AgentProcessExit {
    * resolves later sees the cleared pid and drops its exited fact (see `doStop`). Ownership is
    * re-checked with no await between the liveness read and the call.
    */
-  private async reapStoppingSlotsWithDeadPids(): Promise<number> {
-    let reaped = 0;
-    for (const [key, slot] of [...this.registry.slots]) {
-      const pid = slot.pid;
-      if (slot.state !== AGENT_SLOT_STATE.STOPPING || pid === undefined) continue;
-      if (isProcessAlive(this.deps.processes.kill, pid) || !this.stop.isStopTimedOut(slot))
-        continue;
-      const identity = parseAgentKey(key);
-      try {
-        if (slot.state !== AGENT_SLOT_STATE.STOPPING || slot.pid !== pid) continue;
-        await this.stop.forceClearStuckStoppingSlot(
-          key,
-          slot,
-          identity.chatroomId,
-          identity.role,
-          'daemon.stop_timeout'
-        );
+  private reapStoppingSlotsWithDeadPidsEffect(): Effect.Effect<number> {
+    const self = this;
+    return Effect.gen(function* () {
+      let reaped = 0;
+      for (const [key, slot] of [...self.registry.slots]) {
+        const pid = slot.pid;
+        if (slot.state !== AGENT_SLOT_STATE.STOPPING || pid === undefined) continue;
+        if (isProcessAlive(self.deps.processes.kill, pid) || !self.stop.isStopTimedOut(slot))
+          continue;
+        const identity = parseAgentKey(key);
+        const cleared = yield* Effect.tryPromise({
+          try: async () => {
+            if (slot.state !== AGENT_SLOT_STATE.STOPPING || slot.pid !== pid) return false;
+            await self.stop.forceClearStuckStoppingSlot(
+              key,
+              slot,
+              identity.chatroomId,
+              identity.role,
+              'daemon.stop_timeout'
+            );
+            return true;
+          },
+          catch: (cause) => new StoppingReapError({ cause }),
+        }).pipe(Effect.exit);
+        if (cleared._tag === 'Failure') {
+          const error = Cause.squash(cleared.cause);
+          const detail = error instanceof StoppingReapError ? error.cause : error;
+          yield* Effect.sync(() =>
+            console.warn(
+              `[AgentProcessManager] stopping reap failed for ${identity.role}@${identity.chatroomId}: ${errorMessage(detail)}`
+            )
+          );
+          continue;
+        }
+        if (!cleared.value) continue;
         reaped++;
-        console.warn(
-          `[AgentProcessManager] ⚠️ Reaped stopping slot with dead pid ${pid} for ${identity.role}@${identity.chatroomId}`
-        );
-      } catch (error) {
-        console.warn(
-          `[AgentProcessManager] stopping reap failed for ${identity.role}@${identity.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
+        yield* Effect.sync(() =>
+          console.warn(
+            `[AgentProcessManager] ⚠️ Reaped stopping slot with dead pid ${pid} for ${identity.role}@${identity.chatroomId}`
+          )
         );
       }
-    }
-    return reaped;
+      return reaped;
+    });
   }
 
   /**
@@ -285,58 +374,77 @@ export class AgentProcessExit {
   // ── Exit bracket ─────────────────────────────────────────────────────────
 
   async handleExit(opts: HandleExitOpts): Promise<void> {
-    const slot = this.registry.getSlotFromMirror(opts.chatroomId, opts.role, opts.workingDir);
-    if (!slot || slot.pid !== opts.pid || slot.state === AGENT_SLOT_STATE.STOPPING) {
-      return;
-    }
+    await Effect.runPromise(this.handleExitEffect(opts));
+  }
 
-    if (slot.stopRequested && slot.expectedStopPid === opts.pid) {
-      return;
-    }
+  private handleExitEffect(opts: HandleExitOpts): Effect.Effect<void> {
+    const self = this;
+    return Effect.gen(function* () {
+      const slot = self.registry.getSlotFromMirror(opts.chatroomId, opts.role, opts.workingDir);
+      if (!slot || slot.pid !== opts.pid || slot.state === AGENT_SLOT_STATE.STOPPING) {
+        return;
+      }
 
-    const stopReason: StopReason = resolveStopReason(opts.code, opts.signal);
+      if (slot.stopRequested && slot.expectedStopPid === opts.pid) {
+        return;
+      }
 
-    const ctx = this.captureExitContext(slot, opts, stopReason);
-    setNativeTurnPhase(slot, defaultNativeTurnPhase());
-    this.maybeEmitProviderUnavailable(opts.chatroomId, opts.role, slot);
+      const stopReason: StopReason = resolveStopReason(opts.code, opts.signal);
+
+      const ctx = self.captureExitContext(slot, opts, stopReason);
+      yield* Effect.sync(() => {
+        setNativeTurnPhase(slot, defaultNativeTurnPhase());
+        self.maybeEmitProviderUnavailable(opts.chatroomId, opts.role, slot);
+        self.notifySessionLost(opts, ctx);
+      });
+
+      const lifecyclePromise = self.registry.lifecycle.runPromise(
+        Effect.gen(function* () {
+          const svc = yield* AgentLifecycleService;
+          yield* svc.handleExit({
+            chatroomId: opts.chatroomId,
+            role: opts.role,
+            workingDir: slot.workingDir,
+            pid: opts.pid,
+            code: opts.code,
+            signal: opts.signal,
+          });
+        })
+      );
+      // Lifecycle error — exit bookkeeping has already been recorded.
+      void settleQuietly(lifecyclePromise);
+
+      yield* Effect.sync(() => {
+        self.resetSlotAfterExit(slot);
+        void self.emitExitEvent(slot, opts, ctx);
+      });
+      yield* Effect.tryPromise({
+        try: () =>
+          self.deps.persistence.clearAgentPid(
+            self.deps.machineId,
+            opts.chatroomId,
+            opts.role,
+            slot.workingDir
+          ),
+        catch: (cause) => new ExitPidClearError({ cause }),
+      }).pipe(Effect.catchCause(() => Effect.void));
+      yield* Effect.sync(() => self.untrackAllServices(opts.pid));
+    });
+  }
+
+  /** Notify session-loss subscribers; kept on the registry so the call site owns the registry contract. */
+  private notifySessionLost(opts: HandleExitOpts, ctx: ExitContext): void {
     this.registry.notifyAgentSessionLost({
       chatroomId: opts.chatroomId,
       role: opts.role,
       pid: opts.pid,
       ...(ctx.harnessSessionId ? { harnessSessionId: ctx.harnessSessionId } : {}),
     });
+  }
 
-    const lifecyclePromise = this.registry.lifecycle.runPromise(
-      Effect.gen(function* () {
-        const svc = yield* AgentLifecycleService;
-        yield* svc.handleExit({
-          chatroomId: opts.chatroomId,
-          role: opts.role,
-          workingDir: slot.workingDir,
-          pid: opts.pid,
-          code: opts.code,
-          signal: opts.signal,
-        });
-      })
-    );
-
+  /** Reset the exited slot through the registry mirror. */
+  private resetSlotAfterExit(slot: AgentSlot): void {
     this.registry.resetSlotAfterExit(slot);
-    void this.emitExitEvent(slot, opts, ctx);
-    try {
-      await this.deps.persistence.clearAgentPid(
-        this.deps.machineId,
-        opts.chatroomId,
-        opts.role,
-        slot.workingDir
-      );
-    } catch {
-      // Non-critical
-    }
-    this.untrackAllServices(opts.pid);
-
-    void lifecyclePromise.catch(() => {
-      // Lifecycle error — exit bookkeeping has already been recorded.
-    });
   }
 
   private captureExitContext(
@@ -398,45 +506,72 @@ export class AgentProcessExit {
       model: slot.model ?? '',
       message: classification.message,
     });
-    void this.deps.lifecycleOutbox
-      .enqueue(
-        buildAgentStatusFact({
-          chatroomId,
-          role,
-          status: 'error',
-          errorSource: 'runtime',
-          errorCode: classification.reason,
-          errorMessage: `${classification.message}${slot.model ? ` (model: ${slot.model})` : ''}`,
-          emittedAt: this.deps.clock.now(),
-        })
-      )
-      .catch(() => {});
+    void Effect.runPromise(
+      Effect.tryPromise({
+        try: () =>
+          this.deps.lifecycleOutbox.enqueue(
+            buildAgentStatusFact({
+              chatroomId,
+              role,
+              status: 'error',
+              errorSource: 'runtime',
+              errorCode: classification.reason,
+              errorMessage: `${classification.message}${slot.model ? ` (model: ${slot.model})` : ''}`,
+              emittedAt: this.deps.clock.now(),
+            })
+          ),
+        catch: (cause) => new ProviderUnavailableFactError({ cause }),
+      }).pipe(Effect.catchCause(() => Effect.void))
+    );
   }
 
   // ── Exit audit and retry queue ───────────────────────────────────────────
 
   recordAgentExit(role: string, exitArgs: AgentExitAuditArgs, failureLog: string): Promise<void> {
-    void logDaemonAuditEvent(this.deps.logEvent, { type: 'agent.exited', ...exitArgs }).catch(
-      (err: Error) => {
-        console.log(`   ⚠️  ${failureLog}: ${err.message}`);
-        this.queueExitRetry({ role, args: exitArgs });
-      }
+    void Effect.runPromise(
+      Effect.tryPromise({
+        try: () => logDaemonAuditEvent(this.deps.logEvent, { type: 'agent.exited', ...exitArgs }),
+        catch: (cause) => new ExitAuditError({ cause }),
+      }).pipe(
+        Effect.catchCause((cause) => {
+          const error = Cause.squash(cause);
+          const detail = error instanceof ExitAuditError ? error.cause : error;
+          return Effect.sync(() => {
+            console.log(`   ⚠️  ${failureLog}: ${errorMessage(detail)}`);
+            this.queueExitRetry({ role, args: exitArgs });
+          });
+        })
+      )
     );
     const emittedAt = this.deps.clock.now();
-    return this.deps.lifecycleOutbox
-      .enqueue(buildExitedLifecycleFact(exitArgs, emittedAt))
-      .then(() => undefined)
-      .catch((err: Error) => {
-        console.log(`   ⚠️  Failed to enqueue agent exited lifecycle fact: ${err.message}`);
-      });
+    return Effect.runPromise(
+      Effect.tryPromise({
+        try: async () => {
+          await this.deps.lifecycleOutbox.enqueue(buildExitedLifecycleFact(exitArgs, emittedAt));
+        },
+        catch: (cause) => new ExitFactEnqueueError({ cause }),
+      }).pipe(
+        Effect.catchCause((cause) => {
+          const error = Cause.squash(cause);
+          const detail = error instanceof ExitFactEnqueueError ? error.cause : error;
+          return Effect.sync(() =>
+            console.log(
+              `   ⚠️  Failed to enqueue agent exited lifecycle fact: ${errorMessage(detail)}`
+            )
+          );
+        })
+      )
+    );
   }
 
   async clearAgentPidQuietly(chatroomId: string, role: string, workingDir?: string): Promise<void> {
-    try {
-      await this.deps.persistence.clearAgentPid(this.deps.machineId, chatroomId, role, workingDir);
-    } catch {
-      // Non-critical
-    }
+    await Effect.runPromise(
+      Effect.tryPromise({
+        try: () =>
+          this.deps.persistence.clearAgentPid(this.deps.machineId, chatroomId, role, workingDir),
+        catch: (cause) => new ExitPidClearError({ cause }),
+      }).pipe(Effect.catchCause(() => Effect.void))
+    );
   }
 
   /**
@@ -460,32 +595,42 @@ export class AgentProcessExit {
    * When the queue is empty, the retry interval is stopped.
    */
   private async drainExitRetryQueue(): Promise<void> {
-    if (this.exitRetryQueue.length === 0) {
-      this.stopExitRetryTimer();
-      return;
-    }
+    await Effect.runPromise(this.drainExitRetryQueueEffect());
+  }
 
-    console.log(
-      `[AgentProcessManager] Retrying ${this.exitRetryQueue.length} pending agent exit event(s)...`
-    );
-
-    // Iterate in reverse so splice by index is safe
-    for (let i = this.exitRetryQueue.length - 1; i >= 0; i--) {
-      const item = this.exitRetryQueue[i];
-      try {
-        await logDaemonAuditEvent(this.deps.logEvent, { type: 'agent.exited', ...item.args });
-        this.exitRetryQueue.splice(i, 1);
-        console.log(
-          `[AgentProcessManager] ✅ Successfully retried agent exit event for ${item.role}`
-        );
-      } catch {
-        // Keep in queue for next cycle
+  private drainExitRetryQueueEffect(): Effect.Effect<void> {
+    const self = this;
+    return Effect.gen(function* () {
+      if (self.exitRetryQueue.length === 0) {
+        self.stopExitRetryTimer();
+        return;
       }
-    }
 
-    if (this.exitRetryQueue.length === 0) {
-      this.stopExitRetryTimer();
-    }
+      console.log(
+        `[AgentProcessManager] Retrying ${self.exitRetryQueue.length} pending agent exit event(s)...`
+      );
+
+      // Iterate in reverse so splice by index is safe
+      for (let i = self.exitRetryQueue.length - 1; i >= 0; i--) {
+        const item = self.exitRetryQueue[i];
+        const logged = yield* Effect.tryPromise({
+          try: () =>
+            logDaemonAuditEvent(self.deps.logEvent, { type: 'agent.exited', ...item.args }),
+          catch: (cause) => new ExitRetryAuditError({ cause }),
+        }).pipe(Effect.result);
+        if (logged._tag === 'Success') {
+          self.exitRetryQueue.splice(i, 1);
+          console.log(
+            `[AgentProcessManager] ✅ Successfully retried agent exit event for ${item.role}`
+          );
+        }
+        // A failed retry stays in the queue for the next cycle.
+      }
+
+      if (self.exitRetryQueue.length === 0) {
+        self.stopExitRetryTimer();
+      }
+    });
   }
 
   private stopExitRetryTimer(): void {

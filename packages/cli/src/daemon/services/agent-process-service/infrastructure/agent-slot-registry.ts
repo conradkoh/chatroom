@@ -9,6 +9,8 @@
  * the serialized per-agent operation tails, and the subscriber sets that the
  * spawn, exit, and stop modules emit to.
  */
+import { Cause, Data, Effect } from 'effect';
+
 import { isProcessAlive } from '../../../../infrastructure/deps/process.js';
 import type { AgentStateReadOptions } from '../../../../infrastructure/machine/daemon-state.js';
 import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
@@ -167,6 +169,36 @@ export type AgentProcessManagerResetInput =
 /** Max time to wait for agent stop before force-clearing a stuck stopping slot. */
 export const STOPPING_TIMEOUT_MS = 30_000;
 
+/** A slot subscriber threw or rejected. */
+class SlotHandlerError extends Data.TaggedError('SlotHandlerError')<{
+  readonly cause: unknown;
+}> {}
+
+/** A serialized per-agent operation rejected. */
+class SerializedOperationError extends Data.TaggedError('SerializedOperationError')<{
+  readonly cause: unknown;
+  readonly message: string;
+}> {}
+
+/** Formats a caught value for the subscriber failure warnings. */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Runs a synchronous subscriber; a thrown value is reported and never stops the others. */
+function runIsolatedSyncHandler(run: () => void, report: (detail: string) => void): void {
+  const exit = Effect.runSyncExit(
+    Effect.try({
+      try: run,
+      catch: (cause) => new SlotHandlerError({ cause }),
+    })
+  );
+  if (exit._tag === 'Failure') {
+    const error = Cause.squash(exit.cause);
+    report(errorMessage(error instanceof SlotHandlerError ? error.cause : error));
+  }
+}
+
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
 export class AgentSlotRegistry {
@@ -199,17 +231,31 @@ export class AgentSlotRegistry {
   ): Promise<T> {
     const serializedKey = agentKey(key.chatroomId, key.role, key.workingDir);
     const previous = this.serializedOperationTails.get(serializedKey) ?? Promise.resolve();
-    const current = previous.catch(() => undefined).then(operation);
-    const tail = current.then(
-      () => undefined,
-      () => undefined
+    const current = Effect.runPromise(
+      Effect.gen(function* () {
+        // An earlier operation's failure is its own outcome; the next operation still runs.
+        yield* Effect.promise(() => previous).pipe(Effect.catchCause(() => Effect.void));
+        return yield* Effect.tryPromise({
+          try: operation,
+          catch: (cause) => new SerializedOperationError({ cause, message: errorMessage(cause) }),
+        });
+      })
     );
-    this.serializedOperationTails.set(serializedKey, tail);
-    void tail.finally(() => {
-      if (this.serializedOperationTails.get(serializedKey) === tail) {
-        this.serializedOperationTails.delete(serializedKey);
-      }
-    });
+    const tail = Promise.withResolvers<void>();
+    this.serializedOperationTails.set(serializedKey, tail.promise);
+    void Effect.runPromise(
+      Effect.promise(() => current).pipe(
+        Effect.catchCause(() => Effect.void),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (this.serializedOperationTails.get(serializedKey) === tail.promise) {
+              this.serializedOperationTails.delete(serializedKey);
+            }
+            tail.resolve();
+          })
+        )
+      )
+    );
     return current;
   }
 
@@ -268,47 +314,55 @@ export class AgentSlotRegistry {
    */
   notifyAgentPresenceChanged(): void {
     for (const handler of this.agentPresenceChangedHandlers) {
-      try {
-        handler();
-      } catch (error) {
-        console.warn(
-          `[AgentProcessManager] presence handler failed: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
+      runIsolatedSyncHandler(
+        () => handler(),
+        (detail) => console.warn(`[AgentProcessManager] presence handler failed: ${detail}`)
+      );
     }
   }
 
   emitAgentTurnProgress(event: AgentTurnProgressEvent): void {
     for (const handler of this.agentTurnProgressHandlers) {
-      try {
-        handler(event);
-      } catch (error) {
-        console.warn(
-          `[AgentProcessManager] turn-progress handler failed for ${event.role}@${event.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
+      runIsolatedSyncHandler(
+        () => handler(event),
+        (detail) =>
+          console.warn(
+            `[AgentProcessManager] turn-progress handler failed for ${event.role}@${event.chatroomId}: ${detail}`
+          )
+      );
     }
   }
 
   notifyAgentSessionLost(event: AgentSessionLostEvent): void {
     for (const handler of this.agentSessionLostHandlers) {
-      try {
-        handler(event);
-      } catch (error) {
-        console.warn(
-          `[AgentProcessManager] native session-loss cleanup failed for ${event.role}@${event.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
+      runIsolatedSyncHandler(
+        () => handler(event),
+        (detail) =>
+          console.warn(
+            `[AgentProcessManager] native session-loss cleanup failed for ${event.role}@${event.chatroomId}: ${detail}`
+          )
+      );
     }
   }
 
   emitAgentStarted(event: AgentStartedEvent): void {
     for (const handler of this.agentStartedHandlers) {
-      void handler(event).catch((error: unknown) => {
-        console.warn(
-          `[AgentProcessManager] native delivery after start failed for ${event.role}@${event.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
-        );
-      });
+      void Effect.runPromise(
+        Effect.tryPromise({
+          try: () => handler(event),
+          catch: (cause) => new SlotHandlerError({ cause }),
+        }).pipe(
+          Effect.catchCause((cause) => {
+            const error = Cause.squash(cause);
+            const detail = error instanceof SlotHandlerError ? error.cause : error;
+            return Effect.sync(() =>
+              console.warn(
+                `[AgentProcessManager] native delivery after start failed for ${event.role}@${event.chatroomId}: ${errorMessage(detail)}`
+              )
+            );
+          })
+        )
+      );
     }
   }
 

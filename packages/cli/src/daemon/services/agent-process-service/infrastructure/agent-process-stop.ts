@@ -6,7 +6,7 @@
  * stuck-stopping timeout clear, the process kill fallback, and the manager reset.
  */
 import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
-import { Effect } from 'effect';
+import { Cause, Data, Effect } from 'effect';
 
 import type { AgentProcessExit } from './agent-process-exit.js';
 import {
@@ -56,6 +56,88 @@ function describeInMemoryStopSlot(slot: AgentSlot): InMemoryStopDescriptor {
   if (!harness) return { kind: 'placeholder' };
   if (pid !== undefined && pid > 0) return { kind: 'target', pid, harness, workingDir };
   return state === AGENT_SLOT_STATE.IDLE ? { kind: 'idle_no_process' } : { kind: 'ambiguous' };
+}
+
+/** Sending one kill signal to a process or process group failed. */
+class ProcessKillError extends Data.TaggedError('ProcessKillError')<{
+  readonly cause: unknown;
+}> {}
+
+/** The confirmed or fallback stop operation rejected. */
+class StopOperationError extends Data.TaggedError('StopOperationError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Clearing the persisted agent pid after a stop rejected. */
+class StopPidClearError extends Data.TaggedError('StopPidClearError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Two stop descriptors for one process disagree. */
+class StopDescriptorConflictError extends Data.TaggedError('StopDescriptorConflictError')<{
+  readonly message: string;
+}> {}
+
+/** A stop descriptor is invalid for a strict stop discovery. */
+class InvalidStopDescriptorError extends Data.TaggedError('InvalidStopDescriptorError')<{
+  readonly message: string;
+}> {}
+
+/** Reading persisted stop targets failed. */
+class StopDiscoverySourceError extends Data.TaggedError('StopDiscoverySourceError')<{
+  readonly cause: unknown;
+  readonly message: string;
+}> {}
+
+/** Waiting for admitted lifecycle operations timed out. */
+class LifecycleDrainTimeoutError extends Data.TaggedError('LifecycleDrainTimeoutError')<{
+  readonly message: string;
+}> {}
+
+/** The lifecycle drain was aborted before it started. */
+class LifecycleDrainAbortedError extends Data.TaggedError('LifecycleDrainAbortedError')<{
+  readonly message: string;
+}> {}
+
+/** Recording the stuck-stop timeout audit event rejected. */
+class StopTimeoutAuditError extends Data.TaggedError('StopTimeoutAuditError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Listing persisted entries during reset rejected. */
+class PersistedStopEntriesError extends Data.TaggedError('PersistedStopEntriesError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Stopping one persisted process through its harness rejected. */
+class HarnessProcessStopError extends Data.TaggedError('HarnessProcessStopError')<{
+  readonly cause: unknown;
+}> {}
+
+type StopDiscoveryError =
+  StopDescriptorConflictError | InvalidStopDescriptorError | StopDiscoverySourceError;
+
+type StopAttemptOutcome = { readonly kind: 'stopped' } | { readonly kind: 'failed' };
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function toStopDiscoveryError(error: unknown): StopDiscoveryError {
+  if (
+    error instanceof StopDescriptorConflictError ||
+    error instanceof InvalidStopDescriptorError ||
+    error instanceof StopDiscoverySourceError
+  ) {
+    return error;
+  }
+  return new StopDiscoverySourceError({ cause: error, message: errorMessage(error) });
+}
+
+function abortMessage(reason: unknown, fallback: string): string {
+  if (reason instanceof Error) return reason.message;
+  if (reason === undefined) return fallback;
+  return String(reason);
 }
 
 export class AgentProcessStop {
@@ -146,11 +228,7 @@ export class AgentProcessStop {
   ): Promise<void> {
     const eventPid = opts.pid;
     if (eventPid && eventPid > 0) {
-      try {
-        this.deps.processes.kill(eventPid, 'SIGTERM');
-      } catch {
-        // Process may already be dead
-      }
+      this.killIgnoringFailure(eventPid, 'SIGTERM');
     }
 
     const exitArgs = {
@@ -174,107 +252,151 @@ export class AgentProcessStop {
     opts: StopOpts,
     stopGeneration: number
   ): Promise<OperationResult> {
-    try {
-      const harness = slot.harness;
+    return Effect.runPromise(this.doStopEffect(key, slot, pid, opts, stopGeneration));
+  }
 
-      if (!harness) {
-        await this.killProcessWithFallback(pid);
-        if (isProcessAlive(this.deps.processes.kill, pid)) return { success: false };
-      } else {
-        await runConfirmedStop({
-          deps: {
-            machineId: this.deps.machineId,
-            sessionId: this.deps.sessionId,
-            agentServices: this.deps.agentServices,
-            processes: this.deps.processes,
-            lifecycleOutbox: {
-              // The stop owns the exited fact only while the slot still holds this pid. After a
-              // force-clear (stuck stop), the slot already emitted it. A late fact would double-project.
-              enqueue: (fact) => {
-                if (slot.pid === pid) return this.deps.lifecycleOutbox.enqueue(fact);
-                console.log(
-                  `[AgentProcessManager] dropped late exited fact for pid ${pid} (slot already cleared)`
-                );
-                return Promise.resolve({ success: true } as const);
+  private doStopEffect(
+    key: string,
+    slot: AgentSlot,
+    pid: number,
+    opts: StopOpts,
+    stopGeneration: number
+  ): Effect.Effect<OperationResult> {
+    const self = this;
+    return Effect.gen(function* () {
+      const attempted = yield* Effect.tryPromise({
+        try: async (): Promise<StopAttemptOutcome> => {
+          const harness = slot.harness;
+
+          if (!harness) {
+            await self.killProcessWithFallback(pid);
+            return isProcessAlive(self.deps.processes.kill, pid)
+              ? { kind: 'failed' }
+              : { kind: 'stopped' };
+          }
+          await runConfirmedStop({
+            deps: {
+              machineId: self.deps.machineId,
+              sessionId: self.deps.sessionId,
+              agentServices: self.deps.agentServices,
+              processes: self.deps.processes,
+              lifecycleOutbox: {
+                // The stop owns the exited fact only while the slot still holds this pid. After a
+                // force-clear (stuck stop), the slot already emitted it. A late fact would double-project.
+                enqueue: (fact) => {
+                  if (slot.pid === pid) return self.deps.lifecycleOutbox.enqueue(fact);
+                  console.log(
+                    `[AgentProcessManager] dropped late exited fact for pid ${pid} (slot already cleared)`
+                  );
+                  return Promise.resolve({ success: true } as const);
+                },
               },
+              logEvent: self.deps.logEvent,
+              clock: self.deps.clock,
+              killProcessWithFallback: self.killProcessWithFallback.bind(self),
             },
-            logEvent: this.deps.logEvent,
-            clock: this.deps.clock,
-            killProcessWithFallback: this.killProcessWithFallback.bind(this),
-          },
-          target: buildStopTargetDescriptor({
-            machineId: this.deps.machineId,
-            chatroomId: opts.chatroomId,
-            role: opts.role,
-            pid,
-            agentHarness: harness,
-            workingDir: opts.workingDir,
-          }),
-          reason: opts.reason as AgentStopReason,
-          timeoutMs: STOPPING_TIMEOUT_MS,
-        });
-      }
-    } catch (error) {
-      if (error instanceof AgentStopError) {
-        console.log(`   ⚠️  stop failed (${error.code}): ${error.message}`);
+            target: buildStopTargetDescriptor({
+              machineId: self.deps.machineId,
+              chatroomId: opts.chatroomId,
+              role: opts.role,
+              pid,
+              agentHarness: harness,
+              workingDir: opts.workingDir,
+            }),
+            reason: opts.reason as AgentStopReason,
+            timeoutMs: STOPPING_TIMEOUT_MS,
+          });
+          return { kind: 'stopped' };
+        },
+        catch: (cause) => new StopOperationError({ cause }),
+      }).pipe(Effect.result);
+
+      if (attempted._tag === 'Failure') {
+        const cause = attempted.failure.cause;
+        if (cause instanceof AgentStopError) {
+          yield* Effect.sync(() =>
+            console.log(`   ⚠️  stop failed (${cause.code}): ${cause.message}`)
+          );
+        }
         return { success: false };
       }
-      return { success: false };
-    }
+      if (attempted.success.kind === 'failed') return { success: false };
 
-    if (slot.stopGeneration !== stopGeneration) {
+      if (slot.stopGeneration !== stopGeneration) {
+        return { success: true };
+      }
+
+      yield* Effect.sync(() => self.resetSlotAfterStop(slot));
+      yield* Effect.tryPromise({
+        try: () =>
+          self.deps.persistence.clearAgentPid(
+            self.deps.machineId,
+            opts.chatroomId,
+            opts.role,
+            opts.workingDir
+          ),
+        catch: (cause) => new StopPidClearError({ cause }),
+      }).pipe(Effect.catchCause(() => Effect.void));
+
       return { success: true };
-    }
+    });
+  }
 
+  /** Reset the stopped slot through the registry mirror. */
+  private resetSlotAfterStop(slot: AgentSlot): void {
     this.registry.resetSlotAfterStop(slot);
-    try {
-      await this.deps.persistence.clearAgentPid(
-        this.deps.machineId,
-        opts.chatroomId,
-        opts.role,
-        opts.workingDir
-      );
-    } catch {
-      // Non-critical
-    }
+  }
 
-    return { success: true };
+  private killIgnoringFailure(pid: number, signal: 'SIGTERM' | 'SIGKILL'): void {
+    Effect.runSyncExit(this.killIgnoringFailureEffect(pid, signal));
+  }
+
+  private killIgnoringFailureEffect(
+    pid: number,
+    signal: 'SIGTERM' | 'SIGKILL'
+  ): Effect.Effect<void> {
+    const self = this;
+    return Effect.try({
+      try: () => self.deps.processes.kill(pid, signal),
+      catch: (cause) => new ProcessKillError({ cause }),
+    }).pipe(Effect.catchCause(() => Effect.void));
   }
 
   private async killProcessWithFallback(pid: number): Promise<void> {
-    try {
-      this.deps.processes.kill(-pid, 'SIGTERM');
-    } catch {
-      // Process may already be dead
-    }
+    await Effect.runPromise(this.killProcessWithFallbackEffect(pid));
+  }
 
-    let dead = false;
-    for (let i = 0; i < 20; i++) {
-      await this.deps.clock.delay(500);
-      if (!isProcessAlive(this.deps.processes.kill, pid)) {
-        dead = true;
-        break;
-      }
-    }
+  private killProcessWithFallbackEffect(pid: number): Effect.Effect<void> {
+    const self = this;
+    return Effect.gen(function* () {
+      yield* self.killIgnoringFailureEffect(-pid, 'SIGTERM');
 
-    if (!dead) {
-      try {
-        this.deps.processes.kill(-pid, 'SIGKILL');
-      } catch {
-        // Already dead
-      }
-
-      for (let i = 0; i < 10; i++) {
-        await this.deps.clock.delay(500);
-        if (!isProcessAlive(this.deps.processes.kill, pid)) {
+      let dead = false;
+      for (let i = 0; i < 20; i++) {
+        yield* Effect.promise(() => self.deps.clock.delay(500));
+        if (!isProcessAlive(self.deps.processes.kill, pid)) {
+          dead = true;
           break;
         }
       }
-    }
 
-    for (const svc of this.deps.agentServices.values()) {
-      svc.untrack(pid);
-    }
+      if (!dead) {
+        yield* self.killIgnoringFailureEffect(-pid, 'SIGKILL');
+
+        for (let i = 0; i < 10; i++) {
+          yield* Effect.promise(() => self.deps.clock.delay(500));
+          if (!isProcessAlive(self.deps.processes.kill, pid)) {
+            break;
+          }
+        }
+      }
+
+      yield* Effect.sync(() => {
+        for (const svc of self.deps.agentServices.values()) {
+          svc.untrack(pid);
+        }
+      });
+    });
   }
 
   // ── Stop discovery and confirmed stop ────────────────────────────────────
@@ -283,105 +405,141 @@ export class AgentProcessStop {
     chatroomId: string,
     options?: AgentStateReadOptions
   ): Promise<AgentStopTargetDescriptor[]> {
+    return Effect.runPromise(this.discoverStopTargetsEffect(chatroomId, options));
+  }
+
+  private discoverStopTargetsEffect(
+    chatroomId: string,
+    options?: AgentStateReadOptions
+  ): Effect.Effect<AgentStopTargetDescriptor[], StopDiscoveryError> {
+    const self = this;
     const strict = options?.failureMode === 'strict';
-    const targets = new Map<string, AgentStopTargetDescriptor>();
-    // Physical identity: one OS process cannot serve two slots.
-    const byPid = new Map<string, AgentStopTargetDescriptor>();
+    return Effect.gen(function* () {
+      const targets = new Map<string, AgentStopTargetDescriptor>();
+      // Physical identity: one OS process cannot serve two slots.
+      const byPid = new Map<string, AgentStopTargetDescriptor>();
 
-    const addTarget = (descriptor: {
-      chatroomId: string;
-      role: string;
-      pid: number;
-      harness: AgentHarness;
-      workingDir?: string | undefined;
-    }): void => {
-      const target = buildStopTargetDescriptor({
-        machineId: this.deps.machineId,
-        chatroomId: descriptor.chatroomId,
-        role: descriptor.role,
-        pid: descriptor.pid,
-        agentHarness: descriptor.harness,
-        workingDir: descriptor.workingDir,
-      });
-      const pidKey = `${descriptor.chatroomId}|${descriptor.pid}`;
-      const existing = byPid.get(pidKey);
-      if (existing) {
-        // Duplicate memory/persistence entry for the same process. Prefer the
-        // descriptor that knows its directory, but never silently accept a
-        // conflicting harness or directory.
-        if (existing.agentHarness !== target.agentHarness)
-          throw new Error(
-            `conflicting stop descriptors for pid ${descriptor.pid} in room ${descriptor.chatroomId}`
-          );
-        const existingDir = existing.workingDir;
-        const nextDir = target.workingDir;
-        if (
-          existingDir !== undefined &&
-          nextDir !== undefined &&
-          normalizeWorkingDirForLookup(existingDir) !== normalizeWorkingDirForLookup(nextDir)
-        )
-          throw new Error(
-            `conflicting stop descriptors for pid ${descriptor.pid} in room ${descriptor.chatroomId}`
-          );
-        if (existingDir === undefined && nextDir !== undefined) {
-          targets.delete(existing.targetKey);
-          targets.set(target.targetKey, target);
+      const addTarget = (descriptor: {
+        chatroomId: string;
+        role: string;
+        pid: number;
+        harness: AgentHarness;
+        workingDir?: string | undefined;
+      }): Effect.Effect<void, StopDescriptorConflictError> =>
+        Effect.gen(function* () {
+          const target = buildStopTargetDescriptor({
+            machineId: self.deps.machineId,
+            chatroomId: descriptor.chatroomId,
+            role: descriptor.role,
+            pid: descriptor.pid,
+            agentHarness: descriptor.harness,
+            workingDir: descriptor.workingDir,
+          });
+          const pidKey = `${descriptor.chatroomId}|${descriptor.pid}`;
+          const existing = byPid.get(pidKey);
+          if (existing) {
+            // Duplicate memory/persistence entry for the same process. Prefer the
+            // descriptor that knows its directory, but never silently accept a
+            // conflicting harness or directory.
+            const conflictMessage = `conflicting stop descriptors for pid ${descriptor.pid} in room ${descriptor.chatroomId}`;
+            if (existing.agentHarness !== target.agentHarness) {
+              return yield* Effect.fail(
+                new StopDescriptorConflictError({ message: conflictMessage })
+              );
+            }
+            const existingDir = existing.workingDir;
+            const nextDir = target.workingDir;
+            if (
+              existingDir !== undefined &&
+              nextDir !== undefined &&
+              normalizeWorkingDirForLookup(existingDir) !== normalizeWorkingDirForLookup(nextDir)
+            ) {
+              return yield* Effect.fail(
+                new StopDescriptorConflictError({ message: conflictMessage })
+              );
+            }
+            if (existingDir === undefined && nextDir !== undefined) {
+              targets.delete(existing.targetKey);
+              targets.set(target.targetKey, target);
+              byPid.set(pidKey, target);
+            }
+            return;
+          }
           byPid.set(pidKey, target);
-        }
-        return;
-      }
-      byPid.set(pidKey, target);
-      targets.set(target.targetKey, target);
-    };
+          targets.set(target.targetKey, target);
+        });
 
-    for (const { chatroomId: cid, role, slot } of this.registry.listAllSlots()) {
-      if (cid !== chatroomId) continue;
-      const descriptor = describeInMemoryStopSlot(slot);
-      if (descriptor.kind === 'ambiguous') {
-        // A non-idle slot with a harness and no pid is an ambiguous descriptor.
-        if (strict) throw new Error(`invalid in-memory stop descriptor for ${role} in room ${cid}`);
-        continue;
-      }
-      // A stop-intent placeholder and an idle slot with no pid own no process;
-      // persistence is the remaining source for a placeholder's process.
-      if (descriptor.kind !== 'target') continue;
-      addTarget({
-        chatroomId: cid,
-        role,
-        pid: descriptor.pid,
-        harness: descriptor.harness,
-        workingDir: descriptor.workingDir,
-      });
-    }
-
-    try {
-      for (const { chatroomId: cid, role, entry } of await this.deps.persistence.listAgentEntries(
-        this.deps.machineId,
-        options
-      )) {
+      for (const { chatroomId: cid, role, slot } of self.registry.listAllSlots()) {
         if (cid !== chatroomId) continue;
-        if (!entry.pid || entry.pid <= 0 || !entry.harness) {
-          if (strict)
-            throw new Error(`invalid persisted stop descriptor for ${role} in room ${cid}`);
+        const descriptor = describeInMemoryStopSlot(slot);
+        if (descriptor.kind === 'ambiguous') {
+          // A non-idle slot with a harness and no pid is an ambiguous descriptor.
+          if (strict) {
+            return yield* Effect.fail(
+              new InvalidStopDescriptorError({
+                message: `invalid in-memory stop descriptor for ${role} in room ${cid}`,
+              })
+            );
+          }
           continue;
         }
-        addTarget({
+        // A stop-intent placeholder and an idle slot with no pid own no process;
+        // persistence is the remaining source for a placeholder's process.
+        if (descriptor.kind !== 'target') continue;
+        yield* addTarget({
           chatroomId: cid,
           role,
-          pid: entry.pid,
-          harness: entry.harness,
-          workingDir: entry.workingDir,
+          pid: descriptor.pid,
+          harness: descriptor.harness,
+          workingDir: descriptor.workingDir,
         });
       }
-    } catch (error) {
-      // An ordinary stop may act on the in-memory subset. A marked team-switch
-      // stop owns a durable barrier, so a partial view must fail the command and
-      // let the lease retry instead of acknowledging a stop that missed a
-      // process known only to persistence.
-      if (strict) throw error;
-      console.warn(`[daemon] failed to discover stop targets: ${(error as Error).message}`);
-    }
-    return [...targets.values()];
+
+      const persisted = yield* Effect.gen(function* () {
+        const entries = yield* Effect.tryPromise({
+          try: () => self.deps.persistence.listAgentEntries(self.deps.machineId, options),
+          catch: (cause) => new StopDiscoverySourceError({ cause, message: errorMessage(cause) }),
+        });
+        for (const { chatroomId: cid, role, entry } of entries) {
+          if (cid !== chatroomId) continue;
+          if (!entry.pid || entry.pid <= 0 || !entry.harness) {
+            if (strict) {
+              return yield* Effect.fail(
+                new InvalidStopDescriptorError({
+                  message: `invalid persisted stop descriptor for ${role} in room ${cid}`,
+                })
+              );
+            }
+            continue;
+          }
+          yield* addTarget({
+            chatroomId: cid,
+            role,
+            pid: entry.pid,
+            harness: entry.harness,
+            workingDir: entry.workingDir,
+          });
+        }
+      }).pipe(Effect.exit);
+      if (persisted._tag === 'Failure') {
+        // An ordinary stop may act on the in-memory subset. A marked team-switch
+        // stop owns a durable barrier, so a partial view must fail the command and
+        // let the lease retry instead of acknowledging a stop that missed a
+        // process known only to persistence.
+        const error = Cause.squash(persisted.cause);
+        if (strict) {
+          return yield* Effect.fail(toStopDiscoveryError(error));
+        }
+        yield* Effect.sync(() =>
+          console.warn(
+            `[daemon] failed to discover stop targets: ${errorMessage(
+              error instanceof StopDiscoverySourceError ? error.cause : error
+            )}`
+          )
+        );
+      }
+      return [...targets.values()];
+    });
   }
 
   /**
@@ -389,35 +547,58 @@ export class AgentProcessStop {
    * Called after the room stop fence so a spawn cannot finish after discovery and escape the stop.
    */
   async awaitRoomLifecycleSettled(chatroomId: string, signal?: AbortSignal): Promise<void> {
-    const pending = [
-      ...new Set(
-        [...this.registry.slots.entries()]
-          .filter(([key]) => parseAgentKey(key).chatroomId === chatroomId)
-          .flatMap(([, slot]) => [slot.pendingOperation, slot.startOperation])
-          .filter((op): op is Promise<OperationResult> => op !== undefined)
-      ),
-    ];
-    if (pending.length === 0) return;
-    if (signal?.aborted) throw signal.reason;
+    await Effect.runPromise(this.awaitRoomLifecycleSettledEffect(chatroomId, signal));
+  }
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () =>
-          reject(
-            new Error(`timed out waiting for admitted lifecycle operations in room ${chatroomId}`)
-          ),
-        AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS
-      );
-      timer.unref?.();
-    });
-    try {
+  private awaitRoomLifecycleSettledEffect(
+    chatroomId: string,
+    signal?: AbortSignal
+  ): Effect.Effect<void, LifecycleDrainAbortedError | LifecycleDrainTimeoutError> {
+    const self = this;
+    return Effect.gen(function* () {
+      const pending = [
+        ...new Set(
+          [...self.registry.slots.entries()]
+            .filter(([key]) => parseAgentKey(key).chatroomId === chatroomId)
+            .flatMap(([, slot]) => [slot.pendingOperation, slot.startOperation])
+            .filter((op): op is Promise<OperationResult> => op !== undefined)
+        ),
+      ];
+      if (pending.length === 0) return;
+      if (signal?.aborted) {
+        return yield* Effect.fail(
+          new LifecycleDrainAbortedError({
+            message: abortMessage(
+              signal.reason,
+              `admitted lifecycle drain aborted for room ${chatroomId}`
+            ),
+          })
+        );
+      }
+
       // An operation may fail; that is the operation's own outcome. The drain
-      // only requires it to be finished.
-      await Promise.race([Promise.allSettled(pending), timeout]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+      // only requires it to be finished. The timer is unref'd so a hung operation
+      // cannot hold the daemon process alive.
+      const drainTimedOut = Effect.callback<void, LifecycleDrainTimeoutError>((resume) => {
+        const timer = setTimeout(
+          () =>
+            resume(
+              Effect.fail(
+                new LifecycleDrainTimeoutError({
+                  message: `timed out waiting for admitted lifecycle operations in room ${chatroomId}`,
+                })
+              )
+            ),
+          AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS
+        );
+        timer.unref?.();
+        return Effect.sync(() => clearTimeout(timer));
+      });
+      yield* Effect.raceFirst(
+        Effect.promise(() => Promise.allSettled(pending)).pipe(Effect.asVoid),
+        drainTimedOut
+      );
+    });
   }
 
   getConfirmedStopAdapterDeps(): ConfirmedStopAdapterDeps {
@@ -495,52 +676,78 @@ export class AgentProcessStop {
     reason: 'daemon.stop_timeout',
     clearStopIntent = false
   ): Promise<void> {
-    const pid = slot.pid;
-    const harness = slot.harness;
-    const durationMs = slot.stoppingSince
-      ? this.deps.clock.now() - slot.stoppingSince
-      : STOPPING_TIMEOUT_MS;
+    await Effect.runPromise(
+      this.forceClearStuckStoppingSlotEffect(key, slot, chatroomId, role, reason, clearStopIntent)
+    );
+  }
 
-    this.registry.bumpStopGeneration(slot);
-    this.registry.clearSlotRuntimeState(slot);
-    // Clear the expired intent in the same synchronous transition as the slot.
-    // Doing this after awaited cleanup could erase a newer stop request.
-    if (clearStopIntent) {
-      this.registry.clearStopIntent(slot);
-    }
+  private forceClearStuckStoppingSlotEffect(
+    key: string,
+    slot: AgentSlot,
+    chatroomId: string,
+    role: string,
+    reason: 'daemon.stop_timeout',
+    clearStopIntent: boolean
+  ): Effect.Effect<void> {
+    const self = this;
+    return Effect.gen(function* () {
+      const pid = slot.pid;
+      const harness = slot.harness;
+      const durationMs = slot.stoppingSince
+        ? self.deps.clock.now() - slot.stoppingSince
+        : STOPPING_TIMEOUT_MS;
 
-    void logDaemonAuditEvent(this.deps.logEvent, {
-      type: 'agent.stopTimeout',
-      chatroomId,
-      role,
-      machineId: this.deps.machineId,
-      pid,
-      durationMs,
-    }).catch((err: Error) => {
-      console.log(`   ⚠️  Failed to emit agent.stopTimeout event: ${err.message}`);
-    });
-
-    if (pid) {
-      try {
-        this.deps.processes.kill(-pid, 'SIGKILL');
-      } catch {
-        // already dead
+      self.registry.bumpStopGeneration(slot);
+      self.registry.clearSlotRuntimeState(slot);
+      // Clear the expired intent in the same synchronous transition as the slot.
+      // Doing this after awaited cleanup could erase a newer stop request.
+      if (clearStopIntent) {
+        self.registry.clearStopIntent(slot);
       }
-      const exitArgs = {
-        sessionId: this.deps.sessionId,
-        machineId: this.deps.machineId,
-        chatroomId,
-        role,
-        pid,
-        stopReason: reason,
-        exitCode: undefined as number | undefined,
-        signal: 'SIGKILL' as const,
-        agentHarness: harness,
-        workingDir: slot.workingDir,
-      };
-      this.exit.recordAgentExit(role, exitArgs, 'Failed to record stop-timeout exit');
-    }
-    await this.exit.clearAgentPidQuietly(chatroomId, role, slot.workingDir);
+
+      void Effect.runPromise(
+        Effect.tryPromise({
+          try: () =>
+            logDaemonAuditEvent(self.deps.logEvent, {
+              type: 'agent.stopTimeout',
+              chatroomId,
+              role,
+              machineId: self.deps.machineId,
+              pid,
+              durationMs,
+            }),
+          catch: (cause) => new StopTimeoutAuditError({ cause }),
+        }).pipe(
+          Effect.catchCause((cause) => {
+            const error = Cause.squash(cause);
+            const detail = error instanceof StopTimeoutAuditError ? error.cause : error;
+            return Effect.sync(() =>
+              console.log(`   ⚠️  Failed to emit agent.stopTimeout event: ${errorMessage(detail)}`)
+            );
+          })
+        )
+      );
+
+      if (pid) {
+        self.killIgnoringFailure(-pid, 'SIGKILL');
+        const exitArgs = {
+          sessionId: self.deps.sessionId,
+          machineId: self.deps.machineId,
+          chatroomId,
+          role,
+          pid,
+          stopReason: reason,
+          exitCode: undefined as number | undefined,
+          signal: 'SIGKILL' as const,
+          agentHarness: harness,
+          workingDir: slot.workingDir,
+        };
+        self.exit.recordAgentExit(role, exitArgs, 'Failed to record stop-timeout exit');
+      }
+      yield* Effect.promise(() =>
+        self.exit.clearAgentPidQuietly(chatroomId, role, slot.workingDir)
+      );
+    });
   }
 
   // ── Reset ────────────────────────────────────────────────────────────────
@@ -581,23 +788,26 @@ export class AgentProcessStop {
       }
     }
 
-    try {
-      for (const {
+    const manager = this;
+    const persistedEntries = await Effect.runPromise(
+      Effect.gen(function* () {
+        const listed = yield* Effect.tryPromise({
+          try: () => manager.deps.persistence.listAgentEntries(manager.deps.machineId),
+          catch: (cause) => new PersistedStopEntriesError({ cause }),
+        }).pipe(Effect.result);
+        // In-memory state can still be reset when persistence is unavailable.
+        return listed._tag === 'Success' ? listed.success : [];
+      })
+    );
+    for (const { chatroomId: entryChatroomId, role, entry } of persistedEntries) {
+      if (!matchesScope(entryChatroomId, role)) continue;
+      knownEntries.set(agentKey(entryChatroomId, role, entry.workingDir), {
         chatroomId: entryChatroomId,
         role,
-        entry,
-      } of await this.deps.persistence.listAgentEntries(this.deps.machineId)) {
-        if (!matchesScope(entryChatroomId, role)) continue;
-        knownEntries.set(agentKey(entryChatroomId, role, entry.workingDir), {
-          chatroomId: entryChatroomId,
-          role,
-          pid: entry.pid,
-          harness: entry.harness,
-          workingDir: entry.workingDir,
-        });
-      }
-    } catch {
-      // In-memory state can still be reset when persistence is unavailable.
+        pid: entry.pid,
+        harness: entry.harness,
+        workingDir: entry.workingDir,
+      });
     }
 
     for (const { chatroomId, role, pid, harness, workingDir } of knownEntries.values()) {
@@ -620,26 +830,31 @@ export class AgentProcessStop {
   }
 
   async stopPersistedProcess(pid: number, harness: AgentHarness): Promise<void> {
-    const service = this.deps.agentServices.get(harness);
-    if (service) {
-      try {
-        await service.stop(pid);
-        service.untrack(pid);
-      } catch {
-        // Process cleanup is best-effort
-      }
-    } else {
-      try {
-        this.deps.processes.kill(-pid, 'SIGTERM');
-      } catch {
-        // Process may already be dead
+    await Effect.runPromise(this.stopPersistedProcessEffect(pid, harness));
+  }
+
+  private stopPersistedProcessEffect(pid: number, harness: AgentHarness): Effect.Effect<void> {
+    const self = this;
+    return Effect.gen(function* () {
+      const service = self.deps.agentServices.get(harness);
+      if (service) {
+        yield* Effect.tryPromise({
+          try: async () => {
+            await service.stop(pid);
+            service.untrack(pid);
+          },
+          catch: (cause) => new HarnessProcessStopError({ cause }),
+        }).pipe(Effect.catchCause(() => Effect.void));
+      } else {
+        yield* self.killIgnoringFailureEffect(-pid, 'SIGTERM');
+        yield* Effect.sync(() => {
+          for (const svc of self.deps.agentServices.values()) {
+            svc.untrack(pid);
+          }
+        });
       }
 
-      for (const svc of this.deps.agentServices.values()) {
-        svc.untrack(pid);
-      }
-    }
-
-    untrackChildPid(pid);
+      yield* Effect.sync(() => untrackChildPid(pid));
+    });
   }
 }
