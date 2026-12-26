@@ -303,6 +303,26 @@ const withRoleDelivery = <A, E>(
     Effect.scoped
   );
 
+/** Recording the provider failure for a task threw in the task service. */
+class TurnFailureRecordError extends Data.TaggedError('TurnFailureRecordError')<{
+  readonly key: TurnFailureReleaseKey;
+  readonly cause: unknown;
+}> {}
+
+/** Releasing a task after its provider-failure backoff threw in the task service. */
+class TurnFailureReleaseError extends Data.TaggedError('TurnFailureReleaseError')<{
+  readonly key: TurnFailureReleaseKey;
+  readonly cause: unknown;
+}> {}
+
+/** What the turn-ended handler does after it records a provider failure. */
+type TurnFailureRecoveryOutcome = { readonly kind: 'scheduled' } | { readonly kind: 'parked' };
+
+/** Formats a caught failure for the manager's log lines. */
+function failureDetail(error: unknown): string {
+  return error instanceof Error ? (error.stack ?? error.message) : String(error);
+}
+
 /**
  * Per-daemon native delivery application service.
  *
@@ -793,26 +813,30 @@ export class AgentWorkManager {
    * 'parked' only when the uncovered-turn ladder had already parked the task, and
    * then no release is scheduled.
    */
-  private async recoverTaskAfterTurnFailure(
+  private recoverTaskAfterTurnFailureEffect(
     event: AgentTurnEndedEvent,
     activeTask: { taskId: string }
-  ): Promise<'scheduled' | 'parked'> {
-    const { chatroomId, role } = event;
-    const { attempts, parked } = await this.deps.taskService.recordTurnFailure({
-      chatroomId,
-      role,
+  ): Effect.Effect<TurnFailureRecoveryOutcome, TurnFailureRecordError> {
+    const manager = this;
+    const key: TurnFailureReleaseKey = {
+      chatroomId: event.chatroomId,
+      role: event.role,
       taskId: activeTask.taskId,
+    };
+    return Effect.gen(function* () {
+      const { attempts, parked } = yield* Effect.tryPromise({
+        try: () => manager.deps.taskService.recordTurnFailure(key),
+        catch: (cause) => new TurnFailureRecordError({ key, cause }),
+      });
+      if (parked) {
+        yield* Effect.sync(() => manager.cancelTurnFailureRelease(key));
+        return { kind: 'parked' } as const;
+      }
+      yield* Effect.sync(() =>
+        manager.scheduleTurnFailureRelease(key, attempts, event.completion.turnId)
+      );
+      return { kind: 'scheduled' } as const;
     });
-    if (parked) {
-      this.cancelTurnFailureRelease({ chatroomId, role, taskId: activeTask.taskId });
-      return 'parked';
-    }
-    this.scheduleTurnFailureRelease(
-      { chatroomId, role, taskId: activeTask.taskId },
-      attempts,
-      event.completion.turnId
-    );
-    return 'scheduled';
   }
 
   /**
@@ -836,7 +860,7 @@ export class AgentWorkManager {
       this.turnFailureReleaseTimers.delete(keyStr);
       this.deps.taskService.clearTurnFailureReleasePending(key);
       if (this.disposed) return;
-      void this.releaseAfterTurnFailureBackoff(key, attempt);
+      void Effect.runPromise(this.releaseAfterTurnFailureBackoffEffect(key, attempt));
     }, delay);
     this.turnFailureReleaseTimers.set(keyStr, { key, timer });
     console.log(
@@ -850,44 +874,53 @@ export class AgentWorkManager {
    * task state, so the inbox read model (task id + `in_progress`) is the
    * authority here.
    */
-  private async releaseAfterTurnFailureBackoff(
+  private releaseAfterTurnFailureBackoffEffect(
     key: TurnFailureReleaseKey,
     attempt: number
-  ): Promise<void> {
-    const current = this.deps.taskInboxState.getForRole(key.chatroomId, key.role, key.taskId);
-    const activeTask = this.deps.agentTaskState.get({
-      chatroomId: key.chatroomId,
-      role: key.role,
-    });
-    const skipReason = turnFailureReleaseSkipReason({
-      inboxStatus: current?.status,
-      activeTaskId: activeTask?.taskId,
-      taskId: key.taskId,
-    });
-    if (skipReason === 'task_not_current') {
-      console.log(
-        `[NativeDelivery:turn-failure-release-skipped] chatroom=${key.chatroomId} role=${key.role} task=${key.taskId} reason=task_not_current status=${current?.status ?? 'missing'}`
-      );
-      return;
-    }
-    if (skipReason === 'task_active') {
-      console.log(
-        `[NativeDelivery:turn-failure-release-skipped] chatroom=${key.chatroomId} role=${key.role} task=${key.taskId} reason=task_active`
-      );
-      return;
-    }
-    try {
-      await this.deps.taskService.releaseTaskAfterTurnFailure({
+  ): Effect.Effect<void> {
+    const manager = this;
+    return Effect.gen(function* () {
+      const current = manager.deps.taskInboxState.getForRole(key.chatroomId, key.role, key.taskId);
+      const activeTask = manager.deps.agentTaskState.get({
         chatroomId: key.chatroomId,
         role: key.role,
+      });
+      const skipReason = turnFailureReleaseSkipReason({
+        inboxStatus: current?.status,
+        activeTaskId: activeTask?.taskId,
         taskId: key.taskId,
       });
-    } catch (error) {
-      console.error(
-        `[NativeDelivery:turn-failed-release-error] chatroom=${key.chatroomId} role=${key.role} task=${key.taskId} error=${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
+      if (skipReason !== undefined) {
+        const statusSuffix =
+          skipReason === 'task_not_current' ? ` status=${current?.status ?? 'missing'}` : '';
+        yield* Effect.sync(() =>
+          console.log(
+            `[NativeDelivery:turn-failure-release-skipped] chatroom=${key.chatroomId} role=${key.role} task=${key.taskId} reason=${skipReason}${statusSuffix}`
+          )
+        );
+        return;
+      }
+      yield* Effect.tryPromise({
+        try: () =>
+          manager.deps.taskService.releaseTaskAfterTurnFailure({
+            chatroomId: key.chatroomId,
+            role: key.role,
+            taskId: key.taskId,
+          }),
+        catch: (cause) => new TurnFailureReleaseError({ key, cause }),
+      }).pipe(
+        Effect.catchTag('TurnFailureReleaseError', (error) =>
+          Effect.gen(function* () {
+            yield* Effect.sync(() =>
+              console.error(
+                `[NativeDelivery:turn-failed-release-error] chatroom=${key.chatroomId} role=${key.role} task=${key.taskId} error=${failureDetail(error.cause)}`
+              )
+            );
+            yield* manager.retryReleaseAfterFailureEffect(key, attempt);
+          })
+        )
       );
-      await this.retryReleaseAfterFailure(key, attempt);
-    }
+    });
   }
 
   /**
@@ -895,21 +928,31 @@ export class AgentWorkManager {
    * parks; a task is parked only by the uncovered-turn ladder. Nothing is left
    * without a timer.
    */
-  private async retryReleaseAfterFailure(
+  private retryReleaseAfterFailureEffect(
     key: TurnFailureReleaseKey,
     previousAttempt: number
-  ): Promise<void> {
-    try {
-      const { attempts, parked } = await this.deps.taskService.recordTurnFailure(key);
-      if (parked) return;
-      this.scheduleTurnFailureRelease(key, attempts, 'release-retry');
-    } catch (error) {
-      console.error(
-        `[NativeDelivery:turn-failed-release-retry-error] chatroom=${key.chatroomId} role=${key.role} task=${key.taskId} error=${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
-      );
-      // Failure accounting failed. Keep the timer armed with the previous delay so the task is never stranded.
-      this.scheduleTurnFailureRelease(key, previousAttempt, 'release-retry');
-    }
+  ): Effect.Effect<void> {
+    const manager = this;
+    return Effect.gen(function* () {
+      const recorded = yield* Effect.tryPromise({
+        try: () => manager.deps.taskService.recordTurnFailure(key),
+        catch: (cause) => new TurnFailureRecordError({ key, cause }),
+      }).pipe(Effect.result);
+      if (recorded._tag === 'Success') {
+        if (recorded.success.parked) return;
+        yield* Effect.sync(() =>
+          manager.scheduleTurnFailureRelease(key, recorded.success.attempts, 'release-retry')
+        );
+        return;
+      }
+      yield* Effect.sync(() => {
+        console.error(
+          `[NativeDelivery:turn-failed-release-retry-error] chatroom=${key.chatroomId} role=${key.role} task=${key.taskId} error=${failureDetail(recorded.failure.cause)}`
+        );
+        // Failure accounting failed. Keep the timer armed with the previous delay so the task is never stranded.
+        manager.scheduleTurnFailureRelease(key, previousAttempt, 'release-retry');
+      });
+    });
   }
 
   /** Stops a pending provider-failure release. A no-op when nothing is pending. */
@@ -949,8 +992,10 @@ export class AgentWorkManager {
         // is deferred by an exponential backoff capped at 60s; from the 4th
         // consecutive failure the task service records the 'delivery_retrying'
         // warning. Only the uncovered-turn ladder parks a task.
-        const recovery = await this.recoverTaskAfterTurnFailure(event, activeTask);
-        if (recovery === 'parked') {
+        const recovery = await Effect.runPromise(
+          this.recoverTaskAfterTurnFailureEffect(event, activeTask)
+        );
+        if (recovery.kind === 'parked') {
           this.deps.agentTaskState.clear({ chatroomId: event.chatroomId, role: event.role });
           return { kind: 'release-slot' };
         }
