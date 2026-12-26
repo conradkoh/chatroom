@@ -1,0 +1,228 @@
+import type { ModuleViewHost } from './module-view-host';
+import { SettingsWriteError } from './settings-store';
+import type { SettingsStore } from './settings-store';
+import { validateModuleUrl } from '../shared/module-url';
+import type {
+  ModuleId,
+  ModuleLoadError,
+  SaveSettingsResponse,
+  SettingsValues,
+  ShellCommand,
+  ShellState,
+} from '../shared/shell-contract';
+import { computeModuleAreaBounds, resolveVisibleModule } from '../shared/shell-view';
+
+export type ShellControllerDeps = {
+  host: ModuleViewHost;
+  store: SettingsStore;
+  getContentSize(): { width: number; height: number };
+  onChange(state: ShellState): void;
+};
+
+export class ShellController {
+  private readonly host: ModuleViewHost;
+  private readonly store: SettingsStore;
+  private readonly getContentSize: () => { width: number; height: number };
+  private readonly onChange: (state: ShellState) => void;
+  private readonly pendingLoad = new Set<ModuleId>();
+  private current: ShellState | null = null;
+
+  constructor(deps: ShellControllerDeps) {
+    this.host = deps.host;
+    this.store = deps.store;
+    this.getContentSize = deps.getContentSize;
+    this.onChange = deps.onChange;
+  }
+
+  private get state(): ShellState {
+    if (this.current === null) throw new Error('ShellController is not initialised');
+    return this.current;
+  }
+
+  init(): void {
+    const settings = this.store.load();
+    this.current = {
+      revision: 0,
+      activeModule: 'chatroom',
+      settingsOpen: false,
+      settings,
+      chatroom: { status: 'loading', targetUrl: settings.chatroomUrl, error: null },
+      machine: { view: { status: 'idle', targetUrl: settings.daemonUrl, error: null } },
+    };
+    this.pendingLoad.add('chatroom');
+    this.host.ensureView('chatroom');
+    this.syncViews();
+    this.host.load('chatroom', settings.chatroomUrl);
+    this.onChange(this.state);
+  }
+
+  getState(): ShellState {
+    return this.state;
+  }
+
+  async setModule(module: ModuleId): Promise<void> {
+    if (this.state.activeModule === module && !this.state.settingsOpen) return;
+    this.current = { ...this.state, activeModule: module, settingsOpen: false };
+    this.syncViews();
+    this.emitChange();
+    if (resolveVisibleModule(this.state) === module) this.host.focus(module);
+  }
+
+  async setSettingsOpen(open: boolean): Promise<void> {
+    if (this.state.settingsOpen === open) return;
+    this.current = { ...this.state, settingsOpen: open };
+    this.syncViews();
+    this.emitChange();
+    const visible = resolveVisibleModule(this.state);
+    if (!open && visible !== null) this.host.focus(visible);
+  }
+
+  async saveSettings(values: SettingsValues): Promise<SaveSettingsResponse> {
+    const chatroom = validateModuleUrl(values.chatroomUrl);
+    if (!chatroom.ok) {
+      return { ok: false, reason: 'invalid', field: 'chatroomUrl', code: chatroom.code };
+    }
+    const daemon = validateModuleUrl(values.daemonUrl);
+    if (!daemon.ok) {
+      return { ok: false, reason: 'invalid', field: 'daemonUrl', code: daemon.code };
+    }
+    const validated: SettingsValues = { chatroomUrl: chatroom.url, daemonUrl: daemon.url };
+    try {
+      this.store.save(validated);
+    } catch (error) {
+      if (error instanceof SettingsWriteError) {
+        return { ok: false, reason: 'write_failed', code: 'SETTINGS_WRITE_FAILED' };
+      }
+      throw error;
+    }
+
+    const state = this.state;
+    const chatroomChanged = validated.chatroomUrl !== state.settings.chatroomUrl;
+    const daemonChanged = validated.daemonUrl !== state.settings.daemonUrl;
+    const machineLoading = daemonChanged && state.machine.view.status !== 'idle';
+
+    let chatroomState = state.chatroom;
+    if (chatroomChanged) {
+      chatroomState = { status: 'loading', targetUrl: validated.chatroomUrl, error: null };
+      this.pendingLoad.add('chatroom');
+    }
+    let machineView = daemonChanged
+      ? { ...state.machine.view, targetUrl: validated.daemonUrl }
+      : state.machine.view;
+    if (machineLoading) {
+      machineView = { status: 'loading', targetUrl: validated.daemonUrl, error: null };
+      this.pendingLoad.add('machine');
+    }
+
+    this.current = {
+      ...state,
+      settings: validated,
+      chatroom: chatroomState,
+      machine: { view: machineView },
+    };
+    this.syncViews();
+    this.emitChange();
+
+    if (chatroomChanged) {
+      this.host.ensureView('chatroom');
+      this.host.load('chatroom', validated.chatroomUrl);
+    }
+    if (machineLoading) {
+      this.host.ensureView('machine');
+      this.host.load('machine', validated.daemonUrl);
+    }
+    return { ok: true, settings: validated };
+  }
+
+  async retryModule(module: ModuleId): Promise<void> {
+    const targetUrl =
+      module === 'chatroom' ? this.state.settings.chatroomUrl : this.state.settings.daemonUrl;
+    this.current =
+      module === 'chatroom'
+        ? { ...this.state, chatroom: { status: 'loading', targetUrl, error: null } }
+        : { ...this.state, machine: { view: { status: 'loading', targetUrl, error: null } } };
+    this.pendingLoad.add(module);
+    this.host.ensureView(module);
+    this.syncViews();
+    this.emitChange();
+    this.host.load(module, targetUrl);
+  }
+
+  async openMachineEntry(): Promise<void> {
+    if (this.state.machine.view.status !== 'idle') return;
+    const targetUrl = this.state.settings.daemonUrl;
+    this.current = {
+      ...this.state,
+      machine: { view: { status: 'loading', targetUrl, error: null } },
+    };
+    this.pendingLoad.add('machine');
+    this.host.ensureView('machine');
+    this.syncViews();
+    this.emitChange();
+    this.host.load('machine', targetUrl);
+  }
+
+  async runCommand(command: ShellCommand): Promise<void> {
+    if (command.type === 'select-module') {
+      await this.setModule(command.module);
+      return;
+    }
+    await this.setSettingsOpen(!this.state.settingsOpen);
+  }
+
+  onLoadFinished(module: ModuleId): void {
+    if (!this.pendingLoad.has(module)) return;
+    this.pendingLoad.delete(module);
+    if (module === 'chatroom') {
+      this.current = {
+        ...this.state,
+        chatroom: { ...this.state.chatroom, status: 'ready', error: null },
+      };
+    } else {
+      this.current = {
+        ...this.state,
+        machine: { view: { ...this.state.machine.view, status: 'ready', error: null } },
+      };
+    }
+    this.syncViews();
+    this.emitChange();
+    if (this.state.activeModule === module && !this.state.settingsOpen) {
+      this.host.focus(module);
+    }
+  }
+
+  onLoadFailed(module: ModuleId, error: ModuleLoadError): void {
+    if (!this.pendingLoad.has(module) || error.code === -3) return;
+    this.pendingLoad.delete(module);
+    if (module === 'chatroom') {
+      this.current = {
+        ...this.state,
+        chatroom: { ...this.state.chatroom, status: 'error', error },
+      };
+    } else {
+      this.current = {
+        ...this.state,
+        machine: { view: { ...this.state.machine.view, status: 'error', error } },
+      };
+    }
+    this.syncViews();
+    this.emitChange();
+  }
+
+  onResize(): void {
+    this.syncViews();
+  }
+
+  private syncViews(): void {
+    const { width, height } = this.getContentSize();
+    this.host.setBounds(computeModuleAreaBounds(width, height));
+    const visible = resolveVisibleModule(this.state);
+    this.host.setVisible(visible);
+    if (visible === null) this.host.focusHostRenderer();
+  }
+
+  private emitChange(): void {
+    this.current = { ...this.state, revision: this.state.revision + 1 };
+    this.onChange(this.state);
+  }
+}

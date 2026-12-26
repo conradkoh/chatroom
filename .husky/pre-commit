@@ -1,5 +1,17 @@
+# Fork-only audits judge the changes the committer authored. A merge commit joins history
+# that each parent already validated on its own branch, and the staged diff against the
+# first parent holds the whole merged branch. Skip the two fork-only audits for a merge;
+# Convex codegen and lint-staged still run on the merged tree.
+FORK_AUDITS=1
+if bun scripts/merge-commit.ts; then
+  echo "→ merge commit: skipping the upstream-template guard and the fallow audit."
+  FORK_AUDITS=0
+fi
+
 # Block modifications to upstream template files in derived forks unless acknowledged
-bun scripts/check-upstream-modifications.ts
+if [ "$FORK_AUDITS" = 1 ]; then
+  bun scripts/check-upstream-modifications.ts
+fi
 
 # Regenerate Convex bindings: container first, host fallback when Docker is unreachable.
 bun scripts/convex-codegen.ts
@@ -9,11 +21,13 @@ git add services/backend/convex/_generated/
 pnpm lint-staged
 
 # Fallow code audit (local only): dead code, complexity, and duplication on changed files (new issues only)
-command -v fallow >/dev/null 2>&1 || exit 0
-UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)"
-if [ -n "$UPSTREAM" ]; then
-  BASE="$(git merge-base "$UPSTREAM" HEAD 2>/dev/null || echo "$UPSTREAM")"
-else
-  BASE="master"
+if [ "$FORK_AUDITS" = 1 ]; then
+  command -v fallow >/dev/null 2>&1 || exit 0
+  UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)"
+  if [ -n "$UPSTREAM" ]; then
+    BASE="$(git merge-base "$UPSTREAM" HEAD 2>/dev/null || echo "$UPSTREAM")"
+  else
+    BASE="master"
+  fi
+  fallow audit --base "$BASE" --dead-code-baseline .fallow/baseline.json --health-baseline .fallow/health-baseline.json --dupes-baseline .fallow/dupes-baseline.json --quiet --gate-marker pre-commit
 fi
-fallow audit --base "$BASE" --dead-code-baseline .fallow/baseline.json --health-baseline .fallow/health-baseline.json --dupes-baseline .fallow/dupes-baseline.json --quiet --gate-marker pre-commit

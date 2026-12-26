@@ -10,6 +10,7 @@ export const WORKSPACE_PACKAGE_JSON_RELATIVE_PATHS = [
   'packages/cli/package.json',
   'apps/webapp/package.json',
   'apps/local/package.json',
+  'apps/desktop/package.json',
 ] as const;
 
 export const ROOT_PACKAGE_JSON_RELATIVE_PATH = 'package.json' as const;
