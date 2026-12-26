@@ -43,9 +43,9 @@ import type {
   ApplyToMachineTargetOutcome,
   ApplyToMachineUnavailableCode,
 } from '../../entities/apply-to-machine';
-import { isMainChatroom } from '../../entities/chatroom';
 import { sha256Hex } from '../../entities/sha256';
 import { getTeamStructure } from '../../entities/team-presets';
+import { resolveMainParentTarget } from '../chatroom/resolve-main-parent-chatroom';
 import {
   getActiveTeamStructure,
   toAssignmentToken,
@@ -201,7 +201,13 @@ export function isOwnedActiveMainRoom(
   room: Doc<'chatroom_rooms'>,
   requestedBy: Id<'users'>
 ): boolean {
-  return room.ownerId === requestedBy && room.status === 'active' && isMainChatroom(room);
+  const target = resolveMainParentTarget(room);
+  return (
+    room.ownerId === requestedBy &&
+    room.status === 'active' &&
+    target.status === 'resolved' &&
+    target.chatroomId === room._id
+  );
 }
 
 function teamTokenEquals(a: AssignmentToken | null, b: AssignmentToken | null): boolean {

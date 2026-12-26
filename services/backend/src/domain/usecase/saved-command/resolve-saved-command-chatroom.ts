@@ -17,19 +17,20 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { requireChatroomAccess } from '../../../../convex/auth/chatroomAccess';
 import { isMainChatroom } from '../../entities/chatroom';
+import { resolveMainParentTarget } from '../chatroom/resolve-main-parent-chatroom';
 
 type DbCtx = QueryCtx | MutationCtx;
 
 /** The room a chatroom-scoped saved command must use: the parent for an ephemeral child. */
 function resolveSavedCommandChatroomId(room: Doc<'chatroom_rooms'>): Id<'chatroom_rooms'> {
-  if (isMainChatroom(room)) return room._id;
-  if (room.parentChatroomId === undefined) {
+  const target = resolveMainParentTarget(room);
+  if (target.status === 'unresolved') {
     throw new ConvexError({
       code: BACKEND_ERROR_CODES.INVALID_STATE,
       message: 'The ephemeral chatroom has no parent chatroom',
     });
   }
-  return room.parentChatroomId;
+  return target.chatroomId;
 }
 
 /**
