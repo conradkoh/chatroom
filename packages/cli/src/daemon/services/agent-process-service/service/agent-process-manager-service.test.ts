@@ -640,7 +640,10 @@ describe('AgentProcessManagerService', () => {
         ...acquireInput('room-1', 'builder'),
         signal: controller.signal,
       })
-    ).rejects.toThrow('slot acquisition cancelled');
+    ).rejects.toMatchObject({
+      _tag: 'NativeDeliverySlotAcquisitionCancelledError',
+      message: 'slot acquisition cancelled',
+    });
     expect(execution.getSlot).not.toHaveBeenCalled();
   });
 
@@ -770,7 +773,7 @@ describe('AgentProcessManagerService', () => {
     }
   });
 
-  it('rejects aborted slot acquisition with a tagged cancellation error', async () => {
+  it('rejects a failed serialized operation with the wrapped cause message', async () => {
     const service = createAgentProcessManagerService({
       execution: createExecution([]),
       notifier: new InMemoryCommandNotifier<
@@ -778,17 +781,41 @@ describe('AgentProcessManagerService', () => {
         AgentProcessOperationResult
       >(),
     });
-    const controller = new AbortController();
-    controller.abort(new Error('slot acquisition cancelled'));
 
     await expect(
-      service.acquireNativeDeliverySlot({
-        ...acquireInput('room-1', 'builder'),
-        signal: controller.signal,
-      })
+      service.runSerializedForAgent(
+        { chatroomId: 'room-1', role: 'builder' },
+        { timeoutMs: 1_000 },
+        async () => {
+          throw new Error('operation failed');
+        }
+      )
     ).rejects.toMatchObject({
-      _tag: 'NativeDeliverySlotAcquisitionCancelledError',
-      message: 'slot acquisition cancelled',
+      _tag: 'SerializedOperationFailureError',
+      message: 'operation failed',
+    });
+  });
+
+  it('rejects a serialized operation whose stop port op reports failure', async () => {
+    const execution = createExecution([]);
+    execution.stop = vi.fn(async () => ({ success: false }));
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier<
+        AgentProcessManagerCommand,
+        AgentProcessOperationResult
+      >(),
+    });
+
+    await expect(
+      service.runSerializedForAgent(
+        { chatroomId: 'room-1', role: 'builder' },
+        { timeoutMs: 1_000 },
+        (ops, context) => ops.stopAgent(stopInput('room-1', 'builder'), context.signal)
+      )
+    ).rejects.toMatchObject({
+      _tag: 'SerializedOperationFailureError',
+      message: 'Agent stop failed',
     });
   });
 });

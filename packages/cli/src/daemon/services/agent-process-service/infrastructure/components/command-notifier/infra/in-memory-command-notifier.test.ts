@@ -62,6 +62,6 @@ describe('InMemoryCommandNotifier', () => {
 
     await vi.waitFor(() => expect(onListenerError).toHaveBeenCalledOnce());
     expect(healthyListener).toHaveBeenCalledWith(event());
-    expect(onListenerError.mock.calls[0][0]).toBeInstanceOf(Error);
+    expect(onListenerError.mock.calls[0][0]).toMatchObject({ message: 'async listener failed' });
   });
 });

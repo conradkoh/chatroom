@@ -477,6 +477,27 @@ describe('AgentProcessManager', () => {
       }
     });
 
+    test('an async failing started subscriber logs a warning and does not fail the start', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const assistant = vi.fn(async () => {
+        throw new Error('started handler boom');
+      });
+      const unsubscribe = manager.subscribeAgentStarted(assistant);
+      try {
+        await expect(manager.ensureRunning(createOpts())).resolves.toMatchObject({
+          success: true,
+          pid: PID,
+        });
+        await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+        const logged = warn.mock.calls.join('\n');
+        expect(logged).toContain('native delivery after start failed');
+        expect(logged).toContain('started handler boom');
+      } finally {
+        unsubscribe();
+        warn.mockRestore();
+      }
+    });
+
     test('returns after local spawn even when lifecycle sync never settles', async () => {
       const machineId = `test-spawn-outbox-${Date.now()}-${Math.random()}`;
       const registry = createAgentLifecycleOutboxRegistry(
